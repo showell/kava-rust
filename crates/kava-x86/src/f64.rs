@@ -3,7 +3,7 @@ use kava_vocab::{F64Op, IntegerType, Relation, Rounding};
 use crate::arith::emit_load_rax;
 use crate::elf::DATA_VADDR;
 use crate::encode::CodeBuf;
-use crate::regs::{FrameSlot, RegAlloc};
+use crate::regs::{rex, FrameSlot, RegAlloc, XmmReg};
 
 // BSS layout at DATA_VADDR:
 //   +0..+8:      heap bump pointer (u64)
@@ -17,6 +17,137 @@ const F64_KEPT_VADDR: u64 = DATA_VADDR + 3072;
 const F64_OUT_VADDR: u64 = DATA_VADDR + 3104;
 pub(crate) const ARRAY_HEADERS_OFFSET: u64 = 4096;
 
+fn emit_sse_rr(buf: &mut CodeBuf, prefix: u8, opcode: u8, dst: u8, src: u8) {
+    buf.emit_bytes(&[prefix]);
+    if dst >= 8 || src >= 8 {
+        buf.emit_bytes(&[rex(false, dst >= 8, false, src >= 8)]);
+    }
+    buf.emit_bytes(&[0x0f, opcode, 0xc0 | ((dst & 7) << 3) | (src & 7)]);
+}
+
+fn emit_sse_rm_rbp(buf: &mut CodeBuf, prefix: u8, opcode: u8, reg: u8, disp: i32) {
+    buf.emit_bytes(&[prefix]);
+    if reg >= 8 {
+        buf.emit_bytes(&[0x44]); // REX.R
+    }
+    buf.emit_bytes(&[0x0f, opcode, 0x85 | ((reg & 7) << 3)]);
+    buf.emit_bytes(&disp.to_le_bytes());
+}
+
+pub(crate) fn emit_movapd_rr(buf: &mut CodeBuf, dst: u8, src: u8) {
+    if dst != src {
+        emit_sse_rr(buf, 0x66, 0x28, dst, src);
+    }
+}
+
+pub(crate) fn emit_xorpd_zero(buf: &mut CodeBuf, dst: XmmReg) {
+    emit_sse_rr(buf, 0x66, 0x57, dst.num(), dst.num());
+}
+
+pub(crate) fn emit_load_xmm(buf: &mut CodeBuf, dst: u8, slot: FrameSlot, alloc: &RegAlloc) {
+    if let Some(xr) = alloc.xmm_of(slot) {
+        emit_movapd_rr(buf, dst, xr.num());
+    } else {
+        let disp = -i32::try_from(slot.offset_bytes()).expect("slot fits i32");
+        emit_sse_rm_rbp(buf, 0xf2, 0x10, dst, disp); // movsd xmm, [rbp - slot]
+    }
+}
+
+pub(crate) fn emit_store_xmm(buf: &mut CodeBuf, src: u8, slot: FrameSlot, alloc: &RegAlloc) {
+    if let Some(xr) = alloc.xmm_of(slot) {
+        emit_movapd_rr(buf, xr.num(), src);
+    } else {
+        let disp = -i32::try_from(slot.offset_bytes()).expect("slot fits i32");
+        emit_sse_rm_rbp(buf, 0xf2, 0x11, src, disp); // movsd [rbp - slot], xmm
+    }
+}
+
+pub(crate) fn emit_load_xmm_param(buf: &mut CodeBuf, dst: XmmReg, src_off: i32) {
+    emit_sse_rm_rbp(buf, 0xf2, 0x10, dst.num(), src_off); // movsd xmm, [rbp + src_off]
+}
+
+fn emit_sse_op_slot(buf: &mut CodeBuf, prefix: u8, opcode: u8, dst: u8, slot: FrameSlot, alloc: &RegAlloc) {
+    if let Some(xr) = alloc.xmm_of(slot) {
+        emit_sse_rr(buf, prefix, opcode, dst, xr.num());
+    } else {
+        let disp = -i32::try_from(slot.offset_bytes()).expect("slot fits i32");
+        emit_sse_rm_rbp(buf, prefix, opcode, dst, disp);
+    }
+}
+
+pub(crate) fn emit_movsd_load_rdi(buf: &mut CodeBuf, dst: u8) {
+    buf.emit_bytes(&[0xf2]);
+    if dst >= 8 {
+        buf.emit_bytes(&[0x44]);
+    }
+    buf.emit_bytes(&[0x0f, 0x10, 0x07 | ((dst & 7) << 3)]); // movsd xmm, [rdi]
+}
+
+pub(crate) fn emit_movsd_store_rdi(buf: &mut CodeBuf, src: u8) {
+    buf.emit_bytes(&[0xf2]);
+    if src >= 8 {
+        buf.emit_bytes(&[0x44]);
+    }
+    buf.emit_bytes(&[0x0f, 0x11, 0x07 | ((src & 7) << 3)]); // movsd [rdi], xmm
+}
+
+fn f64_opcode(op: F64Op) -> u8 {
+    match op {
+        F64Op::Add => 0x58,
+        F64Op::Sub => 0x5c,
+        F64Op::Mul => 0x59,
+        F64Op::Div => 0x5e,
+    }
+}
+
+/// Emits `dst = lhs <op> rhs` directly in SSE2 registers/memory without GPR round-trips.
+pub(crate) fn emit_f64_binary_direct(
+    buf: &mut CodeBuf,
+    op: F64Op,
+    lhs: FrameSlot,
+    rhs: FrameSlot,
+    dst: FrameSlot,
+    alloc: &RegAlloc,
+) {
+    let insn = f64_opcode(op);
+    if let Some(d) = alloc.xmm_of(dst) {
+        let d_num = d.num();
+        if alloc.xmm_of(lhs) == Some(d) {
+            emit_sse_op_slot(buf, 0xf2, insn, d_num, rhs, alloc);
+        } else if alloc.xmm_of(rhs) == Some(d) {
+            if matches!(op, F64Op::Add | F64Op::Mul) {
+                emit_sse_op_slot(buf, 0xf2, insn, d_num, lhs, alloc);
+            } else {
+                emit_load_xmm(buf, 0, lhs, alloc);
+                emit_sse_rr(buf, 0xf2, insn, 0, d_num);
+                emit_movapd_rr(buf, d_num, 0);
+            }
+        } else {
+            emit_load_xmm(buf, d_num, lhs, alloc);
+            emit_sse_op_slot(buf, 0xf2, insn, d_num, rhs, alloc);
+        }
+    } else {
+        emit_load_xmm(buf, 0, lhs, alloc);
+        emit_sse_op_slot(buf, 0xf2, insn, 0, rhs, alloc);
+        emit_store_xmm(buf, 0, dst, alloc);
+    }
+}
+
+/// Emits `dst = sqrt(val)` directly in SSE2 registers/memory.
+pub(crate) fn emit_f64_sqrt_direct(
+    buf: &mut CodeBuf,
+    val: FrameSlot,
+    dst: FrameSlot,
+    alloc: &RegAlloc,
+) {
+    if let Some(d) = alloc.xmm_of(dst) {
+        emit_sse_op_slot(buf, 0xf2, 0x51, d.num(), val, alloc); // sqrtsd d, val
+    } else {
+        emit_sse_op_slot(buf, 0xf2, 0x51, 0, val, alloc); // sqrtsd xmm0, val
+        emit_store_xmm(buf, 0, dst, alloc);
+    }
+}
+
 pub(crate) fn emit_f64_binary(
     buf: &mut CodeBuf,
     op: F64Op,
@@ -24,17 +155,8 @@ pub(crate) fn emit_f64_binary(
     rhs: FrameSlot,
     alloc: &RegAlloc,
 ) {
-    emit_load_rax(buf, lhs, alloc);
-    buf.emit_bytes(&[0x66, 0x48, 0x0f, 0x6e, 0xc0]); // movq xmm0, rax
-    emit_load_rax(buf, rhs, alloc);
-    buf.emit_bytes(&[0x66, 0x48, 0x0f, 0x6e, 0xc8]); // movq xmm1, rax
-    let insn = match op {
-        F64Op::Add => 0x58,
-        F64Op::Sub => 0x5c,
-        F64Op::Mul => 0x59,
-        F64Op::Div => 0x5e,
-    };
-    buf.emit_bytes(&[0xf2, 0x0f, insn, 0xc1]); // <op>sd xmm0, xmm1
+    emit_load_xmm(buf, 0, lhs, alloc);
+    emit_sse_op_slot(buf, 0xf2, f64_opcode(op), 0, rhs, alloc);
     buf.emit_bytes(&[0x66, 0x48, 0x0f, 0x7e, 0xc0]); // movq rax, xmm0
 }
 
@@ -46,9 +168,7 @@ pub(crate) fn emit_f64_negate(buf: &mut CodeBuf, val: FrameSlot, alloc: &RegAllo
 }
 
 pub(crate) fn emit_f64_sqrt(buf: &mut CodeBuf, val: FrameSlot, alloc: &RegAlloc) {
-    emit_load_rax(buf, val, alloc);
-    buf.emit_bytes(&[0x66, 0x48, 0x0f, 0x6e, 0xc0]); // movq xmm0, rax
-    buf.emit_bytes(&[0xf2, 0x0f, 0x51, 0xc0]); // sqrtsd xmm0, xmm0
+    emit_sse_op_slot(buf, 0xf2, 0x51, 0, val, alloc); // sqrtsd xmm0, val
     buf.emit_bytes(&[0x66, 0x48, 0x0f, 0x7e, 0xc0]); // movq rax, xmm0
 }
 
@@ -83,8 +203,7 @@ pub(crate) fn emit_round_to_i64(
     alloc: &RegAlloc,
     no_i64_label: usize,
 ) {
-    emit_load_rax(buf, val, alloc);
-    buf.emit_bytes(&[0x66, 0x48, 0x0f, 0x6e, 0xc0]); // movq xmm0, rax
+    emit_load_xmm(buf, 0, val, alloc);
     // Check x >= -2^63 (jb traps both < -2^63 and NaN since NaN sets CF=1).
     buf.emit_bytes(&[0x48, 0xb9]);
     buf.emit_i64((-9223372036854775808.0f64).to_bits() as i64);
@@ -111,35 +230,39 @@ pub(crate) fn emit_f64_branch_if_false(
     alloc: &RegAlloc,
     target: usize,
 ) {
-    emit_load_rax(buf, lhs, alloc);
-    buf.emit_bytes(&[0x66, 0x48, 0x0f, 0x6e, 0xc0]); // movq xmm0, rax
-    emit_load_rax(buf, rhs, alloc);
-    buf.emit_bytes(&[0x66, 0x48, 0x0f, 0x6e, 0xc8]); // movq xmm1, rax
+    let emit_ucomi = |buf: &mut CodeBuf, a: FrameSlot, b: FrameSlot| {
+        if let Some(ar) = alloc.xmm_of(a) {
+            emit_sse_op_slot(buf, 0x66, 0x2e, ar.num(), b, alloc);
+        } else {
+            emit_load_xmm(buf, 0, a, alloc);
+            emit_sse_op_slot(buf, 0x66, 0x2e, 0, b, alloc);
+        }
+    };
     match rel {
         Relation::Greater => {
-            buf.emit_bytes(&[0x66, 0x0f, 0x2e, 0xc1]); // ucomisd xmm0, xmm1
+            emit_ucomi(buf, lhs, rhs);
             buf.emit_rel32(&[0x0f, 0x86], target); // jbe target (NaN -> CF=1 -> taken)
         }
         Relation::GreaterEqual => {
-            buf.emit_bytes(&[0x66, 0x0f, 0x2e, 0xc1]); // ucomisd xmm0, xmm1
+            emit_ucomi(buf, lhs, rhs);
             buf.emit_rel32(&[0x0f, 0x82], target); // jb target
         }
         Relation::Less => {
-            buf.emit_bytes(&[0x66, 0x0f, 0x2e, 0xc8]); // ucomisd xmm1, xmm0
+            emit_ucomi(buf, rhs, lhs);
             buf.emit_rel32(&[0x0f, 0x86], target); // jbe target
         }
         Relation::LessEqual => {
-            buf.emit_bytes(&[0x66, 0x0f, 0x2e, 0xc8]); // ucomisd xmm1, xmm0
+            emit_ucomi(buf, rhs, lhs);
             buf.emit_rel32(&[0x0f, 0x82], target); // jb target
         }
         Relation::Equal => {
-            buf.emit_bytes(&[0x66, 0x0f, 0x2e, 0xc1]); // ucomisd xmm0, xmm1
+            emit_ucomi(buf, lhs, rhs);
             buf.emit_rel32(&[0x0f, 0x8a], target); // jp target (unordered -> false)
             buf.emit_rel32(&[0x0f, 0x85], target); // jne target
         }
         Relation::NotEqual => {
             let ok = buf.new_label();
-            buf.emit_bytes(&[0x66, 0x0f, 0x2e, 0xc1]); // ucomisd xmm0, xmm1
+            emit_ucomi(buf, lhs, rhs);
             buf.emit_rel32(&[0x0f, 0x8a], ok); // jp ok (unordered -> true)
             buf.emit_rel32(&[0x0f, 0x84], target); // je target
             buf.bind_label(ok);

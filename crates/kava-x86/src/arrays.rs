@@ -5,7 +5,7 @@ use crate::arith::emit_load_rax;
 use crate::elf::{DATA_VADDR, HEAP_BYTES};
 use crate::encode::CodeBuf;
 use crate::f64::ARRAY_HEADERS_OFFSET;
-use crate::regs::{rex, FrameSlot, HoistReg, HomeReg, RegAlloc};
+use crate::regs::{rex, FrameSlot, HoistReg, HomeReg, RegAlloc, XmmReg};
 
 pub(crate) const ARRAY_HEADER_BYTES: u64 = 24; // [ptr: u64, len: u64, cap: u64]
 pub(crate) const HEAP_USED_VADDR: u64 = DATA_VADDR + ARRAY_HEADERS_OFFSET - 8;
@@ -245,6 +245,38 @@ pub(crate) fn emit_direct_elem_store(
             buf.emit_bytes(&[prefix, 0x89, modrm, sib]); // mov [ptr+idx*8], val
         }
     }
+}
+
+pub(crate) fn emit_direct_f64_load(
+    buf: &mut CodeBuf,
+    dst: XmmReg,
+    ptr_reg: HoistReg,
+    idx_reg: HomeReg,
+) {
+    let sib = (3u8 << 6) | (idx_reg.low_bits() << 3) | ptr_reg.low_bits();
+    let modrm = 0x04 | (dst.low_bits() << 3);
+    let prefix = rex(false, dst.is_ext(), idx_reg.is_ext(), ptr_reg.is_ext());
+    buf.emit_bytes(&[0xf2]);
+    if prefix != 0x40 {
+        buf.emit_bytes(&[prefix]);
+    }
+    buf.emit_bytes(&[0x0f, 0x10, modrm, sib]); // movsd dst, [ptr+idx*8]
+}
+
+pub(crate) fn emit_direct_f64_store(
+    buf: &mut CodeBuf,
+    src: XmmReg,
+    ptr_reg: HoistReg,
+    idx_reg: HomeReg,
+) {
+    let sib = (3u8 << 6) | (idx_reg.low_bits() << 3) | ptr_reg.low_bits();
+    let modrm = 0x04 | (src.low_bits() << 3);
+    let prefix = rex(false, src.is_ext(), idx_reg.is_ext(), ptr_reg.is_ext());
+    buf.emit_bytes(&[0xf2]);
+    if prefix != 0x40 {
+        buf.emit_bytes(&[prefix]);
+    }
+    buf.emit_bytes(&[0x0f, 0x11, modrm, sib]); // movsd [ptr+idx*8], src
 }
 
 // Bump allocator: rdi = requested byte size -> returns ptr in rax. Clobbers rcx, rdx.

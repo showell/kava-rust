@@ -12,6 +12,7 @@ pub(crate) struct CfgFacts {
     pub(crate) slot_scores: BTreeMap<FrameSlot, u64>,
     pub(crate) interference: BTreeMap<FrameSlot, BTreeSet<FrameSlot>>,
     pub(crate) live_across_clobber: BTreeSet<FrameSlot>,
+    pub(crate) live_across_call: BTreeSet<FrameSlot>,
     pub(crate) hoisted_regs: BTreeSet<HoistReg>,
 }
 
@@ -231,6 +232,7 @@ pub(crate) fn collect_facts(
     let mut slot_scores: BTreeMap<FrameSlot, u64> = BTreeMap::new();
     let mut interference: BTreeMap<FrameSlot, BTreeSet<FrameSlot>> = BTreeMap::new();
     let mut live_across_clobber: BTreeSet<FrameSlot> = BTreeSet::new();
+    let mut live_across_call: BTreeSet<FrameSlot> = BTreeSet::new();
     let mut hoisted_regs: BTreeSet<HoistReg> = BTreeSet::new();
 
     for (id, block) in blocks.iter() {
@@ -278,6 +280,11 @@ pub(crate) fn collect_facts(
                 }
                 live.remove(&d);
             }
+            if matches!(instr, Instr::Call { .. }) {
+                for &l in &live {
+                    live_across_call.insert(l);
+                }
+            }
             if clobbers_caller_saved(instr) {
                 for &l in &live {
                     live_across_clobber.insert(l);
@@ -317,6 +324,7 @@ pub(crate) fn collect_facts(
         slot_scores,
         interference,
         live_across_clobber,
+        live_across_call,
         hoisted_regs,
     }
 }

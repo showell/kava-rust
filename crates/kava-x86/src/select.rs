@@ -1,10 +1,10 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use kava_lower::{
-    ArrayRef, BoundsCheck, Cond, IntValue, LoopBoundGuard, LowerArg, LowerProgram, Op,
+    ArrayRef, BoundsCheck, Cond, IntValue, LocalId, LoopBoundGuard, LowerArg, LowerProgram, Op,
     OverflowCheck, ParamSlot, Stmt, Var,
 };
-use kava_vocab::{BinOp, IntegerType, PrimaryMap, Relation, ScalarType};
+use kava_vocab::{BinOp, Id, IntegerType, PrimaryMap, Relation, ScalarType};
 
 use crate::ir::{Block, BlockId, Func, Instr, Program, Rhs, Term};
 use crate::regs::{FrameLayout, FrameSlot, HoistReg};
@@ -767,10 +767,22 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
             true,
             Term::Return(None),
         );
+        let mut f64_slots = BTreeSet::new();
+        for (i, ty) in func.local_types.iter().enumerate() {
+            if ty.is_f64() {
+                f64_slots.insert(layout.local(LocalId::from_index(i)));
+            }
+        }
+        for (i, ty) in func.value_types.iter().enumerate() {
+            if ty.is_f64() {
+                f64_slots.insert(layout.value(IntValue::from_index(i)));
+            }
+        }
         let mut blocks = builder.finish();
         crate::opt::optimize_blocks(&mut blocks);
         funcs.push(Func {
             param_slots,
+            f64_slots,
             arr_base_slot: layout.arr_base_slot(),
             frame_bytes: layout.frame_bytes(),
             blocks,

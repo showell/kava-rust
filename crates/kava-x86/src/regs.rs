@@ -96,10 +96,48 @@ impl HoistReg {
     }
 }
 
-/// Maps scalar `FrameSlot`s to home registers (`r12`..`r14`, `r8`, `rsi`).
+/// Allocatable SSE2 scalar float registers (`xmm2`..`xmm15`); `xmm0`/`xmm1`
+/// stay scratch for spilled operands and conversions.
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+pub(crate) struct XmmReg(u8);
+
+impl XmmReg {
+    pub(crate) const ALL: [XmmReg; 14] = [
+        XmmReg(2),
+        XmmReg(3),
+        XmmReg(4),
+        XmmReg(5),
+        XmmReg(6),
+        XmmReg(7),
+        XmmReg(8),
+        XmmReg(9),
+        XmmReg(10),
+        XmmReg(11),
+        XmmReg(12),
+        XmmReg(13),
+        XmmReg(14),
+        XmmReg(15),
+    ];
+
+    pub(crate) const fn num(self) -> u8 {
+        self.0
+    }
+
+    pub(crate) const fn is_ext(self) -> bool {
+        self.0 >= 8
+    }
+
+    pub(crate) const fn low_bits(self) -> u8 {
+        self.0 & 7
+    }
+}
+
+/// Maps integer `FrameSlot`s to GPRs (`r12`..`r14`, `r8`, `rsi`) and `f64`
+/// `FrameSlot`s to XMM registers (`xmm2`..`xmm15`).
 #[derive(Clone, Default, Debug)]
 pub(crate) struct RegAlloc {
     homes: BTreeMap<FrameSlot, HomeReg>,
+    xmm_homes: BTreeMap<FrameSlot, XmmReg>,
     saved: Vec<HomeReg>,
 }
 
@@ -108,18 +146,29 @@ impl RegAlloc {
         Self::default()
     }
 
-    pub(crate) fn from_homes(homes: BTreeMap<FrameSlot, HomeReg>) -> Self {
+    pub(crate) fn from_homes_and_xmm(
+        homes: BTreeMap<FrameSlot, HomeReg>,
+        xmm_homes: BTreeMap<FrameSlot, XmmReg>,
+    ) -> Self {
         let mut saved = Vec::new();
         for reg in HomeReg::CALLEE_SAVED {
             if homes.values().any(|&r| r == reg) {
                 saved.push(reg);
             }
         }
-        Self { homes, saved }
+        Self {
+            homes,
+            xmm_homes,
+            saved,
+        }
     }
 
     pub(crate) fn home_of(&self, slot: FrameSlot) -> Option<HomeReg> {
         self.homes.get(&slot).copied()
+    }
+
+    pub(crate) fn xmm_of(&self, slot: FrameSlot) -> Option<XmmReg> {
+        self.xmm_homes.get(&slot).copied()
     }
 
     pub(crate) fn used_regs(&self) -> &[HomeReg] {

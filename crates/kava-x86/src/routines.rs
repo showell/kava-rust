@@ -12,7 +12,7 @@ use crate::encode::CodeBuf;
 use crate::f64;
 use crate::ir::{Block, BlockId, Instr, Program, Rhs, Term};
 use crate::opt::allocate_func;
-use crate::regs::{FrameSlot, RegAlloc};
+use crate::regs::{rex, FrameSlot, RegAlloc};
 
 struct EmitCtx<'a> {
     global_count: usize,
@@ -69,37 +69,137 @@ fn emit_instrs(
     let mut i = 0;
     while i < instrs.len() {
         let instr = &instrs[i];
+        if let Instr::F64Binary { op, lhs, rhs } = instr {
+            if let Some(Instr::StoreSlot { slot: dst }) = instrs.get(i + 1) {
+                f64::emit_f64_binary_direct(buf, *op, *lhs, *rhs, *dst, alloc);
+                rax_holds.retain(|s| s != dst);
+                kills_flags(&mut flags_cmp, *dst);
+                i += 2;
+                continue;
+            }
+        }
+        if let Instr::Sqrt { val } = instr {
+            if let Some(Instr::StoreSlot { slot: dst }) = instrs.get(i + 1) {
+                f64::emit_f64_sqrt_direct(buf, *val, *dst, alloc);
+                rax_holds.retain(|s| s != dst);
+                kills_flags(&mut flags_cmp, *dst);
+                i += 2;
+                continue;
+            }
+        }
+        if let Instr::MovImm64 { bits: 0 } = instr {
+            if let Some(Instr::StoreSlot { slot: dst }) = instrs.get(i + 1) {
+                if let Some(d) = alloc.xmm_of(*dst) {
+                    f64::emit_xorpd_zero(buf, d);
+                    rax_holds.retain(|s| s != dst);
+                    kills_flags(&mut flags_cmp, *dst);
+                    i += 2;
+                    continue;
+                }
+            }
+        }
+        if let Instr::LoadSlot { slot: src } = instr {
+            if let Some(Instr::StoreSlot { slot: dst }) = instrs.get(i + 1) {
+                if alloc.xmm_of(*src).is_some() || alloc.xmm_of(*dst).is_some() {
+                    if src != dst {
+                        if let Some(d) = alloc.xmm_of(*dst) {
+                            f64::emit_load_xmm(buf, d.num(), *src, alloc);
+                        } else if let Some(s) = alloc.xmm_of(*src) {
+                            f64::emit_store_xmm(buf, s.num(), *dst, alloc);
+                        }
+                    }
+                    rax_holds.retain(|s| s != dst);
+                    kills_flags(&mut flags_cmp, *dst);
+                    i += 2;
+                    continue;
+                }
+            }
+        }
         if let Instr::ArrayGet {
+            array,
             elem_ty,
             idx,
             bounds,
-            hoisted_ptr: Some(ptr_reg),
+            hoisted_ptr,
             hoisted_len,
-            ..
         } = instr
         {
             if let Some(Instr::StoreSlot { slot: dst }) = instrs.get(i + 1) {
-                if let (Some(dst_reg), Some(idx_reg)) = (alloc.home_of(*dst), alloc.home_of(*idx)) {
-                    let check_ok = *bounds == kava_lower::BoundsCheck::Proven || hoisted_len.is_some();
+                if let (Some(ptr_reg), Some(idx_reg)) = (*hoisted_ptr, alloc.home_of(*idx)) {
+                    let check_ok =
+                        *bounds == kava_lower::BoundsCheck::Proven || hoisted_len.is_some();
                     if check_ok {
-                        if *bounds == kava_lower::BoundsCheck::Checked {
-                            arrays::emit_direct_bounds_check(
-                                buf,
-                                idx_reg,
-                                hoisted_len.unwrap(),
-                                oob_label,
-                            );
+                        if let Some(dst_reg) = alloc.home_of(*dst) {
+                            if *bounds == kava_lower::BoundsCheck::Checked {
+                                arrays::emit_direct_bounds_check(
+                                    buf,
+                                    idx_reg,
+                                    hoisted_len.unwrap(),
+                                    oob_label,
+                                );
+                            }
+                            arrays::emit_direct_elem_load(buf, dst_reg, *elem_ty, ptr_reg, idx_reg);
+                            rax_holds.retain(|s| s != dst);
+                            if *bounds == kava_lower::BoundsCheck::Checked {
+                                flags_cmp = None;
+                            } else {
+                                kills_flags(&mut flags_cmp, *dst);
+                            }
+                            i += 2;
+                            continue;
+                        } else if *elem_ty == ScalarType::F64 {
+                            if let Some(xr) = alloc.xmm_of(*dst) {
+                                if *bounds == kava_lower::BoundsCheck::Checked {
+                                    arrays::emit_direct_bounds_check(
+                                        buf,
+                                        idx_reg,
+                                        hoisted_len.unwrap(),
+                                        oob_label,
+                                    );
+                                }
+                                arrays::emit_direct_f64_load(buf, xr, ptr_reg, idx_reg);
+                                rax_holds.retain(|s| s != dst);
+                                if *bounds == kava_lower::BoundsCheck::Checked {
+                                    flags_cmp = None;
+                                } else {
+                                    kills_flags(&mut flags_cmp, *dst);
+                                }
+                                i += 2;
+                                continue;
+                            }
                         }
-                        arrays::emit_direct_elem_load(buf, dst_reg, *elem_ty, *ptr_reg, idx_reg);
-                        rax_holds.retain(|s| s != dst);
-                        if *bounds == kava_lower::BoundsCheck::Checked {
-                            flags_cmp = None;
-                        } else {
-                            kills_flags(&mut flags_cmp, *dst);
-                        }
-                        i += 2;
-                        continue;
                     }
+                }
+                if *elem_ty == ScalarType::F64 {
+                    arrays::emit_elem_addr_rdi(
+                        buf,
+                        *array,
+                        *elem_ty,
+                        *idx,
+                        *bounds,
+                        *hoisted_ptr,
+                        *hoisted_len,
+                        ctx.global_count,
+                        arr_base,
+                        alloc,
+                        rax_holds.contains(idx).then_some(*idx),
+                        oob_label,
+                    );
+                    if let Some(xr) = alloc.xmm_of(*dst) {
+                        f64::emit_movsd_load_rdi(buf, xr.num());
+                    } else {
+                        f64::emit_movsd_load_rdi(buf, 0);
+                        f64::emit_store_xmm(buf, 0, *dst, alloc);
+                    }
+                    rax_holds.clear();
+                    rax_holds.push(*idx);
+                    if *bounds == kava_lower::BoundsCheck::Checked {
+                        flags_cmp = None;
+                    } else {
+                        kills_flags(&mut flags_cmp, *dst);
+                    }
+                    i += 2;
+                    continue;
                 }
             }
         }
@@ -390,24 +490,41 @@ fn emit_instrs(
                 hoisted_ptr,
                 hoisted_len,
             } => {
-                if let (Some(ptr_reg), Some(idx_reg), Some(val_reg)) =
-                    (*hoisted_ptr, alloc.home_of(*idx), alloc.home_of(*val))
-                {
+                if let (Some(ptr_reg), Some(idx_reg)) = (*hoisted_ptr, alloc.home_of(*idx)) {
                     if *bounds == kava_lower::BoundsCheck::Proven || hoisted_len.is_some() {
-                        if *bounds == kava_lower::BoundsCheck::Checked {
-                            arrays::emit_direct_bounds_check(
-                                buf,
-                                idx_reg,
-                                hoisted_len.unwrap(),
-                                oob_label,
-                            );
+                        if let Some(val_reg) = alloc.home_of(*val) {
+                            if *bounds == kava_lower::BoundsCheck::Checked {
+                                arrays::emit_direct_bounds_check(
+                                    buf,
+                                    idx_reg,
+                                    hoisted_len.unwrap(),
+                                    oob_label,
+                                );
+                            }
+                            arrays::emit_direct_elem_store(buf, val_reg, *elem_ty, ptr_reg, idx_reg);
+                            if *bounds == kava_lower::BoundsCheck::Checked {
+                                flags_cmp = None;
+                            }
+                            i += 1;
+                            continue;
+                        } else if *elem_ty == ScalarType::F64 {
+                            if let Some(xr) = alloc.xmm_of(*val) {
+                                if *bounds == kava_lower::BoundsCheck::Checked {
+                                    arrays::emit_direct_bounds_check(
+                                        buf,
+                                        idx_reg,
+                                        hoisted_len.unwrap(),
+                                        oob_label,
+                                    );
+                                }
+                                arrays::emit_direct_f64_store(buf, xr, ptr_reg, idx_reg);
+                                if *bounds == kava_lower::BoundsCheck::Checked {
+                                    flags_cmp = None;
+                                }
+                                i += 1;
+                                continue;
+                            }
                         }
-                        arrays::emit_direct_elem_store(buf, val_reg, *elem_ty, ptr_reg, idx_reg);
-                        if *bounds == kava_lower::BoundsCheck::Checked {
-                            flags_cmp = None;
-                        }
-                        i += 1;
-                        continue;
                     }
                 }
                 arrays::emit_elem_addr_rdi(
@@ -424,12 +541,23 @@ fn emit_instrs(
                     rax_holds.contains(idx).then_some(*idx),
                     oob_label,
                 );
-                if *idx != *val {
-                    emit_load_rax(buf, *val, alloc);
+                if *elem_ty == ScalarType::F64 {
+                    if let Some(xr) = alloc.xmm_of(*val) {
+                        f64::emit_movsd_store_rdi(buf, xr.num());
+                    } else {
+                        f64::emit_load_xmm(buf, 0, *val, alloc);
+                        f64::emit_movsd_store_rdi(buf, 0);
+                    }
+                    rax_holds.clear();
+                    rax_holds.push(*idx);
+                } else {
+                    if *idx != *val {
+                        emit_load_rax(buf, *val, alloc);
+                    }
+                    arrays::emit_elem_store_rax(buf, *elem_ty);
+                    rax_holds.clear();
+                    rax_holds.push(*val);
                 }
-                arrays::emit_elem_store_rax(buf, *elem_ty);
-                rax_holds.clear();
-                rax_holds.push(*val);
                 if *bounds == kava_lower::BoundsCheck::Checked {
                     flags_cmp = None;
                 }
@@ -445,6 +573,9 @@ fn emit_instrs(
                 if let Some(reg) = alloc.home_of(*val) {
                     let rex = if reg.is_ext() { 0x4d } else { 0x4c };
                     buf.emit_bytes(&[rex, 0x89, 0xc2 | (reg.low_bits() << 3)]); // mov r10, home
+                } else if let Some(xr) = alloc.xmm_of(*val) {
+                    let p = rex(true, xr.is_ext(), false, true);
+                    buf.emit_bytes(&[0x66, p, 0x0f, 0x7e, 0xc2 | (xr.low_bits() << 3)]); // movq r10, xmm
                 } else {
                     let disp = -i32::try_from(val.offset_bytes()).expect("slot fits i32");
                     buf.emit_bytes(&[0x4c, 0x8b, 0x95]); // mov r10, [rbp - val_slot]
@@ -506,6 +637,10 @@ fn emit_instrs(
                         } else {
                             buf.emit_bytes(&[0x50 | reg.low_bits()]); // push rsi
                         }
+                    } else if let Some(xr) = alloc.xmm_of(*slot) {
+                        let p = rex(true, xr.is_ext(), false, false);
+                        buf.emit_bytes(&[0x66, p, 0x0f, 0x7e, 0xc0 | (xr.low_bits() << 3)]); // movq rax, xmm
+                        buf.emit_bytes(&[0x50]); // push rax
                     } else {
                         let disp = -i32::try_from(slot.offset_bytes()).expect("slot fits i32");
                         buf.emit_bytes(&[0xff, 0xb5]); // push qword [rbp - slot]
@@ -761,9 +896,13 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
         let n_params = func.param_slots.len();
         for (p, &dst_slot) in func.param_slots.iter().enumerate() {
             let src_off = i32::try_from(16 + (n_params - 1 - p) * 8).expect("param off fits i32");
-            buf.emit_bytes(&[0x48, 0x8b, 0x85]); // mov rax, [rbp + src_off]
-            buf.emit_bytes(&src_off.to_le_bytes());
-            emit_store_rax(&mut buf, dst_slot, &alloc);
+            if let Some(xr) = alloc.xmm_of(dst_slot) {
+                f64::emit_load_xmm_param(&mut buf, xr, src_off);
+            } else {
+                buf.emit_bytes(&[0x48, 0x8b, 0x85]); // mov rax, [rbp + src_off]
+                buf.emit_bytes(&src_off.to_le_bytes());
+                emit_store_rax(&mut buf, dst_slot, &alloc);
+            }
         }
 
         emit_blocks(&mut buf, &func.blocks, func.arr_base_slot, &alloc, &mut ctx);

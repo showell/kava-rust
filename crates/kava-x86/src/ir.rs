@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use kava_lower::{ArrayGlobalId, ArrayRef, BoundsCheck, FuncId, GlobalId, OverflowCheck};
 use kava_vocab::{BinOp, F64Op, Id, IntegerType, PrimaryMap, Relation, Rounding, ScalarType};
 
@@ -141,6 +143,7 @@ pub(crate) struct Block {
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub(crate) struct Func {
     pub(crate) param_slots: Vec<FrameSlot>,
+    pub(crate) f64_slots: BTreeSet<FrameSlot>,
     pub(crate) arr_base_slot: FrameSlot,
     pub(crate) frame_bytes: u32,
     pub(crate) blocks: PrimaryMap<BlockId, Block>,

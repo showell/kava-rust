@@ -4,7 +4,7 @@ use kava_vocab::{Id, PrimaryMap};
 
 use crate::facts::{collect_facts, visit_instr_slots, visit_term_uses};
 use crate::ir::{Block, BlockId, Func, Instr, Rhs, Term};
-use crate::regs::{FrameSlot, HoistReg, HomeReg, RegAlloc};
+use crate::regs::{FrameSlot, HoistReg, HomeReg, RegAlloc, XmmReg};
 
 fn resolve_copy(copies: &BTreeMap<FrameSlot, FrameSlot>, mut slot: FrameSlot) -> FrameSlot {
     while let Some(&next) = copies.get(&slot) {
@@ -272,9 +272,25 @@ pub(crate) fn allocate_func(func: &Func) -> RegAlloc {
     }
 
     let mut homes: BTreeMap<FrameSlot, HomeReg> = BTreeMap::new();
+    let mut xmm_homes: BTreeMap<FrameSlot, XmmReg> = BTreeMap::new();
     for (slot, _) in ranked {
-        let crosses = facts.live_across_clobber.contains(&slot);
         let neighbors = facts.interference.get(&slot);
+        if func.f64_slots.contains(&slot) {
+            if facts.live_across_call.contains(&slot) {
+                continue;
+            }
+            for reg in XmmReg::ALL {
+                let conflict = neighbors.is_some_and(|ns| {
+                    ns.iter().any(|n| xmm_homes.get(n) == Some(&reg))
+                });
+                if !conflict {
+                    xmm_homes.insert(slot, reg);
+                    break;
+                }
+            }
+            continue;
+        }
+        let crosses = facts.live_across_clobber.contains(&slot);
         // Prefer caller-saved regs for short-lived non-crossing temps so
         // callee-saved r12..r14 stay available for values that cross calls.
         let candidates: Vec<HomeReg> = if crosses {
@@ -294,7 +310,7 @@ pub(crate) fn allocate_func(func: &Func) -> RegAlloc {
             }
         }
     }
-    RegAlloc::from_homes(homes)
+    RegAlloc::from_homes_and_xmm(homes, xmm_homes)
 }
 
 #[cfg(test)]
@@ -379,5 +395,50 @@ mod tests {
                 Instr::StoreSlot { slot: i_slot },
             ]
         );
+    }
+
+    #[test]
+    fn allocates_f64_slots_to_xmm_and_spills_across_calls() {
+        let f_keep = FrameSlot::from_index(0);
+        let f_tmp = FrameSlot::from_index(1);
+        let i_slot = FrameSlot::from_index(2);
+        let mut blocks = PrimaryMap::new();
+        blocks.push(Block {
+            instrs: vec![
+                Instr::F64Binary {
+                    op: kava_vocab::F64Op::Add,
+                    lhs: f_keep,
+                    rhs: f_tmp,
+                },
+                Instr::StoreSlot { slot: f_tmp },
+                Instr::Call {
+                    func: kava_lower::FuncId::from_index(0),
+                    arg_slots: vec![],
+                },
+                Instr::Binary {
+                    op: kava_vocab::BinOp::Add,
+                    ty: kava_vocab::IntegerType::I64,
+                    lhs: i_slot,
+                    rhs: Rhs::Imm32(1),
+                    overflow: kava_lower::OverflowCheck::Proven,
+                },
+                Instr::StoreSlot { slot: i_slot },
+            ],
+            term: Term::Return(Some(f_keep)),
+        });
+        let func = Func {
+            param_slots: vec![f_keep, f_tmp, i_slot],
+            f64_slots: [f_keep, f_tmp].into_iter().collect(),
+            arr_base_slot: FrameSlot::from_index(3),
+            frame_bytes: 32,
+            blocks,
+        };
+        let alloc = allocate_func(&func);
+        assert!(alloc.xmm_of(f_tmp).is_some());
+        assert!(alloc.home_of(f_tmp).is_none());
+        assert!(alloc.xmm_of(f_keep).is_none());
+        assert!(alloc.home_of(f_keep).is_none());
+        assert!(alloc.home_of(i_slot).is_some());
+        assert!(alloc.xmm_of(i_slot).is_none());
     }
 }
