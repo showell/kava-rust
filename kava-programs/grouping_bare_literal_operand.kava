@@ -1,0 +1,4 @@
+// A group inside an operation holds its literals to the bare-literal rule:
+// (3.5) is still 3.5 inside the product.
+const x: f64 = 2.0;
+print_line(x * (3.5));

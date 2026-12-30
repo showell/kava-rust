@@ -1,0 +1,6 @@
+// A ) after an if's condition closes nothing.
+const A: i64 = 1;
+const B: i64 = 2;
+if (A < B)) {
+  print_line(A);
+}

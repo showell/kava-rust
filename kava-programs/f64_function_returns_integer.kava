@@ -1,0 +1,5 @@
+// An f64 function never returns an integer; to_f64(n) converts it.
+function widened(n: i64): f64 {
+  return n;
+}
+print_line(widened(1));

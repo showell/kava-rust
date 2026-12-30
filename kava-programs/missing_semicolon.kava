@@ -1,0 +1,4 @@
+// Steve, 12-26: "just require a semicolon after every statement. The whole
+// Pascal silliness of not having a semicolon or comma or whatever just leads
+// to unnecessary diff churn"
+print_line(1)

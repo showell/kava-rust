@@ -1,0 +1,4 @@
+// Unary minus negates only i32, i64 and f64: a u8 has no negative.
+const N: u8 = 3;
+const M: u8 = -N;
+print_line(M);

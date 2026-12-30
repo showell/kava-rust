@@ -1,0 +1,5 @@
+let a: i32 = 1;
+let b: i64 = 2;
+if (a < b) {
+  print_line(a);
+}

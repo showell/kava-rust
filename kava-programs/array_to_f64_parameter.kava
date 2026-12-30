@@ -1,0 +1,6 @@
+// An array is never passed for an f64 parameter.
+const a: i64[] = [1];
+function half(x: f64): f64 {
+  return x / 2.0;
+}
+print_line(half(a));

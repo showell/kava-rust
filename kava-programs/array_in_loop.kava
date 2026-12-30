@@ -1,0 +1,5 @@
+let n: i64 = 0;
+while (n < 2) {
+  const a: i64[] = [n];
+  n = n + 1;
+}

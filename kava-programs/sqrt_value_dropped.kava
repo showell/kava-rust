@@ -1,0 +1,2 @@
+// sqrt gives a value, and a statement never drops one.
+sqrt(2.0);

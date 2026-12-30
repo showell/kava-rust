@@ -1,0 +1,7 @@
+// A ) after a while's condition closes nothing.
+const B: i64 = 2;
+let n: i64 = 0;
+while (n < B)) {
+  n = n + 1;
+}
+print_line(n);

@@ -1,0 +1,4 @@
+// array_alias: an array is bound only to a literal, for now.
+const a: u32[] = [1];
+const b: u32[] = a;
+print_line(b[0]);

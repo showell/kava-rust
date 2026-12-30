@@ -1,0 +1,5 @@
+// Types don't convert until kava has the function: nothing narrows an i64 to
+// an i32.
+const n: i64 = 7;
+const m: i32 = to_i32(n);
+print_line(m);

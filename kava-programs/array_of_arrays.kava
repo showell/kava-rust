@@ -1,0 +1,2 @@
+// array_of_arrays: an array holds integers or f64s, for now.
+const xs: u32[][] = [];

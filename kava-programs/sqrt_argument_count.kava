@@ -1,0 +1,3 @@
+// sqrt takes one argument.
+const x: f64 = sqrt(2.0, 1.0);
+print_line(x);

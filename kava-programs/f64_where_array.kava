@@ -1,0 +1,5 @@
+// An f64 never stands where an array is wanted.
+function total(values: i64[]): void {
+  print_line(values.length);
+}
+total(2.5);

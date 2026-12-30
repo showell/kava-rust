@@ -1,0 +1,3 @@
+// The expected side is a whole literal or typed arithmetic; 0 - 1 is neither.
+let c: i64 = 5;
+expect c == 0 - 1;

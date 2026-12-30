@@ -1,0 +1,2 @@
+// line takes f64s, and an f64 literal has a point: 200 is an integer.
+line(200, 0.0, 1.0, 1.0);

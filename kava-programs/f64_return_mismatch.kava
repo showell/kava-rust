@@ -1,0 +1,5 @@
+// An integer function never returns an f64.
+function rounded(x: f64): i64 {
+  return x;
+}
+print_line(rounded(1.0));

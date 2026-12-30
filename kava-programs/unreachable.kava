@@ -1,0 +1,5 @@
+function same(n: u8): u8 {
+  return n;
+  print_line(n);
+}
+print_line(same(1));

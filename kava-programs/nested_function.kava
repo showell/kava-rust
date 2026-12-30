@@ -1,0 +1,7 @@
+function outer(n: u8): u8 {
+  function inner(m: u8): u8 {
+    return m;
+  }
+  return n;
+}
+print_line(outer(1));

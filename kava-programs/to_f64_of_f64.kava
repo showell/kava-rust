@@ -1,0 +1,4 @@
+// to_f64(...) converts an integer; an f64 is already an f64.
+const x: f64 = 1.0;
+const y: f64 = to_f64(x);
+print_line(y);

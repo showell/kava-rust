@@ -1,0 +1,9 @@
+function same(n: u8): u8 {
+  if (n < 2) {
+    return n;
+  } else {
+    return n;
+  }
+  let m: u8 = n;
+}
+print_line(same(1));

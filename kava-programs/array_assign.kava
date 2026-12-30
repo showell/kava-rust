@@ -1,0 +1,5 @@
+// array_assign: an array is never assigned again, for now.
+const xs: u32[] = [1];
+const ys: u32[] = [2];
+xs = ys;
+print_line(xs[0]);

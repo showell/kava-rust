@@ -1,0 +1,5 @@
+// An f64 function gives a value, and a statement never drops one.
+function half(x: f64): f64 {
+  return x / 2.0;
+}
+half(3.0);

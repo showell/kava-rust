@@ -1,0 +1,3 @@
+// to_u32 takes one argument, the integer it widens.
+const x: u32 = to_u32(1, 2);
+print_line(x);

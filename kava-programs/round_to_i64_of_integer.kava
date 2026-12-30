@@ -1,0 +1,5 @@
+// round_to_i64 takes an f64: an integer needs no rounding, and kava has no
+// such conversion.
+const n: i64 = 3;
+const m: i64 = round_to_i64(n);
+print_line(m);

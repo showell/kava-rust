@@ -1,0 +1,2 @@
+// print takes one argument, as print_line does.
+print(1.0, 2.0);

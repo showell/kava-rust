@@ -1,0 +1,4 @@
+// A group still open at the index's ] is refused at its (.
+const XS: i64[] = [4, 5, 6];
+const I: i64 = 1;
+print_line(XS[(I]);

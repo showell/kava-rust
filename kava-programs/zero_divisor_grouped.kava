@@ -1,0 +1,4 @@
+// Dividing by a grouped literal 0 always traps, so it is refused, as
+// dividing by a bare 0 is.
+const X: i64 = 7;
+print_line(X / (0));

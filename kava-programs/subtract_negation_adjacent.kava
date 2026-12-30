@@ -1,0 +1,4 @@
+// Subtracting a negation is refused: x + y says it plainly.
+const X: i64 = 6;
+const Y: i64 = 4;
+print_line(X--Y);

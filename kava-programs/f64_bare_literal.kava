@@ -1,0 +1,4 @@
+// Inside an operation only 0.0, 1.0 and 2.0 stand bare, as only 0, 1 and 2
+// do for integers; any other number is a named const.
+const x: f64 = 2.0;
+print_line(x * 3.5);

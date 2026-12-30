@@ -1,0 +1,3 @@
+// An f64 literal never stands where an integer is wanted.
+const x: i64 = 0.5;
+print_line(x);

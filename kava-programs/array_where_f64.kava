@@ -1,0 +1,4 @@
+// An array never stands where an f64 is wanted.
+const a: i64[] = [1, 2, 3];
+const x: f64 = a;
+print_line(x);

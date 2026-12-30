@@ -1,0 +1,3 @@
+// A ) with no matching ( is refused at the ).
+const A: i64 = 1;
+print_line(A + A));

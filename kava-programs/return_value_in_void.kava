@@ -1,0 +1,5 @@
+function show(n: u8): void {
+  print_line(n);
+  return n;
+}
+show(1);

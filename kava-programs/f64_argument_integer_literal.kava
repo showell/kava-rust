@@ -1,0 +1,5 @@
+// An f64 parameter takes an f64 literal, which has a point: 3 is an integer.
+function half(x: f64): f64 {
+  return x / 2.0;
+}
+print_line(half(3));

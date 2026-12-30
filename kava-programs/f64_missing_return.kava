@@ -1,0 +1,7 @@
+// An f64 function returns on every path.
+function positive(x: f64): f64 {
+  if (x > 0.0) {
+    return x;
+  }
+}
+print_line(positive(1.0));

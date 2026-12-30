@@ -1,0 +1,4 @@
+function sum2(a: u8, b: u8): u8 {
+  return a + b;
+}
+print_line(sum2(1, 2, 256));

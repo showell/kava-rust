@@ -1,0 +1,6 @@
+// A parameter is a const: nothing assigns it.
+function bump(n: i64): i64 {
+  n = n + 1;
+  return n;
+}
+print_line(bump(1));

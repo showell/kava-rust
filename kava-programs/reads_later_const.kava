@@ -1,0 +1,6 @@
+// A function sees the top-level consts above it, never one below.
+function f(n: i64): i64 {
+  return n + LATER;
+}
+const LATER: i64 = 1;
+print_line(f(1));

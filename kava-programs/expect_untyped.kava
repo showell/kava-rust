@@ -1,0 +1,2 @@
+// The actual side gives the type, so it must have one.
+expect 1 == 1;

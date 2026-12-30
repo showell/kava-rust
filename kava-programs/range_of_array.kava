@@ -1,0 +1,4 @@
+const xs: i64[] = [1, 2];
+for (const x of xs) {
+  print_line(x);
+}

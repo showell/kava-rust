@@ -1,0 +1,9 @@
+// A void call where an array is wanted gives no value; it is no integer.
+const one: i64 = 1;
+function v(): void {
+  print_line(one);
+}
+function f(a: i64[]): i64 {
+  return a[0];
+}
+print_line(f(v()));

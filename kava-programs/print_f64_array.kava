@@ -1,0 +1,3 @@
+// print prints one integer or f64, never an array, an f64[] included.
+const a: f64[] = [1.0];
+print(a);

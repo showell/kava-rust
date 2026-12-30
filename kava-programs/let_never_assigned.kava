@@ -1,0 +1,4 @@
+// Steve, 12-26: "I agree with the zig approach": a let that nothing
+// assigns again is refused, so each binding has one right word.
+let x: i64 = 1;
+print_line(x);

@@ -1,0 +1,4 @@
+// A conversion gives its own type: to_i64 gives an i64, never an i32.
+const n: u8 = 3;
+const m: i32 = to_i64(n);
+print_line(m);

@@ -1,0 +1,6 @@
+// An i64[] is never passed where an f64[] is wanted.
+const xs: i64[] = [1];
+function f(a: f64[]): void {
+  a[0] = 2.0;
+}
+f(xs);

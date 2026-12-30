@@ -1,0 +1,3 @@
+// line gives no value, so a call to it stands only as a statement.
+const x: f64 = line(0.0, 0.0, 1.0, 1.0);
+print_line(x);

@@ -1,0 +1,9 @@
+// choose_array_mismatch: each branch of a choice of arrays holds the
+// parameter's element type.
+const xs: i64[] = [1];
+const ys: u32[] = [2];
+const n: i64 = 1;
+function first(a: i64[]): i64 {
+  return a[0];
+}
+print_line(first(n == 1 ? xs : ys));

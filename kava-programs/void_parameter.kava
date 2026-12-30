@@ -1,0 +1,4 @@
+function show(n: void): void {
+  return;
+}
+show();

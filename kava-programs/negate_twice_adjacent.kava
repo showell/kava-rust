@@ -1,0 +1,4 @@
+// A minus followed by a minus is refused, with no space between them.
+const X: i64 = 6;
+const Y: i64 = 4;
+print_line(--X);

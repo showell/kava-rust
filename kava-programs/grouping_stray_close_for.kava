@@ -1,0 +1,5 @@
+// A ) after a for's range closes nothing.
+const B: i64 = 2;
+for (const i of range(0, B))) {
+  print_line(i);
+}

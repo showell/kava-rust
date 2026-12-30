@@ -1,0 +1,4 @@
+// to_i64 widens an integer; an f64 is rounded by round_to_i64, never by to_i64.
+const x: f64 = 2.5;
+const n: i64 = to_i64(x);
+print_line(n);

@@ -1,0 +1,4 @@
+// % is an integer operator; kava has no % for f64.
+const SEVEN: f64 = 7.0;
+const TWO: f64 = 2.0;
+print_line(SEVEN % TWO);

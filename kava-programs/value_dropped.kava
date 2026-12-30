@@ -1,0 +1,4 @@
+function f(n: i64): i64 {
+  return n;
+}
+f(3);

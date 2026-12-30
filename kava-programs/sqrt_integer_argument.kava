@@ -1,0 +1,4 @@
+// sqrt takes an f64; to_f64(n) converts an integer first.
+const n: i64 = 2;
+const root: f64 = sqrt(n);
+print_line(root);

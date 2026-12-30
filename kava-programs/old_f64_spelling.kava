@@ -1,0 +1,4 @@
+// f64 is a type, never a function: to_f64 converts an integer.
+const n: i64 = 7;
+const x: f64 = f64(n);
+print_line(x);

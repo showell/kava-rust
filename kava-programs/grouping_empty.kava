@@ -1,0 +1,3 @@
+// Empty parentheses group nothing.
+const A: i64 = 1;
+print_line(A + ());

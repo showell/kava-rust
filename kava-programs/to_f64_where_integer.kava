@@ -1,0 +1,4 @@
+// to_f64(...) gives an f64, so it never stands where an integer is wanted.
+const COUNT: u8 = 3;
+const LEG: i64 = to_f64(COUNT);
+print_line(LEG);

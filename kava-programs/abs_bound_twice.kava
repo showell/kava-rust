@@ -1,0 +1,4 @@
+// abs is bound by kava's library before the program begins, so no program
+// binds it again.
+const abs: f64 = 2.0;
+print_line(abs);

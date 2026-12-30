@@ -1,0 +1,6 @@
+function small(n: u8): u8 {
+  if (n < 2) {
+    return n;
+  }
+}
+print_line(small(1));

@@ -1,0 +1,3 @@
+// sqrt is bound before the program begins, so no program binds it again.
+const sqrt: f64 = 2.0;
+print_line(sqrt);

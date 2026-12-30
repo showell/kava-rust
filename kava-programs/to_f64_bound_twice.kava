@@ -1,0 +1,3 @@
+// to_f64 is bound before the program begins, so no program binds it again.
+const to_f64: f64 = 2.0;
+print_line(to_f64);

@@ -1,0 +1,8 @@
+// Nothing is hoisted: a function is called only below its definition.
+function f(n: i64): i64 {
+  return g(n);
+}
+function g(n: i64): i64 {
+  return n;
+}
+print_line(f(1));

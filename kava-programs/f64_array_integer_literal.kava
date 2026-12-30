@@ -1,0 +1,3 @@
+// An f64[] literal's elements are f64 literals, with a point: 2 is an integer.
+const a: f64[] = [1.0, 2];
+print_line(a[0]);

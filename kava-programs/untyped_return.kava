@@ -1,0 +1,4 @@
+function f(n: i64) {
+  return n;
+}
+print_line(f(1));

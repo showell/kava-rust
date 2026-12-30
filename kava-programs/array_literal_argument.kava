@@ -1,0 +1,5 @@
+// array_literal_argument: an array literal is only a const's value, for now.
+function first(a: u32[]): u32 {
+  return a[0];
+}
+print_line(first([1]));

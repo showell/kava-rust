@@ -1,0 +1,4 @@
+// A ( with no matching ) is refused at the (.
+const A: i64 = 1;
+const B: i64 = (A + A;
+print_line(B);

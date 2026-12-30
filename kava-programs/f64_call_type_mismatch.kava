@@ -1,0 +1,6 @@
+// An f64 function's value never stands where an integer is wanted.
+function half(x: f64): f64 {
+  return x / 2.0;
+}
+let y: i64 = half(1.0);
+print_line(y);

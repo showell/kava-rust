@@ -1,0 +1,8 @@
+// Steve, 12-26: "yes, refuse reusing a visible const's name. We may
+// revisit shadowing when and if we get to closures, but refusal for now
+// is by far the safest option."
+const n: i64 = 1000;
+function race(n: i64): i64 {
+  return n;
+}
+print_line(race(1));

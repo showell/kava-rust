@@ -1,0 +1,6 @@
+// An integer is never passed for an f64 parameter; to_f64(x) converts it.
+function half(x: f64): f64 {
+  return x / 2.0;
+}
+let x: i64 = 3;
+print_line(half(x));

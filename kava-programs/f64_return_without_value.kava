@@ -1,0 +1,5 @@
+// An f64 function's every return gives an f64.
+function half(x: f64): f64 {
+  return;
+}
+print_line(half(1.0));

@@ -1,0 +1,4 @@
+// An index is an integer, so an f64 never indexes an array.
+const a: i64[] = [1, 2, 3];
+const x: f64 = 1.0;
+print_line(a[x]);

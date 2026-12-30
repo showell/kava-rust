@@ -1,0 +1,5 @@
+// A ) right after return closes nothing.
+function nothing(): void {
+  return);
+}
+nothing();

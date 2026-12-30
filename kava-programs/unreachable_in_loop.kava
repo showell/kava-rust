@@ -1,0 +1,8 @@
+function first(n: u8): u8 {
+  while (n < 2) {
+    return n;
+    print_line(n);
+  }
+  return n;
+}
+print_line(first(1));

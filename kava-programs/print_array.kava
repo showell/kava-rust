@@ -1,0 +1,3 @@
+// print_line prints one integer or f64, never an array.
+const a: i64[] = [1];
+print_line(a);

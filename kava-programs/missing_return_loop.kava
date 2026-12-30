@@ -1,0 +1,8 @@
+// A loop never counts as returning: its condition may be false at the start.
+function count(n: u8): u8 {
+  const i: u8 = 0;
+  while (i < n) {
+    return i;
+  }
+}
+print_line(count(1));

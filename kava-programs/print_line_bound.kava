@@ -1,0 +1,2 @@
+let print_line: i64 = 1;
+print_line(print_line);

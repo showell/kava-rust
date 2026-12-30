@@ -1,0 +1,3 @@
+// line draws and gives no value, so its bare name is no value either.
+const x: f64 = line;
+print_line(x);

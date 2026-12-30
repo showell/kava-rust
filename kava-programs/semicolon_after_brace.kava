@@ -1,0 +1,5 @@
+// Steve, 12-26: "yes, no semicolon after }"
+function f(n: i64): i64 {
+  return n;
+};
+print_line(f(1));

@@ -1,0 +1,4 @@
+// A length is an i64, never an f64; to_f64(a.length) converts it.
+const a: i64[] = [1, 2, 3];
+const n: f64 = a.length;
+print_line(n);

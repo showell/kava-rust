@@ -1,0 +1,5 @@
+function f(): i64 {
+  const a: i64[] = [1];
+  return a[0];
+}
+print_line(f());

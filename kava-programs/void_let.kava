@@ -1,0 +1,2 @@
+let a: void = 1;
+print_line(a);

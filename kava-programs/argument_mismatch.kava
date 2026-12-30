@@ -1,0 +1,5 @@
+function twice(n: u8): u8 {
+  return n + n;
+}
+let x: i64 = 3;
+print_line(twice(x));

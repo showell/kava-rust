@@ -1,0 +1,4 @@
+// An f64 divides by an f64: 0 is an integer literal, so x / 0 is refused
+// where x / 0.0 gives an infinity.
+const x: f64 = 1.0;
+print_line(x / 0);

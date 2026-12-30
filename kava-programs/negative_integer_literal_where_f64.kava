@@ -1,0 +1,3 @@
+// An f64 literal has a point, negated or not: -1 is an integer.
+const x: f64 = -1;
+print_line(x);

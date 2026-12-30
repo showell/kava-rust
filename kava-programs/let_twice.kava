@@ -1,0 +1,2 @@
+// Steve, 12-26: "Let's refuse multiple lets for now."
+let i: i64 = 1; let i: i64 = 2;

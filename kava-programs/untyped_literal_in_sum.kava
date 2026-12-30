@@ -1,0 +1,5 @@
+// Steve, 12-26: "I consider `i = j + 10` to be a parsable program that we
+// refuse in the checker as under-typed."
+let j: i64 = 1;
+let i: i64 = j + 10;
+print_line(i);

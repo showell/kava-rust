@@ -1,0 +1,9 @@
+// A loop never counts as returning, however deep its return.
+function count(n: u8): u8 {
+  for (const i of range(0, n)) {
+    while (i < n) {
+      return i;
+    }
+  }
+}
+print_line(count(1));

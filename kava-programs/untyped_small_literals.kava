@@ -1,0 +1,4 @@
+// Steve, 12-26: "yes, keep 0 - 1 refused for now"; neither 0 nor 1 has a
+// typed partner, and only a whole literal takes the let's type.
+let m: i64 = 0 - 1;
+print_line(m);

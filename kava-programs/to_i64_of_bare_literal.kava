@@ -1,0 +1,3 @@
+// A conversion's argument has a type of its own: a bare 5 has none.
+const n: i64 = to_i64(5);
+print_line(n);

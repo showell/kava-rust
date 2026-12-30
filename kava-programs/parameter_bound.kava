@@ -1,0 +1,5 @@
+// A parameter may not reuse a name visible in its body.
+function fib(fib: i64): i64 {
+  return fib;
+}
+print_line(fib(1));

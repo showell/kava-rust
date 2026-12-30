@@ -1,0 +1,5 @@
+// array_return: a function returns an integer, an f64 or nothing, for now.
+const xs: u32[] = [1];
+function make(): u32[] {
+  return xs;
+}

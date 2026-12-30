@@ -1,0 +1,7 @@
+// a < b < c is refused, as Rust does; Python chains, C and JS read left to right.
+let a: i64 = 1;
+let b: i64 = 2;
+let c: i64 = 3;
+if (a < b < c) {
+  print_line(a);
+}

@@ -1,0 +1,8 @@
+// A let in an inner loop is refused as in any loop (let_in_loop).
+let n: i64 = 0;
+while (n < 2) {
+  for (const i of range(0, n)) {
+    let m: i64 = i;
+  }
+  n = n + 1;
+}

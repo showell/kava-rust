@@ -1,0 +1,3 @@
+// print is bound before the program begins, so no program binds it again.
+const print: f64 = 2.0;
+print_line(print);

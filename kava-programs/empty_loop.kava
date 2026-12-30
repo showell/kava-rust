@@ -1,0 +1,5 @@
+// Steve, 12-26: "I don't view it as major type-shape violation to represent a
+// non-empty list as a list and then just refuse zero-element lists or
+// too-large lists at the appropriate layer."
+let n: i64 = 0;
+while (n < 3) {}

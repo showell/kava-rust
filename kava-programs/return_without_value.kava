@@ -1,0 +1,4 @@
+function small(n: u8): u8 {
+  return;
+}
+print_line(small(1));

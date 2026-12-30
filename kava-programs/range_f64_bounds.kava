@@ -1,0 +1,6 @@
+// A range counts with an integer, so its bounds are never f64s.
+const LOW: f64 = 0.0;
+const HIGH: f64 = 2.0;
+for (const i of range(LOW, HIGH)) {
+  print_line(i);
+}

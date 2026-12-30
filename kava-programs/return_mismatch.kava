@@ -1,0 +1,4 @@
+function narrowed(n: i64): i32 {
+  return n;
+}
+print_line(narrowed(1));

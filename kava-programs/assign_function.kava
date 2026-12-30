@@ -1,0 +1,5 @@
+function f(n: i64): i64 {
+  return n;
+}
+f = 1;
+print_line(f(1));

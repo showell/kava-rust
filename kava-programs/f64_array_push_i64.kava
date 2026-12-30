@@ -1,0 +1,4 @@
+// An f64[] takes only f64s: an integer is never pushed onto one.
+const a: f64[] = [1.0];
+const x: i64 = 2;
+a.push(x);

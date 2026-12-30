@@ -1,0 +1,3 @@
+// to_u64 takes one argument, the integer it widens.
+const x: u64 = to_u64(1, 2);
+print_line(x);

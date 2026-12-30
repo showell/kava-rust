@@ -1,0 +1,4 @@
+function twice(n: u8): u8 {
+  return n + n;
+}
+let y: i64 = twice(1);

@@ -1,0 +1,4 @@
+// An f64[] holds f64s, so its element never stands where an integer is wanted.
+const xs: f64[] = [1.5];
+const b: i64 = xs[0];
+print_line(b);

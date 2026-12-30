@@ -1,0 +1,4 @@
+function first(a: u8,): u8 {
+  return a;
+}
+print_line(first(1));

@@ -1,0 +1,7 @@
+// array_assign_parameter: an array parameter is never assigned again, for now.
+const xs: u32[] = [1];
+const ys: u32[] = [2];
+function f(a: u32[]): void {
+  a = ys;
+}
+f(xs);

@@ -1,0 +1,8 @@
+// Steve, 12-26, a provisional refusal: "We could have `let` inside of loops
+// for kava when we have a motivating program for it. Until we do, and
+// especially until we actually support it, we refuse it."
+let n: i64 = 0;
+while (n < 3) {
+  let m: i64 = n;
+  n = n + 1;
+}
