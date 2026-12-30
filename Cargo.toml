@@ -5,7 +5,10 @@ members = [
     "crates/kava-vocab",
     "crates/kava-parse",
     "crates/kava-check",
+    "crates/kava-lower",
     "crates/kava-vm",
+    "crates/kava-wasm",
+    "crates/kava-x86",
     "crates/kava-cli",
 ]
 

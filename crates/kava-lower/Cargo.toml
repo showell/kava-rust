@@ -1,0 +1,9 @@
+[package]
+name = "kava-lower"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+kava-check = { path = "../kava-check" }
+kava-vocab = { path = "../kava-vocab" }

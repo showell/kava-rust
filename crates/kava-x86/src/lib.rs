@@ -1,0 +1,38 @@
+#![deny(dead_code, unused, unreachable_patterns)]
+
+mod elf;
+mod encode;
+mod ir;
+mod routines;
+mod select;
+
+use kava_lower::LowerProgram;
+
+pub fn emit(program: &LowerProgram) -> Vec<u8> {
+    let cfg = select::select(program);
+    let code = routines::encode(&cfg);
+    elf::wrap_executable(&code)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kava_lower::{IntValue, Op, Stmt};
+    use kava_vocab::Id;
+
+    #[test]
+    fn emits_elf64_header() {
+        let program = LowerProgram {
+            global_count: 0,
+            value_count: 1,
+            stmts: vec![
+                Stmt::Def(IntValue::from_index(0), Op::ConstI64(11)),
+                Stmt::PrintI64(IntValue::from_index(0)),
+            ],
+        };
+        let bytes = emit(&program);
+        assert_eq!(&bytes[0..4], b"\x7fELF");
+        assert_eq!(bytes[4], 2); // ELF64
+        assert!(bytes.len() > 120);
+    }
+}

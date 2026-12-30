@@ -3,6 +3,7 @@
 use std::env;
 use std::fs;
 use std::io::{self, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::process;
 
 const REFUSED_STATUS: i32 = 1;
@@ -10,7 +11,7 @@ const UNDECODABLE_STATUS: i32 = 2;
 const USAGE_STATUS: i32 = 2;
 
 fn usage() -> ! {
-    let _ = io::stderr().write_all(b"usage: kava-rust tokens FILE | vm FILE OUT | run-vm FILE\n");
+    let _ = io::stderr().write_all(b"usage: kava-rust tokens FILE | (vm|wasm|x86) FILE OUT | run-vm FILE\n");
     process::exit(USAGE_STATUS);
 }
 
@@ -24,6 +25,33 @@ fn read_bytes(path: &str) -> Vec<u8> {
         let _ = writeln!(io::stderr(), "kava-rust: cannot read {path}: {err}");
         process::exit(USAGE_STATUS);
     })
+}
+
+fn compile_checked(path: &str) -> kava_check::CheckedProgram {
+    let source = read_bytes(path);
+    let tokens = kava_lex::run(&source).unwrap_or_else(|r| refuse(&r.text()));
+    let program = kava_parse::run(&tokens).unwrap_or_else(|r| refuse(&r.text()));
+    kava_check::run(&program).unwrap_or_else(|r| refuse(&r.text()))
+}
+
+fn write_output(path: &str, bytes: &[u8], executable: bool) {
+    fs::write(path, bytes).unwrap_or_else(|err| {
+        let _ = writeln!(io::stderr(), "kava-rust: cannot write {path}: {err}");
+        process::exit(USAGE_STATUS);
+    });
+    if executable {
+        let mut perms = fs::metadata(path)
+            .unwrap_or_else(|err| {
+                let _ = writeln!(io::stderr(), "kava-rust: cannot stat {path}: {err}");
+                process::exit(USAGE_STATUS);
+            })
+            .permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(path, perms).unwrap_or_else(|err| {
+            let _ = writeln!(io::stderr(), "kava-rust: cannot chmod {path}: {err}");
+            process::exit(USAGE_STATUS);
+        });
+    }
 }
 
 fn main() {
@@ -44,15 +72,21 @@ fn main() {
             }
         }
         [_, cmd, path, out_path] if cmd == "vm" => {
-            let source = read_bytes(path);
-            let tokens = kava_lex::run(&source).unwrap_or_else(|r| refuse(&r.text()));
-            let program = kava_parse::run(&tokens).unwrap_or_else(|r| refuse(&r.text()));
-            let checked = kava_check::run(&program).unwrap_or_else(|r| refuse(&r.text()));
+            let checked = compile_checked(path);
             let bytes = kava_vm::emit(&checked);
-            fs::write(out_path, bytes).unwrap_or_else(|err| {
-                let _ = writeln!(io::stderr(), "kava-rust: cannot write {out_path}: {err}");
-                process::exit(USAGE_STATUS);
-            });
+            write_output(out_path, &bytes, false);
+        }
+        [_, cmd, path, out_path] if cmd == "wasm" => {
+            let checked = compile_checked(path);
+            let lowered = kava_lower::run(&checked);
+            let bytes = kava_wasm::emit(&lowered);
+            write_output(out_path, &bytes, false);
+        }
+        [_, cmd, path, out_path] if cmd == "x86" => {
+            let checked = compile_checked(path);
+            let lowered = kava_lower::run(&checked);
+            let bytes = kava_x86::emit(&lowered);
+            write_output(out_path, &bytes, true);
         }
         [_, cmd, path] if cmd == "run-vm" => {
             let bytes = read_bytes(path);
