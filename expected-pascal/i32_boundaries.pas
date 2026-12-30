@@ -21,11 +21,11 @@ begin
   g0 := t0;
   t1 := Int64($FFFFFFFF80000001);
   g1 := t1;
-  t2 := g0;
+  t2 := Int64($000000007FFFFFFE);
   t3 := Int64($0000000000000001);
   t4 := Add_narrow(t2, t3, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
   Print_signed_newline(t4);
-  t5 := g1;
+  t5 := Int64($FFFFFFFF80000001);
   t6 := Int64($0000000000000001);
   t7 := Subtract_narrow(t5, t6, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
   Print_signed_newline(t7);

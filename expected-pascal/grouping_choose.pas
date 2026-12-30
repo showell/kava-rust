@@ -40,25 +40,25 @@ begin
   g0 := t0;
   t1 := Int64($0000000000000003);
   g1 := t1;
-  t2 := g0;
-  t3 := g0;
-  t4 := g1;
+  t2 := Int64($0000000000000007);
+  t3 := Int64($0000000000000007);
+  t4 := Int64($0000000000000003);
   if Less_signed(t3, t4) then begin
-    t5 := g0;
+    t5 := Int64($0000000000000007);
     t7 := t5;
   end else begin
-    t6 := g1;
+    t6 := Int64($0000000000000003);
     t7 := t6;
   end;
   t8 := Add_i64(t2, t7, 'kava: i64 overflow'#10, 1);
   Print_signed_newline(t8);
-  t9 := g0;
-  t10 := g1;
+  t9 := Int64($0000000000000007);
+  t10 := Int64($0000000000000003);
   if Less_signed(t9, t10) then begin
-    t11 := g0;
+    t11 := Int64($0000000000000007);
     t13 := t11;
   end else begin
-    t12 := g1;
+    t12 := Int64($0000000000000003);
     t13 := t12;
   end;
   t14 := Int64($0000000000000002);

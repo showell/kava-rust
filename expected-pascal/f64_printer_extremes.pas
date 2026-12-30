@@ -42,18 +42,18 @@ begin
   g5 := t5;
   t6 := Int64($0010000000000000);
   g6 := t6;
-  t7 := g0;
+  t7 := Int64($3FF0000800000000);
   Print_f64_newline(t7);
-  t8 := g1;
+  t8 := Int64($7E37E43C8800759C);
   Print_f64_newline(t8);
-  t9 := g2;
+  t9 := Int64($0000000000000001);
   Print_f64_newline(t9);
-  t10 := g3;
+  t10 := Int64($3D06849B86A12B9B);
   Print_f64_newline(t10);
-  t11 := g4;
+  t11 := Int64($3FF0000000000009);
   Print_f64_newline(t11);
-  t12 := g5;
+  t12 := Int64($7FEFFFFFFFFFFFFF);
   Print_f64_newline(t12);
-  t13 := g6;
+  t13 := Int64($0010000000000000);
   Print_f64_newline(t13);
 end.

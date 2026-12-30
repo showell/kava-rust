@@ -43,7 +43,7 @@ begin
   g1 := t1;
   t2 := Int64($0000000000000001);
   g2 := t2;
-  t3 := g0;
+  t3 := Int64($0000000000000004);
   g3 := t3;
   while True do begin
     t4 := g2;
@@ -51,7 +51,7 @@ begin
     if not (Less_signed(t4, t5)) then Break;
     t6 := Int64($0000000000000001);
     g4 := t6;
-    t7 := g0;
+    t7 := Int64($0000000000000004);
     g5 := t7;
     while True do begin
       t8 := g4;
@@ -69,7 +69,7 @@ begin
       g4 := t16;
     end;
     t17 := g2;
-    t18 := g1;
+    t18 := Int64($000000000000000A);
     t19 := Multiply_i64(t17, t18, 'kava: i64 overflow'#10, 1);
     Print_signed_newline(t19);
     t20 := g2;

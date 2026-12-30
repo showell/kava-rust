@@ -17,7 +17,7 @@ begin
   g0 := t0;
   t1 := Int64($4004000000000000);
   Print_f64_newline(t1);
-  t2 := g0;
+  t2 := Int64($4004000000000000);
   t3 := Int64($4004000000000000);
   if not (Equal_f64(t2, t3)) then begin
     Diagnostic_text('kava: expect failed (line 6, column 1): got ');
@@ -27,6 +27,6 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t4 := g0;
+  t4 := Int64($4004000000000000);
   Print_f64_newline(t4);
 end.

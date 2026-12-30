@@ -66,23 +66,23 @@ begin
   t6 := Int64($0000000000000000);
   g4 := t6;
   t7 := g0;
-  t8 := g1;
+  t8 := Int64($3FF0000000000000);
   if Less_f64(t7, t8) then begin
-    t9 := g3;
+    t9 := Int64($0000000000000001);
     Print_signed_newline(t9);
   end else begin
-    t10 := g4;
+    t10 := Int64($0000000000000000);
     Print_signed_newline(t10);
   end;
   while True do begin
     t11 := g0;
     t12 := g0;
     if not (Equal_f64(t11, t12)) then Break;
-    t13 := g3;
+    t13 := Int64($0000000000000001);
     Print_signed_newline(t13);
   end;
   t14 := g0;
-  t15 := g1;
+  t15 := Int64($3FF0000000000000);
   if Greater_f64(t14, t15) then begin
     t16 := Int64($3FF0000000000000);
     t18 := t16;
@@ -94,27 +94,27 @@ begin
   t19 := g5;
   Print_f64_newline(t19);
   t20 := g0;
-  t21 := g1;
+  t21 := Int64($3FF0000000000000);
   if Greater_equal_f64(t20, t21) then begin
-    t22 := g1;
+    t22 := Int64($3FF0000000000000);
     t24 := t22;
   end else begin
-    t23 := g2;
+    t23 := Int64($4000000000000000);
     t24 := t23;
   end;
   Print_f64_newline(t24);
   t25 := g0;
-  t26 := g1;
+  t26 := Int64($3FF0000000000000);
   if Less_equal_f64(t25, t26) then begin
-    t27 := g3;
+    t27 := Int64($0000000000000001);
     t29 := t27;
   end else begin
-    t28 := g4;
+    t28 := Int64($0000000000000000);
     t29 := t28;
   end;
   Print_signed_newline(t29);
   t30 := g0;
-  t31 := g1;
+  t31 := Int64($3FF0000000000000);
   if Less_equal_f64(t30, t31) then begin
     t32 := Int64($0000000000000001);
     t34 := t32;
@@ -135,6 +135,6 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t38 := g2;
+  t38 := Int64($4000000000000000);
   Print_f64_newline(t38);
 end.

@@ -140,12 +140,12 @@ begin
   g1 := t1;
   t2 := Int64($0000000000000000);
   g2 := t2;
-  t3 := g1;
+  t3 := Int64($0000000000000001);
   t4 := Int64($0000000000000002);
   if Less_signed(t3, t4) then begin
     t5 := Int64($0000000000000000);
     g3 := t5;
-    t6 := g0;
+    t6 := Int64($0000000000000003);
     g4 := t6;
     while True do begin
       t7 := g3;
@@ -159,18 +159,18 @@ begin
       g3 := t12;
     end;
   end else begin
-    t13 := g1;
+    t13 := Int64($0000000000000001);
     Print_signed_newline(t13);
   end;
-  t14 := g1;
+  t14 := Int64($0000000000000001);
   t15 := Int64($0000000000000002);
   if Greater_signed(t14, t15) then begin
-    t16 := g1;
+    t16 := Int64($0000000000000001);
     Print_signed_newline(t16);
   end else begin
     while True do begin
       t17 := g2;
-      t18 := g0;
+      t18 := Int64($0000000000000003);
       if not (Less_signed(t17, t18)) then Break;
       t19 := g2;
       Print_signed_newline(t19);
@@ -182,7 +182,7 @@ begin
   end;
   t23 := g2;
   Print_signed_newline(t23);
-  t24 := g0;
+  t24 := Int64($0000000000000003);
   t25 := f0(t24);
   Print_signed_newline(t25);
   t26 := Int64($FFFFFFFFFFFFFFFE);

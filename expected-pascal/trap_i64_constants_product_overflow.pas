@@ -14,8 +14,8 @@ begin
   Size_f64_limbs(200);
   t0 := Int64($0000000100000000);
   g0 := t0;
-  t1 := g0;
-  t2 := g0;
+  t1 := Int64($0000000100000000);
+  t2 := Int64($0000000100000000);
   t3 := Multiply_i64(t1, t2, 'kava: i64 overflow'#10, 1);
   Print_signed_newline(t3);
 end.

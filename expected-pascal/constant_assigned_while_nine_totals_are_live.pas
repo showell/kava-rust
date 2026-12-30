@@ -148,9 +148,9 @@ begin
     t39 := Add_i64(t37, t38, 'kava: i64 overflow'#10, 1);
     l9 := t39;
     t40 := l10;
-    t41 := g1;
+    t41 := Int64($0000000000000003);
     if Equal_integer(t40, t41) then begin
-      t42 := g0;
+      t42 := Int64($0000000000000007);
       l5 := t42;
     end else begin
     end;

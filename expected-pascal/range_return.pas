@@ -124,11 +124,11 @@ begin
   t6 := f0(t5);
   Print_signed_newline(t6);
   t7 := Int64($0000000000000000);
-  t8 := g0;
+  t8 := Int64($0000000000000006);
   t9 := f1(t7, t8);
   Print_signed_newline(t9);
   t10 := Int64($0000000000000000);
-  t11 := g1;
+  t11 := Int64($0000000000000007);
   t12 := f1(t10, t11);
   Print_signed_newline(t12);
 end.

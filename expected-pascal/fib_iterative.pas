@@ -40,7 +40,7 @@ begin
   g4 := t4;
   while True do begin
     t5 := g3;
-    t6 := g4;
+    t6 := Int64($0000000000000010);
     if not (Less_signed(t5, t6)) then Break;
     t7 := g0;
     Print_signed_newline(t7);

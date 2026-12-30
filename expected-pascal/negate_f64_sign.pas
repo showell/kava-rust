@@ -27,10 +27,10 @@ begin
   t2 := Int64($0000000000000000);
   t3 := Divide_f64(t1, t2);
   g1 := t3;
-  t4 := g0;
+  t4 := Int64($0000000000000000);
   t5 := Negate_f64(t4);
   Print_f64_newline(t5);
-  t6 := g0;
+  t6 := Int64($0000000000000000);
   t7 := Negate_f64(t6);
   t8 := Negate_f64(t7);
   Print_f64_newline(t8);

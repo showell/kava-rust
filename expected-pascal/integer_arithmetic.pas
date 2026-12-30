@@ -287,16 +287,16 @@ begin
   g2 := t2;
   t3 := Int64($0000000000000004);
   g3 := t3;
-  t4 := g2;
+  t4 := Int64($0000000000000000);
   t5 := Int64($0000000000000001);
   t6 := Subtract_i64(t4, t5, 'kava: i64 overflow'#10, 1);
   g4 := t6;
-  t7 := g2;
-  t8 := g3;
+  t7 := Int64($0000000000000000);
+  t8 := Int64($0000000000000004);
   t9 := Subtract_i64(t7, t8, 'kava: i64 overflow'#10, 1);
   g5 := t9;
-  t10 := g0;
-  t11 := g1;
+  t10 := Int64($0000000000000007);
+  t11 := Int64($0000000000000003);
   t12 := Add_i64(t10, t11, 'kava: i64 overflow'#10, 1);
   t13 := Int64($000000000000000A);
   if not (Equal_integer(t12, t13)) then begin
@@ -307,8 +307,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t14 := g0;
-  t15 := g1;
+  t14 := Int64($0000000000000007);
+  t15 := Int64($0000000000000003);
   t16 := Subtract_i64(t14, t15, 'kava: i64 overflow'#10, 1);
   t17 := Int64($0000000000000004);
   if not (Equal_integer(t16, t17)) then begin
@@ -319,8 +319,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t18 := g0;
-  t19 := g1;
+  t18 := Int64($0000000000000007);
+  t19 := Int64($0000000000000003);
   t20 := Multiply_i64(t18, t19, 'kava: i64 overflow'#10, 1);
   t21 := Int64($0000000000000015);
   if not (Equal_integer(t20, t21)) then begin
@@ -331,8 +331,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t22 := g0;
-  t23 := g1;
+  t22 := Int64($0000000000000007);
+  t23 := Int64($0000000000000003);
   t24 := Divide_signed(t22, t23, Int64($8000000000000000), 'kava: i64 overflow'#10, 1, 'kava: division by zero'#10, 1);
   t25 := Int64($0000000000000002);
   if not (Equal_integer(t24, t25)) then begin
@@ -343,8 +343,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t26 := g0;
-  t27 := g1;
+  t26 := Int64($0000000000000007);
+  t27 := Int64($0000000000000003);
   t28 := Remainder_signed(t26, t27, 'kava: division by zero'#10, 1);
   t29 := Int64($0000000000000001);
   if not (Equal_integer(t28, t29)) then begin
@@ -355,8 +355,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t30 := g0;
-  t31 := g1;
+  t30 := Int64($0000000000000007);
+  t31 := Int64($0000000000000003);
   t32 := Int64($0000000000000002);
   t33 := Multiply_i64(t31, t32, 'kava: i64 overflow'#10, 1);
   t34 := Add_i64(t30, t33, 'kava: i64 overflow'#10, 1);
@@ -369,8 +369,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t36 := g1;
-  t37 := g0;
+  t36 := Int64($0000000000000003);
+  t37 := Int64($0000000000000007);
   t38 := Subtract_i64(t36, t37, 'kava: i64 overflow'#10, 1);
   g6 := t38;
   t39 := g6;
@@ -384,7 +384,7 @@ begin
     Diagnostic_end(1);
   end;
   t41 := g6;
-  t42 := g1;
+  t42 := Int64($0000000000000003);
   t43 := Divide_signed(t41, t42, Int64($8000000000000000), 'kava: i64 overflow'#10, 1, 'kava: division by zero'#10, 1);
   t44 := g4;
   if not (Equal_integer(t43, t44)) then begin
@@ -396,7 +396,7 @@ begin
     Diagnostic_end(1);
   end;
   t45 := g6;
-  t46 := g1;
+  t46 := Int64($0000000000000003);
   t47 := Remainder_signed(t45, t46, 'kava: division by zero'#10, 1);
   t48 := g4;
   if not (Equal_integer(t47, t48)) then begin
@@ -409,14 +409,14 @@ begin
   end;
   t49 := Int64($7FFFFFFFFFFFFFFF);
   g7 := t49;
-  t50 := g2;
-  t51 := g7;
+  t50 := Int64($0000000000000000);
+  t51 := Int64($7FFFFFFFFFFFFFFF);
   t52 := Subtract_i64(t50, t51, 'kava: i64 overflow'#10, 1);
   t53 := Int64($0000000000000001);
   t54 := Subtract_i64(t52, t53, 'kava: i64 overflow'#10, 1);
   g8 := t54;
   t55 := g8;
-  t56 := g7;
+  t56 := Int64($7FFFFFFFFFFFFFFF);
   t57 := Add_i64(t55, t56, 'kava: i64 overflow'#10, 1);
   t58 := g4;
   if not (Equal_integer(t57, t58)) then begin
@@ -427,7 +427,7 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t59 := g7;
+  t59 := Int64($7FFFFFFFFFFFFFFF);
   t60 := Int64($0000000000000001);
   t61 := Subtract_i64(t59, t60, 'kava: i64 overflow'#10, 1);
   t62 := Int64($7FFFFFFFFFFFFFFE);
@@ -459,16 +459,16 @@ begin
   g11 := t69;
   t70 := Int64($0000000000000004);
   g12 := t70;
-  t71 := g11;
+  t71 := Int64($0000000000000000);
   t72 := Int64($0000000000000001);
   t73 := Subtract_narrow(t71, t72, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
   g13 := t73;
-  t74 := g11;
-  t75 := g12;
+  t74 := Int64($0000000000000000);
+  t75 := Int64($0000000000000004);
   t76 := Subtract_narrow(t74, t75, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
   g14 := t76;
-  t77 := g9;
-  t78 := g10;
+  t77 := Int64($0000000000000007);
+  t78 := Int64($0000000000000003);
   t79 := Add_narrow(t77, t78, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
   t80 := Int64($000000000000000A);
   if not (Equal_integer(t79, t80)) then begin
@@ -479,8 +479,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t81 := g9;
-  t82 := g10;
+  t81 := Int64($0000000000000007);
+  t82 := Int64($0000000000000003);
   t83 := Subtract_narrow(t81, t82, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
   t84 := Int64($0000000000000004);
   if not (Equal_integer(t83, t84)) then begin
@@ -491,8 +491,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t85 := g9;
-  t86 := g10;
+  t85 := Int64($0000000000000007);
+  t86 := Int64($0000000000000003);
   t87 := Multiply_narrow(t85, t86, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
   t88 := Int64($0000000000000015);
   if not (Equal_integer(t87, t88)) then begin
@@ -503,8 +503,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t89 := g9;
-  t90 := g10;
+  t89 := Int64($0000000000000007);
+  t90 := Int64($0000000000000003);
   t91 := Divide_signed(t89, t90, Int64($FFFFFFFF80000000), 'kava: i32 overflow'#10, 1, 'kava: division by zero'#10, 1);
   t92 := Int64($0000000000000002);
   if not (Equal_integer(t91, t92)) then begin
@@ -515,8 +515,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t93 := g9;
-  t94 := g10;
+  t93 := Int64($0000000000000007);
+  t94 := Int64($0000000000000003);
   t95 := Remainder_signed(t93, t94, 'kava: division by zero'#10, 1);
   t96 := Int64($0000000000000001);
   if not (Equal_integer(t95, t96)) then begin
@@ -527,8 +527,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t97 := g9;
-  t98 := g10;
+  t97 := Int64($0000000000000007);
+  t98 := Int64($0000000000000003);
   t99 := Int64($0000000000000002);
   t100 := Multiply_narrow(t98, t99, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
   t101 := Add_narrow(t97, t100, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
@@ -541,8 +541,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t103 := g10;
-  t104 := g9;
+  t103 := Int64($0000000000000003);
+  t104 := Int64($0000000000000007);
   t105 := Subtract_narrow(t103, t104, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
   g15 := t105;
   t106 := g15;
@@ -556,7 +556,7 @@ begin
     Diagnostic_end(1);
   end;
   t108 := g15;
-  t109 := g10;
+  t109 := Int64($0000000000000003);
   t110 := Divide_signed(t108, t109, Int64($FFFFFFFF80000000), 'kava: i32 overflow'#10, 1, 'kava: division by zero'#10, 1);
   t111 := g13;
   if not (Equal_integer(t110, t111)) then begin
@@ -568,7 +568,7 @@ begin
     Diagnostic_end(1);
   end;
   t112 := g15;
-  t113 := g10;
+  t113 := Int64($0000000000000003);
   t114 := Remainder_signed(t112, t113, 'kava: division by zero'#10, 1);
   t115 := g13;
   if not (Equal_integer(t114, t115)) then begin
@@ -581,14 +581,14 @@ begin
   end;
   t116 := Int64($000000007FFFFFFF);
   g16 := t116;
-  t117 := g11;
-  t118 := g16;
+  t117 := Int64($0000000000000000);
+  t118 := Int64($000000007FFFFFFF);
   t119 := Subtract_narrow(t117, t118, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
   t120 := Int64($0000000000000001);
   t121 := Subtract_narrow(t119, t120, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
   g17 := t121;
   t122 := g17;
-  t123 := g16;
+  t123 := Int64($000000007FFFFFFF);
   t124 := Add_narrow(t122, t123, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
   t125 := g13;
   if not (Equal_integer(t124, t125)) then begin
@@ -599,7 +599,7 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t126 := g16;
+  t126 := Int64($000000007FFFFFFF);
   t127 := Int64($0000000000000001);
   t128 := Subtract_narrow(t126, t127, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
   t129 := Int64($000000007FFFFFFE);
@@ -627,8 +627,8 @@ begin
   g18 := t134;
   t135 := Int64($0000000000000003);
   g19 := t135;
-  t136 := g18;
-  t137 := g19;
+  t136 := Int64($0000000000000007);
+  t137 := Int64($0000000000000003);
   t138 := Add_u64(t136, t137, 'kava: u64 overflow'#10, 1);
   t139 := Int64($000000000000000A);
   if not (Equal_integer(t138, t139)) then begin
@@ -639,8 +639,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t140 := g18;
-  t141 := g19;
+  t140 := Int64($0000000000000007);
+  t141 := Int64($0000000000000003);
   t142 := Subtract_u64(t140, t141, 'kava: u64 overflow'#10, 1);
   t143 := Int64($0000000000000004);
   if not (Equal_integer(t142, t143)) then begin
@@ -651,8 +651,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t144 := g18;
-  t145 := g19;
+  t144 := Int64($0000000000000007);
+  t145 := Int64($0000000000000003);
   t146 := Multiply_u64(t144, t145, 'kava: u64 overflow'#10, 1);
   t147 := Int64($0000000000000015);
   if not (Equal_integer(t146, t147)) then begin
@@ -663,8 +663,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t148 := g18;
-  t149 := g19;
+  t148 := Int64($0000000000000007);
+  t149 := Int64($0000000000000003);
   t150 := Divide_unsigned(t148, t149, 'kava: division by zero'#10, 1);
   t151 := Int64($0000000000000002);
   if not (Equal_integer(t150, t151)) then begin
@@ -675,8 +675,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t152 := g18;
-  t153 := g19;
+  t152 := Int64($0000000000000007);
+  t153 := Int64($0000000000000003);
   t154 := Remainder_unsigned(t152, t153, 'kava: division by zero'#10, 1);
   t155 := Int64($0000000000000001);
   if not (Equal_integer(t154, t155)) then begin
@@ -687,8 +687,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t156 := g18;
-  t157 := g19;
+  t156 := Int64($0000000000000007);
+  t157 := Int64($0000000000000003);
   t158 := Int64($0000000000000002);
   t159 := Multiply_u64(t157, t158, 'kava: u64 overflow'#10, 1);
   t160 := Add_u64(t156, t159, 'kava: u64 overflow'#10, 1);
@@ -703,8 +703,8 @@ begin
   end;
   t162 := Int64($FFFFFFFFFFFFFFFF);
   g20 := t162;
-  t163 := g20;
-  t164 := g18;
+  t163 := Int64($FFFFFFFFFFFFFFFF);
+  t164 := Int64($0000000000000007);
   t165 := Divide_unsigned(t163, t164, 'kava: division by zero'#10, 1);
   t166 := Int64($2492492492492492);
   if not (Equal_integer(t165, t166)) then begin
@@ -715,8 +715,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t167 := g20;
-  t168 := g18;
+  t167 := Int64($FFFFFFFFFFFFFFFF);
+  t168 := Int64($0000000000000007);
   t169 := Remainder_unsigned(t167, t168, 'kava: division by zero'#10, 1);
   t170 := Int64($0000000000000001);
   if not (Equal_integer(t169, t170)) then begin
@@ -727,7 +727,7 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t171 := g20;
+  t171 := Int64($FFFFFFFFFFFFFFFF);
   t172 := Int64($0000000000000001);
   t173 := Subtract_u64(t171, t172, 'kava: u64 overflow'#10, 1);
   t174 := Int64($FFFFFFFFFFFFFFFE);
@@ -743,8 +743,8 @@ begin
   g21 := t175;
   t176 := Int64($0000000000000003);
   g22 := t176;
-  t177 := g21;
-  t178 := g22;
+  t177 := Int64($0000000000000007);
+  t178 := Int64($0000000000000003);
   t179 := Add_narrow(t177, t178, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
   t180 := Int64($000000000000000A);
   if not (Equal_integer(t179, t180)) then begin
@@ -755,8 +755,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t181 := g21;
-  t182 := g22;
+  t181 := Int64($0000000000000007);
+  t182 := Int64($0000000000000003);
   t183 := Subtract_narrow(t181, t182, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
   t184 := Int64($0000000000000004);
   if not (Equal_integer(t183, t184)) then begin
@@ -767,8 +767,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t185 := g21;
-  t186 := g22;
+  t185 := Int64($0000000000000007);
+  t186 := Int64($0000000000000003);
   t187 := Multiply_narrow(t185, t186, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
   t188 := Int64($0000000000000015);
   if not (Equal_integer(t187, t188)) then begin
@@ -779,8 +779,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t189 := g21;
-  t190 := g22;
+  t189 := Int64($0000000000000007);
+  t190 := Int64($0000000000000003);
   t191 := Divide_unsigned(t189, t190, 'kava: division by zero'#10, 1);
   t192 := Int64($0000000000000002);
   if not (Equal_integer(t191, t192)) then begin
@@ -791,8 +791,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t193 := g21;
-  t194 := g22;
+  t193 := Int64($0000000000000007);
+  t194 := Int64($0000000000000003);
   t195 := Remainder_unsigned(t193, t194, 'kava: division by zero'#10, 1);
   t196 := Int64($0000000000000001);
   if not (Equal_integer(t195, t196)) then begin
@@ -803,8 +803,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t197 := g21;
-  t198 := g22;
+  t197 := Int64($0000000000000007);
+  t198 := Int64($0000000000000003);
   t199 := Int64($0000000000000002);
   t200 := Multiply_narrow(t198, t199, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
   t201 := Add_narrow(t197, t200, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
@@ -819,8 +819,8 @@ begin
   end;
   t203 := Int64($00000000FFFFFFFF);
   g23 := t203;
-  t204 := g23;
-  t205 := g21;
+  t204 := Int64($00000000FFFFFFFF);
+  t205 := Int64($0000000000000007);
   t206 := Divide_unsigned(t204, t205, 'kava: division by zero'#10, 1);
   t207 := Int64($0000000024924924);
   if not (Equal_integer(t206, t207)) then begin
@@ -831,8 +831,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t208 := g23;
-  t209 := g21;
+  t208 := Int64($00000000FFFFFFFF);
+  t209 := Int64($0000000000000007);
   t210 := Remainder_unsigned(t208, t209, 'kava: division by zero'#10, 1);
   t211 := Int64($0000000000000003);
   if not (Equal_integer(t210, t211)) then begin
@@ -843,7 +843,7 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t212 := g23;
+  t212 := Int64($00000000FFFFFFFF);
   t213 := Int64($0000000000000001);
   t214 := Subtract_narrow(t212, t213, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
   t215 := Int64($00000000FFFFFFFE);
@@ -861,8 +861,8 @@ begin
   g25 := t217;
   t218 := Int64($0000000000000004);
   g26 := t218;
-  t219 := g24;
-  t220 := g25;
+  t219 := Int64($00000000000000C8);
+  t220 := Int64($0000000000000037);
   t221 := Add_narrow(t219, t220, Int64($0000000000000000), Int64($00000000000000FF), 'kava: u8 overflow'#10, 1);
   t222 := Int64($00000000000000FF);
   if not (Equal_integer(t221, t222)) then begin
@@ -873,8 +873,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t223 := g24;
-  t224 := g25;
+  t223 := Int64($00000000000000C8);
+  t224 := Int64($0000000000000037);
   t225 := Subtract_narrow(t223, t224, Int64($0000000000000000), Int64($00000000000000FF), 'kava: u8 overflow'#10, 1);
   t226 := Int64($0000000000000091);
   if not (Equal_integer(t225, t226)) then begin
@@ -885,8 +885,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t227 := g24;
-  t228 := g25;
+  t227 := Int64($00000000000000C8);
+  t228 := Int64($0000000000000037);
   t229 := Divide_unsigned(t227, t228, 'kava: division by zero'#10, 1);
   t230 := Int64($0000000000000003);
   if not (Equal_integer(t229, t230)) then begin
@@ -897,8 +897,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t231 := g24;
-  t232 := g25;
+  t231 := Int64($00000000000000C8);
+  t232 := Int64($0000000000000037);
   t233 := Remainder_unsigned(t231, t232, 'kava: division by zero'#10, 1);
   t234 := Int64($0000000000000023);
   if not (Equal_integer(t233, t234)) then begin
@@ -909,8 +909,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t235 := g25;
-  t236 := g26;
+  t235 := Int64($0000000000000037);
+  t236 := Int64($0000000000000004);
   t237 := Multiply_narrow(t235, t236, Int64($0000000000000000), Int64($00000000000000FF), 'kava: u8 overflow'#10, 1);
   t238 := Int64($00000000000000DC);
   if not (Equal_integer(t237, t238)) then begin
@@ -923,7 +923,7 @@ begin
   end;
   t239 := Int64($00000000000000FF);
   g27 := t239;
-  t240 := g27;
+  t240 := Int64($00000000000000FF);
   t241 := Int64($0000000000000001);
   t242 := Subtract_narrow(t240, t241, Int64($0000000000000000), Int64($00000000000000FF), 'kava: u8 overflow'#10, 1);
   t243 := Int64($00000000000000FE);

@@ -88,7 +88,7 @@ begin
     t19 := l7;
     if not (Less_signed(t18, t19)) then Break;
     t20 := l6;
-    t21 := g0;
+    t21 := Int64($0000000000000003);
     t22 := Multiply_i64(t20, t21, 'kava: i64 overflow'#10, 1);
     l8 := t22;
     t23 := l1;

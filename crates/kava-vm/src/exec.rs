@@ -334,8 +334,7 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                 cond_stmts,
                 cond,
                 body,
-                stable_arrays: _,
-                no_io: _,
+                facts: _,
             } => loop {
                 exec_stmts(st, cond_stmts, frame)?;
                 if !eval_cond(cond, frame) {

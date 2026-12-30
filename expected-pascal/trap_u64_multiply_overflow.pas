@@ -15,10 +15,10 @@ begin
   Size_f64_limbs(200);
   t0 := Int64($0000000100000000);
   g0 := t0;
-  t1 := g0;
+  t1 := Int64($0000000100000000);
   Print_unsigned_newline(t1);
-  t2 := g0;
-  t3 := g0;
+  t2 := Int64($0000000100000000);
+  t3 := Int64($0000000100000000);
   t4 := Multiply_u64(t2, t3, 'kava: u64 overflow'#10, 1);
   Print_unsigned_newline(t4);
 end.

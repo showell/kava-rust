@@ -66,10 +66,10 @@ fn collect_hoist_needs(stmts: &[Stmt], out: &mut BTreeMap<ArrayRef, bool>) {
             Stmt::While {
                 cond_stmts,
                 body,
-                stable_arrays,
+                facts,
                 ..
             } => {
-                for u in stable_arrays {
+                for u in &facts.stable_arrays {
                     let entry = out.entry(u.array).or_insert(false);
                     *entry = *entry || u.needs_len;
                 }
@@ -436,11 +436,10 @@ fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'_>) {
                 cond_stmts,
                 cond,
                 body,
-                stable_arrays,
-                no_io: _,
+                facts,
             } => {
                 let mut saved: Vec<(ArrayRef, Option<(u32, Option<u32>)>)> = Vec::new();
-                for u in stable_arrays {
+                for u in &facts.stable_arrays {
                     let prev = ctx.active_hoists.get(&u.array).copied();
                     let already_ok = matches!(prev, Some((_, len)) if !u.needs_len || len.is_some());
                     if already_ok {

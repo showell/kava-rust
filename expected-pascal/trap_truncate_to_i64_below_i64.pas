@@ -19,10 +19,10 @@ begin
   g0 := t0;
   t1 := Int64($C3E0000000000001);
   g1 := t1;
-  t2 := g0;
+  t2 := Int64($3FF0000000000000);
   t3 := Truncate_to_i64(t2, 'kava: no i64 for nan, an infinity or a value past i64'#10, 1);
   Print_signed_newline(t3);
-  t4 := g1;
+  t4 := Int64($C3E0000000000001);
   t5 := Truncate_to_i64(t4, 'kava: no i64 for nan, an infinity or a value past i64'#10, 1);
   Print_signed_newline(t5);
 end.

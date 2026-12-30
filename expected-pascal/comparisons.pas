@@ -950,14 +950,14 @@ begin
   g5 := t5;
   t6 := Int64($0000000000000000);
   g6 := t6;
-  t7 := g6;
-  t8 := g5;
+  t7 := Int64($0000000000000000);
+  t8 := Int64($7FFFFFFFFFFFFFFF);
   t9 := Subtract_i64(t7, t8, 'kava: i64 overflow'#10, 1);
   t10 := Int64($0000000000000001);
   t11 := Subtract_i64(t9, t10, 'kava: i64 overflow'#10, 1);
   g7 := t11;
-  t12 := g2;
-  t13 := g3;
+  t12 := Int64($0000000000000003);
+  t13 := Int64($0000000000000007);
   if not (Less_signed(t12, t13)) then begin
     Diagnostic_text('kava: expect failed (line 14, column 1): got ');
     Diagnostic_signed(t12);
@@ -966,8 +966,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t14 := g2;
-  t15 := g3;
+  t14 := Int64($0000000000000003);
+  t15 := Int64($0000000000000007);
   if not (Less_equal_signed(t14, t15)) then begin
     Diagnostic_text('kava: expect failed (line 15, column 1): got ');
     Diagnostic_signed(t14);
@@ -976,8 +976,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t16 := g3;
-  t17 := g2;
+  t16 := Int64($0000000000000007);
+  t17 := Int64($0000000000000003);
   if not (Greater_signed(t16, t17)) then begin
     Diagnostic_text('kava: expect failed (line 16, column 1): got ');
     Diagnostic_signed(t16);
@@ -986,8 +986,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t18 := g3;
-  t19 := g2;
+  t18 := Int64($0000000000000007);
+  t19 := Int64($0000000000000003);
   if not (Greater_equal_signed(t18, t19)) then begin
     Diagnostic_text('kava: expect failed (line 17, column 1): got ');
     Diagnostic_signed(t18);
@@ -996,8 +996,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t20 := g2;
-  t21 := g3;
+  t20 := Int64($0000000000000003);
+  t21 := Int64($0000000000000007);
   if not (Not_equal_integer(t20, t21)) then begin
     Diagnostic_text('kava: expect failed (line 18, column 1): got ');
     Diagnostic_signed(t20);
@@ -1006,8 +1006,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t22 := g2;
-  t23 := g4;
+  t22 := Int64($0000000000000003);
+  t23 := Int64($0000000000000003);
   if not (Equal_integer(t22, t23)) then begin
     Diagnostic_text('kava: expect failed (line 19, column 1): got ');
     Diagnostic_signed(t22);
@@ -1016,8 +1016,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t24 := g2;
-  t25 := g4;
+  t24 := Int64($0000000000000003);
+  t25 := Int64($0000000000000003);
   if not (Less_equal_signed(t24, t25)) then begin
     Diagnostic_text('kava: expect failed (line 20, column 1): got ');
     Diagnostic_signed(t24);
@@ -1026,8 +1026,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t26 := g2;
-  t27 := g4;
+  t26 := Int64($0000000000000003);
+  t27 := Int64($0000000000000003);
   if not (Greater_equal_signed(t26, t27)) then begin
     Diagnostic_text('kava: expect failed (line 21, column 1): got ');
     Diagnostic_signed(t26);
@@ -1037,7 +1037,7 @@ begin
     Diagnostic_end(1);
   end;
   t28 := g7;
-  t29 := g5;
+  t29 := Int64($7FFFFFFFFFFFFFFF);
   if not (Less_signed(t28, t29)) then begin
     Diagnostic_text('kava: expect failed (line 22, column 1): got ');
     Diagnostic_signed(t28);
@@ -1046,7 +1046,7 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t30 := g5;
+  t30 := Int64($7FFFFFFFFFFFFFFF);
   t31 := g7;
   if not (Greater_signed(t30, t31)) then begin
     Diagnostic_text('kava: expect failed (line 23, column 1): got ');
@@ -1066,8 +1066,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t34 := g5;
-  t35 := g5;
+  t34 := Int64($7FFFFFFFFFFFFFFF);
+  t35 := Int64($7FFFFFFFFFFFFFFF);
   if not (Greater_equal_signed(t34, t35)) then begin
     Diagnostic_text('kava: expect failed (line 25, column 1): got ');
     Diagnostic_signed(t34);
@@ -1076,8 +1076,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t36 := g5;
-  t37 := g5;
+  t36 := Int64($7FFFFFFFFFFFFFFF);
+  t37 := Int64($7FFFFFFFFFFFFFFF);
   if not (Less_equal_signed(t36, t37)) then begin
     Diagnostic_text('kava: expect failed (line 26, column 1): got ');
     Diagnostic_signed(t36);
@@ -1087,7 +1087,7 @@ begin
     Diagnostic_end(1);
   end;
   t38 := g7;
-  t39 := g5;
+  t39 := Int64($7FFFFFFFFFFFFFFF);
   if not (Not_equal_integer(t38, t39)) then begin
     Diagnostic_text('kava: expect failed (line 27, column 1): got ');
     Diagnostic_signed(t38);
@@ -1097,7 +1097,7 @@ begin
     Diagnostic_end(1);
   end;
   t40 := g7;
-  t41 := g5;
+  t41 := Int64($7FFFFFFFFFFFFFFF);
   if not (Less_equal_signed(t40, t41)) then begin
     Diagnostic_text('kava: expect failed (line 28, column 1): got ');
     Diagnostic_signed(t40);
@@ -1106,7 +1106,7 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t42 := g5;
+  t42 := Int64($7FFFFFFFFFFFFFFF);
   t43 := g7;
   if not (Greater_equal_signed(t42, t43)) then begin
     Diagnostic_text('kava: expect failed (line 29, column 1): got ');
@@ -1116,7 +1116,7 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t44 := g5;
+  t44 := Int64($7FFFFFFFFFFFFFFF);
   t45 := Int64($7FFFFFFFFFFFFFFF);
   if not (Equal_integer(t44, t45)) then begin
     Diagnostic_text('kava: expect failed (line 30, column 1): got ');
@@ -1126,8 +1126,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t46 := g2;
-  t47 := g3;
+  t46 := Int64($0000000000000003);
+  t47 := Int64($0000000000000007);
   if Greater_signed(t46, t47) then begin
     t48 := g0;
     t49 := Int64($0000000000000001);
@@ -1135,8 +1135,8 @@ begin
     g0 := t50;
   end else begin
   end;
-  t51 := g2;
-  t52 := g3;
+  t51 := Int64($0000000000000003);
+  t52 := Int64($0000000000000007);
   if Greater_equal_signed(t51, t52) then begin
     t53 := g0;
     t54 := Int64($0000000000000001);
@@ -1144,8 +1144,8 @@ begin
     g0 := t55;
   end else begin
   end;
-  t56 := g3;
-  t57 := g2;
+  t56 := Int64($0000000000000007);
+  t57 := Int64($0000000000000003);
   if Less_signed(t56, t57) then begin
     t58 := g0;
     t59 := Int64($0000000000000001);
@@ -1153,8 +1153,8 @@ begin
     g0 := t60;
   end else begin
   end;
-  t61 := g3;
-  t62 := g2;
+  t61 := Int64($0000000000000007);
+  t62 := Int64($0000000000000003);
   if Less_equal_signed(t61, t62) then begin
     t63 := g0;
     t64 := Int64($0000000000000001);
@@ -1162,8 +1162,8 @@ begin
     g0 := t65;
   end else begin
   end;
-  t66 := g2;
-  t67 := g3;
+  t66 := Int64($0000000000000003);
+  t67 := Int64($0000000000000007);
   if Equal_integer(t66, t67) then begin
     t68 := g0;
     t69 := Int64($0000000000000001);
@@ -1171,8 +1171,8 @@ begin
     g0 := t70;
   end else begin
   end;
-  t71 := g2;
-  t72 := g4;
+  t71 := Int64($0000000000000003);
+  t72 := Int64($0000000000000003);
   if Not_equal_integer(t71, t72) then begin
     t73 := g0;
     t74 := Int64($0000000000000001);
@@ -1180,8 +1180,8 @@ begin
     g0 := t75;
   end else begin
   end;
-  t76 := g2;
-  t77 := g4;
+  t76 := Int64($0000000000000003);
+  t77 := Int64($0000000000000003);
   if Less_signed(t76, t77) then begin
     t78 := g0;
     t79 := Int64($0000000000000001);
@@ -1189,8 +1189,8 @@ begin
     g0 := t80;
   end else begin
   end;
-  t81 := g2;
-  t82 := g4;
+  t81 := Int64($0000000000000003);
+  t82 := Int64($0000000000000003);
   if Greater_signed(t81, t82) then begin
     t83 := g0;
     t84 := Int64($0000000000000001);
@@ -1198,7 +1198,7 @@ begin
     g0 := t85;
   end else begin
   end;
-  t86 := g5;
+  t86 := Int64($7FFFFFFFFFFFFFFF);
   t87 := g7;
   if Less_signed(t86, t87) then begin
     t88 := g0;
@@ -1208,7 +1208,7 @@ begin
   end else begin
   end;
   t91 := g7;
-  t92 := g5;
+  t92 := Int64($7FFFFFFFFFFFFFFF);
   if Greater_signed(t91, t92) then begin
     t93 := g0;
     t94 := Int64($0000000000000001);
@@ -1216,7 +1216,7 @@ begin
     g0 := t95;
   end else begin
   end;
-  t96 := g5;
+  t96 := Int64($7FFFFFFFFFFFFFFF);
   t97 := g7;
   if Equal_integer(t96, t97) then begin
     t98 := g0;
@@ -1225,7 +1225,7 @@ begin
     g0 := t100;
   end else begin
   end;
-  t101 := g5;
+  t101 := Int64($7FFFFFFFFFFFFFFF);
   t102 := g7;
   if Less_equal_signed(t101, t102) then begin
     t103 := g0;
@@ -1235,7 +1235,7 @@ begin
   end else begin
   end;
   t106 := g7;
-  t107 := g5;
+  t107 := Int64($7FFFFFFFFFFFFFFF);
   if Greater_equal_signed(t106, t107) then begin
     t108 := g0;
     t109 := Int64($0000000000000001);
@@ -1243,8 +1243,8 @@ begin
     g0 := t110;
   end else begin
   end;
-  t111 := g2;
-  t112 := g3;
+  t111 := Int64($0000000000000003);
+  t112 := Int64($0000000000000007);
   if Less_signed(t111, t112) then begin
     t113 := g1;
     t114 := Int64($0000000000000001);

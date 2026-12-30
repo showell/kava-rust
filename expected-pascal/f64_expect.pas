@@ -46,8 +46,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t7 := g1;
-  t8 := g1;
+  t7 := Int64($3FE0000000000000);
+  t8 := Int64($3FE0000000000000);
   t9 := Add_f64(t7, t8);
   t10 := Int64($3FF0000000000000);
   if not (Equal_f64(t9, t10)) then begin
@@ -78,8 +78,8 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t15 := g1;
-  t16 := g1;
+  t15 := Int64($3FE0000000000000);
+  t16 := Int64($3FE0000000000000);
   if not (Less_equal_f64(t15, t16)) then begin
     Diagnostic_text('kava: expect failed (line 8, column 1): got ');
     Diagnostic_f64(t15);
@@ -88,7 +88,7 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t17 := g1;
+  t17 := Int64($3FE0000000000000);
   t18 := Int64($0000000000000000);
   if not (Greater_equal_f64(t17, t18)) then begin
     Diagnostic_text('kava: expect failed (line 9, column 1): got ');

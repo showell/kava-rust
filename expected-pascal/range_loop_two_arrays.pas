@@ -105,20 +105,20 @@ begin
   Make_array(0, [t3], 'kava: out of memory'#10, 1);
   t4 := Int64($0000000000000001);
   Make_array(1, [t4], 'kava: out of memory'#10, 1);
-  t5 := g2;
+  t5 := Int64($0000000000000001);
   g3 := t5;
   while True do begin
     t6 := g3;
-    t7 := g0;
+    t7 := Int64($00000000000003E8);
     if not (Less_signed(t6, t7)) then Break;
     t8 := g3;
     Push(Int64($0000000000000000), t8, 'kava: out of memory'#10, 1);
     t9 := g3;
-    t10 := g2;
+    t10 := Int64($0000000000000001);
     t11 := Add_i64(t9, t10, 'kava: i64 overflow'#10, 1);
     Push(Int64($0000000000000001), t11, 'kava: out of memory'#10, 1);
     t12 := g3;
-    t13 := g2;
+    t13 := Int64($0000000000000001);
     t14 := Add_i64(t12, t13, 'kava: i64 overflow'#10, 1);
     g3 := t14;
   end;
@@ -126,13 +126,13 @@ begin
   g4 := t15;
   while True do begin
     t16 := g4;
-    t17 := g1;
+    t17 := Int64($0000000000000003);
     if not (Less_signed(t16, t17)) then Break;
     t18 := Int64($0000000000000000);
     t19 := Int64($0000000000000001);
     f0(t18, t19);
     t20 := g4;
-    t21 := g2;
+    t21 := Int64($0000000000000001);
     t22 := Add_i64(t20, t21, 'kava: i64 overflow'#10, 1);
     g4 := t22;
   end;

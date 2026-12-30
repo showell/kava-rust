@@ -20,8 +20,8 @@ begin
   g0 := t0;
   t1 := Int64($000000000000000A);
   g1 := t1;
-  t2 := g1;
-  t3 := g0;
+  t2 := Int64($000000000000000A);
+  t3 := Int64($0000000000000001);
   t4 := Add_narrow(t2, t3, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
   g2 := t4;
   t5 := g2;

@@ -57,7 +57,7 @@ begin
   t2 := Int64($0000000000000002);
   Make_array(0, [t1, t2], 'kava: out of memory'#10, 1);
   t3 := Int64($0000000000000000);
-  t4 := g0;
+  t4 := Int64($0000000000000000);
   t5 := Int64($0000000000000001);
   t6 := Subtract_i64(t4, t5, 'kava: i64 overflow'#10, 1);
   f0(t3, t6);

@@ -123,7 +123,7 @@ begin
     t8 := g1;
     t9 := g1;
     t10 := Index(Int64($0000000000000000), t9, 'kava: index out of bounds'#10, 1);
-    t11 := g0;
+    t11 := Int64($000000000000000A);
     t12 := Multiply_i64(t10, t11, 'kava: i64 overflow'#10, 1);
     Assign_index(Int64($0000000000000000), t8, t12, 'kava: index out of bounds'#10, 1);
     t13 := g1;

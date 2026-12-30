@@ -17,7 +17,7 @@ begin
   g0 := t0;
   t1 := Int64($0000000000000001);
   g1 := t1;
-  t2 := g0;
+  t2 := Int64($FFFFFFFFFFFFFFFF);
   t3 := Int64($0000000000000001);
   if not (Less_unsigned(t2, t3)) then begin
     Diagnostic_text('kava: expect failed (line 3, column 1): got ');

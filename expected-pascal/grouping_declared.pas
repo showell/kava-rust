@@ -22,10 +22,10 @@ begin
   g1 := t1;
   t2 := Int64($BFE0000000000000);
   g2 := t2;
-  t3 := g0;
+  t3 := Int64($3FE0000000000000);
   Print_f64_newline(t3);
-  t4 := g1;
+  t4 := Int64($FFFFFFFFFFFFFFFE);
   Print_signed_newline(t4);
-  t5 := g2;
+  t5 := Int64($BFE0000000000000);
   Print_f64_newline(t5);
 end.

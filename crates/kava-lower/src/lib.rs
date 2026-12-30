@@ -1,7 +1,8 @@
 #![deny(dead_code, unused, unreachable_patterns)]
 
-use std::collections::BTreeMap;
+mod facts;
 
+pub use facts::{LoopArrayUse, LoopFacts};
 pub use kava_check::{
     ArrayGlobalId, ArrayParamId, ArrayRef, BoundsCheck, FuncId, GlobalId, LocalId, ParamSlot, Var,
 };
@@ -66,14 +67,6 @@ pub enum Op {
     },
 }
 
-/// An array referenced inside a loop whose header (`ptr`, `len`) is provably
-/// invariant across every iteration.
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
-pub struct LoopArrayUse {
-    pub array: ArrayRef,
-    pub needs_len: bool,
-}
-
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum Cond {
     Compare {
@@ -121,12 +114,7 @@ pub enum Stmt {
         cond_stmts: Vec<Stmt>,
         cond: Cond,
         body: Vec<Stmt>,
-        /// Non-empty when neither `cond_stmts` nor `body` contains `ArrayPush`
-        /// or any call (so every array's `ptr` and `len` are loop-invariant).
-        stable_arrays: Vec<LoopArrayUse>,
-        /// True when the loop also avoids `Print`, `Expect`, and `InitArray`,
-        /// allowing x86 to hold hoisted pointers in scratch registers.
-        no_io: bool,
+        facts: LoopFacts,
     },
     Expect {
         rel: Relation,
@@ -438,13 +426,12 @@ fn lower_stmts(
                 let lowered_cond = lower_cond(cond, values, &mut cond_stmts);
                 let mut lowered_body = Vec::new();
                 lower_stmts(body, values, &mut lowered_body);
-                let (stable_arrays, no_io) = analyze_loop(&cond_stmts, &lowered_body);
+                let facts = facts::analyze_loop(&cond_stmts, &lowered_body);
                 out.push(Stmt::While {
                     cond_stmts,
                     cond: lowered_cond,
                     body: lowered_body,
-                    stable_arrays,
-                    no_io,
+                    facts,
                 });
             }
             CheckedStmt::If {
@@ -506,97 +493,6 @@ fn lower_stmts(
     }
 }
 
-fn scan_loop_stmts(
-    stmts: &[Stmt],
-    arrays: &mut BTreeMap<ArrayRef, bool>,
-    can_grow: &mut bool,
-    no_io: &mut bool,
-) {
-    for stmt in stmts {
-        match stmt {
-            Stmt::Def(_, op) => match op {
-                Op::ArrayGet { array, bounds, .. } => {
-                    let entry = arrays.entry(*array).or_insert(false);
-                    if *bounds == BoundsCheck::Checked {
-                        *entry = true;
-                    }
-                }
-                Op::ArrayLen(array) => {
-                    arrays.insert(*array, true);
-                }
-                Op::Call { .. } => {
-                    *can_grow = true;
-                    *no_io = false;
-                }
-                Op::ConstBits(_)
-                | Op::LoadVar(_)
-                | Op::Binary { .. }
-                | Op::F64Binary { .. }
-                | Op::F64Negate(_)
-                | Op::Sqrt(_)
-                | Op::ToF64 { .. }
-                | Op::RoundToI64 { .. }
-                | Op::ArrayHandle(_) => {}
-            },
-            Stmt::ArraySet { array, bounds, .. } => {
-                let entry = arrays.entry(*array).or_insert(false);
-                if *bounds == BoundsCheck::Checked {
-                    *entry = true;
-                }
-            }
-            Stmt::ArrayPush { .. } => {
-                *can_grow = true;
-                *no_io = false;
-            }
-            Stmt::InitArray { .. } | Stmt::Expect { .. } | Stmt::Print { .. } => {
-                *no_io = false;
-            }
-            Stmt::CallVoid { .. } => {
-                *can_grow = true;
-                *no_io = false;
-            }
-            Stmt::IfElse {
-                then_stmts,
-                else_stmts,
-                ..
-            }
-            | Stmt::IfStmt {
-                then_stmts,
-                else_stmts,
-                ..
-            } => {
-                scan_loop_stmts(then_stmts, arrays, can_grow, no_io);
-                scan_loop_stmts(else_stmts, arrays, can_grow, no_io);
-            }
-            Stmt::While {
-                cond_stmts,
-                body,
-                ..
-            } => {
-                scan_loop_stmts(cond_stmts, arrays, can_grow, no_io);
-                scan_loop_stmts(body, arrays, can_grow, no_io);
-            }
-            Stmt::StoreVar(_, _) | Stmt::Return(_) => {}
-        }
-    }
-}
-
-fn analyze_loop(cond_stmts: &[Stmt], body: &[Stmt]) -> (Vec<LoopArrayUse>, bool) {
-    let mut arrays = BTreeMap::new();
-    let mut can_grow = false;
-    let mut no_io = true;
-    scan_loop_stmts(cond_stmts, &mut arrays, &mut can_grow, &mut no_io);
-    scan_loop_stmts(body, &mut arrays, &mut can_grow, &mut no_io);
-    if can_grow {
-        return (Vec::new(), false);
-    }
-    let uses = arrays
-        .into_iter()
-        .map(|(array, needs_len)| LoopArrayUse { array, needs_len })
-        .collect();
-    (uses, no_io)
-}
-
 pub fn run(program: &CheckedProgram) -> LowerProgram {
     let mut funcs = Vec::with_capacity(program.funcs.len());
     for func in &program.funcs {
@@ -617,13 +513,15 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
     let mut stmts = Vec::new();
     lower_stmts(&program.stmts, &mut main_values, &mut stmts);
 
-    LowerProgram {
+    let mut lowered = LowerProgram {
         global_count: program.global_count,
         array_count: program.array_count,
         funcs,
         main_value_count: main_values.len(),
         stmts,
-    }
+    };
+    facts::fold_const_globals(&mut lowered);
+    lowered
 }
 
 #[cfg(test)]
@@ -650,54 +548,5 @@ mod tests {
         let lowered = run(&checked);
         assert!(!lowered.funcs[0].returns_value);
         assert!(matches!(lowered.stmts[0], Stmt::CallVoid { .. }));
-    }
-
-    #[test]
-    fn summarizes_loop_array_stability() {
-        let a = ArrayRef::Param(ArrayParamId::from_index(0));
-        let b = ArrayRef::Param(ArrayParamId::from_index(1));
-        let idx = IntValue::from_index(0);
-        let stable_body = vec![
-            Stmt::Def(
-                idx,
-                Op::ArrayGet {
-                    array: a,
-                    elem_ty: ScalarType::Int(IntegerType::U32),
-                    index: idx,
-                    bounds: BoundsCheck::Proven,
-                },
-            ),
-            Stmt::ArraySet {
-                array: b,
-                elem_ty: ScalarType::Int(IntegerType::U32),
-                index: idx,
-                value: idx,
-                bounds: BoundsCheck::Checked,
-            },
-        ];
-        let (uses, no_io) = analyze_loop(&[], &stable_body);
-        assert!(no_io);
-        assert_eq!(
-            uses,
-            vec![
-                LoopArrayUse {
-                    array: a,
-                    needs_len: false,
-                },
-                LoopArrayUse {
-                    array: b,
-                    needs_len: true,
-                },
-            ]
-        );
-
-        let push_body = vec![Stmt::ArrayPush {
-            array: a,
-            elem_ty: ScalarType::Int(IntegerType::U32),
-            value: idx,
-        }];
-        let (uses2, no_io2) = analyze_loop(&[], &push_body);
-        assert!(uses2.is_empty());
-        assert!(!no_io2);
     }
 }

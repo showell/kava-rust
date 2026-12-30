@@ -42,7 +42,7 @@ begin
   Enter_call(1000, 'kava: call stack too deep'#10, 1);
   t0 := Int64($0000000000000001);
   l1 := t0;
-  t1 := g0;
+  t1 := Int64($0000000000000004);
   l2 := t1;
   while True do begin
     t2 := l1;
@@ -50,7 +50,7 @@ begin
     if not (Less_signed(t2, t3)) then Break;
     t4 := Int64($0000000000000001);
     l3 := t4;
-    t5 := g0;
+    t5 := Int64($0000000000000004);
     l4 := t5;
     while True do begin
       t6 := l3;
@@ -62,7 +62,7 @@ begin
       t11 := l0;
       if Equal_integer(t10, t11) then begin
         t12 := l1;
-        t13 := g1;
+        t13 := Int64($000000000000000A);
         t14 := Multiply_i64(t12, t13, 'kava: i64 overflow'#10, 1);
         t15 := l3;
         t16 := Add_i64(t14, t15, 'kava: i64 overflow'#10, 1);
@@ -118,7 +118,7 @@ begin
   Enter_call(1000, 'kava: call stack too deep'#10, 1);
   t0 := Int64($0000000000000000);
   l1 := t0;
-  t1 := g0;
+  t1 := Int64($0000000000000004);
   l2 := t1;
   while True do begin
     t2 := l1;
@@ -126,7 +126,7 @@ begin
     if not (Less_signed(t2, t3)) then Break;
     t4 := Int64($0000000000000000);
     l3 := t4;
-    t5 := g0;
+    t5 := Int64($0000000000000004);
     l4 := t5;
     while True do begin
       t6 := l3;
@@ -140,7 +140,7 @@ begin
       end else begin
       end;
       t10 := l1;
-      t11 := g1;
+      t11 := Int64($000000000000000A);
       t12 := Multiply_i64(t10, t11, 'kava: i64 overflow'#10, 1);
       t13 := l3;
       t14 := Add_i64(t12, t13, 'kava: i64 overflow'#10, 1);

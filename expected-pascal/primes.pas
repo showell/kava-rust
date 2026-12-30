@@ -77,7 +77,7 @@ begin
   g1 := t3;
   while True do begin
     t4 := g1;
-    t5 := g0;
+    t5 := Int64($000000000000003C);
     if not (Less_signed(t4, t5)) then Break;
     t6 := Int64($0000000000000000);
     Push(Int64($0000000000000000), t6, 'kava: out of memory'#10, 1);
@@ -90,7 +90,7 @@ begin
   g2 := t10;
   while True do begin
     t11 := g2;
-    t12 := g0;
+    t12 := Int64($000000000000003C);
     if not (Less_signed(t11, t12)) then Break;
     t13 := g2;
     t14 := Index(Int64($0000000000000000), t13, 'kava: index out of bounds'#10, 1);

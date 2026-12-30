@@ -21,10 +21,10 @@ begin
   g0 := t0;
   t1 := Int64($0000000000000005);
   g1 := t1;
-  t2 := g0;
+  t2 := Int64($0000000000000004);
   Print_signed_newline(t2);
-  t3 := g0;
-  t4 := g1;
+  t3 := Int64($0000000000000004);
+  t4 := Int64($0000000000000005);
   t5 := Add_i64(t3, t4, 'kava: i64 overflow'#10, 1);
   t6 := Int64($000000000000000A);
   if not (Equal_integer(t5, t6)) then begin
@@ -35,6 +35,6 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t7 := g1;
+  t7 := Int64($0000000000000005);
   Print_signed_newline(t7);
 end.

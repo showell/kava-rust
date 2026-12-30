@@ -92,7 +92,7 @@ begin
   g1 := t1;
   while True do begin
     t2 := g1;
-    t3 := g0;
+    t3 := Int64($000000000000000C);
     if not (Less_equal_signed(t2, t3)) then Break;
     t4 := g1;
     t5 := f0(t4);

@@ -265,8 +265,7 @@ fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
                 cond_stmts,
                 cond,
                 body,
-                stable_arrays: _,
-                no_io: _,
+                facts: _,
             } => {
                 out.push(TAG_STMT_WHILE);
                 write_stmts(out, cond_stmts);
@@ -606,8 +605,7 @@ impl<'a> Reader<'a> {
                     cond_stmts: self.read_stmts(c)?,
                     cond: self.read_cond(c)?,
                     body: self.read_stmts(c)?,
-                    stable_arrays: Vec::new(),
-                    no_io: false,
+                    facts: kava_lower::LoopFacts::empty(),
                 },
                 TAG_STMT_EXPECT => Stmt::Expect {
                     rel: self.relation()?,

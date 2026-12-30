@@ -23,7 +23,7 @@ begin
   g1 := t1;
   while True do begin
     t2 := g1;
-    t3 := g0;
+    t3 := Int64($4024000000000000);
     if not (Less_f64(t2, t3)) then Break;
     t4 := g1;
     t5 := Int64($4000000000000000);

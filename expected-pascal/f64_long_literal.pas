@@ -17,8 +17,8 @@ begin
   g0 := t0;
   t1 := Int64($3FF0000000000000);
   g1 := t1;
-  t2 := g0;
+  t2 := Int64($3FF0000000000001);
   Print_f64_newline(t2);
-  t3 := g1;
+  t3 := Int64($3FF0000000000000);
   Print_f64_newline(t3);
 end.

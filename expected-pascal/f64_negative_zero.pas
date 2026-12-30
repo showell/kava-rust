@@ -33,7 +33,7 @@ begin
   t0 := Int64($BFF0000000000000);
   g0 := t0;
   t1 := Int64($0000000000000000);
-  t2 := g0;
+  t2 := Int64($BFF0000000000000);
   t3 := Multiply_f64(t1, t2);
   g1 := t3;
   t4 := Int64($0000000000000000);
@@ -45,22 +45,22 @@ begin
   t7 := g1;
   Print_f64_newline(t7);
   t8 := g1;
-  t9 := g2;
+  t9 := Int64($0000000000000000);
   if Equal_f64(t8, t9) then begin
-    t10 := g3;
+    t10 := Int64($0000000000000001);
     t12 := t10;
   end else begin
-    t11 := g4;
+    t11 := Int64($0000000000000000);
     t12 := t11;
   end;
   Print_signed_newline(t12);
   t13 := g1;
-  t14 := g2;
+  t14 := Int64($0000000000000000);
   if Less_f64(t13, t14) then begin
-    t15 := g3;
+    t15 := Int64($0000000000000001);
     t17 := t15;
   end else begin
-    t16 := g4;
+    t16 := Int64($0000000000000000);
     t17 := t16;
   end;
   Print_signed_newline(t17);

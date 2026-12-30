@@ -1,82 +1,10 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use kava_lower::{ArrayRef, Cond, GlobalId, IntValue, LowerArg, LowerProgram, Op, ParamSlot, Stmt, Var};
+use kava_lower::{ArrayRef, Cond, LowerArg, LowerProgram, Op, ParamSlot, Stmt, Var};
 use kava_vocab::{PrimaryMap, Relation, ScalarType};
 
 use crate::ir::{Block, BlockId, Func, Instr, Program, Rhs, Term};
 use crate::regs::{FrameLayout, FrameSlot, HoistReg};
-
-fn collect_written_globals(stmts: &[Stmt], out: &mut BTreeMap<GlobalId, usize>) {
-    for stmt in stmts {
-        match stmt {
-            Stmt::StoreVar(Var::Global(g), _) => {
-                *out.entry(*g).or_insert(0) += 1;
-            }
-            Stmt::IfElse {
-                then_stmts,
-                else_stmts,
-                ..
-            }
-            | Stmt::IfStmt {
-                then_stmts,
-                else_stmts,
-                ..
-            } => {
-                collect_written_globals(then_stmts, out);
-                collect_written_globals(else_stmts, out);
-            }
-            Stmt::While {
-                cond_stmts, body, ..
-            } => {
-                collect_written_globals(cond_stmts, out);
-                collect_written_globals(body, out);
-            }
-            _ => {}
-        }
-    }
-}
-
-/// Finds top-level globals initialized once from a `ConstBits` literal in
-/// straight-line `main` code before any call/branch/loop and never rewritten.
-fn find_const_globals(program: &LowerProgram) -> BTreeMap<GlobalId, u64> {
-    let mut write_counts: BTreeMap<GlobalId, usize> = BTreeMap::new();
-    collect_written_globals(&program.stmts, &mut write_counts);
-    for func in &program.funcs {
-        collect_written_globals(&func.body, &mut write_counts);
-    }
-
-    let mut defs: BTreeMap<IntValue, u64> = BTreeMap::new();
-    let mut consts: BTreeMap<GlobalId, u64> = BTreeMap::new();
-    let mut banned: BTreeSet<GlobalId> = BTreeSet::new();
-    for (&g, &count) in &write_counts {
-        if count != 1 {
-            banned.insert(g);
-        }
-    }
-    for stmt in &program.stmts {
-        match stmt {
-            Stmt::Def(v, Op::ConstBits(bits)) => {
-                defs.insert(*v, *bits);
-            }
-            Stmt::Def(_, Op::Call { .. })
-            | Stmt::InitArray { .. }
-            | Stmt::ArrayPush { .. }
-            | Stmt::IfElse { .. }
-            | Stmt::IfStmt { .. }
-            | Stmt::While { .. }
-            | Stmt::CallVoid { .. } => break,
-            Stmt::StoreVar(Var::Global(g), v) => {
-                if !banned.contains(g) {
-                    if let Some(&bits) = defs.get(v) {
-                        consts.insert(*g, bits);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    consts
-}
 
 struct HoistState {
     active: BTreeMap<ArrayRef, (HoistReg, Option<HoistReg>)>,
@@ -189,7 +117,6 @@ fn select_stmts(
     stmts: &[Stmt],
     b: &mut CfgBuilder,
     hoist: &mut HoistState,
-    const_globals: &BTreeMap<GlobalId, u64>,
     fallthrough_term: Term,
 ) {
     let layout = b.layout;
@@ -203,11 +130,7 @@ fn select_stmts(
                         b.push(Instr::StoreSlot { slot: dst });
                     }
                     Op::LoadVar(Var::Global(g)) => {
-                        if let Some(&bits) = const_globals.get(g) {
-                            b.push(Instr::MovImm64 { bits });
-                        } else {
-                            b.push(Instr::LoadGlobal { id: *g });
-                        }
+                        b.push(Instr::LoadGlobal { id: *g });
                         b.push(Instr::StoreSlot { slot: dst });
                     }
                     Op::LoadVar(Var::Local(l)) => {
@@ -353,8 +276,8 @@ fn select_stmts(
                 let (rel, ty, lhs, rhs) = select_cond(cond, layout);
                 if let ScalarType::Int(it) = ty {
                     if is_pure_select_arm(then_stmts) && is_pure_select_arm(else_stmts) {
-                        select_stmts(then_stmts, b, hoist, const_globals, fallthrough_term.clone());
-                        select_stmts(else_stmts, b, hoist, const_globals, fallthrough_term.clone());
+                        select_stmts(then_stmts, b, hoist, fallthrough_term.clone());
+                        select_stmts(else_stmts, b, hoist, fallthrough_term.clone());
                         b.push(Instr::Select {
                             rel,
                             ty: it,
@@ -382,7 +305,7 @@ fn select_stmts(
                 });
 
                 b.switch_to(then_bb);
-                select_stmts(then_stmts, b, hoist, const_globals, fallthrough_term.clone());
+                select_stmts(then_stmts, b, hoist, fallthrough_term.clone());
                 b.push(Instr::LoadSlot {
                     slot: layout.value(*then_result),
                 });
@@ -392,7 +315,7 @@ fn select_stmts(
                 b.set_term(Term::Jump(join_bb));
 
                 b.switch_to(else_bb);
-                select_stmts(else_stmts, b, hoist, const_globals, fallthrough_term.clone());
+                select_stmts(else_stmts, b, hoist, fallthrough_term.clone());
                 b.push(Instr::LoadSlot {
                     slot: layout.value(*else_result),
                 });
@@ -421,7 +344,7 @@ fn select_stmts(
                         else_block: join_bb,
                     });
                     b.switch_to(then_bb);
-                    select_stmts(then_stmts, b, hoist, const_globals, fallthrough_term.clone());
+                    select_stmts(then_stmts, b, hoist, fallthrough_term.clone());
                     b.set_term(Term::Jump(join_bb));
                 } else {
                     let else_bb = b.new_block(fallthrough_term.clone());
@@ -434,11 +357,11 @@ fn select_stmts(
                         else_block: else_bb,
                     });
                     b.switch_to(then_bb);
-                    select_stmts(then_stmts, b, hoist, const_globals, fallthrough_term.clone());
+                    select_stmts(then_stmts, b, hoist, fallthrough_term.clone());
                     b.set_term(Term::Jump(join_bb));
 
                     b.switch_to(else_bb);
-                    select_stmts(else_stmts, b, hoist, const_globals, fallthrough_term.clone());
+                    select_stmts(else_stmts, b, hoist, fallthrough_term.clone());
                     b.set_term(Term::Jump(join_bb));
                 }
                 b.switch_to(join_bb);
@@ -447,13 +370,12 @@ fn select_stmts(
                 cond_stmts,
                 cond,
                 body,
-                stable_arrays,
-                no_io,
+                facts,
             } => {
                 let mut saved: Vec<(ArrayRef, Option<(HoistReg, Option<HoistReg>)>, Vec<HoistReg>)> =
                     Vec::new();
-                if *no_io {
-                    for u in stable_arrays {
+                if facts.pure_body {
+                    for u in &facts.stable_arrays {
                         let prev = hoist.active.get(&u.array).copied();
                         let already_ok =
                             matches!(prev, Some((_, len)) if !u.needs_len || len.is_some());
@@ -505,7 +427,7 @@ fn select_stmts(
                 b.set_term(Term::Jump(cond_bb));
 
                 b.switch_to(cond_bb);
-                select_stmts(cond_stmts, b, hoist, const_globals, fallthrough_term.clone());
+                select_stmts(cond_stmts, b, hoist, fallthrough_term.clone());
                 let (rel, ty, lhs, rhs) = select_cond(cond, layout);
                 b.set_term(Term::Branch {
                     rel,
@@ -517,7 +439,7 @@ fn select_stmts(
                 });
 
                 b.switch_to(body_bb);
-                select_stmts(body, b, hoist, const_globals, fallthrough_term.clone());
+                select_stmts(body, b, hoist, fallthrough_term.clone());
                 b.set_term(Term::Jump(cond_bb));
 
                 for (arr, prev, claimed) in saved.into_iter().rev() {
@@ -590,7 +512,6 @@ fn select_stmts(
 }
 
 pub(crate) fn select(program: &LowerProgram) -> Program {
-    let const_globals = find_const_globals(program);
     let mut funcs = Vec::with_capacity(program.funcs.len());
     for func in &program.funcs {
         let layout =
@@ -605,13 +526,7 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
             .collect();
         let mut builder = CfgBuilder::new(layout, Term::Return(None));
         let mut hoist = HoistState::new();
-        select_stmts(
-            &func.body,
-            &mut builder,
-            &mut hoist,
-            &const_globals,
-            Term::Return(None),
-        );
+        select_stmts(&func.body, &mut builder, &mut hoist, Term::Return(None));
         let mut blocks = builder.finish();
         crate::liveness::optimize_blocks(&mut blocks);
         funcs.push(Func {
@@ -625,13 +540,7 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
     let main_layout = FrameLayout::for_main(program.main_value_count);
     let mut main_builder = CfgBuilder::new(main_layout, Term::Exit);
     let mut main_hoist = HoistState::new();
-    select_stmts(
-        &program.stmts,
-        &mut main_builder,
-        &mut main_hoist,
-        &const_globals,
-        Term::Exit,
-    );
+    select_stmts(&program.stmts, &mut main_builder, &mut main_hoist, Term::Exit);
     let mut main_blocks = main_builder.finish();
     crate::liveness::optimize_blocks(&mut main_blocks);
 

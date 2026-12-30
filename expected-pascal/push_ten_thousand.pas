@@ -41,7 +41,7 @@ begin
   Make_array(0, [], 'kava: out of memory'#10, 1);
   t1 := Int64($0000000000000000);
   g1 := t1;
-  t2 := g0;
+  t2 := Int64($0000000000002710);
   g2 := t2;
   while True do begin
     t3 := g1;

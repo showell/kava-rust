@@ -184,7 +184,7 @@ begin
   l0 := t0;
   t1 := Int64($0000000000000000);
   l1 := t1;
-  t2 := g1;
+  t2 := Int64($00000000000003E8);
   l2 := t2;
   while True do begin
     t3 := l1;
@@ -192,7 +192,7 @@ begin
     if not (Less_signed(t3, t4)) then Break;
     t5 := Int64($0000000000000000);
     t6 := l1;
-    t7 := g2;
+    t7 := Int64($0000000000000003);
     t8 := Multiply_i64(t6, t7, 'kava: i64 overflow'#10, 1);
     t9 := Int64($0000000000000001);
     t10 := Int64($0000000000000000);
@@ -218,7 +218,7 @@ begin
   t26 := Int64($0000000000000002);
   t27 := Int64($0000000000000002);
   t28 := Index(Int64($0000000000000001), t27, 'kava: index out of bounds'#10, 1);
-  t29 := g3;
+  t29 := Int64($3EB0C6F7A0B5ED8D);
   t30 := Add_f64(t28, t29);
   Assign_index(Int64($0000000000000001), t26, t30, 'kava: index out of bounds'#10, 1);
   t31 := l0;
@@ -304,8 +304,8 @@ begin
   Make_array(2, [t11, t12, t13], 'kava: out of memory'#10, 1);
   t14 := Int64($0000000000000000);
   g8 := t14;
-  t15 := g1;
-  t16 := g2;
+  t15 := Int64($00000000000003E8);
+  t16 := Int64($0000000000000003);
   t17 := Multiply_i64(t15, t16, 'kava: i64 overflow'#10, 1);
   g9 := t17;
   while True do begin
@@ -313,12 +313,12 @@ begin
     t19 := g9;
     if not (Less_signed(t18, t19)) then Break;
     t20 := g8;
-    t21 := g5;
+    t21 := Int64($0000000000000011);
     t22 := Remainder_signed(t20, t21, 'kava: division by zero'#10, 1);
     t23 := To_f64_signed(t22);
-    t24 := g6;
+    t24 := Int64($4030000000000000);
     t25 := Divide_f64(t23, t24);
-    t26 := g7;
+    t26 := Int64($3FE0000000000000);
     t27 := Subtract_f64(t25, t26);
     Push(Int64($0000000000000000), t27, 'kava: out of memory'#10, 1);
     t28 := g8;
@@ -330,7 +330,7 @@ begin
   g10 := t31;
   t32 := Int64($0000000000000000);
   g11 := t32;
-  t33 := g0;
+  t33 := Int64($0000000000000028);
   g12 := t33;
   while True do begin
     t34 := g11;
@@ -346,7 +346,7 @@ begin
     g11 := t41;
   end;
   t42 := g10;
-  t43 := g4;
+  t43 := Int64($412E848000000000);
   t44 := Multiply_f64(t42, t43);
   t45 := Truncate_to_i64(t44, 'kava: no i64 for nan, an infinity or a value past i64'#10, 1);
   Print_signed_newline(t45);

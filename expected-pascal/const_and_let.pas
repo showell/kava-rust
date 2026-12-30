@@ -52,7 +52,7 @@ begin
     t3 := Int64($0000000000000000);
     if not (Greater_signed(t2, t3)) then Break;
     t4 := l3;
-    t5 := g0;
+    t5 := Int64($000000000000000A);
     t6 := Remainder_signed(t4, t5, 'kava: division by zero'#10, 1);
     l4 := t6;
     t7 := l2;
@@ -60,7 +60,7 @@ begin
     t9 := Add_i64(t7, t8, 'kava: i64 overflow'#10, 1);
     l2 := t9;
     t10 := l3;
-    t11 := g0;
+    t11 := Int64($000000000000000A);
     t12 := Divide_signed(t10, t11, Int64($8000000000000000), 'kava: i64 overflow'#10, 1, 'kava: division by zero'#10, 1);
     l3 := t12;
   end;
@@ -71,7 +71,7 @@ begin
     t15 := Int64($0000000000000000);
     if not (Greater_signed(t14, t15)) then Break;
     t16 := l3;
-    t17 := g0;
+    t17 := Int64($000000000000000A);
     t18 := Remainder_signed(t16, t17, 'kava: division by zero'#10, 1);
     l5 := t18;
     t19 := l2;
@@ -79,7 +79,7 @@ begin
     t21 := Add_i64(t19, t20, 'kava: i64 overflow'#10, 1);
     l2 := t21;
     t22 := l3;
-    t23 := g0;
+    t23 := Int64($000000000000000A);
     t24 := Divide_signed(t22, t23, Int64($8000000000000000), 'kava: i64 overflow'#10, 1, 'kava: division by zero'#10, 1);
     l3 := t24;
   end;
@@ -123,7 +123,7 @@ begin
     t7 := Int64($0000000000000000);
     if not (Greater_signed(t6, t7)) then Break;
     t8 := g2;
-    t9 := g0;
+    t9 := Int64($000000000000000A);
     t10 := Multiply_i64(t8, t9, 'kava: i64 overflow'#10, 1);
     g3 := t10;
     t11 := g3;

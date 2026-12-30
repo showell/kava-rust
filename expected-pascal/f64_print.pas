@@ -14,10 +14,10 @@ begin
   Size_f64_limbs(200);
   t0 := Int64($3FE0000000000000);
   g0 := t0;
-  t1 := g0;
+  t1 := Int64($3FE0000000000000);
   Print_f64(t1);
-  t2 := g0;
+  t2 := Int64($3FE0000000000000);
   Print_f64(t2);
-  t3 := g0;
+  t3 := Int64($3FE0000000000000);
   Print_f64_newline(t3);
 end.

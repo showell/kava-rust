@@ -63,7 +63,7 @@ begin
     t3 := l2;
     if not (Less_signed(t2, t3)) then Break;
     t4 := a0;
-    t5 := g0;
+    t5 := Int64($0000000000000001);
     f0(t4, t5);
     t6 := l1;
     t7 := Int64($0000000000000001);
@@ -90,7 +90,7 @@ begin
   t1 := Int64($0000000000000001);
   Make_array(0, [t1], 'kava: out of memory'#10, 1);
   t2 := Int64($0000000000000000);
-  t3 := g0;
+  t3 := Int64($0000000000000001);
   f1(t2, t3);
   t4 := Int64($0000000000000000);
   t5 := Index(Int64($0000000000000000), t4, 'kava: index out of bounds'#10, 1);

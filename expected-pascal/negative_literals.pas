@@ -29,13 +29,13 @@ begin
   g2 := t2;
   t3 := Int64($0000000000000005);
   g3 := t3;
-  t4 := g0;
+  t4 := Int64($8000000000000000);
   Print_signed_newline(t4);
-  t5 := g1;
+  t5 := Int64($FFFFFFFF80000000);
   Print_signed_newline(t5);
-  t6 := g2;
+  t6 := Int64($BFC5555555555549);
   Print_f64_newline(t6);
-  t7 := g3;
+  t7 := Int64($0000000000000005);
   t8 := Int64($FFFFFFFFFFFFFFFE);
   t9 := Multiply_i64(t7, t8, 'kava: i64 overflow'#10, 1);
   Print_signed_newline(t9);

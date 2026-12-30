@@ -92,7 +92,7 @@ begin
     t11 := Add_narrow(t9, t10, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
     l3 := t11;
     t12 := l3;
-    t13 := g0;
+    t13 := Int64($0000000000989680);
     if Greater_equal_unsigned(t12, t13) then begin
       t14 := Int64($0000000000000001);
       t16 := t14;
@@ -104,7 +104,7 @@ begin
     t17 := l1;
     t18 := l3;
     t19 := l0;
-    t20 := g0;
+    t20 := Int64($0000000000989680);
     t21 := Multiply_narrow(t19, t20, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
     t22 := Subtract_narrow(t18, t21, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
     Assign_index(a0, t17, t22, 'kava: index out of bounds'#10, 1);
@@ -127,7 +127,7 @@ begin
     t33 := Add_narrow(t31, t32, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
     l6 := t33;
     t34 := l6;
-    t35 := g0;
+    t35 := Int64($0000000000989680);
     if Greater_equal_unsigned(t34, t35) then begin
       t36 := Int64($0000000000000001);
       t38 := t36;
@@ -138,7 +138,7 @@ begin
     l0 := t38;
     t39 := l6;
     t40 := l0;
-    t41 := g0;
+    t41 := Int64($0000000000989680);
     t42 := Multiply_narrow(t40, t41, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
     t43 := Subtract_narrow(t39, t42, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
     Push(a0, t43, 'kava: out of memory'#10, 1);
@@ -222,7 +222,7 @@ var
   t8: Int64;
 begin
   Enter_call(1000, 'kava: call stack too deep'#10, 1);
-  t0 := g1;
+  t0 := Int64($00000000000F4240);
   l1 := t0;
   while True do begin
     t1 := l1;
@@ -231,12 +231,12 @@ begin
     t3 := l0;
     t4 := l1;
     if Less_unsigned(t3, t4) then begin
-      t5 := g3;
+      t5 := Int64($0000000000000000);
       Print_unsigned(t5);
     end else begin
     end;
     t6 := l1;
-    t7 := g2;
+    t7 := Int64($000000000000000A);
     t8 := Divide_unsigned(t6, t7, 'kava: division by zero'#10, 1);
     l1 := t8;
   end;

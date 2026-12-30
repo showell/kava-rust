@@ -22,11 +22,11 @@ begin
   t1 := Int64($0000000000000001);
   g1 := t1;
   t2 := Int64($0000000000000000);
-  t3 := g1;
+  t3 := Int64($0000000000000001);
   t4 := Subtract_i64(t2, t3, 'kava: i64 overflow'#10, 1);
   Print_signed_newline(t4);
   t5 := Int64($0000000000000000);
-  t6 := g0;
+  t6 := Int64($8000000000000000);
   t7 := Subtract_i64(t5, t6, 'kava: i64 overflow'#10, 1);
   Print_signed_newline(t7);
 end.

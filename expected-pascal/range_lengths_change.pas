@@ -142,7 +142,7 @@ begin
     if not (Less_signed(t6, t7)) then Break;
     t8 := g2;
     t9 := Index(Int64($0000000000000000), t8, 'kava: index out of bounds'#10, 1);
-    t10 := g0;
+    t10 := Int64($000000000000000A);
     t11 := Multiply_i64(t9, t10, 'kava: i64 overflow'#10, 1);
     Push(Int64($0000000000000000), t11, 'kava: out of memory'#10, 1);
     t12 := g2;
@@ -176,7 +176,7 @@ begin
   Make_array(1, [t29], 'kava: out of memory'#10, 1);
   t30 := Int64($0000000000000000);
   g6 := t30;
-  t31 := g1;
+  t31 := Int64($0000000000000003);
   g7 := t31;
   while True do begin
     t32 := g6;
@@ -215,7 +215,7 @@ begin
   Make_array(2, [t52], 'kava: out of memory'#10, 1);
   t53 := Int64($0000000000000000);
   g10 := t53;
-  t54 := g1;
+  t54 := Int64($0000000000000003);
   g11 := t54;
   while True do begin
     t55 := g10;

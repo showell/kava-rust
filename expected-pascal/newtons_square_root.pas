@@ -36,7 +36,7 @@ begin
   g2 := t2;
   while True do begin
     t3 := g2;
-    t4 := g0;
+    t4 := Int64($0000000000000005);
     if not (Less_signed(t3, t4)) then Break;
     t5 := g1;
     t6 := Int64($4000000000000000);

@@ -32,7 +32,7 @@ begin
   Size_f64_limbs(200);
   t0 := Int64($0000000000000064);
   g0 := t0;
-  t1 := g0;
+  t1 := Int64($0000000000000064);
   t2 := f0(t1);
   Print_unsigned_newline(t2);
   t3 := Int64($00000000000000C8);

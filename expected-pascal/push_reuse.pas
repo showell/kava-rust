@@ -91,7 +91,7 @@ begin
   g2 := t3;
   while True do begin
     t4 := g2;
-    t5 := g0;
+    t5 := Int64($0000000000000064);
     if not (Less_signed(t4, t5)) then Break;
     t6 := g2;
     Push(Int64($0000000000000000), t6, 'kava: out of memory'#10, 1);
@@ -104,7 +104,7 @@ begin
   g3 := t10;
   while True do begin
     t11 := g3;
-    t12 := g1;
+    t12 := Int64($00000000000003E8);
     if not (Less_signed(t11, t12)) then Break;
     t13 := Int64($0000000000000000);
     f0(t13);

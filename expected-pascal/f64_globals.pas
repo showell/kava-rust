@@ -14,11 +14,11 @@ var
   t3: Int64;
 begin
   Enter_call(1000, 'kava: call stack too deep'#10, 1);
-  t0 := g0;
-  t1 := g0;
+  t0 := Int64($3FE0000000000000);
+  t1 := Int64($3FE0000000000000);
   t2 := Add_f64(t0, t1);
   Print_f64_newline(t2);
-  t3 := g0;
+  t3 := Int64($3FE0000000000000);
   Print_f64_newline(t3);
   Leave_call;
 end;

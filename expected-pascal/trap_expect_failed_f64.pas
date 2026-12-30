@@ -21,10 +21,10 @@ begin
   g0 := t0;
   t1 := Int64($3FC999999999999A);
   g1 := t1;
-  t2 := g1;
+  t2 := Int64($3FC999999999999A);
   Print_f64_newline(t2);
-  t3 := g0;
-  t4 := g1;
+  t3 := Int64($3FB999999999999A);
+  t4 := Int64($3FC999999999999A);
   t5 := Add_f64(t3, t4);
   t6 := Int64($3FD3333333333333);
   if not (Equal_f64(t5, t6)) then begin
@@ -35,6 +35,6 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t7 := g0;
+  t7 := Int64($3FB999999999999A);
   Print_f64_newline(t7);
 end.
