@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use kava_lower::{ArrayParamId, IntValue, LocalId};
 use kava_vocab::Id;
 
@@ -13,6 +15,58 @@ impl FrameSlot {
 
     pub(crate) fn offset_bytes(self) -> u32 {
         self.0
+    }
+}
+
+/// Callee-saved general-purpose registers preserved by every x86 runtime helper
+/// (arith, arrays, f64, print). R15 is permanently reserved for call depth.
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+pub(crate) enum HomeReg {
+    R12,
+    R13,
+    R14,
+}
+
+impl HomeReg {
+    pub(crate) const ALL: [HomeReg; 3] = [HomeReg::R12, HomeReg::R13, HomeReg::R14];
+
+    pub(crate) const fn low_bits(self) -> u8 {
+        match self {
+            HomeReg::R12 => 4,
+            HomeReg::R13 => 5,
+            HomeReg::R14 => 6,
+        }
+    }
+}
+
+/// Maps hot scalar `FrameSlot`s to callee-saved home registers (`r12`..`r14`).
+#[derive(Clone, Default, Debug)]
+pub(crate) struct RegAlloc {
+    homes: BTreeMap<FrameSlot, HomeReg>,
+    used: Vec<HomeReg>,
+}
+
+impl RegAlloc {
+    pub(crate) fn empty() -> Self {
+        Self::default()
+    }
+
+    pub(crate) fn from_homes(homes: BTreeMap<FrameSlot, HomeReg>) -> Self {
+        let mut used = Vec::new();
+        for reg in HomeReg::ALL {
+            if homes.values().any(|&r| r == reg) {
+                used.push(reg);
+            }
+        }
+        Self { homes, used }
+    }
+
+    pub(crate) fn home_of(&self, slot: FrameSlot) -> Option<HomeReg> {
+        self.homes.get(&slot).copied()
+    }
+
+    pub(crate) fn used_regs(&self) -> &[HomeReg] {
+        &self.used
     }
 }
 

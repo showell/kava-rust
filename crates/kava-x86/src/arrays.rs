@@ -1,10 +1,11 @@
 use kava_lower::ArrayRef;
 use kava_vocab::{Id, IntegerType, ScalarType};
 
-use crate::arith::emit_load_rbp_slot;
+use crate::arith::emit_load_rax;
 use crate::elf::{DATA_VADDR, HEAP_BYTES};
 use crate::encode::CodeBuf;
 use crate::f64::ARRAY_HEADERS_OFFSET;
+use crate::regs::{FrameSlot, RegAlloc};
 
 pub(crate) const ARRAY_HEADER_BYTES: u64 = 24; // [ptr: u64, len: u64, cap: u64]
 
@@ -46,13 +47,14 @@ pub(crate) fn emit_elem_addr_rdi(
     buf: &mut CodeBuf,
     array: ArrayRef,
     elem_ty: ScalarType,
-    idx_slot: u32,
+    idx: FrameSlot,
     global_count: usize,
     arr_base_slot: u32,
+    alloc: &RegAlloc,
     oob_label: usize,
 ) {
     emit_load_header_rbx(buf, array, global_count, arr_base_slot);
-    emit_load_rbp_slot(buf, idx_slot); // rax = idx
+    emit_load_rax(buf, idx, alloc); // rax = idx
     buf.emit_bytes(&[0x48, 0x3b, 0x43, 0x08]); // cmp rax, [rbx + 8] (len)
     buf.emit_rel32(&[0x0f, 0x83], oob_label); // jae oob (catches negative + >= len)
     buf.emit_bytes(&[0x48, 0x6b, 0xc0, elem_ty.byte_size() as u8]); // imul rax, rax, esz

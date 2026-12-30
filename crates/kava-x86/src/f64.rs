@@ -1,8 +1,9 @@
 use kava_vocab::{F64Op, IntegerType, Relation, Rounding};
 
-use crate::arith::emit_load_rbp_slot;
+use crate::arith::emit_load_rax;
 use crate::elf::DATA_VADDR;
 use crate::encode::CodeBuf;
+use crate::regs::{FrameSlot, RegAlloc};
 
 // BSS layout at DATA_VADDR:
 //   +0..+8:      heap bump pointer (u64)
@@ -16,10 +17,16 @@ const F64_KEPT_VADDR: u64 = DATA_VADDR + 3072;
 const F64_OUT_VADDR: u64 = DATA_VADDR + 3104;
 pub(crate) const ARRAY_HEADERS_OFFSET: u64 = 4096;
 
-pub(crate) fn emit_f64_binary(buf: &mut CodeBuf, op: F64Op, lhs_slot: u32, rhs_slot: u32) {
-    emit_load_rbp_slot(buf, lhs_slot);
+pub(crate) fn emit_f64_binary(
+    buf: &mut CodeBuf,
+    op: F64Op,
+    lhs: FrameSlot,
+    rhs: FrameSlot,
+    alloc: &RegAlloc,
+) {
+    emit_load_rax(buf, lhs, alloc);
     buf.emit_bytes(&[0x66, 0x48, 0x0f, 0x6e, 0xc0]); // movq xmm0, rax
-    emit_load_rbp_slot(buf, rhs_slot);
+    emit_load_rax(buf, rhs, alloc);
     buf.emit_bytes(&[0x66, 0x48, 0x0f, 0x6e, 0xc8]); // movq xmm1, rax
     let insn = match op {
         F64Op::Add => 0x58,
@@ -31,22 +38,22 @@ pub(crate) fn emit_f64_binary(buf: &mut CodeBuf, op: F64Op, lhs_slot: u32, rhs_s
     buf.emit_bytes(&[0x66, 0x48, 0x0f, 0x7e, 0xc0]); // movq rax, xmm0
 }
 
-pub(crate) fn emit_f64_negate(buf: &mut CodeBuf, val_slot: u32) {
-    emit_load_rbp_slot(buf, val_slot);
+pub(crate) fn emit_f64_negate(buf: &mut CodeBuf, val: FrameSlot, alloc: &RegAlloc) {
+    emit_load_rax(buf, val, alloc);
     buf.emit_bytes(&[0x48, 0xb9]); // mov rcx, 0x8000_0000_0000_0000
     buf.emit_i64(i64::MIN);
     buf.emit_bytes(&[0x48, 0x31, 0xc8]); // xor rax, rcx
 }
 
-pub(crate) fn emit_f64_sqrt(buf: &mut CodeBuf, val_slot: u32) {
-    emit_load_rbp_slot(buf, val_slot);
+pub(crate) fn emit_f64_sqrt(buf: &mut CodeBuf, val: FrameSlot, alloc: &RegAlloc) {
+    emit_load_rax(buf, val, alloc);
     buf.emit_bytes(&[0x66, 0x48, 0x0f, 0x6e, 0xc0]); // movq xmm0, rax
     buf.emit_bytes(&[0xf2, 0x0f, 0x51, 0xc0]); // sqrtsd xmm0, xmm0
     buf.emit_bytes(&[0x66, 0x48, 0x0f, 0x7e, 0xc0]); // movq rax, xmm0
 }
 
-pub(crate) fn emit_to_f64(buf: &mut CodeBuf, from: IntegerType, val_slot: u32) {
-    emit_load_rbp_slot(buf, val_slot);
+pub(crate) fn emit_to_f64(buf: &mut CodeBuf, from: IntegerType, val: FrameSlot, alloc: &RegAlloc) {
+    emit_load_rax(buf, val, alloc);
     if from.is_signed() {
         buf.emit_bytes(&[0xf2, 0x48, 0x0f, 0x2a, 0xc0]); // cvtsi2sd xmm0, rax
     } else {
@@ -72,10 +79,11 @@ pub(crate) fn emit_to_f64(buf: &mut CodeBuf, from: IntegerType, val_slot: u32) {
 pub(crate) fn emit_round_to_i64(
     buf: &mut CodeBuf,
     rounding: Rounding,
-    val_slot: u32,
+    val: FrameSlot,
+    alloc: &RegAlloc,
     no_i64_label: usize,
 ) {
-    emit_load_rbp_slot(buf, val_slot);
+    emit_load_rax(buf, val, alloc);
     buf.emit_bytes(&[0x66, 0x48, 0x0f, 0x6e, 0xc0]); // movq xmm0, rax
     // Check x >= -2^63 (jb traps both < -2^63 and NaN since NaN sets CF=1).
     buf.emit_bytes(&[0x48, 0xb9]);
@@ -98,13 +106,14 @@ pub(crate) fn emit_round_to_i64(
 pub(crate) fn emit_f64_branch_if_false(
     buf: &mut CodeBuf,
     rel: Relation,
-    lhs_slot: u32,
-    rhs_slot: u32,
+    lhs: FrameSlot,
+    rhs: FrameSlot,
+    alloc: &RegAlloc,
     target: usize,
 ) {
-    emit_load_rbp_slot(buf, lhs_slot);
+    emit_load_rax(buf, lhs, alloc);
     buf.emit_bytes(&[0x66, 0x48, 0x0f, 0x6e, 0xc0]); // movq xmm0, rax
-    emit_load_rbp_slot(buf, rhs_slot);
+    emit_load_rax(buf, rhs, alloc);
     buf.emit_bytes(&[0x66, 0x48, 0x0f, 0x6e, 0xc8]); // movq xmm1, rax
     match rel {
         Relation::Greater => {

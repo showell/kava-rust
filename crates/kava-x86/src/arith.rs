@@ -2,29 +2,46 @@ use kava_vocab::{BinOp, IntegerType, Relation, ScalarType, Trap};
 
 use crate::encode::CodeBuf;
 use crate::f64::emit_f64_branch_if_false;
+use crate::regs::{FrameSlot, RegAlloc};
 
-pub(crate) fn emit_load_rbp_slot(buf: &mut CodeBuf, slot: u32) {
-    let disp = -i32::try_from(slot).expect("slot fits i32");
-    buf.emit_bytes(&[0x48, 0x8b, 0x85]); // mov rax, [rbp - slot]
-    buf.emit_bytes(&disp.to_le_bytes());
+pub(crate) fn emit_load_rax(buf: &mut CodeBuf, slot: FrameSlot, alloc: &RegAlloc) {
+    if let Some(reg) = alloc.home_of(slot) {
+        buf.emit_bytes(&[0x4c, 0x89, 0xc0 | (reg.low_bits() << 3)]); // mov rax, r12..r14
+    } else {
+        let disp = -i32::try_from(slot.offset_bytes()).expect("slot fits i32");
+        buf.emit_bytes(&[0x48, 0x8b, 0x85]); // mov rax, [rbp - slot]
+        buf.emit_bytes(&disp.to_le_bytes());
+    }
 }
 
-fn emit_load_rcx_rbp_slot(buf: &mut CodeBuf, slot: u32) {
-    let disp = -i32::try_from(slot).expect("slot fits i32");
-    buf.emit_bytes(&[0x48, 0x8b, 0x8d]); // mov rcx, [rbp - slot]
-    buf.emit_bytes(&disp.to_le_bytes());
+pub(crate) fn emit_load_rcx(buf: &mut CodeBuf, slot: FrameSlot, alloc: &RegAlloc) {
+    if let Some(reg) = alloc.home_of(slot) {
+        buf.emit_bytes(&[0x4c, 0x89, 0xc1 | (reg.low_bits() << 3)]); // mov rcx, r12..r14
+    } else {
+        let disp = -i32::try_from(slot.offset_bytes()).expect("slot fits i32");
+        buf.emit_bytes(&[0x48, 0x8b, 0x8d]); // mov rcx, [rbp - slot]
+        buf.emit_bytes(&disp.to_le_bytes());
+    }
 }
 
-pub(crate) fn emit_store_rbp_slot(buf: &mut CodeBuf, slot: u32) {
-    let disp = -i32::try_from(slot).expect("slot fits i32");
-    buf.emit_bytes(&[0x48, 0x89, 0x85]); // mov [rbp - slot], rax
-    buf.emit_bytes(&disp.to_le_bytes());
+pub(crate) fn emit_store_rax(buf: &mut CodeBuf, slot: FrameSlot, alloc: &RegAlloc) {
+    if let Some(reg) = alloc.home_of(slot) {
+        buf.emit_bytes(&[0x49, 0x89, 0xc0 | reg.low_bits()]); // mov r12..r14, rax
+    } else {
+        let disp = -i32::try_from(slot.offset_bytes()).expect("slot fits i32");
+        buf.emit_bytes(&[0x48, 0x89, 0x85]); // mov [rbp - slot], rax
+        buf.emit_bytes(&disp.to_le_bytes());
+    }
 }
 
-fn emit_cmp_rbp_slot(buf: &mut CodeBuf, slot: u32) {
-    let disp = -i32::try_from(slot).expect("slot fits i32");
-    buf.emit_bytes(&[0x48, 0x3b, 0x85]); // cmp rax, [rbp - slot]
-    buf.emit_bytes(&disp.to_le_bytes());
+fn emit_cmp_rax(buf: &mut CodeBuf, slot: FrameSlot, alloc: &RegAlloc) {
+    if let Some(reg) = alloc.home_of(slot) {
+        buf.emit_bytes(&[0x4c, 0x39, 0xc0 | (reg.low_bits() << 3)]); // cmp rax, r12..r14
+    } else {
+        let disp = -i32::try_from(slot.offset_bytes()).expect("slot fits i32");
+        buf.emit_bytes(&[0x48, 0x3b, 0x85]); // cmp rax, [rbp - slot]
+        buf.emit_bytes(&disp.to_le_bytes());
+    }
 }
 
 fn emit_narrow_bounds_check(buf: &mut CodeBuf, ty: IntegerType, overflow_label: usize) {
@@ -53,14 +70,15 @@ pub(crate) fn emit_binary(
     buf: &mut CodeBuf,
     op: BinOp,
     ty: IntegerType,
-    lhs_slot: u32,
-    rhs_slot: u32,
+    lhs: FrameSlot,
+    rhs: FrameSlot,
+    alloc: &RegAlloc,
     trap_labels: &[usize],
 ) {
     let overflow = trap_labels[Trap::Overflow(ty).index()];
     let div0 = trap_labels[Trap::DivisionByZero.index()];
-    emit_load_rbp_slot(buf, lhs_slot);
-    emit_load_rcx_rbp_slot(buf, rhs_slot);
+    emit_load_rax(buf, lhs, alloc);
+    emit_load_rcx(buf, rhs, alloc);
 
     match (op, ty.is_signed()) {
         (BinOp::Add, true) => {
@@ -156,19 +174,20 @@ pub(crate) fn emit_branch_if_false(
     buf: &mut CodeBuf,
     rel: Relation,
     ty: ScalarType,
-    lhs_slot: u32,
-    rhs_slot: u32,
+    lhs: FrameSlot,
+    rhs: FrameSlot,
+    alloc: &RegAlloc,
     target: usize,
 ) {
     let it = match ty {
         ScalarType::F64 => {
-            emit_f64_branch_if_false(buf, rel, lhs_slot, rhs_slot, target);
+            emit_f64_branch_if_false(buf, rel, lhs, rhs, alloc, target);
             return;
         }
         ScalarType::Int(it) => it,
     };
-    emit_load_rbp_slot(buf, lhs_slot);
-    emit_cmp_rbp_slot(buf, rhs_slot);
+    emit_load_rax(buf, lhs, alloc);
+    emit_cmp_rax(buf, rhs, alloc);
     let opcode = match (rel, it.is_signed()) {
         (Relation::Equal, _) => 0x85,
         (Relation::NotEqual, _) => 0x84,

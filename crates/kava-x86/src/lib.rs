@@ -6,6 +6,7 @@ mod elf;
 mod encode;
 mod f64;
 mod ir;
+mod liveness;
 mod regs;
 mod routines;
 mod select;
