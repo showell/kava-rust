@@ -169,7 +169,7 @@ begin
     end else begin
       t43 := t39;
     end;
-    Push(a0, t43, 'kava: out of memory'#10, 1);
+    Push(a0, 4, t43, 'kava: out of memory'#10, 1);
     t44 := l4;
     t45 := Int64($0000000000000001);
     t46 := Add_i64(t44, t45, 'kava: i64 overflow'#10, 1);
@@ -179,7 +179,7 @@ begin
   t48 := Int64($0000000000000000);
   if Greater_unsigned(t47, t48) then begin
     t49 := l0;
-    Push(a0, t49, 'kava: out of memory'#10, 1);
+    Push(a0, 4, t49, 'kava: out of memory'#10, 1);
   end else begin
   end;
   Leave_call;
@@ -356,7 +356,7 @@ var
   t14: Int64;
   t15: Int64;
 begin
-  Size_array_table(4);
+  Size_array_table(4, 67108864);
   Size_f64_limbs(200);
   t0 := Int64($0000000000989680);
   g0 := t0;
@@ -367,9 +367,9 @@ begin
   t3 := Int64($0000000000000000);
   g3 := t3;
   t4 := Int64($0000000000000000);
-  Make_array(0, [t4], 'kava: out of memory'#10, 1);
+  Make_array(0, 4, [t4], 'kava: out of memory'#10, 1);
   t5 := Int64($0000000000000001);
-  Make_array(1, [t5], 'kava: out of memory'#10, 1);
+  Make_array(1, 4, [t5], 'kava: out of memory'#10, 1);
   t6 := Int64($0000000000000000);
   t7 := Int64($0000000000000001);
   t8 := Int64($00000000000003E7);
@@ -379,11 +379,11 @@ begin
   t10 := Int64($0000000000000000);
   t11 := Int64($000000000000002A);
   t12 := Int64($0000000000000005);
-  Make_array(2, [t10, t11, t12], 'kava: out of memory'#10, 1);
+  Make_array(2, 4, [t10, t11, t12], 'kava: out of memory'#10, 1);
   t13 := Int64($0000000000000002);
   f3(t13);
   t14 := Int64($0000000000000007);
-  Make_array(3, [t14], 'kava: out of memory'#10, 1);
+  Make_array(3, 4, [t14], 'kava: out of memory'#10, 1);
   t15 := Int64($0000000000000003);
   f3(t15);
 end.

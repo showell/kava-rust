@@ -79,14 +79,14 @@ var
   t28: Int64;
   t29: Int64;
 begin
-  Size_array_table(1);
+  Size_array_table(1, 67108864);
   Size_f64_limbs(200);
   t0 := Int64($0000000000000064);
   g0 := t0;
   t1 := Int64($00000000000003E8);
   g1 := t1;
   t2 := Int64($0000000000000000);
-  Make_array(0, [t2], 'kava: out of memory'#10, 1);
+  Make_array(0, 8, [t2], 'kava: out of memory'#10, 1);
   t3 := Int64($0000000000000001);
   g2 := t3;
   while True do begin
@@ -94,7 +94,7 @@ begin
     t5 := Int64($0000000000000064);
     if not (Less_signed(t4, t5)) then Break;
     t6 := g2;
-    Push(Int64($0000000000000000), t6, 'kava: out of memory'#10, 1);
+    Push(Int64($0000000000000000), 8, t6, 'kava: out of memory'#10, 1);
     t7 := g2;
     t8 := Int64($0000000000000001);
     t9 := Add_i64(t7, t8, 'kava: i64 overflow'#10, 1);

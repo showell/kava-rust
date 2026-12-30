@@ -84,7 +84,7 @@ var
   t7: Int64;
   t8: Int64;
 begin
-  Size_array_table(0);
+  Size_array_table(0, 67108864);
   Size_f64_limbs(200);
   t0 := Int64($000000000000000C);
   g0 := t0;

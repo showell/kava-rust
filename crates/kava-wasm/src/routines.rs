@@ -1,4 +1,4 @@
-use kava_vocab::{ScalarType, Trap};
+use kava_vocab::{ScalarType, Trap, HEAP_BUDGET};
 
 use crate::leb::{
     call, encode_func_body, global_get, global_set, i32_const, i32_store, i32_store8, i64_const,
@@ -16,10 +16,12 @@ pub(crate) const ARRAY_HEADER_BYTES: u32 = 12; // [ptr: i32, len: i32, cap: i32]
 // Global indices:
 //   0: depth (i32)
 //   1: heap bump pointer (i32)
-//   2..: user globals (i64)
+//   2: logical heap bytes used (i32)
+//   3..: user globals (i64)
 pub(crate) const GLOBAL_DEPTH: u32 = 0;
 pub(crate) const GLOBAL_HEAP: u32 = 1;
-pub(crate) const GLOBAL_USER_BASE: u32 = 2;
+pub(crate) const GLOBAL_HEAP_USED: u32 = 2;
+pub(crate) const GLOBAL_USER_BASE: u32 = 3;
 
 // Function indices:
 //   0: import fd_write
@@ -194,6 +196,21 @@ pub(crate) fn build_array_push() -> Vec<u8> {
     const IDX: u32 = 9;
 
     let mut fixed = Vec::new();
+    // Enforce exact shared logical heap budget before growing or storing.
+    i32_const(&mut fixed, u32::try_from(HEAP_BUDGET).expect("heap budget fits u32"));
+    local_get(&mut fixed, ESZ);
+    fixed.push(0x6b); // i32.sub
+    global_get(&mut fixed, GLOBAL_HEAP_USED);
+    fixed.push(0x49); // i32.lt_u (budget - esz < used)
+    fixed.push(0x04);
+    fixed.push(VOID);
+    call(&mut fixed, fn_trap(Trap::OutOfMemory));
+    fixed.push(0x0b);
+    global_get(&mut fixed, GLOBAL_HEAP_USED);
+    local_get(&mut fixed, ESZ);
+    fixed.push(0x6a); // i32.add
+    global_set(&mut fixed, GLOBAL_HEAP_USED);
+
     local_get(&mut fixed, HDR); i32_load(&mut fixed, 0); local_set(&mut fixed, OLD_PTR);
     local_get(&mut fixed, HDR); i32_load(&mut fixed, 4); local_set(&mut fixed, LEN);
     local_get(&mut fixed, HDR); i32_load(&mut fixed, 8); local_set(&mut fixed, CAP);

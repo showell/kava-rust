@@ -40,7 +40,7 @@ begin
 end;
 
 begin
-  Size_array_table(0);
+  Size_array_table(0, 67108864);
   Size_f64_limbs(200);
   f0();
 end.

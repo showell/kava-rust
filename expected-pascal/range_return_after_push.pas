@@ -14,7 +14,7 @@ var
 begin
   Enter_call(1000, 'kava: call stack too deep'#10, 1);
   t0 := Int64($0000000000000007);
-  Push(a0, t0, 'kava: out of memory'#10, 1);
+  Push(a0, 8, t0, 'kava: out of memory'#10, 1);
   t1 := Int64($0000000000000000);
   t2 := Int64($0000000000000063);
   Assign_index(a0, t1, t2, 'kava: index out of bounds'#10, 1);
@@ -87,10 +87,10 @@ var
   t1: Int64;
   t2: Int64;
 begin
-  Size_array_table(1);
+  Size_array_table(1, 67108864);
   Size_f64_limbs(200);
   t0 := Int64($0000000000000005);
-  Make_array(0, [t0], 'kava: out of memory'#10, 1);
+  Make_array(0, 8, [t0], 'kava: out of memory'#10, 1);
   t1 := Int64($0000000000000000);
   t2 := f1(t1);
   Print_signed_newline(t2);

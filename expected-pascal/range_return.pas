@@ -110,7 +110,7 @@ var
   t11: Int64;
   t12: Int64;
 begin
-  Size_array_table(1);
+  Size_array_table(1, 67108864);
   Size_f64_limbs(200);
   t0 := Int64($0000000000000006);
   g0 := t0;
@@ -119,7 +119,7 @@ begin
   t2 := Int64($0000000000000004);
   t3 := Int64($0000000000000005);
   t4 := Int64($0000000000000006);
-  Make_array(0, [t2, t3, t4], 'kava: out of memory'#10, 1);
+  Make_array(0, 8, [t2, t3, t4], 'kava: out of memory'#10, 1);
   t5 := Int64($0000000000000000);
   t6 := f0(t5);
   Print_signed_newline(t6);

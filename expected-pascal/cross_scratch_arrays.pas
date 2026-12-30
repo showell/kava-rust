@@ -275,7 +275,7 @@ var
   t44: Int64;
   t45: Int64;
 begin
-  Size_array_table(3);
+  Size_array_table(3, 67108864);
   Size_f64_limbs(200);
   t0 := Int64($0000000000000028);
   g0 := t0;
@@ -293,15 +293,15 @@ begin
   g6 := t6;
   t7 := Int64($3FE0000000000000);
   g7 := t7;
-  Make_array(0, [], 'kava: out of memory'#10, 1);
+  Make_array(0, 8, [], 'kava: out of memory'#10, 1);
   t8 := Int64($3FE3333333333333);
   t9 := Int64($0000000000000000);
   t10 := Int64($3FE999999999999A);
-  Make_array(1, [t8, t9, t10], 'kava: out of memory'#10, 1);
+  Make_array(1, 8, [t8, t9, t10], 'kava: out of memory'#10, 1);
   t11 := Int64($0000000000000000);
   t12 := Int64($0000000000000000);
   t13 := Int64($0000000000000000);
-  Make_array(2, [t11, t12, t13], 'kava: out of memory'#10, 1);
+  Make_array(2, 8, [t11, t12, t13], 'kava: out of memory'#10, 1);
   t14 := Int64($0000000000000000);
   g8 := t14;
   t15 := Int64($00000000000003E8);
@@ -320,7 +320,7 @@ begin
     t25 := Divide_f64(t23, t24);
     t26 := Int64($3FE0000000000000);
     t27 := Subtract_f64(t25, t26);
-    Push(Int64($0000000000000000), t27, 'kava: out of memory'#10, 1);
+    Push(Int64($0000000000000000), 8, t27, 'kava: out of memory'#10, 1);
     t28 := g8;
     t29 := Int64($0000000000000001);
     t30 := Add_i64(t28, t29, 'kava: i64 overflow'#10, 1);

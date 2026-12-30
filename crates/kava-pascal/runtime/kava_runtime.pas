@@ -29,12 +29,12 @@ procedure Print_unsigned(value: Int64);
 procedure Print_unsigned_newline(value: Int64);
 procedure Print_f64(value: Int64);
 procedure Print_f64_newline(value: Int64);
-procedure Size_array_table(count: Int64);
+procedure Size_array_table(count, budget: Int64);
 procedure Size_f64_limbs(count: Int64);
-procedure Make_array(reference: Int64; const items: array of Int64; const text: AnsiString; status: LongInt);
+procedure Make_array(reference, elem_size: Int64; const items: array of Int64; const text: AnsiString; status: LongInt);
 function Index(reference, at: Int64; const text: AnsiString; status: LongInt): Int64;
 procedure Assign_index(reference, at, value: Int64; const text: AnsiString; status: LongInt);
-procedure Push(reference, value: Int64; const text: AnsiString; status: LongInt);
+procedure Push(reference, elem_size, value: Int64; const text: AnsiString; status: LongInt);
 function Length(reference: Int64): Int64;
 function Less_signed(a, b: Int64): Boolean;
 function Less_equal_signed(a, b: Int64): Boolean;
@@ -79,6 +79,8 @@ var
   growing: Boolean;
   growing_text: AnsiString;
   growing_status: LongInt;
+  heap_used: Int64;
+  heap_budget: Int64;
 
 const
   capacity = High(SizeInt) div (2 * SizeOf(Int64));
@@ -250,9 +252,11 @@ begin
   WriteLn(Output, QWord(value));
 end;
 
-procedure Size_array_table(count: Int64);
+procedure Size_array_table(count, budget: Int64);
 begin
   SetLength(arrays, count);
+  heap_used := 0;
+  heap_budget := budget;
 end;
 
 procedure Size_f64_limbs(count: Int64);
@@ -260,11 +264,18 @@ begin
   SetLength(limbs, count);
 end;
 
-procedure Make_array(reference: Int64; const items: array of Int64; const text: AnsiString; status: LongInt);
+procedure Charge_heap(bytes: Int64; const text: AnsiString; status: LongInt);
+begin
+  if (bytes > heap_budget) or (heap_used > heap_budget - bytes) then Trap(text, status);
+  Inc(heap_used, bytes);
+end;
+
+procedure Make_array(reference, elem_size: Int64; const items: array of Int64; const text: AnsiString; status: LongInt);
 var
   k: Int64;
 begin
   if System.Length(items) > capacity then Trap(text, status);
+  Charge_heap(System.Length(items) * elem_size, text, status);
   arrays[reference].length := System.Length(items);
   Grow(arrays[reference].items, System.Length(items), text, status);
   for k := 0 to System.Length(items) - 1 do arrays[reference].items[k] := items[k];
@@ -287,10 +298,11 @@ begin
   arrays[reference].items[at] := value;
 end;
 
-procedure Push(reference, value: Int64; const text: AnsiString; status: LongInt);
+procedure Push(reference, elem_size, value: Int64; const text: AnsiString; status: LongInt);
 var
   held: Int64;
 begin
+  Charge_heap(elem_size, text, status);
   held := System.Length(arrays[reference].items);
   if arrays[reference].length = held then begin
     if held > capacity div 2 then Trap(text, status);

@@ -31,7 +31,7 @@ var
 begin
   Enter_call(1000, 'kava: call stack too deep'#10, 1);
   t0 := l0;
-  Push(a0, t0, 'kava: out of memory'#10, 1);
+  Push(a0, 8, t0, 'kava: out of memory'#10, 1);
   Leave_call;
 end;
 
@@ -107,14 +107,14 @@ var
   t43: Int64;
   t44: Int64;
 begin
-  Size_array_table(3);
+  Size_array_table(3, 67108864);
   Size_f64_limbs(200);
   t0 := Int64($000000000000000A);
-  Make_array(0, [t0], 'kava: out of memory'#10, 1);
+  Make_array(0, 8, [t0], 'kava: out of memory'#10, 1);
   t1 := Int64($0000000000000014);
-  Make_array(1, [t1], 'kava: out of memory'#10, 1);
+  Make_array(1, 8, [t1], 'kava: out of memory'#10, 1);
   t2 := Int64($000000000000001E);
-  Make_array(2, [t2], 'kava: out of memory'#10, 1);
+  Make_array(2, 8, [t2], 'kava: out of memory'#10, 1);
   t3 := Int64($0000000000000000);
   g0 := t3;
   while True do begin

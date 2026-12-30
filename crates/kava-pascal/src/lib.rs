@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use kava_lower::{ArrayRef, Cond, IntValue, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, Var};
 use kava_vocab::{
     expect_prefix, BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType, DEPTH_LIMIT,
-    FAILURE_STATUS, LIMBS_OF_ANY_F64, Trap,
+    FAILURE_STATUS, HEAP_BUDGET, LIMBS_OF_ANY_F64, Trap,
 };
 
 fn pascal_string(s: &str) -> String {
@@ -238,14 +238,15 @@ fn emit_stmts(out: &mut String, indent: &str, stmts: &[Stmt]) {
             }
             Stmt::InitArray {
                 id,
-                elem_ty: _,
+                elem_ty,
                 elements,
             } => {
                 let items: Vec<String> = elements.iter().map(|v| temp_name(*v)).collect();
                 writeln!(
                     out,
-                    "{indent}Make_array({}, [{}], {});",
+                    "{indent}Make_array({}, {}, [{}], {});",
                     id.index(),
+                    elem_ty.byte_size(),
                     items.join(", "),
                     trap_args(Trap::OutOfMemory)
                 )
@@ -270,13 +271,14 @@ fn emit_stmts(out: &mut String, indent: &str, stmts: &[Stmt]) {
             }
             Stmt::ArrayPush {
                 array,
-                elem_ty: _,
+                elem_ty,
                 value,
             } => {
                 writeln!(
                     out,
-                    "{indent}Push({}, {}, {});",
+                    "{indent}Push({}, {}, {}, {});",
                     array_ref(*array),
+                    elem_ty.byte_size(),
                     temp_name(*value),
                     trap_args(Trap::OutOfMemory)
                 )
@@ -459,7 +461,7 @@ pub fn emit(program: &LowerProgram) -> String {
     let main_temps: Vec<String> = (0..program.main_value_count).map(|i| format!("t{i}")).collect();
     emit_var_decls(&mut out, &main_temps);
     writeln!(out, "begin").expect("write");
-    writeln!(out, "  Size_array_table({});", program.array_count).expect("write");
+    writeln!(out, "  Size_array_table({}, {HEAP_BUDGET});", program.array_count).expect("write");
     writeln!(out, "  Size_f64_limbs({LIMBS_OF_ANY_F64});").expect("write");
     emit_stmts(&mut out, "  ", &program.stmts);
     writeln!(out, "end.").expect("write");

@@ -1,4 +1,6 @@
-use kava_vocab::{expect_prefix, BinOp, Id, IntegerType, PrimaryMap, ScalarType, Trap, DEPTH_LIMIT};
+use kava_vocab::{
+    expect_prefix, BinOp, Id, IntegerType, PrimaryMap, ScalarType, Trap, DEPTH_LIMIT, HEAP_BUDGET,
+};
 
 use crate::arith::{
     emit_binary, emit_branch_if_false, emit_load_rax, emit_select, emit_store_rax,
@@ -278,6 +280,19 @@ fn emit_instrs(
                 if count > 0 {
                     let esz = elem_ty.byte_size();
                     let bytes = (elem_slots.len() as u64) * (esz as u64);
+                    let oom_label = ctx.trap_labels[Trap::OutOfMemory.index()];
+                    buf.emit_bytes(&[0x48, 0xb9]); // mov rcx, HEAP_USED_VADDR
+                    buf.emit_i64(arrays::HEAP_USED_VADDR as i64);
+                    buf.emit_bytes(&[0x48, 0x8b, 0x01]); // mov rax, [rcx]
+                    buf.emit_bytes(&[0x48, 0xbb]); // mov rbx, bytes
+                    buf.emit_i64(bytes as i64);
+                    buf.emit_bytes(&[0x48, 0x01, 0xd8]); // add rax, rbx
+                    buf.emit_rel32(&[0x0f, 0x82], oom_label); // jc oom
+                    buf.emit_bytes(&[0x48, 0xbb]); // mov rbx, HEAP_BUDGET
+                    buf.emit_i64(HEAP_BUDGET as i64);
+                    buf.emit_bytes(&[0x48, 0x39, 0xd8]); // cmp rax, rbx
+                    buf.emit_rel32(&[0x0f, 0x87], oom_label); // ja oom
+                    buf.emit_bytes(&[0x48, 0x89, 0x01]); // mov [rcx], rax
                     buf.emit_bytes(&[0x48, 0xbf]); // mov rdi, bytes
                     buf.emit_i64(bytes as i64);
                     buf.emit_rel32(&[0xe8], ctx.alloc_label); // rax = ptr
@@ -771,7 +786,7 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
     buf.emit_bytes(&[0xc3]);
 
     buf.bind_label(push_label);
-    arrays::emit_push_body(&mut buf, alloc_label);
+    arrays::emit_push_body(&mut buf, alloc_label, trap_labels[Trap::OutOfMemory.index()]);
     buf.emit_bytes(&[0xc3]);
 
     for trap in Trap::ALL {

@@ -61,6 +61,10 @@ impl<K: Id, V> Default for PrimaryMap<K, V> {
     }
 }
 
+/// Shared logical heap budget (sum of every array's `length * elem_byte_size`),
+/// enforced identically on all four backends.
+pub const HEAP_BUDGET: u64 = 64 * 1024 * 1024;
+
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum IntegerType {
     U8,

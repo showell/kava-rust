@@ -3,7 +3,9 @@ use std::collections::BTreeMap;
 use kava_lower::{
     ArrayRef, BoundsCheck, Cond, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, Var,
 };
-use kava_vocab::{expect_prefix, F64Op, Id, Relation, Rounding, ScalarType, Trap, DEPTH_LIMIT};
+use kava_vocab::{
+    expect_prefix, F64Op, Id, Relation, Rounding, ScalarType, Trap, DEPTH_LIMIT, HEAP_BUDGET,
+};
 
 use crate::arith::{compare_opcode, emit_binary};
 use crate::f64_print::{build_print_f64, F64_STATIC_LITERALS};
@@ -16,7 +18,8 @@ use crate::routines::{
     build_alloc_bytes, build_array_push, build_print_fn, build_trap_fn, build_write_bytes,
     emit_elem_load, emit_elem_store, fn_print, fn_trap, i32_load, trap_msg_addr,
     ARRAY_HEADERS_BASE, ARRAY_HEADER_BYTES, EXTRA_DATA_BASE, FN_ALLOC_BYTES, FN_ARRAY_PUSH,
-    FN_PROC_EXIT, FN_TRAP_BASE, FN_USER_BASE, FN_WRITE_BYTES, GLOBAL_DEPTH, GLOBAL_USER_BASE,
+    FN_PROC_EXIT, FN_TRAP_BASE, FN_USER_BASE, FN_WRITE_BYTES, GLOBAL_DEPTH, GLOBAL_HEAP_USED,
+    GLOBAL_USER_BASE,
 };
 
 struct DataPool {
@@ -338,6 +341,25 @@ fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'_>) {
                 let len = u32::try_from(elements.len()).expect("len fits u32");
                 let cap = if len < 4 { 4 } else { len };
                 let esz = elem_ty.byte_size();
+                let data_bytes = len * esz;
+                if data_bytes > 0 {
+                    let budget = u32::try_from(HEAP_BUDGET).expect("heap budget fits u32");
+                    if data_bytes > budget {
+                        call(code, fn_trap(Trap::OutOfMemory));
+                    } else {
+                        global_get(code, GLOBAL_HEAP_USED);
+                        i32_const(code, budget - data_bytes);
+                        code.push(0x4b); // i32.gt_u
+                        code.push(0x04);
+                        code.push(VOID);
+                        call(code, fn_trap(Trap::OutOfMemory));
+                        code.push(0x0b);
+                        global_get(code, GLOBAL_HEAP_USED);
+                        i32_const(code, data_bytes);
+                        code.push(0x6a); // i32.add
+                        global_set(code, GLOBAL_HEAP_USED);
+                    }
+                }
                 // ptr = alloc_bytes(cap * esz)
                 i32_const(code, cap * esz);
                 call(code, FN_ALLOC_BYTES);
@@ -817,6 +839,7 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     );
     globals.push(VAL_I32); globals.push(0x01); i32_const(&mut globals, 0); globals.push(0x0b);
     globals.push(VAL_I32); globals.push(0x01); i32_const(&mut globals, heap_start); globals.push(0x0b);
+    globals.push(VAL_I32); globals.push(0x01); i32_const(&mut globals, 0); globals.push(0x0b);
     for _ in 0..program.global_count {
         globals.push(VAL_I64);
         globals.push(0x01);

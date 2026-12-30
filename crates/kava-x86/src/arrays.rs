@@ -1,5 +1,5 @@
 use kava_lower::{ArrayRef, BoundsCheck};
-use kava_vocab::{Id, IntegerType, ScalarType};
+use kava_vocab::{Id, IntegerType, ScalarType, HEAP_BUDGET};
 
 use crate::arith::emit_load_rax;
 use crate::elf::{DATA_VADDR, HEAP_BYTES};
@@ -8,6 +8,7 @@ use crate::f64::ARRAY_HEADERS_OFFSET;
 use crate::regs::{rex, FrameSlot, HoistReg, HomeReg, RegAlloc};
 
 pub(crate) const ARRAY_HEADER_BYTES: u64 = 24; // [ptr: u64, len: u64, cap: u64]
+pub(crate) const HEAP_USED_VADDR: u64 = DATA_VADDR + ARRAY_HEADERS_OFFSET - 8;
 
 pub(crate) fn global_vaddr(id_index: usize) -> u64 {
     DATA_VADDR + ARRAY_HEADERS_OFFSET + (id_index as u64) * 8
@@ -268,13 +269,25 @@ pub(crate) fn emit_alloc_body(buf: &mut CodeBuf, oom_label: usize) {
 }
 
 // rbx = header, rdi = elem_size, r10 = val. Preserves r12-r15.
-pub(crate) fn emit_push_body(buf: &mut CodeBuf, alloc_label: usize) {
+pub(crate) fn emit_push_body(buf: &mut CodeBuf, alloc_label: usize, oom_label: usize) {
     let no_grow = buf.new_label();
     let has_cap = buf.new_label();
     let alloc_go = buf.new_label();
     let store_u8 = buf.new_label();
     let store_u32 = buf.new_label();
     let store_done = buf.new_label();
+
+    // Enforce exact shared logical heap budget before growing or storing.
+    buf.emit_bytes(&[0x48, 0xb9]); // mov rcx, HEAP_USED_VADDR
+    buf.emit_i64(HEAP_USED_VADDR as i64);
+    buf.emit_bytes(&[0x48, 0x8b, 0x01]); // mov rax, [rcx]
+    buf.emit_bytes(&[0x48, 0x01, 0xf8]); // add rax, rdi
+    buf.emit_rel32(&[0x0f, 0x82], oom_label); // jc oom
+    buf.emit_bytes(&[0x49, 0xb8]); // mov r8, HEAP_BUDGET
+    buf.emit_i64(HEAP_BUDGET as i64);
+    buf.emit_bytes(&[0x4c, 0x39, 0xc0]); // cmp rax, r8
+    buf.emit_rel32(&[0x0f, 0x87], oom_label); // ja oom
+    buf.emit_bytes(&[0x48, 0x89, 0x01]); // mov [rcx], rax
 
     // Save callee-saved regs r12 (elem_size), r13 (val), r14 (header).
     buf.emit_bytes(&[0x41, 0x54]); // push r12

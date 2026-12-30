@@ -46,13 +46,13 @@ var
   t11: Int64;
   t12: Int64;
 begin
-  Size_array_table(2);
+  Size_array_table(2, 67108864);
   Size_f64_limbs(200);
   t0 := Int64($0000000000000007);
-  Make_array(0, [t0], 'kava: out of memory'#10, 1);
+  Make_array(0, 8, [t0], 'kava: out of memory'#10, 1);
   t1 := Int64($0000000000000000);
   t2 := Int64($7FFFFFFFFFFFFFFF);
-  Make_array(1, [t1, t2], 'kava: out of memory'#10, 1);
+  Make_array(1, 8, [t1, t2], 'kava: out of memory'#10, 1);
   t3 := Int64($0000000000000000);
   t4 := Int64($0000000000000000);
   t5 := Index(Int64($0000000000000001), t4, 'kava: index out of bounds'#10, 1);

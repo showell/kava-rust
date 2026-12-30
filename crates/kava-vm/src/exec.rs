@@ -1,7 +1,7 @@
 use kava_lower::{ArrayRef, Cond, FuncId, LowerArg, LowerFunc, Op, ParamSlot, Stmt, Var};
 use kava_vocab::{
     expect_prefix, f64_text, BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType, Trap,
-    DEPTH_LIMIT,
+    DEPTH_LIMIT, HEAP_BUDGET,
 };
 
 use crate::codec::{decode, DecodeError};
@@ -23,6 +23,7 @@ struct State<'a> {
     funcs: &'a [LowerFunc],
     globals: Vec<u64>,
     arrays: Vec<Vec<u64>>,
+    heap_used: u64,
     emit: &'a mut dyn FnMut(&str),
 }
 
@@ -31,6 +32,19 @@ struct Frame<'a> {
     values: &'a mut [u64],
     array_params: &'a [usize],
     depth: u32,
+}
+
+fn charge_heap(st: &mut State<'_>, bytes: u64) -> Result<(), Trap> {
+    if bytes > HEAP_BUDGET || st.heap_used > HEAP_BUDGET - bytes {
+        return Err(Trap::OutOfMemory);
+    }
+    st.heap_used += bytes;
+    Ok(())
+}
+
+fn format_line(values: &[u64], x1: kava_lower::IntValue, y1: kava_lower::IntValue, x2: kava_lower::IntValue, y2: kava_lower::IntValue) -> String {
+    let f = |v: kava_lower::IntValue| format_value(ScalarType::F64, values[v.index()]);
+    format!("line {} {} {} {}\n", f(x1), f(y1), f(x2), f(y2))
 }
 
 fn format_value(ty: ScalarType, bits: u64) -> String {
@@ -276,9 +290,11 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
             }
             Stmt::InitArray {
                 id,
-                elem_ty: _,
+                elem_ty,
                 elements,
             } => {
+                charge_heap(st, (elements.len() as u64) * u64::from(elem_ty.byte_size()))
+                    .map_err(Stop::Trap)?;
                 st.arrays[id.index()] = elements.iter().map(|v| frame.values[v.index()]).collect();
             }
             Stmt::ArraySet {
@@ -298,9 +314,10 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
             }
             Stmt::ArrayPush {
                 array,
-                elem_ty: _,
+                elem_ty,
                 value,
             } => {
+                charge_heap(st, u64::from(elem_ty.byte_size())).map_err(Stop::Trap)?;
                 let val = frame.values[value.index()];
                 st.arrays[resolve_array(*array, frame.array_params)].push(val);
             }
@@ -384,10 +401,7 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                 }
             }
             Stmt::Line { x1, y1, x2, y2 } => {
-                let f = |v: &kava_lower::IntValue| {
-                    format_value(ScalarType::F64, frame.values[v.index()])
-                };
-                (st.emit)(&format!("line {} {} {} {}\n", f(x1), f(y1), f(x2), f(y2)));
+                (st.emit)(&format_line(frame.values, *x1, *y1, *x2, *y2));
             }
         }
     }
@@ -400,6 +414,7 @@ pub(crate) fn execute(bytes: &[u8], emit: &mut dyn FnMut(&str)) -> Result<Outcom
         funcs: &program.funcs,
         globals: vec![0u64; program.global_count],
         arrays: vec![Vec::new(); program.array_count],
+        heap_used: 0,
         emit,
     };
     let mut main_values = vec![0u64; program.main_value_count];

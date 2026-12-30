@@ -1,0 +1,17 @@
+// kava's heap budget is 64 MiB of array data, each array's length times its
+// element's width, summed over every array and the same on every backend
+// (Steve 12-30: one heap limit for every backend). 8388607 i64s take all but
+// 8 bytes of it, so two u32s fit and the third push traps.
+const big: i64[] = [];
+const small: u32[] = [];
+const item: u32 = 7;
+const FILLED: i64 = 8388607;
+for (const i of range(0, FILLED)) {
+  big.push(i);
+}
+print_line(big.length);
+small.push(item);
+small.push(item);
+print_line(small.length);
+small.push(item);
+print_line(small.length);

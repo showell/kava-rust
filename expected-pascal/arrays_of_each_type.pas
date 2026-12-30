@@ -221,7 +221,7 @@ var
   t146: Int64;
   t147: Int64;
 begin
-  Size_array_table(5);
+  Size_array_table(5, 67108864);
   Size_f64_limbs(200);
   t0 := Int64($000000007FFFFFFF);
   g0 := t0;
@@ -230,11 +230,11 @@ begin
   t2 := Int64($0000000000000000);
   t3 := Int64($00000000000000FF);
   t4 := Int64($0000000000000007);
-  Make_array(0, [t2, t3, t4], 'kava: out of memory'#10, 1);
+  Make_array(0, 1, [t2, t3, t4], 'kava: out of memory'#10, 1);
   t5 := Int64($0000000000000000);
   t6 := Int64($00000000FFFFFFFF);
   t7 := Int64($0000000000000007);
-  Make_array(1, [t5, t6, t7], 'kava: out of memory'#10, 1);
+  Make_array(1, 4, [t5, t6, t7], 'kava: out of memory'#10, 1);
   t8 := Int64($0000000000000000);
   t9 := Int64($000000007FFFFFFF);
   t10 := Subtract_narrow(t8, t9, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
@@ -242,11 +242,11 @@ begin
   t12 := Subtract_narrow(t10, t11, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
   t13 := Int64($000000007FFFFFFF);
   t14 := Int64($0000000000000007);
-  Make_array(2, [t12, t13, t14], 'kava: out of memory'#10, 1);
+  Make_array(2, 4, [t12, t13, t14], 'kava: out of memory'#10, 1);
   t15 := Int64($0000000000000000);
   t16 := Int64($FFFFFFFFFFFFFFFF);
   t17 := Int64($0000000000000007);
-  Make_array(3, [t15, t16, t17], 'kava: out of memory'#10, 1);
+  Make_array(3, 8, [t15, t16, t17], 'kava: out of memory'#10, 1);
   t18 := Int64($0000000000000000);
   t19 := Int64($7FFFFFFFFFFFFFFF);
   t20 := Subtract_i64(t18, t19, 'kava: i64 overflow'#10, 1);
@@ -254,7 +254,7 @@ begin
   t22 := Subtract_i64(t20, t21, 'kava: i64 overflow'#10, 1);
   t23 := Int64($7FFFFFFFFFFFFFFF);
   t24 := Int64($0000000000000007);
-  Make_array(4, [t22, t23, t24], 'kava: out of memory'#10, 1);
+  Make_array(4, 8, [t22, t23, t24], 'kava: out of memory'#10, 1);
   t25 := Int64($0000000000000000);
   t26 := Index(Int64($0000000000000000), t25, 'kava: index out of bounds'#10, 1);
   Print_unsigned_newline(t26);
@@ -283,7 +283,7 @@ begin
     Diagnostic_end(1);
   end;
   t39 := Int64($00000000000000FF);
-  Push(Int64($0000000000000000), t39, 'kava: out of memory'#10, 1);
+  Push(Int64($0000000000000000), 1, t39, 'kava: out of memory'#10, 1);
   t40 := Length(Int64($0000000000000000));
   Print_signed_newline(t40);
   t41 := Int64($0000000000000003);
@@ -325,7 +325,7 @@ begin
     Diagnostic_end(1);
   end;
   t62 := Int64($00000000FFFFFFFF);
-  Push(Int64($0000000000000001), t62, 'kava: out of memory'#10, 1);
+  Push(Int64($0000000000000001), 4, t62, 'kava: out of memory'#10, 1);
   t63 := Length(Int64($0000000000000001));
   Print_signed_newline(t63);
   t64 := Int64($0000000000000003);
@@ -371,7 +371,7 @@ begin
   t87 := Subtract_narrow(t85, t86, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
   t88 := Int64($0000000000000001);
   t89 := Subtract_narrow(t87, t88, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
-  Push(Int64($0000000000000002), t89, 'kava: out of memory'#10, 1);
+  Push(Int64($0000000000000002), 4, t89, 'kava: out of memory'#10, 1);
   t90 := Length(Int64($0000000000000002));
   Print_signed_newline(t90);
   t91 := Int64($0000000000000003);
@@ -413,7 +413,7 @@ begin
     Diagnostic_end(1);
   end;
   t112 := Int64($FFFFFFFFFFFFFFFF);
-  Push(Int64($0000000000000003), t112, 'kava: out of memory'#10, 1);
+  Push(Int64($0000000000000003), 8, t112, 'kava: out of memory'#10, 1);
   t113 := Length(Int64($0000000000000003));
   Print_signed_newline(t113);
   t114 := Int64($0000000000000003);
@@ -459,7 +459,7 @@ begin
   t137 := Subtract_i64(t135, t136, 'kava: i64 overflow'#10, 1);
   t138 := Int64($0000000000000001);
   t139 := Subtract_i64(t137, t138, 'kava: i64 overflow'#10, 1);
-  Push(Int64($0000000000000004), t139, 'kava: out of memory'#10, 1);
+  Push(Int64($0000000000000004), 8, t139, 'kava: out of memory'#10, 1);
   t140 := Length(Int64($0000000000000004));
   Print_signed_newline(t140);
   t141 := Int64($0000000000000003);

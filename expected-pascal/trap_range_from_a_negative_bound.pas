@@ -19,12 +19,12 @@ var
   t10: Int64;
   t11: Int64;
 begin
-  Size_array_table(1);
+  Size_array_table(1, 67108864);
   Size_f64_limbs(200);
   t0 := Int64($000000000000000A);
   t1 := Int64($0000000000000014);
   t2 := Int64($000000000000001E);
-  Make_array(0, [t0, t1, t2], 'kava: out of memory'#10, 1);
+  Make_array(0, 8, [t0, t1, t2], 'kava: out of memory'#10, 1);
   t3 := Int64($FFFFFFFFFFFFFFFF);
   g0 := t3;
   t4 := Length(Int64($0000000000000000));
