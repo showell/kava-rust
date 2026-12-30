@@ -52,10 +52,10 @@ fn emit_instrs(
     arr_base_slot: FrameSlot,
     alloc: &RegAlloc,
     ctx: &mut EmitCtx<'_>,
-) -> Option<FrameSlot> {
+) -> Vec<FrameSlot> {
     let oob_label = ctx.trap_labels[Trap::IndexOutOfBounds.index()];
     let arr_base = arr_base_slot.offset_bytes();
-    let mut last_rax: Option<FrameSlot> = None;
+    let mut rax_holds: Vec<FrameSlot> = Vec::new();
     let mut i = 0;
     while i < instrs.len() {
         let instr = &instrs[i];
@@ -81,9 +81,7 @@ fn emit_instrs(
                             );
                         }
                         arrays::emit_direct_elem_load(buf, dst_reg, *elem_ty, *ptr_reg, idx_reg);
-                        if last_rax == Some(*dst) {
-                            last_rax = None;
-                        }
+                        rax_holds.retain(|s| s != dst);
                         i += 2;
                         continue;
                     }
@@ -110,9 +108,7 @@ fn emit_instrs(
                     alloc,
                     ctx.trap_labels,
                 ) {
-                    if last_rax == Some(*dst) {
-                        last_rax = None;
-                    }
+                    rax_holds.retain(|s| s != dst);
                     i += 2;
                     continue;
                 }
@@ -122,29 +118,32 @@ fn emit_instrs(
             Instr::MovImm64 { bits } => {
                 buf.emit_bytes(&[0x48, 0xb8]);
                 buf.emit_i64(*bits as i64);
-                last_rax = None;
+                rax_holds.clear();
             }
             Instr::LoadSlot { slot } => {
-                if last_rax != Some(*slot) {
+                if !rax_holds.contains(slot) {
                     emit_load_rax(buf, *slot, alloc);
-                    last_rax = Some(*slot);
+                    rax_holds.clear();
+                    rax_holds.push(*slot);
                 }
             }
             Instr::StoreSlot { slot } => {
                 emit_store_rax(buf, *slot, alloc);
-                last_rax = Some(*slot);
+                if !rax_holds.contains(slot) {
+                    rax_holds.push(*slot);
+                }
             }
             Instr::LoadGlobal { id } => {
                 buf.emit_bytes(&[0x48, 0xbb]); // mov rbx, global_vaddr
                 buf.emit_i64(arrays::global_vaddr(id.index()) as i64);
                 buf.emit_bytes(&[0x48, 0x8b, 0x03]); // mov rax, [rbx]
-                last_rax = None;
+                rax_holds.clear();
             }
             Instr::StoreGlobal { id } => {
                 buf.emit_bytes(&[0x48, 0xbb]); // mov rbx, global_vaddr
                 buf.emit_i64(arrays::global_vaddr(id.index()) as i64);
                 buf.emit_bytes(&[0x48, 0x89, 0x03]); // mov [rbx], rax
-                // rax is untouched by StoreGlobal, so last_rax stays valid.
+                // rax is untouched by StoreGlobal, so rax_holds stays valid.
             }
             Instr::Binary {
                 op,
@@ -161,10 +160,10 @@ fn emit_instrs(
                     *rhs,
                     *overflow,
                     alloc,
-                    last_rax,
+                    rax_holds.contains(lhs).then_some(*lhs),
                     ctx.trap_labels,
                 );
-                last_rax = None;
+                rax_holds.clear();
             }
             Instr::Select {
                 rel,
@@ -175,25 +174,33 @@ fn emit_instrs(
                 else_val,
             } => {
                 emit_select(
-                    buf, *rel, *ty, *lhs, *rhs, *then_val, *else_val, alloc, last_rax,
+                    buf,
+                    *rel,
+                    *ty,
+                    *lhs,
+                    *rhs,
+                    *then_val,
+                    *else_val,
+                    alloc,
+                    rax_holds.contains(lhs).then_some(*lhs),
                 );
-                last_rax = None;
+                rax_holds.clear();
             }
             Instr::F64Binary { op, lhs, rhs } => {
                 f64::emit_f64_binary(buf, *op, *lhs, *rhs, alloc);
-                last_rax = None;
+                rax_holds.clear();
             }
             Instr::F64Negate { val } => {
                 f64::emit_f64_negate(buf, *val, alloc);
-                last_rax = None;
+                rax_holds.clear();
             }
             Instr::Sqrt { val } => {
                 f64::emit_f64_sqrt(buf, *val, alloc);
-                last_rax = None;
+                rax_holds.clear();
             }
             Instr::ToF64 { from, val } => {
                 f64::emit_to_f64(buf, *from, *val, alloc);
-                last_rax = None;
+                rax_holds.clear();
             }
             Instr::RoundToI64 { rounding, val } => {
                 f64::emit_round_to_i64(
@@ -203,7 +210,7 @@ fn emit_instrs(
                     alloc,
                     ctx.trap_labels[Trap::NoI64.index()],
                 );
-                last_rax = None;
+                rax_holds.clear();
             }
             Instr::InitArray {
                 id,
@@ -242,7 +249,7 @@ fn emit_instrs(
                     buf.emit_bytes(&[0x48, 0xc7, 0x43, 0x10]);
                     buf.emit_u32(0);
                 }
-                last_rax = None;
+                rax_holds.clear();
             }
             Instr::HoistArray {
                 array,
@@ -278,11 +285,11 @@ fn emit_instrs(
                     ctx.global_count,
                     arr_base,
                     alloc,
-                    last_rax,
+                    rax_holds.contains(idx).then_some(*idx),
                     oob_label,
                 );
                 arrays::emit_elem_load_rax(buf, *elem_ty);
-                last_rax = None;
+                rax_holds.clear();
             }
             Instr::ArrayLen { array, hoisted_len } => {
                 if let Some(lr) = *hoisted_len {
@@ -291,12 +298,12 @@ fn emit_instrs(
                     arrays::emit_load_header_rbx(buf, *array, ctx.global_count, arr_base);
                     buf.emit_bytes(&[0x48, 0x8b, 0x43, 0x08]); // mov rax, [rbx + 8]
                 }
-                last_rax = None;
+                rax_holds.clear();
             }
             Instr::ArrayHandle { array } => {
                 arrays::emit_load_header_rbx(buf, *array, ctx.global_count, arr_base);
                 buf.emit_bytes(&[0x48, 0x89, 0xd8]); // mov rax, rbx
-                last_rax = None;
+                rax_holds.clear();
             }
             Instr::ArraySet {
                 array,
@@ -335,14 +342,15 @@ fn emit_instrs(
                     ctx.global_count,
                     arr_base,
                     alloc,
-                    last_rax,
+                    rax_holds.contains(idx).then_some(*idx),
                     oob_label,
                 );
                 if *idx != *val {
                     emit_load_rax(buf, *val, alloc);
                 }
                 arrays::emit_elem_store_rax(buf, *elem_ty);
-                last_rax = Some(*val);
+                rax_holds.clear();
+                rax_holds.push(*val);
             }
             Instr::ArrayPush {
                 array,
@@ -361,7 +369,7 @@ fn emit_instrs(
                     buf.emit_bytes(&disp.to_le_bytes());
                 }
                 buf.emit_rel32(&[0xe8], ctx.push_label);
-                last_rax = None;
+                rax_holds.clear();
             }
             Instr::Expect {
                 rel,
@@ -381,7 +389,7 @@ fn emit_instrs(
                     *lhs,
                     Rhs::Slot(*rhs),
                     alloc,
-                    last_rax,
+                    rax_holds.contains(lhs).then_some(*lhs),
                     fail_label,
                 );
                 buf.emit_rel32(&[0xe9], ok_label);
@@ -404,7 +412,7 @@ fn emit_instrs(
                 buf.emit_bytes(&[0x0f, 0x05]);
 
                 buf.bind_label(ok_label);
-                last_rax = None;
+                rax_holds.clear();
             }
             Instr::Call { func, arg_slots } => {
                 for slot in arg_slots {
@@ -426,22 +434,22 @@ fn emit_instrs(
                     buf.emit_bytes(&[0x48, 0x81, 0xc4]); // add rsp, bytes
                     buf.emit_u32(bytes);
                 }
-                last_rax = None;
+                rax_holds.clear();
             }
             Instr::CallPrint { ty, slot, newline } => {
                 let print_fn = print_label_for(*ty, ctx);
-                if last_rax != Some(*slot) {
+                if !rax_holds.contains(slot) {
                     emit_load_rax(buf, *slot, alloc);
                 }
                 buf.emit_bytes(&[0xbf]); buf.emit_u32(1);
                 buf.emit_bytes(&[0x41, 0xb9]); buf.emit_u32(u32::from(*newline));
                 buf.emit_rel32(&[0xe8], print_fn);
-                last_rax = None;
+                rax_holds.clear();
             }
         }
         i += 1;
     }
-    last_rax
+    rax_holds
 }
 
 fn emit_blocks(
@@ -453,10 +461,26 @@ fn emit_blocks(
 ) {
     let labels: Vec<usize> = (0..blocks.len()).map(|_| buf.new_label()).collect();
     let count = blocks.len();
+    let mut loop_end: Vec<Option<usize>> = vec![None; count];
+    for (id, block) in blocks.iter() {
+        for succ in crate::facts::successors(&block.term) {
+            if succ.index() <= id.index() {
+                let entry = &mut loop_end[succ.index()];
+                *entry = Some(entry.unwrap_or(id.index()).max(id.index()));
+            }
+        }
+    }
+    let mut active_region: Option<(usize, usize)> = None;
     for (id, block) in blocks.iter() {
         let next = (id.index() + 1 < count).then_some(BlockId::from_index(id.index() + 1));
+        if active_region.is_none() {
+            if let Some(end_idx) = loop_end[id.index()] {
+                active_region = Some((buf.pos(), end_idx));
+                buf.begin_jcc_region();
+            }
+        }
         buf.bind_label(labels[id.index()]);
-        let last_rax = emit_instrs(buf, &block.instrs, arr_base_slot, alloc, ctx);
+        let rax_holds = emit_instrs(buf, &block.instrs, arr_base_slot, alloc, ctx);
         match &block.term {
             Term::Jump(target) => {
                 if next != Some(*target) {
@@ -478,7 +502,7 @@ fn emit_blocks(
                     *lhs,
                     *rhs,
                     alloc,
-                    last_rax,
+                    rax_holds.contains(lhs).then_some(*lhs),
                     labels[else_block.index()],
                 );
                 if next != Some(*then_block) {
@@ -503,7 +527,7 @@ fn emit_blocks(
             }
             Term::Return(slot) => {
                 if let Some(s) = slot {
-                    if last_rax != Some(*s) {
+                    if !rax_holds.contains(s) {
                         emit_load_rax(buf, *s, alloc);
                     }
                 }
@@ -520,6 +544,12 @@ fn emit_blocks(
                 buf.emit_u32(60);
                 buf.emit_bytes(&[0x31, 0xff]);
                 buf.emit_bytes(&[0x0f, 0x05]);
+            }
+        }
+        if let Some((start_pos, end_idx)) = active_region {
+            if id.index() == end_idx {
+                buf.end_jcc_region(start_pos);
+                active_region = None;
             }
         }
     }

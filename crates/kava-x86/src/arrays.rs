@@ -178,10 +178,11 @@ pub(crate) fn emit_direct_bounds_check(
     len_reg: HoistReg,
     oob_label: usize,
 ) {
+    let pair_start = buf.pos();
     let prefix = rex(true, len_reg.is_ext(), false, idx_reg.is_ext());
     let modrm = 0xc0 | (len_reg.low_bits() << 3) | idx_reg.low_bits();
     buf.emit_bytes(&[prefix, 0x39, modrm]); // cmp idx_reg, len_reg
-    buf.emit_rel32(&[0x0f, 0x83], oob_label); // jae oob
+    buf.emit_jcc_within_32b(pair_start, &[0x0f, 0x83], oob_label); // jae oob
 }
 
 pub(crate) fn emit_direct_elem_load(

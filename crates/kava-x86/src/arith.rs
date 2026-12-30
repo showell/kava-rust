@@ -178,6 +178,7 @@ pub(crate) fn try_emit_direct_add_sub(
         }
         buf.emit_bytes(&[0x89, modrm]); // mov dst_reg, lhs_reg
     }
+    let pair_start = buf.pos();
     match rhs_reg {
         Some(rr) => {
             let prefix = rex(wide, rr.is_ext(), false, dst_reg.is_ext());
@@ -206,7 +207,7 @@ pub(crate) fn try_emit_direct_add_sub(
     if overflow_check == OverflowCheck::Checked {
         let ov_label = trap_labels[Trap::Overflow(ty).index()];
         let jcc = if wide { 0x80 } else { 0x82 }; // jo (i64) / jb (u32)
-        buf.emit_rel32(&[0x0f, jcc], ov_label);
+        buf.emit_jcc_within_32b(pair_start, &[0x0f, jcc], ov_label);
     }
     true
 }
@@ -283,16 +284,19 @@ pub(crate) fn emit_binary(
 
     match (op, ty.is_signed()) {
         (BinOp::Add, false) if ty == IntegerType::U32 => {
+            let pair_start = buf.pos();
             buf.emit_bytes(&[0x01, 0xc8]); // add eax, ecx (zero-extends to rax)
-            buf.emit_rel32(&[0x0f, 0x82], overflow); // jc overflow
+            buf.emit_jcc_within_32b(pair_start, &[0x0f, 0x82], overflow); // jc overflow
         }
         (BinOp::Sub, false) if ty == IntegerType::U32 => {
+            let pair_start = buf.pos();
             buf.emit_bytes(&[0x29, 0xc8]); // sub eax, ecx (zero-extends to rax)
-            buf.emit_rel32(&[0x0f, 0x82], overflow); // jc overflow
+            buf.emit_jcc_within_32b(pair_start, &[0x0f, 0x82], overflow); // jc overflow
         }
         (BinOp::Mul, false) if ty == IntegerType::U32 => {
+            let pair_start = buf.pos();
             buf.emit_bytes(&[0xf7, 0xe1]); // mul ecx -> edx:eax (zero-extends eax)
-            buf.emit_rel32(&[0x0f, 0x80], overflow); // jo overflow (edx != 0)
+            buf.emit_jcc_within_32b(pair_start, &[0x0f, 0x80], overflow); // jo overflow (edx != 0)
         }
         (BinOp::Div, false) if ty == IntegerType::U32 => {
             buf.emit_bytes(&[0x85, 0xc9]); // test ecx, ecx
@@ -417,15 +421,6 @@ pub(crate) fn emit_branch_if_false(
         }
         ScalarType::Int(it) => it,
     };
-    let used_direct = alloc
-        .home_of(lhs)
-        .is_some_and(|hr| emit_cmp_home_rhs(buf, hr, rhs, alloc));
-    if !used_direct {
-        if rax_holds != Some(lhs) {
-            emit_load_rax(buf, lhs, alloc);
-        }
-        emit_cmp_rax_rhs(buf, rhs, alloc);
-    }
     let opcode = match (rel, it.is_signed()) {
         (Relation::Equal, _) => 0x85,
         (Relation::NotEqual, _) => 0x84,
@@ -438,7 +433,20 @@ pub(crate) fn emit_branch_if_false(
         (Relation::Greater, false) => 0x86,
         (Relation::GreaterEqual, false) => 0x82,
     };
-    buf.emit_rel32(&[0x0f, opcode], target);
+    let pair_start = buf.pos();
+    let used_direct = alloc
+        .home_of(lhs)
+        .is_some_and(|hr| emit_cmp_home_rhs(buf, hr, rhs, alloc));
+    if !used_direct {
+        if rax_holds != Some(lhs) {
+            emit_load_rax(buf, lhs, alloc);
+        }
+        let cmp_start = buf.pos();
+        emit_cmp_rax_rhs(buf, rhs, alloc);
+        buf.emit_jcc_within_32b(cmp_start, &[0x0f, opcode], target);
+        return;
+    }
+    buf.emit_jcc_within_32b(pair_start, &[0x0f, opcode], target);
 }
 
 /// Branchless integer select: `rax = (lhs <rel> rhs) ? then_val : else_val`.

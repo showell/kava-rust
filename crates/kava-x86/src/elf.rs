@@ -3,11 +3,12 @@ pub(crate) const DATA_VADDR: u64 = 0x1000_0000;
 pub(crate) const HEAP_BYTES: u64 = 16 * 1024 * 1024;
 const EHDR_SIZE: u64 = 64;
 const PHDR_SIZE: u64 = 56;
-const HEADERS_SIZE: u64 = EHDR_SIZE + PHDR_SIZE * 2; // 176 bytes
+pub(crate) const HEADERS_SIZE: usize = (EHDR_SIZE + PHDR_SIZE * 2) as usize; // 176 bytes
 
 pub(crate) fn wrap_executable(code: &[u8]) -> Vec<u8> {
-    let total_size = HEADERS_SIZE + u64::try_from(code.len()).expect("code len fits u64");
-    let entry = BASE_VADDR + HEADERS_SIZE;
+    let total_size =
+        (HEADERS_SIZE as u64) + u64::try_from(code.len()).expect("code len fits u64");
+    let entry = BASE_VADDR + (HEADERS_SIZE as u64);
 
     let mut out = Vec::with_capacity(usize::try_from(total_size).expect("size fits usize"));
 
@@ -51,7 +52,7 @@ pub(crate) fn wrap_executable(code: &[u8]) -> Vec<u8> {
     out.extend_from_slice(&HEAP_BYTES.to_le_bytes());
     out.extend_from_slice(&0x1000u64.to_le_bytes());
 
-    debug_assert_eq!(out.len() as u64, HEADERS_SIZE);
+    debug_assert_eq!(out.len(), HEADERS_SIZE);
     out.extend_from_slice(code);
     out
 }
