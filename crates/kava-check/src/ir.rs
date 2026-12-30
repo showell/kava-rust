@@ -39,11 +39,16 @@ impl Id for LocalId {
     }
 }
 
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum Var {
+    Global(GlobalId),
+    Local(LocalId),
+}
+
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum IntExpr {
     Literal { ty: IntegerType, bits: u64 },
-    Global { id: GlobalId, ty: IntegerType },
-    Local { id: LocalId, ty: IntegerType },
+    Var { var: Var, ty: IntegerType },
     Binary {
         op: BinOp,
         ty: IntegerType,
@@ -59,7 +64,7 @@ pub enum IntExpr {
     Call {
         func: FuncId,
         ty: IntegerType,
-        arg: Box<IntExpr>,
+        args: Vec<IntExpr>,
     },
 }
 
@@ -67,8 +72,7 @@ impl IntExpr {
     pub fn ty(&self) -> IntegerType {
         match self {
             IntExpr::Literal { ty, .. }
-            | IntExpr::Global { ty, .. }
-            | IntExpr::Local { ty, .. }
+            | IntExpr::Var { ty, .. }
             | IntExpr::Binary { ty, .. }
             | IntExpr::If { ty, .. }
             | IntExpr::Call { ty, .. } => *ty,
@@ -88,16 +92,16 @@ pub enum BoolExpr {
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct FuncDef {
-    pub param: LocalId,
-    pub param_ty: IntegerType,
-    pub ret_ty: IntegerType,
-    pub body: IntExpr,
+    pub params: Vec<LocalId>,
+    pub local_count: usize,
+    pub ret_ty: Option<IntegerType>,
+    pub body: Vec<Stmt>,
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum Stmt {
-    Bind(GlobalId, IntExpr),
-    Assign(GlobalId, IntExpr),
+    Bind(Var, IntExpr),
+    Assign(Var, IntExpr),
     While {
         cond: BoolExpr,
         body: Vec<Stmt>,
@@ -114,6 +118,11 @@ pub enum Stmt {
         right: IntExpr,
         line: usize,
         column: usize,
+    },
+    Return(Option<IntExpr>),
+    CallVoid {
+        func: FuncId,
+        args: Vec<IntExpr>,
     },
     PrintLine(IntExpr),
 }

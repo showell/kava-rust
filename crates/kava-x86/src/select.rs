@@ -1,4 +1,4 @@
-use kava_lower::{Cond, LowerProgram, Op, Stmt};
+use kava_lower::{Cond, LowerProgram, Op, Stmt, Var};
 use kava_vocab::{Id, IntegerType, Relation};
 
 use crate::ir::{Func, Instr, Program};
@@ -28,7 +28,7 @@ fn select_cond(cond: &Cond, val_base: usize) -> (Relation, IntegerType, u32, u32
     }
 }
 
-fn select_stmts(stmts: &[Stmt], val_base: usize, param_slot: Option<u32>, out: &mut Vec<Instr>) {
+fn select_stmts(stmts: &[Stmt], val_base: usize, out: &mut Vec<Instr>) {
     for stmt in stmts {
         match stmt {
             Stmt::Def(val, op) => {
@@ -36,19 +36,19 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, param_slot: Option<u32>, out: &
                 match op {
                     Op::ConstBits(bits) => {
                         out.push(Instr::MovImm64 { bits: *bits });
-                        out.push(Instr::StoreValue { slot: dst_slot });
+                        out.push(Instr::StoreSlot { slot: dst_slot });
                     }
-                    Op::LoadGlobal(g) => {
-                        out.push(Instr::LoadGlobal {
+                    Op::LoadVar(Var::Global(g)) => {
+                        out.push(Instr::LoadSlot {
                             slot: slot_bytes(g.index()),
                         });
-                        out.push(Instr::StoreValue { slot: dst_slot });
+                        out.push(Instr::StoreSlot { slot: dst_slot });
                     }
-                    Op::LoadLocal(_) => {
-                        out.push(Instr::LoadLocal {
-                            slot: param_slot.expect("LoadLocal only inside function"),
+                    Op::LoadVar(Var::Local(l)) => {
+                        out.push(Instr::LoadSlot {
+                            slot: slot_bytes(l.index()),
                         });
-                        out.push(Instr::StoreValue { slot: dst_slot });
+                        out.push(Instr::StoreSlot { slot: dst_slot });
                     }
                     Op::Binary {
                         op,
@@ -62,14 +62,14 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, param_slot: Option<u32>, out: &
                             lhs_slot: slot_bytes(val_base + left.index()),
                             rhs_slot: slot_bytes(val_base + right.index()),
                         });
-                        out.push(Instr::StoreValue { slot: dst_slot });
+                        out.push(Instr::StoreSlot { slot: dst_slot });
                     }
-                    Op::Call(func, arg) => {
+                    Op::Call { func, args } => {
                         out.push(Instr::Call {
                             func: *func,
-                            arg_slot: slot_bytes(val_base + arg.index()),
+                            arg_slots: args.iter().map(|a| slot_bytes(val_base + a.index())).collect(),
                         });
-                        out.push(Instr::StoreValue { slot: dst_slot });
+                        out.push(Instr::StoreSlot { slot: dst_slot });
                     }
                 }
             }
@@ -83,9 +83,9 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, param_slot: Option<u32>, out: &
             } => {
                 let (rel, ty, lhs_slot, rhs_slot) = select_cond(cond, val_base);
                 let mut then_body = Vec::new();
-                select_stmts(then_stmts, val_base, param_slot, &mut then_body);
+                select_stmts(then_stmts, val_base, &mut then_body);
                 let mut else_body = Vec::new();
-                select_stmts(else_stmts, val_base, param_slot, &mut else_body);
+                select_stmts(else_stmts, val_base, &mut else_body);
                 out.push(Instr::IfElse {
                     rel,
                     ty,
@@ -105,9 +105,9 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, param_slot: Option<u32>, out: &
             } => {
                 let (rel, ty, lhs_slot, rhs_slot) = select_cond(cond, val_base);
                 let mut then_body = Vec::new();
-                select_stmts(then_stmts, val_base, param_slot, &mut then_body);
+                select_stmts(then_stmts, val_base, &mut then_body);
                 let mut else_body = Vec::new();
-                select_stmts(else_stmts, val_base, param_slot, &mut else_body);
+                select_stmts(else_stmts, val_base, &mut else_body);
                 out.push(Instr::IfStmt {
                     rel,
                     ty,
@@ -123,10 +123,10 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, param_slot: Option<u32>, out: &
                 body,
             } => {
                 let mut cond_body = Vec::new();
-                select_stmts(cond_stmts, val_base, param_slot, &mut cond_body);
+                select_stmts(cond_stmts, val_base, &mut cond_body);
                 let (rel, ty, lhs_slot, rhs_slot) = select_cond(cond, val_base);
                 let mut lowered_body = Vec::new();
-                select_stmts(body, val_base, param_slot, &mut lowered_body);
+                select_stmts(body, val_base, &mut lowered_body);
                 out.push(Instr::While {
                     cond_body,
                     rel,
@@ -153,12 +153,31 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, param_slot: Option<u32>, out: &
                     column: *column,
                 });
             }
-            Stmt::StoreGlobal(g, val) => {
-                out.push(Instr::LoadValue {
+            Stmt::StoreVar(Var::Global(g), val) => {
+                out.push(Instr::LoadSlot {
                     slot: slot_bytes(val_base + val.index()),
                 });
-                out.push(Instr::StoreGlobal {
+                out.push(Instr::StoreSlot {
                     slot: slot_bytes(g.index()),
+                });
+            }
+            Stmt::StoreVar(Var::Local(l), val) => {
+                out.push(Instr::LoadSlot {
+                    slot: slot_bytes(val_base + val.index()),
+                });
+                out.push(Instr::StoreSlot {
+                    slot: slot_bytes(l.index()),
+                });
+            }
+            Stmt::Return(val) => {
+                out.push(Instr::Return {
+                    slot: val.map(|v| slot_bytes(val_base + v.index())),
+                });
+            }
+            Stmt::CallVoid { func, args } => {
+                out.push(Instr::Call {
+                    func: *func,
+                    arg_slots: args.iter().map(|a| slot_bytes(val_base + a.index())).collect(),
                 });
             }
             Stmt::Print { ty, value } => {
@@ -174,19 +193,17 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, param_slot: Option<u32>, out: &
 pub(crate) fn select(program: &LowerProgram) -> Program {
     let mut funcs = Vec::with_capacity(program.funcs.len());
     for func in &program.funcs {
-        let param_slot = slot_bytes(0);
         let mut body = Vec::new();
-        select_stmts(&func.body, 1, Some(param_slot), &mut body);
+        select_stmts(&func.body, func.local_count, &mut body);
         funcs.push(Func {
-            frame_bytes: align16(1 + func.value_count),
-            param_slot,
+            param_count: func.param_count,
+            frame_bytes: align16(func.local_count + func.value_count),
             body,
-            ret_slot: slot_bytes(1 + func.ret.index()),
         });
     }
 
     let mut main_body = Vec::new();
-    select_stmts(&program.stmts, program.global_count, None, &mut main_body);
+    select_stmts(&program.stmts, program.global_count, &mut main_body);
 
     Program {
         funcs,

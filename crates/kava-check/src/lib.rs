@@ -4,7 +4,7 @@ mod check;
 mod ir;
 mod refusal;
 
-pub use ir::{BoolExpr, CheckedProgram, FuncDef, FuncId, GlobalId, IntExpr, LocalId, Stmt};
+pub use ir::{BoolExpr, CheckedProgram, FuncDef, FuncId, GlobalId, IntExpr, LocalId, Stmt, Var};
 pub use refusal::Refusal;
 
 pub fn run(program: &kava_parse::Program) -> Result<CheckedProgram, Refusal> {
@@ -31,10 +31,27 @@ mod tests {
     }
 
     #[test]
-    fn refuses_assigning_to_const() {
+    fn refuses_assigning_to_const_and_bad_void_returns() {
         let bad = b"const x: i64 = 1;\nx = 2;\n";
-        let err = run(&parse::run(&kava_lex::run(bad).unwrap()).unwrap()).unwrap_err();
-        assert!(matches!(err, Refusal::AssignToConst { .. }));
+        assert!(matches!(
+            run(&parse::run(&kava_lex::run(bad).unwrap()).unwrap()).unwrap_err(),
+            Refusal::AssignToConst { .. }
+        ));
+        let ret_val = b"function v(): void { return 1; }\n";
+        assert!(matches!(
+            run(&parse::run(&kava_lex::run(ret_val).unwrap()).unwrap()).unwrap_err(),
+            Refusal::ReturnValueInVoid { .. }
+        ));
+        let void_val = b"function v(): void {}\nconst x: u8 = v();\n";
+        assert!(matches!(
+            run(&parse::run(&kava_lex::run(void_val).unwrap()).unwrap()).unwrap_err(),
+            Refusal::VoidAsValue { .. }
+        ));
+        let missing = b"function f(): u8 {}\n";
+        assert!(matches!(
+            run(&parse::run(&kava_lex::run(missing).unwrap()).unwrap()).unwrap_err(),
+            Refusal::MissingReturn { .. }
+        ));
     }
 
     #[test]

@@ -4,11 +4,8 @@ use kava_vocab::{BinOp, IntegerType, Relation};
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub(crate) enum Instr {
     MovImm64 { bits: u64 },
-    LoadGlobal { slot: u32 },
-    StoreGlobal { slot: u32 },
-    LoadLocal { slot: u32 },
-    LoadValue { slot: u32 },
-    StoreValue { slot: u32 },
+    LoadSlot { slot: u32 },
+    StoreSlot { slot: u32 },
     Binary {
         op: BinOp,
         ty: IntegerType,
@@ -50,16 +47,16 @@ pub(crate) enum Instr {
         line: usize,
         column: usize,
     },
-    Call { func: FuncId, arg_slot: u32 },
+    Return { slot: Option<u32> },
+    Call { func: FuncId, arg_slots: Vec<u32> },
     CallPrint { ty: IntegerType, slot: u32 },
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub(crate) struct Func {
+    pub(crate) param_count: usize,
     pub(crate) frame_bytes: u32,
-    pub(crate) param_slot: u32,
     pub(crate) body: Vec<Instr>,
-    pub(crate) ret_slot: u32,
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]

@@ -33,12 +33,8 @@ fn emit_instrs(
                 buf.emit_bytes(&[0x48, 0xb8]);
                 buf.emit_i64(*bits as i64);
             }
-            Instr::LoadGlobal { slot } | Instr::LoadLocal { slot } | Instr::LoadValue { slot } => {
-                emit_load_rbp_slot(buf, *slot);
-            }
-            Instr::StoreGlobal { slot } | Instr::StoreValue { slot } => {
-                emit_store_rbp_slot(buf, *slot);
-            }
+            Instr::LoadSlot { slot } => emit_load_rbp_slot(buf, *slot),
+            Instr::StoreSlot { slot } => emit_store_rbp_slot(buf, *slot),
             Instr::Binary {
                 op,
                 ty,
@@ -142,11 +138,27 @@ fn emit_instrs(
 
                 buf.bind_label(ok_label);
             }
-            Instr::Call { func, arg_slot } => {
-                let disp = -i32::try_from(*arg_slot).expect("slot fits i32");
-                buf.emit_bytes(&[0x48, 0x8b, 0xbd]);
-                buf.emit_bytes(&disp.to_le_bytes());
+            Instr::Return { slot } => {
+                if let Some(s) = slot {
+                    emit_load_rbp_slot(buf, *s);
+                }
+                buf.emit_bytes(&[0x48, 0x89, 0xec]); // mov rsp, rbp
+                buf.emit_bytes(&[0x5d]); // pop rbp
+                buf.emit_bytes(&[0x49, 0xff, 0xcf]); // dec r15
+                buf.emit_bytes(&[0xc3]); // ret
+            }
+            Instr::Call { func, arg_slots } => {
+                for slot in arg_slots {
+                    let disp = -i32::try_from(*slot).expect("slot fits i32");
+                    buf.emit_bytes(&[0xff, 0xb5]); // push qword [rbp - slot]
+                    buf.emit_bytes(&disp.to_le_bytes());
+                }
                 buf.emit_rel32(&[0xe8], func_labels[func.index()]);
+                if !arg_slots.is_empty() {
+                    let bytes = u32::try_from(arg_slots.len() * 8).expect("arg bytes fit u32");
+                    buf.emit_bytes(&[0x48, 0x81, 0xc4]); // add rsp, bytes
+                    buf.emit_u32(bytes);
+                }
             }
             Instr::CallPrint { ty, slot } => {
                 let print_fn = if ty.is_signed() { print_signed } else { print_unsigned };
@@ -233,13 +245,16 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
         buf.emit_bytes(&[0x55]);
         buf.emit_bytes(&[0x48, 0x89, 0xe5]);
         buf.emit_bytes(&[0x48, 0x81, 0xec]); buf.emit_u32(func.frame_bytes);
-        let disp = -i32::try_from(func.param_slot).expect("slot fits i32");
-        buf.emit_bytes(&[0x48, 0x89, 0xbd]);
-        buf.emit_bytes(&disp.to_le_bytes());
+        for p in 0..func.param_count {
+            let src_off = i32::try_from(16 + (func.param_count - 1 - p) * 8).expect("param off fits i32");
+            buf.emit_bytes(&[0x48, 0x8b, 0x85]); // mov rax, [rbp + src_off]
+            buf.emit_bytes(&src_off.to_le_bytes());
+            let dst_slot = u32::try_from((p + 1) * 8).expect("param slot fits u32");
+            emit_store_rbp_slot(&mut buf, dst_slot);
+        }
 
         emit_instrs(&mut buf, &func.body, &func_labels, print_signed, print_unsigned, &trap_labels, &mut data_blobs);
 
-        emit_load_rbp_slot(&mut buf, func.ret_slot);
         buf.emit_bytes(&[0x48, 0x89, 0xec]);
         buf.emit_bytes(&[0x5d]);
         buf.emit_bytes(&[0x49, 0xff, 0xcf]);

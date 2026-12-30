@@ -115,6 +115,8 @@ local columns = {
   {label = "fib_iterative", path = "repos:kava/kava_programs/playground/fib_iterative"},
   {label = "integer_arithmetic", path = "repos:kava/kava_programs/test_programs/integer_arithmetic"},
   {label = "comparisons", path = "repos:kava/kava_programs/test_programs/comparisons"},
+  {label = "functions", path = "repos:kava/kava_programs/test_programs/functions"},
+  {label = "void_functions", path = "repos:kava/kava_programs/test_programs/void_functions"},
 }
 for col in columns do
   local src = col.path .. ".kava"
@@ -124,7 +126,30 @@ end
 print("ok " .. #columns .. " column programs match .out on VM, wasm, and x86")
 
 -- 6. Trap programs matching both .out and .trap on VM, wasm, and x86
-local traps = {"trap_call_too_deep", "trap_i64_underflow", "trap_i64_least_by_minus_one", "trap_division_by_zero", "trap_expect_failed", "trap_expect_failed_negative"}
+local traps = {
+  "trap_call_too_deep",
+  "trap_void_call_too_deep",
+  "trap_i64_underflow",
+  "trap_i64_least_by_minus_one",
+  "trap_i32_overflow",
+  "trap_i32_underflow",
+  "trap_i32_multiply_overflow",
+  "trap_i32_least_by_minus_one",
+  "trap_u8_below_zero",
+  "trap_u8_overflow",
+  "trap_u8_overflow_in_function",
+  "trap_u8_product",
+  "trap_u32_add_overflow",
+  "trap_u32_underflow",
+  "trap_u32_multiply_overflow",
+  "trap_u64_overflow",
+  "trap_u64_underflow",
+  "trap_u64_multiply_overflow",
+  "trap_division_by_zero",
+  "trap_expect_failed",
+  "trap_expect_failed_negative",
+  "trap_expect_failed_in_function",
+}
 for name in traps do
   local src = "repos:kava/kava_programs/test_programs/" .. name .. ".kava"
   local want = read("repos:kava/kava_programs/test_programs/" .. name .. ".out")

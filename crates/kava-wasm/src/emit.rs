@@ -1,4 +1,4 @@
-use kava_lower::{Cond, LowerFunc, LowerProgram, Op, Stmt};
+use kava_lower::{Cond, LowerFunc, LowerProgram, Op, Stmt, Var};
 use kava_vocab::{expect_prefix, Id, Relation, Trap, DEPTH_LIMIT};
 
 use crate::arith::{compare_opcode, emit_binary};
@@ -72,15 +72,15 @@ fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'_>) {
                         i64_const(code, *bits as i64);
                         local_set(code, dst);
                     }
-                    Op::LoadGlobal(g) => {
+                    Op::LoadVar(Var::Global(g)) => {
                         global_get(
                             code,
                             GLOBAL_USER_BASE + u32::try_from(g.index()).expect("global id fits u32"),
                         );
                         local_set(code, dst);
                     }
-                    Op::LoadLocal(_) => {
-                        local_get(code, 0);
+                    Op::LoadVar(Var::Local(l)) => {
+                        local_get(code, u32::try_from(l.index()).expect("local id fits u32"));
                         local_set(code, dst);
                     }
                     Op::Binary {
@@ -93,11 +93,13 @@ fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'_>) {
                         let ri = ctx.val_base + u32::try_from(right.index()).expect("local fits u32");
                         emit_binary(code, *op, *ty, dst, li, ri, ctx.lhs_tmp, ctx.rhs_tmp, ctx.res_tmp);
                     }
-                    Op::Call(func, arg) => {
-                        local_get(
-                            code,
-                            ctx.val_base + u32::try_from(arg.index()).expect("local fits u32"),
-                        );
+                    Op::Call { func, args } => {
+                        for arg in args {
+                            local_get(
+                                code,
+                                ctx.val_base + u32::try_from(arg.index()).expect("local fits u32"),
+                            );
+                        }
                         call(
                             code,
                             FN_USER_BASE + u32::try_from(func.index()).expect("func id fits u32"),
@@ -210,7 +212,7 @@ fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'_>) {
                 code.push(0x00);
                 code.push(0x0b);
             }
-            Stmt::StoreGlobal(g, v) => {
+            Stmt::StoreVar(Var::Global(g), v) => {
                 local_get(
                     code,
                     ctx.val_base + u32::try_from(v.index()).expect("local fits u32"),
@@ -218,6 +220,38 @@ fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'_>) {
                 global_set(
                     code,
                     GLOBAL_USER_BASE + u32::try_from(g.index()).expect("global id fits u32"),
+                );
+            }
+            Stmt::StoreVar(Var::Local(l), v) => {
+                local_get(
+                    code,
+                    ctx.val_base + u32::try_from(v.index()).expect("local fits u32"),
+                );
+                local_set(code, u32::try_from(l.index()).expect("local id fits u32"));
+            }
+            Stmt::Return(val) => {
+                global_get(code, GLOBAL_DEPTH);
+                i32_const(code, 1);
+                code.push(0x6b);
+                global_set(code, GLOBAL_DEPTH);
+                if let Some(v) = val {
+                    local_get(
+                        code,
+                        ctx.val_base + u32::try_from(v.index()).expect("local fits u32"),
+                    );
+                }
+                code.push(0x0f); // return
+            }
+            Stmt::CallVoid { func, args } => {
+                for arg in args {
+                    local_get(
+                        code,
+                        ctx.val_base + u32::try_from(arg.index()).expect("local fits u32"),
+                    );
+                }
+                call(
+                    code,
+                    FN_USER_BASE + u32::try_from(func.index()).expect("func id fits u32"),
                 );
             }
             Stmt::Print { ty, value } => {
@@ -239,7 +273,9 @@ fn build_user_func(
     expect_mids: [(u32, u32); 6],
     newline: (u32, u32),
 ) -> Vec<u8> {
-    let val_base = 1;
+    // locals: 0..param_count are params, param_count..local_count are local vars,
+    // local_count..local_count+value_count are IntValues, then lhs/rhs/res scratch.
+    let val_base = u32::try_from(func.local_count).expect("locals fit u32");
     let lhs_tmp = val_base + u32::try_from(func.value_count).expect("locals fit u32");
     let mut ctx = EmitCtx {
         val_base,
@@ -265,16 +301,18 @@ fn build_user_func(
 
     emit_stmts(&mut code, &func.body, &mut ctx);
 
-    global_get(&mut code, GLOBAL_DEPTH);
-    i32_const(&mut code, 1);
-    code.push(0x6b);
-    global_set(&mut code, GLOBAL_DEPTH);
-    local_get(
-        &mut code,
-        val_base + u32::try_from(func.ret.index()).expect("local fits u32"),
-    );
+    if func.returns_value {
+        code.push(0x00); // unreachable (checker verified every path returns)
+    } else {
+        global_get(&mut code, GLOBAL_DEPTH);
+        i32_const(&mut code, 1);
+        code.push(0x6b);
+        global_set(&mut code, GLOBAL_DEPTH);
+    }
 
-    let extra_locals = u32::try_from(func.value_count + 3).expect("locals fit u32");
+    let extra_locals =
+        u32::try_from((func.local_count - func.param_count) + func.value_count + 3)
+            .expect("locals fit u32");
     encode_func_body(&[(extra_locals, VAL_I64)], &code)
 }
 
@@ -306,14 +344,41 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     let expect_mids = Relation::ALL.map(|rel| data_pool.push(rel.expect_middle().as_bytes()));
     let newline = data_pool.push(b"\n");
 
+    // Fixed types: 0 fd_write, 1 proc_exit, 2 ()->(), 3 (i32,i32,i32)->(), 4 (i64,i32,i32)->()
+    let mut sigs: Vec<(usize, bool)> = Vec::new();
+    let mut user_type_indices: Vec<u32> = Vec::with_capacity(program.funcs.len());
+    for func in &program.funcs {
+        let key = (func.param_count, func.returns_value);
+        let idx = if let Some(pos) = sigs.iter().position(|s| *s == key) {
+            pos
+        } else {
+            let pos = sigs.len();
+            sigs.push(key);
+            pos
+        };
+        user_type_indices.push(5 + u32::try_from(idx).expect("types fit u32"));
+    }
+
     let mut types = Vec::new();
-    leb_u32(&mut types, 6);
+    leb_u32(&mut types, 5 + u32::try_from(sigs.len()).expect("types fit u32"));
     types.extend_from_slice(&[0x60, 4, VAL_I32, VAL_I32, VAL_I32, VAL_I32, 1, VAL_I32]);
     types.extend_from_slice(&[0x60, 1, VAL_I32, 0]);
     types.extend_from_slice(&[0x60, 0, 0]);
     types.extend_from_slice(&[0x60, 3, VAL_I32, VAL_I32, VAL_I32, 0]);
     types.extend_from_slice(&[0x60, 3, VAL_I64, VAL_I32, VAL_I32, 0]);
-    types.extend_from_slice(&[0x60, 1, VAL_I64, 1, VAL_I64]);
+    for (param_count, returns_value) in &sigs {
+        types.push(0x60);
+        leb_u32(&mut types, u32::try_from(*param_count).expect("params fit u32"));
+        for _ in 0..*param_count {
+            types.push(VAL_I64);
+        }
+        if *returns_value {
+            types.push(1);
+            types.push(VAL_I64);
+        } else {
+            types.push(0);
+        }
+    }
     write_section(&mut out, SEC_TYPE, &types);
 
     let mut imports = Vec::new();
@@ -335,8 +400,8 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     funcs.push(3);
     funcs.push(4);
     funcs.push(4);
-    for _ in &program.funcs {
-        funcs.push(5);
+    for &tidx in &user_type_indices {
+        leb_u32(&mut funcs, tidx);
     }
     funcs.push(2);
     write_section(&mut out, SEC_FUNCTION, &funcs);

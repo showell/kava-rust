@@ -1,4 +1,4 @@
-use kava_check::{BoolExpr, FuncDef, IntExpr, Stmt};
+use kava_check::{BoolExpr, FuncDef, FuncId, IntExpr, Stmt, Var};
 use kava_vocab::{expect_prefix, BinOp, Id, IntegerType, Relation, Trap, DEPTH_LIMIT};
 
 use crate::codec::{decode, DecodeError};
@@ -13,6 +13,7 @@ pub enum Outcome {
 enum Stop {
     Trap(Trap),
     ExpectFailed(String),
+    Returned(Option<u64>),
 }
 
 fn format_value(ty: IntegerType, bits: u64) -> String {
@@ -109,13 +110,39 @@ fn eval_relation(rel: Relation, ty: IntegerType, l: u64, r: u64) -> bool {
     }
 }
 
+fn eval_call(
+    func_id: FuncId,
+    args: &[IntExpr],
+    funcs: &[FuncDef],
+    globals: &mut [u64],
+    locals: &[u64],
+    depth: u32,
+    emit: &mut dyn FnMut(&str),
+) -> Result<Option<u64>, Stop> {
+    let next_depth = depth + 1;
+    if next_depth >= DEPTH_LIMIT {
+        return Err(Stop::Trap(Trap::CallTooDeep));
+    }
+    let func = &funcs[func_id.index()];
+    let mut callee_locals = vec![0u64; func.local_count];
+    for (param, arg) in func.params.iter().zip(args) {
+        callee_locals[param.index()] = eval_int(arg, funcs, globals, locals, depth, emit)?;
+    }
+    match exec_stmts(&func.body, funcs, globals, &mut callee_locals, next_depth, emit) {
+        Ok(()) => Ok(None),
+        Err(Stop::Returned(val)) => Ok(val),
+        Err(other) => Err(other),
+    }
+}
+
 fn eval_bool(
     expr: &BoolExpr,
     funcs: &[FuncDef],
-    globals: &[u64],
-    local: Option<u64>,
+    globals: &mut [u64],
+    locals: &[u64],
     depth: u32,
-) -> Result<bool, Trap> {
+    emit: &mut dyn FnMut(&str),
+) -> Result<bool, Stop> {
     match expr {
         BoolExpr::Compare {
             rel,
@@ -123,8 +150,8 @@ fn eval_bool(
             left,
             right,
         } => {
-            let l = eval_int(left, funcs, globals, local, depth)?;
-            let r = eval_int(right, funcs, globals, local, depth)?;
+            let l = eval_int(left, funcs, globals, locals, depth, emit)?;
+            let r = eval_int(right, funcs, globals, locals, depth, emit)?;
             Ok(eval_relation(*rel, *ty, l, r))
         }
     }
@@ -133,23 +160,24 @@ fn eval_bool(
 fn eval_int(
     expr: &IntExpr,
     funcs: &[FuncDef],
-    globals: &[u64],
-    local: Option<u64>,
+    globals: &mut [u64],
+    locals: &[u64],
     depth: u32,
-) -> Result<u64, Trap> {
+    emit: &mut dyn FnMut(&str),
+) -> Result<u64, Stop> {
     match expr {
         IntExpr::Literal { ty: _, bits } => Ok(*bits),
-        IntExpr::Global { id, ty: _ } => Ok(globals[id.index()]),
-        IntExpr::Local { .. } => Ok(local.expect("local validated at decode")),
+        IntExpr::Var { var: Var::Global(id), .. } => Ok(globals[id.index()]),
+        IntExpr::Var { var: Var::Local(id), .. } => Ok(locals[id.index()]),
         IntExpr::Binary {
             op,
             ty,
             left,
             right,
         } => {
-            let l = eval_int(left, funcs, globals, local, depth)?;
-            let r = eval_int(right, funcs, globals, local, depth)?;
-            eval_binary(*op, *ty, l, r)
+            let l = eval_int(left, funcs, globals, locals, depth, emit)?;
+            let r = eval_int(right, funcs, globals, locals, depth, emit)?;
+            eval_binary(*op, *ty, l, r).map_err(Stop::Trap)
         }
         IntExpr::If {
             ty: _,
@@ -157,26 +185,16 @@ fn eval_int(
             then_expr,
             else_expr,
         } => {
-            if eval_bool(cond, funcs, globals, local, depth)? {
-                eval_int(then_expr, funcs, globals, local, depth)
+            if eval_bool(cond, funcs, globals, locals, depth, emit)? {
+                eval_int(then_expr, funcs, globals, locals, depth, emit)
             } else {
-                eval_int(else_expr, funcs, globals, local, depth)
+                eval_int(else_expr, funcs, globals, locals, depth, emit)
             }
         }
-        IntExpr::Call { func, ty: _, arg } => {
-            let next_depth = depth + 1;
-            if next_depth >= DEPTH_LIMIT {
-                return Err(Trap::CallTooDeep);
-            }
-            let arg_val = eval_int(arg, funcs, globals, local, depth)?;
-            eval_int(
-                &funcs[func.index()].body,
-                funcs,
-                globals,
-                Some(arg_val),
-                next_depth,
-            )
-        }
+        IntExpr::Call { func, ty: _, args } => Ok(eval_call(
+            *func, args, funcs, globals, locals, depth, emit,
+        )?
+        .expect("value call returned a value")),
     }
 }
 
@@ -184,17 +202,22 @@ fn exec_stmts(
     stmts: &[Stmt],
     funcs: &[FuncDef],
     globals: &mut [u64],
+    locals: &mut [u64],
+    depth: u32,
     emit: &mut dyn FnMut(&str),
 ) -> Result<(), Stop> {
     for stmt in stmts {
         match stmt {
-            Stmt::Bind(id, expr) | Stmt::Assign(id, expr) => {
-                let value = eval_int(expr, funcs, globals, None, 0).map_err(Stop::Trap)?;
-                globals[id.index()] = value;
+            Stmt::Bind(var, expr) | Stmt::Assign(var, expr) => {
+                let value = eval_int(expr, funcs, globals, locals, depth, emit)?;
+                match var {
+                    Var::Global(id) => globals[id.index()] = value,
+                    Var::Local(id) => locals[id.index()] = value,
+                }
             }
             Stmt::While { cond, body } => {
-                while eval_bool(cond, funcs, globals, None, 0).map_err(Stop::Trap)? {
-                    exec_stmts(body, funcs, globals, emit)?;
+                while eval_bool(cond, funcs, globals, locals, depth, emit)? {
+                    exec_stmts(body, funcs, globals, locals, depth, emit)?;
                 }
             }
             Stmt::If {
@@ -202,10 +225,10 @@ fn exec_stmts(
                 then_body,
                 else_body,
             } => {
-                if eval_bool(cond, funcs, globals, None, 0).map_err(Stop::Trap)? {
-                    exec_stmts(then_body, funcs, globals, emit)?;
+                if eval_bool(cond, funcs, globals, locals, depth, emit)? {
+                    exec_stmts(then_body, funcs, globals, locals, depth, emit)?;
                 } else {
-                    exec_stmts(else_body, funcs, globals, emit)?;
+                    exec_stmts(else_body, funcs, globals, locals, depth, emit)?;
                 }
             }
             Stmt::Expect {
@@ -216,8 +239,8 @@ fn exec_stmts(
                 line,
                 column,
             } => {
-                let l = eval_int(left, funcs, globals, None, 0).map_err(Stop::Trap)?;
-                let r = eval_int(right, funcs, globals, None, 0).map_err(Stop::Trap)?;
+                let l = eval_int(left, funcs, globals, locals, depth, emit)?;
+                let r = eval_int(right, funcs, globals, locals, depth, emit)?;
                 if !eval_relation(*rel, *ty, l, r) {
                     return Err(Stop::ExpectFailed(format!(
                         "{}{}{}{}\n",
@@ -228,9 +251,19 @@ fn exec_stmts(
                     )));
                 }
             }
+            Stmt::Return(val) => {
+                let res = match val {
+                    None => None,
+                    Some(expr) => Some(eval_int(expr, funcs, globals, locals, depth, emit)?),
+                };
+                return Err(Stop::Returned(res));
+            }
+            Stmt::CallVoid { func, args } => {
+                let _ = eval_call(*func, args, funcs, globals, locals, depth, emit)?;
+            }
             Stmt::PrintLine(expr) => {
                 let ty = expr.ty();
-                let value = eval_int(expr, funcs, globals, None, 0).map_err(Stop::Trap)?;
+                let value = eval_int(expr, funcs, globals, locals, depth, emit)?;
                 emit(&format!("{}\n", format_value(ty, value)));
             }
         }
@@ -241,8 +274,8 @@ fn exec_stmts(
 pub(crate) fn execute(bytes: &[u8], emit: &mut dyn FnMut(&str)) -> Result<Outcome, DecodeError> {
     let program = decode(bytes)?;
     let mut globals = vec![0u64; program.global_count];
-    match exec_stmts(&program.stmts, &program.funcs, &mut globals, emit) {
-        Ok(()) => Ok(Outcome::Finished),
+    match exec_stmts(&program.stmts, &program.funcs, &mut globals, &mut [], 0, emit) {
+        Ok(()) | Err(Stop::Returned(_)) => Ok(Outcome::Finished),
         Err(Stop::Trap(trap)) => Ok(Outcome::Trapped(trap)),
         Err(Stop::ExpectFailed(msg)) => Ok(Outcome::Failed(msg)),
     }

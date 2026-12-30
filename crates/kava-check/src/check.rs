@@ -4,7 +4,7 @@ use kava_lex::Position;
 use kava_parse as parse;
 use kava_vocab::{BinOp, IntegerType, PrimaryMap, Relation};
 
-use crate::ir::{BoolExpr, CheckedProgram, FuncDef, FuncId, GlobalId, IntExpr, LocalId, Stmt};
+use crate::ir::{BoolExpr, CheckedProgram, FuncDef, FuncId, GlobalId, IntExpr, LocalId, Stmt, Var};
 use crate::refusal::Refusal;
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
@@ -13,24 +13,32 @@ enum Mutability {
     Let,
 }
 
-#[derive(Copy, Clone)]
+#[derive(Clone)]
 struct FuncSig {
     id: FuncId,
-    param_ty: IntegerType,
-    ret_ty: IntegerType,
+    params: Vec<IntegerType>,
+    ret_ty: Option<IntegerType>,
 }
 
 #[derive(Copy, Clone)]
-struct GlobalInfo {
-    id: GlobalId,
+struct VarInfo {
+    var: Var,
     ty: IntegerType,
     mutability: Mutability,
 }
 
-struct Scope<'a> {
-    funcs: &'a BTreeMap<String, FuncSig>,
-    globals: &'a BTreeMap<String, GlobalInfo>,
-    param: Option<(&'a str, LocalId, IntegerType)>,
+enum Frame<'a> {
+    Global(&'a mut PrimaryMap<GlobalId, ()>),
+    Local(&'a mut PrimaryMap<LocalId, ()>),
+}
+
+impl Frame<'_> {
+    fn mint(&mut self) -> Var {
+        match self {
+            Frame::Global(t) => Var::Global(t.push(())),
+            Frame::Local(t) => Var::Local(t.push(())),
+        }
+    }
 }
 
 fn int_type_of(ty: parse::IntType) -> IntegerType {
@@ -75,33 +83,54 @@ fn expr_pos(expr: &parse::Expr) -> Position {
     }
 }
 
-fn infer_int_type(expr: &parse::Expr, scope: &Scope<'_>) -> Option<IntegerType> {
+fn infer_int_type(
+    expr: &parse::Expr,
+    funcs: &BTreeMap<String, FuncSig>,
+    vars: &BTreeMap<String, VarInfo>,
+) -> Option<IntegerType> {
     match expr {
         parse::Expr::Integer(_, _) | parse::Expr::Compare { .. } => None,
-        parse::Expr::Name(name, _) => {
-            if let Some((pname, _, ty)) = scope.param {
-                if name == pname {
-                    return Some(ty);
-                }
-            }
-            scope.globals.get(name).map(|g| g.ty)
-        }
+        parse::Expr::Name(name, _) => vars.get(name).map(|v| v.ty),
         parse::Expr::Binary { left, right, .. } => {
-            infer_int_type(left, scope).or_else(|| infer_int_type(right, scope))
+            infer_int_type(left, funcs, vars).or_else(|| infer_int_type(right, funcs, vars))
         }
         parse::Expr::Ternary {
             then_expr,
             else_expr,
             ..
-        } => infer_int_type(then_expr, scope).or_else(|| infer_int_type(else_expr, scope)),
-        parse::Expr::Call { name, .. } => scope.funcs.get(name).map(|f| f.ret_ty),
+        } => infer_int_type(then_expr, funcs, vars).or_else(|| infer_int_type(else_expr, funcs, vars)),
+        parse::Expr::Call { name, .. } => funcs.get(name).and_then(|f| f.ret_ty),
     }
+}
+
+fn check_args(
+    name: &str,
+    name_at: Position,
+    sig: &FuncSig,
+    args: &[parse::Expr],
+    funcs: &BTreeMap<String, FuncSig>,
+    vars: &BTreeMap<String, VarInfo>,
+) -> Result<Vec<IntExpr>, Refusal> {
+    if args.len() != sig.params.len() {
+        return Err(Refusal::WrongArgumentCount {
+            name: name.to_owned(),
+            expected: sig.params.len(),
+            found: args.len(),
+            at: name_at,
+        });
+    }
+    let mut checked = Vec::with_capacity(args.len());
+    for (arg, &param_ty) in args.iter().zip(&sig.params) {
+        checked.push(check_int(arg, param_ty, funcs, vars)?);
+    }
+    Ok(checked)
 }
 
 fn check_int(
     expr: &parse::Expr,
     expected: IntegerType,
-    scope: &Scope<'_>,
+    funcs: &BTreeMap<String, FuncSig>,
+    vars: &BTreeMap<String, VarInfo>,
 ) -> Result<IntExpr, Refusal> {
     match expr {
         parse::Expr::Integer(mag, at) => {
@@ -115,20 +144,7 @@ fn check_int(
             Ok(IntExpr::Literal { ty: expected, bits })
         }
         parse::Expr::Name(name, at) => {
-            if let Some((param_name, local_id, ty)) = scope.param {
-                if name == param_name {
-                    if ty != expected {
-                        return Err(Refusal::TypeMismatch {
-                            expected,
-                            found: ty,
-                            at: *at,
-                        });
-                    }
-                    return Ok(IntExpr::Local { id: local_id, ty });
-                }
-            }
-            let info = scope
-                .globals
+            let info = vars
                 .get(name)
                 .copied()
                 .ok_or_else(|| Refusal::UnknownName {
@@ -142,8 +158,8 @@ fn check_int(
                     at: *at,
                 });
             }
-            Ok(IntExpr::Global {
-                id: info.id,
+            Ok(IntExpr::Var {
+                var: info.var,
                 ty: info.ty,
             })
         }
@@ -155,8 +171,8 @@ fn check_int(
         } => Ok(IntExpr::Binary {
             op: binop_of(*op),
             ty: expected,
-            left: Box::new(check_int(left, expected, scope)?),
-            right: Box::new(check_int(right, expected, scope)?),
+            left: Box::new(check_int(left, expected, funcs, vars)?),
+            right: Box::new(check_int(right, expected, funcs, vars)?),
         }),
         parse::Expr::Compare { at, .. } => Err(Refusal::ExpectedInt { at: *at }),
         parse::Expr::Ternary {
@@ -164,38 +180,39 @@ fn check_int(
             then_expr,
             else_expr,
             at,
+        } => Ok(IntExpr::If {
+            ty: expected,
+            cond: check_bool(cond, funcs, vars, *at)?,
+            then_expr: Box::new(check_int(then_expr, expected, funcs, vars)?),
+            else_expr: Box::new(check_int(else_expr, expected, funcs, vars)?),
+        }),
+        parse::Expr::Call {
+            name,
+            name_at,
+            args,
         } => {
-            let checked_cond = check_bool(cond, scope, *at)?;
-            let checked_then = check_int(then_expr, expected, scope)?;
-            let checked_else = check_int(else_expr, expected, scope)?;
-            Ok(IntExpr::If {
-                ty: expected,
-                cond: checked_cond,
-                then_expr: Box::new(checked_then),
-                else_expr: Box::new(checked_else),
-            })
-        }
-        parse::Expr::Call { name, name_at, arg } => {
-            let sig = scope
-                .funcs
+            let sig = funcs
                 .get(name)
-                .copied()
                 .ok_or_else(|| Refusal::UnknownFunction {
                     name: name.clone(),
                     at: *name_at,
                 })?;
-            if sig.ret_ty != expected {
+            let ret_ty = sig.ret_ty.ok_or_else(|| Refusal::VoidAsValue {
+                name: name.clone(),
+                at: *name_at,
+            })?;
+            if ret_ty != expected {
                 return Err(Refusal::TypeMismatch {
                     expected,
-                    found: sig.ret_ty,
+                    found: ret_ty,
                     at: *name_at,
                 });
             }
-            let checked_arg = check_int(arg, sig.param_ty, scope)?;
+            let checked_args = check_args(name, *name_at, sig, args, funcs, vars)?;
             Ok(IntExpr::Call {
                 func: sig.id,
-                ty: sig.ret_ty,
-                arg: Box::new(checked_arg),
+                ty: ret_ty,
+                args: checked_args,
             })
         }
     }
@@ -204,17 +221,25 @@ fn check_int(
 fn check_pair(
     left: &parse::Expr,
     right: &parse::Expr,
-    scope: &Scope<'_>,
+    funcs: &BTreeMap<String, FuncSig>,
+    vars: &BTreeMap<String, VarInfo>,
 ) -> Result<(IntegerType, IntExpr, IntExpr), Refusal> {
-    let ty = infer_int_type(left, scope)
-        .or_else(|| infer_int_type(right, scope))
+    let ty = infer_int_type(left, funcs, vars)
+        .or_else(|| infer_int_type(right, funcs, vars))
         .unwrap_or(IntegerType::I64);
-    let cl = check_int(left, ty, scope)?;
-    let cr = check_int(right, ty, scope)?;
-    Ok((ty, cl, cr))
+    Ok((
+        ty,
+        check_int(left, ty, funcs, vars)?,
+        check_int(right, ty, funcs, vars)?,
+    ))
 }
 
-fn check_bool(expr: &parse::Expr, scope: &Scope<'_>, at: Position) -> Result<BoolExpr, Refusal> {
+fn check_bool(
+    expr: &parse::Expr,
+    funcs: &BTreeMap<String, FuncSig>,
+    vars: &BTreeMap<String, VarInfo>,
+    at: Position,
+) -> Result<BoolExpr, Refusal> {
     match expr {
         parse::Expr::Compare {
             rel,
@@ -222,7 +247,7 @@ fn check_bool(expr: &parse::Expr, scope: &Scope<'_>, at: Position) -> Result<Boo
             right,
             at: _,
         } => {
-            let (ty, cl, cr) = check_pair(left, right, scope)?;
+            let (ty, cl, cr) = check_pair(left, right, funcs, vars)?;
             Ok(BoolExpr::Compare {
                 rel: relation_of(*rel),
                 ty,
@@ -238,46 +263,59 @@ fn check_bool(expr: &parse::Expr, scope: &Scope<'_>, at: Position) -> Result<Boo
     }
 }
 
-fn bind_global(
+fn always_returns(stmts: &[Stmt]) -> bool {
+    stmts.iter().any(|stmt| match stmt {
+        Stmt::Return(_) => true,
+        Stmt::If {
+            then_body,
+            else_body,
+            ..
+        } => always_returns(then_body) && always_returns(else_body),
+        Stmt::Bind(..)
+        | Stmt::Assign(..)
+        | Stmt::While { .. }
+        | Stmt::Expect { .. }
+        | Stmt::CallVoid { .. }
+        | Stmt::PrintLine(_) => false,
+    })
+}
+
+fn bind_var(
     name: &str,
     name_at: Position,
     ty: parse::IntType,
     value: &parse::Expr,
     mutability: Mutability,
-    func_names: &BTreeMap<String, FuncSig>,
-    global_table: &mut PrimaryMap<GlobalId, ()>,
-    global_names: &mut BTreeMap<String, GlobalInfo>,
+    funcs: &BTreeMap<String, FuncSig>,
+    frame: &mut Frame<'_>,
+    vars: &mut BTreeMap<String, VarInfo>,
 ) -> Result<Stmt, Refusal> {
-    if global_names.contains_key(name) {
-        return Err(Refusal::DuplicateGlobal {
+    if vars.contains_key(name) {
+        return Err(Refusal::DuplicateName {
             name: name.to_owned(),
             at: name_at,
         });
     }
     let ty = int_type_of(ty);
-    let scope = Scope {
-        funcs: func_names,
-        globals: global_names,
-        param: None,
-    };
-    let checked = check_int(value, ty, &scope)?;
-    let id = global_table.push(());
-    global_names.insert(
+    let checked = check_int(value, ty, funcs, vars)?;
+    let var = frame.mint();
+    vars.insert(
         name.to_owned(),
-        GlobalInfo {
-            id,
+        VarInfo {
+            var,
             ty,
             mutability,
         },
     );
-    Ok(Stmt::Bind(id, checked))
+    Ok(Stmt::Bind(var, checked))
 }
 
 fn check_stmts(
     stmts_in: &[parse::Stmt],
-    func_names: &BTreeMap<String, FuncSig>,
-    global_table: &mut PrimaryMap<GlobalId, ()>,
-    global_names: &mut BTreeMap<String, GlobalInfo>,
+    funcs: &BTreeMap<String, FuncSig>,
+    frame: &mut Frame<'_>,
+    vars: &mut BTreeMap<String, VarInfo>,
+    in_func: Option<Option<IntegerType>>,
 ) -> Result<Vec<Stmt>, Refusal> {
     let mut out = Vec::with_capacity(stmts_in.len());
     for stmt in stmts_in {
@@ -288,16 +326,7 @@ fn check_stmts(
                 ty,
                 value,
             } => {
-                out.push(bind_global(
-                    name,
-                    *name_at,
-                    *ty,
-                    value,
-                    Mutability::Const,
-                    func_names,
-                    global_table,
-                    global_names,
-                )?);
+                out.push(bind_var(name, *name_at, *ty, value, Mutability::Const, funcs, frame, vars)?);
             }
             parse::Stmt::Let {
                 name,
@@ -305,57 +334,33 @@ fn check_stmts(
                 ty,
                 value,
             } => {
-                out.push(bind_global(
-                    name,
-                    *name_at,
-                    *ty,
-                    value,
-                    Mutability::Let,
-                    func_names,
-                    global_table,
-                    global_names,
-                )?);
+                out.push(bind_var(name, *name_at, *ty, value, Mutability::Let, funcs, frame, vars)?);
             }
             parse::Stmt::Assign {
                 name,
                 name_at,
                 value,
             } => {
-                let info = global_names
-                    .get(name)
-                    .copied()
-                    .ok_or_else(|| Refusal::UnknownName {
-                        name: name.clone(),
-                        at: *name_at,
-                    })?;
+                let info = vars.get(name).copied().ok_or_else(|| Refusal::UnknownName {
+                    name: name.clone(),
+                    at: *name_at,
+                })?;
                 if info.mutability == Mutability::Const {
                     return Err(Refusal::AssignToConst {
                         name: name.clone(),
                         at: *name_at,
                     });
                 }
-                let scope = Scope {
-                    funcs: func_names,
-                    globals: global_names,
-                    param: None,
-                };
-                let checked = check_int(value, info.ty, &scope)?;
-                out.push(Stmt::Assign(info.id, checked));
+                out.push(Stmt::Assign(info.var, check_int(value, info.ty, funcs, vars)?));
             }
             parse::Stmt::While {
                 cond,
                 cond_at,
                 body,
             } => {
-                let scope = Scope {
-                    funcs: func_names,
-                    globals: global_names,
-                    param: None,
-                };
-                let checked_cond = check_bool(cond, &scope, *cond_at)?;
-                let mut inner_names = global_names.clone();
-                let checked_body =
-                    check_stmts(body, func_names, global_table, &mut inner_names)?;
+                let checked_cond = check_bool(cond, funcs, vars, *cond_at)?;
+                let mut inner_vars = vars.clone();
+                let checked_body = check_stmts(body, funcs, frame, &mut inner_vars, in_func)?;
                 out.push(Stmt::While {
                     cond: checked_cond,
                     body: checked_body,
@@ -367,18 +372,11 @@ fn check_stmts(
                 then_body,
                 else_body,
             } => {
-                let scope = Scope {
-                    funcs: func_names,
-                    globals: global_names,
-                    param: None,
-                };
-                let checked_cond = check_bool(cond, &scope, *cond_at)?;
-                let mut then_names = global_names.clone();
-                let checked_then =
-                    check_stmts(then_body, func_names, global_table, &mut then_names)?;
-                let mut else_names = global_names.clone();
-                let checked_else =
-                    check_stmts(else_body, func_names, global_table, &mut else_names)?;
+                let checked_cond = check_bool(cond, funcs, vars, *cond_at)?;
+                let mut then_vars = vars.clone();
+                let checked_then = check_stmts(then_body, funcs, frame, &mut then_vars, in_func)?;
+                let mut else_vars = vars.clone();
+                let checked_else = check_stmts(else_body, funcs, frame, &mut else_vars, in_func)?;
                 out.push(Stmt::If {
                     cond: checked_cond,
                     then_body: checked_then,
@@ -391,12 +389,7 @@ fn check_stmts(
                 right,
                 at,
             } => {
-                let scope = Scope {
-                    funcs: func_names,
-                    globals: global_names,
-                    param: None,
-                };
-                let (ty, cl, cr) = check_pair(left, right, &scope)?;
+                let (ty, cl, cr) = check_pair(left, right, funcs, vars)?;
                 out.push(Stmt::Expect {
                     rel: relation_of(*rel),
                     ty,
@@ -406,17 +399,41 @@ fn check_stmts(
                     column: at.column,
                 });
             }
+            parse::Stmt::Return { value, at } => match (in_func, value) {
+                (None, _) => return Err(Refusal::ReturnAtTopLevel { at: *at }),
+                (Some(None), None) => out.push(Stmt::Return(None)),
+                (Some(None), Some(_)) => return Err(Refusal::ReturnValueInVoid { at: *at }),
+                (Some(Some(_)), None) => return Err(Refusal::MissingReturnValue { at: *at }),
+                (Some(Some(ret_ty)), Some(expr)) => {
+                    out.push(Stmt::Return(Some(check_int(expr, ret_ty, funcs, vars)?)));
+                }
+            },
+            parse::Stmt::CallStmt {
+                name,
+                name_at,
+                args,
+            } => {
+                let sig = funcs.get(name).ok_or_else(|| Refusal::UnknownFunction {
+                    name: name.clone(),
+                    at: *name_at,
+                })?;
+                if sig.ret_ty.is_some() {
+                    return Err(Refusal::NonVoidAsStatement {
+                        name: name.clone(),
+                        at: *name_at,
+                    });
+                }
+                let checked_args = check_args(name, *name_at, sig, args, funcs, vars)?;
+                out.push(Stmt::CallVoid {
+                    func: sig.id,
+                    args: checked_args,
+                });
+            }
             parse::Stmt::PrintLine { value } => {
-                let scope = Scope {
-                    funcs: func_names,
-                    globals: global_names,
-                    param: None,
-                };
-                let ty = infer_int_type(value, &scope).ok_or_else(|| Refusal::ExpectedInt {
+                let ty = infer_int_type(value, funcs, vars).ok_or_else(|| Refusal::ExpectedInt {
                     at: expr_pos(value),
                 })?;
-                let checked = check_int(value, ty, &scope)?;
-                out.push(Stmt::PrintLine(checked));
+                out.push(Stmt::PrintLine(check_int(value, ty, funcs, vars)?));
             }
         }
     }
@@ -438,45 +455,67 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
             });
         }
         let id = func_table.push(());
+        let ret_ty = match f.ret_ty {
+            parse::ReturnType::Int(t) => Some(int_type_of(t)),
+            parse::ReturnType::Void => None,
+        };
         func_names.insert(
             f.name.clone(),
             FuncSig {
                 id,
-                param_ty: int_type_of(f.param_ty),
-                ret_ty: int_type_of(f.ret_ty),
+                params: f.params.iter().map(|p| int_type_of(p.ty)).collect(),
+                ret_ty,
             },
         );
     }
 
-    let empty_globals = BTreeMap::new();
     let mut checked_funcs = Vec::with_capacity(program.funcs.len());
     for f in &program.funcs {
         let mut locals: PrimaryMap<LocalId, ()> = PrimaryMap::new();
-        let param_id = locals.push(());
-        let param_ty = int_type_of(f.param_ty);
-        let ret_ty = int_type_of(f.ret_ty);
-        let scope = Scope {
-            funcs: &func_names,
-            globals: &empty_globals,
-            param: Some((&f.param, param_id, param_ty)),
+        let mut local_vars: BTreeMap<String, VarInfo> = BTreeMap::new();
+        let mut param_ids = Vec::with_capacity(f.params.len());
+        for p in &f.params {
+            if local_vars.contains_key(&p.name) {
+                return Err(Refusal::DuplicateName {
+                    name: p.name.clone(),
+                    at: p.at,
+                });
+            }
+            let id = locals.push(());
+            param_ids.push(id);
+            local_vars.insert(
+                p.name.clone(),
+                VarInfo {
+                    var: Var::Local(id),
+                    ty: int_type_of(p.ty),
+                    mutability: Mutability::Const,
+                },
+            );
+        }
+        let ret_ty = match f.ret_ty {
+            parse::ReturnType::Int(t) => Some(int_type_of(t)),
+            parse::ReturnType::Void => None,
         };
-        let body = check_int(&f.body, ret_ty, &scope)?;
+        let mut frame = Frame::Local(&mut locals);
+        let body = check_stmts(&f.body, &func_names, &mut frame, &mut local_vars, Some(ret_ty))?;
+        if ret_ty.is_some() && !always_returns(&body) {
+            return Err(Refusal::MissingReturn {
+                name: f.name.clone(),
+                at: f.end_at,
+            });
+        }
         checked_funcs.push(FuncDef {
-            param: param_id,
-            param_ty,
+            params: param_ids,
+            local_count: locals.len(),
             ret_ty,
             body,
         });
     }
 
     let mut global_table: PrimaryMap<GlobalId, ()> = PrimaryMap::new();
-    let mut global_names: BTreeMap<String, GlobalInfo> = BTreeMap::new();
-    let stmts = check_stmts(
-        &program.stmts,
-        &func_names,
-        &mut global_table,
-        &mut global_names,
-    )?;
+    let mut global_vars: BTreeMap<String, VarInfo> = BTreeMap::new();
+    let mut frame = Frame::Global(&mut global_table);
+    let stmts = check_stmts(&program.stmts, &func_names, &mut frame, &mut global_vars, None)?;
 
     Ok(CheckedProgram {
         global_count: global_table.len(),

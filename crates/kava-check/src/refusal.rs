@@ -4,22 +4,29 @@ use kava_vocab::IntegerType;
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum Refusal {
     EmptyProgram,
-    DuplicateGlobal { name: String, at: Position },
+    DuplicateName { name: String, at: Position },
     DuplicateFunction { name: String, at: Position },
     AssignToConst { name: String, at: Position },
     UnknownName { name: String, at: Position },
     UnknownFunction { name: String, at: Position },
+    WrongArgumentCount { name: String, expected: usize, found: usize, at: Position },
     LiteralOutOfRange { ty: IntegerType, at: Position },
     TypeMismatch { expected: IntegerType, found: IntegerType, at: Position },
     ExpectedBool { at: Position },
     ExpectedInt { at: Position },
+    VoidAsValue { name: String, at: Position },
+    NonVoidAsStatement { name: String, at: Position },
+    ReturnValueInVoid { at: Position },
+    MissingReturnValue { at: Position },
+    MissingReturn { name: String, at: Position },
+    ReturnAtTopLevel { at: Position },
 }
 
 impl Refusal {
     pub fn text(&self) -> String {
         match self {
             Refusal::EmptyProgram => "kava: refused: the program is empty\n".to_owned(),
-            Refusal::DuplicateGlobal { name, at } => format!(
+            Refusal::DuplicateName { name, at } => format!(
                 "kava: refused: `{name}` is already defined (line {}, column {})\n",
                 at.line, at.column
             ),
@@ -37,6 +44,10 @@ impl Refusal {
             ),
             Refusal::UnknownFunction { name, at } => format!(
                 "kava: refused: unknown function `{name}` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::WrongArgumentCount { name, expected, found, at } => format!(
+                "kava: refused: `{name}` expects {expected} arguments, got {found} (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::LiteralOutOfRange { ty, at } => format!(
@@ -58,6 +69,30 @@ impl Refusal {
             ),
             Refusal::ExpectedInt { at } => format!(
                 "kava: refused: expected an integer expression (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::VoidAsValue { name, at } => format!(
+                "kava: refused: void function `{name}` gives no value (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::NonVoidAsStatement { name, at } => format!(
+                "kava: refused: `{name}` gives a value and cannot stand as a statement (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ReturnValueInVoid { at } => format!(
+                "kava: refused: void function cannot return a value (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::MissingReturnValue { at } => format!(
+                "kava: refused: non-void function must return a value (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::MissingReturn { name, at } => format!(
+                "kava: refused: function `{name}` may end without returning (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ReturnAtTopLevel { at } => format!(
+                "kava: refused: `return` is only valid inside a function (line {}, column {})\n",
                 at.line, at.column
             ),
         }
