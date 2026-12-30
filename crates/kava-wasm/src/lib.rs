@@ -1,5 +1,6 @@
 #![deny(dead_code, unused, unreachable_patterns)]
 
+mod arith;
 mod emit;
 mod leb;
 mod routines;

@@ -1,5 +1,6 @@
 #![deny(dead_code, unused, unreachable_patterns)]
 
+mod arith;
 mod elf;
 mod encode;
 mod ir;

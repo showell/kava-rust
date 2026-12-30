@@ -1,0 +1,177 @@
+use kava_vocab::{BinOp, IntegerType, Relation, Trap};
+
+use crate::encode::CodeBuf;
+
+pub(crate) fn emit_load_rbp_slot(buf: &mut CodeBuf, slot: u32) {
+    let disp = -i32::try_from(slot).expect("slot fits i32");
+    buf.emit_bytes(&[0x48, 0x8b, 0x85]); // mov rax, [rbp - slot]
+    buf.emit_bytes(&disp.to_le_bytes());
+}
+
+fn emit_load_rcx_rbp_slot(buf: &mut CodeBuf, slot: u32) {
+    let disp = -i32::try_from(slot).expect("slot fits i32");
+    buf.emit_bytes(&[0x48, 0x8b, 0x8d]); // mov rcx, [rbp - slot]
+    buf.emit_bytes(&disp.to_le_bytes());
+}
+
+pub(crate) fn emit_store_rbp_slot(buf: &mut CodeBuf, slot: u32) {
+    let disp = -i32::try_from(slot).expect("slot fits i32");
+    buf.emit_bytes(&[0x48, 0x89, 0x85]); // mov [rbp - slot], rax
+    buf.emit_bytes(&disp.to_le_bytes());
+}
+
+fn emit_cmp_rbp_slot(buf: &mut CodeBuf, slot: u32) {
+    let disp = -i32::try_from(slot).expect("slot fits i32");
+    buf.emit_bytes(&[0x48, 0x3b, 0x85]); // cmp rax, [rbp - slot]
+    buf.emit_bytes(&disp.to_le_bytes());
+}
+
+fn emit_narrow_bounds_check(buf: &mut CodeBuf, ty: IntegerType, overflow_label: usize) {
+    match ty {
+        IntegerType::U8 | IntegerType::U32 => {
+            buf.emit_bytes(&[0x48, 0xb9]); // mov rcx, max
+            buf.emit_i64(i64::try_from(ty.max_unsigned()).expect("narrow max fits i64"));
+            buf.emit_bytes(&[0x48, 0x39, 0xc8]); // cmp rax, rcx
+            buf.emit_rel32(&[0x0f, 0x87], overflow_label); // ja overflow
+        }
+        IntegerType::I32 => {
+            buf.emit_bytes(&[0x48, 0xb9]); // mov rcx, i32::MIN
+            buf.emit_i64(i64::from(i32::MIN));
+            buf.emit_bytes(&[0x48, 0x39, 0xc8]); // cmp rax, rcx
+            buf.emit_rel32(&[0x0f, 0x8c], overflow_label); // jl overflow
+            buf.emit_bytes(&[0x48, 0xb9]); // mov rcx, i32::MAX
+            buf.emit_i64(i64::from(i32::MAX));
+            buf.emit_bytes(&[0x48, 0x39, 0xc8]); // cmp rax, rcx
+            buf.emit_rel32(&[0x0f, 0x8f], overflow_label); // jg overflow
+        }
+        IntegerType::U64 | IntegerType::I64 => {}
+    }
+}
+
+pub(crate) fn emit_binary(
+    buf: &mut CodeBuf,
+    op: BinOp,
+    ty: IntegerType,
+    lhs_slot: u32,
+    rhs_slot: u32,
+    trap_labels: &[usize],
+) {
+    let overflow = trap_labels[Trap::Overflow(ty).index()];
+    let div0 = trap_labels[Trap::DivisionByZero.index()];
+    emit_load_rbp_slot(buf, lhs_slot);
+    emit_load_rcx_rbp_slot(buf, rhs_slot);
+
+    match (op, ty.is_signed()) {
+        (BinOp::Add, true) => {
+            buf.emit_bytes(&[0x48, 0x01, 0xc8]);
+            if ty == IntegerType::I64 {
+                buf.emit_rel32(&[0x0f, 0x80], overflow);
+            } else {
+                emit_narrow_bounds_check(buf, ty, overflow);
+            }
+        }
+        (BinOp::Sub, true) => {
+            buf.emit_bytes(&[0x48, 0x29, 0xc8]);
+            if ty == IntegerType::I64 {
+                buf.emit_rel32(&[0x0f, 0x80], overflow);
+            } else {
+                emit_narrow_bounds_check(buf, ty, overflow);
+            }
+        }
+        (BinOp::Mul, true) => {
+            buf.emit_bytes(&[0x48, 0x0f, 0xaf, 0xc1]);
+            if ty == IntegerType::I64 {
+                buf.emit_rel32(&[0x0f, 0x80], overflow);
+            } else {
+                emit_narrow_bounds_check(buf, ty, overflow);
+            }
+        }
+        (BinOp::Add, false) => {
+            buf.emit_bytes(&[0x48, 0x01, 0xc8]);
+            if ty == IntegerType::U64 {
+                buf.emit_rel32(&[0x0f, 0x82], overflow);
+            } else {
+                emit_narrow_bounds_check(buf, ty, overflow);
+            }
+        }
+        (BinOp::Sub, false) => {
+            buf.emit_bytes(&[0x48, 0x29, 0xc8]);
+            buf.emit_rel32(&[0x0f, 0x82], overflow);
+        }
+        (BinOp::Mul, false) => {
+            buf.emit_bytes(&[0x48, 0xf7, 0xe1]);
+            buf.emit_rel32(&[0x0f, 0x80], overflow);
+            if ty != IntegerType::U64 {
+                emit_narrow_bounds_check(buf, ty, overflow);
+            }
+        }
+        (BinOp::Div, true) => {
+            let ok_label = buf.new_label();
+            let min_v = if ty == IntegerType::I32 { i64::from(i32::MIN) } else { i64::MIN };
+            buf.emit_bytes(&[0x48, 0x85, 0xc9]);
+            buf.emit_rel32(&[0x0f, 0x84], div0);
+            buf.emit_bytes(&[0x48, 0x83, 0xf9, 0xff]);
+            buf.emit_rel32(&[0x0f, 0x85], ok_label);
+            buf.emit_bytes(&[0x49, 0xb8]);
+            buf.emit_i64(min_v);
+            buf.emit_bytes(&[0x4c, 0x39, 0xc0]);
+            buf.emit_rel32(&[0x0f, 0x84], overflow);
+            buf.bind_label(ok_label);
+            buf.emit_bytes(&[0x48, 0x99]);
+            buf.emit_bytes(&[0x48, 0xf7, 0xf9]);
+        }
+        (BinOp::Rem, true) => {
+            let not_neg1 = buf.new_label();
+            let done_label = buf.new_label();
+            buf.emit_bytes(&[0x48, 0x85, 0xc9]);
+            buf.emit_rel32(&[0x0f, 0x84], div0);
+            buf.emit_bytes(&[0x48, 0x83, 0xf9, 0xff]);
+            buf.emit_rel32(&[0x0f, 0x85], not_neg1);
+            buf.emit_bytes(&[0x31, 0xc0]);
+            buf.emit_rel32(&[0xe9], done_label);
+            buf.bind_label(not_neg1);
+            buf.emit_bytes(&[0x48, 0x99]);
+            buf.emit_bytes(&[0x48, 0xf7, 0xf9]);
+            buf.emit_bytes(&[0x48, 0x89, 0xd0]);
+            buf.bind_label(done_label);
+        }
+        (BinOp::Div, false) => {
+            buf.emit_bytes(&[0x48, 0x85, 0xc9]);
+            buf.emit_rel32(&[0x0f, 0x84], div0);
+            buf.emit_bytes(&[0x31, 0xd2]);
+            buf.emit_bytes(&[0x48, 0xf7, 0xf1]);
+        }
+        (BinOp::Rem, false) => {
+            buf.emit_bytes(&[0x48, 0x85, 0xc9]);
+            buf.emit_rel32(&[0x0f, 0x84], div0);
+            buf.emit_bytes(&[0x31, 0xd2]);
+            buf.emit_bytes(&[0x48, 0xf7, 0xf1]);
+            buf.emit_bytes(&[0x48, 0x89, 0xd0]);
+        }
+    }
+}
+
+pub(crate) fn emit_branch_if_false(
+    buf: &mut CodeBuf,
+    rel: Relation,
+    ty: IntegerType,
+    lhs_slot: u32,
+    rhs_slot: u32,
+    target: usize,
+) {
+    emit_load_rbp_slot(buf, lhs_slot);
+    emit_cmp_rbp_slot(buf, rhs_slot);
+    let opcode = match (rel, ty.is_signed()) {
+        (Relation::Equal, _) => 0x85,
+        (Relation::NotEqual, _) => 0x84,
+        (Relation::Less, true) => 0x8d,
+        (Relation::LessEqual, true) => 0x8f,
+        (Relation::Greater, true) => 0x8e,
+        (Relation::GreaterEqual, true) => 0x8c,
+        (Relation::Less, false) => 0x83,
+        (Relation::LessEqual, false) => 0x87,
+        (Relation::Greater, false) => 0x86,
+        (Relation::GreaterEqual, false) => 0x82,
+    };
+    buf.emit_rel32(&[0x0f, opcode], target);
+}

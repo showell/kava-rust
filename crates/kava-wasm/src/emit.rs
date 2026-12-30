@@ -1,6 +1,7 @@
 use kava_lower::{Cond, LowerFunc, LowerProgram, Op, Stmt};
-use kava_vocab::{expect_prefix, BinOp, Id, IntegerType, Relation, Trap, DEPTH_LIMIT};
+use kava_vocab::{expect_prefix, Id, Relation, Trap, DEPTH_LIMIT};
 
+use crate::arith::{compare_opcode, emit_binary};
 use crate::leb::{
     call, encode_func_body, global_get, global_set, i32_const, i64_const, leb_u32, local_get,
     local_set, write_name, write_section, SEC_CODE, SEC_DATA, SEC_EXPORT, SEC_FUNCTION, SEC_GLOBAL,
@@ -44,272 +45,6 @@ struct EmitCtx<'a> {
     data: &'a mut DataPool,
     expect_mids: [(u32, u32); 6],
     newline: (u32, u32),
-}
-
-fn emit_bounds_check_narrow(code: &mut Vec<u8>, ty: IntegerType, res_tmp: u32) {
-    match ty {
-        IntegerType::U8 | IntegerType::U32 => {
-            local_get(code, res_tmp);
-            i64_const(code, i64::try_from(ty.max_unsigned()).expect("narrow max fits i64"));
-            code.push(0x56); // i64.gt_u
-            code.push(0x04);
-            code.push(VOID);
-            call(code, fn_trap(Trap::Overflow(ty)));
-            code.push(0x0b);
-        }
-        IntegerType::I32 => {
-            local_get(code, res_tmp);
-            i64_const(code, i64::from(i32::MIN));
-            code.push(0x53); // i64.lt_s
-            local_get(code, res_tmp);
-            i64_const(code, i64::from(i32::MAX));
-            code.push(0x55); // i64.gt_s
-            code.push(0x72); // i32.or
-            code.push(0x04);
-            code.push(VOID);
-            call(code, fn_trap(Trap::Overflow(ty)));
-            code.push(0x0b);
-        }
-        IntegerType::U64 | IntegerType::I64 => {}
-    }
-}
-
-fn emit_binary(code: &mut Vec<u8>, op: BinOp, ty: IntegerType, dst: u32, li: u32, ri: u32, ctx: &EmitCtx<'_>) {
-    local_get(code, li);
-    local_set(code, ctx.lhs_tmp);
-    local_get(code, ri);
-    local_set(code, ctx.rhs_tmp);
-
-    match (op, ty.is_signed()) {
-        (BinOp::Add, true) => {
-            local_get(code, ctx.lhs_tmp);
-            local_get(code, ctx.rhs_tmp);
-            code.push(0x7c); // i64.add
-            local_set(code, ctx.res_tmp);
-            if ty == IntegerType::I64 {
-                local_get(code, ctx.lhs_tmp);
-                local_get(code, ctx.res_tmp);
-                code.push(0x85);
-                local_get(code, ctx.rhs_tmp);
-                local_get(code, ctx.res_tmp);
-                code.push(0x85);
-                code.push(0x83);
-                i64_const(code, 0);
-                code.push(0x53);
-                code.push(0x04);
-                code.push(VOID);
-                call(code, fn_trap(Trap::Overflow(ty)));
-                code.push(0x0b);
-            } else {
-                emit_bounds_check_narrow(code, ty, ctx.res_tmp);
-            }
-        }
-        (BinOp::Sub, true) => {
-            local_get(code, ctx.lhs_tmp);
-            local_get(code, ctx.rhs_tmp);
-            code.push(0x7d); // i64.sub
-            local_set(code, ctx.res_tmp);
-            if ty == IntegerType::I64 {
-                local_get(code, ctx.lhs_tmp);
-                local_get(code, ctx.rhs_tmp);
-                code.push(0x85);
-                local_get(code, ctx.lhs_tmp);
-                local_get(code, ctx.res_tmp);
-                code.push(0x85);
-                code.push(0x83);
-                i64_const(code, 0);
-                code.push(0x53);
-                code.push(0x04);
-                code.push(VOID);
-                call(code, fn_trap(Trap::Overflow(ty)));
-                code.push(0x0b);
-            } else {
-                emit_bounds_check_narrow(code, ty, ctx.res_tmp);
-            }
-        }
-        (BinOp::Mul, true) => {
-            local_get(code, ctx.lhs_tmp);
-            local_get(code, ctx.rhs_tmp);
-            code.push(0x7e); // i64.mul
-            local_set(code, ctx.res_tmp);
-            if ty == IntegerType::I64 {
-                // Overflow if (lhs == MIN && rhs == -1) or (rhs != 0 && res /s rhs != lhs)
-                local_get(code, ctx.rhs_tmp);
-                i64_const(code, 0);
-                code.push(0x52); // rhs != 0
-                code.push(0x04);
-                code.push(VOID);
-                local_get(code, ctx.lhs_tmp);
-                i64_const(code, i64::MIN);
-                code.push(0x51);
-                local_get(code, ctx.rhs_tmp);
-                i64_const(code, -1);
-                code.push(0x51);
-                code.push(0x71); // i32.and
-                code.push(0x04);
-                code.push(VOID);
-                call(code, fn_trap(Trap::Overflow(ty)));
-                code.push(0x0b);
-                local_get(code, ctx.res_tmp);
-                local_get(code, ctx.rhs_tmp);
-                code.push(0x7f); // i64.div_s
-                local_get(code, ctx.lhs_tmp);
-                code.push(0x52); // i64.ne
-                code.push(0x04);
-                code.push(VOID);
-                call(code, fn_trap(Trap::Overflow(ty)));
-                code.push(0x0b);
-                code.push(0x0b);
-            } else {
-                emit_bounds_check_narrow(code, ty, ctx.res_tmp);
-            }
-        }
-        (BinOp::Add, false) => {
-            local_get(code, ctx.lhs_tmp);
-            local_get(code, ctx.rhs_tmp);
-            code.push(0x7c); // i64.add
-            local_set(code, ctx.res_tmp);
-            if ty == IntegerType::U64 {
-                local_get(code, ctx.res_tmp);
-                local_get(code, ctx.lhs_tmp);
-                code.push(0x54); // i64.lt_u
-                code.push(0x04);
-                code.push(VOID);
-                call(code, fn_trap(Trap::Overflow(ty)));
-                code.push(0x0b);
-            } else {
-                emit_bounds_check_narrow(code, ty, ctx.res_tmp);
-            }
-        }
-        (BinOp::Sub, false) => {
-            local_get(code, ctx.lhs_tmp);
-            local_get(code, ctx.rhs_tmp);
-            code.push(0x54); // i64.lt_u
-            code.push(0x04);
-            code.push(VOID);
-            call(code, fn_trap(Trap::Overflow(ty)));
-            code.push(0x0b);
-            local_get(code, ctx.lhs_tmp);
-            local_get(code, ctx.rhs_tmp);
-            code.push(0x7d); // i64.sub
-            local_set(code, ctx.res_tmp);
-        }
-        (BinOp::Mul, false) => {
-            local_get(code, ctx.lhs_tmp);
-            local_get(code, ctx.rhs_tmp);
-            code.push(0x7e); // i64.mul
-            local_set(code, ctx.res_tmp);
-            if ty == IntegerType::U64 {
-                local_get(code, ctx.rhs_tmp);
-                i64_const(code, 0);
-                code.push(0x52); // rhs != 0
-                code.push(0x04);
-                code.push(VOID);
-                local_get(code, ctx.res_tmp);
-                local_get(code, ctx.rhs_tmp);
-                code.push(0x80); // i64.div_u
-                local_get(code, ctx.lhs_tmp);
-                code.push(0x52); // i64.ne
-                code.push(0x04);
-                code.push(VOID);
-                call(code, fn_trap(Trap::Overflow(ty)));
-                code.push(0x0b);
-                code.push(0x0b);
-            } else {
-                emit_bounds_check_narrow(code, ty, ctx.res_tmp);
-            }
-        }
-        (BinOp::Div, true) => {
-            let min_v = if ty == IntegerType::I32 { i64::from(i32::MIN) } else { i64::MIN };
-            local_get(code, ctx.rhs_tmp);
-            i64_const(code, 0);
-            code.push(0x51); // i64.eq
-            code.push(0x04);
-            code.push(VOID);
-            call(code, fn_trap(Trap::DivisionByZero));
-            code.push(0x0b);
-            local_get(code, ctx.lhs_tmp);
-            i64_const(code, min_v);
-            code.push(0x51);
-            local_get(code, ctx.rhs_tmp);
-            i64_const(code, -1);
-            code.push(0x51);
-            code.push(0x71);
-            code.push(0x04);
-            code.push(VOID);
-            call(code, fn_trap(Trap::Overflow(ty)));
-            code.push(0x0b);
-            local_get(code, ctx.lhs_tmp);
-            local_get(code, ctx.rhs_tmp);
-            code.push(0x7f); // i64.div_s
-            local_set(code, ctx.res_tmp);
-        }
-        (BinOp::Div, false) => {
-            local_get(code, ctx.rhs_tmp);
-            i64_const(code, 0);
-            code.push(0x51);
-            code.push(0x04);
-            code.push(VOID);
-            call(code, fn_trap(Trap::DivisionByZero));
-            code.push(0x0b);
-            local_get(code, ctx.lhs_tmp);
-            local_get(code, ctx.rhs_tmp);
-            code.push(0x80); // i64.div_u
-            local_set(code, ctx.res_tmp);
-        }
-        (BinOp::Rem, true) => {
-            local_get(code, ctx.rhs_tmp);
-            i64_const(code, 0);
-            code.push(0x51);
-            code.push(0x04);
-            code.push(VOID);
-            call(code, fn_trap(Trap::DivisionByZero));
-            code.push(0x0b);
-            local_get(code, ctx.rhs_tmp);
-            i64_const(code, -1);
-            code.push(0x51);
-            code.push(0x04);
-            code.push(VAL_I64);
-            i64_const(code, 0);
-            code.push(0x05);
-            local_get(code, ctx.lhs_tmp);
-            local_get(code, ctx.rhs_tmp);
-            code.push(0x81); // i64.rem_s
-            code.push(0x0b);
-            local_set(code, ctx.res_tmp);
-        }
-        (BinOp::Rem, false) => {
-            local_get(code, ctx.rhs_tmp);
-            i64_const(code, 0);
-            code.push(0x51);
-            code.push(0x04);
-            code.push(VOID);
-            call(code, fn_trap(Trap::DivisionByZero));
-            code.push(0x0b);
-            local_get(code, ctx.lhs_tmp);
-            local_get(code, ctx.rhs_tmp);
-            code.push(0x82); // i64.rem_u
-            local_set(code, ctx.res_tmp);
-        }
-    }
-
-    local_get(code, ctx.res_tmp);
-    local_set(code, dst);
-}
-
-fn compare_opcode(rel: Relation, ty: IntegerType) -> u8 {
-    match (rel, ty.is_signed()) {
-        (Relation::Equal, _) => 0x51,
-        (Relation::NotEqual, _) => 0x52,
-        (Relation::Less, true) => 0x53,
-        (Relation::Less, false) => 0x54,
-        (Relation::Greater, true) => 0x55,
-        (Relation::Greater, false) => 0x56,
-        (Relation::LessEqual, true) => 0x57,
-        (Relation::LessEqual, false) => 0x58,
-        (Relation::GreaterEqual, true) => 0x59,
-        (Relation::GreaterEqual, false) => 0x5a,
-    }
 }
 
 fn emit_cond(code: &mut Vec<u8>, cond: &Cond, ctx: &EmitCtx<'_>) {
@@ -356,7 +91,7 @@ fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'_>) {
                     } => {
                         let li = ctx.val_base + u32::try_from(left.index()).expect("local fits u32");
                         let ri = ctx.val_base + u32::try_from(right.index()).expect("local fits u32");
-                        emit_binary(code, *op, *ty, dst, li, ri, ctx);
+                        emit_binary(code, *op, *ty, dst, li, ri, ctx.lhs_tmp, ctx.rhs_tmp, ctx.res_tmp);
                     }
                     Op::Call(func, arg) => {
                         local_get(
@@ -398,6 +133,19 @@ fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'_>) {
                 local_set(code, dst_local);
                 code.push(0x0b);
             }
+            Stmt::IfStmt {
+                cond,
+                then_stmts,
+                else_stmts,
+            } => {
+                emit_cond(code, cond, ctx);
+                code.push(0x04);
+                code.push(VOID);
+                emit_stmts(code, then_stmts, ctx);
+                code.push(0x05);
+                emit_stmts(code, else_stmts, ctx);
+                code.push(0x0b);
+            }
             Stmt::While {
                 cond_stmts,
                 cond,
@@ -418,19 +166,6 @@ fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'_>) {
                 code.push(0x0b);
                 code.push(0x0b);
             }
-            Stmt::IfStmt {
-                cond,
-                then_stmts,
-                else_stmts,
-            } => {
-                emit_cond(code, cond, ctx);
-                code.push(0x04);
-                code.push(VOID);
-                emit_stmts(code, then_stmts, ctx);
-                code.push(0x05);
-                emit_stmts(code, else_stmts, ctx);
-                code.push(0x0b);
-            }
             Stmt::Expect {
                 rel,
                 ty,
@@ -444,7 +179,7 @@ fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'_>) {
                 local_get(code, li);
                 local_get(code, ri);
                 code.push(compare_opcode(*rel, *ty));
-                code.push(0x45); // i32.eqz
+                code.push(0x45);
                 code.push(0x04);
                 code.push(VOID);
                 let prefix = expect_prefix(*line, *column);
@@ -490,8 +225,8 @@ fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'_>) {
                     code,
                     ctx.val_base + u32::try_from(value.index()).expect("local fits u32"),
                 );
-                i32_const(code, 1); // stdout
-                i32_const(code, 1); // newline
+                i32_const(code, 1);
+                i32_const(code, 1);
                 call(code, fn_print(*ty));
             }
         }
@@ -571,13 +306,6 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     let expect_mids = Relation::ALL.map(|rel| data_pool.push(rel.expect_middle().as_bytes()));
     let newline = data_pool.push(b"\n");
 
-    // Types:
-    //   0: (i32, i32, i32, i32) -> (i32) [fd_write]
-    //   1: (i32) -> ()                   [proc_exit]
-    //   2: () -> ()                      [traps, _start]
-    //   3: (i32, i32, i32) -> ()         [write_bytes]
-    //   4: (i64, i32, i32) -> ()         [print_signed, print_unsigned]
-    //   5: (i64) -> (i64)                [user functions]
     let mut types = Vec::new();
     leb_u32(&mut types, 6);
     types.extend_from_slice(&[0x60, 4, VAL_I32, VAL_I32, VAL_I32, VAL_I32, 1, VAL_I32]);
@@ -604,13 +332,13 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     for _ in Trap::ALL {
         funcs.push(2);
     }
-    funcs.push(3); // write_bytes
-    funcs.push(4); // print_signed
-    funcs.push(4); // print_unsigned
+    funcs.push(3);
+    funcs.push(4);
+    funcs.push(4);
     for _ in &program.funcs {
         funcs.push(5);
     }
-    funcs.push(2); // _start
+    funcs.push(2);
     write_section(&mut out, SEC_FUNCTION, &funcs);
 
     let mut mem = Vec::new();
