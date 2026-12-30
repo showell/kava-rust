@@ -2,7 +2,7 @@
 
 mod facts;
 
-pub use facts::{LoopArrayUse, LoopFacts};
+pub use facts::{LoopArrayUse, LoopBoundGuard, LoopFacts};
 pub use kava_check::{
     ArrayGlobalId, ArrayParamId, ArrayRef, BoundsCheck, FuncId, GlobalId, LocalId, OverflowCheck,
     ParamSlot, Var,
@@ -425,12 +425,16 @@ fn lower_stmts(
                     value: val,
                 });
             }
-            CheckedStmt::While { cond, body } => {
+            CheckedStmt::While {
+                cond,
+                body,
+                range_bound,
+            } => {
                 let mut cond_stmts = Vec::new();
                 let lowered_cond = lower_cond(cond, values, &mut cond_stmts);
                 let mut lowered_body = Vec::new();
                 lower_stmts(body, values, &mut lowered_body);
-                let facts = facts::analyze_loop(&cond_stmts, &lowered_body);
+                let facts = facts::analyze_loop(&cond_stmts, &lowered_body, *range_bound);
                 out.push(Stmt::While {
                     cond_stmts,
                     cond: lowered_cond,

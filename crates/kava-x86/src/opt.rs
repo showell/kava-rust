@@ -105,7 +105,7 @@ fn rewrite_term_uses(
     imms: &BTreeMap<FrameSlot, i32>,
 ) {
     match term {
-        Term::Jump(_) | Term::Exit | Term::Return(None) => {}
+        Term::Jump(_) | Term::Exit | Term::Return(None) | Term::BranchArrayLenGe { .. } => {}
         Term::Branch { ty, lhs, rhs, .. } => {
             *lhs = resolve_copy(copies, *lhs);
             *rhs = resolve_rhs(copies, imms, *rhs, !ty.is_f64());

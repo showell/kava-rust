@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
 
-use kava_lower::{ArrayRef, Cond, LowerArg, LowerProgram, Op, ParamSlot, Stmt, Var};
+use kava_lower::{
+    ArrayRef, BoundsCheck, Cond, IntValue, LoopBoundGuard, LowerArg, LowerProgram, Op, ParamSlot,
+    Stmt, Var,
+};
 use kava_vocab::{PrimaryMap, Relation, ScalarType};
 
 use crate::ir::{Block, BlockId, Func, Instr, Program, Rhs, Term};
@@ -113,10 +116,32 @@ fn is_pure_select_arm(stmts: &[Stmt]) -> bool {
     })
 }
 
+fn effective_bounds(
+    array: ArrayRef,
+    index: IntValue,
+    bounds: BoundsCheck,
+    guard: Option<&LoopBoundGuard>,
+    index_vars: &BTreeMap<IntValue, Var>,
+) -> BoundsCheck {
+    if bounds == BoundsCheck::Proven {
+        return BoundsCheck::Proven;
+    }
+    if let Some(g) = guard {
+        if index_vars.get(&index) == Some(&g.index) && g.guarded_arrays.contains(&array) {
+            return BoundsCheck::Proven;
+        }
+    }
+    BoundsCheck::Checked
+}
+
+#[allow(clippy::too_many_arguments)]
 fn select_stmts(
     stmts: &[Stmt],
     b: &mut CfgBuilder,
     hoist: &mut HoistState,
+    index_vars: &mut BTreeMap<IntValue, Var>,
+    guard: Option<&LoopBoundGuard>,
+    allow_versioning: bool,
     fallthrough_term: Term,
 ) {
     let layout = b.layout;
@@ -130,10 +155,12 @@ fn select_stmts(
                         b.push(Instr::StoreSlot { slot: dst });
                     }
                     Op::LoadVar(Var::Global(g)) => {
+                        index_vars.insert(*val, Var::Global(*g));
                         b.push(Instr::LoadGlobal { id: *g });
                         b.push(Instr::StoreSlot { slot: dst });
                     }
                     Op::LoadVar(Var::Local(l)) => {
+                        index_vars.insert(*val, Var::Local(*l));
                         b.push(Instr::LoadSlot {
                             slot: layout.local(*l),
                         });
@@ -200,7 +227,7 @@ fn select_stmts(
                             array: *array,
                             elem_ty: *elem_ty,
                             idx: layout.value(*index),
-                            bounds: *bounds,
+                            bounds: effective_bounds(*array, *index, *bounds, guard, index_vars),
                             hoisted_ptr,
                             hoisted_len,
                         });
@@ -251,7 +278,7 @@ fn select_stmts(
                     elem_ty: *elem_ty,
                     idx: layout.value(*index),
                     val: layout.value(*value),
-                    bounds: *bounds,
+                    bounds: effective_bounds(*array, *index, *bounds, guard, index_vars),
                     hoisted_ptr,
                     hoisted_len,
                 });
@@ -278,8 +305,24 @@ fn select_stmts(
                 let (rel, ty, lhs, rhs) = select_cond(cond, layout);
                 if let ScalarType::Int(it) = ty {
                     if is_pure_select_arm(then_stmts) && is_pure_select_arm(else_stmts) {
-                        select_stmts(then_stmts, b, hoist, fallthrough_term.clone());
-                        select_stmts(else_stmts, b, hoist, fallthrough_term.clone());
+                        select_stmts(
+                            then_stmts,
+                            b,
+                            hoist,
+                            index_vars,
+                            guard,
+                            allow_versioning,
+                            fallthrough_term.clone(),
+                        );
+                        select_stmts(
+                            else_stmts,
+                            b,
+                            hoist,
+                            index_vars,
+                            guard,
+                            allow_versioning,
+                            fallthrough_term.clone(),
+                        );
                         b.push(Instr::Select {
                             rel,
                             ty: it,
@@ -307,7 +350,15 @@ fn select_stmts(
                 });
 
                 b.switch_to(then_bb);
-                select_stmts(then_stmts, b, hoist, fallthrough_term.clone());
+                select_stmts(
+                    then_stmts,
+                    b,
+                    hoist,
+                    index_vars,
+                    guard,
+                    allow_versioning,
+                    fallthrough_term.clone(),
+                );
                 b.push(Instr::LoadSlot {
                     slot: layout.value(*then_result),
                 });
@@ -317,7 +368,15 @@ fn select_stmts(
                 b.set_term(Term::Jump(join_bb));
 
                 b.switch_to(else_bb);
-                select_stmts(else_stmts, b, hoist, fallthrough_term.clone());
+                select_stmts(
+                    else_stmts,
+                    b,
+                    hoist,
+                    index_vars,
+                    guard,
+                    allow_versioning,
+                    fallthrough_term.clone(),
+                );
                 b.push(Instr::LoadSlot {
                     slot: layout.value(*else_result),
                 });
@@ -346,7 +405,15 @@ fn select_stmts(
                         else_block: join_bb,
                     });
                     b.switch_to(then_bb);
-                    select_stmts(then_stmts, b, hoist, fallthrough_term.clone());
+                    select_stmts(
+                        then_stmts,
+                        b,
+                        hoist,
+                        index_vars,
+                        guard,
+                        allow_versioning,
+                        fallthrough_term.clone(),
+                    );
                     b.set_term(Term::Jump(join_bb));
                 } else {
                     let else_bb = b.new_block(fallthrough_term.clone());
@@ -359,11 +426,27 @@ fn select_stmts(
                         else_block: else_bb,
                     });
                     b.switch_to(then_bb);
-                    select_stmts(then_stmts, b, hoist, fallthrough_term.clone());
+                    select_stmts(
+                        then_stmts,
+                        b,
+                        hoist,
+                        index_vars,
+                        guard,
+                        allow_versioning,
+                        fallthrough_term.clone(),
+                    );
                     b.set_term(Term::Jump(join_bb));
 
                     b.switch_to(else_bb);
-                    select_stmts(else_stmts, b, hoist, fallthrough_term.clone());
+                    select_stmts(
+                        else_stmts,
+                        b,
+                        hoist,
+                        index_vars,
+                        guard,
+                        allow_versioning,
+                        fallthrough_term.clone(),
+                    );
                     b.set_term(Term::Jump(join_bb));
                 }
                 b.switch_to(join_bb);
@@ -423,13 +506,127 @@ fn select_stmts(
                         }
                     }
                 }
+                if allow_versioning {
+                    if let Some(bg) = &facts.bound_guard {
+                        let fast_cond_bb = b.new_block(fallthrough_term.clone());
+                        let fast_body_bb = b.new_block(fallthrough_term.clone());
+                        let slow_cond_bb = b.new_block(fallthrough_term.clone());
+                        let slow_body_bb = b.new_block(fallthrough_term.clone());
+                        let after_bb = b.new_block(fallthrough_term.clone());
+
+                        for (idx, &other) in bg.guarded_arrays.iter().enumerate() {
+                            let next_check = if idx + 1 < bg.guarded_arrays.len() {
+                                b.new_block(fallthrough_term.clone())
+                            } else {
+                                fast_cond_bb
+                            };
+                            b.set_term(Term::BranchArrayLenGe {
+                                other,
+                                limit: bg.limit,
+                                then_block: next_check,
+                                else_block: slow_cond_bb,
+                            });
+                            if next_check != fast_cond_bb {
+                                b.switch_to(next_check);
+                            }
+                        }
+
+                        b.switch_to(fast_cond_bb);
+                        select_stmts(
+                            cond_stmts,
+                            b,
+                            hoist,
+                            index_vars,
+                            Some(bg),
+                            false,
+                            fallthrough_term.clone(),
+                        );
+                        let (rel, ty, lhs, rhs) = select_cond(cond, layout);
+                        b.set_term(Term::Branch {
+                            rel,
+                            ty,
+                            lhs,
+                            rhs: Rhs::Slot(rhs),
+                            then_block: fast_body_bb,
+                            else_block: after_bb,
+                        });
+
+                        b.switch_to(fast_body_bb);
+                        select_stmts(
+                            body,
+                            b,
+                            hoist,
+                            index_vars,
+                            Some(bg),
+                            false,
+                            fallthrough_term.clone(),
+                        );
+                        b.set_term(Term::Jump(fast_cond_bb));
+
+                        b.switch_to(slow_cond_bb);
+                        select_stmts(
+                            cond_stmts,
+                            b,
+                            hoist,
+                            index_vars,
+                            guard,
+                            false,
+                            fallthrough_term.clone(),
+                        );
+                        let (rel, ty, lhs, rhs) = select_cond(cond, layout);
+                        b.set_term(Term::Branch {
+                            rel,
+                            ty,
+                            lhs,
+                            rhs: Rhs::Slot(rhs),
+                            then_block: slow_body_bb,
+                            else_block: after_bb,
+                        });
+
+                        b.switch_to(slow_body_bb);
+                        select_stmts(
+                            body,
+                            b,
+                            hoist,
+                            index_vars,
+                            guard,
+                            false,
+                            fallthrough_term.clone(),
+                        );
+                        b.set_term(Term::Jump(slow_cond_bb));
+
+                        for (arr, prev, claimed) in saved.into_iter().rev() {
+                            for r in claimed {
+                                hoist.free_reg(r);
+                            }
+                            match prev {
+                                Some(p) => {
+                                    hoist.active.insert(arr, p);
+                                }
+                                None => {
+                                    hoist.active.remove(&arr);
+                                }
+                            }
+                        }
+                        b.switch_to(after_bb);
+                        continue;
+                    }
+                }
                 let cond_bb = b.new_block(fallthrough_term.clone());
                 let body_bb = b.new_block(fallthrough_term.clone());
                 let after_bb = b.new_block(fallthrough_term.clone());
                 b.set_term(Term::Jump(cond_bb));
 
                 b.switch_to(cond_bb);
-                select_stmts(cond_stmts, b, hoist, fallthrough_term.clone());
+                select_stmts(
+                    cond_stmts,
+                    b,
+                    hoist,
+                    index_vars,
+                    guard,
+                    allow_versioning,
+                    fallthrough_term.clone(),
+                );
                 let (rel, ty, lhs, rhs) = select_cond(cond, layout);
                 b.set_term(Term::Branch {
                     rel,
@@ -441,7 +638,15 @@ fn select_stmts(
                 });
 
                 b.switch_to(body_bb);
-                select_stmts(body, b, hoist, fallthrough_term.clone());
+                select_stmts(
+                    body,
+                    b,
+                    hoist,
+                    index_vars,
+                    guard,
+                    allow_versioning,
+                    fallthrough_term.clone(),
+                );
                 b.set_term(Term::Jump(cond_bb));
 
                 for (arr, prev, claimed) in saved.into_iter().rev() {
@@ -477,12 +682,14 @@ fn select_stmts(
                 });
             }
             Stmt::StoreVar(Var::Global(g), val) => {
+                index_vars.retain(|_, var| *var != Var::Global(*g));
                 b.push(Instr::LoadSlot {
                     slot: layout.value(*val),
                 });
                 b.push(Instr::StoreGlobal { id: *g });
             }
             Stmt::StoreVar(Var::Local(l), val) => {
+                index_vars.retain(|_, var| *var != Var::Local(*l));
                 b.push(Instr::LoadSlot {
                     slot: layout.value(*val),
                 });
@@ -528,7 +735,16 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
             .collect();
         let mut builder = CfgBuilder::new(layout, Term::Return(None));
         let mut hoist = HoistState::new();
-        select_stmts(&func.body, &mut builder, &mut hoist, Term::Return(None));
+        let mut index_vars = BTreeMap::new();
+        select_stmts(
+            &func.body,
+            &mut builder,
+            &mut hoist,
+            &mut index_vars,
+            None,
+            true,
+            Term::Return(None),
+        );
         let mut blocks = builder.finish();
         crate::opt::optimize_blocks(&mut blocks);
         funcs.push(Func {
@@ -542,7 +758,16 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
     let main_layout = FrameLayout::for_main(program.main_value_count);
     let mut main_builder = CfgBuilder::new(main_layout, Term::Exit);
     let mut main_hoist = HoistState::new();
-    select_stmts(&program.stmts, &mut main_builder, &mut main_hoist, Term::Exit);
+    let mut main_index_vars = BTreeMap::new();
+    select_stmts(
+        &program.stmts,
+        &mut main_builder,
+        &mut main_hoist,
+        &mut main_index_vars,
+        None,
+        true,
+        Term::Exit,
+    );
     let mut main_blocks = main_builder.finish();
     crate::opt::optimize_blocks(&mut main_blocks);
 

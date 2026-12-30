@@ -9,7 +9,9 @@ use crate::env::{
     VarInfo,
 };
 use crate::expr::{bounds_for, check_args, check_bool, check_pair, check_val, infer_scalar_type};
-use crate::ir::{ArrayGlobalId, ArrayRef, BoolExpr, IntExpr, OverflowCheck, Stmt, Var};
+use crate::ir::{
+    ArrayGlobalId, ArrayRef, BoolExpr, IntExpr, OverflowCheck, RangeBound, Stmt, Var,
+};
 use crate::refusal::Refusal;
 
 pub(crate) fn always_returns(stmts: &[Stmt]) -> bool {
@@ -230,6 +232,7 @@ pub(crate) fn check_stmts(
                 out.push(Stmt::While {
                     cond: checked_cond,
                     body: checked_body,
+                    range_bound: None,
                 });
             }
             parse::Stmt::ForRange {
@@ -254,6 +257,7 @@ pub(crate) fn check_stmts(
                 let cur = frame.mint();
                 let end = frame.mint();
                 let mut inner_proven = proven.clone();
+                let mut range_bound = None;
                 if ty == IntegerType::I64 {
                     let lo_nonneg = matches!(&checked_lo, IntExpr::Literal { bits, .. } if (*bits as i64) >= 0)
                         || matches!(&checked_lo, IntExpr::ArrayLen { .. });
@@ -262,6 +266,10 @@ pub(crate) fn check_stmts(
                             // `cur` is const and captured `lo >= 0`; `end` is `bound_arr.length`
                             // and arrays are append-only, so `0 <= cur < end <= bound_arr.length`.
                             inner_proven.insert(cur, *bound_arr);
+                            range_bound = Some(RangeBound {
+                                index: cur,
+                                limit: *bound_arr,
+                            });
                         }
                     }
                 }
@@ -318,6 +326,7 @@ pub(crate) fn check_stmts(
                         }),
                     },
                     body: checked_body,
+                    range_bound,
                 });
             }
             parse::Stmt::If {

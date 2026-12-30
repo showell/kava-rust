@@ -485,6 +485,22 @@ fn emit_blocks(
                     buf.emit_rel32(&[0xe9], labels[then_block.index()]);
                 }
             }
+            Term::BranchArrayLenGe {
+                other,
+                limit,
+                then_block,
+                else_block,
+            } => {
+                let arr_base = arr_base_slot.offset_bytes();
+                arrays::emit_load_header_rbx(buf, *other, ctx.global_count, arr_base);
+                buf.emit_bytes(&[0x48, 0x8b, 0x43, 0x08]); // mov rax, [rbx + 8] (other.len)
+                arrays::emit_load_header_rbx(buf, *limit, ctx.global_count, arr_base);
+                buf.emit_bytes(&[0x48, 0x3b, 0x43, 0x08]); // cmp rax, [rbx + 8] (limit.len)
+                buf.emit_rel32(&[0x0f, 0x8c], labels[else_block.index()]); // jl else_block
+                if next != Some(*then_block) {
+                    buf.emit_rel32(&[0xe9], labels[then_block.index()]);
+                }
+            }
             Term::Return(slot) => {
                 if let Some(s) = slot {
                     if last_rax != Some(*s) {

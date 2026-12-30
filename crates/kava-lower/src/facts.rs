@@ -1,5 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use kava_check::RangeBound;
+
 use crate::{ArrayRef, BoundsCheck, GlobalId, IntValue, LowerProgram, Op, Stmt, Var};
 
 /// An array referenced inside a loop whose header (`ptr`, `len`) is provably
@@ -8,6 +10,17 @@ use crate::{ArrayRef, BoundsCheck, GlobalId, IntValue, LowerProgram, Op, Stmt, V
 pub struct LoopArrayUse {
     pub array: ArrayRef,
     pub needs_len: bool,
+}
+
+/// Declares that if every array in `guarded_arrays` satisfies
+/// `array.length >= limit.length` at loop entry, any `Checked` access to those
+/// arrays indexed by `index` can be elided in a fast loop clone (sound because
+/// `stable_arrays` proves no array grows inside the loop).
+#[derive(Clone, Eq, PartialEq, Debug)]
+pub struct LoopBoundGuard {
+    pub index: Var,
+    pub limit: ArrayRef,
+    pub guarded_arrays: Vec<ArrayRef>,
 }
 
 /// Shared declarative facts about a `Stmt::While`, computed once in
@@ -20,6 +33,9 @@ pub struct LoopFacts {
     /// True when the loop also avoids `Print`, `Expect`, and `InitArray`
     /// (allowing scratch registers to stay live across the whole loop).
     pub pure_body: bool,
+    /// Optional preheader length guard allowing a fast clone without bounds
+    /// checks on sibling arrays indexed by the range loop variable.
+    pub bound_guard: Option<LoopBoundGuard>,
 }
 
 impl LoopFacts {
@@ -97,7 +113,79 @@ fn scan_loop_stmts(
     }
 }
 
-pub(crate) fn analyze_loop(cond_stmts: &[Stmt], body: &[Stmt]) -> LoopFacts {
+fn scan_guarded_arrays(
+    stmts: &[Stmt],
+    rb: RangeBound,
+    index_vals: &mut BTreeSet<IntValue>,
+    guarded: &mut BTreeSet<ArrayRef>,
+) {
+    for stmt in stmts {
+        match stmt {
+            Stmt::Def(v, op) => match op {
+                Op::LoadVar(var) if *var == rb.index => {
+                    index_vals.insert(*v);
+                }
+                Op::ArrayGet {
+                    array,
+                    index,
+                    bounds,
+                    ..
+                } if *bounds == BoundsCheck::Checked
+                    && *array != rb.limit
+                    && index_vals.contains(index) =>
+                {
+                    guarded.insert(*array);
+                }
+                _ => {}
+            },
+            Stmt::ArraySet {
+                array,
+                index,
+                bounds,
+                ..
+            } => {
+                if *bounds == BoundsCheck::Checked
+                    && *array != rb.limit
+                    && index_vals.contains(index)
+                {
+                    guarded.insert(*array);
+                }
+            }
+            Stmt::IfElse {
+                then_stmts,
+                else_stmts,
+                ..
+            }
+            | Stmt::IfStmt {
+                then_stmts,
+                else_stmts,
+                ..
+            } => {
+                scan_guarded_arrays(then_stmts, rb, index_vals, guarded);
+                scan_guarded_arrays(else_stmts, rb, index_vals, guarded);
+            }
+            Stmt::While {
+                cond_stmts, body, ..
+            } => {
+                scan_guarded_arrays(cond_stmts, rb, index_vals, guarded);
+                scan_guarded_arrays(body, rb, index_vals, guarded);
+            }
+            Stmt::InitArray { .. }
+            | Stmt::ArrayPush { .. }
+            | Stmt::Expect { .. }
+            | Stmt::StoreVar(_, _)
+            | Stmt::Return(_)
+            | Stmt::CallVoid { .. }
+            | Stmt::Print { .. } => {}
+        }
+    }
+}
+
+pub(crate) fn analyze_loop(
+    cond_stmts: &[Stmt],
+    body: &[Stmt],
+    range_bound: Option<RangeBound>,
+) -> LoopFacts {
     let mut arrays = BTreeMap::new();
     let mut can_grow = false;
     let mut pure_body = true;
@@ -106,6 +194,21 @@ pub(crate) fn analyze_loop(cond_stmts: &[Stmt], body: &[Stmt]) -> LoopFacts {
     if can_grow {
         return LoopFacts::empty();
     }
+    let bound_guard = range_bound.and_then(|rb| {
+        let mut index_vals = BTreeSet::new();
+        let mut guarded = BTreeSet::new();
+        scan_guarded_arrays(cond_stmts, rb, &mut index_vals, &mut guarded);
+        scan_guarded_arrays(body, rb, &mut index_vals, &mut guarded);
+        if guarded.is_empty() {
+            None
+        } else {
+            Some(LoopBoundGuard {
+                index: rb.index,
+                limit: rb.limit,
+                guarded_arrays: guarded.into_iter().collect(),
+            })
+        }
+    });
     let stable_arrays = arrays
         .into_iter()
         .map(|(array, needs_len)| LoopArrayUse { array, needs_len })
@@ -113,6 +216,7 @@ pub(crate) fn analyze_loop(cond_stmts: &[Stmt], body: &[Stmt]) -> LoopFacts {
     LoopFacts {
         stable_arrays,
         pure_body,
+        bound_guard,
     }
 }
 
@@ -260,7 +364,7 @@ mod tests {
                 bounds: BoundsCheck::Checked,
             },
         ];
-        let facts = analyze_loop(&[], &stable_body);
+        let facts = analyze_loop(&[], &stable_body, None);
         assert!(facts.pure_body);
         assert_eq!(
             facts.stable_arrays,
@@ -281,9 +385,10 @@ mod tests {
             elem_ty: ScalarType::Int(IntegerType::U32),
             value: idx,
         }];
-        let push_facts = analyze_loop(&[], &push_body);
+        let push_facts = analyze_loop(&[], &push_body, None);
         assert!(push_facts.stable_arrays.is_empty());
         assert!(!push_facts.pure_body);
+        assert!(push_facts.bound_guard.is_none());
     }
 
     #[test]

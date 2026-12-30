@@ -87,6 +87,14 @@ pub enum OverflowCheck {
     Proven,
 }
 
+/// Records a proven range loop shape: `index` starts non-negative, is never
+/// mutated by the loop body, and is bounded above by `limit.length`.
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub struct RangeBound {
+    pub index: Var,
+    pub limit: ArrayRef,
+}
+
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Debug)]
 pub enum ArrayRef {
     Global(ArrayGlobalId),
@@ -229,6 +237,7 @@ pub enum Stmt {
     While {
         cond: BoolExpr,
         body: Vec<Stmt>,
+        range_bound: Option<RangeBound>,
     },
     If {
         cond: BoolExpr,
