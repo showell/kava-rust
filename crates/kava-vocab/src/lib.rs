@@ -42,29 +42,164 @@ impl<K: Id, V> Default for PrimaryMap<K, V> {
     }
 }
 
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum IntegerType {
+    U8,
+    U32,
+    I32,
+    U64,
+    I64,
+}
+
+impl IntegerType {
+    pub const ALL: [IntegerType; 5] = [
+        IntegerType::U8,
+        IntegerType::U32,
+        IntegerType::I32,
+        IntegerType::U64,
+        IntegerType::I64,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            IntegerType::U8 => "u8",
+            IntegerType::U32 => "u32",
+            IntegerType::I32 => "i32",
+            IntegerType::U64 => "u64",
+            IntegerType::I64 => "i64",
+        }
+    }
+
+    pub fn is_signed(self) -> bool {
+        match self {
+            IntegerType::I32 | IntegerType::I64 => true,
+            IntegerType::U8 | IntegerType::U32 | IntegerType::U64 => false,
+        }
+    }
+
+    pub fn max_unsigned(self) -> u64 {
+        match self {
+            IntegerType::U8 => u64::from(u8::MAX),
+            IntegerType::U32 => u64::from(u32::MAX),
+            IntegerType::I32 => u64::try_from(i32::MAX).expect("i32::MAX >= 0"),
+            IntegerType::U64 => u64::MAX,
+            IntegerType::I64 => u64::try_from(i64::MAX).expect("i64::MAX >= 0"),
+        }
+    }
+
+    pub fn fits_literal(self, bits: u64) -> bool {
+        bits <= self.max_unsigned()
+    }
+
+    pub fn from_tag(tag: u8) -> Option<Self> {
+        match tag {
+            1 => Some(IntegerType::U8),
+            2 => Some(IntegerType::U32),
+            3 => Some(IntegerType::I32),
+            4 => Some(IntegerType::U64),
+            5 => Some(IntegerType::I64),
+            _ => None,
+        }
+    }
+
+    pub fn tag(self) -> u8 {
+        match self {
+            IntegerType::U8 => 1,
+            IntegerType::U32 => 2,
+            IntegerType::I32 => 3,
+            IntegerType::U64 => 4,
+            IntegerType::I64 => 5,
+        }
+    }
+}
+
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum BinOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+}
+
+impl BinOp {
+    pub fn tag(self) -> u8 {
+        match self {
+            BinOp::Add => 1,
+            BinOp::Sub => 2,
+            BinOp::Mul => 3,
+            BinOp::Div => 4,
+            BinOp::Rem => 5,
+        }
+    }
+
+    pub fn from_tag(tag: u8) -> Option<Self> {
+        match tag {
+            1 => Some(BinOp::Add),
+            2 => Some(BinOp::Sub),
+            3 => Some(BinOp::Mul),
+            4 => Some(BinOp::Div),
+            5 => Some(BinOp::Rem),
+            _ => None,
+        }
+    }
+}
+
 pub const DEPTH_LIMIT: u32 = 1000;
 pub const FAILURE_STATUS: i32 = 1;
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum Trap {
-    I64Overflow,
+    Overflow(IntegerType),
+    DivisionByZero,
     CallTooDeep,
 }
 
 impl Trap {
+    pub const ALL: [Trap; 7] = [
+        Trap::Overflow(IntegerType::U8),
+        Trap::Overflow(IntegerType::U32),
+        Trap::Overflow(IntegerType::I32),
+        Trap::Overflow(IntegerType::U64),
+        Trap::Overflow(IntegerType::I64),
+        Trap::DivisionByZero,
+        Trap::CallTooDeep,
+    ];
+
     pub fn text(self) -> &'static str {
         match self {
-            Trap::I64Overflow => "kava: i64 overflow\n",
+            Trap::Overflow(IntegerType::U8) => "kava: u8 overflow\n",
+            Trap::Overflow(IntegerType::U32) => "kava: u32 overflow\n",
+            Trap::Overflow(IntegerType::I32) => "kava: i32 overflow\n",
+            Trap::Overflow(IntegerType::U64) => "kava: u64 overflow\n",
+            Trap::Overflow(IntegerType::I64) => "kava: i64 overflow\n",
+            Trap::DivisionByZero => "kava: division by zero\n",
             Trap::CallTooDeep => "kava: call stack too deep\n",
         }
     }
 
     pub fn status(self) -> i32 {
+        FAILURE_STATUS
+    }
+
+    pub fn index(self) -> usize {
         match self {
-            Trap::I64Overflow | Trap::CallTooDeep => FAILURE_STATUS,
+            Trap::Overflow(IntegerType::U8) => 0,
+            Trap::Overflow(IntegerType::U32) => 1,
+            Trap::Overflow(IntegerType::I32) => 2,
+            Trap::Overflow(IntegerType::U64) => 3,
+            Trap::Overflow(IntegerType::I64) => 4,
+            Trap::DivisionByZero => 5,
+            Trap::CallTooDeep => 6,
         }
     }
 }
+
+pub fn expect_prefix(line: usize, column: usize) -> String {
+    format!("kava: expect failed (line {line}, column {column}): got ")
+}
+
+pub const EXPECT_MIDDLE: &str = ", expected == ";
 
 #[cfg(test)]
 mod tests {
@@ -93,5 +228,15 @@ mod tests {
         assert_eq!(b.index(), 1);
         assert_eq!(map.len(), 2);
         assert!(!map.is_empty());
+    }
+
+    #[test]
+    fn integer_type_and_trap_tables_round_trip() {
+        for ty in IntegerType::ALL {
+            assert_eq!(IntegerType::from_tag(ty.tag()), Some(ty));
+        }
+        for (i, trap) in Trap::ALL.iter().enumerate() {
+            assert_eq!(trap.index(), i);
+        }
     }
 }

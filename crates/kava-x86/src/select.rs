@@ -1,5 +1,5 @@
 use kava_lower::{Cond, LowerProgram, Op, Stmt};
-use kava_vocab::Id;
+use kava_vocab::{Id, IntegerType};
 
 use crate::ir::{Func, Instr, Program};
 
@@ -12,14 +12,31 @@ fn align16(slots: usize) -> u32 {
     u32::try_from((raw + 15) & !15).expect("frame fits in u32")
 }
 
+fn select_cond(cond: &Cond, val_base: usize) -> (IntegerType, u32, u32, bool) {
+    match cond {
+        Cond::Less { ty, left, right } => (
+            *ty,
+            slot_bytes(val_base + left.index()),
+            slot_bytes(val_base + right.index()),
+            false,
+        ),
+        Cond::Equal { left, right } => (
+            IntegerType::U64,
+            slot_bytes(val_base + left.index()),
+            slot_bytes(val_base + right.index()),
+            true,
+        ),
+    }
+}
+
 fn select_stmts(stmts: &[Stmt], val_base: usize, param_slot: Option<u32>, out: &mut Vec<Instr>) {
     for stmt in stmts {
         match stmt {
             Stmt::Def(val, op) => {
                 let dst_slot = slot_bytes(val_base + val.index());
                 match op {
-                    Op::ConstI64(imm) => {
-                        out.push(Instr::MovImm64 { imm: *imm });
+                    Op::ConstBits(bits) => {
+                        out.push(Instr::MovImm64 { bits: *bits });
                         out.push(Instr::StoreValue { slot: dst_slot });
                     }
                     Op::LoadGlobal(g) => {
@@ -34,17 +51,17 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, param_slot: Option<u32>, out: &
                         });
                         out.push(Instr::StoreValue { slot: dst_slot });
                     }
-                    Op::AddI64(l, r) => {
-                        out.push(Instr::AddChecked {
-                            lhs_slot: slot_bytes(val_base + l.index()),
-                            rhs_slot: slot_bytes(val_base + r.index()),
-                        });
-                        out.push(Instr::StoreValue { slot: dst_slot });
-                    }
-                    Op::SubI64(l, r) => {
-                        out.push(Instr::SubChecked {
-                            lhs_slot: slot_bytes(val_base + l.index()),
-                            rhs_slot: slot_bytes(val_base + r.index()),
+                    Op::Binary {
+                        op,
+                        ty,
+                        left,
+                        right,
+                    } => {
+                        out.push(Instr::Binary {
+                            op: *op,
+                            ty: *ty,
+                            lhs_slot: slot_bytes(val_base + left.index()),
+                            rhs_slot: slot_bytes(val_base + right.index()),
                         });
                         out.push(Instr::StoreValue { slot: dst_slot });
                     }
@@ -65,19 +82,16 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, param_slot: Option<u32>, out: &
                 else_result,
                 dst,
             } => {
-                let (lhs_slot, rhs_slot) = match cond {
-                    Cond::LessI64(l, r) => (
-                        slot_bytes(val_base + l.index()),
-                        slot_bytes(val_base + r.index()),
-                    ),
-                };
+                let (ty, lhs_slot, rhs_slot, is_equal) = select_cond(cond, val_base);
                 let mut then_body = Vec::new();
                 select_stmts(then_stmts, val_base, param_slot, &mut then_body);
                 let mut else_body = Vec::new();
                 select_stmts(else_stmts, val_base, param_slot, &mut else_body);
                 out.push(Instr::IfElse {
+                    ty,
                     lhs_slot,
                     rhs_slot,
+                    is_equal,
                     then_body,
                     then_result_slot: slot_bytes(val_base + then_result.index()),
                     else_body,
@@ -92,19 +106,31 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, param_slot: Option<u32>, out: &
             } => {
                 let mut cond_body = Vec::new();
                 select_stmts(cond_stmts, val_base, param_slot, &mut cond_body);
-                let (lhs_slot, rhs_slot) = match cond {
-                    Cond::LessI64(l, r) => (
-                        slot_bytes(val_base + l.index()),
-                        slot_bytes(val_base + r.index()),
-                    ),
-                };
+                let (ty, lhs_slot, rhs_slot, is_equal) = select_cond(cond, val_base);
                 let mut lowered_body = Vec::new();
                 select_stmts(body, val_base, param_slot, &mut lowered_body);
                 out.push(Instr::While {
                     cond_body,
+                    ty,
                     lhs_slot,
                     rhs_slot,
+                    is_equal,
                     body: lowered_body,
+                });
+            }
+            Stmt::ExpectEq {
+                ty,
+                left,
+                right,
+                line,
+                column,
+            } => {
+                out.push(Instr::ExpectEq {
+                    ty: *ty,
+                    lhs_slot: slot_bytes(val_base + left.index()),
+                    rhs_slot: slot_bytes(val_base + right.index()),
+                    line: *line,
+                    column: *column,
                 });
             }
             Stmt::StoreGlobal(g, val) => {
@@ -115,9 +141,10 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, param_slot: Option<u32>, out: &
                     slot: slot_bytes(g.index()),
                 });
             }
-            Stmt::PrintI64(val) => {
-                out.push(Instr::CallPrintI64 {
-                    slot: slot_bytes(val_base + val.index()),
+            Stmt::Print { ty, value } => {
+                out.push(Instr::CallPrint {
+                    ty: *ty,
+                    slot: slot_bytes(val_base + value.index()),
                 });
             }
         }

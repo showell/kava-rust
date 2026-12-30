@@ -109,6 +109,10 @@ fn main() {
                     let _ = io::stderr().write_all(trap.text().as_bytes());
                     process::exit(trap.status());
                 }
+                Ok(kava_vm::Outcome::Failed(msg)) => {
+                    let _ = io::stderr().write_all(msg.as_bytes());
+                    process::exit(REFUSED_STATUS);
+                }
             }
         }
         _ => usage(),

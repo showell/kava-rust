@@ -18,7 +18,7 @@ pub fn emit(program: &LowerProgram) -> Vec<u8> {
 mod tests {
     use super::*;
     use kava_lower::{IntValue, Op, Stmt};
-    use kava_vocab::Id;
+    use kava_vocab::{Id, IntegerType};
 
     #[test]
     fn emits_elf64_header() {
@@ -27,8 +27,11 @@ mod tests {
             funcs: vec![],
             main_value_count: 1,
             stmts: vec![
-                Stmt::Def(IntValue::from_index(0), Op::ConstI64(11)),
-                Stmt::PrintI64(IntValue::from_index(0)),
+                Stmt::Def(IntValue::from_index(0), Op::ConstBits(11)),
+                Stmt::Print {
+                    ty: IntegerType::I64,
+                    value: IntValue::from_index(0),
+                },
             ],
         };
         let bytes = emit(&program);

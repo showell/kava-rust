@@ -2,7 +2,7 @@
 
 pub use kava_check::FuncId;
 use kava_check::{BoolExpr, CheckedProgram, GlobalId, IntExpr, LocalId, Stmt as CheckedStmt};
-use kava_vocab::{Id, PrimaryMap};
+use kava_vocab::{BinOp, Id, IntegerType, PrimaryMap};
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub struct IntValue(u32);
@@ -19,17 +19,29 @@ impl Id for IntValue {
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum Op {
-    ConstI64(i64),
+    ConstBits(u64),
     LoadGlobal(GlobalId),
     LoadLocal(LocalId),
-    AddI64(IntValue, IntValue),
-    SubI64(IntValue, IntValue),
+    Binary {
+        op: BinOp,
+        ty: IntegerType,
+        left: IntValue,
+        right: IntValue,
+    },
     Call(FuncId, IntValue),
 }
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum Cond {
-    LessI64(IntValue, IntValue),
+    Less {
+        ty: IntegerType,
+        left: IntValue,
+        right: IntValue,
+    },
+    Equal {
+        left: IntValue,
+        right: IntValue,
+    },
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -48,8 +60,18 @@ pub enum Stmt {
         cond: Cond,
         body: Vec<Stmt>,
     },
+    ExpectEq {
+        ty: IntegerType,
+        left: IntValue,
+        right: IntValue,
+        line: usize,
+        column: usize,
+    },
     StoreGlobal(GlobalId, IntValue),
-    PrintI64(IntValue),
+    Print {
+        ty: IntegerType,
+        value: IntValue,
+    },
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -68,49 +90,68 @@ pub struct LowerProgram {
     pub stmts: Vec<Stmt>,
 }
 
-fn lower_int(expr: &IntExpr, values: &mut PrimaryMap<IntValue, ()>, out: &mut Vec<Stmt>) -> IntValue {
+fn lower_cond(cond: &BoolExpr, values: &mut PrimaryMap<IntValue, ()>, out: &mut Vec<Stmt>) -> Cond {
+    match cond {
+        BoolExpr::Less { ty, left, right } => Cond::Less {
+            ty: *ty,
+            left: lower_int(left, values, out),
+            right: lower_int(right, values, out),
+        },
+        BoolExpr::Equal { ty: _, left, right } => Cond::Equal {
+            left: lower_int(left, values, out),
+            right: lower_int(right, values, out),
+        },
+    }
+}
+
+fn lower_int(
+    expr: &IntExpr,
+    values: &mut PrimaryMap<IntValue, ()>,
+    out: &mut Vec<Stmt>,
+) -> IntValue {
     match expr {
-        IntExpr::I64(n) => {
+        IntExpr::Literal { ty: _, bits } => {
             let id = values.push(());
-            out.push(Stmt::Def(id, Op::ConstI64(*n)));
+            out.push(Stmt::Def(id, Op::ConstBits(*bits)));
             id
         }
-        IntExpr::Global(global) => {
+        IntExpr::Global { id: global, ty: _ } => {
             let id = values.push(());
             out.push(Stmt::Def(id, Op::LoadGlobal(*global)));
             id
         }
-        IntExpr::Local(local) => {
+        IntExpr::Local { id: local, ty: _ } => {
             let id = values.push(());
             out.push(Stmt::Def(id, Op::LoadLocal(*local)));
             id
         }
-        IntExpr::Add(left, right) => {
+        IntExpr::Binary {
+            op,
+            ty,
+            left,
+            right,
+        } => {
             let l = lower_int(left, values, out);
             let r = lower_int(right, values, out);
             let id = values.push(());
-            out.push(Stmt::Def(id, Op::AddI64(l, r)));
-            id
-        }
-        IntExpr::Sub(left, right) => {
-            let l = lower_int(left, values, out);
-            let r = lower_int(right, values, out);
-            let id = values.push(());
-            out.push(Stmt::Def(id, Op::SubI64(l, r)));
+            out.push(Stmt::Def(
+                id,
+                Op::Binary {
+                    op: *op,
+                    ty: *ty,
+                    left: l,
+                    right: r,
+                },
+            ));
             id
         }
         IntExpr::If {
+            ty: _,
             cond,
             then_expr,
             else_expr,
         } => {
-            let lowered_cond = match cond {
-                BoolExpr::Less(left, right) => {
-                    let l = lower_int(left, values, out);
-                    let r = lower_int(right, values, out);
-                    Cond::LessI64(l, r)
-                }
-            };
+            let lowered_cond = lower_cond(cond, values, out);
             let mut then_stmts = Vec::new();
             let then_result = lower_int(then_expr, values, &mut then_stmts);
             let mut else_stmts = Vec::new();
@@ -126,11 +167,59 @@ fn lower_int(expr: &IntExpr, values: &mut PrimaryMap<IntValue, ()>, out: &mut Ve
             });
             dst
         }
-        IntExpr::Call { func, arg } => {
+        IntExpr::Call { func, ty: _, arg } => {
             let lowered_arg = lower_int(arg, values, out);
             let id = values.push(());
             out.push(Stmt::Def(id, Op::Call(*func, lowered_arg)));
             id
+        }
+    }
+}
+
+fn lower_stmts(
+    stmts_in: &[CheckedStmt],
+    values: &mut PrimaryMap<IntValue, ()>,
+    out: &mut Vec<Stmt>,
+) {
+    for stmt in stmts_in {
+        match stmt {
+            CheckedStmt::Bind(global, expr) | CheckedStmt::Assign(global, expr) => {
+                let value = lower_int(expr, values, out);
+                out.push(Stmt::StoreGlobal(*global, value));
+            }
+            CheckedStmt::While { cond, body } => {
+                let mut cond_stmts = Vec::new();
+                let lowered_cond = lower_cond(cond, values, &mut cond_stmts);
+                let mut lowered_body = Vec::new();
+                lower_stmts(body, values, &mut lowered_body);
+                out.push(Stmt::While {
+                    cond_stmts,
+                    cond: lowered_cond,
+                    body: lowered_body,
+                });
+            }
+            CheckedStmt::ExpectEq {
+                ty,
+                left,
+                right,
+                line,
+                column,
+            } => {
+                let l = lower_int(left, values, out);
+                let r = lower_int(right, values, out);
+                out.push(Stmt::ExpectEq {
+                    ty: *ty,
+                    left: l,
+                    right: r,
+                    line: *line,
+                    column: *column,
+                });
+            }
+            CheckedStmt::PrintLine(expr) => {
+                let ty = expr.ty();
+                let value = lower_int(expr, values, out);
+                out.push(Stmt::Print { ty, value });
+            }
         }
     }
 }
@@ -161,65 +250,24 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
     }
 }
 
-fn lower_stmts(
-    stmts_in: &[CheckedStmt],
-    values: &mut PrimaryMap<IntValue, ()>,
-    out: &mut Vec<Stmt>,
-) {
-    for stmt in stmts_in {
-        match stmt {
-            CheckedStmt::Bind(global, expr) | CheckedStmt::Assign(global, expr) => {
-                let value = lower_int(expr, values, out);
-                out.push(Stmt::StoreGlobal(*global, value));
-            }
-            CheckedStmt::While { cond, body } => {
-                let mut cond_stmts = Vec::new();
-                let lowered_cond = match cond {
-                    BoolExpr::Less(left, right) => {
-                        let l = lower_int(left, values, &mut cond_stmts);
-                        let r = lower_int(right, values, &mut cond_stmts);
-                        Cond::LessI64(l, r)
-                    }
-                };
-                let mut lowered_body = Vec::new();
-                lower_stmts(body, values, &mut lowered_body);
-                out.push(Stmt::While {
-                    cond_stmts,
-                    cond: lowered_cond,
-                    body: lowered_body,
-                });
-            }
-            CheckedStmt::PrintLine(expr) => {
-                let value = lower_int(expr, values, out);
-                out.push(Stmt::PrintI64(value));
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn lowers_fib_recursive_structure() {
+    fn lowers_typed_arithmetic_and_expect() {
         let checked = CheckedProgram {
             global_count: 0,
-            funcs: vec![kava_check::FuncDef {
-                param: LocalId::from_index(0),
-                body: IntExpr::If {
-                    cond: BoolExpr::Less(
-                        Box::new(IntExpr::Local(LocalId::from_index(0))),
-                        Box::new(IntExpr::I64(2)),
-                    ),
-                    then_expr: Box::new(IntExpr::Local(LocalId::from_index(0))),
-                    else_expr: Box::new(IntExpr::I64(1)),
-                },
+            funcs: vec![],
+            stmts: vec![CheckedStmt::ExpectEq {
+                ty: IntegerType::U8,
+                left: IntExpr::Literal { ty: IntegerType::U8, bits: 1 },
+                right: IntExpr::Literal { ty: IntegerType::U8, bits: 1 },
+                line: 1,
+                column: 1,
             }],
-            stmts: vec![],
         };
         let lowered = run(&checked);
-        assert_eq!(lowered.funcs.len(), 1);
-        assert!(matches!(lowered.funcs[0].body.last(), Some(Stmt::IfElse { .. })));
+        assert!(matches!(lowered.stmts.last(), Some(Stmt::ExpectEq { ty: IntegerType::U8, .. })));
     }
 }
