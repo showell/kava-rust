@@ -1,6 +1,8 @@
 use kava_vocab::{expect_prefix, Id, PrimaryMap, ScalarType, Trap, DEPTH_LIMIT};
 
-use crate::arith::{emit_binary, emit_branch_if_false, emit_load_rax, emit_store_rax};
+use crate::arith::{
+    emit_binary, emit_branch_if_false, emit_load_rax, emit_select, emit_store_rax,
+};
 use crate::arrays;
 use crate::elf::DATA_VADDR;
 use crate::encode::CodeBuf;
@@ -72,6 +74,16 @@ fn emit_instrs(
             }
             Instr::Binary { op, ty, lhs, rhs } => {
                 emit_binary(buf, *op, *ty, *lhs, *rhs, alloc, ctx.trap_labels);
+            }
+            Instr::Select {
+                rel,
+                ty,
+                lhs,
+                rhs,
+                then_val,
+                else_val,
+            } => {
+                emit_select(buf, *rel, *ty, *lhs, *rhs, *then_val, *else_val, alloc);
             }
             Instr::F64Binary { op, lhs, rhs } => {
                 f64::emit_f64_binary(buf, *op, *lhs, *rhs, alloc);

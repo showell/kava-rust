@@ -227,3 +227,33 @@ pub(crate) fn emit_branch_if_false(
     };
     buf.emit_rel32(&[0x0f, opcode], target);
 }
+
+/// Branchless integer select: `rax = (lhs <rel> rhs) ? then_val : else_val`.
+pub(crate) fn emit_select(
+    buf: &mut CodeBuf,
+    rel: Relation,
+    ty: IntegerType,
+    lhs: FrameSlot,
+    rhs: FrameSlot,
+    then_val: FrameSlot,
+    else_val: FrameSlot,
+    alloc: &RegAlloc,
+) {
+    emit_load_rax(buf, lhs, alloc);
+    emit_cmp_rax(buf, rhs, alloc);
+    emit_load_rax(buf, else_val, alloc);
+    emit_load_rcx(buf, then_val, alloc);
+    let cmov_op = match (rel, ty.is_signed()) {
+        (Relation::Equal, _) => 0x44,
+        (Relation::NotEqual, _) => 0x45,
+        (Relation::Less, true) => 0x4c,
+        (Relation::LessEqual, true) => 0x4e,
+        (Relation::Greater, true) => 0x4f,
+        (Relation::GreaterEqual, true) => 0x4d,
+        (Relation::Less, false) => 0x42,
+        (Relation::LessEqual, false) => 0x46,
+        (Relation::Greater, false) => 0x47,
+        (Relation::GreaterEqual, false) => 0x43,
+    };
+    buf.emit_bytes(&[0x48, 0x0f, cmov_op, 0xc1]); // cmov<cc> rax, rcx
+}

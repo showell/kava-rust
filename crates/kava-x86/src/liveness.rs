@@ -121,6 +121,18 @@ fn visit_instr_slots(instr: &Instr, mut f: impl FnMut(FrameSlot, bool)) {
             f(*lhs, false);
             f(*rhs, false);
         }
+        Instr::Select {
+            lhs,
+            rhs,
+            then_val,
+            else_val,
+            ..
+        } => {
+            f(*lhs, false);
+            f(*rhs, false);
+            f(*then_val, false);
+            f(*else_val, false);
+        }
         Instr::F64Negate { val }
         | Instr::Sqrt { val }
         | Instr::ToF64 { val, .. }
@@ -188,6 +200,18 @@ fn rewrite_instr_uses(instr: &mut Instr, copies: &BTreeMap<FrameSlot, FrameSlot>
         | Instr::Expect { lhs, rhs, .. } => {
             *lhs = resolve_copy(copies, *lhs);
             *rhs = resolve_copy(copies, *rhs);
+        }
+        Instr::Select {
+            lhs,
+            rhs,
+            then_val,
+            else_val,
+            ..
+        } => {
+            *lhs = resolve_copy(copies, *lhs);
+            *rhs = resolve_copy(copies, *rhs);
+            *then_val = resolve_copy(copies, *then_val);
+            *else_val = resolve_copy(copies, *else_val);
         }
         Instr::F64Negate { val }
         | Instr::Sqrt { val }

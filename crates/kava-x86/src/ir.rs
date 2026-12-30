@@ -29,6 +29,14 @@ pub(crate) enum Instr {
         lhs: FrameSlot,
         rhs: FrameSlot,
     },
+    Select {
+        rel: Relation,
+        ty: IntegerType,
+        lhs: FrameSlot,
+        rhs: FrameSlot,
+        then_val: FrameSlot,
+        else_val: FrameSlot,
+    },
     F64Binary {
         op: F64Op,
         lhs: FrameSlot,

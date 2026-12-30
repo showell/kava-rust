@@ -104,6 +104,15 @@ fn select_args(args: &[LowerArg], layout: FrameLayout) -> Vec<FrameSlot> {
         .collect()
 }
 
+fn is_pure_select_arm(stmts: &[Stmt]) -> bool {
+    stmts.iter().all(|s| {
+        matches!(
+            s,
+            Stmt::Def(_, Op::ConstBits(_) | Op::LoadVar(_) | Op::ArrayHandle(_))
+        )
+    })
+}
+
 fn select_stmts(
     stmts: &[Stmt],
     b: &mut CfgBuilder,
@@ -265,6 +274,24 @@ fn select_stmts(
                 dst,
             } => {
                 let (rel, ty, lhs, rhs) = select_cond(cond, layout);
+                if let ScalarType::Int(it) = ty {
+                    if is_pure_select_arm(then_stmts) && is_pure_select_arm(else_stmts) {
+                        select_stmts(then_stmts, b, hoist, fallthrough_term.clone());
+                        select_stmts(else_stmts, b, hoist, fallthrough_term.clone());
+                        b.push(Instr::Select {
+                            rel,
+                            ty: it,
+                            lhs,
+                            rhs,
+                            then_val: layout.value(*then_result),
+                            else_val: layout.value(*else_result),
+                        });
+                        b.push(Instr::StoreSlot {
+                            slot: layout.value(*dst),
+                        });
+                        continue;
+                    }
+                }
                 let then_bb = b.new_block(fallthrough_term.clone());
                 let else_bb = b.new_block(fallthrough_term.clone());
                 let join_bb = b.new_block(fallthrough_term.clone());
