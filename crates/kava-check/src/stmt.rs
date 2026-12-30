@@ -1,12 +1,12 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use kava_lex::Position;
 use kava_parse as parse;
 use kava_vocab::{BinOp, IntegerType, PrimaryMap, Relation, ScalarType};
 
 use crate::env::{
-    expr_pos, lookup_array, relation_of, scalar_type_of, ArrayInfo, Frame, FuncSig, Mutability,
-    VarInfo,
+    ensure_fresh_name, expr_pos, lookup_array, relation_of, scalar_type_of, ArrayInfo, Frame,
+    FuncSig, Mutability, VarInfo,
 };
 use crate::expr::{bounds_for, check_args, check_bool, check_pair, check_val, infer_scalar_type};
 use crate::ir::{
@@ -35,6 +35,48 @@ pub(crate) fn always_returns(stmts: &[Stmt]) -> bool {
     })
 }
 
+pub(crate) struct LetTracker {
+    pub(crate) lets: Vec<(String, Position, Var)>,
+    pub(crate) assigned: BTreeSet<Var>,
+}
+
+impl LetTracker {
+    pub(crate) fn new() -> Self {
+        Self {
+            lets: Vec::new(),
+            assigned: BTreeSet::new(),
+        }
+    }
+
+    pub(crate) fn verify(&self) -> Result<(), Refusal> {
+        for (name, at, var) in &self.lets {
+            if !self.assigned.contains(var) {
+                return Err(Refusal::UnusedLet {
+                    name: name.clone(),
+                    at: *at,
+                });
+            }
+        }
+        Ok(())
+    }
+}
+
+fn stmt_pos(stmt: &parse::Stmt) -> Position {
+    match stmt {
+        parse::Stmt::Const { name_at, .. }
+        | parse::Stmt::ConstArray { name_at, .. }
+        | parse::Stmt::Let { name_at, .. }
+        | parse::Stmt::Assign { name_at, .. }
+        | parse::Stmt::ForRange { name_at, .. }
+        | parse::Stmt::CallStmt { name_at, .. } => *name_at,
+        parse::Stmt::StoreIndex { array_at, .. } | parse::Stmt::Push { array_at, .. } => *array_at,
+        parse::Stmt::While { cond_at, .. } | parse::Stmt::If { cond_at, .. } => *cond_at,
+        parse::Stmt::Expect { at, .. } | parse::Stmt::Return { at, .. } => *at,
+        parse::Stmt::Print { value, .. } => expr_pos(value),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn bind_var(
     name: &str,
     name_at: Position,
@@ -46,16 +88,16 @@ fn bind_var(
     vars: &mut BTreeMap<String, VarInfo>,
     arrays: &BTreeMap<String, ArrayInfo>,
     proven: &BTreeMap<Var, ArrayRef>,
+    allow_lib_public: bool,
+    tracker: &mut LetTracker,
 ) -> Result<Stmt, Refusal> {
-    if vars.contains_key(name) {
-        return Err(Refusal::DuplicateName {
-            name: name.to_owned(),
-            at: name_at,
-        });
-    }
+    ensure_fresh_name(name, name_at, vars, arrays, funcs, allow_lib_public)?;
     let ty = scalar_type_of(ty);
     let checked = check_val(value, ty, funcs, vars, arrays, proven)?;
     let var = frame.mint();
+    if mutability == Mutability::Let {
+        tracker.lets.push((name.to_owned(), name_at, var));
+    }
     vars.insert(
         name.to_owned(),
         VarInfo {
@@ -67,6 +109,7 @@ fn bind_var(
     Ok(Stmt::Bind(var, checked))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn check_stmts(
     stmts_in: &[parse::Stmt],
     funcs: &BTreeMap<String, FuncSig>,
@@ -76,9 +119,17 @@ pub(crate) fn check_stmts(
     arrays: &mut BTreeMap<String, ArrayInfo>,
     proven: &BTreeMap<Var, ArrayRef>,
     in_func: Option<Option<ScalarType>>,
+    in_loop: bool,
+    allow_lib_public: bool,
+    tracker: &mut LetTracker,
 ) -> Result<Vec<Stmt>, Refusal> {
     let mut out = Vec::with_capacity(stmts_in.len());
+    let mut terminated = false;
     for stmt in stmts_in {
+        if terminated {
+            return Err(Refusal::UnreachableCode { at: stmt_pos(stmt) });
+        }
+        let start_len = out.len();
         match stmt {
             parse::Stmt::Const {
                 name,
@@ -97,6 +148,8 @@ pub(crate) fn check_stmts(
                     vars,
                     arrays,
                     proven,
+                    allow_lib_public,
+                    tracker,
                 )?);
             }
             parse::Stmt::ConstArray {
@@ -105,15 +158,10 @@ pub(crate) fn check_stmts(
                 elem_ty,
                 elements,
             } => {
-                if in_func.is_some() {
+                if in_func.is_some() || in_loop {
                     return Err(Refusal::ArrayOutsideTopLevel { at: *name_at });
                 }
-                if vars.contains_key(name) || arrays.contains_key(name) {
-                    return Err(Refusal::DuplicateName {
-                        name: name.clone(),
-                        at: *name_at,
-                    });
-                }
+                ensure_fresh_name(name, *name_at, vars, arrays, funcs, allow_lib_public)?;
                 let ty = scalar_type_of(*elem_ty);
                 let mut checked_elems = Vec::with_capacity(elements.len());
                 for e in elements {
@@ -150,6 +198,8 @@ pub(crate) fn check_stmts(
                     vars,
                     arrays,
                     proven,
+                    allow_lib_public,
+                    tracker,
                 )?);
             }
             parse::Stmt::Assign {
@@ -167,6 +217,7 @@ pub(crate) fn check_stmts(
                         at: *name_at,
                     });
                 }
+                tracker.assigned.insert(info.var);
                 out.push(Stmt::Assign(
                     info.var,
                     check_val(value, info.ty, funcs, vars, arrays, proven)?,
@@ -229,6 +280,9 @@ pub(crate) fn check_stmts(
                     &mut inner_arrays,
                     proven,
                     in_func,
+                    true,
+                    allow_lib_public,
+                    tracker,
                 )?;
                 out.push(Stmt::While {
                     cond: checked_cond,
@@ -243,12 +297,7 @@ pub(crate) fn check_stmts(
                 hi,
                 body,
             } => {
-                if vars.contains_key(name) || arrays.contains_key(name) {
-                    return Err(Refusal::DuplicateName {
-                        name: name.clone(),
-                        at: *name_at,
-                    });
-                }
+                ensure_fresh_name(name, *name_at, vars, arrays, funcs, allow_lib_public)?;
                 let (scalar_ty, checked_lo, checked_hi) =
                     check_pair(lo, hi, funcs, vars, arrays, proven)?;
                 let ty = match scalar_ty {
@@ -295,6 +344,9 @@ pub(crate) fn check_stmts(
                     &mut inner_arrays,
                     &inner_proven,
                     in_func,
+                    true,
+                    allow_lib_public,
+                    tracker,
                 )?;
                 checked_body.push(Stmt::Assign(
                     cur,
@@ -348,6 +400,9 @@ pub(crate) fn check_stmts(
                     &mut then_arrays,
                     proven,
                     in_func,
+                    in_loop,
+                    allow_lib_public,
+                    tracker,
                 )?;
                 let mut else_vars = vars.clone();
                 let mut else_arrays = arrays.clone();
@@ -360,6 +415,9 @@ pub(crate) fn check_stmts(
                     &mut else_arrays,
                     proven,
                     in_func,
+                    in_loop,
+                    allow_lib_public,
+                    tracker,
                 )?;
                 out.push(Stmt::If {
                     cond: checked_cond,
@@ -449,6 +507,9 @@ pub(crate) fn check_stmts(
                     newline: *newline,
                 });
             }
+        }
+        if always_returns(&out[start_len..]) {
+            terminated = true;
         }
     }
     Ok(out)

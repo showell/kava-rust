@@ -4,9 +4,12 @@ use kava_vocab::{IntegerType, ScalarType};
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum Refusal {
     EmptyProgram,
+    NothingRuns,
     DuplicateName { name: String, at: Position },
     DuplicateFunction { name: String, at: Position },
     AssignToConst { name: String, at: Position },
+    UnusedLet { name: String, at: Position },
+    UnreachableCode { at: Position },
     UnknownName { name: String, at: Position },
     UnknownFunction { name: String, at: Position },
     WrongArgumentCount { name: String, expected: usize, found: usize, at: Position },
@@ -38,6 +41,9 @@ impl Refusal {
     pub fn text(&self) -> String {
         match self {
             Refusal::EmptyProgram => "kava: refused: the program is empty\n".to_owned(),
+            Refusal::NothingRuns => {
+                "kava: refused: nothing runs; the program only defines functions\n".to_owned()
+            }
             Refusal::DuplicateName { name, at } => format!(
                 "kava: refused: `{name}` is already defined (line {}, column {})\n",
                 at.line, at.column
@@ -48,6 +54,14 @@ impl Refusal {
             ),
             Refusal::AssignToConst { name, at } => format!(
                 "kava: refused: cannot assign to const `{name}` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::UnusedLet { name, at } => format!(
+                "kava: refused: `let {name}` is never reassigned; declare it `const` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::UnreachableCode { at } => format!(
+                "kava: refused: unreachable code after return (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::UnknownName { name, at } => format!(

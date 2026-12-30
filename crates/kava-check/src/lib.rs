@@ -87,7 +87,7 @@ mod tests {
 
     #[test]
     fn proves_range_loop_bounds_only_for_matching_array() {
-        let src = b"function f(a: u32[], b: u32[]): void {\n  for (const i of range(0, a.length)) {\n    a[i] = b[i];\n  }\n  for (const j of range(a.length, b.length)) {\n    a.push(b[j]);\n  }\n  for (const k of range(-1, a.length)) {\n    a[k] = 0;\n  }\n}\n";
+        let src = b"function f(a: u32[], b: u32[]): void {\n  for (const i of range(0, a.length)) {\n    a[i] = b[i];\n  }\n  for (const j of range(a.length, b.length)) {\n    a.push(b[j]);\n  }\n  for (const k of range(-1, a.length)) {\n    a[k] = 0;\n  }\n}\nconst xs: u32[] = [];\nf(xs, xs);\n";
         let checked = run(&parse::run(&kava_lex::run(src).unwrap()).unwrap()).unwrap();
         let body = &checked.funcs[0].body;
         // Loop 1: a[i] = b[i]

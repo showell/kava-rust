@@ -209,9 +209,9 @@ fn collect_stmt_refs(stmt: &parse::Stmt, vars: &mut BTreeSet<String>, calls: &mu
 
 /// Links only the transitively referenced `const`s and `function`s from
 /// `math.kava`, mangling private `_`-prefixed library names so they cannot
-/// collide with user identifiers. Returns `None` when the program references
-/// no library item.
-pub(crate) fn link_if_used(program: &parse::Program) -> Option<parse::Program> {
+/// collide with user identifiers. Returns `(linked_program, lib_item_count)`
+/// when any library item was linked, or `None` otherwise.
+pub(crate) fn link_if_used(program: &parse::Program) -> Option<(parse::Program, usize)> {
     let mut user_vars = BTreeSet::new();
     let mut user_calls = BTreeSet::new();
     for item in &program.items {
@@ -327,6 +327,7 @@ pub(crate) fn link_if_used(program: &parse::Program) -> Option<parse::Program> {
     }
 
     let mut items: Vec<parse::TopItem> = keep_items.into_iter().map(|i| lib.items[i].clone()).collect();
+    let lib_count = items.len();
     items.extend(program.items.iter().cloned());
-    Some(parse::Program { items })
+    Some((parse::Program { items }, lib_count))
 }

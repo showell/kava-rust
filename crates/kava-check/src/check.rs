@@ -3,20 +3,30 @@ use std::collections::{BTreeMap, BTreeSet};
 use kava_parse as parse;
 use kava_vocab::PrimaryMap;
 
-use crate::env::{scalar_type_of, ArrayInfo, Frame, FuncSig, Mutability, ParamType, VarInfo};
+use crate::env::{
+    ensure_fresh_name, is_reserved_name, scalar_type_of, ArrayInfo, Frame, FuncSig, Mutability,
+    ParamType, VarInfo,
+};
 use crate::ir::{
     ArrayGlobalId, ArrayParamId, ArrayRef, CheckedProgram, FuncDef, FuncId, GlobalId, LocalId,
     ParamSlot, Var,
 };
 use crate::refusal::Refusal;
-use crate::stmt::{always_returns, check_stmts};
+use crate::stmt::{always_returns, check_stmts, LetTracker};
 
 pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
     if program.items.is_empty() {
         return Err(Refusal::EmptyProgram);
     }
+    let user_has_stmt = program
+        .items
+        .iter()
+        .any(|i| matches!(i, parse::TopItem::Stmt(_)));
     let linked = crate::library::link_if_used(program);
-    let program = linked.as_ref().unwrap_or(program);
+    let (program, lib_count) = match &linked {
+        Some((p, n)) => (p, *n),
+        None => (program, 0),
+    };
 
     let mut func_table: PrimaryMap<FuncId, ()> = PrimaryMap::new();
     let mut func_names: BTreeMap<String, FuncSig> = BTreeMap::new();
@@ -24,11 +34,13 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
     let mut array_table: PrimaryMap<ArrayGlobalId, ()> = PrimaryMap::new();
     let mut global_vars: BTreeMap<String, VarInfo> = BTreeMap::new();
     let mut global_arrays: BTreeMap<String, ArrayInfo> = BTreeMap::new();
+    let mut global_tracker = LetTracker::new();
     let empty_proven = BTreeMap::new();
     let mut checked_funcs = Vec::new();
     let mut stmts = Vec::new();
 
-    for item in &program.items {
+    for (item_idx, item) in program.items.iter().enumerate() {
+        let is_lib = item_idx < lib_count;
         match item {
             parse::TopItem::Stmt(stmt) => {
                 let mut global_frame = Frame::Global(&mut global_table);
@@ -41,12 +53,24 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                     &mut global_arrays,
                     &empty_proven,
                     None,
+                    false,
+                    is_lib,
+                    &mut global_tracker,
                 )?;
                 stmts.append(&mut one);
             }
             parse::TopItem::Func(f) => {
                 if func_names.contains_key(&f.name) {
                     return Err(Refusal::DuplicateFunction {
+                        name: f.name.clone(),
+                        at: f.name_at,
+                    });
+                }
+                if global_vars.contains_key(&f.name)
+                    || global_arrays.contains_key(&f.name)
+                    || (!is_lib && is_reserved_name(&f.name))
+                {
+                    return Err(Refusal::DuplicateName {
                         name: f.name.clone(),
                         at: f.name_at,
                     });
@@ -84,6 +108,14 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                             at: p.at,
                         });
                     }
+                    ensure_fresh_name(
+                        &p.name,
+                        p.at,
+                        &local_vars,
+                        &func_arrays,
+                        &func_names,
+                        is_lib,
+                    )?;
                     match p.ty {
                         parse::TypeSpec::Scalar(t) => {
                             let id = locals.push(());
@@ -111,6 +143,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                     }
                 }
                 let mut frame = Frame::Local(&mut locals);
+                let mut func_tracker = LetTracker::new();
                 let body = check_stmts(
                     &f.body,
                     &func_names,
@@ -120,6 +153,9 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                     &mut func_arrays,
                     &empty_proven,
                     Some(ret_ty),
+                    false,
+                    is_lib,
+                    &mut func_tracker,
                 )?;
                 if ret_ty.is_some() && !always_returns(&body) {
                     return Err(Refusal::MissingReturn {
@@ -127,6 +163,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                         at: f.end_at,
                     });
                 }
+                func_tracker.verify()?;
                 checked_funcs.push(FuncDef {
                     params: param_slots,
                     local_count: locals.len(),
@@ -137,6 +174,10 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
             }
         }
     }
+    if !user_has_stmt {
+        return Err(Refusal::NothingRuns);
+    }
+    global_tracker.verify()?;
 
     Ok(CheckedProgram {
         global_count: global_table.len(),

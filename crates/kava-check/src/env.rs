@@ -121,6 +121,50 @@ pub(crate) fn lookup_array(
     })
 }
 
+pub(crate) fn is_reserved_name(name: &str) -> bool {
+    matches!(
+        name,
+        "print"
+            | "print_line"
+            | "line"
+            | "sqrt"
+            | "to_f64"
+            | "to_u32"
+            | "to_u64"
+            | "to_i32"
+            | "to_i64"
+            | "round_to_i64"
+            | "truncate_to_i64"
+            | "PI"
+            | "abs"
+            | "sin"
+            | "cos"
+            | "atan2"
+            | "acos"
+    )
+}
+
+pub(crate) fn ensure_fresh_name(
+    name: &str,
+    at: Position,
+    vars: &BTreeMap<String, VarInfo>,
+    arrays: &BTreeMap<String, ArrayInfo>,
+    funcs: &BTreeMap<String, FuncSig>,
+    allow_lib_public: bool,
+) -> Result<(), Refusal> {
+    if vars.contains_key(name)
+        || arrays.contains_key(name)
+        || funcs.contains_key(name)
+        || (!allow_lib_public && is_reserved_name(name))
+    {
+        return Err(Refusal::DuplicateName {
+            name: name.to_owned(),
+            at,
+        });
+    }
+    Ok(())
+}
+
 pub(crate) fn widen_target(name: &str) -> Option<IntegerType> {
     match name {
         "to_u32" => Some(IntegerType::U32),
