@@ -42,23 +42,26 @@ impl<K: Id, V> Default for PrimaryMap<K, V> {
     }
 }
 
+pub const DEPTH_LIMIT: u32 = 1000;
+pub const FAILURE_STATUS: i32 = 1;
+
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum Trap {
     I64Overflow,
+    CallTooDeep,
 }
-
-pub const FAILURE_STATUS: i32 = 1;
 
 impl Trap {
     pub fn text(self) -> &'static str {
         match self {
             Trap::I64Overflow => "kava: i64 overflow\n",
+            Trap::CallTooDeep => "kava: call stack too deep\n",
         }
     }
 
     pub fn status(self) -> i32 {
         match self {
-            Trap::I64Overflow => FAILURE_STATUS,
+            Trap::I64Overflow | Trap::CallTooDeep => FAILURE_STATUS,
         }
     }
 }

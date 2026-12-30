@@ -96,7 +96,7 @@ print("ok " .. lex_checked .. " lexer .refused oracles match byte for byte")
 
 -- 5. Completed columns on all three targets: VM, wasm (wasmtime), and x86 (native ELF)
 local work = fresh_dir("scratch:", "kava-rust-gate")
-local columns = {"j11_i64"}
+local columns = {"j11_i64", "fib_recursive"}
 for name in columns do
   local src = "repos:kava/kava_programs/test_programs/" .. name .. ".kava"
   local want = read("repos:kava/kava_programs/test_programs/" .. name .. ".out")
@@ -104,7 +104,17 @@ for name in columns do
 end
 print("ok " .. #columns .. " column programs match .out on VM, wasm, and x86")
 
--- 6. Verify i64 overflow trap agrees across VM, wasm, and x86
+-- 6. Trap programs matching both .out and .trap on VM, wasm, and x86
+local traps = {"trap_call_too_deep", "trap_i64_underflow"}
+for name in traps do
+  local src = "repos:kava/kava_programs/test_programs/" .. name .. ".kava"
+  local want = read("repos:kava/kava_programs/test_programs/" .. name .. ".out")
+    .. read("repos:kava/kava_programs/test_programs/" .. name .. ".trap")
+  check_all_targets(bin, work, name, real(src), 1, want)
+end
+print("ok " .. #traps .. " trap programs match .out + .trap on VM, wasm, and x86")
+
+-- 7. Verify i64 add overflow trap agrees across VM, wasm, and x86
 local overflow_src = work .. "/overflow.kava"
 create(overflow_src, "const a: i64 = 9223372036854775807;\nconst b: i64 = a + 1;\nprint_line(b);\n")
 check_all_targets(bin, work, "overflow", real(overflow_src), 1, "kava: i64 overflow\n")

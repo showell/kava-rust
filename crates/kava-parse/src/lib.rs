@@ -7,6 +7,28 @@ pub enum Expr {
     Integer(Magnitude, Position),
     Name(String, Position),
     Add(Box<Expr>, Box<Expr>),
+    Sub(Box<Expr>, Box<Expr>),
+    Less(Box<Expr>, Box<Expr>),
+    Ternary {
+        cond: Box<Expr>,
+        then_expr: Box<Expr>,
+        else_expr: Box<Expr>,
+        at: Position,
+    },
+    Call {
+        name: String,
+        name_at: Position,
+        arg: Box<Expr>,
+    },
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
+pub struct FuncDef {
+    pub name: String,
+    pub name_at: Position,
+    pub param: String,
+    pub param_at: Position,
+    pub body: Expr,
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -23,6 +45,7 @@ pub enum Stmt {
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct Program {
+    pub funcs: Vec<FuncDef>,
     pub stmts: Vec<Stmt>,
 }
 
@@ -57,9 +80,9 @@ impl<'a> Parser<'a> {
         self.peek().map_or(self.end_at, |tok| tok.at)
     }
 
-    fn expect_punct(&mut self, want: Punctuation, label: &'static str) -> Result<(), Refusal> {
+    fn expect_kind(&mut self, want: Kind, label: &'static str) -> Result<(), Refusal> {
         match self.peek() {
-            Some(tok) if tok.kind == Kind::Punctuation(want) => {
+            Some(tok) if tok.kind == want => {
                 self.pos += 1;
                 Ok(())
             }
@@ -68,6 +91,10 @@ impl<'a> Parser<'a> {
                 at: self.current_at(),
             }),
         }
+    }
+
+    fn expect_punct(&mut self, want: Punctuation, label: &'static str) -> Result<(), Refusal> {
+        self.expect_kind(Kind::Punctuation(want), label)
     }
 
     fn expect_name(&mut self, label: &'static str) -> Result<(String, Position), Refusal> {
@@ -98,8 +125,27 @@ impl<'a> Parser<'a> {
                     Ok(Expr::Integer(*n, tok.at))
                 }
                 Kind::Name(name) => {
+                    let name = name.clone();
+                    let name_at = tok.at;
                     self.pos += 1;
-                    Ok(Expr::Name(name.clone(), tok.at))
+                    if matches!(
+                        self.peek(),
+                        Some(Token {
+                            kind: Kind::Punctuation(Punctuation::OpenParen),
+                            ..
+                        })
+                    ) {
+                        self.pos += 1;
+                        let arg = self.parse_expr()?;
+                        self.expect_punct(Punctuation::CloseParen, "`)`")?;
+                        Ok(Expr::Call {
+                            name,
+                            name_at,
+                            arg: Box::new(arg),
+                        })
+                    } else {
+                        Ok(Expr::Name(name, name_at))
+                    }
                 }
                 _ => Err(Refusal::Expected {
                     expected: "an expression",
@@ -113,20 +159,94 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_expr(&mut self) -> Result<Expr, Refusal> {
+    fn parse_additive(&mut self) -> Result<Expr, Refusal> {
         let mut left = self.parse_atom()?;
-        while matches!(
+        loop {
+            match self.peek() {
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::Plus),
+                    ..
+                }) => {
+                    self.pos += 1;
+                    let right = self.parse_atom()?;
+                    left = Expr::Add(Box::new(left), Box::new(right));
+                }
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::Minus),
+                    ..
+                }) => {
+                    self.pos += 1;
+                    let right = self.parse_atom()?;
+                    left = Expr::Sub(Box::new(left), Box::new(right));
+                }
+                _ => break,
+            }
+        }
+        Ok(left)
+    }
+
+    fn parse_comparison(&mut self) -> Result<Expr, Refusal> {
+        let left = self.parse_additive()?;
+        if matches!(
             self.peek(),
             Some(Token {
-                kind: Kind::Punctuation(Punctuation::Plus),
+                kind: Kind::Punctuation(Punctuation::Less),
                 ..
             })
         ) {
             self.pos += 1;
-            let right = self.parse_atom()?;
-            left = Expr::Add(Box::new(left), Box::new(right));
+            let right = self.parse_additive()?;
+            Ok(Expr::Less(Box::new(left), Box::new(right)))
+        } else {
+            Ok(left)
         }
-        Ok(left)
+    }
+
+    fn parse_expr(&mut self) -> Result<Expr, Refusal> {
+        let cond = self.parse_comparison()?;
+        if let Some(Token {
+            kind: Kind::Punctuation(Punctuation::Question),
+            at,
+        }) = self.peek()
+        {
+            let at = *at;
+            self.pos += 1;
+            let then_expr = self.parse_expr()?;
+            self.expect_punct(Punctuation::Colon, "`:`")?;
+            let else_expr = self.parse_expr()?;
+            Ok(Expr::Ternary {
+                cond: Box::new(cond),
+                then_expr: Box::new(then_expr),
+                else_expr: Box::new(else_expr),
+                at,
+            })
+        } else {
+            Ok(cond)
+        }
+    }
+
+    fn parse_func(&mut self) -> Result<FuncDef, Refusal> {
+        self.expect_kind(Kind::Function, "`function`")?;
+        let (name, name_at) = self.expect_name("a function name")?;
+        self.expect_punct(Punctuation::OpenParen, "`(`")?;
+        let (param, param_at) = self.expect_name("a parameter name")?;
+        self.expect_punct(Punctuation::Colon, "`:`")?;
+        self.expect_kind(Kind::Type(TypeWord::I64), "`i64`")?;
+        self.expect_punct(Punctuation::CloseParen, "`)`")?;
+        self.expect_punct(Punctuation::Colon, "`:`")?;
+        self.expect_kind(Kind::Type(TypeWord::I64), "`i64`")?;
+        self.expect_punct(Punctuation::OpenBrace, "`{`")?;
+        self.expect_kind(Kind::Return, "`return`")?;
+        let body = self.parse_expr()?;
+        self.expect_punct(Punctuation::Semicolon, "`;`")?;
+        self.expect_punct(Punctuation::CloseBrace, "`}`")?;
+        Ok(FuncDef {
+            name,
+            name_at,
+            param,
+            param_at,
+            body,
+        })
     }
 
     fn parse_stmt(&mut self) -> Result<Stmt, Refusal> {
@@ -135,17 +255,7 @@ impl<'a> Parser<'a> {
                 self.pos += 1;
                 let (name, name_at) = self.expect_name("a name after `const`")?;
                 self.expect_punct(Punctuation::Colon, "`:`")?;
-                match self.peek() {
-                    Some(ty_tok) if ty_tok.kind == Kind::Type(TypeWord::I64) => {
-                        self.pos += 1;
-                    }
-                    _ => {
-                        return Err(Refusal::Expected {
-                            expected: "`i64`",
-                            at: self.current_at(),
-                        });
-                    }
-                }
+                self.expect_kind(Kind::Type(TypeWord::I64), "`i64`")?;
                 self.expect_punct(Punctuation::Equals, "`=`")?;
                 let value = self.parse_expr()?;
                 self.expect_punct(Punctuation::Semicolon, "`;`")?;
@@ -183,11 +293,16 @@ pub fn run(tokens: &Tokens) -> Result<Program, Refusal> {
         end_at: tokens.end_at,
         pos: 0,
     };
+    let mut funcs = Vec::new();
     let mut stmts = Vec::new();
-    while parser.peek().is_some() {
-        stmts.push(parser.parse_stmt()?);
+    while let Some(tok) = parser.peek() {
+        if tok.kind == Kind::Function && stmts.is_empty() {
+            funcs.push(parser.parse_func()?);
+        } else {
+            stmts.push(parser.parse_stmt()?);
+        }
     }
-    Ok(Program { stmts })
+    Ok(Program { funcs, stmts })
 }
 
 #[cfg(test)]
@@ -195,10 +310,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_j11_i64() {
-        let src = b"const i: i64 = 1;\nconst ten: i64 = 10;\nconst j: i64 = ten + i;\nprint_line(j);\n";
+    fn parses_fib_recursive() {
+        let src = b"function fib(n: i64): i64 {\n  return n < 2 ? n : fib(n - 1) + fib(n - 2);\n}\nprint_line(fib(15));\n";
         let tokens = kava_lex::run(src).unwrap();
         let program = run(&tokens).unwrap();
-        assert_eq!(program.stmts.len(), 4);
+        assert_eq!(program.funcs.len(), 1);
+        assert_eq!(program.stmts.len(), 1);
+    }
+
+    #[test]
+    fn subtraction_is_left_associative() {
+        let src = b"const least: i64 = 0 - 10 - 1;\n";
+        let tokens = kava_lex::run(src).unwrap();
+        let program = run(&tokens).unwrap();
+        match &program.stmts[0] {
+            Stmt::ConstI64 {
+                value: Expr::Sub(left, _),
+                ..
+            } => assert!(matches!(**left, Expr::Sub(_, _))),
+            other => panic!("unexpected stmt: {other:?}"),
+        }
     }
 }

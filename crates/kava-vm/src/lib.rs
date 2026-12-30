@@ -1,14 +1,20 @@
 #![deny(dead_code, unused, unreachable_patterns)]
 
-use kava_check::{CheckedProgram, Expr, Stmt};
-use kava_vocab::{Id, Trap};
+use kava_check::{BoolExpr, CheckedProgram, FuncDef, IntExpr, Stmt};
+use kava_vocab::{Id, Trap, DEPTH_LIMIT};
 
 const MAGIC: &[u8; 4] = b"KRVM";
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 
-const TAG_EXPR_I64: u8 = 1;
-const TAG_EXPR_GLOBAL: u8 = 2;
-const TAG_EXPR_ADD: u8 = 3;
+const TAG_INT_I64: u8 = 1;
+const TAG_INT_GLOBAL: u8 = 2;
+const TAG_INT_LOCAL: u8 = 3;
+const TAG_INT_ADD: u8 = 4;
+const TAG_INT_SUB: u8 = 5;
+const TAG_INT_IF: u8 = 6;
+const TAG_INT_CALL: u8 = 7;
+
+const TAG_BOOL_LESS: u8 = 1;
 
 const TAG_STMT_BIND: u8 = 1;
 const TAG_STMT_PRINT_LINE: u8 = 2;
@@ -32,20 +38,54 @@ fn write_i64(out: &mut Vec<u8>, value: i64) {
     out.extend_from_slice(&value.to_le_bytes());
 }
 
-fn write_expr(out: &mut Vec<u8>, expr: &Expr) {
+fn write_bool(out: &mut Vec<u8>, expr: &BoolExpr) {
     match expr {
-        Expr::I64(n) => {
-            out.push(TAG_EXPR_I64);
+        BoolExpr::Less(left, right) => {
+            out.push(TAG_BOOL_LESS);
+            write_int(out, left);
+            write_int(out, right);
+        }
+    }
+}
+
+fn write_int(out: &mut Vec<u8>, expr: &IntExpr) {
+    match expr {
+        IntExpr::I64(n) => {
+            out.push(TAG_INT_I64);
             write_i64(out, *n);
         }
-        Expr::Global(id) => {
-            out.push(TAG_EXPR_GLOBAL);
-            write_u32(out, u32::try_from(id.index()).expect("global id fits in u32"));
+        IntExpr::Global(id) => {
+            out.push(TAG_INT_GLOBAL);
+            write_u32(out, u32::try_from(id.index()).expect("global id fits u32"));
         }
-        Expr::Add(left, right) => {
-            out.push(TAG_EXPR_ADD);
-            write_expr(out, left);
-            write_expr(out, right);
+        IntExpr::Local(id) => {
+            out.push(TAG_INT_LOCAL);
+            write_u32(out, u32::try_from(id.index()).expect("local id fits u32"));
+        }
+        IntExpr::Add(left, right) => {
+            out.push(TAG_INT_ADD);
+            write_int(out, left);
+            write_int(out, right);
+        }
+        IntExpr::Sub(left, right) => {
+            out.push(TAG_INT_SUB);
+            write_int(out, left);
+            write_int(out, right);
+        }
+        IntExpr::If {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            out.push(TAG_INT_IF);
+            write_bool(out, cond);
+            write_int(out, then_expr);
+            write_int(out, else_expr);
+        }
+        IntExpr::Call { func, arg } => {
+            out.push(TAG_INT_CALL);
+            write_u32(out, u32::try_from(func.index()).expect("func id fits u32"));
+            write_int(out, arg);
         }
     }
 }
@@ -56,22 +96,33 @@ pub fn emit(program: &CheckedProgram) -> Vec<u8> {
     out.push(VERSION);
     write_u32(
         &mut out,
-        u32::try_from(program.global_count).expect("global count fits in u32"),
+        u32::try_from(program.global_count).expect("global count fits u32"),
     );
     write_u32(
         &mut out,
-        u32::try_from(program.stmts.len()).expect("stmt count fits in u32"),
+        u32::try_from(program.funcs.len()).expect("func count fits u32"),
+    );
+    for func in &program.funcs {
+        write_u32(
+            &mut out,
+            u32::try_from(func.param.index()).expect("param id fits u32"),
+        );
+        write_int(&mut out, &func.body);
+    }
+    write_u32(
+        &mut out,
+        u32::try_from(program.stmts.len()).expect("stmt count fits u32"),
     );
     for stmt in &program.stmts {
         match stmt {
             Stmt::Bind(id, expr) => {
                 out.push(TAG_STMT_BIND);
-                write_u32(&mut out, u32::try_from(id.index()).expect("global id fits in u32"));
-                write_expr(&mut out, expr);
+                write_u32(&mut out, u32::try_from(id.index()).expect("global id fits u32"));
+                write_int(&mut out, expr);
             }
             Stmt::PrintLine(expr) => {
                 out.push(TAG_STMT_PRINT_LINE);
-                write_expr(&mut out, expr);
+                write_int(&mut out, expr);
             }
         }
     }
@@ -108,28 +159,86 @@ impl<'a> Reader<'a> {
         Ok(i64::from_le_bytes(arr))
     }
 
-    fn read_expr(&mut self, global_count: usize) -> Result<Expr, DecodeError> {
+    fn read_bool(
+        &mut self,
+        global_count: usize,
+        func_count: usize,
+        param: Option<kava_check::LocalId>,
+    ) -> Result<BoolExpr, DecodeError> {
         let tag_at = self.pos;
         match self.byte()? {
-            TAG_EXPR_I64 => Ok(Expr::I64(self.i64()?)),
-            TAG_EXPR_GLOBAL => {
-                let id_at = self.pos;
-                let idx = self.u32()? as usize;
-                if idx >= global_count {
-                    return Err(DecodeError { at_byte: id_at });
-                }
-                Ok(Expr::Global(kava_check::GlobalId::from_index(idx)))
-            }
-            TAG_EXPR_ADD => {
-                let left = self.read_expr(global_count)?;
-                let right = self.read_expr(global_count)?;
-                Ok(Expr::Add(Box::new(left), Box::new(right)))
+            TAG_BOOL_LESS => {
+                let left = self.read_int(global_count, func_count, param)?;
+                let right = self.read_int(global_count, func_count, param)?;
+                Ok(BoolExpr::Less(Box::new(left), Box::new(right)))
             }
             _ => Err(DecodeError { at_byte: tag_at }),
         }
     }
 
-    fn read_stmt(&mut self, global_count: usize) -> Result<Stmt, DecodeError> {
+    fn read_int(
+        &mut self,
+        global_count: usize,
+        func_count: usize,
+        param: Option<kava_check::LocalId>,
+    ) -> Result<IntExpr, DecodeError> {
+        let tag_at = self.pos;
+        match self.byte()? {
+            TAG_INT_I64 => Ok(IntExpr::I64(self.i64()?)),
+            TAG_INT_GLOBAL => {
+                let id_at = self.pos;
+                let idx = self.u32()? as usize;
+                if idx >= global_count {
+                    return Err(DecodeError { at_byte: id_at });
+                }
+                Ok(IntExpr::Global(kava_check::GlobalId::from_index(idx)))
+            }
+            TAG_INT_LOCAL => {
+                let id_at = self.pos;
+                let idx = self.u32()? as usize;
+                let id = kava_check::LocalId::from_index(idx);
+                if param != Some(id) {
+                    return Err(DecodeError { at_byte: id_at });
+                }
+                Ok(IntExpr::Local(id))
+            }
+            TAG_INT_ADD => {
+                let left = self.read_int(global_count, func_count, param)?;
+                let right = self.read_int(global_count, func_count, param)?;
+                Ok(IntExpr::Add(Box::new(left), Box::new(right)))
+            }
+            TAG_INT_SUB => {
+                let left = self.read_int(global_count, func_count, param)?;
+                let right = self.read_int(global_count, func_count, param)?;
+                Ok(IntExpr::Sub(Box::new(left), Box::new(right)))
+            }
+            TAG_INT_IF => {
+                let cond = self.read_bool(global_count, func_count, param)?;
+                let then_expr = self.read_int(global_count, func_count, param)?;
+                let else_expr = self.read_int(global_count, func_count, param)?;
+                Ok(IntExpr::If {
+                    cond,
+                    then_expr: Box::new(then_expr),
+                    else_expr: Box::new(else_expr),
+                })
+            }
+            TAG_INT_CALL => {
+                let id_at = self.pos;
+                let idx = self.u32()? as usize;
+                if idx >= func_count {
+                    return Err(DecodeError { at_byte: id_at });
+                }
+                let arg = self.read_int(global_count, func_count, param)?;
+                Ok(IntExpr::Call {
+                    func: kava_check::FuncId::from_index(idx),
+                    arg: Box::new(arg),
+                })
+            }
+            _ => Err(DecodeError { at_byte: tag_at }),
+        }
+    }
+
+    fn read_stmt(&mut self, global_count: usize, func_count: usize) -> Result<Stmt, DecodeError> {
         let tag_at = self.pos;
         match self.byte()? {
             TAG_STMT_BIND => {
@@ -138,10 +247,12 @@ impl<'a> Reader<'a> {
                 if idx >= global_count {
                     return Err(DecodeError { at_byte: id_at });
                 }
-                let expr = self.read_expr(global_count)?;
+                let expr = self.read_int(global_count, func_count, None)?;
                 Ok(Stmt::Bind(kava_check::GlobalId::from_index(idx), expr))
             }
-            TAG_STMT_PRINT_LINE => Ok(Stmt::PrintLine(self.read_expr(global_count)?)),
+            TAG_STMT_PRINT_LINE => Ok(Stmt::PrintLine(
+                self.read_int(global_count, func_count, None)?,
+            )),
             _ => Err(DecodeError { at_byte: tag_at }),
         }
     }
@@ -156,28 +267,83 @@ fn decode(bytes: &[u8]) -> Result<CheckedProgram, DecodeError> {
         return Err(DecodeError { at_byte: 4 });
     }
     let global_count = reader.u32()? as usize;
+    let func_count = reader.u32()? as usize;
+    let mut funcs = Vec::with_capacity(func_count);
+    for _ in 0..func_count {
+        let param = kava_check::LocalId::from_index(reader.u32()? as usize);
+        let body = reader.read_int(global_count, func_count, Some(param))?;
+        funcs.push(FuncDef { param, body });
+    }
     let stmt_count = reader.u32()? as usize;
     let mut stmts = Vec::with_capacity(stmt_count);
     for _ in 0..stmt_count {
-        stmts.push(reader.read_stmt(global_count)?);
+        stmts.push(reader.read_stmt(global_count, func_count)?);
     }
     if reader.pos != bytes.len() {
         return Err(DecodeError { at_byte: reader.pos });
     }
     Ok(CheckedProgram {
         global_count,
+        funcs,
         stmts,
     })
 }
 
-fn eval_expr(expr: &Expr, globals: &[i64]) -> Result<i64, Trap> {
+fn eval_bool(
+    expr: &BoolExpr,
+    funcs: &[FuncDef],
+    globals: &[i64],
+    local: Option<i64>,
+    depth: u32,
+) -> Result<bool, Trap> {
     match expr {
-        Expr::I64(n) => Ok(*n),
-        Expr::Global(id) => Ok(globals[id.index()]),
-        Expr::Add(left, right) => {
-            let l = eval_expr(left, globals)?;
-            let r = eval_expr(right, globals)?;
+        BoolExpr::Less(left, right) => {
+            let l = eval_int(left, funcs, globals, local, depth)?;
+            let r = eval_int(right, funcs, globals, local, depth)?;
+            Ok(l < r)
+        }
+    }
+}
+
+fn eval_int(
+    expr: &IntExpr,
+    funcs: &[FuncDef],
+    globals: &[i64],
+    local: Option<i64>,
+    depth: u32,
+) -> Result<i64, Trap> {
+    match expr {
+        IntExpr::I64(n) => Ok(*n),
+        IntExpr::Global(id) => Ok(globals[id.index()]),
+        IntExpr::Local(_) => Ok(local.expect("local validated at decode")),
+        IntExpr::Add(left, right) => {
+            let l = eval_int(left, funcs, globals, local, depth)?;
+            let r = eval_int(right, funcs, globals, local, depth)?;
             l.checked_add(r).ok_or(Trap::I64Overflow)
+        }
+        IntExpr::Sub(left, right) => {
+            let l = eval_int(left, funcs, globals, local, depth)?;
+            let r = eval_int(right, funcs, globals, local, depth)?;
+            l.checked_sub(r).ok_or(Trap::I64Overflow)
+        }
+        IntExpr::If {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            if eval_bool(cond, funcs, globals, local, depth)? {
+                eval_int(then_expr, funcs, globals, local, depth)
+            } else {
+                eval_int(else_expr, funcs, globals, local, depth)
+            }
+        }
+        IntExpr::Call { func, arg } => {
+            let next_depth = depth + 1;
+            if next_depth >= DEPTH_LIMIT {
+                return Err(Trap::CallTooDeep);
+            }
+            let arg_val = eval_int(arg, funcs, globals, local, depth)?;
+            eval_int(&funcs[func.index()].body, funcs, globals, Some(arg_val), next_depth)
         }
     }
 }
@@ -187,11 +353,11 @@ pub fn execute(bytes: &[u8], emit: &mut dyn FnMut(&str)) -> Result<Outcome, Deco
     let mut globals = vec![0i64; program.global_count];
     for stmt in &program.stmts {
         match stmt {
-            Stmt::Bind(id, expr) => match eval_expr(expr, &globals) {
+            Stmt::Bind(id, expr) => match eval_int(expr, &program.funcs, &globals, None, 0) {
                 Ok(value) => globals[id.index()] = value,
                 Err(trap) => return Ok(Outcome::Trapped(trap)),
             },
-            Stmt::PrintLine(expr) => match eval_expr(expr, &globals) {
+            Stmt::PrintLine(expr) => match eval_int(expr, &program.funcs, &globals, None, 0) {
                 Ok(value) => emit(&format!("{value}\n")),
                 Err(trap) => return Ok(Outcome::Trapped(trap)),
             },
@@ -205,46 +371,42 @@ mod tests {
     use super::*;
 
     #[test]
-    fn round_trips_j11_i64_and_traps_on_overflow() {
-        let program = CheckedProgram {
-            global_count: 3,
-            stmts: vec![
-                Stmt::Bind(kava_check::GlobalId::from_index(0), Expr::I64(1)),
-                Stmt::Bind(kava_check::GlobalId::from_index(1), Expr::I64(10)),
-                Stmt::Bind(
-                    kava_check::GlobalId::from_index(2),
-                    Expr::Add(
-                        Box::new(Expr::Global(kava_check::GlobalId::from_index(1))),
-                        Box::new(Expr::Global(kava_check::GlobalId::from_index(0))),
-                    ),
-                ),
-                Stmt::PrintLine(Expr::Global(kava_check::GlobalId::from_index(2))),
-            ],
-        };
-        let bytes = emit(&program);
-        let mut out = String::new();
-        assert_eq!(
-            execute(&bytes, &mut |s| out.push_str(s)).unwrap(),
-            Outcome::Finished
-        );
-        assert_eq!(out, "11\n");
-
-        let overflow = CheckedProgram {
-            global_count: 0,
-            stmts: vec![Stmt::PrintLine(Expr::Add(
-                Box::new(Expr::I64(i64::MAX)),
-                Box::new(Expr::I64(1)),
-            ))],
-        };
-        let bad_bytes = emit(&overflow);
-        assert_eq!(
-            execute(&bad_bytes, &mut |_| {}).unwrap(),
-            Outcome::Trapped(Trap::I64Overflow)
-        );
+    fn rejects_corrupt_header() {
+        assert_eq!(execute(b"NOPE", &mut |_| {}), Err(DecodeError { at_byte: 0 }));
     }
 
     #[test]
-    fn rejects_corrupt_header() {
-        assert_eq!(execute(b"NOPE", &mut |_| {}), Err(DecodeError { at_byte: 0 }));
+    fn traps_on_sub_underflow_and_deep_recursion() {
+        let underflow = CheckedProgram {
+            global_count: 0,
+            funcs: vec![],
+            stmts: vec![Stmt::PrintLine(IntExpr::Sub(
+                Box::new(IntExpr::I64(i64::MIN)),
+                Box::new(IntExpr::I64(1)),
+            ))],
+        };
+        assert_eq!(
+            execute(&emit(&underflow), &mut |_| {}).unwrap(),
+            Outcome::Trapped(Trap::I64Overflow)
+        );
+
+        let recurse = CheckedProgram {
+            global_count: 0,
+            funcs: vec![FuncDef {
+                param: kava_check::LocalId::from_index(0),
+                body: IntExpr::Call {
+                    func: kava_check::FuncId::from_index(0),
+                    arg: Box::new(IntExpr::Local(kava_check::LocalId::from_index(0))),
+                },
+            }],
+            stmts: vec![Stmt::PrintLine(IntExpr::Call {
+                func: kava_check::FuncId::from_index(0),
+                arg: Box::new(IntExpr::I64(0)),
+            })],
+        };
+        assert_eq!(
+            execute(&emit(&recurse), &mut |_| {}).unwrap(),
+            Outcome::Trapped(Trap::CallTooDeep)
+        );
     }
 }

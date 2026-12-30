@@ -24,7 +24,8 @@ mod tests {
     fn emits_elf64_header() {
         let program = LowerProgram {
             global_count: 0,
-            value_count: 1,
+            funcs: vec![],
+            main_value_count: 1,
             stmts: vec![
                 Stmt::Def(IntValue::from_index(0), Op::ConstI64(11)),
                 Stmt::PrintI64(IntValue::from_index(0)),
@@ -32,7 +33,7 @@ mod tests {
         };
         let bytes = emit(&program);
         assert_eq!(&bytes[0..4], b"\x7fELF");
-        assert_eq!(bytes[4], 2); // ELF64
+        assert_eq!(bytes[4], 2);
         assert!(bytes.len() > 120);
     }
 }
