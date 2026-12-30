@@ -1,5 +1,5 @@
 use kava_lower::{ArrayRef, Cond, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, Var};
-use kava_vocab::{expect_prefix, F64Op, Id, Relation, ScalarType, Trap, DEPTH_LIMIT};
+use kava_vocab::{expect_prefix, F64Op, Id, Relation, Rounding, ScalarType, Trap, DEPTH_LIMIT};
 
 use crate::arith::{compare_opcode, emit_binary};
 use crate::f64_print::{build_print_f64, F64_STATIC_LITERALS};
@@ -186,6 +186,32 @@ fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'_>) {
                         local_get(code, ctx.val_base + u32::try_from(value.index()).expect("local fits u32"));
                         code.push(if from.is_signed() { 0xb9 } else { 0xba }); // f64.convert_i64_s/u
                         code.push(0xbd);
+                        local_set(code, dst);
+                    }
+                    Op::RoundToI64 { rounding, value } => {
+                        let vi = ctx.val_base + u32::try_from(value.index()).expect("local fits u32");
+                        local_get(code, vi);
+                        code.push(0xbf);
+                        i64_const(code, (-9223372036854775808.0f64).to_bits() as i64);
+                        code.push(0xbf);
+                        code.push(0x66); // f64.ge
+                        local_get(code, vi);
+                        code.push(0xbf);
+                        i64_const(code, 9223372036854775808.0f64.to_bits() as i64);
+                        code.push(0xbf);
+                        code.push(0x63); // f64.lt
+                        code.push(0x71); // i32.and
+                        code.push(0x45); // i32.eqz
+                        code.push(0x04);
+                        code.push(VOID);
+                        call(code, fn_trap(Trap::NoI64));
+                        code.push(0x0b);
+                        local_get(code, vi);
+                        code.push(0xbf);
+                        if matches!(rounding, Rounding::TiesToEven) {
+                            code.push(0x9e); // f64.nearest
+                        }
+                        code.push(0xb0); // i64.trunc_f64_s
                         local_set(code, dst);
                     }
                     Op::ArrayGet {

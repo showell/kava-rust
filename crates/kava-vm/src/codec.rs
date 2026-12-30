@@ -2,10 +2,10 @@ use kava_lower::{
     ArrayGlobalId, ArrayParamId, ArrayRef, Cond, FuncId, IntValue, LowerArg, LowerFunc,
     LowerProgram, Op, ParamSlot, Stmt, Var,
 };
-use kava_vocab::{BinOp, F64Op, Id, IntegerType, Relation, ScalarType};
+use kava_vocab::{BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType};
 
 const MAGIC: &[u8; 4] = b"KRVM";
-const VERSION: u8 = 9;
+const VERSION: u8 = 10;
 
 const TAG_VAR_GLOBAL: u8 = 1;
 const TAG_VAR_LOCAL: u8 = 2;
@@ -27,6 +27,7 @@ const TAG_OP_F64_NEGATE: u8 = 8;
 const TAG_OP_SQRT: u8 = 9;
 const TAG_OP_TO_F64: u8 = 10;
 const TAG_OP_ARRAY_HANDLE: u8 = 11;
+const TAG_OP_ROUND_TO_I64: u8 = 12;
 
 const TAG_STMT_DEF: u8 = 1;
 const TAG_STMT_INIT_ARRAY: u8 = 2;
@@ -178,6 +179,11 @@ fn write_op(out: &mut Vec<u8>, op: &Op) {
         Op::ToF64 { from, value } => {
             out.push(TAG_OP_TO_F64);
             out.push(from.tag());
+            write_val(out, *value);
+        }
+        Op::RoundToI64 { rounding, value } => {
+            out.push(TAG_OP_ROUND_TO_I64);
+            out.push(rounding.tag());
             write_val(out, *value);
         }
     }
@@ -377,6 +383,11 @@ impl<'a> Reader<'a> {
         F64Op::from_tag(self.byte()?).ok_or(DecodeError { at_byte: at })
     }
 
+    fn rounding(&mut self) -> Result<Rounding, DecodeError> {
+        let at = self.pos;
+        Rounding::from_tag(self.byte()?).ok_or(DecodeError { at_byte: at })
+    }
+
     fn binop(&mut self) -> Result<BinOp, DecodeError> {
         let at = self.pos;
         BinOp::from_tag(self.byte()?).ok_or(DecodeError { at_byte: at })
@@ -525,6 +536,10 @@ impl<'a> Reader<'a> {
             TAG_OP_SQRT => Ok(Op::Sqrt(self.read_val(c)?)),
             TAG_OP_TO_F64 => Ok(Op::ToF64 {
                 from: self.int_type()?,
+                value: self.read_val(c)?,
+            }),
+            TAG_OP_ROUND_TO_I64 => Ok(Op::RoundToI64 {
+                rounding: self.rounding()?,
                 value: self.read_val(c)?,
             }),
             _ => Err(DecodeError { at_byte: tag_at }),

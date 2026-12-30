@@ -1,5 +1,8 @@
 use kava_lower::{ArrayRef, Cond, FuncId, LowerArg, LowerFunc, Op, ParamSlot, Stmt, Var};
-use kava_vocab::{expect_prefix, f64_text, BinOp, F64Op, Id, IntegerType, Relation, ScalarType, Trap, DEPTH_LIMIT};
+use kava_vocab::{
+    expect_prefix, f64_text, BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType, Trap,
+    DEPTH_LIMIT,
+};
 
 use crate::codec::{decode, DecodeError};
 
@@ -236,6 +239,17 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                         } else {
                             (bits as f64).to_bits()
                         }
+                    }
+                    Op::RoundToI64 { rounding, value } => {
+                        let x = f64::from_bits(frame.values[value.index()]);
+                        if !((x >= -9223372036854775808.0) && (x < 9223372036854775808.0)) {
+                            return Err(Stop::Trap(Trap::NoI64));
+                        }
+                        let rounded = match rounding {
+                            Rounding::TiesToEven => x.round_ties_even(),
+                            Rounding::TowardZero => x.trunc(),
+                        };
+                        (rounded as i64) as u64
                     }
                     Op::ArrayGet {
                         array,

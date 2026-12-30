@@ -1,0 +1,5 @@
+// truncate_to_i64 of NaN traps: no i64 is nearest it toward zero.
+const ONE: f64 = 1.0;
+const NAN: f64 = 0.0 / 0.0;
+print_line(truncate_to_i64(ONE));
+print_line(truncate_to_i64(NAN));

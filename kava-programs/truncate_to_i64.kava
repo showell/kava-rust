@@ -1,0 +1,17 @@
+// truncate_to_i64 gives the i64 nearest an f64 toward zero: down above zero,
+// up below it, both halves and -0.0 to 0, and at the largest f64 below 2^63
+// and at -2^63.
+const TWO_POINT_SEVEN: f64 = 2.7;
+const MINUS_TWO_POINT_SEVEN: f64 = -2.7;
+const HALF: f64 = 0.5;
+const MINUS_HALF: f64 = -0.5;
+const NEGATIVE_ZERO: f64 = -0.0;
+const LARGEST_BELOW_2_63: f64 = 9223372036854774784.0;
+const LEAST: f64 = -9223372036854775808.0;
+print_line(truncate_to_i64(TWO_POINT_SEVEN));
+print_line(truncate_to_i64(MINUS_TWO_POINT_SEVEN));
+print_line(truncate_to_i64(HALF));
+print_line(truncate_to_i64(MINUS_HALF));
+print_line(truncate_to_i64(NEGATIVE_ZERO));
+print_line(truncate_to_i64(LARGEST_BELOW_2_63));
+print_line(truncate_to_i64(LEAST));

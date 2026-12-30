@@ -21,6 +21,7 @@ pub enum Refusal {
     F64WhereInteger { at: Position },
     IntegerLiteralWhereF64 { at: Position },
     ToF64OfF64 { at: Position },
+    NoConversion { from: ScalarType, to: ScalarType, at: Position },
     UnsignedNegation { ty: IntegerType, at: Position },
     RangeF64Bounds { at: Position },
     ArrayWhereInt { name: String, at: Position },
@@ -112,6 +113,13 @@ impl Refusal {
             Refusal::ToF64OfF64 { at } => format!(
                 "kava: refused: to_f64 expects an integer, not f64 (line {}, column {})\n",
                 at.line, at.column
+            ),
+            Refusal::NoConversion { from, to, at } => format!(
+                "kava: refused: no conversion from {} to {} (line {}, column {})\n",
+                from.as_str(),
+                to.as_str(),
+                at.line,
+                at.column
             ),
             Refusal::UnsignedNegation { ty, at } => format!(
                 "kava: refused: cannot negate unsigned {} (line {}, column {})\n",

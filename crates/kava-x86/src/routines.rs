@@ -74,6 +74,9 @@ fn emit_instrs(buf: &mut CodeBuf, instrs: &[Instr], arr_base_slot: u32, ctx: &mu
             Instr::ToF64 { from, val_slot } => {
                 f64::emit_to_f64(buf, *from, *val_slot);
             }
+            Instr::RoundToI64 { rounding, val_slot } => {
+                f64::emit_round_to_i64(buf, *rounding, *val_slot, ctx.trap_labels[Trap::NoI64.index()]);
+            }
             Instr::InitArray {
                 id,
                 elem_ty,

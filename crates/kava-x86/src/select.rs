@@ -99,6 +99,13 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, out: &mut Vec<Instr>) {
                         });
                         out.push(Instr::StoreSlot { slot: dst_slot });
                     }
+                    Op::RoundToI64 { rounding, value } => {
+                        out.push(Instr::RoundToI64 {
+                            rounding: *rounding,
+                            val_slot: slot_bytes(val_base + value.index()),
+                        });
+                        out.push(Instr::StoreSlot { slot: dst_slot });
+                    }
                     Op::ArrayGet {
                         array,
                         elem_ty,

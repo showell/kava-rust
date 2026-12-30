@@ -1,0 +1,1 @@
+kava: no i64 for nan, an infinity or a value past i64

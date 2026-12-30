@@ -1,4 +1,4 @@
-use kava_vocab::{F64Op, IntegerType, Relation, LIMBS_OF_ANY_F64};
+use kava_vocab::{F64Op, IntegerType, Relation, Rounding, LIMBS_OF_ANY_F64};
 
 use crate::arith::emit_load_rbp_slot;
 use crate::elf::DATA_VADDR;
@@ -67,6 +67,32 @@ pub(crate) fn emit_to_f64(buf: &mut CodeBuf, from: IntegerType, val_slot: u32) {
         buf.bind_label(done);
     }
     buf.emit_bytes(&[0x66, 0x48, 0x0f, 0x7e, 0xc0]); // movq rax, xmm0
+}
+
+pub(crate) fn emit_round_to_i64(
+    buf: &mut CodeBuf,
+    rounding: Rounding,
+    val_slot: u32,
+    no_i64_label: usize,
+) {
+    emit_load_rbp_slot(buf, val_slot);
+    buf.emit_bytes(&[0x66, 0x48, 0x0f, 0x6e, 0xc0]); // movq xmm0, rax
+    // Check x >= -2^63 (jb traps both < -2^63 and NaN since NaN sets CF=1).
+    buf.emit_bytes(&[0x48, 0xb9]);
+    buf.emit_i64((-9223372036854775808.0f64).to_bits() as i64);
+    buf.emit_bytes(&[0x66, 0x48, 0x0f, 0x6e, 0xc9]); // movq xmm1, rcx
+    buf.emit_bytes(&[0x66, 0x0f, 0x2e, 0xc1]); // ucomisd xmm0, xmm1
+    buf.emit_rel32(&[0x0f, 0x82], no_i64_label); // jb no_i64
+    // Check x < 2^63 (jae traps >= 2^63 and +inf).
+    buf.emit_bytes(&[0x48, 0xb9]);
+    buf.emit_i64(9223372036854775808.0f64.to_bits() as i64);
+    buf.emit_bytes(&[0x66, 0x48, 0x0f, 0x6e, 0xc9]); // movq xmm1, rcx
+    buf.emit_bytes(&[0x66, 0x0f, 0x2e, 0xc1]); // ucomisd xmm0, xmm1
+    buf.emit_rel32(&[0x0f, 0x83], no_i64_label); // jae no_i64
+    if matches!(rounding, Rounding::TiesToEven) {
+        buf.emit_bytes(&[0x66, 0x0f, 0x3a, 0x0b, 0xc0, 0x00]); // roundsd xmm0, xmm0, 0 (ties to even)
+    }
+    buf.emit_bytes(&[0xf2, 0x48, 0x0f, 0x2c, 0xc0]); // cvttsd2si rax, xmm0
 }
 
 pub(crate) fn emit_f64_branch_if_false(

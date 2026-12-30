@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 
 use kava_lower::{ArrayRef, Cond, IntValue, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, Var};
 use kava_vocab::{
-    expect_prefix, BinOp, F64Op, Id, IntegerType, Relation, ScalarType, DEPTH_LIMIT,
+    expect_prefix, BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType, DEPTH_LIMIT,
     FAILURE_STATUS, LIMBS_OF_ANY_F64, Trap,
 };
 
@@ -197,6 +197,13 @@ fn op_text(op: &Op) -> String {
         Op::Sqrt(v) => format!("Sqrt_f64({})", temp_name(*v)),
         Op::ToF64 { from, value } => {
             format!("To_f64_{}({})", signedness(*from), temp_name(*value))
+        }
+        Op::RoundToI64 { rounding, value } => {
+            let fn_name = match rounding {
+                Rounding::TiesToEven => "Round_to_i64",
+                Rounding::TowardZero => "Truncate_to_i64",
+            };
+            format!("{fn_name}({}, {})", temp_name(*value), trap_args(Trap::NoI64))
         }
         Op::ArrayGet {
             array,

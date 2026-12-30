@@ -1,0 +1,5 @@
+// round_to_i64 of NaN traps: no i64 is nearest it.
+const ONE: f64 = 1.0;
+const NAN: f64 = 0.0 / 0.0;
+print_line(round_to_i64(ONE));
+print_line(round_to_i64(NAN));

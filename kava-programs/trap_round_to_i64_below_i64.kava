@@ -1,0 +1,6 @@
+// round_to_i64 of the f64 just below -2^63 traps: the least i64 is -2^63, and
+// no i64 is nearest a value below it.
+const ONE: f64 = 1.0;
+const BELOW_LEAST: f64 = -9223372036854777856.0;
+print_line(round_to_i64(ONE));
+print_line(round_to_i64(BELOW_LEAST));

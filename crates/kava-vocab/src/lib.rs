@@ -244,6 +244,29 @@ impl F64Op {
     }
 }
 
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum Rounding {
+    TiesToEven,
+    TowardZero,
+}
+
+impl Rounding {
+    pub fn tag(self) -> u8 {
+        match self {
+            Rounding::TiesToEven => 1,
+            Rounding::TowardZero => 2,
+        }
+    }
+
+    pub fn from_tag(tag: u8) -> Option<Self> {
+        match tag {
+            1 => Some(Rounding::TiesToEven),
+            2 => Some(Rounding::TowardZero),
+            _ => None,
+        }
+    }
+}
+
 pub const DEPTH_LIMIT: u32 = 1000;
 pub const FAILURE_STATUS: i32 = 1;
 
@@ -254,10 +277,11 @@ pub enum Trap {
     CallTooDeep,
     IndexOutOfBounds,
     OutOfMemory,
+    NoI64,
 }
 
 impl Trap {
-    pub const ALL: [Trap; 9] = [
+    pub const ALL: [Trap; 10] = [
         Trap::Overflow(IntegerType::U8),
         Trap::Overflow(IntegerType::U32),
         Trap::Overflow(IntegerType::I32),
@@ -267,6 +291,7 @@ impl Trap {
         Trap::CallTooDeep,
         Trap::IndexOutOfBounds,
         Trap::OutOfMemory,
+        Trap::NoI64,
     ];
 
     pub fn text(self) -> &'static str {
@@ -280,6 +305,7 @@ impl Trap {
             Trap::CallTooDeep => "kava: call stack too deep\n",
             Trap::IndexOutOfBounds => "kava: index out of bounds\n",
             Trap::OutOfMemory => "kava: out of memory\n",
+            Trap::NoI64 => "kava: no i64 for nan, an infinity or a value past i64\n",
         }
     }
 
@@ -298,6 +324,7 @@ impl Trap {
             Trap::CallTooDeep => 6,
             Trap::IndexOutOfBounds => 7,
             Trap::OutOfMemory => 8,
+            Trap::NoI64 => 9,
         }
     }
 }

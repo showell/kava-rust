@@ -4,7 +4,7 @@ pub use kava_check::{
     ArrayGlobalId, ArrayParamId, ArrayRef, FuncId, GlobalId, LocalId, ParamSlot, Var,
 };
 use kava_check::{ArgExpr, ArrayExpr, BoolExpr, CheckedProgram, IntExpr, Stmt as CheckedStmt};
-use kava_vocab::{BinOp, F64Op, Id, IntegerType, PrimaryMap, Relation, ScalarType};
+use kava_vocab::{BinOp, F64Op, Id, IntegerType, PrimaryMap, Relation, Rounding, ScalarType};
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub struct IntValue(u32);
@@ -44,6 +44,10 @@ pub enum Op {
     Sqrt(IntValue),
     ToF64 {
         from: IntegerType,
+        value: IntValue,
+    },
+    RoundToI64 {
+        rounding: Rounding,
         value: IntValue,
     },
     ArrayGet {
@@ -283,6 +287,19 @@ fn lower_val(
             ));
             id
         }
+        IntExpr::RoundToI64 { rounding, value } => {
+            let v = lower_val(value, values, out);
+            let id = values.push(());
+            out.push(Stmt::Def(
+                id,
+                Op::RoundToI64 {
+                    rounding: *rounding,
+                    value: v,
+                },
+            ));
+            id
+        }
+        IntExpr::Widen { to: _, value } => lower_val(value, values, out),
         IntExpr::ArrayGet {
             array,
             elem_ty,

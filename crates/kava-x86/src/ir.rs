@@ -1,5 +1,5 @@
 use kava_lower::{ArrayGlobalId, ArrayRef, FuncId};
-use kava_vocab::{BinOp, F64Op, IntegerType, Relation, ScalarType};
+use kava_vocab::{BinOp, F64Op, IntegerType, Relation, Rounding, ScalarType};
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub(crate) enum Instr {
@@ -20,6 +20,7 @@ pub(crate) enum Instr {
     F64Negate { val_slot: u32 },
     Sqrt { val_slot: u32 },
     ToF64 { from: IntegerType, val_slot: u32 },
+    RoundToI64 { rounding: Rounding, val_slot: u32 },
     InitArray {
         id: ArrayGlobalId,
         elem_ty: ScalarType,

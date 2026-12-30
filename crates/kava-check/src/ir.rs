@@ -1,4 +1,4 @@
-use kava_vocab::{BinOp, F64Op, Id, IntegerType, Relation, ScalarType};
+use kava_vocab::{BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType};
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub struct GlobalId(u32);
@@ -114,6 +114,14 @@ pub enum IntExpr {
         from: IntegerType,
         value: Box<IntExpr>,
     },
+    RoundToI64 {
+        rounding: Rounding,
+        value: Box<IntExpr>,
+    },
+    Widen {
+        to: IntegerType,
+        value: Box<IntExpr>,
+    },
     If {
         ty: ScalarType,
         cond: BoolExpr,
@@ -142,7 +150,8 @@ impl IntExpr {
             | IntExpr::Var { ty, .. }
             | IntExpr::If { ty, .. }
             | IntExpr::Call { ty, .. } => *ty,
-            IntExpr::Binary { ty, .. } => ScalarType::Int(*ty),
+            IntExpr::Binary { ty, .. } | IntExpr::Widen { to: ty, .. } => ScalarType::Int(*ty),
+            IntExpr::RoundToI64 { .. } => ScalarType::Int(IntegerType::I64),
             IntExpr::F64Binary { .. }
             | IntExpr::F64Negate(_)
             | IntExpr::Sqrt(_)

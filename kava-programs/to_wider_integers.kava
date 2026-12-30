@@ -1,0 +1,16 @@
+// Each integer widens exactly to every wider type that holds all its values,
+// spelled to_T; here from each source's largest, and i32's least.
+const U8_LARGEST: u8 = 255;
+const U32_LARGEST: u32 = 4294967295;
+const I32_LARGEST: i32 = 2147483647;
+const I32_LEAST: i32 = -2147483648;
+print_line(to_u32(U8_LARGEST));
+print_line(to_u64(U8_LARGEST));
+print_line(to_i32(U8_LARGEST));
+print_line(to_i64(U8_LARGEST));
+print_line(to_u64(U32_LARGEST));
+print_line(to_i64(U32_LARGEST));
+print_line(to_i64(I32_LARGEST));
+print_line(to_i64(I32_LEAST));
+const SUM: i64 = to_i64(U32_LARGEST) + to_i64(I32_LEAST);
+print_line(SUM);

@@ -1,0 +1,6 @@
+// round_to_i64 of 2^63 traps: the largest i64 is 2^63 - 1, and no i64 is
+// nearest a value past it.
+const ONE: f64 = 1.0;
+const TWO_63: f64 = 9223372036854775808.0;
+print_line(round_to_i64(ONE));
+print_line(round_to_i64(TWO_63));

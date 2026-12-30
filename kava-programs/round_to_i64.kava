@@ -1,0 +1,34 @@
+// round_to_i64 rounds an f64 to the nearest i64 with ties to even, up and
+// down and below zero, exactly near 2^52 and 2^53, and at i64's two ends.
+const HALF: f64 = 0.5;
+const ONE_AND_HALF: f64 = 1.5;
+const TWO_AND_HALF: f64 = 2.5;
+const THREE_AND_HALF: f64 = 3.5;
+const TWO_POINT_SIX: f64 = 2.6;
+const JUST_BELOW_HALF: f64 = 0.49999999999999994;
+const MINUS_HALF: f64 = -0.5;
+const MINUS_ONE_AND_HALF: f64 = -1.5;
+const MINUS_TWO_AND_HALF: f64 = -2.5;
+const MINUS_THREE_AND_HALF: f64 = -3.5;
+const MINUS_TWO_POINT_SIX: f64 = -2.6;
+const TIE_BELOW_2_52: f64 = 4503599627370495.5;
+const TWO_53: f64 = 9007199254740992.0;
+const PAST_2_53: f64 = 9007199254740994.0;
+const LARGEST_BELOW_2_63: f64 = 9223372036854774784.0;
+const LEAST: f64 = -9223372036854775808.0;
+print_line(round_to_i64(HALF));
+print_line(round_to_i64(ONE_AND_HALF));
+print_line(round_to_i64(TWO_AND_HALF));
+print_line(round_to_i64(THREE_AND_HALF));
+print_line(round_to_i64(TWO_POINT_SIX));
+print_line(round_to_i64(JUST_BELOW_HALF));
+print_line(round_to_i64(MINUS_HALF));
+print_line(round_to_i64(MINUS_ONE_AND_HALF));
+print_line(round_to_i64(MINUS_TWO_AND_HALF));
+print_line(round_to_i64(MINUS_THREE_AND_HALF));
+print_line(round_to_i64(MINUS_TWO_POINT_SIX));
+print_line(round_to_i64(TIE_BELOW_2_52));
+print_line(round_to_i64(TWO_53));
+print_line(round_to_i64(PAST_2_53));
+print_line(round_to_i64(LARGEST_BELOW_2_63));
+print_line(round_to_i64(LEAST));

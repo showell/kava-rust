@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use kava_lex::Position;
 use kava_parse as parse;
-use kava_vocab::{BinOp, F64Op, IntegerType, PrimaryMap, Relation, ScalarType};
+use kava_vocab::{BinOp, F64Op, IntegerType, PrimaryMap, Relation, Rounding, ScalarType};
 
 use crate::ir::{
     ArgExpr, ArrayExpr, ArrayGlobalId, ArrayParamId, ArrayRef, BoolExpr, CheckedProgram, FuncDef,
@@ -124,6 +124,27 @@ fn lookup_array<'a>(
     })
 }
 
+fn widen_target(name: &str) -> Option<IntegerType> {
+    match name {
+        "to_u32" => Some(IntegerType::U32),
+        "to_u64" => Some(IntegerType::U64),
+        "to_i32" => Some(IntegerType::I32),
+        "to_i64" => Some(IntegerType::I64),
+        _ => None,
+    }
+}
+
+fn can_widen(from: IntegerType, to: IntegerType) -> bool {
+    matches!(
+        (from, to),
+        (
+            IntegerType::U8,
+            IntegerType::U32 | IntegerType::U64 | IntegerType::I32 | IntegerType::I64
+        ) | (IntegerType::U32, IntegerType::U64 | IntegerType::I64)
+            | (IntegerType::I32, IntegerType::I64)
+    )
+}
+
 fn infer_scalar_type(
     expr: &parse::Expr,
     funcs: &BTreeMap<String, FuncSig>,
@@ -145,6 +166,12 @@ fn infer_scalar_type(
             .or_else(|| infer_scalar_type(else_expr, funcs, vars, arrays)),
         parse::Expr::Call { name, .. } if name == "sqrt" || name == "to_f64" => {
             Some(ScalarType::F64)
+        }
+        parse::Expr::Call { name, .. } if name == "round_to_i64" || name == "truncate_to_i64" => {
+            Some(ScalarType::Int(IntegerType::I64))
+        }
+        parse::Expr::Call { name, .. } if widen_target(name).is_some() => {
+            widen_target(name).map(ScalarType::Int)
         }
         parse::Expr::Call { name, .. } => funcs.get(name).and_then(|f| f.ret_ty),
         parse::Expr::Index { array, .. } => arrays.get(array).map(|a| a.elem_ty),
@@ -396,6 +423,86 @@ fn check_val(
             let val = check_val(&args[0], ScalarType::Int(from), funcs, vars, arrays)?;
             Ok(IntExpr::ToF64 {
                 from,
+                value: Box::new(val),
+            })
+        }
+        parse::Expr::Call {
+            name,
+            name_at,
+            args,
+        } if name == "round_to_i64" || name == "truncate_to_i64" => {
+            if args.len() != 1 {
+                return Err(Refusal::WrongArgumentCount {
+                    name: name.clone(),
+                    expected: 1,
+                    found: args.len(),
+                    at: *name_at,
+                });
+            }
+            let i64_ty = ScalarType::Int(IntegerType::I64);
+            if expected != i64_ty {
+                return Err(Refusal::TypeMismatch {
+                    expected,
+                    found: i64_ty,
+                    at: *name_at,
+                });
+            }
+            let arg_ty = infer_scalar_type(&args[0], funcs, vars, arrays).unwrap_or(ScalarType::F64);
+            if arg_ty != ScalarType::F64 {
+                return Err(Refusal::NoConversion {
+                    from: arg_ty,
+                    to: i64_ty,
+                    at: expr_pos(&args[0]),
+                });
+            }
+            let rounding = if name == "round_to_i64" {
+                Rounding::TiesToEven
+            } else {
+                Rounding::TowardZero
+            };
+            let val = check_val(&args[0], ScalarType::F64, funcs, vars, arrays)?;
+            Ok(IntExpr::RoundToI64 {
+                rounding,
+                value: Box::new(val),
+            })
+        }
+        parse::Expr::Call {
+            name,
+            name_at,
+            args,
+        } if widen_target(name).is_some() => {
+            let to = widen_target(name).unwrap();
+            if args.len() != 1 {
+                return Err(Refusal::WrongArgumentCount {
+                    name: name.clone(),
+                    expected: 1,
+                    found: args.len(),
+                    at: *name_at,
+                });
+            }
+            let to_s = ScalarType::Int(to);
+            if expected != to_s {
+                return Err(Refusal::TypeMismatch {
+                    expected,
+                    found: to_s,
+                    at: *name_at,
+                });
+            }
+            let from_s = infer_scalar_type(&args[0], funcs, vars, arrays)
+                .ok_or_else(|| Refusal::ExpectedInt { at: expr_pos(&args[0]) })?;
+            let from = match from_s {
+                ScalarType::Int(t) if can_widen(t, to) => t,
+                _ => {
+                    return Err(Refusal::NoConversion {
+                        from: from_s,
+                        to: to_s,
+                        at: expr_pos(&args[0]),
+                    });
+                }
+            };
+            let val = check_val(&args[0], ScalarType::Int(from), funcs, vars, arrays)?;
+            Ok(IntExpr::Widen {
+                to,
                 value: Box::new(val),
             })
         }

@@ -5,11 +5,11 @@ use crate::leb::{
     leb_u32, local_get, local_set, VAL_I32, VAL_I64, VOID,
 };
 
-pub(crate) const TRAP_STRIDE: u32 = 32;
-pub(crate) const IOVEC_ADDR: u32 = 320;
-pub(crate) const NWRITTEN_ADDR: u32 = 328;
-const DIGIT_BUF_END: u32 = 384; // [352..384)
-pub(crate) const EXTRA_DATA_BASE: u32 = 384;
+pub(crate) const TRAP_STRIDE: u32 = 64;
+pub(crate) const IOVEC_ADDR: u32 = 704;
+pub(crate) const NWRITTEN_ADDR: u32 = 712;
+const DIGIT_BUF_END: u32 = 768; // [736..768)
+pub(crate) const EXTRA_DATA_BASE: u32 = 768;
 pub(crate) const ARRAY_HEADERS_BASE: u32 = 65536;
 pub(crate) const ARRAY_HEADER_BYTES: u32 = 12; // [ptr: i32, len: i32, cap: i32]
 
