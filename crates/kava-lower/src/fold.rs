@@ -161,13 +161,13 @@ fn single_const_arm(
     None
 }
 
-fn mint_val(next_val: &mut usize) -> IntValue {
-    let id = IntValue::from_index(*next_val);
-    *next_val += 1;
+fn mint_val(value_types: &mut Vec<ScalarType>, ty: ScalarType) -> IntValue {
+    let id = IntValue::from_index(value_types.len());
+    value_types.push(ty);
     id
 }
 
-fn fold_select_block(stmts: &mut [Stmt], next_val: &mut usize) {
+fn fold_select_block(stmts: &mut [Stmt], value_types: &mut Vec<ScalarType>) {
     let mut consts: BTreeMap<IntValue, u64> = BTreeMap::new();
     let mut load_of: BTreeMap<IntValue, Var> = BTreeMap::new();
     let mut const_selects: BTreeMap<IntValue, (Cond, u64, u64)> = BTreeMap::new();
@@ -206,8 +206,8 @@ fn fold_select_block(stmts: &mut [Stmt], next_val: &mut usize) {
                         (checked_mul_ty(*ty, k1, m), checked_mul_ty(*ty, k2, m))
                     {
                         let dst = *v;
-                        let v1 = mint_val(next_val);
-                        let v2 = mint_val(next_val);
+                        let v1 = mint_val(value_types, ScalarType::Int(*ty));
+                        let v2 = mint_val(value_types, ScalarType::Int(*ty));
                         consts.insert(v1, p1);
                         consts.insert(v2, p2);
                         const_selects.insert(dst, (cond.clone(), p1, p2));
@@ -249,7 +249,7 @@ fn fold_select_block(stmts: &mut [Stmt], next_val: &mut usize) {
                                 let x = *left;
                                 let k_val = *c_rhs;
                                 let cond_clone = cond.clone();
-                                let tmp = mint_val(next_val);
+                                let tmp = mint_val(value_types, ScalarType::Int(*ty));
                                 *stmt = Stmt::IfElse {
                                     cond: cond_clone,
                                     then_stmts: vec![Stmt::Def(
@@ -280,8 +280,8 @@ fn fold_select_block(stmts: &mut [Stmt], next_val: &mut usize) {
                 else_result,
                 dst,
             } => {
-                fold_select_block(then_stmts, next_val);
-                fold_select_block(else_stmts, next_val);
+                fold_select_block(then_stmts, value_types);
+                fold_select_block(else_stmts, value_types);
                 if let (Some(k1), Some(k2)) = (
                     single_const_arm(then_stmts, *then_result, &consts),
                     single_const_arm(else_stmts, *else_result, &consts),
@@ -294,8 +294,8 @@ fn fold_select_block(stmts: &mut [Stmt], next_val: &mut usize) {
                 else_stmts,
                 ..
             } => {
-                fold_select_block(then_stmts, next_val);
-                fold_select_block(else_stmts, next_val);
+                fold_select_block(then_stmts, value_types);
+                fold_select_block(else_stmts, value_types);
                 load_of.clear();
                 const_selects.clear();
                 var_selects.clear();
@@ -303,8 +303,8 @@ fn fold_select_block(stmts: &mut [Stmt], next_val: &mut usize) {
             Stmt::While {
                 cond_stmts, body, ..
             } => {
-                fold_select_block(cond_stmts, next_val);
-                fold_select_block(body, next_val);
+                fold_select_block(cond_stmts, value_types);
+                fold_select_block(body, value_types);
                 load_of.clear();
                 const_selects.clear();
                 var_selects.clear();
@@ -345,9 +345,9 @@ fn fold_select_block(stmts: &mut [Stmt], next_val: &mut usize) {
 /// 2. `p = (x >= k ? k : 0); x - p` (unsigned) -> `(x >= k ? x - k : x)` with `OverflowCheck::Proven`.
 pub(crate) fn fold_select_arith(program: &mut LowerProgram) {
     for func in &mut program.funcs {
-        fold_select_block(&mut func.body, &mut func.value_count);
+        fold_select_block(&mut func.body, &mut func.value_types);
     }
-    fold_select_block(&mut program.stmts, &mut program.main_value_count);
+    fold_select_block(&mut program.stmts, &mut program.main_value_types);
 }
 
 #[cfg(test)]
@@ -360,21 +360,22 @@ mod tests {
         let g = GlobalId::from_index(0);
         let v0 = IntValue::from_index(0);
         let v1 = IntValue::from_index(1);
+        let u32_ty = ScalarType::Int(IntegerType::U32);
         let mut prog = LowerProgram {
-            global_count: 1,
+            global_types: vec![u32_ty],
             array_count: 0,
             funcs: vec![crate::LowerFunc {
                 params: vec![],
-                local_count: 0,
+                local_types: vec![],
                 array_param_count: 0,
                 returns_value: true,
-                value_count: 1,
+                value_types: vec![u32_ty],
                 body: vec![
                     Stmt::Def(v0, Op::LoadVar(Var::Global(g))),
                     Stmt::Return(Some(v0)),
                 ],
             }],
-            main_value_count: 2,
+            main_value_types: vec![u32_ty; 2],
             stmts: vec![
                 Stmt::Def(v0, Op::ConstBits(10_000_000)),
                 Stmt::StoreVar(Var::Global(g), v0),
@@ -408,10 +409,10 @@ mod tests {
             right: v_base1,
         };
         let mut prog = LowerProgram {
-            global_count: 0,
+            global_types: vec![],
             array_count: 0,
             funcs: vec![],
-            main_value_count: 9,
+            main_value_types: vec![ScalarType::Int(IntegerType::U32); 9],
             stmts: vec![
                 Stmt::Def(v_s1, Op::LoadVar(s_var)),
                 Stmt::Def(v_base1, Op::ConstBits(10_000_000)),

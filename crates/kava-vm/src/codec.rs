@@ -331,13 +331,13 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(MAGIC);
     out.push(VERSION);
-    write_u32(&mut out, u32::try_from(program.global_count).expect("globals fit u32"));
+    write_u32(&mut out, u32::try_from(program.global_count()).expect("globals fit u32"));
     write_u32(&mut out, u32::try_from(program.array_count).expect("arrays fit u32"));
     write_u32(&mut out, u32::try_from(program.funcs.len()).expect("funcs fit u32"));
     for func in &program.funcs {
-        write_u32(&mut out, u32::try_from(func.local_count).expect("locals fit u32"));
+        write_u32(&mut out, u32::try_from(func.local_count()).expect("locals fit u32"));
         write_u32(&mut out, u32::try_from(func.array_param_count).expect("arr params fit u32"));
-        write_u32(&mut out, u32::try_from(func.value_count).expect("values fit u32"));
+        write_u32(&mut out, u32::try_from(func.value_count()).expect("values fit u32"));
         out.push(u8::from(func.returns_value));
         write_u32(&mut out, u32::try_from(func.params.len()).expect("params fit u32"));
         for p in &func.params {
@@ -354,7 +354,7 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
         }
         write_stmts(&mut out, &func.body);
     }
-    write_u32(&mut out, u32::try_from(program.main_value_count).expect("values fit u32"));
+    write_u32(&mut out, u32::try_from(program.main_value_count()).expect("values fit u32"));
     write_stmts(&mut out, &program.stmts);
     out
 }
@@ -728,12 +728,13 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
             values,
         };
         let body = reader.read_stmts(c)?;
+        let default_ty = ScalarType::Int(IntegerType::I64);
         funcs.push(LowerFunc {
             params,
-            local_count: locals,
+            local_types: vec![default_ty; locals],
             array_param_count: array_params,
             returns_value,
-            value_count: values,
+            value_types: vec![default_ty; values],
             body,
         });
     }
@@ -750,11 +751,12 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
     if reader.pos != bytes.len() {
         return Err(DecodeError { at_byte: reader.pos });
     }
+    let default_ty = ScalarType::Int(IntegerType::I64);
     Ok(LowerProgram {
-        global_count: globals,
+        global_types: vec![default_ty; globals],
         array_count: arrays,
         funcs,
-        main_value_count: main_values,
+        main_value_types: vec![default_ty; main_values],
         stmts,
     })
 }

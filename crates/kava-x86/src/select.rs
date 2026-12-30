@@ -742,8 +742,11 @@ fn select_stmts(
 pub(crate) fn select(program: &LowerProgram) -> Program {
     let mut funcs = Vec::with_capacity(program.funcs.len());
     for func in &program.funcs {
-        let layout =
-            FrameLayout::for_func(func.local_count, func.array_param_count, func.value_count);
+        let layout = FrameLayout::for_func(
+            func.local_count(),
+            func.array_param_count,
+            func.value_count(),
+        );
         let param_slots = func
             .params
             .iter()
@@ -774,7 +777,7 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
         });
     }
 
-    let main_layout = FrameLayout::for_main(program.main_value_count);
+    let main_layout = FrameLayout::for_main(program.main_value_count());
     let mut main_builder = CfgBuilder::new(main_layout, Term::Exit);
     let mut main_hoist = HoistState::new();
     let mut main_index_vars = BTreeMap::new();
@@ -791,7 +794,7 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
     crate::opt::optimize_blocks(&mut main_blocks);
 
     Program {
-        global_count: program.global_count,
+        global_count: program.global_count(),
         array_count: program.array_count,
         funcs,
         main_frame_bytes: main_layout.frame_bytes(),

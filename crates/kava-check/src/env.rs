@@ -40,15 +40,15 @@ pub(crate) struct ArrayInfo {
 }
 
 pub(crate) enum Frame<'a> {
-    Global(&'a mut PrimaryMap<GlobalId, ()>),
-    Local(&'a mut PrimaryMap<LocalId, ()>),
+    Global(&'a mut PrimaryMap<GlobalId, ScalarType>),
+    Local(&'a mut PrimaryMap<LocalId, ScalarType>),
 }
 
 impl Frame<'_> {
-    pub(crate) fn mint(&mut self) -> Var {
+    pub(crate) fn mint(&mut self, ty: ScalarType) -> Var {
         match self {
-            Frame::Global(t) => Var::Global(t.push(())),
-            Frame::Local(t) => Var::Local(t.push(())),
+            Frame::Global(t) => Var::Global(t.push(ty)),
+            Frame::Local(t) => Var::Local(t.push(ty)),
         }
     }
 }

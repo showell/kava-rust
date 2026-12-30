@@ -22,7 +22,7 @@ fn build_user_func(
     expect_mids: [(u32, u32); 6],
     newline: (u32, u32),
 ) -> Vec<u8> {
-    let mut local_var_locals = vec![0u32; func.local_count];
+    let mut local_var_locals = vec![0u32; func.local_count()];
     let mut array_param_locals = vec![0u32; func.array_param_count];
     for (pos, p) in func.params.iter().enumerate() {
         let widx = u32::try_from(pos).expect("param fits u32");
@@ -43,9 +43,9 @@ fn build_user_func(
         }
     }
     let val_base = next_local;
-    let lhs_tmp = val_base + u32::try_from(func.value_count).expect("locals fit u32");
+    let lhs_tmp = val_base + u32::try_from(func.value_count()).expect("locals fit u32");
     let extra_locals = (next_local - u32::try_from(func.params.len()).expect("params fit u32"))
-        + u32::try_from(func.value_count + 3).expect("locals fit u32");
+        + u32::try_from(func.value_count() + 3).expect("locals fit u32");
 
     let first_i32 = u32::try_from(func.params.len()).expect("params fit u32") + extra_locals;
     let (hoist_slots, i32_count) = alloc_hoist_slots(&func.body, first_i32);
@@ -101,8 +101,8 @@ fn build_start(
     expect_mids: [(u32, u32); 6],
     newline: (u32, u32),
 ) -> Vec<u8> {
-    let lhs_tmp = u32::try_from(program.main_value_count).expect("locals fit u32");
-    let total_locals = u32::try_from(program.main_value_count + 3).expect("locals fit u32");
+    let lhs_tmp = u32::try_from(program.main_value_count()).expect("locals fit u32");
+    let total_locals = u32::try_from(program.main_value_count() + 3).expect("locals fit u32");
     let (hoist_slots, i32_count) = alloc_hoist_slots(&program.stmts, total_locals);
     let mut ctx = EmitCtx {
         val_base: 0,
@@ -225,12 +225,12 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     let mut globals = Vec::new();
     leb_u32(
         &mut globals,
-        GLOBAL_USER_BASE + u32::try_from(program.global_count).expect("globals fit u32"),
+        GLOBAL_USER_BASE + u32::try_from(program.global_count()).expect("globals fit u32"),
     );
     globals.push(VAL_I32); globals.push(0x01); i32_const(&mut globals, 0); globals.push(0x0b);
     globals.push(VAL_I32); globals.push(0x01); i32_const(&mut globals, heap_start); globals.push(0x0b);
     globals.push(VAL_I32); globals.push(0x01); i32_const(&mut globals, 0); globals.push(0x0b);
-    for _ in 0..program.global_count {
+    for _ in 0..program.global_count() {
         globals.push(VAL_I64);
         globals.push(0x01);
         i64_const(&mut globals, 0);

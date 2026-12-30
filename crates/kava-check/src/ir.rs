@@ -207,7 +207,7 @@ pub enum ParamSlot {
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct FuncDef {
     pub params: Vec<ParamSlot>,
-    pub local_count: usize,
+    pub local_types: Vec<ScalarType>,
     pub array_param_count: usize,
     pub ret_ty: Option<ScalarType>,
     pub body: Vec<Stmt>,
@@ -271,7 +271,7 @@ pub enum Stmt {
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct CheckedProgram {
-    pub global_count: usize,
+    pub global_types: Vec<ScalarType>,
     pub array_count: usize,
     pub funcs: Vec<FuncDef>,
     pub stmts: Vec<Stmt>,

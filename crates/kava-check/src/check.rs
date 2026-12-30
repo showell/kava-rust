@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use kava_parse as parse;
-use kava_vocab::PrimaryMap;
+use kava_vocab::{PrimaryMap, ScalarType};
 
 use crate::env::{
     ensure_fresh_name, is_reserved_name, scalar_type_of, ArrayInfo, Frame, FuncSig, Mutability,
@@ -30,7 +30,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
 
     let mut func_table: PrimaryMap<FuncId, ()> = PrimaryMap::new();
     let mut func_names: BTreeMap<String, FuncSig> = BTreeMap::new();
-    let mut global_table: PrimaryMap<GlobalId, ()> = PrimaryMap::new();
+    let mut global_table: PrimaryMap<GlobalId, ScalarType> = PrimaryMap::new();
     let mut array_table: PrimaryMap<ArrayGlobalId, ()> = PrimaryMap::new();
     let mut global_vars: BTreeMap<String, VarInfo> = BTreeMap::new();
     let mut global_arrays: BTreeMap<String, ArrayInfo> = BTreeMap::new();
@@ -95,7 +95,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                     .filter(|(_, info)| info.mutability == Mutability::Const)
                     .map(|(k, v)| (k.clone(), *v))
                     .collect();
-                let mut locals: PrimaryMap<LocalId, ()> = PrimaryMap::new();
+                let mut locals: PrimaryMap<LocalId, ScalarType> = PrimaryMap::new();
                 let mut array_params_map: PrimaryMap<ArrayParamId, ()> = PrimaryMap::new();
                 let mut local_vars: BTreeMap<String, VarInfo> = global_consts;
                 let mut seen_params: BTreeSet<String> = BTreeSet::new();
@@ -118,13 +118,14 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                     )?;
                     match p.ty {
                         parse::TypeSpec::Scalar(t) => {
-                            let id = locals.push(());
+                            let ty = scalar_type_of(t);
+                            let id = locals.push(ty);
                             param_slots.push(ParamSlot::Scalar(id));
                             local_vars.insert(
                                 p.name.clone(),
                                 VarInfo {
                                     var: Var::Local(id),
-                                    ty: scalar_type_of(t),
+                                    ty,
                                     mutability: Mutability::Const,
                                 },
                             );
@@ -166,7 +167,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                 func_tracker.verify()?;
                 checked_funcs.push(FuncDef {
                     params: param_slots,
-                    local_count: locals.len(),
+                    local_types: locals.iter().map(|(_, &ty)| ty).collect(),
                     array_param_count: array_params_map.len(),
                     ret_ty,
                     body,
@@ -180,7 +181,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
     global_tracker.verify()?;
 
     Ok(CheckedProgram {
-        global_count: global_table.len(),
+        global_types: global_table.iter().map(|(_, &ty)| ty).collect(),
         array_count: array_table.len(),
         funcs: checked_funcs,
         stmts,

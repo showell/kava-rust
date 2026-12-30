@@ -94,7 +94,7 @@ fn bind_var(
     ensure_fresh_name(name, name_at, vars, arrays, funcs, allow_lib_public)?;
     let ty = scalar_type_of(ty);
     let checked = check_val(value, ty, funcs, vars, arrays, proven)?;
-    let var = frame.mint();
+    let var = frame.mint(ty);
     if mutability == Mutability::Let {
         tracker.lets.push((name.to_owned(), name_at, var));
     }
@@ -304,8 +304,8 @@ pub(crate) fn check_stmts(
                     ScalarType::Int(t) => t,
                     ScalarType::F64 => return Err(Refusal::RangeF64Bounds { at: expr_pos(lo) }),
                 };
-                let cur = frame.mint();
-                let end = frame.mint();
+                let cur = frame.mint(scalar_ty);
+                let end = frame.mint(scalar_ty);
                 let mut inner_proven = proven.clone();
                 let mut range_bound = None;
                 if ty == IntegerType::I64 {

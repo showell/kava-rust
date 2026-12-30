@@ -192,8 +192,8 @@ fn eval_call(
         return Err(Stop::Trap(Trap::CallTooDeep));
     }
     let func = &st.funcs[func_id.index()];
-    let mut callee_locals = vec![0u64; func.local_count];
-    let mut callee_values = vec![0u64; func.value_count];
+    let mut callee_locals = vec![0u64; func.local_count()];
+    let mut callee_values = vec![0u64; func.value_count()];
     let mut callee_arrays = vec![0usize; func.array_param_count];
     for (slot, arg) in func.params.iter().zip(args) {
         match (slot, arg) {
@@ -412,12 +412,12 @@ pub(crate) fn execute(bytes: &[u8], emit: &mut dyn FnMut(&str)) -> Result<Outcom
     let program = decode(bytes)?;
     let mut st = State {
         funcs: &program.funcs,
-        globals: vec![0u64; program.global_count],
+        globals: vec![0u64; program.global_count()],
         arrays: vec![Vec::new(); program.array_count],
         heap_used: 0,
         emit,
     };
-    let mut main_values = vec![0u64; program.main_value_count];
+    let mut main_values = vec![0u64; program.main_value_count()];
     let mut frame = Frame {
         locals: &mut [],
         values: &mut main_values,

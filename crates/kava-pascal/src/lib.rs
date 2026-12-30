@@ -417,7 +417,7 @@ pub fn emit(program: &LowerProgram) -> String {
     writeln!(out, "uses kava_runtime;").expect("write");
     writeln!(out).expect("write");
 
-    let globals: Vec<String> = (0..program.global_count).map(|i| format!("g{i}")).collect();
+    let globals: Vec<String> = (0..program.global_count()).map(|i| format!("g{i}")).collect();
     emit_var_decls(&mut out, &globals);
 
     for (i, func) in program.funcs.iter().enumerate() {
@@ -430,7 +430,7 @@ pub fn emit(program: &LowerProgram) -> String {
     for (i, func) in program.funcs.iter().enumerate() {
         writeln!(out, "{}", func_heading(i, func)).expect("write");
         let mut locals = Vec::new();
-        for l in 0..func.local_count {
+        for l in 0..func.local_count() {
             let is_param = func
                 .params
                 .iter()
@@ -439,7 +439,7 @@ pub fn emit(program: &LowerProgram) -> String {
                 locals.push(format!("l{l}"));
             }
         }
-        for t in 0..func.value_count {
+        for t in 0..func.value_count() {
             locals.push(format!("t{t}"));
         }
         emit_var_decls(&mut out, &locals);
@@ -458,7 +458,7 @@ pub fn emit(program: &LowerProgram) -> String {
         writeln!(out).expect("write");
     }
 
-    let main_temps: Vec<String> = (0..program.main_value_count).map(|i| format!("t{i}")).collect();
+    let main_temps: Vec<String> = (0..program.main_value_count()).map(|i| format!("t{i}")).collect();
     emit_var_decls(&mut out, &main_temps);
     writeln!(out, "begin").expect("write");
     writeln!(out, "  Size_array_table({}, {HEAP_BUDGET});", program.array_count).expect("write");
@@ -475,10 +475,10 @@ mod tests {
     #[test]
     fn emits_pascal_program_header() {
         let program = LowerProgram {
-            global_count: 0,
+            global_types: vec![],
             array_count: 0,
             funcs: vec![],
-            main_value_count: 1,
+            main_value_types: vec![ScalarType::Int(IntegerType::I64)],
             stmts: vec![
                 Stmt::Def(IntValue::from_index(0), Op::ConstBits(11)),
                 Stmt::Print {

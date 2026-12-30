@@ -29,10 +29,10 @@ mod tests {
     #[test]
     fn emits_elf64_header() {
         let program = LowerProgram {
-            global_count: 0,
+            global_types: vec![],
             array_count: 0,
             funcs: vec![],
-            main_value_count: 1,
+            main_value_types: vec![ScalarType::Int(IntegerType::I64)],
             stmts: vec![
                 Stmt::Def(IntValue::from_index(0), Op::ConstBits(11)),
                 Stmt::Print {

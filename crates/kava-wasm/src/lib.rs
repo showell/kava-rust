@@ -23,10 +23,10 @@ mod tests {
         leb::leb_i64(&mut buf, -1);
         assert_eq!(buf, vec![0x7f]);
         let prog = LowerProgram {
-            global_count: 0,
+            global_types: vec![],
             array_count: 0,
             funcs: vec![],
-            main_value_count: 0,
+            main_value_types: vec![],
             stmts: vec![],
         };
         let bytes = emit(&prog);
