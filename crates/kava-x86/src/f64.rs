@@ -1,4 +1,4 @@
-use kava_vocab::{F64Op, IntegerType, Relation, Rounding, LIMBS_OF_ANY_F64};
+use kava_vocab::{F64Op, IntegerType, Relation, Rounding};
 
 use crate::arith::emit_load_rbp_slot;
 use crate::elf::DATA_VADDR;
@@ -171,7 +171,6 @@ fn emit_write_lit_and_maybe_nl(
 
 // ABI: rax = f64 bits, edi = fd, r9d = nl (0 or 1). Preserves r12-r15 and rbx.
 pub(crate) fn emit_print_f64_body(buf: &mut CodeBuf, data_blobs: &mut Vec<(usize, Vec<u8>)>) {
-    let _ = LIMBS_OF_ANY_F64;
     let done = buf.new_label();
     let not_inf_nan = buf.new_label();
     let is_inf = buf.new_label();

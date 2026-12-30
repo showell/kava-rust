@@ -1,0 +1,719 @@
+use kava_lex::{Kind, Position, Punctuation, Token, Tokens, TypeWord};
+
+use crate::ast::{BinOp, Expr, FuncDef, Param, Program, Refusal, Relation, ReturnType, ScalarType, Stmt, TypeSpec};
+
+struct Parser<'a> {
+    tokens: &'a [Token],
+    end_at: Position,
+    pos: usize,
+}
+
+impl<'a> Parser<'a> {
+    fn peek(&self) -> Option<&'a Token> {
+        self.tokens.get(self.pos)
+    }
+
+    fn current_at(&self) -> Position {
+        self.peek().map_or(self.end_at, |tok| tok.at)
+    }
+
+    fn expect_kind(&mut self, want: Kind, label: &'static str) -> Result<(), Refusal> {
+        match self.peek() {
+            Some(tok) if tok.kind == want => {
+                self.pos += 1;
+                Ok(())
+            }
+            _ => Err(Refusal::Expected {
+                expected: label,
+                at: self.current_at(),
+            }),
+        }
+    }
+
+    fn expect_punct(&mut self, want: Punctuation, label: &'static str) -> Result<(), Refusal> {
+        self.expect_kind(Kind::Punctuation(want), label)
+    }
+
+    fn expect_scalar_type(&mut self) -> Result<ScalarType, Refusal> {
+        match self.peek() {
+            Some(tok) => match tok.kind {
+                Kind::Type(TypeWord::U8) => {
+                    self.pos += 1;
+                    Ok(ScalarType::U8)
+                }
+                Kind::Type(TypeWord::U32) => {
+                    self.pos += 1;
+                    Ok(ScalarType::U32)
+                }
+                Kind::Type(TypeWord::I32) => {
+                    self.pos += 1;
+                    Ok(ScalarType::I32)
+                }
+                Kind::Type(TypeWord::U64) => {
+                    self.pos += 1;
+                    Ok(ScalarType::U64)
+                }
+                Kind::Type(TypeWord::I64) => {
+                    self.pos += 1;
+                    Ok(ScalarType::I64)
+                }
+                Kind::Type(TypeWord::F64) => {
+                    self.pos += 1;
+                    Ok(ScalarType::F64)
+                }
+                _ => Err(Refusal::Expected {
+                    expected: "a type",
+                    at: tok.at,
+                }),
+            },
+            None => Err(Refusal::Expected {
+                expected: "a type",
+                at: self.end_at,
+            }),
+        }
+    }
+
+    fn expect_type_spec(&mut self) -> Result<TypeSpec, Refusal> {
+        let ty = self.expect_scalar_type()?;
+        if matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::OpenBracket),
+                ..
+            })
+        ) {
+            self.pos += 1;
+            self.expect_punct(Punctuation::CloseBracket, "`]`")?;
+            Ok(TypeSpec::Array(ty))
+        } else {
+            Ok(TypeSpec::Scalar(ty))
+        }
+    }
+
+    fn parse_array_lit(&mut self) -> Result<Vec<Expr>, Refusal> {
+        self.expect_punct(Punctuation::OpenBracket, "`[`")?;
+        let mut elements = Vec::new();
+        if !matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::CloseBracket),
+                ..
+            })
+        ) {
+            loop {
+                elements.push(self.parse_expr()?);
+                if matches!(
+                    self.peek(),
+                    Some(Token {
+                        kind: Kind::Punctuation(Punctuation::Comma),
+                        ..
+                    })
+                ) {
+                    self.pos += 1;
+                } else {
+                    break;
+                }
+            }
+        }
+        self.expect_punct(Punctuation::CloseBracket, "`]`")?;
+        Ok(elements)
+    }
+
+    fn expect_return_type(&mut self) -> Result<ReturnType, Refusal> {
+        if matches!(self.peek(), Some(Token { kind: Kind::Void, .. })) {
+            self.pos += 1;
+            Ok(ReturnType::Void)
+        } else {
+            Ok(ReturnType::Scalar(self.expect_scalar_type()?))
+        }
+    }
+
+    fn expect_name(&mut self, label: &'static str) -> Result<(String, Position), Refusal> {
+        match self.peek() {
+            Some(tok) => match &tok.kind {
+                Kind::Name(name) => {
+                    let out = (name.clone(), tok.at);
+                    self.pos += 1;
+                    Ok(out)
+                }
+                _ => Err(Refusal::Expected {
+                    expected: label,
+                    at: tok.at,
+                }),
+            },
+            None => Err(Refusal::Expected {
+                expected: label,
+                at: self.end_at,
+            }),
+        }
+    }
+
+    fn parse_args(&mut self) -> Result<Vec<Expr>, Refusal> {
+        self.expect_punct(Punctuation::OpenParen, "`(`")?;
+        let mut args = Vec::new();
+        if !matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::CloseParen),
+                ..
+            })
+        ) {
+            loop {
+                args.push(self.parse_expr()?);
+                if matches!(
+                    self.peek(),
+                    Some(Token {
+                        kind: Kind::Punctuation(Punctuation::Comma),
+                        ..
+                    })
+                ) {
+                    self.pos += 1;
+                } else {
+                    break;
+                }
+            }
+        }
+        self.expect_punct(Punctuation::CloseParen, "`)`")?;
+        Ok(args)
+    }
+
+    fn parse_atom(&mut self) -> Result<Expr, Refusal> {
+        match self.peek() {
+            Some(tok) => match &tok.kind {
+                Kind::Integer(n) => {
+                    self.pos += 1;
+                    Ok(Expr::Integer(*n, tok.at))
+                }
+                Kind::F64(f) => {
+                    let f = f.clone();
+                    let at = tok.at;
+                    self.pos += 1;
+                    Ok(Expr::F64(f, at))
+                }
+                Kind::Punctuation(Punctuation::OpenParen) => {
+                    self.pos += 1;
+                    let expr = self.parse_expr()?;
+                    self.expect_punct(Punctuation::CloseParen, "`)`")?;
+                    Ok(expr)
+                }
+                Kind::Name(name) => {
+                    let name = name.clone();
+                    let name_at = tok.at;
+                    self.pos += 1;
+                    match self.peek() {
+                        Some(Token {
+                            kind: Kind::Punctuation(Punctuation::OpenParen),
+                            ..
+                        }) => {
+                            let args = self.parse_args()?;
+                            Ok(Expr::Call {
+                                name,
+                                name_at,
+                                args,
+                            })
+                        }
+                        Some(Token {
+                            kind: Kind::Punctuation(Punctuation::OpenBracket),
+                            at,
+                        }) => {
+                            let at = *at;
+                            self.pos += 1;
+                            let index = self.parse_expr()?;
+                            self.expect_punct(Punctuation::CloseBracket, "`]`")?;
+                            Ok(Expr::Index {
+                                array: name,
+                                array_at: name_at,
+                                index: Box::new(index),
+                                at,
+                            })
+                        }
+                        Some(Token {
+                            kind: Kind::Punctuation(Punctuation::Dot),
+                            at,
+                        }) => {
+                            let at = *at;
+                            self.pos += 1;
+                            let (field, field_at) = self.expect_name("`length`")?;
+                            if field != "length" {
+                                return Err(Refusal::Expected {
+                                    expected: "`length`",
+                                    at: field_at,
+                                });
+                            }
+                            Ok(Expr::Length {
+                                array: name,
+                                array_at: name_at,
+                                at,
+                            })
+                        }
+                        _ => Ok(Expr::Name(name, name_at)),
+                    }
+                }
+                _ => Err(Refusal::Expected {
+                    expected: "an expression",
+                    at: tok.at,
+                }),
+            },
+            None => Err(Refusal::Expected {
+                expected: "an expression",
+                at: self.end_at,
+            }),
+        }
+    }
+
+    fn parse_unary(&mut self) -> Result<Expr, Refusal> {
+        if let Some(Token {
+            kind: Kind::Punctuation(Punctuation::Minus),
+            at,
+        }) = self.peek()
+        {
+            let at = *at;
+            self.pos += 1;
+            let inner = self.parse_unary()?;
+            Ok(Expr::Negate(Box::new(inner), at))
+        } else {
+            self.parse_atom()
+        }
+    }
+
+    fn parse_multiplicative(&mut self) -> Result<Expr, Refusal> {
+        let mut left = self.parse_unary()?;
+        loop {
+            let (op, at) = match self.peek() {
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::Star),
+                    at,
+                }) => (BinOp::Mul, *at),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::Slash),
+                    at,
+                }) => (BinOp::Div, *at),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::Percent),
+                    at,
+                }) => (BinOp::Rem, *at),
+                _ => break,
+            };
+            self.pos += 1;
+            let right = self.parse_unary()?;
+            left = Expr::Binary {
+                op,
+                left: Box::new(left),
+                right: Box::new(right),
+                at,
+            };
+        }
+        Ok(left)
+    }
+
+    fn parse_additive(&mut self) -> Result<Expr, Refusal> {
+        let mut left = self.parse_multiplicative()?;
+        loop {
+            let (op, at) = match self.peek() {
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::Plus),
+                    at,
+                }) => (BinOp::Add, *at),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::Minus),
+                    at,
+                }) => (BinOp::Sub, *at),
+                _ => break,
+            };
+            self.pos += 1;
+            let right = self.parse_multiplicative()?;
+            left = Expr::Binary {
+                op,
+                left: Box::new(left),
+                right: Box::new(right),
+                at,
+            };
+        }
+        Ok(left)
+    }
+
+    fn peek_relation(&self) -> Option<(Relation, Position)> {
+        let tok = self.peek()?;
+        let rel = match tok.kind {
+            Kind::Punctuation(Punctuation::Less) => Relation::Less,
+            Kind::Punctuation(Punctuation::LessEqual) => Relation::LessEqual,
+            Kind::Punctuation(Punctuation::Greater) => Relation::Greater,
+            Kind::Punctuation(Punctuation::GreaterEqual) => Relation::GreaterEqual,
+            Kind::Punctuation(Punctuation::DoubleEqual) => Relation::Equal,
+            Kind::Punctuation(Punctuation::NotEqual) => Relation::NotEqual,
+            _ => return None,
+        };
+        Some((rel, tok.at))
+    }
+
+    fn parse_comparison(&mut self) -> Result<Expr, Refusal> {
+        let left = self.parse_additive()?;
+        if let Some((rel, at)) = self.peek_relation() {
+            self.pos += 1;
+            let right = self.parse_additive()?;
+            Ok(Expr::Compare {
+                rel,
+                left: Box::new(left),
+                right: Box::new(right),
+                at,
+            })
+        } else {
+            Ok(left)
+        }
+    }
+
+    fn parse_expr(&mut self) -> Result<Expr, Refusal> {
+        let cond = self.parse_comparison()?;
+        if let Some(Token {
+            kind: Kind::Punctuation(Punctuation::Question),
+            at,
+        }) = self.peek()
+        {
+            let at = *at;
+            self.pos += 1;
+            let then_expr = self.parse_expr()?;
+            self.expect_punct(Punctuation::Colon, "`:`")?;
+            let else_expr = self.parse_expr()?;
+            Ok(Expr::Ternary {
+                cond: Box::new(cond),
+                then_expr: Box::new(then_expr),
+                else_expr: Box::new(else_expr),
+                at,
+            })
+        } else {
+            Ok(cond)
+        }
+    }
+
+    fn parse_block(&mut self) -> Result<(Vec<Stmt>, Position), Refusal> {
+        self.expect_punct(Punctuation::OpenBrace, "`{`")?;
+        let mut body = Vec::new();
+        while !matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::CloseBrace),
+                ..
+            })
+        ) {
+            if self.peek().is_none() {
+                return Err(Refusal::Expected {
+                    expected: "`}`",
+                    at: self.end_at,
+                });
+            }
+            body.push(self.parse_stmt()?);
+        }
+        let close_at = self.current_at();
+        self.expect_punct(Punctuation::CloseBrace, "`}`")?;
+        Ok((body, close_at))
+    }
+
+    fn parse_if(&mut self) -> Result<Stmt, Refusal> {
+        self.expect_kind(Kind::If, "`if`")?;
+        self.expect_punct(Punctuation::OpenParen, "`(`")?;
+        let cond_at = self.current_at();
+        let cond = self.parse_expr()?;
+        self.expect_punct(Punctuation::CloseParen, "`)`")?;
+        let (then_body, _) = self.parse_block()?;
+        let else_body = if matches!(self.peek(), Some(Token { kind: Kind::Else, .. })) {
+            self.pos += 1;
+            if matches!(self.peek(), Some(Token { kind: Kind::If, .. })) {
+                vec![self.parse_if()?]
+            } else {
+                self.parse_block()?.0
+            }
+        } else {
+            Vec::new()
+        };
+        Ok(Stmt::If {
+            cond,
+            cond_at,
+            then_body,
+            else_body,
+        })
+    }
+
+    fn parse_params(&mut self) -> Result<Vec<Param>, Refusal> {
+        self.expect_punct(Punctuation::OpenParen, "`(`")?;
+        let mut params = Vec::new();
+        if !matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::CloseParen),
+                ..
+            })
+        ) {
+            loop {
+                let (name, at) = self.expect_name("a parameter name")?;
+                self.expect_punct(Punctuation::Colon, "`:`")?;
+                let ty = self.expect_type_spec()?;
+                params.push(Param { name, at, ty });
+                if matches!(
+                    self.peek(),
+                    Some(Token {
+                        kind: Kind::Punctuation(Punctuation::Comma),
+                        ..
+                    })
+                ) {
+                    self.pos += 1;
+                } else {
+                    break;
+                }
+            }
+        }
+        self.expect_punct(Punctuation::CloseParen, "`)`")?;
+        Ok(params)
+    }
+
+    fn parse_func(&mut self) -> Result<FuncDef, Refusal> {
+        self.expect_kind(Kind::Function, "`function`")?;
+        let (name, name_at) = self.expect_name("a function name")?;
+        let params = self.parse_params()?;
+        self.expect_punct(Punctuation::Colon, "`:`")?;
+        let ret_ty = self.expect_return_type()?;
+        let (body, end_at) = self.parse_block()?;
+        Ok(FuncDef {
+            name,
+            name_at,
+            params,
+            ret_ty,
+            body,
+            end_at,
+        })
+    }
+
+    fn parse_stmt(&mut self) -> Result<Stmt, Refusal> {
+        match self.peek() {
+            Some(tok) if tok.kind == Kind::Const => {
+                self.pos += 1;
+                let (name, name_at) = self.expect_name("a name after `const`")?;
+                self.expect_punct(Punctuation::Colon, "`:`")?;
+                match self.expect_type_spec()? {
+                    TypeSpec::Scalar(ty) => {
+                        self.expect_punct(Punctuation::Equals, "`=`")?;
+                        let value = self.parse_expr()?;
+                        self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                        Ok(Stmt::Const {
+                            name,
+                            name_at,
+                            ty,
+                            value,
+                        })
+                    }
+                    TypeSpec::Array(elem_ty) => {
+                        self.expect_punct(Punctuation::Equals, "`=`")?;
+                        let elements = self.parse_array_lit()?;
+                        self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                        Ok(Stmt::ConstArray {
+                            name,
+                            name_at,
+                            elem_ty,
+                            elements,
+                        })
+                    }
+                }
+            }
+            Some(tok) if tok.kind == Kind::Let => {
+                self.pos += 1;
+                let (name, name_at) = self.expect_name("a name after `let`")?;
+                self.expect_punct(Punctuation::Colon, "`:`")?;
+                let ty = self.expect_scalar_type()?;
+                self.expect_punct(Punctuation::Equals, "`=`")?;
+                let value = self.parse_expr()?;
+                self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                Ok(Stmt::Let {
+                    name,
+                    name_at,
+                    ty,
+                    value,
+                })
+            }
+            Some(tok) if tok.kind == Kind::Expect => {
+                let at = tok.at;
+                self.pos += 1;
+                let left = self.parse_additive()?;
+                let (rel, _) = self.peek_relation().ok_or_else(|| Refusal::Expected {
+                    expected: "a comparison operator",
+                    at: self.current_at(),
+                })?;
+                self.pos += 1;
+                let right = self.parse_additive()?;
+                self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                Ok(Stmt::Expect {
+                    rel,
+                    left,
+                    right,
+                    at,
+                })
+            }
+            Some(tok) if tok.kind == Kind::Return => {
+                let at = tok.at;
+                self.pos += 1;
+                let value = if matches!(
+                    self.peek(),
+                    Some(Token {
+                        kind: Kind::Punctuation(Punctuation::Semicolon),
+                        ..
+                    })
+                ) {
+                    None
+                } else {
+                    Some(self.parse_expr()?)
+                };
+                self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                Ok(Stmt::Return { value, at })
+            }
+            Some(tok) if tok.kind == Kind::If => self.parse_if(),
+            Some(tok) if tok.kind == Kind::While => {
+                self.pos += 1;
+                self.expect_punct(Punctuation::OpenParen, "`(`")?;
+                let cond_at = self.current_at();
+                let cond = self.parse_expr()?;
+                self.expect_punct(Punctuation::CloseParen, "`)`")?;
+                let (body, _) = self.parse_block()?;
+                Ok(Stmt::While {
+                    cond,
+                    cond_at,
+                    body,
+                })
+            }
+            Some(tok) if tok.kind == Kind::For => {
+                self.pos += 1;
+                self.expect_punct(Punctuation::OpenParen, "`(`")?;
+                self.expect_kind(Kind::Const, "`const`")?;
+                let (name, name_at) = self.expect_name("a loop variable name")?;
+                self.expect_kind(Kind::Of, "`of`")?;
+                let (range_name, range_at) = self.expect_name("`range`")?;
+                if range_name != "range" {
+                    return Err(Refusal::Expected {
+                        expected: "`range`",
+                        at: range_at,
+                    });
+                }
+                self.expect_punct(Punctuation::OpenParen, "`(`")?;
+                let lo = self.parse_expr()?;
+                self.expect_punct(Punctuation::Comma, "`,`")?;
+                let hi = self.parse_expr()?;
+                self.expect_punct(Punctuation::CloseParen, "`)`")?;
+                self.expect_punct(Punctuation::CloseParen, "`)`")?;
+                let (body, _) = self.parse_block()?;
+                Ok(Stmt::ForRange {
+                    name,
+                    name_at,
+                    lo,
+                    hi,
+                    body,
+                })
+            }
+            Some(tok) => match &tok.kind {
+                Kind::Name(name) if name == "print_line" || name == "print" => {
+                    let newline = name == "print_line";
+                    self.pos += 1;
+                    self.expect_punct(Punctuation::OpenParen, "`(`")?;
+                    let value = self.parse_expr()?;
+                    self.expect_punct(Punctuation::CloseParen, "`)`")?;
+                    self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                    Ok(Stmt::Print { value, newline })
+                }
+                Kind::Name(name) => {
+                    let name = name.clone();
+                    let name_at = tok.at;
+                    self.pos += 1;
+                    match self.peek() {
+                        Some(Token {
+                            kind: Kind::Punctuation(Punctuation::OpenParen),
+                            ..
+                        }) => {
+                            let args = self.parse_args()?;
+                            self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                            Ok(Stmt::CallStmt {
+                                name,
+                                name_at,
+                                args,
+                            })
+                        }
+                        Some(Token {
+                            kind: Kind::Punctuation(Punctuation::OpenBracket),
+                            at,
+                        }) => {
+                            let at = *at;
+                            self.pos += 1;
+                            let index = self.parse_expr()?;
+                            self.expect_punct(Punctuation::CloseBracket, "`]`")?;
+                            self.expect_punct(Punctuation::Equals, "`=`")?;
+                            let value = self.parse_expr()?;
+                            self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                            Ok(Stmt::StoreIndex {
+                                array: name,
+                                array_at: name_at,
+                                index,
+                                value,
+                                at,
+                            })
+                        }
+                        Some(Token {
+                            kind: Kind::Punctuation(Punctuation::Dot),
+                            at,
+                        }) => {
+                            let at = *at;
+                            self.pos += 1;
+                            let (method, method_at) = self.expect_name("`push`")?;
+                            if method != "push" {
+                                return Err(Refusal::Expected {
+                                    expected: "`push`",
+                                    at: method_at,
+                                });
+                            }
+                            self.expect_punct(Punctuation::OpenParen, "`(`")?;
+                            let value = self.parse_expr()?;
+                            self.expect_punct(Punctuation::CloseParen, "`)`")?;
+                            self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                            Ok(Stmt::Push {
+                                array: name,
+                                array_at: name_at,
+                                value,
+                                at,
+                            })
+                        }
+                        _ => {
+                            self.expect_punct(Punctuation::Equals, "`=`")?;
+                            let value = self.parse_expr()?;
+                            self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                            Ok(Stmt::Assign {
+                                name,
+                                name_at,
+                                value,
+                            })
+                        }
+                    }
+                }
+                _ => Err(Refusal::Expected {
+                    expected: "a statement",
+                    at: tok.at,
+                }),
+            },
+            None => Err(Refusal::Expected {
+                expected: "a statement",
+                at: self.end_at,
+            }),
+        }
+    }
+}
+
+pub(crate) fn run(tokens: &Tokens) -> Result<Program, Refusal> {
+    let mut parser = Parser {
+        tokens: &tokens.tokens,
+        end_at: tokens.end_at,
+        pos: 0,
+    };
+    let mut funcs = Vec::new();
+    let mut stmts = Vec::new();
+    while let Some(tok) = parser.peek() {
+        if tok.kind == Kind::Function {
+            funcs.push(parser.parse_func()?);
+        } else {
+            stmts.push(parser.parse_stmt()?);
+        }
+    }
+    Ok(Program { funcs, stmts })
+}

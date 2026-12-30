@@ -1,0 +1,398 @@
+use std::collections::BTreeMap;
+
+use kava_lex::Position;
+use kava_parse as parse;
+use kava_vocab::{BinOp, IntegerType, PrimaryMap, Relation, ScalarType};
+
+use crate::env::{
+    expr_pos, lookup_array, relation_of, scalar_type_of, ArrayInfo, Frame, FuncSig, Mutability,
+    VarInfo,
+};
+use crate::expr::{check_args, check_bool, check_pair, check_val, infer_scalar_type};
+use crate::ir::{ArrayGlobalId, ArrayRef, BoolExpr, IntExpr, Stmt};
+use crate::refusal::Refusal;
+
+pub(crate) fn always_returns(stmts: &[Stmt]) -> bool {
+    stmts.iter().any(|stmt| match stmt {
+        Stmt::Return(_) => true,
+        Stmt::If {
+            then_body,
+            else_body,
+            ..
+        } => always_returns(then_body) && always_returns(else_body),
+        Stmt::Bind(..)
+        | Stmt::Assign(..)
+        | Stmt::InitArray { .. }
+        | Stmt::ArraySet { .. }
+        | Stmt::ArrayPush { .. }
+        | Stmt::While { .. }
+        | Stmt::Expect { .. }
+        | Stmt::CallVoid { .. }
+        | Stmt::Print { .. } => false,
+    })
+}
+
+fn bind_var(
+    name: &str,
+    name_at: Position,
+    ty: parse::ScalarType,
+    value: &parse::Expr,
+    mutability: Mutability,
+    funcs: &BTreeMap<String, FuncSig>,
+    frame: &mut Frame<'_>,
+    vars: &mut BTreeMap<String, VarInfo>,
+    arrays: &BTreeMap<String, ArrayInfo>,
+) -> Result<Stmt, Refusal> {
+    if vars.contains_key(name) {
+        return Err(Refusal::DuplicateName {
+            name: name.to_owned(),
+            at: name_at,
+        });
+    }
+    let ty = scalar_type_of(ty);
+    let checked = check_val(value, ty, funcs, vars, arrays)?;
+    let var = frame.mint();
+    vars.insert(
+        name.to_owned(),
+        VarInfo {
+            var,
+            ty,
+            mutability,
+        },
+    );
+    Ok(Stmt::Bind(var, checked))
+}
+
+pub(crate) fn check_stmts(
+    stmts_in: &[parse::Stmt],
+    funcs: &BTreeMap<String, FuncSig>,
+    frame: &mut Frame<'_>,
+    vars: &mut BTreeMap<String, VarInfo>,
+    array_table: &mut PrimaryMap<ArrayGlobalId, ()>,
+    arrays: &mut BTreeMap<String, ArrayInfo>,
+    in_func: Option<Option<ScalarType>>,
+) -> Result<Vec<Stmt>, Refusal> {
+    let mut out = Vec::with_capacity(stmts_in.len());
+    for stmt in stmts_in {
+        match stmt {
+            parse::Stmt::Const {
+                name,
+                name_at,
+                ty,
+                value,
+            } => {
+                out.push(bind_var(
+                    name,
+                    *name_at,
+                    *ty,
+                    value,
+                    Mutability::Const,
+                    funcs,
+                    frame,
+                    vars,
+                    arrays,
+                )?);
+            }
+            parse::Stmt::ConstArray {
+                name,
+                name_at,
+                elem_ty,
+                elements,
+            } => {
+                if in_func.is_some() {
+                    return Err(Refusal::ArrayOutsideTopLevel { at: *name_at });
+                }
+                if vars.contains_key(name) || arrays.contains_key(name) {
+                    return Err(Refusal::DuplicateName {
+                        name: name.clone(),
+                        at: *name_at,
+                    });
+                }
+                let ty = scalar_type_of(*elem_ty);
+                let mut checked_elems = Vec::with_capacity(elements.len());
+                for e in elements {
+                    checked_elems.push(check_val(e, ty, funcs, vars, arrays)?);
+                }
+                let id = array_table.push(());
+                arrays.insert(
+                    name.clone(),
+                    ArrayInfo {
+                        reference: ArrayRef::Global(id),
+                        elem_ty: ty,
+                    },
+                );
+                out.push(Stmt::InitArray {
+                    id,
+                    elem_ty: ty,
+                    elements: checked_elems,
+                });
+            }
+            parse::Stmt::Let {
+                name,
+                name_at,
+                ty,
+                value,
+            } => {
+                out.push(bind_var(
+                    name,
+                    *name_at,
+                    *ty,
+                    value,
+                    Mutability::Let,
+                    funcs,
+                    frame,
+                    vars,
+                    arrays,
+                )?);
+            }
+            parse::Stmt::Assign {
+                name,
+                name_at,
+                value,
+            } => {
+                let info = vars.get(name).copied().ok_or_else(|| Refusal::UnknownName {
+                    name: name.clone(),
+                    at: *name_at,
+                })?;
+                if info.mutability == Mutability::Const {
+                    return Err(Refusal::AssignToConst {
+                        name: name.clone(),
+                        at: *name_at,
+                    });
+                }
+                out.push(Stmt::Assign(
+                    info.var,
+                    check_val(value, info.ty, funcs, vars, arrays)?,
+                ));
+            }
+            parse::Stmt::StoreIndex {
+                array,
+                array_at,
+                index,
+                value,
+                at: _,
+            } => {
+                let info = lookup_array(array, *array_at, arrays)?;
+                let idx = check_val(
+                    index,
+                    ScalarType::Int(IntegerType::I64),
+                    funcs,
+                    vars,
+                    arrays,
+                )?;
+                let val = check_val(value, info.elem_ty, funcs, vars, arrays)?;
+                out.push(Stmt::ArraySet {
+                    array: info.reference,
+                    elem_ty: info.elem_ty,
+                    index: idx,
+                    value: val,
+                });
+            }
+            parse::Stmt::Push {
+                array,
+                array_at,
+                value,
+                at: _,
+            } => {
+                let info = lookup_array(array, *array_at, arrays)?;
+                let val = check_val(value, info.elem_ty, funcs, vars, arrays)?;
+                out.push(Stmt::ArrayPush {
+                    array: info.reference,
+                    elem_ty: info.elem_ty,
+                    value: val,
+                });
+            }
+            parse::Stmt::While {
+                cond,
+                cond_at,
+                body,
+            } => {
+                let checked_cond = check_bool(cond, funcs, vars, arrays, *cond_at)?;
+                let mut inner_vars = vars.clone();
+                let mut inner_arrays = arrays.clone();
+                let checked_body = check_stmts(
+                    body,
+                    funcs,
+                    frame,
+                    &mut inner_vars,
+                    array_table,
+                    &mut inner_arrays,
+                    in_func,
+                )?;
+                out.push(Stmt::While {
+                    cond: checked_cond,
+                    body: checked_body,
+                });
+            }
+            parse::Stmt::ForRange {
+                name,
+                name_at,
+                lo,
+                hi,
+                body,
+            } => {
+                if vars.contains_key(name) || arrays.contains_key(name) {
+                    return Err(Refusal::DuplicateName {
+                        name: name.clone(),
+                        at: *name_at,
+                    });
+                }
+                let (scalar_ty, checked_lo, checked_hi) = check_pair(lo, hi, funcs, vars, arrays)?;
+                let ty = match scalar_ty {
+                    ScalarType::Int(t) => t,
+                    ScalarType::F64 => return Err(Refusal::RangeF64Bounds { at: expr_pos(lo) }),
+                };
+                let cur = frame.mint();
+                let end = frame.mint();
+                out.push(Stmt::Bind(cur, checked_lo));
+                out.push(Stmt::Bind(end, checked_hi));
+                let mut inner_vars = vars.clone();
+                inner_vars.insert(
+                    name.clone(),
+                    VarInfo {
+                        var: cur,
+                        ty: scalar_ty,
+                        mutability: Mutability::Const,
+                    },
+                );
+                let mut inner_arrays = arrays.clone();
+                let mut checked_body = check_stmts(
+                    body,
+                    funcs,
+                    frame,
+                    &mut inner_vars,
+                    array_table,
+                    &mut inner_arrays,
+                    in_func,
+                )?;
+                checked_body.push(Stmt::Assign(
+                    cur,
+                    IntExpr::Binary {
+                        op: BinOp::Add,
+                        ty,
+                        left: Box::new(IntExpr::Var {
+                            var: cur,
+                            ty: scalar_ty,
+                        }),
+                        right: Box::new(IntExpr::Literal {
+                            ty: scalar_ty,
+                            bits: 1,
+                        }),
+                    },
+                ));
+                out.push(Stmt::While {
+                    cond: BoolExpr::Compare {
+                        rel: Relation::Less,
+                        ty: scalar_ty,
+                        left: Box::new(IntExpr::Var {
+                            var: cur,
+                            ty: scalar_ty,
+                        }),
+                        right: Box::new(IntExpr::Var {
+                            var: end,
+                            ty: scalar_ty,
+                        }),
+                    },
+                    body: checked_body,
+                });
+            }
+            parse::Stmt::If {
+                cond,
+                cond_at,
+                then_body,
+                else_body,
+            } => {
+                let checked_cond = check_bool(cond, funcs, vars, arrays, *cond_at)?;
+                let mut then_vars = vars.clone();
+                let mut then_arrays = arrays.clone();
+                let checked_then = check_stmts(
+                    then_body,
+                    funcs,
+                    frame,
+                    &mut then_vars,
+                    array_table,
+                    &mut then_arrays,
+                    in_func,
+                )?;
+                let mut else_vars = vars.clone();
+                let mut else_arrays = arrays.clone();
+                let checked_else = check_stmts(
+                    else_body,
+                    funcs,
+                    frame,
+                    &mut else_vars,
+                    array_table,
+                    &mut else_arrays,
+                    in_func,
+                )?;
+                out.push(Stmt::If {
+                    cond: checked_cond,
+                    then_body: checked_then,
+                    else_body: checked_else,
+                });
+            }
+            parse::Stmt::Expect {
+                rel,
+                left,
+                right,
+                at,
+            } => {
+                let (ty, cl, cr) = check_pair(left, right, funcs, vars, arrays)?;
+                out.push(Stmt::Expect {
+                    rel: relation_of(*rel),
+                    ty,
+                    left: cl,
+                    right: cr,
+                    line: at.line,
+                    column: at.column,
+                });
+            }
+            parse::Stmt::Return { value, at } => match (in_func, value) {
+                (None, _) => return Err(Refusal::ReturnAtTopLevel { at: *at }),
+                (Some(None), None) => out.push(Stmt::Return(None)),
+                (Some(None), Some(_)) => return Err(Refusal::ReturnValueInVoid { at: *at }),
+                (Some(Some(_)), None) => return Err(Refusal::MissingReturnValue { at: *at }),
+                (Some(Some(ret_ty)), Some(expr)) => {
+                    out.push(Stmt::Return(Some(check_val(
+                        expr, ret_ty, funcs, vars, arrays,
+                    )?)));
+                }
+            },
+            parse::Stmt::CallStmt {
+                name,
+                name_at,
+                args,
+            } => {
+                let sig = funcs
+                    .get(name)
+                    .ok_or_else(|| Refusal::UnknownFunction {
+                        name: name.clone(),
+                        at: *name_at,
+                    })?;
+                if sig.ret_ty.is_some() {
+                    return Err(Refusal::NonVoidAsStatement {
+                        name: name.clone(),
+                        at: *name_at,
+                    });
+                }
+                let checked_args = check_args(name, *name_at, sig, args, funcs, vars, arrays)?;
+                out.push(Stmt::CallVoid {
+                    func: sig.id,
+                    args: checked_args,
+                });
+            }
+            parse::Stmt::Print { value, newline } => {
+                let ty = infer_scalar_type(value, funcs, vars, arrays).ok_or_else(|| {
+                    Refusal::ExpectedInt {
+                        at: expr_pos(value),
+                    }
+                })?;
+                out.push(Stmt::Print {
+                    value: check_val(value, ty, funcs, vars, arrays)?,
+                    newline: *newline,
+                });
+            }
+        }
+    }
+    Ok(out)
+}

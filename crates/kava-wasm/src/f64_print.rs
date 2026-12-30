@@ -1,5 +1,3 @@
-use kava_vocab::LIMBS_OF_ANY_F64;
-
 use crate::leb::{
     call, encode_func_body, i32_const, i32_store, i32_store8, i64_const, leb_u32, local_get,
     local_set, VAL_I32, VAL_I64, VOID,
@@ -158,7 +156,6 @@ pub(crate) fn build_print_f64() -> Vec<u8> {
     c.push(0x0b);
 
     // convert mant into base-10000 limbs
-    let _ = LIMBS_OF_ANY_F64;
     i32_const(&mut c, 0);
     local_set(&mut c, USED);
     c.push(0x02);

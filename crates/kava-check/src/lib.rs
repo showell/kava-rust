@@ -1,8 +1,11 @@
 #![deny(dead_code, unused, unreachable_patterns)]
 
 mod check;
+mod env;
+mod expr;
 mod ir;
 mod refusal;
+mod stmt;
 
 pub use ir::{
     ArgExpr, ArrayExpr, ArrayGlobalId, ArrayParamId, ArrayRef, BoolExpr, CheckedProgram, FuncDef,
