@@ -1,0 +1,10 @@
+[package]
+name = "kava-check"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+kava-lex = { path = "../kava-lex" }
+kava-parse = { path = "../kava-parse" }
+kava-vocab = { path = "../kava-vocab" }

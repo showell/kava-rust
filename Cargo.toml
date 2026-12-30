@@ -2,6 +2,10 @@
 resolver = "2"
 members = [
     "crates/kava-lex",
+    "crates/kava-vocab",
+    "crates/kava-parse",
+    "crates/kava-check",
+    "crates/kava-vm",
     "crates/kava-cli",
 ]
 

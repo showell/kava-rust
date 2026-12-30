@@ -77,3 +77,21 @@ for oracle in all_refused do
 end
 if lex_checked == 0 then fail("gate: found no lexer-refused oracles") end
 print("ok " .. lex_checked .. " lexer .refused oracles match byte for byte")
+
+-- 5. Column j11_i64 end to end on VM
+local work = fresh_dir("scratch:", "kava-rust-gate")
+local vm_programs = {"j11_i64"}
+for name in vm_programs do
+  local src = "repos:kava/kava_programs/test_programs/" .. name .. ".kava"
+  local want = read("repos:kava/kava_programs/test_programs/" .. name .. ".out")
+  local out_file = work .. "/" .. name .. ".kvm"
+  must(cargo({"run", "--offline", "--quiet", "--", "vm", real(src), real(out_file)}, {timeout_ms = 10000, whole = 65536}))
+  local r = cargo({"run", "--offline", "--quiet", "--", "run-vm", real(out_file)}, {timeout_ms = 10000, whole = 65536})
+  if r.code ~= 0 then
+    fail("gate: " .. name .. " (vm): expected exit 0, got " .. r.code .. ": " .. r.out)
+  end
+  if r.out ~= want then
+    fail("gate: " .. name .. " (vm): output mismatch\n--- got ---\n" .. r.out .. "--- want ---\n" .. want)
+  end
+end
+print("ok " .. #vm_programs .. " column VM programs match .out byte for byte")
