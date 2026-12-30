@@ -94,12 +94,8 @@ fn emit_bounds_checked_addr(
 fn emit_args(code: &mut Vec<u8>, args: &[LowerArg], ctx: &EmitCtx<'_>) {
     for arg in args {
         match arg {
-            LowerArg::Scalar(v) => {
+            LowerArg::Scalar(v) | LowerArg::ArrayHandle(v) => {
                 local_get(code, ctx.val_base + u32::try_from(v.index()).expect("local fits u32"));
-            }
-            LowerArg::Array(r) => {
-                push_header_addr(code, *r, ctx);
-                code.push(0xad); // i64.extend_i32_u
             }
         }
     }
@@ -205,6 +201,11 @@ fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'_>) {
                     Op::ArrayLen(array) => {
                         push_header_addr(code, *array, ctx);
                         i32_load(code, 4);
+                        code.push(0xad); // i64.extend_i32_u
+                        local_set(code, dst);
+                    }
+                    Op::ArrayHandle(array) => {
+                        push_header_addr(code, *array, ctx);
                         code.push(0xad); // i64.extend_i32_u
                         local_set(code, dst);
                     }

@@ -5,8 +5,8 @@ mod ir;
 mod refusal;
 
 pub use ir::{
-    ArgExpr, ArrayGlobalId, ArrayParamId, ArrayRef, BoolExpr, CheckedProgram, FuncDef, FuncId,
-    GlobalId, IntExpr, LocalId, ParamSlot, Stmt, Var,
+    ArgExpr, ArrayExpr, ArrayGlobalId, ArrayParamId, ArrayRef, BoolExpr, CheckedProgram, FuncDef,
+    FuncId, GlobalId, IntExpr, LocalId, ParamSlot, Stmt, Var,
 };
 pub use refusal::Refusal;
 

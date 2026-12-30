@@ -5,8 +5,8 @@ use kava_parse as parse;
 use kava_vocab::{BinOp, F64Op, IntegerType, PrimaryMap, Relation, ScalarType};
 
 use crate::ir::{
-    ArgExpr, ArrayGlobalId, ArrayParamId, ArrayRef, BoolExpr, CheckedProgram, FuncDef, FuncId,
-    GlobalId, IntExpr, LocalId, ParamSlot, Stmt, Var,
+    ArgExpr, ArrayExpr, ArrayGlobalId, ArrayParamId, ArrayRef, BoolExpr, CheckedProgram, FuncDef,
+    FuncId, GlobalId, IntExpr, LocalId, ParamSlot, Stmt, Var,
 };
 use crate::refusal::Refusal;
 
@@ -152,6 +152,42 @@ fn infer_scalar_type(
     }
 }
 
+fn check_array_expr(
+    expr: &parse::Expr,
+    expected_elem: ScalarType,
+    funcs: &BTreeMap<String, FuncSig>,
+    vars: &BTreeMap<String, VarInfo>,
+    arrays: &BTreeMap<String, ArrayInfo>,
+) -> Result<ArrayExpr, Refusal> {
+    match expr {
+        parse::Expr::Name(aname, at) => {
+            let info = lookup_array(aname, *at, arrays)?;
+            if info.elem_ty != expected_elem {
+                return Err(Refusal::ArrayElemMismatch {
+                    expected: expected_elem,
+                    found: info.elem_ty,
+                    at: *at,
+                });
+            }
+            Ok(ArrayExpr::Ref(info.reference))
+        }
+        parse::Expr::Ternary {
+            cond,
+            then_expr,
+            else_expr,
+            at,
+        } => Ok(ArrayExpr::If {
+            cond: check_bool(cond, funcs, vars, arrays, *at)?,
+            then_arr: Box::new(check_array_expr(then_expr, expected_elem, funcs, vars, arrays)?),
+            else_arr: Box::new(check_array_expr(else_expr, expected_elem, funcs, vars, arrays)?),
+        }),
+        _ => Err(Refusal::ExpectedArray {
+            name: "<expr>".to_owned(),
+            at: expr_pos(expr),
+        }),
+    }
+}
+
 fn check_args(
     name: &str,
     name_at: Position,
@@ -175,25 +211,11 @@ fn check_args(
             ParamType::Scalar(ty) => {
                 checked.push(ArgExpr::Scalar(check_val(arg, ty, funcs, vars, arrays)?));
             }
-            ParamType::Array(elem_ty) => match arg {
-                parse::Expr::Name(aname, at) => {
-                    let info = lookup_array(aname, *at, arrays)?;
-                    if info.elem_ty != elem_ty {
-                        return Err(Refusal::ArrayElemMismatch {
-                            expected: elem_ty,
-                            found: info.elem_ty,
-                            at: *at,
-                        });
-                    }
-                    checked.push(ArgExpr::Array(info.reference));
-                }
-                _ => {
-                    return Err(Refusal::ExpectedArray {
-                        name: "<expr>".to_owned(),
-                        at: expr_pos(arg),
-                    });
-                }
-            },
+            ParamType::Array(elem_ty) => {
+                checked.push(ArgExpr::Array(check_array_expr(
+                    arg, elem_ty, funcs, vars, arrays,
+                )?));
+            }
         }
     }
     Ok(checked)

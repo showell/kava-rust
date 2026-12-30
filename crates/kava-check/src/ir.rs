@@ -78,9 +78,19 @@ pub enum ArrayRef {
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
+pub enum ArrayExpr {
+    Ref(ArrayRef),
+    If {
+        cond: BoolExpr,
+        then_arr: Box<ArrayExpr>,
+        else_arr: Box<ArrayExpr>,
+    },
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
 pub enum ArgExpr {
     Scalar(IntExpr),
-    Array(ArrayRef),
+    Array(ArrayExpr),
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]

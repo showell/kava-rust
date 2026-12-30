@@ -1,0 +1,9 @@
+// A call whose array argument is chosen by ?: stays a call, and passes the
+// array its condition picks: pick is 2, so first reads b's first element.
+const a: i64[] = [1, 2];
+const b: i64[] = [3, 4];
+function first(xs: i64[]): i64 {
+  return xs[0];
+}
+const pick: i64 = 2;
+print_line(first(pick == 1 ? a : b));

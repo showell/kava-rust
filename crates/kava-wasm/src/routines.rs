@@ -229,7 +229,7 @@ pub(crate) fn build_array_push() -> Vec<u8> {
     fixed.push(0x03); fixed.push(VOID);
     local_get(&mut fixed, IDX);
     local_get(&mut fixed, BYTES);
-    fixed.push(0x4d);
+    fixed.push(0x4f); // i32.ge_u
     fixed.push(0x0d); leb_u32(&mut fixed, 1);
     local_get(&mut fixed, NEW_PTR);
     local_get(&mut fixed, IDX);

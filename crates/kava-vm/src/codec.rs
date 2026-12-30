@@ -26,6 +26,7 @@ const TAG_OP_F64_BINARY: u8 = 7;
 const TAG_OP_F64_NEGATE: u8 = 8;
 const TAG_OP_SQRT: u8 = 9;
 const TAG_OP_TO_F64: u8 = 10;
+const TAG_OP_ARRAY_HANDLE: u8 = 11;
 
 const TAG_STMT_DEF: u8 = 1;
 const TAG_STMT_INIT_ARRAY: u8 = 2;
@@ -91,9 +92,9 @@ fn write_args(out: &mut Vec<u8>, args: &[LowerArg]) {
                 out.push(TAG_ARG_INT);
                 write_val(out, *v);
             }
-            LowerArg::Array(r) => {
+            LowerArg::ArrayHandle(v) => {
                 out.push(TAG_ARG_ARRAY);
-                write_array_ref(out, *r);
+                write_val(out, *v);
             }
         }
     }
@@ -149,6 +150,10 @@ fn write_op(out: &mut Vec<u8>, op: &Op) {
         }
         Op::ArrayLen(array) => {
             out.push(TAG_OP_ARRAY_LEN);
+            write_array_ref(out, *array);
+        }
+        Op::ArrayHandle(array) => {
+            out.push(TAG_OP_ARRAY_HANDLE);
             write_array_ref(out, *array);
         }
         Op::Call { func, args } => {
@@ -462,7 +467,7 @@ impl<'a> Reader<'a> {
             let tag_at = self.pos;
             match self.byte()? {
                 TAG_ARG_INT => args.push(LowerArg::Scalar(self.read_val(c)?)),
-                TAG_ARG_ARRAY => args.push(LowerArg::Array(self.read_array_ref(c)?)),
+                TAG_ARG_ARRAY => args.push(LowerArg::ArrayHandle(self.read_val(c)?)),
                 _ => return Err(DecodeError { at_byte: tag_at }),
             }
         }
@@ -499,6 +504,7 @@ impl<'a> Reader<'a> {
                 index: self.read_val(c)?,
             }),
             TAG_OP_ARRAY_LEN => Ok(Op::ArrayLen(self.read_array_ref(c)?)),
+            TAG_OP_ARRAY_HANDLE => Ok(Op::ArrayHandle(self.read_array_ref(c)?)),
             TAG_OP_CALL => {
                 let id_at = self.pos;
                 let idx = self.u32()? as usize;

@@ -3,7 +3,7 @@
 pub use kava_check::{
     ArrayGlobalId, ArrayParamId, ArrayRef, FuncId, GlobalId, LocalId, ParamSlot, Var,
 };
-use kava_check::{ArgExpr, BoolExpr, CheckedProgram, IntExpr, Stmt as CheckedStmt};
+use kava_check::{ArgExpr, ArrayExpr, BoolExpr, CheckedProgram, IntExpr, Stmt as CheckedStmt};
 use kava_vocab::{BinOp, F64Op, Id, IntegerType, PrimaryMap, Relation, ScalarType};
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
@@ -22,7 +22,7 @@ impl Id for IntValue {
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum LowerArg {
     Scalar(IntValue),
-    Array(ArrayRef),
+    ArrayHandle(IntValue),
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -52,6 +52,7 @@ pub enum Op {
         index: IntValue,
     },
     ArrayLen(ArrayRef),
+    ArrayHandle(ArrayRef),
     Call {
         func: FuncId,
         args: Vec<LowerArg>,
@@ -160,6 +161,41 @@ fn lower_cond(cond: &BoolExpr, values: &mut PrimaryMap<IntValue, ()>, out: &mut 
     }
 }
 
+fn lower_array_expr(
+    expr: &ArrayExpr,
+    values: &mut PrimaryMap<IntValue, ()>,
+    out: &mut Vec<Stmt>,
+) -> IntValue {
+    match expr {
+        ArrayExpr::Ref(r) => {
+            let id = values.push(());
+            out.push(Stmt::Def(id, Op::ArrayHandle(*r)));
+            id
+        }
+        ArrayExpr::If {
+            cond,
+            then_arr,
+            else_arr,
+        } => {
+            let lowered_cond = lower_cond(cond, values, out);
+            let mut then_stmts = Vec::new();
+            let then_result = lower_array_expr(then_arr, values, &mut then_stmts);
+            let mut else_stmts = Vec::new();
+            let else_result = lower_array_expr(else_arr, values, &mut else_stmts);
+            let dst = values.push(());
+            out.push(Stmt::IfElse {
+                cond: lowered_cond,
+                then_stmts,
+                then_result,
+                else_stmts,
+                else_result,
+                dst,
+            });
+            dst
+        }
+    }
+}
+
 fn lower_args(
     args: &[ArgExpr],
     values: &mut PrimaryMap<IntValue, ()>,
@@ -168,7 +204,7 @@ fn lower_args(
     args.iter()
         .map(|arg| match arg {
             ArgExpr::Scalar(expr) => LowerArg::Scalar(lower_val(expr, values, out)),
-            ArgExpr::Array(array_ref) => LowerArg::Array(*array_ref),
+            ArgExpr::Array(arr_expr) => LowerArg::ArrayHandle(lower_array_expr(arr_expr, values, out)),
         })
         .collect()
 }

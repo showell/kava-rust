@@ -1,12 +1,6 @@
 use kava_lower::{ArrayGlobalId, ArrayRef, FuncId};
 use kava_vocab::{BinOp, F64Op, IntegerType, Relation, ScalarType};
 
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
-pub(crate) enum SlotOrHeader {
-    Slot(u32),
-    ArrayHeader(ArrayRef),
-}
-
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub(crate) enum Instr {
     MovImm64 { bits: u64 },
@@ -37,6 +31,9 @@ pub(crate) enum Instr {
         idx_slot: u32,
     },
     ArrayLen {
+        array: ArrayRef,
+    },
+    ArrayHandle {
         array: ArrayRef,
     },
     ArraySet {
@@ -86,7 +83,7 @@ pub(crate) enum Instr {
         column: usize,
     },
     Return { slot: Option<u32> },
-    Call { func: FuncId, args: Vec<SlotOrHeader> },
+    Call { func: FuncId, arg_slots: Vec<u32> },
     CallPrint { ty: ScalarType, slot: u32 },
 }
 

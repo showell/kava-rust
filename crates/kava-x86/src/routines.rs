@@ -5,7 +5,7 @@ use crate::arrays;
 use crate::elf::DATA_VADDR;
 use crate::encode::CodeBuf;
 use crate::f64;
-use crate::ir::{Instr, Program, SlotOrHeader};
+use crate::ir::{Instr, Program};
 
 struct EmitCtx<'a> {
     func_labels: &'a [usize],
@@ -123,6 +123,10 @@ fn emit_instrs(buf: &mut CodeBuf, instrs: &[Instr], arr_base_slot: u32, ctx: &mu
             Instr::ArrayLen { array } => {
                 arrays::emit_load_header_rbx(buf, *array, arr_base_slot);
                 buf.emit_bytes(&[0x48, 0x8b, 0x43, 0x08]); // mov rax, [rbx + 8]
+            }
+            Instr::ArrayHandle { array } => {
+                arrays::emit_load_header_rbx(buf, *array, arr_base_slot);
+                buf.emit_bytes(&[0x48, 0x89, 0xd8]); // mov rax, rbx
             }
             Instr::ArraySet {
                 array,
@@ -251,23 +255,15 @@ fn emit_instrs(buf: &mut CodeBuf, instrs: &[Instr], arr_base_slot: u32, ctx: &mu
                 buf.emit_bytes(&[0x49, 0xff, 0xcf]); // dec r15
                 buf.emit_bytes(&[0xc3]); // ret
             }
-            Instr::Call { func, args } => {
-                for arg in args {
-                    match arg {
-                        SlotOrHeader::Slot(slot) => {
-                            let disp = -i32::try_from(*slot).expect("slot fits i32");
-                            buf.emit_bytes(&[0xff, 0xb5]); // push qword [rbp - slot]
-                            buf.emit_bytes(&disp.to_le_bytes());
-                        }
-                        SlotOrHeader::ArrayHeader(arr) => {
-                            arrays::emit_load_header_rbx(buf, *arr, arr_base_slot);
-                            buf.emit_bytes(&[0x53]); // push rbx
-                        }
-                    }
+            Instr::Call { func, arg_slots } => {
+                for slot in arg_slots {
+                    let disp = -i32::try_from(*slot).expect("slot fits i32");
+                    buf.emit_bytes(&[0xff, 0xb5]); // push qword [rbp - slot]
+                    buf.emit_bytes(&disp.to_le_bytes());
                 }
                 buf.emit_rel32(&[0xe8], ctx.func_labels[func.index()]);
-                if !args.is_empty() {
-                    let bytes = u32::try_from(args.len() * 8).expect("arg bytes fit u32");
+                if !arg_slots.is_empty() {
+                    let bytes = u32::try_from(arg_slots.len() * 8).expect("arg bytes fit u32");
                     buf.emit_bytes(&[0x48, 0x81, 0xc4]); // add rsp, bytes
                     buf.emit_u32(bytes);
                 }

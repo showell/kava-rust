@@ -183,8 +183,8 @@ fn eval_call(
             (ParamSlot::Scalar(id), LowerArg::Scalar(v)) => {
                 callee_locals[id.index()] = caller.values[v.index()];
             }
-            (ParamSlot::Array(id), LowerArg::Array(r)) => {
-                callee_arrays[id.index()] = resolve_array(*r, caller.array_params);
+            (ParamSlot::Array(id), LowerArg::ArrayHandle(v)) => {
+                callee_arrays[id.index()] = caller.values[v.index()] as usize;
             }
             _ => unreachable!("lower guarantees matching param/arg kinds"),
         }
@@ -252,6 +252,7 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                     Op::ArrayLen(array) => {
                         st.arrays[resolve_array(*array, frame.array_params)].len() as u64
                     }
+                    Op::ArrayHandle(array) => resolve_array(*array, frame.array_params) as u64,
                     Op::Call { func, args } => eval_call(st, *func, args, frame)?
                         .expect("value call returned a value"),
                 };

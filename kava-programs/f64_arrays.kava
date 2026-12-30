@@ -1,0 +1,40 @@
+// An f64[] goes wherever an integer array goes: a literal, a[i], a[i] = x,
+// push past its first capacity so it grows, .length, an f64[] parameter, a
+// range over it reading and storing, a checked store inside a range, and ?:
+// choosing which f64[] a call takes.
+const xs: f64[] = [0.5, 1.5];
+print_line(xs.length);
+print_line(xs[0] + xs[1]);
+xs[1] = 2.5;
+print_line(xs[1]);
+const GROW: i64 = 6;
+let k: i64 = 0;
+while (k < GROW) {
+  xs.push(xs[k] * 2.0);
+  k = k + 1;
+}
+print_line(xs.length);
+print_line(xs[7]);
+function total(a: f64[]): f64 {
+  let sum: f64 = 0.0;
+  for (const i of range(0, a.length)) {
+    sum = sum + a[i];
+  }
+  return sum;
+}
+print_line(total(xs));
+const ys: f64[] = [100.0];
+const PICK: i64 = 1;
+print_line(total(PICK == 1 ? ys : xs));
+print_line(total(PICK == 0 ? ys : xs));
+for (const i of range(0, GROW)) {
+  xs[i] = xs[i] + 1.0;
+}
+print_line(xs[5]);
+function doubled(a: f64[]): void {
+  for (const i of range(0, a.length)) {
+    a[i] = a[i] * 2.0;
+  }
+}
+doubled(ys);
+print_line(ys[0]);

@@ -1,7 +1,7 @@
 use kava_lower::{LowerArg, LowerProgram, Cond, Op, ParamSlot, Stmt, Var};
 use kava_vocab::{Id, Relation, ScalarType};
 
-use crate::ir::{Func, Instr, Program, SlotOrHeader};
+use crate::ir::{Func, Instr, Program};
 
 fn slot_bytes(index: usize) -> u32 {
     u32::try_from((index + 1) * 8).expect("stack slot fits in u32")
@@ -28,11 +28,10 @@ fn select_cond(cond: &Cond, val_base: usize) -> (Relation, ScalarType, u32, u32)
     }
 }
 
-fn select_args(args: &[LowerArg], val_base: usize) -> Vec<SlotOrHeader> {
+fn select_args(args: &[LowerArg], val_base: usize) -> Vec<u32> {
     args.iter()
         .map(|arg| match arg {
-            LowerArg::Scalar(v) => SlotOrHeader::Slot(slot_bytes(val_base + v.index())),
-            LowerArg::Array(r) => SlotOrHeader::ArrayHeader(*r),
+            LowerArg::Scalar(v) | LowerArg::ArrayHandle(v) => slot_bytes(val_base + v.index()),
         })
         .collect()
 }
@@ -116,10 +115,14 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, out: &mut Vec<Instr>) {
                         out.push(Instr::ArrayLen { array: *array });
                         out.push(Instr::StoreSlot { slot: dst_slot });
                     }
+                    Op::ArrayHandle(array) => {
+                        out.push(Instr::ArrayHandle { array: *array });
+                        out.push(Instr::StoreSlot { slot: dst_slot });
+                    }
                     Op::Call { func, args } => {
                         out.push(Instr::Call {
                             func: *func,
-                            args: select_args(args, val_base),
+                            arg_slots: select_args(args, val_base),
                         });
                         out.push(Instr::StoreSlot { slot: dst_slot });
                     }
@@ -264,7 +267,7 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, out: &mut Vec<Instr>) {
             Stmt::CallVoid { func, args } => {
                 out.push(Instr::Call {
                     func: *func,
-                    args: select_args(args, val_base),
+                    arg_slots: select_args(args, val_base),
                 });
             }
             Stmt::Print { ty, value } => {

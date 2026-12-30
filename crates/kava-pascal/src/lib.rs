@@ -63,8 +63,7 @@ fn array_ref(r: ArrayRef) -> String {
 
 fn arg_text(arg: &LowerArg) -> String {
     match arg {
-        LowerArg::Scalar(v) => temp_name(*v),
-        LowerArg::Array(r) => array_ref(*r),
+        LowerArg::Scalar(v) | LowerArg::ArrayHandle(v) => temp_name(*v),
     }
 }
 
@@ -210,6 +209,7 @@ fn op_text(op: &Op) -> String {
             trap_args(Trap::IndexOutOfBounds)
         ),
         Op::ArrayLen(array) => format!("Length({})", array_ref(*array)),
+        Op::ArrayHandle(array) => array_ref(*array),
         Op::Call { func, args } => {
             let rendered: Vec<String> = args.iter().map(arg_text).collect();
             format!("{}({})", func_name(func.index()), rendered.join(", "))
