@@ -1,7 +1,7 @@
 -- gate.shale: standalone four-target gate for kava-rust.
 -- Builds with zero external deps via cargo:/rustup: mounts, runs cargo test,
--- validates programs/ extension invariants, and checks every program in
--- programs/ across VM, wasm (wasmtime), x86 (native ELF), and Pascal (fpc).
+-- validates kava-programs/ extension invariants, and checks every program in
+-- kava-programs/ across VM, wasm (wasmtime), x86 (native ELF), and Pascal (fpc).
 --
 --   cd ~/showell_repos/kava-rust && shale gate.shale
 
@@ -40,16 +40,16 @@ function expect_run(label, r, want_code, want_out)
 end
 
 function load_programs()
-  local files = glob("programs/*")
+  local files = glob("kava-programs/*")
   sort(files)
-  if #files == 0 then fail("gate: programs/ is empty") end
+  if #files == 0 then fail("gate: kava-programs/ is empty") end
   local have = {}
   local stems = {}
   for p in files do have[p] = true end
   for p in files do
-    local m = re_find(p, "^programs/([^/]+)\\.([a-z]+)$")
-    if m == nil then fail("gate: " .. p .. ": unexpected name in programs/") end
-    local stem = "programs/" .. m.groups[1]
+    local m = re_find(p, "^kava-programs/([^/]+)\\.([a-z]+)$")
+    if m == nil then fail("gate: " .. p .. ": unexpected name in kava-programs/") end
+    local stem = "kava-programs/" .. m.groups[1]
     local ext = m.groups[2]
     if ext == "kava" then
       push(stems, stem)

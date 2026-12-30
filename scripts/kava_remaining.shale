@@ -1,7 +1,7 @@
 -- scripts/kava_remaining.shale: optional checklist helper (not part of gate.shale).
 -- Reports which program names from repos:kava/kava_programs/ are not yet
--- present in kava-rust/programs/. Never checks or polices files already owned
--- by kava-rust/programs/.
+-- present in kava-rust/kava-programs/. Never checks or polices files already owned
+-- by kava-rust/kava-programs/.
 --
 --   cd ~/showell_repos/kava-rust && shale scripts/kava_remaining.shale
 --   cd ~/showell_repos/kava-rust && shale scripts/kava_remaining.shale list=out
@@ -9,7 +9,7 @@
 const SHOW = arg("list", "summary")
 
 local local_have = {}
-for p in glob("programs/*.kava") do
+for p in glob("kava-programs/*.kava") do
   local name = basename(p)
   local_have[sub(name, 1, #name - 5)] = true
 end
@@ -45,7 +45,7 @@ sort(rem_out)
 sort(rem_trap)
 sort(rem_refused)
 
-print("kava-rust programs/ covers " .. present .. " of " .. total .. " kava program names")
+print("kava-rust kava-programs/ covers " .. present .. " of " .. total .. " kava program names")
 print("remaining: " .. #rem_out .. " run (.out), " .. #rem_trap .. " trap (.trap), " .. #rem_refused .. " refused (.refused)")
 
 if SHOW == "out" then
