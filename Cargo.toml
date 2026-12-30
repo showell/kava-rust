@@ -16,3 +16,8 @@ members = [
 [workspace.package]
 edition = "2021"
 publish = false
+
+# Keep VM execution fast in `gate.shale` (especially 64 MiB heap-budget tests)
+# while keeping every other crate's dev rebuild unoptimized and fast.
+[profile.dev.package.kava-vm]
+opt-level = 2

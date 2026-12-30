@@ -1,6 +1,7 @@
 #![deny(dead_code, unused, unreachable_patterns)]
 
 mod facts;
+mod fold;
 
 pub use facts::{LoopArrayUse, LoopBoundGuard, LoopFacts};
 pub use kava_check::{
@@ -541,8 +542,8 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
         main_value_count: main_values.len(),
         stmts,
     };
-    facts::fold_const_globals(&mut lowered);
-    facts::fold_select_arith(&mut lowered);
+    fold::fold_const_globals(&mut lowered);
+    fold::fold_select_arith(&mut lowered);
     lowered
 }
 
