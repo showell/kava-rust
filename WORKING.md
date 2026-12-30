@@ -144,6 +144,11 @@ Rules for keeping the gate fast:
   question at a time with a clear lean when a fork comes up, put longer
   retrospectives on the essay surface (`written by Gemini`) with the full
   URL, and evolve workflow habits here as we learn what works.
+- **Keeping docs fresh:** Snapshot numbers (line counts, commit counts,
+  gate timings) are always dated to a commit hash, never presented as
+  live. Refresh the snapshot every ~10 commits (or during a tidy pause)
+  with `shale scripts/stats.shale` — no forced doc churn on every column
+  commit.
 
 ## 6. Current status and known simplifications
 

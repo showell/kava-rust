@@ -1,0 +1,22 @@
+-- stats.shale: prints current commit and exact per-crate Rust line counts
+-- for refreshing the dated snapshot in WORKING.md.
+--
+--   cd ~/showell_repos/kava-rust && shale scripts/stats.shale
+
+local head = trim(must(run({"git", "rev-parse", "--short", "HEAD"}, {timeout_ms = 5000, tail = 3})).out)
+local commits = trim(must(run({"git", "rev-list", "--count", "HEAD"}, {timeout_ms = 5000, tail = 3})).out)
+local by_crate = {}
+local total = 0
+for p in glob("crates/**/*.rs") do
+  local parts = split(p, "/")
+  local crate = parts[2]
+  local n = count_lines(p)
+  incr(by_crate, crate, n)
+  total = total + n
+end
+local ks = keys(by_crate)
+sort(ks)
+print("snapshot: " .. head .. " (" .. commits .. " commits, " .. total .. " lines)")
+for k in ks do
+  print(k .. ": " .. by_crate[k] .. " lines")
+end
