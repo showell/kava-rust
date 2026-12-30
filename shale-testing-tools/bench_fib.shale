@@ -1,0 +1,79 @@
+-- shale-testing-tools/bench_fib.shale: small-scale baseline timing harness for
+-- fibonacci_bignum (separate from gate.shale). Parameterized by k= (default
+-- 10000). Prints limb count, lowest limb, and highest limb so all targets are
+-- verified for agreement without drowning wall time in decimal printing.
+--
+--   cd ~/showell_repos/kava-rust && shale shale-testing-tools/bench_fib.shale
+--   cd ~/showell_repos/kava-rust && shale shale-testing-tools/bench_fib.shale k=20000
+
+const K = tonumber(arg("k", "10000"))
+const BIN = real("target/debug/kava-rust")
+local work = fresh_dir("scratch:", "kava-rust-bench-fib")
+
+local src_text = [===[
+const BASE: u32 = 10000000;
+
+function addInto(a: u32[], b: u32[]): void {
+  let carry: u32 = 0;
+  for (const i of range(0, a.length)) {
+    const s: u32 = a[i] + b[i] + carry;
+    carry = s >= BASE ? 1 : 0;
+    a[i] = s - carry * BASE;
+  }
+  for (const i of range(a.length, b.length)) {
+    const s: u32 = b[i] + carry;
+    carry = s >= BASE ? 1 : 0;
+    a.push(s - carry * BASE);
+  }
+  if (carry > 0) {
+    a.push(carry);
+  }
+}
+
+function steps(lo: u32[], hi: u32[], k: i64): void {
+  let j: i64 = 0;
+  while (j + 1 < k) {
+    addInto(lo, hi);
+    addInto(hi, lo);
+    j = j + 2;
+  }
+  if (j < k) {
+    addInto(lo, hi);
+  }
+}
+
+const lo: u32[] = [0];
+const hi: u32[] = [1];
+steps(lo, hi, ]===] .. tostring(K - 1) .. [===[);
+print_line(lo.length);
+print_line(lo[0]);
+print_line(lo[lo.length - 1]);
+]===]
+
+local src_file = work .. "/fib_bench.kava"
+create(src_file, src_text)
+
+local wasm_file = work .. "/fib_bench.wasm"
+local x86_file = work .. "/fib_bench.x86"
+local pas_file = work .. "/fib_bench.pas"
+local pas_bin = work .. "/fib_bench.pas_bin"
+
+must(run({BIN, "wasm", real(src_file), real(wasm_file)}, {timeout_ms = 10000, tail = 20, want = "bench: kava-rust wasm"}))
+must(run({BIN, "x86", real(src_file), real(x86_file)}, {timeout_ms = 10000, tail = 20, want = "bench: kava-rust x86"}))
+must(run({BIN, "pascal", real(src_file), real(pas_file)}, {timeout_ms = 10000, tail = 20, want = "bench: kava-rust pascal"}))
+must(run({"fpc", "-v0", "-FE" .. real(work), real("crates/kava-pascal/runtime/kava_runtime.pas")}, {timeout_ms = 30000, tail = 20}))
+must(run({"fpc", "-v0", "-Fu" .. real(work), "-FE" .. real(work), "-o" .. "fib_bench.pas_bin", real(pas_file)}, {timeout_ms = 30000, tail = 20}))
+
+local r_wasm = must(run({"wasmtime", real(wasm_file)}, {timeout_ms = 60000, whole = 4096}))
+local r_x86 = must(run({real(x86_file)}, {timeout_ms = 60000, whole = 4096, want = "bench: run x86 fib"}))
+local r_pas = must(run({real(pas_bin)}, {timeout_ms = 60000, whole = 4096, want = "bench: run pascal fib"}))
+
+if r_wasm.out ~= r_x86.out or r_wasm.out ~= r_pas.out then
+  fail("bench_fib: target disagreement!\nwasm:\n" .. r_wasm.out .. "x86:\n" .. r_x86.out .. "pascal:\n" .. r_pas.out)
+end
+
+print("fib F(" .. K .. ") — all 3 compiled targets agree:")
+print("  x86:    " .. r_x86.ms .. " ms (" .. #read(x86_file) .. " bytes)")
+print("  wasm:   " .. r_wasm.ms .. " ms (" .. #read(wasm_file) .. " bytes)")
+print("  pascal: " .. r_pas.ms .. " ms")
+print("  check:  " .. join(lines(trim(r_x86.out)), ", "))

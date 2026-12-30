@@ -2,9 +2,21 @@
 -- gate.shale: standalone four-target gate for kava-rust.
 -- Builds with zero external deps via cargo:/rustup: mounts, runs cargo test,
 -- validates kava-programs/ extension invariants, and checks every program in
--- kava-programs/ across VM, wasm (wasmtime), x86 (native ELF), and Pascal (fpc).
+-- kava-programs/ across VM, wasm (wasmtime), x86 (native ELF), and Pascal.
 --
 --   cd ~/showell_repos/kava-rust && shale gate.shale
+--   cd ~/showell_repos/kava-rust && shale gate.shale pascal=full
+--   cd ~/showell_repos/kava-rust && shale gate.shale pascal=update
+--
+-- Pascal golden files live in expected-pascal/. In default mode (pascal=check),
+-- each emitted .pas is compared byte-for-byte to expected-pascal/<name>.pas and
+-- kava_runtime.pas is checked against expected-pascal/runtime.sha256. Any new
+-- program, changed .pas, or changed runtime runs fpc and executes the binary.
+
+const PASCAL_MODE = arg("pascal", "check")
+if PASCAL_MODE ~= "check" and PASCAL_MODE ~= "full" and PASCAL_MODE ~= "update" then
+  fail("gate: pascal=" .. PASCAL_MODE .. ": expected check, full, or update")
+end
 
 const RUST_ENV = {
   CARGO_HOME = real("cargo:"),
@@ -86,14 +98,21 @@ local manifest = load_programs()
 local have = manifest.have
 local work = fresh_dir("scratch:", "kava-rust-gate")
 
--- Precompile Pascal runtime once
-local rt_build = must(run({"fpc", "-v0", "-FE" .. real(work), real("crates/kava-pascal/runtime/kava_runtime.pas")}, {timeout_ms = 30000, tail = 40}))
+-- Check kava_runtime.pas stamp
+local rt_path = "crates/kava-pascal/runtime/kava_runtime.pas"
+local rt_sha = trim(split(must(run({"sha256sum", real(rt_path)}, {timeout_ms = 5000, whole = 4096})).out, " ")[1])
+local stamp_path = "expected-pascal/runtime.sha256"
+local runtime_ok = PASCAL_MODE == "check" and exists(stamp_path) and trim(read(stamp_path)) == rt_sha
+local rt_compiled = false
 local pas_fu = real(work)
+local ms_pascal = 0
+local n_fpc = 0
+local pending_update = {}
+local stale_pascal = {}
 
 local ms_vm = 0
 local ms_wasm = 0
 local ms_x86 = 0
-local ms_pascal = rt_build.ms
 local ms_lex = 0
 local ms_refused = 0
 local n_run = 0
@@ -151,12 +170,51 @@ for stem in manifest.stems do
     expect_run(label .. " (x86)", r3, want_code, want_out)
 
     local c4 = must(run_compiler(bin, {"pascal", src, real(pas_file)}))
-    local fpc = must(run({"fpc", "-v0", "-Fu" .. pas_fu, "-FE" .. real(work), "-o" .. label .. ".pas_bin", real(pas_file)}, {timeout_ms = 30000, tail = 40}))
-    local r4 = run({real(pas_bin)}, {timeout_ms = 10000, whole = 65536, want = "gate: the Pascal executable fpc just built"})
-    ms_pascal = ms_pascal + c4.ms + fpc.ms + r4.ms
-    expect_run(label .. " (pascal)", r4, want_code, want_out)
+    ms_pascal = ms_pascal + c4.ms
+    local emitted = read(pas_file)
+    local golden_path = "expected-pascal/" .. label .. ".pas"
+    local matches_golden = exists(golden_path) and read(golden_path) == emitted
+    if PASCAL_MODE == "check" and runtime_ok and matches_golden then
+      -- Verified golden .pas and unchanged kava_runtime.pas.
+    else
+      if not rt_compiled then
+        local rt_build = must(run({"fpc", "-v0", "-FE" .. real(work), real(rt_path)}, {timeout_ms = 30000, tail = 40}))
+        ms_pascal = ms_pascal + rt_build.ms
+        rt_compiled = true
+      end
+      local fpc = must(run({"fpc", "-v0", "-Fu" .. pas_fu, "-FE" .. real(work), "-o" .. label .. ".pas_bin", real(pas_file)}, {timeout_ms = 30000, tail = 40}))
+      local r4 = run({real(pas_bin)}, {timeout_ms = 10000, whole = 65536, want = "gate: the Pascal executable fpc just built"})
+      ms_pascal = ms_pascal + fpc.ms + r4.ms
+      n_fpc = n_fpc + 1
+      expect_run(label .. " (pascal)", r4, want_code, want_out)
+      if not matches_golden then
+        if PASCAL_MODE == "update" then
+          push(pending_update, {path = golden_path, content = emitted})
+        else
+          push(stale_pascal, label)
+        end
+      end
+    end
   end
 end
 
-print("ok " .. n_tokens .. " .tokens, " .. n_refused .. " .refused, " .. n_run .. " run + " .. n_trap .. " trap programs on VM, wasm, x86, and Pascal")
+if PASCAL_MODE == "update" then
+  if not exists("expected-pascal") then mkdir("expected-pascal") end
+  for item in pending_update do
+    if exists(item.path) then remove(item.path) end
+    create(item.path, item.content)
+  end
+  if exists(stamp_path) then remove(stamp_path) end
+  create(stamp_path, rt_sha .. "\n")
+  print("ok updated expected-pascal/ (" .. #pending_update .. " .pas files written, runtime stamp updated)")
+elseif #stale_pascal > 0 or not runtime_ok then
+  if not runtime_ok and PASCAL_MODE == "check" then
+    fail("gate: kava_runtime.pas changed (all " .. n_fpc .. " Pascal binaries passed fpc); run `shale gate.shale pascal=update`")
+  end
+  if #stale_pascal > 0 then
+    fail("gate: " .. #stale_pascal .. " Pascal golden(s) missing or changed (all passed fpc): " .. join(stale_pascal, ", ") .. "; run `shale gate.shale pascal=update`")
+  end
+end
+
+print("ok " .. n_tokens .. " .tokens, " .. n_refused .. " .refused, " .. n_run .. " run + " .. n_trap .. " trap programs on VM, wasm, x86, and Pascal (" .. n_fpc .. " fpc builds)")
 print("   times: tokens=" .. ms_lex .. "ms refused=" .. ms_refused .. "ms vm=" .. ms_vm .. "ms wasm=" .. ms_wasm .. "ms x86=" .. ms_x86 .. "ms pascal=" .. ms_pascal .. "ms")

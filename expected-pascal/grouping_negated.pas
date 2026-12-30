@@ -1,0 +1,77 @@
+program kava_program;
+{$mode objfpc}{$H+}{$Q-}{$R-}
+uses kava_runtime;
+
+var
+  g0: Int64;
+  g1: Int64;
+  g2: Int64;
+var
+  t0: Int64;
+  t1: Int64;
+  t2: Int64;
+  t3: Int64;
+  t4: Int64;
+  t5: Int64;
+  t6: Int64;
+  t7: Int64;
+  t8: Int64;
+  t9: Int64;
+  t10: Int64;
+  t11: Int64;
+  t12: Int64;
+  t13: Int64;
+  t14: Int64;
+  t15: Int64;
+  t16: Int64;
+  t17: Int64;
+  t18: Int64;
+  t19: Int64;
+  t20: Int64;
+  t21: Int64;
+  t22: Int64;
+  t23: Int64;
+  t24: Int64;
+  t25: Int64;
+  t26: Int64;
+  t27: Int64;
+begin
+  Size_array_table(0);
+  Size_f64_limbs(200);
+  t0 := Int64($0000000000000007);
+  g0 := t0;
+  t1 := Int64($0000000000000003);
+  g1 := t1;
+  t2 := Int64($0000000000000000);
+  t3 := g0;
+  t4 := g1;
+  t5 := Add_i64(t3, t4, 'kava: i64 overflow'#10, 1);
+  t6 := Subtract_i64(t2, t5, 'kava: i64 overflow'#10, 1);
+  Print_signed_newline(t6);
+  t7 := Int64($0000000000000000);
+  t8 := g0;
+  t9 := g1;
+  t10 := Subtract_i64(t8, t9, 'kava: i64 overflow'#10, 1);
+  t11 := Subtract_i64(t7, t10, 'kava: i64 overflow'#10, 1);
+  t12 := g1;
+  t13 := Multiply_i64(t11, t12, 'kava: i64 overflow'#10, 1);
+  Print_signed_newline(t13);
+  t14 := Int64($3FF8000000000000);
+  g2 := t14;
+  t15 := g2;
+  t16 := g2;
+  t17 := Subtract_f64(t15, t16);
+  t18 := Negate_f64(t17);
+  Print_f64_newline(t18);
+  t19 := Int64($0000000000000000);
+  t20 := g2;
+  t21 := g2;
+  t22 := Subtract_f64(t20, t21);
+  t23 := Subtract_f64(t19, t22);
+  Print_f64_newline(t23);
+  t24 := g2;
+  t25 := g2;
+  t26 := Add_f64(t24, t25);
+  t27 := Negate_f64(t26);
+  Print_f64_newline(t27);
+end.

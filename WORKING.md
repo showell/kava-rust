@@ -14,44 +14,35 @@ A fast, small, readable, multi-backend kava compiler written in Rust:
   x86-64 executables (`.x86`, no libc, no linker), and standalone Free
   Pascal source (`.pas` compiled via `fpc` with `kava_runtime.pas`).
 - **Zero external dependencies.** Every crate depends only on `std` and
-  upstream workspace crates. Minimizing dependencies keeps builds snappy
-  and removes proc-macro compile-time overhead.
+  upstream workspace crates.
 - **Standalone repo and test suite.** `kava-programs/` holds programs
   owned outright by `kava-rust`. `../kava` is a quarry for language rules
   and oracle programs, never a dependency of `gate.shale`.
 
 ## 2. Core principles
 
-**Vertical columns, never horizontal layers.** A *column* is one
-motivating program built end to end through every layer and all four
-targets before the next column begins. Every column leaves behind a
-coherent, working subset of kava.
+**Vertical columns, never horizontal layers.** Build one motivating
+program end to end through every layer and all four targets before moving
+on.
 
 **Four backends keep the IR honest.** All four backends (`kava-vm`,
 `kava-wasm`, `kava-x86`, `kava-pascal`) consume `kava_lower::LowerProgram`.
-When a feature feels awkward in one backend, it usually means a semantic
-helper belongs once in `kava-vocab`, `kava-check`, or `kava-lower`.
+When a feature feels awkward in one backend, a shared helper usually
+belongs once in `kava-vocab`, `kava-check`, or `kava-lower`.
 
-**Build, reflect, refactor.** After every small run of commits, pause to
-measure, look for smells, write a short retrospective note when warranted,
-and do a small behavior-preserving tidy commit.
+**Structure before optimization.** Build clean IR bones (basic-block CFG,
+typed register roles, liveness, shared range proofs) *before* adding
+optimizations so we never repeat `../kava`'s late-stage retrofits.
 
-**Nothing speculative.** A layer, crate, type, field, or constructor is
-added only when a built column needs it.
+**Build, reflect, refactor.** Pause after small runs of commits to
+measure, tidy, and split large modules.
 
-**Refuse what makes no sense.** When behavior is ambiguous, refuse with a
-clear message carrying the real source `(line, column)` rather than
-guessing.
+**Nothing speculative.** Add a layer, type, field, or pass only when a
+built column or measured benchmark forces it.
 
-**Clear, descriptive directory names.** This repo holds Rust compiler
-crates, kava test programs, Shale tooling, and eventually JS playground
-code. Name new folders specifically for what they hold (e.g.,
-`kava-programs/`, not `programs/`).
-
-**Defer serialization until builds hurt.** Layer isolation is enforced by
-Cargo crate dependencies today. Serialized layer boundaries wait until
-compiles approach ~30 seconds or we want cross-language backend
-comparisons.
+**Clear, descriptive directory names.** Name folders specifically for
+what they hold (`kava-programs/`, `expected-pascal/`,
+`shale-testing-tools/`).
 
 ## 3. Architecture and Rust rules
 
@@ -59,48 +50,37 @@ The workspace is a strict dependency DAG mirroring the compiler pipeline:
 
 | Crate | Lines | Depends on | Role |
 |---|---:|---|---|
-| `kava-vocab` | 341 | *(none)* | `Id`/`PrimaryMap`, `IntegerType`, `BinOp`, `Relation`, `Trap`, `DEPTH_LIMIT` |
+| `kava-vocab` | 585 | *(none)* | `Id`/`PrimaryMap`, `IntegerType`, `ScalarType`, `BinOp`, `F64Op`, `Relation`, `Rounding`, `Trap`, `f64_text` |
 | `kava-lex` | 614 | *(none)* | Byte-level lexer matching `lex.ml` verbatim |
-| `kava-parse` | 898 | `kava-lex` | Recursive-descent parser into AST with source positions |
-| `kava-check` | 1,202 | `kava-lex`, `kava-parse`, `kava-vocab` | Type/scope/return checking, `range_loop` desugaring, entity IDs |
-| `kava-lower` | 431 | `kava-check`, `kava-vocab` | Flat SSA-style `IntValue` defs + structured control flow |
-| `kava-vm` | 1,051 | `kava-lower`, `kava-vocab` | Flat-IR `.kvm` codec (v8) + executor |
-| `kava-wasm` | 1,464 | `kava-lower`, `kava-vocab` | Hand-encoded WASI preview1 module emitter |
-| `kava-x86` | 1,286 | `kava-lower`, `kava-vocab` | Multi-module static ELF64 x86-64 emitter |
-| `kava-pascal` | 448 | `kava-lower`, `kava-vocab` | Free Pascal emitter + `runtime/kava_runtime.pas` |
+| `kava-parse` | 949 | `kava-lex` | `ast.rs`, `parser.rs`, `lib.rs` (AST with source positions) |
+| `kava-check` | 1,681 | `kava-lex`, `kava-parse`, `kava-vocab` | `ir.rs`, `refusal.rs`, `env.rs`, `expr.rs`, `stmt.rs`, `check.rs` |
+| `kava-lower` | 538 | `kava-check`, `kava-vocab` | Flat SSA-style `IntValue` defs + structured control flow |
+| `kava-vm` | 1,187 | `kava-lower`, `kava-vocab` | Flat-IR `.kvm` codec (v11) + executor |
+| `kava-wasm` | 2,279 | `kava-lower`, `kava-vocab` | Hand-encoded WASI preview1 module emitter + exact `f64` limb printer |
+| `kava-x86` | 1,972 | `kava-lower`, `kava-vocab` | Multi-module static ELF64 x86-64 emitter (SSE2/SSE4.1 + `f64` limb printer) |
+| `kava-pascal` | 486 | `kava-lower`, `kava-vocab` | Free Pascal emitter + `runtime/kava_runtime.pas` |
 | `kava-cli` | 127 | all pipeline crates | `tokens`, `vm`, `wasm`, `x86`, `pascal`, `run-vm` |
 
-Total as of `920e5ab`: **7,862 lines** across 10 crates (18 commits).
+Total as of `f240f37`: **10,418 lines** across 10 crates (26 commits).
 
 ### Type and code conventions
 
 - **Strict compiler lints on every crate:**
-  `#![deny(dead_code, unused, unreachable_patterns)]`. Adding a new enum
-  variant immediately lights up every downstream `match` that must decide.
-- **Typed entity IDs from day one.** Every IR identity (`GlobalId`,
-  `FuncId`, `LocalId`, `ArrayGlobalId`, `ArrayParamId`, `IntValue`) is a
-  `Copy` `u32` newtype implementing `kava_vocab::Id`, minted only through
-  `PrimaryMap::push`.
-- **Plain concrete types over simulated GADTs.** Split value and boolean
-  expressions in `kava-check` so invalid expressions cannot be built; use
-  uniform 64-bit zero/sign-extended slots for the five integer types
-  (`u8`, `u32`, `i32`, `u64`, `i64`) with explicit bounds checks, and
-  exact-width loads/stores for arrays in Wasm and x86.
-- **Deterministic collections only.** Never use `HashMap`/`HashSet` where
-  iteration order can affect emitted code or diagnostics. Use
-  `Vec`-backed indexed maps for IDs and `BTreeMap` for name tables.
-- **Small modules inside crates, stable crate count.** Split *modules*
-  inside a crate (aiming roughly under ~400–500 lines) rather than
-  multiplying crates.
-  - `kava-check`: `ir.rs`, `refusal.rs`, `check.rs`, `lib.rs`
-  - `kava-vm`: `codec.rs`, `exec.rs`, `lib.rs`
-  - `kava-wasm`: `leb.rs`, `routines.rs`, `arith.rs`, `emit.rs`, `lib.rs`
-  - `kava-x86`: `elf.rs`, `encode.rs`, `ir.rs`, `select.rs`, `arith.rs`, `arrays.rs`, `routines.rs`, `lib.rs`
+  `#![deny(dead_code, unused, unreachable_patterns)]`.
+- **Typed entity IDs from day one:** `GlobalId`, `FuncId`, `LocalId`,
+  `ArrayGlobalId`, `ArrayParamId`, `IntValue` are `Copy` `u32` newtypes
+  implementing `kava_vocab::Id`, minted via `PrimaryMap::push`.
+- **Deterministic collections only:** `Vec`-backed indexed maps and
+  `BTreeMap`/`BTreeSet` (never `HashMap`/`HashSet`).
+- **Small modules inside crates:** keep crate count stable and split
+  modules inside crates.
 
-## 4. Tests and speed discipline
+## 4. Tests, Pascal goldens, and speed discipline
 
 ```sh
 cd ~/showell_repos/kava-rust && shale gate.shale
+cd ~/showell_repos/kava-rust && shale gate.shale pascal=full
+cd ~/showell_repos/kava-rust && shale gate.shale pascal=update
 ```
 
 `kava-programs/` is flat; file extensions are the contract:
@@ -111,57 +91,61 @@ cd ~/showell_repos/kava-rust && shale gate.shale
   `1`, exact stderr match).
 - `+ name.tokens` (optional): also checked by `kava-rust tokens`.
 
-Every file in `kava-programs/` must pass right now — no skip lists, no
-`LOCAL_ONLY` lists, no drift checks against `../kava`. To see which
-program names from `../kava` have not been pulled in yet (optional, not
-part of the gate):
+`expected-pascal/` holds the golden `.pas` files and
+`runtime.sha256`. By default, `gate.shale` runs `kava-rust pascal` and
+compares emitted `.pas` byte-for-byte against `expected-pascal/`; any new
+program, changed `.pas`, or changed `kava_runtime.pas` automatically
+triggers `fpc` and executes the binary.
 
-```sh
-cd ~/showell_repos/kava-rust && shale shale-testing-tools/kava_remaining.shale
-```
+Current measured timings (`f240f37`, 2-core box, **187 programs / 1,147 runs / 4.4 s warm**):
+- `cargo build --offline`: 69 ms
+- `cargo test --offline --lib`: 108 ms
+- `tokens=4ms refused=57ms vm=1122ms wasm=1871ms x86=782ms pascal=442ms`
 
-Current measured timings (`920e5ab`, 2-core box, **348 runs / 2.8 s warm**):
-- `cargo build --offline`: 83 ms
-- `cargo test --offline --lib`: 80 ms
-- `tokens=1ms refused=42ms vm=168ms wasm=346ms x86=122ms pascal=1988ms`
+### Optional helper scripts (`shale-testing-tools/`)
+
+- `shale shale-testing-tools/stats.shale` — dated line/commit counts.
+- `shale shale-testing-tools/kava_remaining.shale` — checklist of
+  program names in `../kava/kava_programs/` not yet in `kava-programs/`
+  (**187 of 416** covered: 20 `.out`, 1 `.trap`, 208 `.refused` left).
+- `shale shale-testing-tools/bench_fib.shale [k=10000]` — baseline
+  timing harness for `fibonacci_bignum`.
+
+Baseline (`f240f37`, zero x86 optimizations yet):
+
+| Target | `F(10,000)` (299 limbs) | `F(50,000)` (1,493 limbs) | Binary size |
+|---|---:|---:|---:|
+| `x86` | 63 ms | 987 ms | 5,217 bytes |
+| `wasm` (`wasmtime`) | 54 ms | 929 ms | 4,012 bytes |
+| `pascal` (`fpc`) | 212 ms | 3,427 ms | — |
 
 ## 5. Toolchain and workflow
 
 - **Rust:** `rustc 1.98.0` / `cargo 1.98.0` via `cargo:` and `rustup:`
   Shale mounts (`ro tools`).
-- **Pascal:** `/usr/bin/fpc` (runtime unit precompiled once per gate run).
+- **Pascal:** `/usr/bin/fpc` (runtime unit compiled only when needed).
 - **Wasm:** `wasmtime` on `PATH`.
-- **Commits and pushes:** Work directly on `main`. Commit each column and
-  tidy pass once `gate.shale` is green.
-- **Keeping docs fresh:** Snapshot numbers (line counts, commit counts,
-  gate timings) are always dated to a commit hash. Refresh every ~10
-  commits (or during a tidy pause) with `shale shale-testing-tools/stats.shale`.
+- **Keeping docs fresh:** Snapshot numbers are always dated to a commit
+  hash and refreshed every ~10 commits or during a tidy pause.
 
-## 6. Current status and known simplifications
+## 6. Current status and next sequence
 
 Built columns (all byte-for-byte on VM, `wasmtime`, ELF64 x86-64, and `fpc`):
-- `j11_i64`, `j11_i32`
-- `fib_recursive` (`DEPTH_LIMIT = 1000` trap)
-- `fib_iterative` (`let`, assignment, `while`)
-- `integer_arithmetic` (`u8`, `u32`, `i32`, `u64`, `i64`, `+ - * / %`,
-  `MIN % -1 == 0`, `MIN / -1` and div-by-zero traps, `expect ==`)
-- `comparisons` (`<`, `<=`, `>`, `>=`, `==`, `!=`, `if`/`else`/`else if`,
-  `expect` on every relation, top-level functions anywhere in file)
-- `functions` and `void_functions` (0/multi-param mixed types, statement
-  bodies, local shadowing, early `return`, `void` functions)
-- `arrays` and `arrays_of_each_type` (`T[]`, literal, index, store,
-  `push`, `.length`, array params by reference, bounds & OOM traps)
-- `range_loop` (`for (const i of range(lo, hi))`, desugared in
-  `kava-check`, signed/unsigned, no overflow at `i64::MAX`)
+- `j11_i64`, `j11_i32`, `fib_recursive`, `fib_iterative`
+- `integer_arithmetic`, `comparisons`, `functions`, `void_functions`
+- `arrays`, `arrays_of_each_type`, `range_loop`, `array-ternary`
+- `f64` (IEEE arithmetic, unary `-`, `sqrt`, `to_f64`, exact limb printer,
+  `f64[]`, params/returns, comparisons/NaN, `expect`, `while`, `?:`)
+- Numeric conversions (`to_u32`/`to_u64`/`to_i32`/`to_i64`,
+  `round_to_i64`, `truncate_to_i64`, `Trap::NoI64`)
+- `print(x)` (no newline), parenthesized expressions, top-level `const`
+  visible inside functions, `fibonacci_bignum`, `deepest`
 
-Deliberate simplifications to revisit when a column or race motivates them:
-- **`kava-x86` IR** still uses nested `IfElse`/`IfStmt`/`While` trees and
-  stack-slot allocation (`rax`/`rcx` scratch). Flatten into basic blocks
-  and add a register allocator when optimizing passes begin.
-- **No `let`-never-reassigned refusal yet.**
-- **No `SecondaryMap` yet.**
-- **Module sizes to watch:** `kava-parse/src/lib.rs` (898),
-  `kava-check/src/check.rs` (790), `kava-lex/src/lib.rs` (614),
-  `kava-vm/src/codec.rs` (599).
-- **Not built yet:** `f64` + math builtins, `wasm32-unknown-unknown`
-  playground build, differential fuzzing, benchmark freezing/timing.
+Next sequence (prioritizing clean `fibonacci_bignum` optimization):
+1. **Phase 4:** basic-block CFG + typed register roles in `kava-x86` (no
+   optimizations yet).
+2. **Phase 5:** block liveness + register allocation, shared range-loop
+   bounds-check proofs, loop-invariant array pointer hoisting, and only
+   then inlining/peepholes — measured against the baseline above.
+3. **Phase 6 (deferred):** 208 `.refused` tests, `math.kava` (`rocco`,
+   trig tests), `line(x1, y1, x2, y2)`, JS playground.
