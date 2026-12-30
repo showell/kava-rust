@@ -1,8 +1,8 @@
-use kava_vocab::{expect_prefix, Id, PrimaryMap, ScalarType, Trap, DEPTH_LIMIT};
+use kava_vocab::{expect_prefix, BinOp, Id, IntegerType, PrimaryMap, ScalarType, Trap, DEPTH_LIMIT};
 
 use crate::arith::{
     emit_binary, emit_branch_if_false, emit_load_rax, emit_select, emit_store_rax,
-    try_emit_direct_add_sub,
+    try_emit_direct_add_sub, try_emit_direct_select,
 };
 use crate::arrays;
 use crate::elf::DATA_VADDR;
@@ -56,6 +56,14 @@ fn emit_instrs(
     let oob_label = ctx.trap_labels[Trap::IndexOutOfBounds.index()];
     let arr_base = arr_base_slot.offset_bytes();
     let mut rax_holds: Vec<FrameSlot> = Vec::new();
+    let mut flags_cmp: Option<(IntegerType, FrameSlot, Rhs)> = None;
+    let kills_flags = |fc: &mut Option<(IntegerType, FrameSlot, Rhs)>, written: FrameSlot| {
+        if let Some((_, l, r)) = *fc {
+            if l == written || r == Rhs::Slot(written) {
+                *fc = None;
+            }
+        }
+    };
     let mut i = 0;
     while i < instrs.len() {
         let instr = &instrs[i];
@@ -82,9 +90,36 @@ fn emit_instrs(
                         }
                         arrays::emit_direct_elem_load(buf, dst_reg, *elem_ty, *ptr_reg, idx_reg);
                         rax_holds.retain(|s| s != dst);
+                        if *bounds == kava_lower::BoundsCheck::Checked {
+                            flags_cmp = None;
+                        } else {
+                            kills_flags(&mut flags_cmp, *dst);
+                        }
                         i += 2;
                         continue;
                     }
+                }
+            }
+        }
+        if let Instr::Select {
+            rel,
+            ty,
+            lhs,
+            rhs,
+            then_val,
+            else_val,
+        } = instr
+        {
+            if let Some(Instr::StoreSlot { slot: dst }) = instrs.get(i + 1) {
+                let skip_cmp = flags_cmp == Some((*ty, *lhs, *rhs));
+                if try_emit_direct_select(
+                    buf, *rel, *ty, *lhs, *rhs, *then_val, *else_val, *dst, alloc, skip_cmp,
+                ) {
+                    rax_holds.retain(|s| s != dst);
+                    flags_cmp = Some((*ty, *lhs, *rhs));
+                    kills_flags(&mut flags_cmp, *dst);
+                    i += 2;
+                    continue;
                 }
             }
         }
@@ -109,6 +144,18 @@ fn emit_instrs(
                     ctx.trap_labels,
                 ) {
                     rax_holds.retain(|s| s != dst);
+                    // `sub dst, imm` sets EFLAGS identically to `cmp lhs, imm`
+                    // when `lhs != dst` and `rhs` is a non-negative Imm32 or live slot.
+                    if *op == BinOp::Sub
+                        && *ty == IntegerType::U32
+                        && *lhs != *dst
+                        && *rhs != Rhs::Slot(*dst)
+                        && !matches!(*rhs, Rhs::Imm32(v) if v < 0)
+                    {
+                        flags_cmp = Some((*ty, *lhs, *rhs));
+                    } else {
+                        flags_cmp = None;
+                    }
                     i += 2;
                     continue;
                 }
@@ -132,6 +179,7 @@ fn emit_instrs(
                 if !rax_holds.contains(slot) {
                     rax_holds.push(*slot);
                 }
+                kills_flags(&mut flags_cmp, *slot);
             }
             Instr::LoadGlobal { id } => {
                 buf.emit_bytes(&[0x48, 0xbb]); // mov rbx, global_vaddr
@@ -164,6 +212,7 @@ fn emit_instrs(
                     ctx.trap_labels,
                 );
                 rax_holds.clear();
+                flags_cmp = None;
             }
             Instr::Select {
                 rel,
@@ -173,6 +222,7 @@ fn emit_instrs(
                 then_val,
                 else_val,
             } => {
+                let skip_cmp = flags_cmp == Some((*ty, *lhs, *rhs));
                 emit_select(
                     buf,
                     *rel,
@@ -183,24 +233,30 @@ fn emit_instrs(
                     *else_val,
                     alloc,
                     rax_holds.contains(lhs).then_some(*lhs),
+                    skip_cmp,
                 );
                 rax_holds.clear();
+                flags_cmp = Some((*ty, *lhs, *rhs));
             }
             Instr::F64Binary { op, lhs, rhs } => {
                 f64::emit_f64_binary(buf, *op, *lhs, *rhs, alloc);
                 rax_holds.clear();
+                flags_cmp = None;
             }
             Instr::F64Negate { val } => {
                 f64::emit_f64_negate(buf, *val, alloc);
                 rax_holds.clear();
+                flags_cmp = None;
             }
             Instr::Sqrt { val } => {
                 f64::emit_f64_sqrt(buf, *val, alloc);
                 rax_holds.clear();
+                flags_cmp = None;
             }
             Instr::ToF64 { from, val } => {
                 f64::emit_to_f64(buf, *from, *val, alloc);
                 rax_holds.clear();
+                flags_cmp = None;
             }
             Instr::RoundToI64 { rounding, val } => {
                 f64::emit_round_to_i64(
@@ -211,6 +267,7 @@ fn emit_instrs(
                     ctx.trap_labels[Trap::NoI64.index()],
                 );
                 rax_holds.clear();
+                flags_cmp = None;
             }
             Instr::InitArray {
                 id,
@@ -250,6 +307,7 @@ fn emit_instrs(
                     buf.emit_u32(0);
                 }
                 rax_holds.clear();
+                flags_cmp = None;
             }
             Instr::HoistArray {
                 array,
@@ -290,6 +348,9 @@ fn emit_instrs(
                 );
                 arrays::emit_elem_load_rax(buf, *elem_ty);
                 rax_holds.clear();
+                if *bounds == kava_lower::BoundsCheck::Checked {
+                    flags_cmp = None;
+                }
             }
             Instr::ArrayLen { array, hoisted_len } => {
                 if let Some(lr) = *hoisted_len {
@@ -327,6 +388,9 @@ fn emit_instrs(
                             );
                         }
                         arrays::emit_direct_elem_store(buf, val_reg, *elem_ty, ptr_reg, idx_reg);
+                        if *bounds == kava_lower::BoundsCheck::Checked {
+                            flags_cmp = None;
+                        }
                         i += 1;
                         continue;
                     }
@@ -351,6 +415,9 @@ fn emit_instrs(
                 arrays::emit_elem_store_rax(buf, *elem_ty);
                 rax_holds.clear();
                 rax_holds.push(*val);
+                if *bounds == kava_lower::BoundsCheck::Checked {
+                    flags_cmp = None;
+                }
             }
             Instr::ArrayPush {
                 array,
@@ -370,6 +437,7 @@ fn emit_instrs(
                 }
                 buf.emit_rel32(&[0xe8], ctx.push_label);
                 rax_holds.clear();
+                flags_cmp = None;
             }
             Instr::Expect {
                 rel,
@@ -413,6 +481,7 @@ fn emit_instrs(
 
                 buf.bind_label(ok_label);
                 rax_holds.clear();
+                flags_cmp = None;
             }
             Instr::Call { func, arg_slots } => {
                 for slot in arg_slots {
@@ -435,6 +504,7 @@ fn emit_instrs(
                     buf.emit_u32(bytes);
                 }
                 rax_holds.clear();
+                flags_cmp = None;
             }
             Instr::CallPrint { ty, slot, newline } => {
                 let print_fn = print_label_for(*ty, ctx);
@@ -445,6 +515,7 @@ fn emit_instrs(
                 buf.emit_bytes(&[0x41, 0xb9]); buf.emit_u32(u32::from(*newline));
                 buf.emit_rel32(&[0xe8], print_fn);
                 rax_holds.clear();
+                flags_cmp = None;
             }
         }
         i += 1;
@@ -484,7 +555,7 @@ fn emit_blocks(
         match &block.term {
             Term::Jump(target) => {
                 if next != Some(*target) {
-                    buf.emit_rel32(&[0xe9], labels[target.index()]);
+                    buf.emit_jcc_within_32b(buf.pos(), &[0xe9], labels[target.index()]);
                 }
             }
             Term::Branch {

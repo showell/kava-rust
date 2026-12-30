@@ -453,6 +453,86 @@ pub(crate) fn emit_branch_if_false(
     buf.emit_jcc_within_32b(pair_start, &[0x0f, opcode], target);
 }
 
+fn cmov_opcode(rel: Relation, signed: bool) -> u8 {
+    match (rel, signed) {
+        (Relation::Equal, _) => 0x44,
+        (Relation::NotEqual, _) => 0x45,
+        (Relation::Less, true) => 0x4c,
+        (Relation::LessEqual, true) => 0x4e,
+        (Relation::Greater, true) => 0x4f,
+        (Relation::GreaterEqual, true) => 0x4d,
+        (Relation::Less, false) => 0x42,
+        (Relation::LessEqual, false) => 0x46,
+        (Relation::Greater, false) => 0x47,
+        (Relation::GreaterEqual, false) => 0x43,
+    }
+}
+
+/// Emits `dst = (lhs <rel> rhs) ? then_val : else_val` directly into `dst`'s
+/// `HomeReg`, skipping `cmp` when `skip_cmp` is true (EFLAGS already holds
+/// the result of comparing `(lhs, rhs)` at the same integer type).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn try_emit_direct_select(
+    buf: &mut CodeBuf,
+    rel: Relation,
+    ty: IntegerType,
+    lhs: FrameSlot,
+    rhs: Rhs,
+    then_val: Rhs,
+    else_val: Rhs,
+    dst: FrameSlot,
+    alloc: &RegAlloc,
+    skip_cmp: bool,
+) -> bool {
+    let Some(dst_reg) = alloc.home_of(dst) else {
+        return false;
+    };
+    let cmov_op = cmov_opcode(rel, ty.is_signed());
+    match (else_val, then_val) {
+        (Rhs::Slot(e), Rhs::Slot(t)) if alloc.home_of(e) == Some(dst_reg) => {
+            let Some(then_reg) = alloc.home_of(t) else {
+                return false;
+            };
+            if !skip_cmp {
+                let Some(lhs_reg) = alloc.home_of(lhs) else {
+                    return false;
+                };
+                if !emit_cmp_home_rhs(buf, lhs_reg, rhs, alloc) {
+                    return false;
+                }
+            }
+            if then_reg != dst_reg {
+                let prefix = rex(true, dst_reg.is_ext(), false, then_reg.is_ext());
+                let modrm = 0xc0 | (dst_reg.low_bits() << 3) | then_reg.low_bits();
+                buf.emit_bytes(&[prefix, 0x0f, cmov_op, modrm]); // cmov<cc> dst_reg, then_reg
+            }
+            true
+        }
+        (Rhs::Imm32(e), Rhs::Imm32(t)) if e >= 0 && t >= 0 => {
+            if !skip_cmp {
+                let Some(lhs_reg) = alloc.home_of(lhs) else {
+                    return false;
+                };
+                if !emit_cmp_home_rhs(buf, lhs_reg, rhs, alloc) {
+                    return false;
+                }
+            }
+            if dst_reg.is_ext() {
+                buf.emit_bytes(&[rex(false, false, false, true)]);
+            }
+            buf.emit_bytes(&[0xb8 | dst_reg.low_bits()]); // mov dst_reg_32, e (preserves flags)
+            buf.emit_bytes(&e.to_le_bytes());
+            buf.emit_bytes(&[0xb9]); // mov ecx, t (preserves flags)
+            buf.emit_bytes(&t.to_le_bytes());
+            let prefix = rex(true, dst_reg.is_ext(), false, false);
+            let modrm = 0xc1 | (dst_reg.low_bits() << 3);
+            buf.emit_bytes(&[prefix, 0x0f, cmov_op, modrm]); // cmov<cc> dst_reg, rcx
+            true
+        }
+        _ => false,
+    }
+}
+
 /// Branchless integer select: `rax = (lhs <rel> rhs) ? then_val : else_val`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn emit_select(
@@ -465,29 +545,21 @@ pub(crate) fn emit_select(
     else_val: Rhs,
     alloc: &RegAlloc,
     rax_holds: Option<FrameSlot>,
+    skip_cmp: bool,
 ) {
-    let used_direct = alloc
-        .home_of(lhs)
-        .is_some_and(|hr| emit_cmp_home_rhs(buf, hr, rhs, alloc));
-    if !used_direct {
-        if rax_holds != Some(lhs) {
-            emit_load_rax(buf, lhs, alloc);
+    if !skip_cmp {
+        let used_direct = alloc
+            .home_of(lhs)
+            .is_some_and(|hr| emit_cmp_home_rhs(buf, hr, rhs, alloc));
+        if !used_direct {
+            if rax_holds != Some(lhs) {
+                emit_load_rax(buf, lhs, alloc);
+            }
+            emit_cmp_rax_rhs(buf, rhs, alloc);
         }
-        emit_cmp_rax_rhs(buf, rhs, alloc);
     }
     emit_load_rax_rhs(buf, else_val, alloc);
     emit_load_rcx_rhs(buf, then_val, alloc);
-    let cmov_op = match (rel, ty.is_signed()) {
-        (Relation::Equal, _) => 0x44,
-        (Relation::NotEqual, _) => 0x45,
-        (Relation::Less, true) => 0x4c,
-        (Relation::LessEqual, true) => 0x4e,
-        (Relation::Greater, true) => 0x4f,
-        (Relation::GreaterEqual, true) => 0x4d,
-        (Relation::Less, false) => 0x42,
-        (Relation::LessEqual, false) => 0x46,
-        (Relation::Greater, false) => 0x47,
-        (Relation::GreaterEqual, false) => 0x43,
-    };
+    let cmov_op = cmov_opcode(rel, ty.is_signed());
     buf.emit_bytes(&[0x48, 0x0f, cmov_op, 0xc1]); // cmov<cc> rax, rcx
 }
