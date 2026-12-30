@@ -1,5 +1,11 @@
-use kava_lower::FuncId;
+use kava_lower::{ArrayGlobalId, ArrayRef, FuncId};
 use kava_vocab::{BinOp, IntegerType, Relation};
+
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub(crate) enum SlotOrHeader {
+    Slot(u32),
+    ArrayHeader(ArrayRef),
+}
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub(crate) enum Instr {
@@ -11,6 +17,30 @@ pub(crate) enum Instr {
         ty: IntegerType,
         lhs_slot: u32,
         rhs_slot: u32,
+    },
+    InitArray {
+        id: ArrayGlobalId,
+        elem_ty: IntegerType,
+        elem_slots: Vec<u32>,
+    },
+    ArrayGet {
+        array: ArrayRef,
+        elem_ty: IntegerType,
+        idx_slot: u32,
+    },
+    ArrayLen {
+        array: ArrayRef,
+    },
+    ArraySet {
+        array: ArrayRef,
+        elem_ty: IntegerType,
+        idx_slot: u32,
+        val_slot: u32,
+    },
+    ArrayPush {
+        array: ArrayRef,
+        elem_ty: IntegerType,
+        val_slot: u32,
     },
     IfElse {
         rel: Relation,
@@ -48,19 +78,21 @@ pub(crate) enum Instr {
         column: usize,
     },
     Return { slot: Option<u32> },
-    Call { func: FuncId, arg_slots: Vec<u32> },
+    Call { func: FuncId, args: Vec<SlotOrHeader> },
     CallPrint { ty: IntegerType, slot: u32 },
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub(crate) struct Func {
-    pub(crate) param_count: usize,
+    pub(crate) param_slots: Vec<u32>,
+    pub(crate) arr_base_slot: u32,
     pub(crate) frame_bytes: u32,
     pub(crate) body: Vec<Instr>,
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub(crate) struct Program {
+    pub(crate) array_count: usize,
     pub(crate) funcs: Vec<Func>,
     pub(crate) main_frame_bytes: u32,
     pub(crate) main_body: Vec<Instr>,

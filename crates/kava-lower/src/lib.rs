@@ -1,7 +1,7 @@
 #![deny(dead_code, unused, unreachable_patterns)]
 
-pub use kava_check::{FuncId, Var};
-use kava_check::{BoolExpr, CheckedProgram, IntExpr, Stmt as CheckedStmt};
+pub use kava_check::{ArrayGlobalId, ArrayParamId, ArrayRef, FuncId, ParamSlot, Var};
+use kava_check::{ArgExpr, BoolExpr, CheckedProgram, IntExpr, Stmt as CheckedStmt};
 use kava_vocab::{BinOp, Id, IntegerType, PrimaryMap, Relation};
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
@@ -17,6 +17,12 @@ impl Id for IntValue {
     }
 }
 
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum LowerArg {
+    Int(IntValue),
+    Array(ArrayRef),
+}
+
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum Op {
     ConstBits(u64),
@@ -27,9 +33,15 @@ pub enum Op {
         left: IntValue,
         right: IntValue,
     },
+    ArrayGet {
+        array: ArrayRef,
+        elem_ty: IntegerType,
+        index: IntValue,
+    },
+    ArrayLen(ArrayRef),
     Call {
         func: FuncId,
-        args: Vec<IntValue>,
+        args: Vec<LowerArg>,
     },
 }
 
@@ -46,6 +58,22 @@ pub enum Cond {
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum Stmt {
     Def(IntValue, Op),
+    InitArray {
+        id: ArrayGlobalId,
+        elem_ty: IntegerType,
+        elements: Vec<IntValue>,
+    },
+    ArraySet {
+        array: ArrayRef,
+        elem_ty: IntegerType,
+        index: IntValue,
+        value: IntValue,
+    },
+    ArrayPush {
+        array: ArrayRef,
+        elem_ty: IntegerType,
+        value: IntValue,
+    },
     IfElse {
         cond: Cond,
         then_stmts: Vec<Stmt>,
@@ -76,7 +104,7 @@ pub enum Stmt {
     Return(Option<IntValue>),
     CallVoid {
         func: FuncId,
-        args: Vec<IntValue>,
+        args: Vec<LowerArg>,
     },
     Print {
         ty: IntegerType,
@@ -86,8 +114,9 @@ pub enum Stmt {
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct LowerFunc {
-    pub param_count: usize,
+    pub params: Vec<ParamSlot>,
     pub local_count: usize,
+    pub array_param_count: usize,
     pub returns_value: bool,
     pub value_count: usize,
     pub body: Vec<Stmt>,
@@ -96,6 +125,7 @@ pub struct LowerFunc {
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct LowerProgram {
     pub global_count: usize,
+    pub array_count: usize,
     pub funcs: Vec<LowerFunc>,
     pub main_value_count: usize,
     pub stmts: Vec<Stmt>,
@@ -115,6 +145,19 @@ fn lower_cond(cond: &BoolExpr, values: &mut PrimaryMap<IntValue, ()>, out: &mut 
             right: lower_int(right, values, out),
         },
     }
+}
+
+fn lower_args(
+    args: &[ArgExpr],
+    values: &mut PrimaryMap<IntValue, ()>,
+    out: &mut Vec<Stmt>,
+) -> Vec<LowerArg> {
+    args.iter()
+        .map(|arg| match arg {
+            ArgExpr::Int(expr) => LowerArg::Int(lower_int(expr, values, out)),
+            ArgExpr::Array(array_ref) => LowerArg::Array(*array_ref),
+        })
+        .collect()
 }
 
 fn lower_int(
@@ -153,6 +196,28 @@ fn lower_int(
             ));
             id
         }
+        IntExpr::ArrayGet {
+            array,
+            elem_ty,
+            index,
+        } => {
+            let idx = lower_int(index, values, out);
+            let id = values.push(());
+            out.push(Stmt::Def(
+                id,
+                Op::ArrayGet {
+                    array: *array,
+                    elem_ty: *elem_ty,
+                    index: idx,
+                },
+            ));
+            id
+        }
+        IntExpr::ArrayLen { array } => {
+            let id = values.push(());
+            out.push(Stmt::Def(id, Op::ArrayLen(*array)));
+            id
+        }
         IntExpr::If {
             ty: _,
             cond,
@@ -176,8 +241,7 @@ fn lower_int(
             dst
         }
         IntExpr::Call { func, ty: _, args } => {
-            let lowered_args: Vec<IntValue> =
-                args.iter().map(|a| lower_int(a, values, out)).collect();
+            let lowered_args = lower_args(args, values, out);
             let id = values.push(());
             out.push(Stmt::Def(
                 id,
@@ -201,6 +265,46 @@ fn lower_stmts(
             CheckedStmt::Bind(var, expr) | CheckedStmt::Assign(var, expr) => {
                 let value = lower_int(expr, values, out);
                 out.push(Stmt::StoreVar(*var, value));
+            }
+            CheckedStmt::InitArray {
+                id,
+                elem_ty,
+                elements,
+            } => {
+                let elems: Vec<IntValue> =
+                    elements.iter().map(|e| lower_int(e, values, out)).collect();
+                out.push(Stmt::InitArray {
+                    id: *id,
+                    elem_ty: *elem_ty,
+                    elements: elems,
+                });
+            }
+            CheckedStmt::ArraySet {
+                array,
+                elem_ty,
+                index,
+                value,
+            } => {
+                let idx = lower_int(index, values, out);
+                let val = lower_int(value, values, out);
+                out.push(Stmt::ArraySet {
+                    array: *array,
+                    elem_ty: *elem_ty,
+                    index: idx,
+                    value: val,
+                });
+            }
+            CheckedStmt::ArrayPush {
+                array,
+                elem_ty,
+                value,
+            } => {
+                let val = lower_int(value, values, out);
+                out.push(Stmt::ArrayPush {
+                    array: *array,
+                    elem_ty: *elem_ty,
+                    value: val,
+                });
             }
             CheckedStmt::While { cond, body } => {
                 let mut cond_stmts = Vec::new();
@@ -253,8 +357,7 @@ fn lower_stmts(
                 out.push(Stmt::Return(val));
             }
             CheckedStmt::CallVoid { func, args } => {
-                let lowered_args: Vec<IntValue> =
-                    args.iter().map(|a| lower_int(a, values, out)).collect();
+                let lowered_args = lower_args(args, values, out);
                 out.push(Stmt::CallVoid {
                     func: *func,
                     args: lowered_args,
@@ -276,8 +379,9 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
         let mut body = Vec::new();
         lower_stmts(&func.body, &mut values, &mut body);
         funcs.push(LowerFunc {
-            param_count: func.params.len(),
+            params: func.params.clone(),
             local_count: func.local_count,
+            array_param_count: func.array_param_count,
             returns_value: func.ret_ty.is_some(),
             value_count: values.len(),
             body,
@@ -290,6 +394,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
 
     LowerProgram {
         global_count: program.global_count,
+        array_count: program.array_count,
         funcs,
         main_value_count: main_values.len(),
         stmts,
@@ -304,9 +409,11 @@ mod tests {
     fn lowers_void_return_and_statement_call() {
         let checked = CheckedProgram {
             global_count: 0,
+            array_count: 0,
             funcs: vec![kava_check::FuncDef {
                 params: vec![],
                 local_count: 0,
+                array_param_count: 0,
                 ret_ty: None,
                 body: vec![CheckedStmt::Return(None)],
             }],

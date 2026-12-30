@@ -40,9 +40,47 @@ impl Id for LocalId {
 }
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub struct ArrayGlobalId(u32);
+
+impl Id for ArrayGlobalId {
+    fn from_index(index: usize) -> Self {
+        Self(u32::try_from(index).expect("array global id fits in u32"))
+    }
+
+    fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub struct ArrayParamId(u32);
+
+impl Id for ArrayParamId {
+    fn from_index(index: usize) -> Self {
+        Self(u32::try_from(index).expect("array param id fits in u32"))
+    }
+
+    fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum Var {
     Global(GlobalId),
     Local(LocalId),
+}
+
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum ArrayRef {
+    Global(ArrayGlobalId),
+    Param(ArrayParamId),
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
+pub enum ArgExpr {
+    Int(IntExpr),
+    Array(ArrayRef),
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -64,7 +102,15 @@ pub enum IntExpr {
     Call {
         func: FuncId,
         ty: IntegerType,
-        args: Vec<IntExpr>,
+        args: Vec<ArgExpr>,
+    },
+    ArrayGet {
+        array: ArrayRef,
+        elem_ty: IntegerType,
+        index: Box<IntExpr>,
+    },
+    ArrayLen {
+        array: ArrayRef,
     },
 }
 
@@ -76,6 +122,8 @@ impl IntExpr {
             | IntExpr::Binary { ty, .. }
             | IntExpr::If { ty, .. }
             | IntExpr::Call { ty, .. } => *ty,
+            IntExpr::ArrayGet { elem_ty, .. } => *elem_ty,
+            IntExpr::ArrayLen { .. } => IntegerType::I64,
         }
     }
 }
@@ -90,10 +138,17 @@ pub enum BoolExpr {
     },
 }
 
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum ParamSlot {
+    Int(LocalId),
+    Array(ArrayParamId),
+}
+
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct FuncDef {
-    pub params: Vec<LocalId>,
+    pub params: Vec<ParamSlot>,
     pub local_count: usize,
+    pub array_param_count: usize,
     pub ret_ty: Option<IntegerType>,
     pub body: Vec<Stmt>,
 }
@@ -102,6 +157,22 @@ pub struct FuncDef {
 pub enum Stmt {
     Bind(Var, IntExpr),
     Assign(Var, IntExpr),
+    InitArray {
+        id: ArrayGlobalId,
+        elem_ty: IntegerType,
+        elements: Vec<IntExpr>,
+    },
+    ArraySet {
+        array: ArrayRef,
+        elem_ty: IntegerType,
+        index: IntExpr,
+        value: IntExpr,
+    },
+    ArrayPush {
+        array: ArrayRef,
+        elem_ty: IntegerType,
+        value: IntExpr,
+    },
     While {
         cond: BoolExpr,
         body: Vec<Stmt>,
@@ -122,7 +193,7 @@ pub enum Stmt {
     Return(Option<IntExpr>),
     CallVoid {
         func: FuncId,
-        args: Vec<IntExpr>,
+        args: Vec<ArgExpr>,
     },
     PrintLine(IntExpr),
 }
@@ -130,6 +201,7 @@ pub enum Stmt {
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct CheckedProgram {
     pub global_count: usize,
+    pub array_count: usize,
     pub funcs: Vec<FuncDef>,
     pub stmts: Vec<Stmt>,
 }

@@ -1,6 +1,7 @@
 #![deny(dead_code, unused, unreachable_patterns)]
 
 mod arith;
+mod arrays;
 mod elf;
 mod encode;
 mod ir;
@@ -25,6 +26,7 @@ mod tests {
     fn emits_elf64_header() {
         let program = LowerProgram {
             global_count: 0,
+            array_count: 0,
             funcs: vec![],
             main_value_count: 1,
             stmts: vec![

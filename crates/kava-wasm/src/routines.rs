@@ -1,32 +1,45 @@
 use kava_vocab::{IntegerType, Trap};
 
 use crate::leb::{
-    call, encode_func_body, i32_const, i32_store, i32_store8, i64_const, leb_u32, local_get,
-    local_set, VAL_I32, VAL_I64, VOID,
+    call, encode_func_body, global_get, global_set, i32_const, i32_store, i32_store8, i64_const,
+    leb_u32, local_get, local_set, VAL_I32, VAL_I64, VOID,
 };
 
 pub(crate) const TRAP_STRIDE: u32 = 32;
-pub(crate) const IOVEC_ADDR: u32 = 256;
-pub(crate) const NWRITTEN_ADDR: u32 = 264;
-const DIGIT_BUF_END: u32 = 320; // [288..320)
-pub(crate) const EXTRA_DATA_BASE: u32 = 320;
+pub(crate) const IOVEC_ADDR: u32 = 320;
+pub(crate) const NWRITTEN_ADDR: u32 = 328;
+const DIGIT_BUF_END: u32 = 384; // [352..384)
+pub(crate) const EXTRA_DATA_BASE: u32 = 384;
+pub(crate) const ARRAY_HEADERS_BASE: u32 = 65536;
+pub(crate) const ARRAY_HEADER_BYTES: u32 = 12; // [ptr: i32, len: i32, cap: i32]
+
+// Global indices:
+//   0: depth (i32)
+//   1: heap bump pointer (i32)
+//   2..: user globals (i64)
+pub(crate) const GLOBAL_DEPTH: u32 = 0;
+pub(crate) const GLOBAL_HEAP: u32 = 1;
+pub(crate) const GLOBAL_USER_BASE: u32 = 2;
 
 // Function indices:
-//   0: import fd_write(i32, i32, i32, i32) -> i32
-//   1: import proc_exit(i32) -> ()
-//   2..9: trap_fn(Trap::ALL[0..7]) -> ()
-//   9: write_bytes(ptr: i32, len: i32, fd: i32) -> ()
-//   10: print_signed(val: i64, fd: i32, newline: i32) -> ()
-//   11: print_unsigned(val: i64, fd: i32, newline: i32) -> ()
-//   12..12+N: user functions(i64) -> i64
-//   12+N: _start() -> ()
+//   0: import fd_write
+//   1: import proc_exit
+//   2..11: trap_fn(Trap::ALL[0..9])
+//   11: write_bytes(ptr, len, fd)
+//   12: print_signed(val, fd, nl)
+//   13: print_unsigned(val, fd, nl)
+//   14: alloc_bytes(bytes: i32) -> i32
+//   15: array_push(hdr: i32, elem_size: i32, val: i64) -> ()
+//   16..: user functions
 pub(crate) const FN_FD_WRITE: u32 = 0;
 pub(crate) const FN_PROC_EXIT: u32 = 1;
 pub(crate) const FN_TRAP_BASE: u32 = 2;
 pub(crate) const FN_WRITE_BYTES: u32 = FN_TRAP_BASE + Trap::ALL.len() as u32;
 pub(crate) const FN_PRINT_SIGNED: u32 = FN_WRITE_BYTES + 1;
 pub(crate) const FN_PRINT_UNSIGNED: u32 = FN_WRITE_BYTES + 2;
-pub(crate) const FN_USER_BASE: u32 = FN_WRITE_BYTES + 3;
+pub(crate) const FN_ALLOC_BYTES: u32 = FN_WRITE_BYTES + 3;
+pub(crate) const FN_ARRAY_PUSH: u32 = FN_WRITE_BYTES + 4;
+pub(crate) const FN_USER_BASE: u32 = FN_WRITE_BYTES + 5;
 
 pub(crate) fn fn_trap(trap: Trap) -> u32 {
     FN_TRAP_BASE + u32::try_from(trap.index()).expect("trap index fits u32")
@@ -44,8 +57,34 @@ pub(crate) fn trap_msg_addr(trap: Trap) -> u32 {
     u32::try_from(trap.index()).expect("trap index fits u32") * TRAP_STRIDE
 }
 
+pub(crate) fn i32_load(code: &mut Vec<u8>, offset: u32) {
+    code.push(0x28);
+    leb_u32(code, 2);
+    leb_u32(code, offset);
+}
+
+pub(crate) fn emit_elem_load(code: &mut Vec<u8>, ty: IntegerType) {
+    match ty {
+        IntegerType::U8 => code.push(0x31), // i64.load8_u
+        IntegerType::U32 => code.push(0x35), // i64.load32_u
+        IntegerType::I32 => code.push(0x34), // i64.load32_s
+        IntegerType::U64 | IntegerType::I64 => code.push(0x29), // i64.load
+    }
+    leb_u32(code, 0); // align 1 (always safe)
+    leb_u32(code, 0);
+}
+
+pub(crate) fn emit_elem_store(code: &mut Vec<u8>, ty: IntegerType) {
+    match ty {
+        IntegerType::U8 => code.push(0x3c), // i64.store8
+        IntegerType::U32 | IntegerType::I32 => code.push(0x3e), // i64.store32
+        IntegerType::U64 | IntegerType::I64 => code.push(0x37), // i64.store
+    }
+    leb_u32(code, 0);
+    leb_u32(code, 0);
+}
+
 pub(crate) fn build_write_bytes() -> Vec<u8> {
-    // params: 0 ptr (i32), 1 len (i32), 2 fd (i32)
     let mut code = Vec::new();
     i32_const(&mut code, IOVEC_ADDR);
     local_get(&mut code, 0);
@@ -58,7 +97,7 @@ pub(crate) fn build_write_bytes() -> Vec<u8> {
     i32_const(&mut code, 1);
     i32_const(&mut code, NWRITTEN_ADDR);
     call(&mut code, FN_FD_WRITE);
-    code.push(0x1a); // drop
+    code.push(0x1a);
     encode_func_body(&[], &code)
 }
 
@@ -67,17 +106,190 @@ pub(crate) fn build_trap_fn(trap: Trap) -> Vec<u8> {
     let mut code = Vec::new();
     i32_const(&mut code, trap_msg_addr(trap));
     i32_const(&mut code, msg_len);
-    i32_const(&mut code, 2); // stderr
+    i32_const(&mut code, 2);
     call(&mut code, FN_WRITE_BYTES);
     i32_const(&mut code, u32::try_from(trap.status()).expect("status fits u32"));
     call(&mut code, FN_PROC_EXIT);
-    code.push(0x00); // unreachable
+    code.push(0x00);
     encode_func_body(&[], &code)
 }
 
+pub(crate) fn build_alloc_bytes() -> Vec<u8> {
+    // param 0: bytes (i32)
+    // locals: 1 ptr (i32), 2 next (i32), 3 cur_bytes (i32), 4 need_pages (i32)
+    let mut code = Vec::new();
+    // ptr = (heap + 7) & !7
+    global_get(&mut code, GLOBAL_HEAP);
+    i32_const(&mut code, 7);
+    code.push(0x6a); // add
+    i32_const(&mut code, !7u32);
+    code.push(0x71); // and
+    local_set(&mut code, 1);
+    // next = ptr + bytes (check wrap)
+    local_get(&mut code, 1);
+    local_get(&mut code, 0);
+    code.push(0x6a);
+    local_set(&mut code, 2);
+    local_get(&mut code, 2);
+    local_get(&mut code, 1);
+    code.push(0x49); // i32.lt_u
+    code.push(0x04);
+    code.push(VOID);
+    call(&mut code, fn_trap(Trap::OutOfMemory));
+    code.push(0x0b);
+    // cur_bytes = memory.size * 65536
+    code.push(0x3f);
+    code.push(0x00);
+    i32_const(&mut code, 65536);
+    code.push(0x6c); // mul
+    local_set(&mut code, 3);
+    // if next > cur_bytes { grow }
+    local_get(&mut code, 2);
+    local_get(&mut code, 3);
+    code.push(0x4b); // i32.gt_u
+    code.push(0x04);
+    code.push(VOID);
+    local_get(&mut code, 2);
+    local_get(&mut code, 3);
+    code.push(0x6b); // sub
+    i32_const(&mut code, 65535);
+    code.push(0x6a);
+    i32_const(&mut code, 65536);
+    code.push(0x6e); // div_u
+    local_set(&mut code, 4);
+    local_get(&mut code, 4);
+    code.push(0x40); // memory.grow
+    code.push(0x00);
+    i32_const(&mut code, u32::MAX);
+    code.push(0x46); // eq -1
+    code.push(0x04);
+    code.push(VOID);
+    call(&mut code, fn_trap(Trap::OutOfMemory));
+    code.push(0x0b);
+    code.push(0x0b);
+    local_get(&mut code, 2);
+    global_set(&mut code, GLOBAL_HEAP);
+    local_get(&mut code, 1);
+    encode_func_body(&[(4, VAL_I32)], &code)
+}
+
+pub(crate) fn build_array_push() -> Vec<u8> {
+    // params: 0 hdr (i32), 1 elem_size (i32), 2 val (i64)
+    // locals: 3 len, 4 cap, 5 old_ptr, 6 new_cap, 7 new_ptr, 8 bytes, 9 i
+    const HDR: u32 = 0;
+    const ESZ: u32 = 1;
+    const VAL: u32 = 2;
+    const LEN: u32 = 3;
+    const CAP: u32 = 4;
+    const OLD_PTR: u32 = 5;
+    const NEW_CAP: u32 = 6;
+    const NEW_PTR: u32 = 7;
+    const BYTES: u32 = 8;
+    const IDX: u32 = 9;
+
+    let mut fixed = Vec::new();
+    local_get(&mut fixed, HDR); i32_load(&mut fixed, 0); local_set(&mut fixed, OLD_PTR);
+    local_get(&mut fixed, HDR); i32_load(&mut fixed, 4); local_set(&mut fixed, LEN);
+    local_get(&mut fixed, HDR); i32_load(&mut fixed, 8); local_set(&mut fixed, CAP);
+    local_get(&mut fixed, LEN);
+    local_get(&mut fixed, CAP);
+    fixed.push(0x46);
+    fixed.push(0x04);
+    fixed.push(VOID);
+    local_get(&mut fixed, CAP);
+    i32_const(&mut fixed, 0);
+    fixed.push(0x46);
+    fixed.push(0x04);
+    fixed.push(VAL_I32);
+    i32_const(&mut fixed, 4);
+    fixed.push(0x05);
+    local_get(&mut fixed, CAP);
+    i32_const(&mut fixed, 2);
+    fixed.push(0x6c);
+    fixed.push(0x0b);
+    local_set(&mut fixed, NEW_CAP);
+    local_get(&mut fixed, NEW_CAP);
+    local_get(&mut fixed, ESZ);
+    fixed.push(0x6c);
+    call(&mut fixed, FN_ALLOC_BYTES);
+    local_set(&mut fixed, NEW_PTR);
+    local_get(&mut fixed, LEN);
+    local_get(&mut fixed, ESZ);
+    fixed.push(0x6c);
+    local_set(&mut fixed, BYTES);
+    i32_const(&mut fixed, 0);
+    local_set(&mut fixed, IDX);
+    fixed.push(0x02); fixed.push(VOID);
+    fixed.push(0x03); fixed.push(VOID);
+    local_get(&mut fixed, IDX);
+    local_get(&mut fixed, BYTES);
+    fixed.push(0x4d);
+    fixed.push(0x0d); leb_u32(&mut fixed, 1);
+    local_get(&mut fixed, NEW_PTR);
+    local_get(&mut fixed, IDX);
+    fixed.push(0x6a);
+    local_get(&mut fixed, OLD_PTR);
+    local_get(&mut fixed, IDX);
+    fixed.push(0x6a);
+    fixed.push(0x2d); leb_u32(&mut fixed, 0); leb_u32(&mut fixed, 0);
+    i32_store8(&mut fixed, 0);
+    local_get(&mut fixed, IDX);
+    i32_const(&mut fixed, 1);
+    fixed.push(0x6a);
+    local_set(&mut fixed, IDX);
+    fixed.push(0x0c); leb_u32(&mut fixed, 0);
+    fixed.push(0x0b); fixed.push(0x0b);
+    local_get(&mut fixed, HDR);
+    local_get(&mut fixed, NEW_PTR);
+    i32_store(&mut fixed, 0);
+    local_get(&mut fixed, HDR);
+    local_get(&mut fixed, NEW_CAP);
+    i32_store(&mut fixed, 8);
+    local_get(&mut fixed, NEW_PTR);
+    local_set(&mut fixed, OLD_PTR);
+    fixed.push(0x0b);
+
+    local_get(&mut fixed, ESZ);
+    i32_const(&mut fixed, 1);
+    fixed.push(0x46);
+    fixed.push(0x04); fixed.push(VOID);
+    local_get(&mut fixed, OLD_PTR);
+    local_get(&mut fixed, LEN);
+    fixed.push(0x6a);
+    local_get(&mut fixed, VAL);
+    emit_elem_store(&mut fixed, IntegerType::U8);
+    fixed.push(0x05);
+    local_get(&mut fixed, ESZ);
+    i32_const(&mut fixed, 4);
+    fixed.push(0x46);
+    fixed.push(0x04); fixed.push(VOID);
+    local_get(&mut fixed, OLD_PTR);
+    local_get(&mut fixed, LEN);
+    i32_const(&mut fixed, 4);
+    fixed.push(0x6c);
+    fixed.push(0x6a);
+    local_get(&mut fixed, VAL);
+    emit_elem_store(&mut fixed, IntegerType::U32);
+    fixed.push(0x05);
+    local_get(&mut fixed, OLD_PTR);
+    local_get(&mut fixed, LEN);
+    i32_const(&mut fixed, 8);
+    fixed.push(0x6c);
+    fixed.push(0x6a);
+    local_get(&mut fixed, VAL);
+    emit_elem_store(&mut fixed, IntegerType::U64);
+    fixed.push(0x0b);
+    fixed.push(0x0b);
+
+    local_get(&mut fixed, HDR);
+    local_get(&mut fixed, LEN);
+    i32_const(&mut fixed, 1);
+    fixed.push(0x6a);
+    i32_store(&mut fixed, 4);
+    encode_func_body(&[(7, VAL_I32)], &fixed)
+}
+
 pub(crate) fn build_print_fn(signed: bool) -> Vec<u8> {
-    // params: 0 val (i64), 1 fd (i32), 2 newline (i32)
-    // locals: 3 pos (i32), 4 neg (i32), 5 mag (i64)
     const VAL: u32 = 0;
     const FD: u32 = 1;
     const NL: u32 = 2;
@@ -89,7 +301,6 @@ pub(crate) fn build_print_fn(signed: bool) -> Vec<u8> {
     i32_const(&mut code, DIGIT_BUF_END);
     local_set(&mut code, POS);
 
-    // if newline != 0 { pos -= 1; mem[pos] = '\n'; }
     local_get(&mut code, NL);
     code.push(0x04);
     code.push(VOID);
@@ -105,7 +316,7 @@ pub(crate) fn build_print_fn(signed: bool) -> Vec<u8> {
     if signed {
         local_get(&mut code, VAL);
         i64_const(&mut code, 0);
-        code.push(0x53); // i64.lt_s
+        code.push(0x53);
         local_set(&mut code, NEG);
 
         local_get(&mut code, NEG);
@@ -113,7 +324,7 @@ pub(crate) fn build_print_fn(signed: bool) -> Vec<u8> {
         code.push(VAL_I64);
         i64_const(&mut code, 0);
         local_get(&mut code, VAL);
-        code.push(0x7d); // i64.sub
+        code.push(0x7d);
         code.push(0x05);
         local_get(&mut code, VAL);
         code.push(0x0b);
@@ -125,7 +336,7 @@ pub(crate) fn build_print_fn(signed: bool) -> Vec<u8> {
         local_set(&mut code, MAG);
     }
 
-    code.push(0x03); // loop
+    code.push(0x03);
     code.push(VOID);
     local_get(&mut code, POS);
     i32_const(&mut code, 1);
@@ -134,18 +345,18 @@ pub(crate) fn build_print_fn(signed: bool) -> Vec<u8> {
     local_get(&mut code, POS);
     local_get(&mut code, MAG);
     i64_const(&mut code, 10);
-    code.push(0x82); // i64.rem_u
-    code.push(0xa7); // i32.wrap_i64
+    code.push(0x82);
+    code.push(0xa7);
     i32_const(&mut code, u32::from(b'0'));
     code.push(0x6a);
     i32_store8(&mut code, 0);
     local_get(&mut code, MAG);
     i64_const(&mut code, 10);
-    code.push(0x80); // i64.div_u
+    code.push(0x80);
     local_set(&mut code, MAG);
     local_get(&mut code, MAG);
     i64_const(&mut code, 0);
-    code.push(0x52); // i64.ne
+    code.push(0x52);
     code.push(0x0d);
     leb_u32(&mut code, 0);
     code.push(0x0b);

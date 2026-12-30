@@ -1,8 +1,20 @@
 use kava_vocab::{expect_prefix, Id, Trap, DEPTH_LIMIT};
 
 use crate::arith::{emit_binary, emit_branch_if_false, emit_load_rbp_slot, emit_store_rbp_slot};
+use crate::arrays;
+use crate::elf::DATA_VADDR;
 use crate::encode::CodeBuf;
-use crate::ir::{Instr, Program};
+use crate::ir::{Instr, Program, SlotOrHeader};
+
+struct EmitCtx<'a> {
+    func_labels: &'a [usize],
+    print_signed: usize,
+    print_unsigned: usize,
+    alloc_label: usize,
+    push_label: usize,
+    trap_labels: &'a [usize],
+    data_blobs: Vec<(usize, Vec<u8>)>,
+}
 
 fn emit_write_literal(buf: &mut CodeBuf, fd: u32, text: &[u8], data_blobs: &mut Vec<(usize, Vec<u8>)>) {
     let label = buf.new_label();
@@ -18,15 +30,8 @@ fn emit_write_literal(buf: &mut CodeBuf, fd: u32, text: &[u8], data_blobs: &mut 
     data_blobs.push((label, text.to_vec()));
 }
 
-fn emit_instrs(
-    buf: &mut CodeBuf,
-    instrs: &[Instr],
-    func_labels: &[usize],
-    print_signed: usize,
-    print_unsigned: usize,
-    trap_labels: &[usize],
-    data_blobs: &mut Vec<(usize, Vec<u8>)>,
-) {
+fn emit_instrs(buf: &mut CodeBuf, instrs: &[Instr], arr_base_slot: u32, ctx: &mut EmitCtx<'_>) {
+    let oob_label = ctx.trap_labels[Trap::IndexOutOfBounds.index()];
     for instr in instrs {
         match instr {
             Instr::MovImm64 { bits } => {
@@ -41,7 +46,80 @@ fn emit_instrs(
                 lhs_slot,
                 rhs_slot,
             } => {
-                emit_binary(buf, *op, *ty, *lhs_slot, *rhs_slot, trap_labels);
+                emit_binary(buf, *op, *ty, *lhs_slot, *rhs_slot, ctx.trap_labels);
+            }
+            Instr::InitArray {
+                id,
+                elem_ty,
+                elem_slots,
+            } => {
+                let count = i32::try_from(elem_slots.len()).expect("array literal len fits i32");
+                if count > 0 {
+                    let esz = elem_ty.byte_size();
+                    let bytes = (elem_slots.len() as u64) * (esz as u64);
+                    buf.emit_bytes(&[0x48, 0xbf]); // mov rdi, bytes
+                    buf.emit_i64(bytes as i64);
+                    buf.emit_rel32(&[0xe8], ctx.alloc_label); // rax = ptr
+                    buf.emit_bytes(&[0x48, 0xbb]); // mov rbx, header_vaddr
+                    buf.emit_i64(arrays::array_header_vaddr(id.index()) as i64);
+                    buf.emit_bytes(&[0x48, 0x89, 0x03]); // mov [rbx], rax
+                    buf.emit_bytes(&[0x48, 0xc7, 0x43, 0x08]); // mov qword [rbx+8], count
+                    buf.emit_bytes(&count.to_le_bytes());
+                    buf.emit_bytes(&[0x48, 0xc7, 0x43, 0x10]); // mov qword [rbx+16], count
+                    buf.emit_bytes(&count.to_le_bytes());
+                    buf.emit_bytes(&[0x48, 0x89, 0xc7]); // mov rdi, rax
+                    for (i, slot) in elem_slots.iter().enumerate() {
+                        emit_load_rbp_slot(buf, *slot);
+                        arrays::emit_elem_store_rax(buf, *elem_ty);
+                        if i + 1 < elem_slots.len() {
+                            buf.emit_bytes(&[0x48, 0x83, 0xc7, esz as u8]); // add rdi, esz
+                        }
+                    }
+                } else {
+                    buf.emit_bytes(&[0x48, 0xbb]); // mov rbx, header_vaddr
+                    buf.emit_i64(arrays::array_header_vaddr(id.index()) as i64);
+                    buf.emit_bytes(&[0x48, 0xc7, 0x03]); // mov qword [rbx], 0
+                    buf.emit_u32(0);
+                    buf.emit_bytes(&[0x48, 0xc7, 0x43, 0x08]); // mov qword [rbx+8], 0
+                    buf.emit_u32(0);
+                    buf.emit_bytes(&[0x48, 0xc7, 0x43, 0x10]); // mov qword [rbx+16], 0
+                    buf.emit_u32(0);
+                }
+            }
+            Instr::ArrayGet {
+                array,
+                elem_ty,
+                idx_slot,
+            } => {
+                arrays::emit_elem_addr_rdi(buf, *array, *elem_ty, *idx_slot, arr_base_slot, oob_label);
+                arrays::emit_elem_load_rax(buf, *elem_ty);
+            }
+            Instr::ArrayLen { array } => {
+                arrays::emit_load_header_rbx(buf, *array, arr_base_slot);
+                buf.emit_bytes(&[0x48, 0x8b, 0x43, 0x08]); // mov rax, [rbx + 8]
+            }
+            Instr::ArraySet {
+                array,
+                elem_ty,
+                idx_slot,
+                val_slot,
+            } => {
+                arrays::emit_elem_addr_rdi(buf, *array, *elem_ty, *idx_slot, arr_base_slot, oob_label);
+                emit_load_rbp_slot(buf, *val_slot);
+                arrays::emit_elem_store_rax(buf, *elem_ty);
+            }
+            Instr::ArrayPush {
+                array,
+                elem_ty,
+                val_slot,
+            } => {
+                arrays::emit_load_header_rbx(buf, *array, arr_base_slot);
+                buf.emit_bytes(&[0xbf]); // mov edi, elem_size
+                buf.emit_u32(elem_ty.byte_size() as u32);
+                let disp = -i32::try_from(*val_slot).expect("slot fits i32");
+                buf.emit_bytes(&[0x4c, 0x8b, 0x95]); // mov r10, [rbp - val_slot]
+                buf.emit_bytes(&disp.to_le_bytes());
+                buf.emit_rel32(&[0xe8], ctx.push_label);
             }
             Instr::IfElse {
                 rel,
@@ -57,12 +135,12 @@ fn emit_instrs(
                 let else_label = buf.new_label();
                 let after_label = buf.new_label();
                 emit_branch_if_false(buf, *rel, *ty, *lhs_slot, *rhs_slot, else_label);
-                emit_instrs(buf, then_body, func_labels, print_signed, print_unsigned, trap_labels, data_blobs);
+                emit_instrs(buf, then_body, arr_base_slot, ctx);
                 emit_load_rbp_slot(buf, *then_result_slot);
                 emit_store_rbp_slot(buf, *dst_slot);
                 buf.emit_rel32(&[0xe9], after_label);
                 buf.bind_label(else_label);
-                emit_instrs(buf, else_body, func_labels, print_signed, print_unsigned, trap_labels, data_blobs);
+                emit_instrs(buf, else_body, arr_base_slot, ctx);
                 emit_load_rbp_slot(buf, *else_result_slot);
                 emit_store_rbp_slot(buf, *dst_slot);
                 buf.bind_label(after_label);
@@ -78,13 +156,13 @@ fn emit_instrs(
                 let else_label = buf.new_label();
                 let after_label = buf.new_label();
                 emit_branch_if_false(buf, *rel, *ty, *lhs_slot, *rhs_slot, else_label);
-                emit_instrs(buf, then_body, func_labels, print_signed, print_unsigned, trap_labels, data_blobs);
+                emit_instrs(buf, then_body, arr_base_slot, ctx);
                 if else_body.is_empty() {
                     buf.bind_label(else_label);
                 } else {
                     buf.emit_rel32(&[0xe9], after_label);
                     buf.bind_label(else_label);
-                    emit_instrs(buf, else_body, func_labels, print_signed, print_unsigned, trap_labels, data_blobs);
+                    emit_instrs(buf, else_body, arr_base_slot, ctx);
                     buf.bind_label(after_label);
                 }
             }
@@ -99,9 +177,9 @@ fn emit_instrs(
                 let loop_label = buf.new_label();
                 let after_label = buf.new_label();
                 buf.bind_label(loop_label);
-                emit_instrs(buf, cond_body, func_labels, print_signed, print_unsigned, trap_labels, data_blobs);
+                emit_instrs(buf, cond_body, arr_base_slot, ctx);
                 emit_branch_if_false(buf, *rel, *ty, *lhs_slot, *rhs_slot, after_label);
-                emit_instrs(buf, body, func_labels, print_signed, print_unsigned, trap_labels, data_blobs);
+                emit_instrs(buf, body, arr_base_slot, ctx);
                 buf.emit_rel32(&[0xe9], loop_label);
                 buf.bind_label(after_label);
             }
@@ -115,23 +193,23 @@ fn emit_instrs(
             } => {
                 let fail_label = buf.new_label();
                 let ok_label = buf.new_label();
-                let print_fn = if ty.is_signed() { print_signed } else { print_unsigned };
+                let print_fn = if ty.is_signed() { ctx.print_signed } else { ctx.print_unsigned };
                 emit_branch_if_false(buf, *rel, *ty, *lhs_slot, *rhs_slot, fail_label);
                 buf.emit_rel32(&[0xe9], ok_label);
                 buf.bind_label(fail_label);
 
                 let prefix = expect_prefix(*line, *column);
-                emit_write_literal(buf, 2, prefix.as_bytes(), data_blobs);
+                emit_write_literal(buf, 2, prefix.as_bytes(), &mut ctx.data_blobs);
                 emit_load_rbp_slot(buf, *lhs_slot);
                 buf.emit_bytes(&[0xbf]); buf.emit_u32(2);
                 buf.emit_bytes(&[0x41, 0xb9]); buf.emit_u32(0);
                 buf.emit_rel32(&[0xe8], print_fn);
-                emit_write_literal(buf, 2, rel.expect_middle().as_bytes(), data_blobs);
+                emit_write_literal(buf, 2, rel.expect_middle().as_bytes(), &mut ctx.data_blobs);
                 emit_load_rbp_slot(buf, *rhs_slot);
                 buf.emit_bytes(&[0xbf]); buf.emit_u32(2);
                 buf.emit_bytes(&[0x41, 0xb9]); buf.emit_u32(0);
                 buf.emit_rel32(&[0xe8], print_fn);
-                emit_write_literal(buf, 2, b"\n", data_blobs);
+                emit_write_literal(buf, 2, b"\n", &mut ctx.data_blobs);
                 buf.emit_bytes(&[0xb8]); buf.emit_u32(60);
                 buf.emit_bytes(&[0xbf]); buf.emit_u32(1);
                 buf.emit_bytes(&[0x0f, 0x05]);
@@ -147,21 +225,29 @@ fn emit_instrs(
                 buf.emit_bytes(&[0x49, 0xff, 0xcf]); // dec r15
                 buf.emit_bytes(&[0xc3]); // ret
             }
-            Instr::Call { func, arg_slots } => {
-                for slot in arg_slots {
-                    let disp = -i32::try_from(*slot).expect("slot fits i32");
-                    buf.emit_bytes(&[0xff, 0xb5]); // push qword [rbp - slot]
-                    buf.emit_bytes(&disp.to_le_bytes());
+            Instr::Call { func, args } => {
+                for arg in args {
+                    match arg {
+                        SlotOrHeader::Slot(slot) => {
+                            let disp = -i32::try_from(*slot).expect("slot fits i32");
+                            buf.emit_bytes(&[0xff, 0xb5]); // push qword [rbp - slot]
+                            buf.emit_bytes(&disp.to_le_bytes());
+                        }
+                        SlotOrHeader::ArrayHeader(arr) => {
+                            arrays::emit_load_header_rbx(buf, *arr, arr_base_slot);
+                            buf.emit_bytes(&[0x53]); // push rbx
+                        }
+                    }
                 }
-                buf.emit_rel32(&[0xe8], func_labels[func.index()]);
-                if !arg_slots.is_empty() {
-                    let bytes = u32::try_from(arg_slots.len() * 8).expect("arg bytes fit u32");
+                buf.emit_rel32(&[0xe8], ctx.func_labels[func.index()]);
+                if !args.is_empty() {
+                    let bytes = u32::try_from(args.len() * 8).expect("arg bytes fit u32");
                     buf.emit_bytes(&[0x48, 0x81, 0xc4]); // add rsp, bytes
                     buf.emit_u32(bytes);
                 }
             }
             Instr::CallPrint { ty, slot } => {
-                let print_fn = if ty.is_signed() { print_signed } else { print_unsigned };
+                let print_fn = if ty.is_signed() { ctx.print_signed } else { ctx.print_unsigned };
                 emit_load_rbp_slot(buf, *slot);
                 buf.emit_bytes(&[0xbf]); buf.emit_u32(1);
                 buf.emit_bytes(&[0x41, 0xb9]); buf.emit_u32(1);
@@ -226,13 +312,29 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
     let func_labels: Vec<usize> = (0..program.funcs.len()).map(|_| buf.new_label()).collect();
     let print_signed = buf.new_label();
     let print_unsigned = buf.new_label();
+    let alloc_label = buf.new_label();
+    let push_label = buf.new_label();
     let trap_labels: Vec<usize> = Trap::ALL.iter().map(|_| buf.new_label()).collect();
-    let mut data_blobs: Vec<(usize, Vec<u8>)> = Vec::new();
+    let mut ctx = EmitCtx {
+        func_labels: &func_labels,
+        print_signed,
+        print_unsigned,
+        alloc_label,
+        push_label,
+        trap_labels: &trap_labels,
+        data_blobs: Vec::new(),
+    };
 
-    buf.emit_bytes(&[0x45, 0x31, 0xff]);
-    buf.emit_bytes(&[0x48, 0x89, 0xe5]);
+    buf.emit_bytes(&[0x45, 0x31, 0xff]); // xor r15d, r15d (depth = 0)
+    // Initialize heap bump pointer at [DATA_VADDR] after global array headers.
+    buf.emit_bytes(&[0x48, 0xb9]); // mov rcx, DATA_VADDR
+    buf.emit_i64(DATA_VADDR as i64);
+    buf.emit_bytes(&[0x48, 0xb8]); // mov rax, heap_start_vaddr
+    buf.emit_i64(arrays::heap_start_vaddr(program.array_count) as i64);
+    buf.emit_bytes(&[0x48, 0x89, 0x01]); // mov [rcx], rax
+    buf.emit_bytes(&[0x48, 0x89, 0xe5]); // mov rbp, rsp
     buf.emit_bytes(&[0x48, 0x81, 0xec]); buf.emit_u32(program.main_frame_bytes);
-    emit_instrs(&mut buf, &program.main_body, &func_labels, print_signed, print_unsigned, &trap_labels, &mut data_blobs);
+    emit_instrs(&mut buf, &program.main_body, 0, &mut ctx);
     buf.emit_bytes(&[0xb8]); buf.emit_u32(60);
     buf.emit_bytes(&[0x31, 0xff]);
     buf.emit_bytes(&[0x0f, 0x05]);
@@ -245,15 +347,15 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
         buf.emit_bytes(&[0x55]);
         buf.emit_bytes(&[0x48, 0x89, 0xe5]);
         buf.emit_bytes(&[0x48, 0x81, 0xec]); buf.emit_u32(func.frame_bytes);
-        for p in 0..func.param_count {
-            let src_off = i32::try_from(16 + (func.param_count - 1 - p) * 8).expect("param off fits i32");
+        let n_params = func.param_slots.len();
+        for (p, &dst_slot) in func.param_slots.iter().enumerate() {
+            let src_off = i32::try_from(16 + (n_params - 1 - p) * 8).expect("param off fits i32");
             buf.emit_bytes(&[0x48, 0x8b, 0x85]); // mov rax, [rbp + src_off]
             buf.emit_bytes(&src_off.to_le_bytes());
-            let dst_slot = u32::try_from((p + 1) * 8).expect("param slot fits u32");
             emit_store_rbp_slot(&mut buf, dst_slot);
         }
 
-        emit_instrs(&mut buf, &func.body, &func_labels, print_signed, print_unsigned, &trap_labels, &mut data_blobs);
+        emit_instrs(&mut buf, &func.body, func.arr_base_slot, &mut ctx);
 
         buf.emit_bytes(&[0x48, 0x89, 0xec]);
         buf.emit_bytes(&[0x5d]);
@@ -269,15 +371,23 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
     emit_print_int_body(&mut buf, false);
     buf.emit_bytes(&[0xc3]);
 
+    buf.bind_label(alloc_label);
+    arrays::emit_alloc_body(&mut buf, trap_labels[Trap::OutOfMemory.index()]);
+    buf.emit_bytes(&[0xc3]);
+
+    buf.bind_label(push_label);
+    arrays::emit_push_body(&mut buf, alloc_label);
+    buf.emit_bytes(&[0xc3]);
+
     for trap in Trap::ALL {
         buf.bind_label(trap_labels[trap.index()]);
-        emit_write_literal(&mut buf, 2, trap.text().as_bytes(), &mut data_blobs);
+        emit_write_literal(&mut buf, 2, trap.text().as_bytes(), &mut ctx.data_blobs);
         buf.emit_bytes(&[0xb8]); buf.emit_u32(60);
         buf.emit_bytes(&[0xbf]); buf.emit_u32(u32::try_from(trap.status()).expect("status fits u32"));
         buf.emit_bytes(&[0x0f, 0x05]);
     }
 
-    for (label, bytes) in data_blobs {
+    for (label, bytes) in ctx.data_blobs {
         buf.bind_label(label);
         buf.emit_bytes(&bytes);
     }

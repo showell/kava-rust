@@ -12,14 +12,18 @@ pub enum Refusal {
     WrongArgumentCount { name: String, expected: usize, found: usize, at: Position },
     LiteralOutOfRange { ty: IntegerType, at: Position },
     TypeMismatch { expected: IntegerType, found: IntegerType, at: Position },
-    ExpectedBool { at: Position },
+    ExpectedArray { name: String, at: Position },
     ExpectedInt { at: Position },
+    ExpectedBool { at: Position },
+    ArrayElemMismatch { expected: IntegerType, found: IntegerType, at: Position },
+    ArrayWhereInt { name: String, at: Position },
     VoidAsValue { name: String, at: Position },
     NonVoidAsStatement { name: String, at: Position },
     ReturnValueInVoid { at: Position },
     MissingReturnValue { at: Position },
     MissingReturn { name: String, at: Position },
     ReturnAtTopLevel { at: Position },
+    ArrayOutsideTopLevel { at: Position },
 }
 
 impl Refusal {
@@ -63,12 +67,27 @@ impl Refusal {
                 at.line,
                 at.column
             ),
-            Refusal::ExpectedBool { at } => format!(
-                "kava: refused: expected a boolean condition (line {}, column {})\n",
+            Refusal::ExpectedArray { name, at } => format!(
+                "kava: refused: `{name}` is not an array (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::ExpectedInt { at } => format!(
                 "kava: refused: expected an integer expression (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ExpectedBool { at } => format!(
+                "kava: refused: expected a boolean condition (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ArrayElemMismatch { expected, found, at } => format!(
+                "kava: refused: expected {}[], got {}[] (line {}, column {})\n",
+                expected.as_str(),
+                found.as_str(),
+                at.line,
+                at.column
+            ),
+            Refusal::ArrayWhereInt { name, at } => format!(
+                "kava: refused: array `{name}` cannot be used as an integer (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::VoidAsValue { name, at } => format!(
@@ -93,6 +112,10 @@ impl Refusal {
             ),
             Refusal::ReturnAtTopLevel { at } => format!(
                 "kava: refused: `return` is only valid inside a function (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ArrayOutsideTopLevel { at } => format!(
+                "kava: refused: arrays can only be declared at top level (line {}, column {})\n",
                 at.line, at.column
             ),
         }

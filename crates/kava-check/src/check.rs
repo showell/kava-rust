@@ -4,7 +4,10 @@ use kava_lex::Position;
 use kava_parse as parse;
 use kava_vocab::{BinOp, IntegerType, PrimaryMap, Relation};
 
-use crate::ir::{BoolExpr, CheckedProgram, FuncDef, FuncId, GlobalId, IntExpr, LocalId, Stmt, Var};
+use crate::ir::{
+    ArgExpr, ArrayGlobalId, ArrayParamId, ArrayRef, BoolExpr, CheckedProgram, FuncDef, FuncId,
+    GlobalId, IntExpr, LocalId, ParamSlot, Stmt, Var,
+};
 use crate::refusal::Refusal;
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
@@ -13,10 +16,16 @@ enum Mutability {
     Let,
 }
 
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+enum ParamType {
+    Int(IntegerType),
+    Array(IntegerType),
+}
+
 #[derive(Clone)]
 struct FuncSig {
     id: FuncId,
-    params: Vec<IntegerType>,
+    params: Vec<ParamType>,
     ret_ty: Option<IntegerType>,
 }
 
@@ -25,6 +34,12 @@ struct VarInfo {
     var: Var,
     ty: IntegerType,
     mutability: Mutability,
+}
+
+#[derive(Copy, Clone)]
+struct ArrayInfo {
+    reference: ArrayRef,
+    elem_ty: IntegerType,
 }
 
 enum Frame<'a> {
@@ -79,27 +94,43 @@ fn expr_pos(expr: &parse::Expr) -> Position {
         | parse::Expr::Binary { at, .. }
         | parse::Expr::Compare { at, .. }
         | parse::Expr::Ternary { at, .. }
-        | parse::Expr::Call { name_at: at, .. } => *at,
+        | parse::Expr::Call { name_at: at, .. }
+        | parse::Expr::Index { at, .. }
+        | parse::Expr::Length { at, .. } => *at,
     }
+}
+
+fn lookup_array<'a>(
+    name: &str,
+    at: Position,
+    arrays: &'a BTreeMap<String, ArrayInfo>,
+) -> Result<ArrayInfo, Refusal> {
+    arrays.get(name).copied().ok_or_else(|| Refusal::ExpectedArray {
+        name: name.to_owned(),
+        at,
+    })
 }
 
 fn infer_int_type(
     expr: &parse::Expr,
     funcs: &BTreeMap<String, FuncSig>,
     vars: &BTreeMap<String, VarInfo>,
+    arrays: &BTreeMap<String, ArrayInfo>,
 ) -> Option<IntegerType> {
     match expr {
         parse::Expr::Integer(_, _) | parse::Expr::Compare { .. } => None,
         parse::Expr::Name(name, _) => vars.get(name).map(|v| v.ty),
-        parse::Expr::Binary { left, right, .. } => {
-            infer_int_type(left, funcs, vars).or_else(|| infer_int_type(right, funcs, vars))
-        }
+        parse::Expr::Binary { left, right, .. } => infer_int_type(left, funcs, vars, arrays)
+            .or_else(|| infer_int_type(right, funcs, vars, arrays)),
         parse::Expr::Ternary {
             then_expr,
             else_expr,
             ..
-        } => infer_int_type(then_expr, funcs, vars).or_else(|| infer_int_type(else_expr, funcs, vars)),
+        } => infer_int_type(then_expr, funcs, vars, arrays)
+            .or_else(|| infer_int_type(else_expr, funcs, vars, arrays)),
         parse::Expr::Call { name, .. } => funcs.get(name).and_then(|f| f.ret_ty),
+        parse::Expr::Index { array, .. } => arrays.get(array).map(|a| a.elem_ty),
+        parse::Expr::Length { .. } => Some(IntegerType::I64),
     }
 }
 
@@ -110,7 +141,8 @@ fn check_args(
     args: &[parse::Expr],
     funcs: &BTreeMap<String, FuncSig>,
     vars: &BTreeMap<String, VarInfo>,
-) -> Result<Vec<IntExpr>, Refusal> {
+    arrays: &BTreeMap<String, ArrayInfo>,
+) -> Result<Vec<ArgExpr>, Refusal> {
     if args.len() != sig.params.len() {
         return Err(Refusal::WrongArgumentCount {
             name: name.to_owned(),
@@ -121,7 +153,28 @@ fn check_args(
     }
     let mut checked = Vec::with_capacity(args.len());
     for (arg, &param_ty) in args.iter().zip(&sig.params) {
-        checked.push(check_int(arg, param_ty, funcs, vars)?);
+        match param_ty {
+            ParamType::Int(ty) => checked.push(ArgExpr::Int(check_int(arg, ty, funcs, vars, arrays)?)),
+            ParamType::Array(elem_ty) => match arg {
+                parse::Expr::Name(aname, at) => {
+                    let info = lookup_array(aname, *at, arrays)?;
+                    if info.elem_ty != elem_ty {
+                        return Err(Refusal::ArrayElemMismatch {
+                            expected: elem_ty,
+                            found: info.elem_ty,
+                            at: *at,
+                        });
+                    }
+                    checked.push(ArgExpr::Array(info.reference));
+                }
+                _ => {
+                    return Err(Refusal::ExpectedArray {
+                        name: "<expr>".to_owned(),
+                        at: expr_pos(arg),
+                    });
+                }
+            },
+        }
     }
     Ok(checked)
 }
@@ -131,6 +184,7 @@ fn check_int(
     expected: IntegerType,
     funcs: &BTreeMap<String, FuncSig>,
     vars: &BTreeMap<String, VarInfo>,
+    arrays: &BTreeMap<String, ArrayInfo>,
 ) -> Result<IntExpr, Refusal> {
     match expr {
         parse::Expr::Integer(mag, at) => {
@@ -144,24 +198,29 @@ fn check_int(
             Ok(IntExpr::Literal { ty: expected, bits })
         }
         parse::Expr::Name(name, at) => {
-            let info = vars
-                .get(name)
-                .copied()
-                .ok_or_else(|| Refusal::UnknownName {
+            if let Some(info) = vars.get(name).copied() {
+                if info.ty != expected {
+                    return Err(Refusal::TypeMismatch {
+                        expected,
+                        found: info.ty,
+                        at: *at,
+                    });
+                }
+                Ok(IntExpr::Var {
+                    var: info.var,
+                    ty: info.ty,
+                })
+            } else if arrays.contains_key(name) {
+                Err(Refusal::ArrayWhereInt {
                     name: name.clone(),
                     at: *at,
-                })?;
-            if info.ty != expected {
-                return Err(Refusal::TypeMismatch {
-                    expected,
-                    found: info.ty,
+                })
+            } else {
+                Err(Refusal::UnknownName {
+                    name: name.clone(),
                     at: *at,
-                });
+                })
             }
-            Ok(IntExpr::Var {
-                var: info.var,
-                ty: info.ty,
-            })
         }
         parse::Expr::Binary {
             op,
@@ -171,8 +230,8 @@ fn check_int(
         } => Ok(IntExpr::Binary {
             op: binop_of(*op),
             ty: expected,
-            left: Box::new(check_int(left, expected, funcs, vars)?),
-            right: Box::new(check_int(right, expected, funcs, vars)?),
+            left: Box::new(check_int(left, expected, funcs, vars, arrays)?),
+            right: Box::new(check_int(right, expected, funcs, vars, arrays)?),
         }),
         parse::Expr::Compare { at, .. } => Err(Refusal::ExpectedInt { at: *at }),
         parse::Expr::Ternary {
@@ -182,9 +241,9 @@ fn check_int(
             at,
         } => Ok(IntExpr::If {
             ty: expected,
-            cond: check_bool(cond, funcs, vars, *at)?,
-            then_expr: Box::new(check_int(then_expr, expected, funcs, vars)?),
-            else_expr: Box::new(check_int(else_expr, expected, funcs, vars)?),
+            cond: check_bool(cond, funcs, vars, arrays, *at)?,
+            then_expr: Box::new(check_int(then_expr, expected, funcs, vars, arrays)?),
+            else_expr: Box::new(check_int(else_expr, expected, funcs, vars, arrays)?),
         }),
         parse::Expr::Call {
             name,
@@ -208,11 +267,49 @@ fn check_int(
                     at: *name_at,
                 });
             }
-            let checked_args = check_args(name, *name_at, sig, args, funcs, vars)?;
+            let checked_args = check_args(name, *name_at, sig, args, funcs, vars, arrays)?;
             Ok(IntExpr::Call {
                 func: sig.id,
                 ty: ret_ty,
                 args: checked_args,
+            })
+        }
+        parse::Expr::Index {
+            array,
+            array_at,
+            index,
+            at,
+        } => {
+            let info = lookup_array(array, *array_at, arrays)?;
+            if info.elem_ty != expected {
+                return Err(Refusal::TypeMismatch {
+                    expected,
+                    found: info.elem_ty,
+                    at: *at,
+                });
+            }
+            let idx = check_int(index, IntegerType::I64, funcs, vars, arrays)?;
+            Ok(IntExpr::ArrayGet {
+                array: info.reference,
+                elem_ty: info.elem_ty,
+                index: Box::new(idx),
+            })
+        }
+        parse::Expr::Length {
+            array,
+            array_at,
+            at,
+        } => {
+            let info = lookup_array(array, *array_at, arrays)?;
+            if expected != IntegerType::I64 {
+                return Err(Refusal::TypeMismatch {
+                    expected,
+                    found: IntegerType::I64,
+                    at: *at,
+                });
+            }
+            Ok(IntExpr::ArrayLen {
+                array: info.reference,
             })
         }
     }
@@ -223,14 +320,15 @@ fn check_pair(
     right: &parse::Expr,
     funcs: &BTreeMap<String, FuncSig>,
     vars: &BTreeMap<String, VarInfo>,
+    arrays: &BTreeMap<String, ArrayInfo>,
 ) -> Result<(IntegerType, IntExpr, IntExpr), Refusal> {
-    let ty = infer_int_type(left, funcs, vars)
-        .or_else(|| infer_int_type(right, funcs, vars))
+    let ty = infer_int_type(left, funcs, vars, arrays)
+        .or_else(|| infer_int_type(right, funcs, vars, arrays))
         .unwrap_or(IntegerType::I64);
     Ok((
         ty,
-        check_int(left, ty, funcs, vars)?,
-        check_int(right, ty, funcs, vars)?,
+        check_int(left, ty, funcs, vars, arrays)?,
+        check_int(right, ty, funcs, vars, arrays)?,
     ))
 }
 
@@ -238,6 +336,7 @@ fn check_bool(
     expr: &parse::Expr,
     funcs: &BTreeMap<String, FuncSig>,
     vars: &BTreeMap<String, VarInfo>,
+    arrays: &BTreeMap<String, ArrayInfo>,
     at: Position,
 ) -> Result<BoolExpr, Refusal> {
     match expr {
@@ -247,7 +346,7 @@ fn check_bool(
             right,
             at: _,
         } => {
-            let (ty, cl, cr) = check_pair(left, right, funcs, vars)?;
+            let (ty, cl, cr) = check_pair(left, right, funcs, vars, arrays)?;
             Ok(BoolExpr::Compare {
                 rel: relation_of(*rel),
                 ty,
@@ -255,11 +354,7 @@ fn check_bool(
                 right: Box::new(cr),
             })
         }
-        parse::Expr::Integer(_, _)
-        | parse::Expr::Name(_, _)
-        | parse::Expr::Binary { .. }
-        | parse::Expr::Ternary { .. }
-        | parse::Expr::Call { .. } => Err(Refusal::ExpectedBool { at }),
+        _ => Err(Refusal::ExpectedBool { at }),
     }
 }
 
@@ -273,6 +368,9 @@ fn always_returns(stmts: &[Stmt]) -> bool {
         } => always_returns(then_body) && always_returns(else_body),
         Stmt::Bind(..)
         | Stmt::Assign(..)
+        | Stmt::InitArray { .. }
+        | Stmt::ArraySet { .. }
+        | Stmt::ArrayPush { .. }
         | Stmt::While { .. }
         | Stmt::Expect { .. }
         | Stmt::CallVoid { .. }
@@ -289,6 +387,7 @@ fn bind_var(
     funcs: &BTreeMap<String, FuncSig>,
     frame: &mut Frame<'_>,
     vars: &mut BTreeMap<String, VarInfo>,
+    arrays: &BTreeMap<String, ArrayInfo>,
 ) -> Result<Stmt, Refusal> {
     if vars.contains_key(name) {
         return Err(Refusal::DuplicateName {
@@ -297,7 +396,7 @@ fn bind_var(
         });
     }
     let ty = int_type_of(ty);
-    let checked = check_int(value, ty, funcs, vars)?;
+    let checked = check_int(value, ty, funcs, vars, arrays)?;
     let var = frame.mint();
     vars.insert(
         name.to_owned(),
@@ -315,6 +414,8 @@ fn check_stmts(
     funcs: &BTreeMap<String, FuncSig>,
     frame: &mut Frame<'_>,
     vars: &mut BTreeMap<String, VarInfo>,
+    array_table: &mut PrimaryMap<ArrayGlobalId, ()>,
+    arrays: &mut BTreeMap<String, ArrayInfo>,
     in_func: Option<Option<IntegerType>>,
 ) -> Result<Vec<Stmt>, Refusal> {
     let mut out = Vec::with_capacity(stmts_in.len());
@@ -326,7 +427,41 @@ fn check_stmts(
                 ty,
                 value,
             } => {
-                out.push(bind_var(name, *name_at, *ty, value, Mutability::Const, funcs, frame, vars)?);
+                out.push(bind_var(name, *name_at, *ty, value, Mutability::Const, funcs, frame, vars, arrays)?);
+            }
+            parse::Stmt::ConstArray {
+                name,
+                name_at,
+                elem_ty,
+                elements,
+            } => {
+                if in_func.is_some() {
+                    return Err(Refusal::ArrayOutsideTopLevel { at: *name_at });
+                }
+                if vars.contains_key(name) || arrays.contains_key(name) {
+                    return Err(Refusal::DuplicateName {
+                        name: name.clone(),
+                        at: *name_at,
+                    });
+                }
+                let ty = int_type_of(*elem_ty);
+                let mut checked_elems = Vec::with_capacity(elements.len());
+                for e in elements {
+                    checked_elems.push(check_int(e, ty, funcs, vars, arrays)?);
+                }
+                let id = array_table.push(());
+                arrays.insert(
+                    name.clone(),
+                    ArrayInfo {
+                        reference: ArrayRef::Global(id),
+                        elem_ty: ty,
+                    },
+                );
+                out.push(Stmt::InitArray {
+                    id,
+                    elem_ty: ty,
+                    elements: checked_elems,
+                });
             }
             parse::Stmt::Let {
                 name,
@@ -334,7 +469,7 @@ fn check_stmts(
                 ty,
                 value,
             } => {
-                out.push(bind_var(name, *name_at, *ty, value, Mutability::Let, funcs, frame, vars)?);
+                out.push(bind_var(name, *name_at, *ty, value, Mutability::Let, funcs, frame, vars, arrays)?);
             }
             parse::Stmt::Assign {
                 name,
@@ -351,16 +486,48 @@ fn check_stmts(
                         at: *name_at,
                     });
                 }
-                out.push(Stmt::Assign(info.var, check_int(value, info.ty, funcs, vars)?));
+                out.push(Stmt::Assign(info.var, check_int(value, info.ty, funcs, vars, arrays)?));
+            }
+            parse::Stmt::StoreIndex {
+                array,
+                array_at,
+                index,
+                value,
+                at: _,
+            } => {
+                let info = lookup_array(array, *array_at, arrays)?;
+                let idx = check_int(index, IntegerType::I64, funcs, vars, arrays)?;
+                let val = check_int(value, info.elem_ty, funcs, vars, arrays)?;
+                out.push(Stmt::ArraySet {
+                    array: info.reference,
+                    elem_ty: info.elem_ty,
+                    index: idx,
+                    value: val,
+                });
+            }
+            parse::Stmt::Push {
+                array,
+                array_at,
+                value,
+                at: _,
+            } => {
+                let info = lookup_array(array, *array_at, arrays)?;
+                let val = check_int(value, info.elem_ty, funcs, vars, arrays)?;
+                out.push(Stmt::ArrayPush {
+                    array: info.reference,
+                    elem_ty: info.elem_ty,
+                    value: val,
+                });
             }
             parse::Stmt::While {
                 cond,
                 cond_at,
                 body,
             } => {
-                let checked_cond = check_bool(cond, funcs, vars, *cond_at)?;
+                let checked_cond = check_bool(cond, funcs, vars, arrays, *cond_at)?;
                 let mut inner_vars = vars.clone();
-                let checked_body = check_stmts(body, funcs, frame, &mut inner_vars, in_func)?;
+                let mut inner_arrays = arrays.clone();
+                let checked_body = check_stmts(body, funcs, frame, &mut inner_vars, array_table, &mut inner_arrays, in_func)?;
                 out.push(Stmt::While {
                     cond: checked_cond,
                     body: checked_body,
@@ -372,11 +539,13 @@ fn check_stmts(
                 then_body,
                 else_body,
             } => {
-                let checked_cond = check_bool(cond, funcs, vars, *cond_at)?;
+                let checked_cond = check_bool(cond, funcs, vars, arrays, *cond_at)?;
                 let mut then_vars = vars.clone();
-                let checked_then = check_stmts(then_body, funcs, frame, &mut then_vars, in_func)?;
+                let mut then_arrays = arrays.clone();
+                let checked_then = check_stmts(then_body, funcs, frame, &mut then_vars, array_table, &mut then_arrays, in_func)?;
                 let mut else_vars = vars.clone();
-                let checked_else = check_stmts(else_body, funcs, frame, &mut else_vars, in_func)?;
+                let mut else_arrays = arrays.clone();
+                let checked_else = check_stmts(else_body, funcs, frame, &mut else_vars, array_table, &mut else_arrays, in_func)?;
                 out.push(Stmt::If {
                     cond: checked_cond,
                     then_body: checked_then,
@@ -389,7 +558,7 @@ fn check_stmts(
                 right,
                 at,
             } => {
-                let (ty, cl, cr) = check_pair(left, right, funcs, vars)?;
+                let (ty, cl, cr) = check_pair(left, right, funcs, vars, arrays)?;
                 out.push(Stmt::Expect {
                     rel: relation_of(*rel),
                     ty,
@@ -405,7 +574,7 @@ fn check_stmts(
                 (Some(None), Some(_)) => return Err(Refusal::ReturnValueInVoid { at: *at }),
                 (Some(Some(_)), None) => return Err(Refusal::MissingReturnValue { at: *at }),
                 (Some(Some(ret_ty)), Some(expr)) => {
-                    out.push(Stmt::Return(Some(check_int(expr, ret_ty, funcs, vars)?)));
+                    out.push(Stmt::Return(Some(check_int(expr, ret_ty, funcs, vars, arrays)?)));
                 }
             },
             parse::Stmt::CallStmt {
@@ -423,17 +592,17 @@ fn check_stmts(
                         at: *name_at,
                     });
                 }
-                let checked_args = check_args(name, *name_at, sig, args, funcs, vars)?;
+                let checked_args = check_args(name, *name_at, sig, args, funcs, vars, arrays)?;
                 out.push(Stmt::CallVoid {
                     func: sig.id,
                     args: checked_args,
                 });
             }
             parse::Stmt::PrintLine { value } => {
-                let ty = infer_int_type(value, funcs, vars).ok_or_else(|| Refusal::ExpectedInt {
+                let ty = infer_int_type(value, funcs, vars, arrays).ok_or_else(|| Refusal::ExpectedInt {
                     at: expr_pos(value),
                 })?;
-                out.push(Stmt::PrintLine(check_int(value, ty, funcs, vars)?));
+                out.push(Stmt::PrintLine(check_int(value, ty, funcs, vars, arrays)?));
             }
         }
     }
@@ -459,21 +628,40 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
             parse::ReturnType::Int(t) => Some(int_type_of(t)),
             parse::ReturnType::Void => None,
         };
-        func_names.insert(
-            f.name.clone(),
-            FuncSig {
-                id,
-                params: f.params.iter().map(|p| int_type_of(p.ty)).collect(),
-                ret_ty,
-            },
-        );
+        let params = f
+            .params
+            .iter()
+            .map(|p| match p.ty {
+                parse::TypeSpec::Int(t) => ParamType::Int(int_type_of(t)),
+                parse::TypeSpec::Array(t) => ParamType::Array(int_type_of(t)),
+            })
+            .collect();
+        func_names.insert(f.name.clone(), FuncSig { id, params, ret_ty });
     }
+
+    // Check top-level statements first so top-level const arrays are visible inside functions.
+    let mut global_table: PrimaryMap<GlobalId, ()> = PrimaryMap::new();
+    let mut array_table: PrimaryMap<ArrayGlobalId, ()> = PrimaryMap::new();
+    let mut global_vars: BTreeMap<String, VarInfo> = BTreeMap::new();
+    let mut global_arrays: BTreeMap<String, ArrayInfo> = BTreeMap::new();
+    let mut global_frame = Frame::Global(&mut global_table);
+    let stmts = check_stmts(
+        &program.stmts,
+        &func_names,
+        &mut global_frame,
+        &mut global_vars,
+        &mut array_table,
+        &mut global_arrays,
+        None,
+    )?;
 
     let mut checked_funcs = Vec::with_capacity(program.funcs.len());
     for f in &program.funcs {
         let mut locals: PrimaryMap<LocalId, ()> = PrimaryMap::new();
+        let mut array_params_map: PrimaryMap<ArrayParamId, ()> = PrimaryMap::new();
         let mut local_vars: BTreeMap<String, VarInfo> = BTreeMap::new();
-        let mut param_ids = Vec::with_capacity(f.params.len());
+        let mut func_arrays = global_arrays.clone();
+        let mut param_slots = Vec::with_capacity(f.params.len());
         for p in &f.params {
             if local_vars.contains_key(&p.name) {
                 return Err(Refusal::DuplicateName {
@@ -481,23 +669,46 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                     at: p.at,
                 });
             }
-            let id = locals.push(());
-            param_ids.push(id);
-            local_vars.insert(
-                p.name.clone(),
-                VarInfo {
-                    var: Var::Local(id),
-                    ty: int_type_of(p.ty),
-                    mutability: Mutability::Const,
-                },
-            );
+            match p.ty {
+                parse::TypeSpec::Int(t) => {
+                    let id = locals.push(());
+                    param_slots.push(ParamSlot::Int(id));
+                    local_vars.insert(
+                        p.name.clone(),
+                        VarInfo {
+                            var: Var::Local(id),
+                            ty: int_type_of(t),
+                            mutability: Mutability::Const,
+                        },
+                    );
+                }
+                parse::TypeSpec::Array(t) => {
+                    let id = array_params_map.push(());
+                    param_slots.push(ParamSlot::Array(id));
+                    func_arrays.insert(
+                        p.name.clone(),
+                        ArrayInfo {
+                            reference: ArrayRef::Param(id),
+                            elem_ty: int_type_of(t),
+                        },
+                    );
+                }
+            }
         }
         let ret_ty = match f.ret_ty {
             parse::ReturnType::Int(t) => Some(int_type_of(t)),
             parse::ReturnType::Void => None,
         };
         let mut frame = Frame::Local(&mut locals);
-        let body = check_stmts(&f.body, &func_names, &mut frame, &mut local_vars, Some(ret_ty))?;
+        let body = check_stmts(
+            &f.body,
+            &func_names,
+            &mut frame,
+            &mut local_vars,
+            &mut array_table,
+            &mut func_arrays,
+            Some(ret_ty),
+        )?;
         if ret_ty.is_some() && !always_returns(&body) {
             return Err(Refusal::MissingReturn {
                 name: f.name.clone(),
@@ -505,20 +716,17 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
             });
         }
         checked_funcs.push(FuncDef {
-            params: param_ids,
+            params: param_slots,
             local_count: locals.len(),
+            array_param_count: array_params_map.len(),
             ret_ty,
             body,
         });
     }
 
-    let mut global_table: PrimaryMap<GlobalId, ()> = PrimaryMap::new();
-    let mut global_vars: BTreeMap<String, VarInfo> = BTreeMap::new();
-    let mut frame = Frame::Global(&mut global_table);
-    let stmts = check_stmts(&program.stmts, &func_names, &mut frame, &mut global_vars, None)?;
-
     Ok(CheckedProgram {
         global_count: global_table.len(),
+        array_count: array_table.len(),
         funcs: checked_funcs,
         stmts,
     })

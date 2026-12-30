@@ -58,7 +58,7 @@ pub(crate) fn write_section(out: &mut Vec<u8>, id: u8, payload: &[u8]) {
 
 pub(crate) fn i32_const(out: &mut Vec<u8>, value: u32) {
     out.push(0x41);
-    leb_i64(out, i64::from(value));
+    leb_i64(out, i64::from(value as i32));
 }
 
 pub(crate) fn i64_const(out: &mut Vec<u8>, value: i64) {

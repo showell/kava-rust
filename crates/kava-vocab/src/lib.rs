@@ -87,6 +87,14 @@ impl IntegerType {
         }
     }
 
+    pub fn byte_size(self) -> u32 {
+        match self {
+            IntegerType::U8 => 1,
+            IntegerType::U32 | IntegerType::I32 => 4,
+            IntegerType::U64 | IntegerType::I64 => 8,
+        }
+    }
+
     pub fn fits_literal(self, bits: u64) -> bool {
         bits <= self.max_unsigned()
     }
@@ -153,10 +161,12 @@ pub enum Trap {
     Overflow(IntegerType),
     DivisionByZero,
     CallTooDeep,
+    IndexOutOfBounds,
+    OutOfMemory,
 }
 
 impl Trap {
-    pub const ALL: [Trap; 7] = [
+    pub const ALL: [Trap; 9] = [
         Trap::Overflow(IntegerType::U8),
         Trap::Overflow(IntegerType::U32),
         Trap::Overflow(IntegerType::I32),
@@ -164,6 +174,8 @@ impl Trap {
         Trap::Overflow(IntegerType::I64),
         Trap::DivisionByZero,
         Trap::CallTooDeep,
+        Trap::IndexOutOfBounds,
+        Trap::OutOfMemory,
     ];
 
     pub fn text(self) -> &'static str {
@@ -175,6 +187,8 @@ impl Trap {
             Trap::Overflow(IntegerType::I64) => "kava: i64 overflow\n",
             Trap::DivisionByZero => "kava: division by zero\n",
             Trap::CallTooDeep => "kava: call stack too deep\n",
+            Trap::IndexOutOfBounds => "kava: index out of bounds\n",
+            Trap::OutOfMemory => "kava: out of memory\n",
         }
     }
 
@@ -191,6 +205,8 @@ impl Trap {
             Trap::Overflow(IntegerType::I64) => 4,
             Trap::DivisionByZero => 5,
             Trap::CallTooDeep => 6,
+            Trap::IndexOutOfBounds => 7,
+            Trap::OutOfMemory => 8,
         }
     }
 }

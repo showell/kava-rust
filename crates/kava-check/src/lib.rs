@@ -4,7 +4,10 @@ mod check;
 mod ir;
 mod refusal;
 
-pub use ir::{BoolExpr, CheckedProgram, FuncDef, FuncId, GlobalId, IntExpr, LocalId, Stmt, Var};
+pub use ir::{
+    ArgExpr, ArrayGlobalId, ArrayParamId, ArrayRef, BoolExpr, CheckedProgram, FuncDef, FuncId,
+    GlobalId, IntExpr, LocalId, ParamSlot, Stmt, Var,
+};
 pub use refusal::Refusal;
 
 pub fn run(program: &kava_parse::Program) -> Result<CheckedProgram, Refusal> {

@@ -117,6 +117,8 @@ local columns = {
   {label = "comparisons", path = "repos:kava/kava_programs/test_programs/comparisons"},
   {label = "functions", path = "repos:kava/kava_programs/test_programs/functions"},
   {label = "void_functions", path = "repos:kava/kava_programs/test_programs/void_functions"},
+  {label = "arrays", path = "repos:kava/kava_programs/test_programs/arrays"},
+  {label = "arrays_of_each_type", path = "repos:kava/kava_programs/test_programs/arrays_of_each_type"},
 }
 for col in columns do
   local src = col.path .. ".kava"
@@ -149,6 +151,7 @@ local traps = {
   "trap_expect_failed",
   "trap_expect_failed_negative",
   "trap_expect_failed_in_function",
+  "trap_store_past_end",
 }
 for name in traps do
   local src = "repos:kava/kava_programs/test_programs/" .. name .. ".kava"

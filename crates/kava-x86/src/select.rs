@@ -1,7 +1,7 @@
-use kava_lower::{Cond, LowerProgram, Op, Stmt, Var};
+use kava_lower::{LowerArg, LowerProgram, Cond, Op, ParamSlot, Stmt, Var};
 use kava_vocab::{Id, IntegerType, Relation};
 
-use crate::ir::{Func, Instr, Program};
+use crate::ir::{Func, Instr, Program, SlotOrHeader};
 
 fn slot_bytes(index: usize) -> u32 {
     u32::try_from((index + 1) * 8).expect("stack slot fits in u32")
@@ -26,6 +26,15 @@ fn select_cond(cond: &Cond, val_base: usize) -> (Relation, IntegerType, u32, u32
             slot_bytes(val_base + right.index()),
         ),
     }
+}
+
+fn select_args(args: &[LowerArg], val_base: usize) -> Vec<SlotOrHeader> {
+    args.iter()
+        .map(|arg| match arg {
+            LowerArg::Int(v) => SlotOrHeader::Slot(slot_bytes(val_base + v.index())),
+            LowerArg::Array(r) => SlotOrHeader::ArrayHeader(*r),
+        })
+        .collect()
 }
 
 fn select_stmts(stmts: &[Stmt], val_base: usize, out: &mut Vec<Instr>) {
@@ -64,14 +73,65 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, out: &mut Vec<Instr>) {
                         });
                         out.push(Instr::StoreSlot { slot: dst_slot });
                     }
+                    Op::ArrayGet {
+                        array,
+                        elem_ty,
+                        index,
+                    } => {
+                        out.push(Instr::ArrayGet {
+                            array: *array,
+                            elem_ty: *elem_ty,
+                            idx_slot: slot_bytes(val_base + index.index()),
+                        });
+                        out.push(Instr::StoreSlot { slot: dst_slot });
+                    }
+                    Op::ArrayLen(array) => {
+                        out.push(Instr::ArrayLen { array: *array });
+                        out.push(Instr::StoreSlot { slot: dst_slot });
+                    }
                     Op::Call { func, args } => {
                         out.push(Instr::Call {
                             func: *func,
-                            arg_slots: args.iter().map(|a| slot_bytes(val_base + a.index())).collect(),
+                            args: select_args(args, val_base),
                         });
                         out.push(Instr::StoreSlot { slot: dst_slot });
                     }
                 }
+            }
+            Stmt::InitArray {
+                id,
+                elem_ty,
+                elements,
+            } => {
+                out.push(Instr::InitArray {
+                    id: *id,
+                    elem_ty: *elem_ty,
+                    elem_slots: elements.iter().map(|e| slot_bytes(val_base + e.index())).collect(),
+                });
+            }
+            Stmt::ArraySet {
+                array,
+                elem_ty,
+                index,
+                value,
+            } => {
+                out.push(Instr::ArraySet {
+                    array: *array,
+                    elem_ty: *elem_ty,
+                    idx_slot: slot_bytes(val_base + index.index()),
+                    val_slot: slot_bytes(val_base + value.index()),
+                });
+            }
+            Stmt::ArrayPush {
+                array,
+                elem_ty,
+                value,
+            } => {
+                out.push(Instr::ArrayPush {
+                    array: *array,
+                    elem_ty: *elem_ty,
+                    val_slot: slot_bytes(val_base + value.index()),
+                });
             }
             Stmt::IfElse {
                 cond,
@@ -177,7 +237,7 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, out: &mut Vec<Instr>) {
             Stmt::CallVoid { func, args } => {
                 out.push(Instr::Call {
                     func: *func,
-                    arg_slots: args.iter().map(|a| slot_bytes(val_base + a.index())).collect(),
+                    args: select_args(args, val_base),
                 });
             }
             Stmt::Print { ty, value } => {
@@ -193,11 +253,24 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, out: &mut Vec<Instr>) {
 pub(crate) fn select(program: &LowerProgram) -> Program {
     let mut funcs = Vec::with_capacity(program.funcs.len());
     for func in &program.funcs {
+        // Frame layout: [0..local_count] locals, [local_count..+array_param_count] array param hdr ptrs,
+        // then IntValue temporaries.
+        let arr_base = func.local_count;
+        let val_base = func.local_count + func.array_param_count;
+        let param_slots = func
+            .params
+            .iter()
+            .map(|p| match p {
+                ParamSlot::Int(id) => slot_bytes(id.index()),
+                ParamSlot::Array(id) => slot_bytes(arr_base + id.index()),
+            })
+            .collect();
         let mut body = Vec::new();
-        select_stmts(&func.body, func.local_count, &mut body);
+        select_stmts(&func.body, val_base, &mut body);
         funcs.push(Func {
-            param_count: func.param_count,
-            frame_bytes: align16(func.local_count + func.value_count),
+            param_slots,
+            arr_base_slot: slot_bytes(arr_base),
+            frame_bytes: align16(val_base + func.value_count),
             body,
         });
     }
@@ -206,6 +279,7 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
     select_stmts(&program.stmts, program.global_count, &mut main_body);
 
     Program {
+        array_count: program.array_count,
         funcs,
         main_frame_bytes: align16(program.global_count + program.main_value_count),
         main_body,

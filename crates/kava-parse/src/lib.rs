@@ -12,6 +12,12 @@ pub enum IntType {
 }
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum TypeSpec {
+    Int(IntType),
+    Array(IntType),
+}
+
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum ReturnType {
     Int(IntType),
     Void,
@@ -63,13 +69,24 @@ pub enum Expr {
         name_at: Position,
         args: Vec<Expr>,
     },
+    Index {
+        array: String,
+        array_at: Position,
+        index: Box<Expr>,
+        at: Position,
+    },
+    Length {
+        array: String,
+        array_at: Position,
+        at: Position,
+    },
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct Param {
     pub name: String,
     pub at: Position,
-    pub ty: IntType,
+    pub ty: TypeSpec,
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -90,6 +107,12 @@ pub enum Stmt {
         ty: IntType,
         value: Expr,
     },
+    ConstArray {
+        name: String,
+        name_at: Position,
+        elem_ty: IntType,
+        elements: Vec<Expr>,
+    },
     Let {
         name: String,
         name_at: Position,
@@ -100,6 +123,19 @@ pub enum Stmt {
         name: String,
         name_at: Position,
         value: Expr,
+    },
+    StoreIndex {
+        array: String,
+        array_at: Position,
+        index: Expr,
+        value: Expr,
+        at: Position,
+    },
+    Push {
+        array: String,
+        array_at: Position,
+        value: Expr,
+        at: Position,
     },
     While {
         cond: Expr,
@@ -221,6 +257,52 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn expect_type_spec(&mut self) -> Result<TypeSpec, Refusal> {
+        let ty = self.expect_int_type()?;
+        if matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::OpenBracket),
+                ..
+            })
+        ) {
+            self.pos += 1;
+            self.expect_punct(Punctuation::CloseBracket, "`]`")?;
+            Ok(TypeSpec::Array(ty))
+        } else {
+            Ok(TypeSpec::Int(ty))
+        }
+    }
+
+    fn parse_array_lit(&mut self) -> Result<Vec<Expr>, Refusal> {
+        self.expect_punct(Punctuation::OpenBracket, "`[`")?;
+        let mut elements = Vec::new();
+        if !matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::CloseBracket),
+                ..
+            })
+        ) {
+            loop {
+                elements.push(self.parse_expr()?);
+                if matches!(
+                    self.peek(),
+                    Some(Token {
+                        kind: Kind::Punctuation(Punctuation::Comma),
+                        ..
+                    })
+                ) {
+                    self.pos += 1;
+                } else {
+                    break;
+                }
+            }
+        }
+        self.expect_punct(Punctuation::CloseBracket, "`]`")?;
+        Ok(elements)
+    }
+
     fn expect_return_type(&mut self) -> Result<ReturnType, Refusal> {
         if matches!(self.peek(), Some(Token { kind: Kind::Void, .. })) {
             self.pos += 1;
@@ -290,21 +372,53 @@ impl<'a> Parser<'a> {
                     let name = name.clone();
                     let name_at = tok.at;
                     self.pos += 1;
-                    if matches!(
-                        self.peek(),
+                    match self.peek() {
                         Some(Token {
                             kind: Kind::Punctuation(Punctuation::OpenParen),
                             ..
-                        })
-                    ) {
-                        let args = self.parse_args()?;
-                        Ok(Expr::Call {
-                            name,
-                            name_at,
-                            args,
-                        })
-                    } else {
-                        Ok(Expr::Name(name, name_at))
+                        }) => {
+                            let args = self.parse_args()?;
+                            Ok(Expr::Call {
+                                name,
+                                name_at,
+                                args,
+                            })
+                        }
+                        Some(Token {
+                            kind: Kind::Punctuation(Punctuation::OpenBracket),
+                            at,
+                        }) => {
+                            let at = *at;
+                            self.pos += 1;
+                            let index = self.parse_expr()?;
+                            self.expect_punct(Punctuation::CloseBracket, "`]`")?;
+                            Ok(Expr::Index {
+                                array: name,
+                                array_at: name_at,
+                                index: Box::new(index),
+                                at,
+                            })
+                        }
+                        Some(Token {
+                            kind: Kind::Punctuation(Punctuation::Dot),
+                            at,
+                        }) => {
+                            let at = *at;
+                            self.pos += 1;
+                            let (field, field_at) = self.expect_name("`length`")?;
+                            if field != "length" {
+                                return Err(Refusal::Expected {
+                                    expected: "`length`",
+                                    at: field_at,
+                                });
+                            }
+                            Ok(Expr::Length {
+                                array: name,
+                                array_at: name_at,
+                                at,
+                            })
+                        }
+                        _ => Ok(Expr::Name(name, name_at)),
                     }
                 }
                 _ => Err(Refusal::Expected {
@@ -489,7 +603,7 @@ impl<'a> Parser<'a> {
             loop {
                 let (name, at) = self.expect_name("a parameter name")?;
                 self.expect_punct(Punctuation::Colon, "`:`")?;
-                let ty = self.expect_int_type()?;
+                let ty = self.expect_type_spec()?;
                 params.push(Param { name, at, ty });
                 if matches!(
                     self.peek(),
@@ -531,16 +645,30 @@ impl<'a> Parser<'a> {
                 self.pos += 1;
                 let (name, name_at) = self.expect_name("a name after `const`")?;
                 self.expect_punct(Punctuation::Colon, "`:`")?;
-                let ty = self.expect_int_type()?;
-                self.expect_punct(Punctuation::Equals, "`=`")?;
-                let value = self.parse_expr()?;
-                self.expect_punct(Punctuation::Semicolon, "`;`")?;
-                Ok(Stmt::Const {
-                    name,
-                    name_at,
-                    ty,
-                    value,
-                })
+                match self.expect_type_spec()? {
+                    TypeSpec::Int(ty) => {
+                        self.expect_punct(Punctuation::Equals, "`=`")?;
+                        let value = self.parse_expr()?;
+                        self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                        Ok(Stmt::Const {
+                            name,
+                            name_at,
+                            ty,
+                            value,
+                        })
+                    }
+                    TypeSpec::Array(elem_ty) => {
+                        self.expect_punct(Punctuation::Equals, "`=`")?;
+                        let elements = self.parse_array_lit()?;
+                        self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                        Ok(Stmt::ConstArray {
+                            name,
+                            name_at,
+                            elem_ty,
+                            elements,
+                        })
+                    }
+                }
             }
             Some(tok) if tok.kind == Kind::Let => {
                 self.pos += 1;
@@ -619,29 +747,72 @@ impl<'a> Parser<'a> {
                     let name = name.clone();
                     let name_at = tok.at;
                     self.pos += 1;
-                    if matches!(
-                        self.peek(),
+                    match self.peek() {
                         Some(Token {
                             kind: Kind::Punctuation(Punctuation::OpenParen),
                             ..
-                        })
-                    ) {
-                        let args = self.parse_args()?;
-                        self.expect_punct(Punctuation::Semicolon, "`;`")?;
-                        Ok(Stmt::CallStmt {
-                            name,
-                            name_at,
-                            args,
-                        })
-                    } else {
-                        self.expect_punct(Punctuation::Equals, "`=`")?;
-                        let value = self.parse_expr()?;
-                        self.expect_punct(Punctuation::Semicolon, "`;`")?;
-                        Ok(Stmt::Assign {
-                            name,
-                            name_at,
-                            value,
-                        })
+                        }) => {
+                            let args = self.parse_args()?;
+                            self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                            Ok(Stmt::CallStmt {
+                                name,
+                                name_at,
+                                args,
+                            })
+                        }
+                        Some(Token {
+                            kind: Kind::Punctuation(Punctuation::OpenBracket),
+                            at,
+                        }) => {
+                            let at = *at;
+                            self.pos += 1;
+                            let index = self.parse_expr()?;
+                            self.expect_punct(Punctuation::CloseBracket, "`]`")?;
+                            self.expect_punct(Punctuation::Equals, "`=`")?;
+                            let value = self.parse_expr()?;
+                            self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                            Ok(Stmt::StoreIndex {
+                                array: name,
+                                array_at: name_at,
+                                index,
+                                value,
+                                at,
+                            })
+                        }
+                        Some(Token {
+                            kind: Kind::Punctuation(Punctuation::Dot),
+                            at,
+                        }) => {
+                            let at = *at;
+                            self.pos += 1;
+                            let (method, method_at) = self.expect_name("`push`")?;
+                            if method != "push" {
+                                return Err(Refusal::Expected {
+                                    expected: "`push`",
+                                    at: method_at,
+                                });
+                            }
+                            self.expect_punct(Punctuation::OpenParen, "`(`")?;
+                            let value = self.parse_expr()?;
+                            self.expect_punct(Punctuation::CloseParen, "`)`")?;
+                            self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                            Ok(Stmt::Push {
+                                array: name,
+                                array_at: name_at,
+                                value,
+                                at,
+                            })
+                        }
+                        _ => {
+                            self.expect_punct(Punctuation::Equals, "`=`")?;
+                            let value = self.parse_expr()?;
+                            self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                            Ok(Stmt::Assign {
+                                name,
+                                name_at,
+                                value,
+                            })
+                        }
                     }
                 }
                 _ => Err(Refusal::Expected {
