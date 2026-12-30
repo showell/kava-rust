@@ -1,0 +1,19 @@
+// A two-segment limb reaching a point
+// The shoulder is at the origin; the upper segment, 3 long, and the lower,
+// 2 long, reach a point 2.5 right and 3.5 up. The triangle of the two
+// segments and the reach, the line from shoulder to point, gives the angle
+// at the shoulder between the upper segment and the reach, by the law of
+// cosines. The upper segment points at the reach's angle, atan2(dy, dx),
+// plus that angle, and the elbow sits at its end.
+const UPPER: f64 = 3.0;
+const LOWER: f64 = 2.0;
+const DX: f64 = 2.5;
+const DY: f64 = 3.5;
+const reach: f64 = sqrt(DX * DX + DY * DY);
+const shoulder_cosine: f64 = (UPPER * UPPER + reach * reach - LOWER * LOWER) / (2.0 * UPPER * reach);
+const reach_angle: f64 = atan2(DY, DX);
+const upper_angle: f64 = reach_angle + acos(shoulder_cosine);
+print_line(reach_angle);
+print_line(upper_angle);
+print_line(UPPER * cos(upper_angle));
+print_line(UPPER * sin(upper_angle));

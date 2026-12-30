@@ -165,7 +165,7 @@ fn emit_write_lit_and_maybe_nl(
     buf.emit_bytes(&[0x0f, 0x05]);
     data_blobs.push((lit, text.to_vec()));
 
-    buf.emit_bytes(&[0x45, 0x85, 0xdb]); // test r11d, r11d
+    buf.emit_bytes(&[0x83, 0x7c, 0x24, 0x14, 0x00]); // cmp dword [rsp+20], 0 (nl)
     buf.emit_rel32(&[0x0f, 0x84], skip_nl);
     buf.emit_bytes(&[0xb8]);
     buf.emit_u32(1);
@@ -228,9 +228,9 @@ pub(crate) fn emit_print_f64_body(buf: &mut CodeBuf, data_blobs: &mut Vec<(usize
     buf.emit_bytes(&[0x41, 0x56]); // push r14
     buf.emit_bytes(&[0x48, 0x83, 0xec, 0x20]); // sub rsp, 32
 
-    // Save fd in r10d, nl in r11d
+    // Save fd in r10d, nl in [rsp+20] (syscall clobbers r11 with RFLAGS).
     buf.emit_bytes(&[0x41, 0x89, 0xfa]); // mov r10d, edi
-    buf.emit_bytes(&[0x45, 0x89, 0xcb]); // mov r11d, r9d
+    buf.emit_bytes(&[0x44, 0x89, 0x4c, 0x24, 0x14]); // mov [rsp+20], r9d
 
     // sign = rax >> 63 -> r12d, [rsp+4]
     buf.emit_bytes(&[0x49, 0x89, 0xc4]); // mov r12, rax
@@ -561,7 +561,7 @@ pub(crate) fn emit_print_f64_body(buf: &mut CodeBuf, data_blobs: &mut Vec<(usize
     buf.emit_bytes(&[0x88, 0x57, 0x01]);
     buf.emit_bytes(&[0x48, 0x83, 0xc7, 0x02]);
     // optional '\n'
-    buf.emit_bytes(&[0x45, 0x85, 0xdb]); // test r11d, r11d
+    buf.emit_bytes(&[0x83, 0x7c, 0x24, 0x14, 0x00]); // cmp dword [rsp+20], 0 (nl)
     buf.emit_rel32(&[0x0f, 0x84], no_nl_out);
     buf.emit_bytes(&[0xc6, 0x07, b'\n']);
     buf.emit_bytes(&[0x48, 0xff, 0xc7]);

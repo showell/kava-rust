@@ -30,7 +30,8 @@ pub(crate) fn always_returns(stmts: &[Stmt]) -> bool {
         | Stmt::While { .. }
         | Stmt::Expect { .. }
         | Stmt::CallVoid { .. }
-        | Stmt::Print { .. } => false,
+        | Stmt::Print { .. }
+        | Stmt::Line { .. } => false,
     })
 }
 
@@ -393,6 +394,26 @@ pub(crate) fn check_stmts(
                     )?)));
                 }
             },
+            parse::Stmt::CallStmt {
+                name,
+                name_at,
+                args,
+            } if name == "line" => {
+                if args.len() != 4 {
+                    return Err(Refusal::WrongArgumentCount {
+                        name: name.clone(),
+                        expected: 4,
+                        found: args.len(),
+                        at: *name_at,
+                    });
+                }
+                let f64_ty = ScalarType::F64;
+                let x1 = check_val(&args[0], f64_ty, funcs, vars, arrays, proven)?;
+                let y1 = check_val(&args[1], f64_ty, funcs, vars, arrays, proven)?;
+                let x2 = check_val(&args[2], f64_ty, funcs, vars, arrays, proven)?;
+                let y2 = check_val(&args[3], f64_ty, funcs, vars, arrays, proven)?;
+                out.push(Stmt::Line { x1, y1, x2, y2 });
+            }
             parse::Stmt::CallStmt {
                 name,
                 name_at,

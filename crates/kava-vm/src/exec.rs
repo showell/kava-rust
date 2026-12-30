@@ -383,6 +383,12 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                     (st.emit)(&text);
                 }
             }
+            Stmt::Line { x1, y1, x2, y2 } => {
+                let f = |v: &kava_lower::IntValue| {
+                    format_value(ScalarType::F64, frame.values[v.index()])
+                };
+                (st.emit)(&format!("line {} {} {} {}\n", f(x1), f(y1), f(x2), f(y2)));
+            }
         }
     }
     Ok(())

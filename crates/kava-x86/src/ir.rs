@@ -103,6 +103,12 @@ pub(crate) enum Instr {
     },
     Call { func: FuncId, arg_slots: Vec<FrameSlot> },
     CallPrint { ty: ScalarType, slot: FrameSlot, newline: bool },
+    Line {
+        x1: FrameSlot,
+        y1: FrameSlot,
+        x2: FrameSlot,
+        y2: FrameSlot,
+    },
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]

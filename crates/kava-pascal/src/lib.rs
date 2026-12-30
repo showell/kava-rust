@@ -367,6 +367,16 @@ fn emit_stmts(out: &mut String, indent: &str, stmts: &[Stmt]) {
                 )
                 .expect("write");
             }
+            Stmt::Line { x1, y1, x2, y2 } => {
+                writeln!(out, "{indent}Write('line ');").expect("write");
+                writeln!(out, "{indent}Print_f64({});", temp_name(*x1)).expect("write");
+                writeln!(out, "{indent}Write(' ');").expect("write");
+                writeln!(out, "{indent}Print_f64({});", temp_name(*y1)).expect("write");
+                writeln!(out, "{indent}Write(' ');").expect("write");
+                writeln!(out, "{indent}Print_f64({});", temp_name(*x2)).expect("write");
+                writeln!(out, "{indent}Write(' ');").expect("write");
+                writeln!(out, "{indent}Print_f64_newline({});", temp_name(*y2)).expect("write");
+            }
         }
     }
 }

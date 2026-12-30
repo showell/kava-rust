@@ -1,0 +1,6 @@
+// line's arguments are evaluated left to right, all four before its row is written.
+function shown(x: f64): f64 {
+  print_line(x);
+  return x;
+}
+line(shown(1.0), shown(2.0), 0.0, 1.0);

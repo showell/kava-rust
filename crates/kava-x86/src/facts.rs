@@ -89,6 +89,12 @@ pub(crate) fn visit_instr_slots(instr: &Instr, mut f: impl FnMut(FrameSlot, bool
             }
         }
         Instr::CallPrint { slot, .. } => f(*slot, false),
+        Instr::Line { x1, y1, x2, y2 } => {
+            f(*x1, false);
+            f(*y1, false);
+            f(*x2, false);
+            f(*y2, false);
+        }
     }
 }
 
@@ -203,6 +209,7 @@ fn clobbers_caller_saved(instr: &Instr) -> bool {
         Instr::Call { .. }
         | Instr::ArrayPush { .. }
         | Instr::CallPrint { .. }
+        | Instr::Line { .. }
         | Instr::Expect { .. }
         | Instr::InitArray { .. } => true,
         Instr::Binary { op, ty, .. } => {
@@ -277,7 +284,10 @@ pub(crate) fn collect_facts(
                 }
                 // `Expect` and `InitArray` read their operands after clobbering
                 // caller-saved scratch registers (write literal / bump alloc).
-                if matches!(instr, Instr::Expect { .. } | Instr::InitArray { .. }) {
+                if matches!(
+                    instr,
+                    Instr::Expect { .. } | Instr::InitArray { .. } | Instr::Line { .. }
+                ) {
                     for &u in &uses {
                         live_across_clobber.insert(u);
                     }

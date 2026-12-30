@@ -87,7 +87,10 @@ fn scan_loop_stmts(
                 *can_grow = true;
                 *pure_body = false;
             }
-            Stmt::InitArray { .. } | Stmt::Expect { .. } | Stmt::Print { .. } => {
+            Stmt::InitArray { .. }
+            | Stmt::Expect { .. }
+            | Stmt::Print { .. }
+            | Stmt::Line { .. } => {
                 *pure_body = false;
             }
             Stmt::IfElse {
@@ -177,7 +180,8 @@ fn scan_guarded_arrays(
             | Stmt::StoreVar(_, _)
             | Stmt::Return(_)
             | Stmt::CallVoid { .. }
-            | Stmt::Print { .. } => {}
+            | Stmt::Print { .. }
+            | Stmt::Line { .. } => {}
         }
     }
 }
@@ -547,7 +551,8 @@ fn fold_select_block(stmts: &mut [Stmt], next_val: &mut usize) {
             | Stmt::Expect { .. }
             | Stmt::Return(_)
             | Stmt::CallVoid { .. }
-            | Stmt::Print { .. } => {}
+            | Stmt::Print { .. }
+            | Stmt::Line { .. } => {}
         }
     }
 }

@@ -137,6 +137,12 @@ pub enum Stmt {
         value: IntValue,
         newline: bool,
     },
+    Line {
+        x1: IntValue,
+        y1: IntValue,
+        x2: IntValue,
+        y2: IntValue,
+    },
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -496,6 +502,13 @@ fn lower_stmts(
                     value: lowered_val,
                     newline: *newline,
                 });
+            }
+            CheckedStmt::Line { x1, y1, x2, y2 } => {
+                let x1 = lower_val(x1, values, out);
+                let y1 = lower_val(y1, values, out);
+                let x2 = lower_val(x2, values, out);
+                let y2 = lower_val(y2, values, out);
+                out.push(Stmt::Line { x1, y1, x2, y2 });
             }
         }
     }

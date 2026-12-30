@@ -261,6 +261,12 @@ pub enum Stmt {
         value: IntExpr,
         newline: bool,
     },
+    Line {
+        x1: IntExpr,
+        y1: IntExpr,
+        x2: IntExpr,
+        y2: IntExpr,
+    },
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]

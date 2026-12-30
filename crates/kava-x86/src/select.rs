@@ -727,6 +727,14 @@ fn select_stmts(
                     newline: *newline,
                 });
             }
+            Stmt::Line { x1, y1, x2, y2 } => {
+                b.push(Instr::Line {
+                    x1: layout.value(*x1),
+                    y1: layout.value(*y1),
+                    x2: layout.value(*x2),
+                    y2: layout.value(*y2),
+                });
+            }
         }
     }
 }

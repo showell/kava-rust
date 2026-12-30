@@ -1,0 +1,30 @@
+// A clock face at 10:10, drawn in lines
+// Sixty marks around the rim, longer at each hour, and the hour and minute
+// hands from the middle, on the 400 by 400 canvas.
+const MIDDLE: f64 = 200.0;
+const RIM: f64 = 180.0;
+const MINUTE_MARK: f64 = 170.0;
+const HOUR_MARK: f64 = 155.0;
+const HOUR_HAND: f64 = 100.0;
+const MINUTE_HAND: f64 = 150.0;
+const MARKS: i64 = 60;
+const FIVE: i64 = 5;
+const THIRTY: f64 = 30.0;
+const SIXTY: f64 = 60.0;
+const TWELVE: f64 = 12.0;
+const HOURS: i64 = 10;
+const MINUTES: i64 = 10;
+
+function spoke(angle: f64, inner: f64, outer: f64): void {
+  line(MIDDLE + inner * sin(angle), MIDDLE - inner * cos(angle), MIDDLE + outer * sin(angle), MIDDLE - outer * cos(angle));
+}
+
+for (const i of range(0, MARKS)) {
+  const angle: f64 = to_f64(i) * PI / THIRTY;
+  const inner: f64 = i % FIVE == 0 ? HOUR_MARK : MINUTE_MARK;
+  spoke(angle, inner, RIM);
+}
+const minute_turns: f64 = to_f64(MINUTES) / SIXTY;
+const hour_turns: f64 = (to_f64(HOURS) + minute_turns) / TWELVE;
+spoke(2.0 * PI * hour_turns, 0.0, HOUR_HAND);
+spoke(2.0 * PI * minute_turns, 0.0, MINUTE_HAND);

@@ -585,6 +585,29 @@ fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'_>) {
                 i32_const(code, u32::from(*newline));
                 call(code, fn_print(*ty));
             }
+            Stmt::Line { x1, y1, x2, y2 } => {
+                let (laddr, llen) = ctx.data.push(b"line ");
+                let (saddr, slen) = ctx.data.push(b" ");
+                i32_const(code, laddr);
+                i32_const(code, llen);
+                i32_const(code, 1);
+                call(code, FN_WRITE_BYTES);
+                for (i, v) in [x1, y1, x2, y2].iter().enumerate() {
+                    local_get(
+                        code,
+                        ctx.val_base + u32::try_from(v.index()).expect("local fits u32"),
+                    );
+                    i32_const(code, 1);
+                    i32_const(code, u32::from(i == 3));
+                    call(code, fn_print(ScalarType::F64));
+                    if i < 3 {
+                        i32_const(code, saddr);
+                        i32_const(code, slen);
+                        i32_const(code, 1);
+                        call(code, FN_WRITE_BYTES);
+                    }
+                }
+            }
         }
     }
 }

@@ -517,6 +517,20 @@ fn emit_instrs(
                 rax_holds.clear();
                 flags_cmp = None;
             }
+            Instr::Line { x1, y1, x2, y2 } => {
+                emit_write_literal(buf, 1, b"line ", &mut ctx.data_blobs);
+                for (k, slot) in [x1, y1, x2, y2].iter().enumerate() {
+                    emit_load_rax(buf, **slot, alloc);
+                    buf.emit_bytes(&[0xbf]); buf.emit_u32(1);
+                    buf.emit_bytes(&[0x41, 0xb9]); buf.emit_u32(u32::from(k == 3));
+                    buf.emit_rel32(&[0xe8], ctx.print_f64);
+                    if k < 3 {
+                        emit_write_literal(buf, 1, b" ", &mut ctx.data_blobs);
+                    }
+                }
+                rax_holds.clear();
+                flags_cmp = None;
+            }
         }
         i += 1;
     }

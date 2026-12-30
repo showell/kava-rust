@@ -41,6 +41,7 @@ const TAG_STMT_STORE_VAR: u8 = 9;
 const TAG_STMT_RETURN: u8 = 10;
 const TAG_STMT_CALL_VOID: u8 = 11;
 const TAG_STMT_PRINT: u8 = 12;
+const TAG_STMT_LINE: u8 = 13;
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub struct DecodeError {
@@ -314,6 +315,13 @@ fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
                 out.push(ty.tag());
                 out.push(u8::from(*newline));
                 write_val(out, *value);
+            }
+            Stmt::Line { x1, y1, x2, y2 } => {
+                out.push(TAG_STMT_LINE);
+                write_val(out, *x1);
+                write_val(out, *y1);
+                write_val(out, *x2);
+                write_val(out, *y2);
             }
         }
     }
@@ -651,6 +659,12 @@ impl<'a> Reader<'a> {
                         newline,
                     }
                 }
+                TAG_STMT_LINE => Stmt::Line {
+                    x1: self.read_val(c)?,
+                    y1: self.read_val(c)?,
+                    x2: self.read_val(c)?,
+                    y2: self.read_val(c)?,
+                },
                 _ => return Err(DecodeError { at_byte: tag_at }),
             };
             out.push(stmt);

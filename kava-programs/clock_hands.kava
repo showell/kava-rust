@@ -1,0 +1,16 @@
+// Where a clock's hands point at 3:40
+// Each hand's tip, as how far right and how far up it sits from the middle.
+const HOURS: i64 = 3;
+const MINUTES: i64 = 40;
+const HOUR_HAND: f64 = 60.0;
+const MINUTE_HAND: f64 = 90.0;
+const SIXTY: f64 = 60.0;
+const TWELVE: f64 = 12.0;
+const minute_turns: f64 = to_f64(MINUTES) / SIXTY;
+const hour_turns: f64 = (to_f64(HOURS) + minute_turns) / TWELVE;
+const minute_angle: f64 = 2.0 * PI * minute_turns;
+const hour_angle: f64 = 2.0 * PI * hour_turns;
+print_line(MINUTE_HAND * sin(minute_angle));
+print_line(MINUTE_HAND * cos(minute_angle));
+print_line(HOUR_HAND * sin(hour_angle));
+print_line(HOUR_HAND * cos(hour_angle));

@@ -96,6 +96,12 @@ fn rewrite_instr_uses(
             }
         }
         Instr::CallPrint { slot, .. } => *slot = resolve_copy(copies, *slot),
+        Instr::Line { x1, y1, x2, y2 } => {
+            *x1 = resolve_copy(copies, *x1);
+            *y1 = resolve_copy(copies, *y1);
+            *x2 = resolve_copy(copies, *x2);
+            *y2 = resolve_copy(copies, *y2);
+        }
     }
 }
 
