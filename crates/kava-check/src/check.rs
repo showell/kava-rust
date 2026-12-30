@@ -533,6 +533,63 @@ fn check_stmts(
                     body: checked_body,
                 });
             }
+            parse::Stmt::ForRange {
+                name,
+                name_at,
+                lo,
+                hi,
+                body,
+            } => {
+                if vars.contains_key(name) || arrays.contains_key(name) {
+                    return Err(Refusal::DuplicateName {
+                        name: name.clone(),
+                        at: *name_at,
+                    });
+                }
+                let (ty, checked_lo, checked_hi) = check_pair(lo, hi, funcs, vars, arrays)?;
+                let cur = frame.mint();
+                let end = frame.mint();
+                out.push(Stmt::Bind(cur, checked_lo));
+                out.push(Stmt::Bind(end, checked_hi));
+                let mut inner_vars = vars.clone();
+                inner_vars.insert(
+                    name.clone(),
+                    VarInfo {
+                        var: cur,
+                        ty,
+                        mutability: Mutability::Const,
+                    },
+                );
+                let mut inner_arrays = arrays.clone();
+                let mut checked_body = check_stmts(
+                    body,
+                    funcs,
+                    frame,
+                    &mut inner_vars,
+                    array_table,
+                    &mut inner_arrays,
+                    in_func,
+                )?;
+                // Guard `cur < end` guarantees `cur + 1 <= end <= max(ty)`, so no overflow.
+                checked_body.push(Stmt::Assign(
+                    cur,
+                    IntExpr::Binary {
+                        op: BinOp::Add,
+                        ty,
+                        left: Box::new(IntExpr::Var { var: cur, ty }),
+                        right: Box::new(IntExpr::Literal { ty, bits: 1 }),
+                    },
+                ));
+                out.push(Stmt::While {
+                    cond: BoolExpr::Compare {
+                        rel: Relation::Less,
+                        ty,
+                        left: Box::new(IntExpr::Var { var: cur, ty }),
+                        right: Box::new(IntExpr::Var { var: end, ty }),
+                    },
+                    body: checked_body,
+                });
+            }
             parse::Stmt::If {
                 cond,
                 cond_at,

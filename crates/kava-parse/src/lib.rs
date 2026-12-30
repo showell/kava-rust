@@ -142,6 +142,13 @@ pub enum Stmt {
         cond_at: Position,
         body: Vec<Stmt>,
     },
+    ForRange {
+        name: String,
+        name_at: Position,
+        lo: Expr,
+        hi: Expr,
+        body: Vec<Stmt>,
+    },
     If {
         cond: Expr,
         cond_at: Position,
@@ -731,6 +738,34 @@ impl<'a> Parser<'a> {
                 Ok(Stmt::While {
                     cond,
                     cond_at,
+                    body,
+                })
+            }
+            Some(tok) if tok.kind == Kind::For => {
+                self.pos += 1;
+                self.expect_punct(Punctuation::OpenParen, "`(`")?;
+                self.expect_kind(Kind::Const, "`const`")?;
+                let (name, name_at) = self.expect_name("a loop variable name")?;
+                self.expect_kind(Kind::Of, "`of`")?;
+                let (range_name, range_at) = self.expect_name("`range`")?;
+                if range_name != "range" {
+                    return Err(Refusal::Expected {
+                        expected: "`range`",
+                        at: range_at,
+                    });
+                }
+                self.expect_punct(Punctuation::OpenParen, "`(`")?;
+                let lo = self.parse_expr()?;
+                self.expect_punct(Punctuation::Comma, "`,`")?;
+                let hi = self.parse_expr()?;
+                self.expect_punct(Punctuation::CloseParen, "`)`")?;
+                self.expect_punct(Punctuation::CloseParen, "`)`")?;
+                let (body, _) = self.parse_block()?;
+                Ok(Stmt::ForRange {
+                    name,
+                    name_at,
+                    lo,
+                    hi,
                     body,
                 })
             }
