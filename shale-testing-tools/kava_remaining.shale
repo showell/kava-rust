@@ -1,10 +1,10 @@
--- scripts/kava_remaining.shale: optional checklist helper (not part of gate.shale).
+-- shale-testing-tools/kava_remaining.shale: optional checklist helper (not part of gate.shale).
 -- Reports which program names from repos:kava/kava_programs/ are not yet
 -- present in kava-rust/kava-programs/. Never checks or polices files already owned
 -- by kava-rust/kava-programs/.
 --
---   cd ~/showell_repos/kava-rust && shale scripts/kava_remaining.shale
---   cd ~/showell_repos/kava-rust && shale scripts/kava_remaining.shale list=out
+--   cd ~/showell_repos/kava-rust && shale shale-testing-tools/kava_remaining.shale
+--   cd ~/showell_repos/kava-rust && shale shale-testing-tools/kava_remaining.shale list=out
 
 const SHOW = arg("list", "summary")
 

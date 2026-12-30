@@ -1,7 +1,7 @@
 -- stats.shale: prints current commit and exact per-crate Rust line counts
 -- for refreshing the dated snapshot in WORKING.md.
 --
---   cd ~/showell_repos/kava-rust && shale scripts/stats.shale
+--   cd ~/showell_repos/kava-rust && shale shale-testing-tools/stats.shale
 
 local head = trim(must(run({"git", "rev-parse", "--short", "HEAD"}, {timeout_ms = 5000, tail = 3})).out)
 local commits = trim(must(run({"git", "rev-list", "--count", "HEAD"}, {timeout_ms = 5000, tail = 3})).out)

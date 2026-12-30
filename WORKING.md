@@ -117,7 +117,7 @@ program names from `../kava` have not been pulled in yet (optional, not
 part of the gate):
 
 ```sh
-cd ~/showell_repos/kava-rust && shale scripts/kava_remaining.shale
+cd ~/showell_repos/kava-rust && shale shale-testing-tools/kava_remaining.shale
 ```
 
 Current measured timings (`920e5ab`, 2-core box, **348 runs / 2.8 s warm**):
@@ -135,7 +135,7 @@ Current measured timings (`920e5ab`, 2-core box, **348 runs / 2.8 s warm**):
   tidy pass once `gate.shale` is green.
 - **Keeping docs fresh:** Snapshot numbers (line counts, commit counts,
   gate timings) are always dated to a commit hash. Refresh every ~10
-  commits (or during a tidy pause) with `shale scripts/stats.shale`.
+  commits (or during a tidy pause) with `shale shale-testing-tools/stats.shale`.
 
 ## 6. Current status and known simplifications
 
