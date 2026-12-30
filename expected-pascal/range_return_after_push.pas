@@ -45,6 +45,9 @@ var
   t14: Int64;
   t15: Int64;
   t16: Int64;
+  t17: Int64;
+  t18: Int64;
+  t19: Int64;
 begin
   Enter_call(1000, 'kava: call stack too deep'#10, 1);
   t0 := Int64($0000000000000000);
@@ -62,7 +65,12 @@ begin
     t7 := Int64($0000000000000000);
     if Equal_integer(t6, t7) then begin
       t8 := a0;
-      t9 := f0(t8);
+      t17 := Int64($0000000000000007);
+      Push(a0, 8, t17, 'kava: out of memory'#10, 1);
+      t18 := Int64($0000000000000000);
+      t19 := Int64($0000000000000063);
+      Assign_index(a0, t18, t19, 'kava: index out of bounds'#10, 1);
+      t9 := Int64($0000000000000001);
       t10 := Int64($0000000000000000);
       t11 := Index(a0, t10, 'kava: index out of bounds'#10, 1);
       t12 := Add_i64(t9, t11, 'kava: i64 overflow'#10, 1);

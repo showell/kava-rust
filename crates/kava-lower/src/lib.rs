@@ -2,6 +2,7 @@
 
 mod facts;
 mod fold;
+mod inline;
 
 pub use facts::{LoopArrayUse, LoopBoundGuard, LoopFacts};
 pub use kava_check::{
@@ -568,6 +569,8 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
         stmts,
     };
     fold::fold_const_globals(&mut lowered);
+    inline::inline_small_funcs(&mut lowered);
+    facts::refresh_loop_facts(&mut lowered);
     fold::fold_select_arith(&mut lowered);
     lowered
 }

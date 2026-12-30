@@ -224,6 +224,57 @@ pub(crate) fn analyze_loop(
     }
 }
 
+fn refresh_stmts(stmts: &mut [Stmt]) {
+    for stmt in stmts {
+        match stmt {
+            Stmt::While {
+                cond_stmts,
+                body,
+                facts,
+                ..
+            } => {
+                refresh_stmts(cond_stmts);
+                refresh_stmts(body);
+                let mut arrays = BTreeMap::new();
+                let mut can_grow = false;
+                let mut pure_body = true;
+                scan_loop_stmts(cond_stmts, &mut arrays, &mut can_grow, &mut pure_body);
+                scan_loop_stmts(body, &mut arrays, &mut can_grow, &mut pure_body);
+                if can_grow {
+                    *facts = LoopFacts::empty();
+                } else {
+                    facts.stable_arrays = arrays
+                        .into_iter()
+                        .map(|(array, needs_len)| LoopArrayUse { array, needs_len })
+                        .collect();
+                    facts.pure_body = pure_body;
+                }
+            }
+            Stmt::IfElse {
+                then_stmts,
+                else_stmts,
+                ..
+            }
+            | Stmt::IfStmt {
+                then_stmts,
+                else_stmts,
+                ..
+            } => {
+                refresh_stmts(then_stmts);
+                refresh_stmts(else_stmts);
+            }
+            _ => {}
+        }
+    }
+}
+
+pub(crate) fn refresh_loop_facts(program: &mut crate::LowerProgram) {
+    for func in &mut program.funcs {
+        refresh_stmts(&mut func.body);
+    }
+    refresh_stmts(&mut program.stmts);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

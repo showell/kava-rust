@@ -46,6 +46,8 @@ var
   l1: Int64;
   l2: Int64;
   l3: Int64;
+  l4: Int64;
+  l5: Int64;
   t0: Int64;
   t1: Int64;
   t2: Int64;
@@ -62,6 +64,15 @@ var
   t13: Int64;
   t14: Int64;
   t15: Int64;
+  t16: Int64;
+  t17: Int64;
+  t18: Int64;
+  t19: Int64;
+  t20: Int64;
+  t21: Int64;
+  t22: Int64;
+  t23: Int64;
+  t24: Int64;
 begin
   Enter_call(1000, 'kava: call stack too deep'#10, 1);
   t0 := Int64($0000000000000000);
@@ -79,7 +90,18 @@ begin
     t7 := l2;
     t8 := Int64($0000000000000001);
     t9 := Subtract_i64(t7, t8, 'kava: i64 overflow'#10, 1);
-    t10 := f0(t6, t9);
+    l4 := t9;
+    t16 := l4;
+    t17 := Int64($0000000000000001);
+    t18 := Add_i64(t16, t17, 'kava: i64 overflow'#10, 1);
+    t19 := Index(a0, t18, 'kava: index out of bounds'#10, 1);
+    t20 := l4;
+    t21 := Index(a0, t20, 'kava: index out of bounds'#10, 1);
+    t22 := Subtract_i64(t19, t21, 'kava: i64 overflow'#10, 1);
+    l5 := t22;
+    t23 := l5;
+    t24 := l5;
+    t10 := Multiply_i64(t23, t24, 'kava: i64 overflow'#10, 1);
     t11 := Add_i64(t5, t10, 'kava: i64 overflow'#10, 1);
     l1 := t11;
     t12 := l2;

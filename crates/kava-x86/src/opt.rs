@@ -216,7 +216,10 @@ pub(crate) fn optimize_blocks(blocks: &mut PrimaryMap<BlockId, Block>) {
                     if i >= 2
                         && matches!(
                             old[i - 2],
-                            Instr::LoadSlot { .. } | Instr::MovImm64 { .. } | Instr::Select { .. }
+                            Instr::LoadSlot { .. }
+                                | Instr::MovImm64 { .. }
+                                | Instr::Select { .. }
+                                | Instr::ArrayHandle { .. }
                         )
                     {
                         i -= 2;

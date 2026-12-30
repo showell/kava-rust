@@ -43,6 +43,9 @@ procedure f1(a0: Int64; l0: Int64);
 var
   l1: Int64;
   l2: Int64;
+  l3: Int64;
+  l4: Int64;
+  l5: Int64;
   t0: Int64;
   t1: Int64;
   t2: Int64;
@@ -52,6 +55,14 @@ var
   t6: Int64;
   t7: Int64;
   t8: Int64;
+  t9: Int64;
+  t10: Int64;
+  t11: Int64;
+  t12: Int64;
+  t13: Int64;
+  t14: Int64;
+  t15: Int64;
+  t16: Int64;
 begin
   Enter_call(1000, 'kava: call stack too deep'#10, 1);
   t0 := Int64($0000000000000000);
@@ -64,7 +75,22 @@ begin
     if not (Less_signed(t2, t3)) then Break;
     t4 := a0;
     t5 := Int64($0000000000000001);
-    f0(t4, t5);
+    l3 := t5;
+    t9 := Int64($0000000000000000);
+    l4 := t9;
+    t10 := l3;
+    l5 := t10;
+    while True do begin
+      t11 := l4;
+      t12 := l5;
+      if not (Less_signed(t11, t12)) then Break;
+      t13 := Int64($0000000000000002);
+      Push(a0, 8, t13, 'kava: out of memory'#10, 1);
+      t14 := l4;
+      t15 := Int64($0000000000000001);
+      t16 := Add_i64(t14, t15, 'kava: i64 overflow'#10, 1);
+      l4 := t16;
+    end;
     t6 := l1;
     t7 := Int64($0000000000000001);
     t8 := Add_i64(t6, t7, 'kava: i64 overflow'#10, 1);
