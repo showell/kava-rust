@@ -1,0 +1,6 @@
+function twice(n: u8): u8 {
+  return n + n;
+}
+const half: u8 = 100;
+print_line(twice(half));
+print_line(twice(200));

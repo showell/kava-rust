@@ -1,0 +1,66 @@
+// void functions: a function that gives nothing runs as a statement, may end
+// without a return, and may leave early with return;.
+function show_twice(n: u8): void {
+  print_line(n);
+  print_line(n);
+}
+function count_down_to_two(n: u8): void {
+  let i: u8 = n;
+  while (i > 0) {
+    print_line(i);
+    if (i == 2) {
+      return;
+    }
+    i = i - 1;
+  }
+}
+function nothing_at_all(): void {
+}
+function ends_with_return(n: i64): void {
+  print_line(n);
+  return;
+}
+function twice(n: u64): u64 {
+  return n + n;
+}
+function show_doubled(n: u64, times: u8): void {
+  if (times == 0) {
+    return;
+  }
+  print_line(twice(n));
+  show_doubled(twice(n), times - 1);
+}
+function tick(n: u64): void {
+  if (n == 0) {
+    return;
+  }
+}
+function checked_show(n: u32): void {
+  expect n < 4000000000;
+  print_line(n);
+}
+show_twice(7);
+count_down_to_two(5);
+nothing_at_all();
+const zero: i64 = 0;
+const one: i64 = 1;
+const minus_one: i64 = zero - one;
+ends_with_return(minus_one);
+show_doubled(1, 3);
+let k: u8 = 0;
+const three: u8 = 3;
+while (k < three) {
+  if (k == 1) {
+    checked_show(3999999999);
+  } else {
+    nothing_at_all();
+  }
+  k = k + 1;
+}
+let i: u64 = 0;
+const many: u64 = 2000;
+while (i < many) {
+  tick(i % 2);
+  i = i + 1;
+}
+print_line(i);

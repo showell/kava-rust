@@ -1,0 +1,8 @@
+// i64's least divided by -1 is past i64's largest; its remainder, 0, is
+// fine (Steve, 12-26: "yes, least % -1 returns 0").
+const top: i64 = 9223372036854775807;
+const least: i64 = 0 - top - 1;
+const zero: i64 = 0;
+const minus_one: i64 = zero - 1;
+print_line(least % minus_one);
+print_line(least / minus_one);

@@ -1,0 +1,5 @@
+// A number starts with 0 only when its whole part is 0: 0.5 is read, and
+// 01.5 is refused.
+const HALF: f64 = 0.5;
+const x: f64 = 01.5;
+print_line(x);

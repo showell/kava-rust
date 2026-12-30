@@ -1,0 +1,4 @@
+const i: i32 = 1;
+const ten: i32 = 10;
+const j: i32 = ten + i;
+print_line(j);

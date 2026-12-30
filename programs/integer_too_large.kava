@@ -1,0 +1,2 @@
+// one past the largest u64, the widest literal kava reads
+let big: u64 = 18446744073709551616;

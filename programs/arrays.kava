@@ -1,0 +1,39 @@
+// Fixed arrays: a top-level const literal, read, assigned, measured,
+// and passed by reference.
+const xs: i64[] = [10, 20, 30];
+print_line(xs.length);
+print_line(xs[0] + xs[2]);
+xs[1] = 25;
+print_line(xs[1]);
+
+function bump(a: i64[], at: i64): void {
+  a[at] = a[at] + 1;
+}
+bump(xs, 2);
+print_line(xs[2]);
+
+function total(a: i64[]): i64 {
+  let sum: i64 = 0;
+  let i: i64 = 0;
+  while (i < a.length) {
+    sum = sum + a[i];
+    i = i + 1;
+  }
+  return sum;
+}
+print_line(total(xs));
+
+function first(): i64 {
+  return xs[0];
+}
+print_line(first());
+
+function addFirst(a: i64[], b: i64[]): void {
+  a[0] = a[0] + b[0];
+}
+addFirst(xs, xs);
+print_line(xs[0]);
+function twice(a: i64[]): i64 {
+  return total(a) + total(a);
+}
+print_line(twice(xs));

@@ -1,0 +1,4 @@
+function down(n: u64): void {
+  down(n + 1);
+}
+down(0);

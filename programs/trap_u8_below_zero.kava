@@ -1,0 +1,6 @@
+// A u8 result below zero traps, as one past the largest does.
+function less(a: u8, b: u8): u8 {
+  return a - b;
+}
+print_line(less(1, 1));
+print_line(less(0, 1));

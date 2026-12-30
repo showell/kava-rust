@@ -1,0 +1,6 @@
+// A recursion deeper than kava's call depth limit traps alike on every
+// target (Steve, 12-26, agreeing to build it with this column).
+function down(n: i64): i64 {
+  return down(n + 1);
+}
+print_line(down(1));

@@ -1,0 +1,83 @@
+// integer_arithmetic: each integer type's arithmetic, as a spec.
+// Division truncates toward zero, and % takes the dividend's sign.
+
+const a: i64 = 7;
+const b: i64 = 3;
+const i64_zero: i64 = 0;
+const i64_four: i64 = 4;
+const i64_minus_one: i64 = i64_zero - 1;
+const i64_minus_four: i64 = i64_zero - i64_four;
+expect a + b == 10;
+expect a - b == 4;
+expect a * b == 21;
+expect a / b == 2;
+expect a % b == 1;
+expect a + b * 2 == 13;
+const c: i64 = b - a;
+expect c == i64_minus_four;
+expect c / b == i64_minus_one;
+expect c % b == i64_minus_one;
+const i64_top: i64 = 9223372036854775807;
+const i64_least: i64 = i64_zero - i64_top - 1;
+expect i64_least + i64_top == i64_minus_one;
+expect i64_top - 1 == 9223372036854775806;
+expect i64_least % i64_minus_one == 0;
+
+const d: i32 = 7;
+const e: i32 = 3;
+const i32_zero: i32 = 0;
+const i32_four: i32 = 4;
+const i32_minus_one: i32 = i32_zero - 1;
+const i32_minus_four: i32 = i32_zero - i32_four;
+expect d + e == 10;
+expect d - e == 4;
+expect d * e == 21;
+expect d / e == 2;
+expect d % e == 1;
+expect d + e * 2 == 13;
+const f: i32 = e - d;
+expect f == i32_minus_four;
+expect f / e == i32_minus_one;
+expect f % e == i32_minus_one;
+const i32_top: i32 = 2147483647;
+const i32_least: i32 = i32_zero - i32_top - 1;
+expect i32_least + i32_top == i32_minus_one;
+expect i32_top - 1 == 2147483646;
+expect i32_least % i32_minus_one == 0;
+
+const m: u64 = 7;
+const n: u64 = 3;
+expect m + n == 10;
+expect m - n == 4;
+expect m * n == 21;
+expect m / n == 2;
+expect m % n == 1;
+expect m + n * 2 == 13;
+const u64_top: u64 = 18446744073709551615;
+expect u64_top / m == 2635249153387078802;
+expect u64_top % m == 1;
+expect u64_top - 1 == 18446744073709551614;
+
+const p: u32 = 7;
+const q: u32 = 3;
+expect p + q == 10;
+expect p - q == 4;
+expect p * q == 21;
+expect p / q == 2;
+expect p % q == 1;
+expect p + q * 2 == 13;
+const u32_top: u32 = 4294967295;
+expect u32_top / p == 613566756;
+expect u32_top % p == 3;
+expect u32_top - 1 == 4294967294;
+
+const x: u8 = 200;
+const y: u8 = 55;
+const four: u8 = 4;
+expect x + y == 255;
+expect x - y == 145;
+expect x / y == 3;
+expect x % y == 35;
+expect y * four == 220;
+const u8_top: u8 = 255;
+expect u8_top - 1 == 254;

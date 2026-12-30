@@ -1,0 +1,159 @@
+// functions: what a function can take, give and do, as a spec. Every integer
+// type passes through a parameter and a return, and the high bit of a u64
+// survives both. A function takes any number of parameters, of mixed types,
+// each arriving in its own place. A body is statements in its own frame, and
+// may return from anywhere: inside an if, an else if chain or a loop.
+function less_one(n: u64): u64 {
+  return n - 1;
+}
+function twice_i64(n: i64): i64 {
+  return n + n;
+}
+function twice_i32(n: i32): i32 {
+  return n + n;
+}
+function twice_u64(n: u64): u64 {
+  return n + n;
+}
+function twice_u32(n: u32): u32 {
+  return n + n;
+}
+function twice_u8(n: u8): u8 {
+  return n + n;
+}
+function negated(n: i32): i32 {
+  return 0 - n;
+}
+function count_down(n: u8): u8 {
+  return n == 0 ? 0 : count_down(n - 1);
+}
+function seven(): u8 {
+  return 7;
+}
+function sum3(a: u8, b: u8, c: u8): u8 {
+  return a + b + c;
+}
+function difference(a: i64, b: i64): i64 {
+  return a - b;
+}
+function second(small: u8, big: u64): u64 {
+  return big;
+}
+function power(base: u64, exponent: u8): u64 {
+  return exponent == 0 ? 1 : base * power(base, exponent - 1);
+}
+function fib(n: u64): u64 {
+  let a: u64 = 0;
+  let b: u64 = 1;
+  let next: u64 = 0;
+  let i: u64 = 0;
+  while (i < n) {
+    next = a + b;
+    a = b;
+    b = next;
+    i = i + 1;
+  }
+  return a;
+}
+function smaller(a: u64, b: u64): u64 {
+  if (a < b) {
+    return a;
+  }
+  return b;
+}
+function first_square_above(limit: u64): u64 {
+  let i: u64 = 0;
+  while (i < limit) {
+    if (i * i > limit) {
+      return i;
+    }
+    i = i + 1;
+  }
+  return limit;
+}
+function sign(n: i32): i32 {
+  const zero: i32 = 0;
+  const one: i32 = 1;
+  if (n < zero) {
+    return zero - one;
+  } else if (n == zero) {
+    return zero;
+  } else {
+    return one;
+  }
+}
+function root_or_self(n: u8): u8 {
+  let i: u8 = 0;
+  while (i < n) {
+    if (i * i == n) {
+      return i;
+    } else if (i * i > n) {
+      return n;
+    }
+    i = i + 1;
+  }
+  return n;
+}
+function checked_half(n: u8): u8 {
+  const half: u8 = n / 2;
+  expect half + half <= n;
+  return half;
+}
+expect twice_i64(4611686018427387903) == 9223372036854775806;
+expect twice_i32(1073741823) == 2147483646;
+expect twice_u64(4611686018427387904) == 9223372036854775808;
+expect twice_u64(9223372036854775807) == 18446744073709551614;
+expect twice_u32(2000000000) == 4000000000;
+expect twice_u8(100) == 200;
+const i32_zero: i32 = 0;
+const five: i32 = 5;
+const minus_five: i32 = i32_zero - five;
+expect negated(5) == minus_five;
+expect negated(minus_five) == 5;
+expect count_down(200) == 0;
+const big: u64 = 18446744073709551615;
+expect twice_u64(1) < big;
+expect less_one(big) == 18446744073709551614;
+expect seven() == 7;
+expect sum3(100, 50, seven()) == 157;
+expect sum3(seven(), sum3(1, 2, seven()), 2) == 19;
+expect difference(10, 3) == 7;
+const minus_seven: i64 = difference(0, 7);
+expect difference(3, 10) == minus_seven;
+expect second(255, big) == 18446744073709551615;
+expect power(2, 63) == 9223372036854775808;
+expect power(3, 0) == 1;
+expect sum3(seven() > 2 ? seven() : 1, 2, seven() < 2 ? seven() : 1) == 10;
+expect fib(0) == 0;
+expect fib(1) == 1;
+expect fib(90) == 2880067194370816120;
+expect smaller(3, 9) == 3;
+expect smaller(9, 3) == 3;
+expect first_square_above(50) == 8;
+expect first_square_above(0) == 0;
+const minus_one: i32 = sign(minus_five);
+expect minus_one == sign(minus_five);
+expect sign(minus_five) < sign(0);
+expect sign(0) == 0;
+expect sign(five) == 1;
+expect checked_half(255) == 127;
+expect root_or_self(49) == 7;
+expect root_or_self(50) == 50;
+expect root_or_self(0) == 0;
+let calls: u32 = 0;
+const many_calls: u32 = 2000;
+while (calls < many_calls) {
+  expect first_square_above(50) == 8;
+  expect root_or_self(49) == 7;
+  calls = calls + 1;
+}
+let shared: u8 = 8;
+shared = shared + 1;
+function shares_a_name(n: u8): u8 {
+  const shared: u8 = n;
+  const wide: u64 = 18446744073709551615;
+  expect wide > 2;
+  return shared;
+}
+expect shares_a_name(4) == 4;
+expect shared == 9;

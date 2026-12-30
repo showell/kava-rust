@@ -1,0 +1,6 @@
+// Steve, 12-26: "full 64-bit i64, trap on overflow", for `-` as for `+`
+const top: i64 = 9223372036854775807;
+const least: i64 = 0 - top - 1;
+print_line(least);
+const past: i64 = least - 1;
+print_line(past);

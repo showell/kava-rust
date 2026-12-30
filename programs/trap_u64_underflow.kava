@@ -1,0 +1,4 @@
+const zero: u64 = 0;
+print_line(zero);
+const below: u64 = zero - 1;
+print_line(below);

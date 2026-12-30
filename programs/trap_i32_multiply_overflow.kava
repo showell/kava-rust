@@ -1,0 +1,3 @@
+const big: i32 = 65536;
+print_line(big);
+print_line(big * big);

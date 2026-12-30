@@ -1,0 +1,4 @@
+const top: u64 = 18446744073709551615;
+print_line(top);
+const past: u64 = top + 1;
+print_line(past);

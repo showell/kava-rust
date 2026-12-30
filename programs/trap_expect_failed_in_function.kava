@@ -1,0 +1,6 @@
+function checked(n: u8): u8 {
+  expect n < 2;
+  return n;
+}
+print_line(checked(1));
+print_line(checked(5));

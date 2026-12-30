@@ -1,7 +1,7 @@
--- gate.shale: vertical-column gate for kava-rust.
+-- gate.shale: standalone four-target gate for kava-rust.
 -- Builds with zero external deps via cargo:/rustup: mounts, runs cargo test,
--- holds `kava-rust tokens` to kava's .tokens and lexer .refused oracles, and
--- runs every completed column on VM, wasm (wasmtime), x86 (native ELF), and Pascal (fpc).
+-- validates programs/ extension invariants, and checks every program in
+-- programs/ across VM, wasm (wasmtime), x86 (native ELF), and Pascal (fpc).
 --
 --   cd ~/showell_repos/kava-rust && shale gate.shale
 
@@ -30,14 +30,6 @@ function run_compiler(bin, args)
   return run(argv, {timeout_ms = 10000, whole = 65536, want = "gate: the kava-rust binary just built"})
 end
 
-function is_lex_refusal(text)
-  return contains(text, "is not in kava yet")
-    or contains(text, "is not in kava (")
-    or contains(text, "past the largest kava reads")
-    or contains(text, "starts with 0 only")
-    or contains(text, "past the largest f64")
-end
-
 function expect_run(label, r, want_code, want_out)
   if r.code ~= want_code then
     fail("gate: " .. label .. ": expected exit " .. want_code .. ", got " .. r.code .. ": " .. r.out)
@@ -47,29 +39,37 @@ function expect_run(label, r, want_code, want_out)
   end
 end
 
-function check_all_targets(bin, work, pas_rt, label, src_path, want_code, want_out)
-  local vm_file = work .. "/" .. label .. ".kvm"
-  local wasm_file = work .. "/" .. label .. ".wasm"
-  local x86_file = work .. "/" .. label .. ".x86"
-  local pas_file = work .. "/" .. label .. ".pas"
-  local pas_bin = work .. "/" .. label .. ".pas_bin"
-  local ms = 0
-  local c1 = must(run_compiler(bin, {"vm", src_path, real(vm_file)}))
-  local c2 = must(run_compiler(bin, {"wasm", src_path, real(wasm_file)}))
-  local c3 = must(run_compiler(bin, {"x86", src_path, real(x86_file)}))
-  local c4 = must(run_compiler(bin, {"pascal", src_path, real(pas_file)}))
-  local fpc = must(run({"fpc", "-v0", "-Fu" .. pas_rt, "-FE" .. real(work), "-o" .. label .. ".pas_bin", real(pas_file)}, {timeout_ms = 30000, tail = 40}))
-  ms = ms + c1.ms + c2.ms + c3.ms + c4.ms + fpc.ms
-  local r1 = run_compiler(bin, {"run-vm", real(vm_file)})
-  local r2 = run({"wasmtime", real(wasm_file)}, {timeout_ms = 10000, whole = 65536})
-  local r3 = run({real(x86_file)}, {timeout_ms = 10000, whole = 65536, want = "gate: the x86 executable kava-rust just wrote"})
-  local r4 = run({real(pas_bin)}, {timeout_ms = 10000, whole = 65536, want = "gate: the Pascal executable fpc just built"})
-  ms = ms + r1.ms + r2.ms + r3.ms + r4.ms
-  expect_run(label .. " (vm)", r1, want_code, want_out)
-  expect_run(label .. " (wasm)", r2, want_code, want_out)
-  expect_run(label .. " (x86)", r3, want_code, want_out)
-  expect_run(label .. " (pascal)", r4, want_code, want_out)
-  return ms
+function load_programs()
+  local files = glob("programs/*")
+  sort(files)
+  if #files == 0 then fail("gate: programs/ is empty") end
+  local have = {}
+  local stems = {}
+  for p in files do have[p] = true end
+  for p in files do
+    local m = re_find(p, "^programs/([^/]+)\\.([a-z]+)$")
+    if m == nil then fail("gate: " .. p .. ": unexpected name in programs/") end
+    local stem = "programs/" .. m.groups[1]
+    local ext = m.groups[2]
+    if ext == "kava" then
+      push(stems, stem)
+      local has_out = has_key(have, stem .. ".out")
+      local has_ref = has_key(have, stem .. ".refused")
+      if has_out == has_ref then
+        fail("gate: " .. p .. ": needs exactly one of .out or .refused")
+      end
+      if has_key(have, stem .. ".trap") and not has_out then
+        fail("gate: " .. p .. ": has .trap without .out")
+      end
+    elseif ext == "out" or ext == "trap" or ext == "refused" or ext == "tokens" then
+      if not has_key(have, stem .. ".kava") then
+        fail("gate: " .. p .. ": oracle has no matching .kava")
+      end
+    else
+      fail("gate: " .. p .. ": unsupported extension ." .. ext)
+    end
+  end
+  return {have = have, stems = stems}
 end
 
 -- 1. Build debug binary
@@ -81,98 +81,81 @@ local tests = must(cargo({"test", "--offline", "--lib"}, {tail = 40}))
 print("ok cargo test --offline --lib (" .. tests.ms .. " ms)")
 
 local bin = real("target/debug/kava-rust")
-local oracle_ms = 0
+local manifest = load_programs()
+local have = manifest.have
+local work = fresh_dir("scratch:", "kava-rust-gate")
 
--- 3. Check every .tokens oracle in repos:kava/kava_programs/
-local token_oracles = glob("repos:kava/kava_programs/**/*.tokens")
-sort(token_oracles)
-if #token_oracles == 0 then fail("gate: found no .tokens oracles in repos:kava") end
-for oracle in token_oracles do
-  local src = sub(oracle, 1, #oracle - 7) .. ".kava"
-  local r = run_compiler(bin, {"tokens", real(src)})
-  oracle_ms = oracle_ms + r.ms
-  expect_run(oracle, r, 0, read(oracle))
-end
-print("ok " .. #token_oracles .. " .tokens oracles match byte for byte")
+-- Precompile Pascal runtime once
+local rt_build = must(run({"fpc", "-v0", "-FE" .. real(work), real("crates/kava-pascal/runtime/kava_runtime.pas")}, {timeout_ms = 30000, tail = 40}))
+local pas_fu = real(work)
 
--- 4. Check every lexer-refused .refused oracle in repos:kava/kava_programs/
-local all_refused = glob("repos:kava/kava_programs/**/*.refused")
-sort(all_refused)
-local lex_checked = 0
-for oracle in all_refused do
-  local want = read(oracle)
-  if is_lex_refusal(want) then
-    local src = sub(oracle, 1, #oracle - 8) .. ".kava"
-    local r = run_compiler(bin, {"tokens", real(src)})
-    oracle_ms = oracle_ms + r.ms
-    expect_run(oracle, r, 1, want)
-    lex_checked = lex_checked + 1
+local ms_vm = 0
+local ms_wasm = 0
+local ms_x86 = 0
+local ms_pascal = rt_build.ms
+local ms_lex = 0
+local ms_refused = 0
+local n_run = 0
+local n_trap = 0
+local n_refused = 0
+local n_tokens = 0
+
+for stem in manifest.stems do
+  local label = basename(stem)
+  local src = real(stem .. ".kava")
+
+  if has_key(have, stem .. ".tokens") then
+    local r = run_compiler(bin, {"tokens", src})
+    ms_lex = ms_lex + r.ms
+    expect_run(label .. " (tokens)", r, 0, read(stem .. ".tokens"))
+    n_tokens = n_tokens + 1
+  end
+
+  if has_key(have, stem .. ".refused") then
+    local out_file = work .. "/" .. label .. ".refused.kvm"
+    local r = run_compiler(bin, {"vm", src, real(out_file)})
+    ms_refused = ms_refused + r.ms
+    expect_run(label .. " (refused)", r, 1, read(stem .. ".refused"))
+    n_refused = n_refused + 1
+  else
+    local want_out = read(stem .. ".out")
+    local want_code = 0
+    if has_key(have, stem .. ".trap") then
+      want_out = want_out .. read(stem .. ".trap")
+      want_code = 1
+      n_trap = n_trap + 1
+    else
+      n_run = n_run + 1
+    end
+
+    local vm_file = work .. "/" .. label .. ".kvm"
+    local wasm_file = work .. "/" .. label .. ".wasm"
+    local x86_file = work .. "/" .. label .. ".x86"
+    local pas_file = work .. "/" .. label .. ".pas"
+    local pas_bin = work .. "/" .. label .. ".pas_bin"
+
+    local c1 = must(run_compiler(bin, {"vm", src, real(vm_file)}))
+    local r1 = run_compiler(bin, {"run-vm", real(vm_file)})
+    ms_vm = ms_vm + c1.ms + r1.ms
+    expect_run(label .. " (vm)", r1, want_code, want_out)
+
+    local c2 = must(run_compiler(bin, {"wasm", src, real(wasm_file)}))
+    local r2 = run({"wasmtime", real(wasm_file)}, {timeout_ms = 10000, whole = 65536})
+    ms_wasm = ms_wasm + c2.ms + r2.ms
+    expect_run(label .. " (wasm)", r2, want_code, want_out)
+
+    local c3 = must(run_compiler(bin, {"x86", src, real(x86_file)}))
+    local r3 = run({real(x86_file)}, {timeout_ms = 10000, whole = 65536, want = "gate: the x86 executable kava-rust just wrote"})
+    ms_x86 = ms_x86 + c3.ms + r3.ms
+    expect_run(label .. " (x86)", r3, want_code, want_out)
+
+    local c4 = must(run_compiler(bin, {"pascal", src, real(pas_file)}))
+    local fpc = must(run({"fpc", "-v0", "-Fu" .. pas_fu, "-FE" .. real(work), "-o" .. label .. ".pas_bin", real(pas_file)}, {timeout_ms = 30000, tail = 40}))
+    local r4 = run({real(pas_bin)}, {timeout_ms = 10000, whole = 65536, want = "gate: the Pascal executable fpc just built"})
+    ms_pascal = ms_pascal + c4.ms + fpc.ms + r4.ms
+    expect_run(label .. " (pascal)", r4, want_code, want_out)
   end
 end
-if lex_checked == 0 then fail("gate: found no lexer-refused oracles") end
-print("ok " .. lex_checked .. " lexer .refused oracles match byte for byte")
 
--- 5. Completed columns on all four targets: VM, wasm (wasmtime), x86 (native ELF), and Pascal (fpc)
-local work = fresh_dir("scratch:", "kava-rust-gate")
-local rt_build = must(run({"fpc", "-v0", "-FE" .. real(work), real("crates/kava-pascal/runtime/kava_runtime.pas")}, {timeout_ms = 30000, tail = 40}))
-oracle_ms = oracle_ms + rt_build.ms
-local pas_fu = real(work)
-local columns = {
-  {label = "j11_i64", path = "repos:kava/kava_programs/test_programs/j11_i64"},
-  {label = "j11_i32", path = "repos:kava/kava_programs/test_programs/j11_i32"},
-  {label = "fib_recursive", path = "repos:kava/kava_programs/test_programs/fib_recursive"},
-  {label = "fib_iterative", path = "repos:kava/kava_programs/playground/fib_iterative"},
-  {label = "integer_arithmetic", path = "repos:kava/kava_programs/test_programs/integer_arithmetic"},
-  {label = "comparisons", path = "repos:kava/kava_programs/test_programs/comparisons"},
-  {label = "functions", path = "repos:kava/kava_programs/test_programs/functions"},
-  {label = "void_functions", path = "repos:kava/kava_programs/test_programs/void_functions"},
-  {label = "arrays", path = "repos:kava/kava_programs/test_programs/arrays"},
-  {label = "arrays_of_each_type", path = "repos:kava/kava_programs/test_programs/arrays_of_each_type"},
-  {label = "range_loop", path = "repos:kava/kava_programs/test_programs/range_loop"},
-}
-for col in columns do
-  local src = col.path .. ".kava"
-  local want = read(col.path .. ".out")
-  oracle_ms = oracle_ms + check_all_targets(bin, work, pas_fu, col.label, real(src), 0, want)
-end
-print("ok " .. #columns .. " column programs match .out on VM, wasm, x86, and Pascal")
-
--- 6. Trap programs matching both .out and .trap on VM, wasm, x86, and Pascal
-local traps = {
-  "trap_call_too_deep",
-  "trap_void_call_too_deep",
-  "trap_i64_underflow",
-  "trap_i64_least_by_minus_one",
-  "trap_i32_overflow",
-  "trap_i32_underflow",
-  "trap_i32_multiply_overflow",
-  "trap_i32_least_by_minus_one",
-  "trap_u8_below_zero",
-  "trap_u8_overflow",
-  "trap_u8_overflow_in_function",
-  "trap_u8_product",
-  "trap_u32_add_overflow",
-  "trap_u32_underflow",
-  "trap_u32_multiply_overflow",
-  "trap_u64_overflow",
-  "trap_u64_underflow",
-  "trap_u64_multiply_overflow",
-  "trap_division_by_zero",
-  "trap_expect_failed",
-  "trap_expect_failed_negative",
-  "trap_expect_failed_in_function",
-  "trap_store_past_end",
-}
-for name in traps do
-  local src = "repos:kava/kava_programs/test_programs/" .. name .. ".kava"
-  local want = read("repos:kava/kava_programs/test_programs/" .. name .. ".out")
-    .. read("repos:kava/kava_programs/test_programs/" .. name .. ".trap")
-  oracle_ms = oracle_ms + check_all_targets(bin, work, pas_fu, name, real(src), 1, want)
-end
-print("ok " .. #traps .. " trap programs match .out + .trap on VM, wasm, x86, and Pascal")
-
--- 7. Verify i64 add overflow trap agrees across VM, wasm, x86, and Pascal
-local overflow_src = work .. "/overflow.kava"
-create(overflow_src, "const a: i64 = 9223372036854775807;\nconst b: i64 = a + 1;\nprint_line(b);\n")
-oracle_ms = oracle_ms + check_all_targets(bin, work, pas_fu, "overflow", real(overflow_src), 1, "kava: i64 overflow\n")
-print("ok i64 overflow trap matches on VM, wasm, x86, and Pascal (" .. oracle_ms .. " ms across all oracles)")
+print("ok " .. n_tokens .. " .tokens, " .. n_refused .. " .refused, " .. n_run .. " run + " .. n_trap .. " trap programs on VM, wasm, x86, and Pascal")
+print("   times: tokens=" .. ms_lex .. "ms refused=" .. ms_refused .. "ms vm=" .. ms_vm .. "ms wasm=" .. ms_wasm .. "ms x86=" .. ms_x86 .. "ms pascal=" .. ms_pascal .. "ms")

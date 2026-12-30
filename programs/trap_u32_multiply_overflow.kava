@@ -1,0 +1,4 @@
+const half: u32 = 65536;
+print_line(half);
+const past: u32 = half * half;
+print_line(past);

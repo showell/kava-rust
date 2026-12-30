@@ -1,0 +1,5 @@
+// Logical words are kava's, and are not in it yet (Steve, 12-26).
+let a: i64 = 1;
+if (a < 2 and a > 0) {
+  print_line(a);
+}

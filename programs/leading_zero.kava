@@ -1,0 +1,2 @@
+// Old JavaScript read a leading zero as octal; kava refuses it.
+print_line(007);

@@ -1,0 +1,5 @@
+// Steve, 12-26: "yes, plain Division_by_zero trap"
+const a: i64 = 7;
+const zero: i64 = 0;
+print_line(a);
+print_line(a / zero);

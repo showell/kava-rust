@@ -1,0 +1,7 @@
+// i32's least divided by -1 is past i32's largest.
+const top: i32 = 2147483647;
+const least: i32 = 0 - top - 1;
+const zero: i32 = 0;
+const minus_one: i32 = zero - 1;
+print_line(least % minus_one);
+print_line(least / minus_one);

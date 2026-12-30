@@ -1,0 +1,4 @@
+const x: u8 = 200;
+const y: u8 = 56;
+print_line(x);
+print_line(x + y);

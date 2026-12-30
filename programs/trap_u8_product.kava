@@ -1,0 +1,6 @@
+// A u8 product past the largest traps; the largest itself does not.
+function times(a: u8, b: u8): u8 {
+  return a * b;
+}
+print_line(times(15, 17));
+print_line(times(16, 16));

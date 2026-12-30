@@ -1,0 +1,5 @@
+// The recursive half of playground_targets/fib.kava, at one n.
+function fib(n: i64): i64 {
+  return n < 2 ? n : fib(n - 1) + fib(n - 2);
+}
+print_line(fib(15));

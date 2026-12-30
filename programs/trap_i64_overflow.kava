@@ -1,0 +1,5 @@
+// Steve, 12-26: "full 64-bit i64, trap on overflow"
+const big: i64 = 9223372036854775807;
+print_line(big);
+const past: i64 = big + 1;
+print_line(past);

@@ -1,0 +1,13 @@
+// The classic iterative fib: F(0) to F(15), one a line.
+let a: i64 = 0;
+let b: i64 = 1;
+let next: i64 = 0;
+let n: i64 = 0;
+const count: i64 = 16;
+while (n < count) {
+  print_line(a);
+  next = a + b;
+  a = b;
+  b = next;
+  n = n + 1;
+}

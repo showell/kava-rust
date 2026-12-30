@@ -1,0 +1,96 @@
+// arrays_of_each_type: an array of each of kava's five integer types, its
+// items at that type's edges, so each target stores, loads, compares and
+// prints each width exactly. kava has no unary minus, so the negative edges
+// are built from named consts, as trap_i64_underflow builds them.
+const I32_TOP: i32 = 2147483647;
+const I64_TOP: i64 = 9223372036854775807;
+const bytes: u8[] = [0, 255, 7];
+const words: u32[] = [0, 4294967295, 7];
+const signed_words: i32[] = [0 - I32_TOP - 1, I32_TOP, 7];
+const wide: u64[] = [0, 18446744073709551615, 7];
+const signed_wide: i64[] = [0 - I64_TOP - 1, I64_TOP, 7];
+
+// u8: a store that wrote more than a byte would clear bytes[1].
+print_line(bytes[0]);
+print_line(bytes[1]);
+print_line(bytes[2]);
+bytes[0] = 9;
+print_line(bytes[1]);
+expect bytes[1] > bytes[2];
+bytes.push(255);
+print_line(bytes.length);
+print_line(bytes[3]);
+print_line(bytes[1]);
+function storeBytes(a: u8[]): void {
+  a[2] = 8;
+}
+storeBytes(bytes);
+print_line(bytes[2]);
+
+// u32: a load that sign-extended would print 18446744073709551615.
+print_line(words[0]);
+print_line(words[1]);
+print_line(words[2]);
+words[0] = 9;
+print_line(words[1]);
+expect words[1] > words[2];
+words.push(4294967295);
+print_line(words.length);
+print_line(words[3]);
+print_line(words[1]);
+function storeWords(a: u32[]): void {
+  a[2] = 8;
+}
+storeWords(words);
+print_line(words[2]);
+
+// i32: a load that didn't sign-extend would print 2147483648.
+print_line(signed_words[0]);
+print_line(signed_words[1]);
+print_line(signed_words[2]);
+signed_words[0] = 9;
+print_line(signed_words[1]);
+expect signed_words[1] > signed_words[2];
+signed_words.push(0 - I32_TOP - 1);
+print_line(signed_words.length);
+print_line(signed_words[3]);
+print_line(signed_words[1]);
+function storeSignedWords(a: i32[]): void {
+  a[2] = 8;
+}
+storeSignedWords(signed_words);
+print_line(signed_words[2]);
+
+// u64: a signed comparison would find wide[1] below wide[2].
+print_line(wide[0]);
+print_line(wide[1]);
+print_line(wide[2]);
+wide[0] = 9;
+print_line(wide[1]);
+expect wide[1] > wide[2];
+wide.push(18446744073709551615);
+print_line(wide.length);
+print_line(wide[3]);
+print_line(wide[1]);
+function storeWide(a: u64[]): void {
+  a[2] = 8;
+}
+storeWide(wide);
+print_line(wide[2]);
+
+// i64
+print_line(signed_wide[0]);
+print_line(signed_wide[1]);
+print_line(signed_wide[2]);
+signed_wide[0] = 9;
+print_line(signed_wide[1]);
+expect signed_wide[1] > signed_wide[2];
+signed_wide.push(0 - I64_TOP - 1);
+print_line(signed_wide.length);
+print_line(signed_wide[3]);
+print_line(signed_wide[1]);
+function storeSignedWide(a: i64[]): void {
+  a[2] = 8;
+}
+storeSignedWide(signed_wide);
+print_line(signed_wide[2]);

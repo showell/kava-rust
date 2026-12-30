@@ -1,0 +1,47 @@
+// range_loop: for (const i of range(lo, hi)) evaluates lo, then hi, once at
+// its entry, and runs its body for each i from lo while i is below hi.
+const ZERO: i64 = 0;
+const FIVE: i64 = 5;
+
+function count(lo: i64, hi: i64): i64 {
+  let passes: i64 = 0;
+  for (const i of range(lo, hi)) {
+    passes = passes + 1;
+  }
+  return passes;
+}
+// Empty when lo == hi and when lo > hi; one pass when hi is lo + 1.
+print_line(count(FIVE, FIVE));
+print_line(count(FIVE, ZERO));
+print_line(count(FIVE, FIVE + 1));
+
+// hi is read once, so assigning what it was read from leaves the count.
+let n: i64 = 3;
+let passes: i64 = 0;
+for (const i of range(0, n)) {
+  n = n + 1;
+  passes = passes + 1;
+}
+print_line(passes);
+print_line(n);
+
+// An unsigned counter, up to the largest u8.
+const LOW: u8 = 250;
+const HIGH: u8 = 255;
+for (const b of range(LOW, HIGH)) {
+  print_line(b);
+}
+
+// A signed counter, through zero.
+const ZERO32: i32 = 0;
+const FROM: i32 = ZERO32 - 2;
+const TO: i32 = 2;
+for (const k of range(FROM, TO)) {
+  print_line(k);
+}
+
+// A range ending at the largest i64: the last i + 1 is that i64, with no overflow.
+const TOP: i64 = 9223372036854775807;
+for (const t of range(TOP - 2, TOP)) {
+  print_line(t);
+}

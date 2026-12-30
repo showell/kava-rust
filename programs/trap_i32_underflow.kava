@@ -1,0 +1,5 @@
+const top: i32 = 2147483647;
+const least: i32 = 0 - top - 1;
+print_line(least);
+const past: i32 = least - 1;
+print_line(past);

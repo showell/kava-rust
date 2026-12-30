@@ -1,0 +1,465 @@
+// comparisons: every relation on every integer type, as a spec. A relation
+// that holds is an expect; one that doesn't must skip its if, and any if it
+// enters wrongly counts in wrong.
+let wrong: i64 = 0;
+let right: i64 = 0;
+
+// i64
+const i64_small: i64 = 3;
+const i64_big: i64 = 7;
+const i64_also_small: i64 = 3;
+const i64_top: i64 = 9223372036854775807;
+const i64_zero: i64 = 0;
+const i64_least: i64 = i64_zero - i64_top - 1;
+expect i64_small < i64_big;
+expect i64_small <= i64_big;
+expect i64_big > i64_small;
+expect i64_big >= i64_small;
+expect i64_small != i64_big;
+expect i64_small == i64_also_small;
+expect i64_small <= i64_also_small;
+expect i64_small >= i64_also_small;
+expect i64_least < i64_top;
+expect i64_top > i64_least;
+expect i64_least <= i64_least;
+expect i64_top >= i64_top;
+expect i64_top <= i64_top;
+expect i64_least != i64_top;
+expect i64_least <= i64_top;
+expect i64_top >= i64_least;
+expect i64_top == 9223372036854775807;
+if (i64_small > i64_big) {
+  wrong = wrong + 1;
+}
+if (i64_small >= i64_big) {
+  wrong = wrong + 1;
+}
+if (i64_big < i64_small) {
+  wrong = wrong + 1;
+}
+if (i64_big <= i64_small) {
+  wrong = wrong + 1;
+}
+if (i64_small == i64_big) {
+  wrong = wrong + 1;
+}
+if (i64_small != i64_also_small) {
+  wrong = wrong + 1;
+}
+if (i64_small < i64_also_small) {
+  wrong = wrong + 1;
+}
+if (i64_small > i64_also_small) {
+  wrong = wrong + 1;
+}
+if (i64_top < i64_least) {
+  wrong = wrong + 1;
+}
+if (i64_least > i64_top) {
+  wrong = wrong + 1;
+}
+if (i64_top == i64_least) {
+  wrong = wrong + 1;
+}
+if (i64_top <= i64_least) {
+  wrong = wrong + 1;
+}
+if (i64_least >= i64_top) {
+  wrong = wrong + 1;
+}
+if (i64_small < i64_big) {
+  right = right + 1;
+} else {
+  wrong = wrong + 1;
+}
+
+// i32
+const i32_small: i32 = 3;
+const i32_big: i32 = 7;
+const i32_also_small: i32 = 3;
+const i32_top: i32 = 2147483647;
+const i32_zero: i32 = 0;
+const i32_least: i32 = i32_zero - i32_top - 1;
+expect i32_small < i32_big;
+expect i32_small <= i32_big;
+expect i32_big > i32_small;
+expect i32_big >= i32_small;
+expect i32_small != i32_big;
+expect i32_small == i32_also_small;
+expect i32_small <= i32_also_small;
+expect i32_small >= i32_also_small;
+expect i32_least < i32_top;
+expect i32_top > i32_least;
+expect i32_least <= i32_least;
+expect i32_top >= i32_top;
+expect i32_top <= i32_top;
+expect i32_least != i32_top;
+expect i32_least <= i32_top;
+expect i32_top >= i32_least;
+expect i32_top == 2147483647;
+if (i32_small > i32_big) {
+  wrong = wrong + 1;
+}
+if (i32_small >= i32_big) {
+  wrong = wrong + 1;
+}
+if (i32_big < i32_small) {
+  wrong = wrong + 1;
+}
+if (i32_big <= i32_small) {
+  wrong = wrong + 1;
+}
+if (i32_small == i32_big) {
+  wrong = wrong + 1;
+}
+if (i32_small != i32_also_small) {
+  wrong = wrong + 1;
+}
+if (i32_small < i32_also_small) {
+  wrong = wrong + 1;
+}
+if (i32_small > i32_also_small) {
+  wrong = wrong + 1;
+}
+if (i32_top < i32_least) {
+  wrong = wrong + 1;
+}
+if (i32_least > i32_top) {
+  wrong = wrong + 1;
+}
+if (i32_top == i32_least) {
+  wrong = wrong + 1;
+}
+if (i32_top <= i32_least) {
+  wrong = wrong + 1;
+}
+if (i32_least >= i32_top) {
+  wrong = wrong + 1;
+}
+if (i32_small < i32_big) {
+  right = right + 1;
+} else {
+  wrong = wrong + 1;
+}
+
+// u64
+const u64_small: u64 = 3;
+const u64_big: u64 = 7;
+const u64_also_small: u64 = 3;
+const u64_top: u64 = 18446744073709551615;
+const u64_least: u64 = 0;
+expect u64_small < u64_big;
+expect u64_small <= u64_big;
+expect u64_big > u64_small;
+expect u64_big >= u64_small;
+expect u64_small != u64_big;
+expect u64_small == u64_also_small;
+expect u64_small <= u64_also_small;
+expect u64_small >= u64_also_small;
+expect u64_least < u64_top;
+expect u64_top > u64_least;
+expect u64_least <= u64_least;
+expect u64_top >= u64_top;
+expect u64_top <= u64_top;
+expect u64_least != u64_top;
+expect u64_small < u64_top;
+expect u64_top > u64_small;
+expect u64_top >= u64_small;
+expect u64_top == 18446744073709551615;
+if (u64_small > u64_big) {
+  wrong = wrong + 1;
+}
+if (u64_small >= u64_big) {
+  wrong = wrong + 1;
+}
+if (u64_big < u64_small) {
+  wrong = wrong + 1;
+}
+if (u64_big <= u64_small) {
+  wrong = wrong + 1;
+}
+if (u64_small == u64_big) {
+  wrong = wrong + 1;
+}
+if (u64_small != u64_also_small) {
+  wrong = wrong + 1;
+}
+if (u64_small < u64_also_small) {
+  wrong = wrong + 1;
+}
+if (u64_small > u64_also_small) {
+  wrong = wrong + 1;
+}
+if (u64_top < u64_least) {
+  wrong = wrong + 1;
+}
+if (u64_least > u64_top) {
+  wrong = wrong + 1;
+}
+if (u64_top == u64_least) {
+  wrong = wrong + 1;
+}
+if (u64_top < u64_small) {
+  wrong = wrong + 1;
+}
+if (u64_top <= u64_small) {
+  wrong = wrong + 1;
+}
+if (u64_small < u64_big) {
+  right = right + 1;
+} else {
+  wrong = wrong + 1;
+}
+
+// u32
+const u32_small: u32 = 3;
+const u32_big: u32 = 7;
+const u32_also_small: u32 = 3;
+const u32_top: u32 = 4294967295;
+const u32_least: u32 = 0;
+expect u32_small < u32_big;
+expect u32_small <= u32_big;
+expect u32_big > u32_small;
+expect u32_big >= u32_small;
+expect u32_small != u32_big;
+expect u32_small == u32_also_small;
+expect u32_small <= u32_also_small;
+expect u32_small >= u32_also_small;
+expect u32_least < u32_top;
+expect u32_top > u32_least;
+expect u32_least <= u32_least;
+expect u32_top >= u32_top;
+expect u32_top <= u32_top;
+expect u32_least != u32_top;
+expect u32_small < u32_top;
+expect u32_top > u32_small;
+expect u32_top >= u32_small;
+expect u32_top == 4294967295;
+if (u32_small > u32_big) {
+  wrong = wrong + 1;
+}
+if (u32_small >= u32_big) {
+  wrong = wrong + 1;
+}
+if (u32_big < u32_small) {
+  wrong = wrong + 1;
+}
+if (u32_big <= u32_small) {
+  wrong = wrong + 1;
+}
+if (u32_small == u32_big) {
+  wrong = wrong + 1;
+}
+if (u32_small != u32_also_small) {
+  wrong = wrong + 1;
+}
+if (u32_small < u32_also_small) {
+  wrong = wrong + 1;
+}
+if (u32_small > u32_also_small) {
+  wrong = wrong + 1;
+}
+if (u32_top < u32_least) {
+  wrong = wrong + 1;
+}
+if (u32_least > u32_top) {
+  wrong = wrong + 1;
+}
+if (u32_top == u32_least) {
+  wrong = wrong + 1;
+}
+if (u32_top < u32_small) {
+  wrong = wrong + 1;
+}
+if (u32_top <= u32_small) {
+  wrong = wrong + 1;
+}
+if (u32_small < u32_big) {
+  right = right + 1;
+} else {
+  wrong = wrong + 1;
+}
+
+// u8
+const u8_small: u8 = 3;
+const u8_big: u8 = 7;
+const u8_also_small: u8 = 3;
+const u8_top: u8 = 255;
+const u8_least: u8 = 0;
+expect u8_small < u8_big;
+expect u8_small <= u8_big;
+expect u8_big > u8_small;
+expect u8_big >= u8_small;
+expect u8_small != u8_big;
+expect u8_small == u8_also_small;
+expect u8_small <= u8_also_small;
+expect u8_small >= u8_also_small;
+expect u8_least < u8_top;
+expect u8_top > u8_least;
+expect u8_least <= u8_least;
+expect u8_top >= u8_top;
+expect u8_top <= u8_top;
+expect u8_least != u8_top;
+expect u8_small < u8_top;
+expect u8_top > u8_small;
+expect u8_top >= u8_small;
+expect u8_top == 255;
+if (u8_small > u8_big) {
+  wrong = wrong + 1;
+}
+if (u8_small >= u8_big) {
+  wrong = wrong + 1;
+}
+if (u8_big < u8_small) {
+  wrong = wrong + 1;
+}
+if (u8_big <= u8_small) {
+  wrong = wrong + 1;
+}
+if (u8_small == u8_big) {
+  wrong = wrong + 1;
+}
+if (u8_small != u8_also_small) {
+  wrong = wrong + 1;
+}
+if (u8_small < u8_also_small) {
+  wrong = wrong + 1;
+}
+if (u8_small > u8_also_small) {
+  wrong = wrong + 1;
+}
+if (u8_top < u8_least) {
+  wrong = wrong + 1;
+}
+if (u8_least > u8_top) {
+  wrong = wrong + 1;
+}
+if (u8_top == u8_least) {
+  wrong = wrong + 1;
+}
+if (u8_top < u8_small) {
+  wrong = wrong + 1;
+}
+if (u8_top <= u8_small) {
+  wrong = wrong + 1;
+}
+if (u8_small < u8_big) {
+  right = right + 1;
+} else {
+  wrong = wrong + 1;
+}
+
+// if, else and else if: each arm taken once
+const a: i64 = 3;
+const b: i64 = 7;
+let taken: i64 = 0;
+if (a < b) {
+  taken = taken + 1;
+}
+if (b < a) {
+  wrong = wrong + 1;
+} else {
+  taken = taken + 1;
+}
+if (a == b) {
+  wrong = wrong + 1;
+} else if (a > b) {
+  wrong = wrong + 1;
+} else if (a < b) {
+  taken = taken + 1;
+} else {
+  wrong = wrong + 1;
+}
+if (a != b) {
+  if (a >= 2) {
+    taken = taken + 1;
+  }
+}
+if (2 > a) {
+  wrong = wrong + 1;
+}
+if (2 < a) {
+  taken = taken + 1;
+}
+expect taken == 5;
+
+// a loop on each relation
+let n: i64 = 0;
+const n_three: i64 = 3;
+const n_four: i64 = 4;
+const n_five: i64 = 5;
+while (n < n_three) {
+  n = n + 1;
+}
+expect n == 3;
+while (n <= n_five) {
+  n = n + 1;
+}
+expect n == 6;
+while (n > 2) {
+  n = n - 1;
+}
+expect n == 2;
+while (n >= 1) {
+  n = n - 1;
+}
+expect n == 0;
+while (n != n_four) {
+  n = n + 1;
+}
+expect n == 4;
+while (n == n_four) {
+  n = n + 1;
+}
+expect n == 5;
+let count: u32 = 0;
+const three: u32 = 3;
+while (count < three) {
+  count = count + 1;
+}
+expect count == 3;
+let i: i64 = 0;
+const ten: i64 = 10;
+let evens: i64 = 0;
+while (i < ten) {
+  if (i % 2 == 0) {
+    evens = evens + 1;
+  }
+  i = i + 1;
+}
+expect evens == 5;
+
+// a ternary on each relation
+function at_most_two(k: i64): i64 {
+  return k > 2 ? 2 : k;
+}
+function at_least_one(k: i64): i64 {
+  return k >= 1 ? k : 1;
+}
+function below_two(k: i64): i64 {
+  return k < 2 ? 1 : 0;
+}
+function up_to_two(k: i64): i64 {
+  return k <= 2 ? k : 2;
+}
+function is_zero(k: i64): i64 {
+  return k == 0 ? 1 : 0;
+}
+function not_two(k: i64): i64 {
+  return k != 2 ? 1 : 0;
+}
+expect at_most_two(7) == 2;
+expect at_most_two(1) == 1;
+expect at_least_one(0) == 1;
+expect at_least_one(5) == 5;
+expect below_two(1) == 1;
+expect below_two(2) == 0;
+expect up_to_two(9) == 2;
+expect up_to_two(0) == 0;
+expect is_zero(0) == 1;
+expect is_zero(5) == 0;
+expect not_two(2) == 0;
+expect not_two(3) == 1;
+
+expect wrong == 0;
+expect right == 5;

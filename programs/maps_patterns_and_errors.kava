@@ -1,0 +1,20 @@
+// Maps, patterns and errors
+const scores = new Map([["ann", 3], ["bob", 5]]);
+scores.set("cy", 4);
+for (const [name, score] of scores) print_line(`${name} ${score}`);
+
+const { ann = 0, dee = 0, ...others } = { ann: scores.get("ann"), bob: 5, cy: 4 };
+print_line(`${ann} ${dee} bob: ${others.bob}, cy: ${others.cy}`);
+
+function best([first, ...rest], key) {
+  return rest.reduce((top, x) => (key(x) > key(top) ? x : top), first);
+}
+print_line(best([...scores], ([, score]) => score).join(" "));
+
+try {
+  const nobody = null;
+  print_line(`${nobody.name}`);
+} catch (e) {
+  print_line(`caught ${e.name}: ${e.message}`);
+}
+print_line(`${[...new Set("mississippi")].join("")} ${scores.get("dee")?.length ?? "no dee"}`);

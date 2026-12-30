@@ -1,0 +1,4 @@
+let a: i64 = 1;
+if (a < 2 && a > 0) {
+  print_line(a);
+}

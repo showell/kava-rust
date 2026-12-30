@@ -1,0 +1,6 @@
+// Steve, 12-26: a failed expect shows got and expected, then stops.
+const a: i64 = 4;
+const b: i64 = 5;
+print_line(a);
+expect a + b == 10;
+print_line(b);
