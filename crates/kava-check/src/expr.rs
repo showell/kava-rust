@@ -8,7 +8,7 @@ use crate::env::{
     binop_of, can_widen, expr_pos, f64_op_of, lookup_array, relation_of, widen_target, ArrayInfo,
     FuncSig, ParamType, VarInfo,
 };
-use crate::ir::{ArgExpr, ArrayExpr, ArrayRef, BoolExpr, BoundsCheck, IntExpr, Var};
+use crate::ir::{ArgExpr, ArrayExpr, ArrayRef, BoolExpr, BoundsCheck, IntExpr, OverflowCheck, Var};
 use crate::refusal::Refusal;
 
 pub(crate) fn bounds_for(
@@ -355,6 +355,7 @@ pub(crate) fn check_val(
                             bits: 0,
                         }),
                         right: Box::new(check_val(inner, expected, funcs, vars, arrays, proven)?),
+                        overflow: OverflowCheck::Checked,
                     })
                 }
             }
@@ -400,6 +401,7 @@ pub(crate) fn check_val(
                 ty,
                 left: Box::new(check_val(left, expected, funcs, vars, arrays, proven)?),
                 right: Box::new(check_val(right, expected, funcs, vars, arrays, proven)?),
+                overflow: OverflowCheck::Checked,
             }),
         },
         parse::Expr::Compare { at, .. } => Err(Refusal::ExpectedScalar { at: *at }),

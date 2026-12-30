@@ -84,8 +84,24 @@ fn emit_instrs(
                 buf.emit_bytes(&[0x48, 0x89, 0x03]); // mov [rbx], rax
                 // rax is untouched by StoreGlobal, so last_rax stays valid.
             }
-            Instr::Binary { op, ty, lhs, rhs } => {
-                emit_binary(buf, *op, *ty, *lhs, *rhs, alloc, last_rax, ctx.trap_labels);
+            Instr::Binary {
+                op,
+                ty,
+                lhs,
+                rhs,
+                overflow,
+            } => {
+                emit_binary(
+                    buf,
+                    *op,
+                    *ty,
+                    *lhs,
+                    *rhs,
+                    *overflow,
+                    alloc,
+                    last_rax,
+                    ctx.trap_labels,
+                );
                 last_rax = None;
             }
             Instr::Select {

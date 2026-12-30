@@ -218,6 +218,7 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                         ty,
                         left,
                         right,
+                        overflow: _,
                     } => eval_binary(
                         *op,
                         *ty,

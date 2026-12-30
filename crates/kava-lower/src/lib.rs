@@ -4,7 +4,8 @@ mod facts;
 
 pub use facts::{LoopArrayUse, LoopFacts};
 pub use kava_check::{
-    ArrayGlobalId, ArrayParamId, ArrayRef, BoundsCheck, FuncId, GlobalId, LocalId, ParamSlot, Var,
+    ArrayGlobalId, ArrayParamId, ArrayRef, BoundsCheck, FuncId, GlobalId, LocalId, OverflowCheck,
+    ParamSlot, Var,
 };
 use kava_check::{ArgExpr, ArrayExpr, BoolExpr, CheckedProgram, IntExpr, Stmt as CheckedStmt};
 use kava_vocab::{BinOp, F64Op, Id, IntegerType, PrimaryMap, Relation, Rounding, ScalarType};
@@ -37,6 +38,7 @@ pub enum Op {
         ty: IntegerType,
         left: IntValue,
         right: IntValue,
+        overflow: OverflowCheck,
     },
     F64Binary {
         op: F64Op,
@@ -241,6 +243,7 @@ fn lower_val(
             ty,
             left,
             right,
+            overflow,
         } => {
             let l = lower_val(left, values, out);
             let r = lower_val(right, values, out);
@@ -252,6 +255,7 @@ fn lower_val(
                     ty: *ty,
                     left: l,
                     right: r,
+                    overflow: *overflow,
                 },
             ));
             id

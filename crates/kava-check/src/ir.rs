@@ -79,6 +79,14 @@ pub enum BoundsCheck {
     Proven,
 }
 
+/// Whether an integer operation still needs a runtime overflow check or has
+/// been proven in range (e.g., a `ForRange` step `cur + 1` where `cur < end`).
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum OverflowCheck {
+    Checked,
+    Proven,
+}
+
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Debug)]
 pub enum ArrayRef {
     Global(ArrayGlobalId),
@@ -110,6 +118,7 @@ pub enum IntExpr {
         ty: IntegerType,
         left: Box<IntExpr>,
         right: Box<IntExpr>,
+        overflow: OverflowCheck,
     },
     F64Binary {
         op: F64Op,

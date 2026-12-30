@@ -225,6 +225,7 @@ fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'_>) {
                         ty,
                         left,
                         right,
+                        overflow: _,
                     } => {
                         let li = ctx.val_base + u32::try_from(left.index()).expect("local fits u32");
                         let ri = ctx.val_base + u32::try_from(right.index()).expect("local fits u32");

@@ -144,12 +144,14 @@ fn select_stmts(
                         ty,
                         left,
                         right,
+                        overflow,
                     } => {
                         b.push(Instr::Binary {
                             op: *op,
                             ty: *ty,
                             lhs: layout.value(*left),
                             rhs: Rhs::Slot(layout.value(*right)),
+                            overflow: *overflow,
                         });
                         b.push(Instr::StoreSlot { slot: dst });
                     }

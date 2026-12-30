@@ -288,6 +288,7 @@ mod tests {
                     ty: kava_vocab::IntegerType::I64,
                     lhs: t1,
                     rhs: Rhs::Slot(t2),
+                    overflow: kava_lower::OverflowCheck::Checked,
                 },
                 Instr::StoreSlot { slot: t3 },
                 Instr::LoadSlot { slot: t3 },
@@ -304,6 +305,7 @@ mod tests {
                     ty: kava_vocab::IntegerType::I64,
                     lhs: i_slot,
                     rhs: Rhs::Imm32(1),
+                    overflow: kava_lower::OverflowCheck::Checked,
                 },
                 Instr::StoreSlot { slot: t3 },
             ]
@@ -320,6 +322,7 @@ mod tests {
                     ty: kava_vocab::IntegerType::I64,
                     lhs: i_slot,
                     rhs: Rhs::Slot(t2),
+                    overflow: kava_lower::OverflowCheck::Checked,
                 },
                 Instr::StoreSlot { slot: t3 },
                 Instr::LoadSlot { slot: t3 },
@@ -340,6 +343,7 @@ mod tests {
                     ty: kava_vocab::IntegerType::I64,
                     lhs: i_slot,
                     rhs: Rhs::Imm32(1),
+                    overflow: kava_lower::OverflowCheck::Checked,
                 },
                 Instr::StoreSlot { slot: i_slot },
             ]

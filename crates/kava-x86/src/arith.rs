@@ -1,3 +1,4 @@
+use kava_lower::OverflowCheck;
 use kava_vocab::{BinOp, IntegerType, Relation, ScalarType, Trap};
 
 use crate::encode::CodeBuf;
@@ -115,12 +116,14 @@ pub(crate) fn emit_binary(
     ty: IntegerType,
     lhs: FrameSlot,
     rhs: Rhs,
+    overflow_check: OverflowCheck,
     alloc: &RegAlloc,
     rax_holds: Option<FrameSlot>,
     trap_labels: &[usize],
 ) {
     let overflow = trap_labels[Trap::Overflow(ty).index()];
     let div0 = trap_labels[Trap::DivisionByZero.index()];
+    let check_ov = overflow_check == OverflowCheck::Checked;
     if rax_holds != Some(lhs) {
         emit_load_rax(buf, lhs, alloc);
     }
@@ -132,7 +135,9 @@ pub(crate) fn emit_binary(
                 buf.emit_bytes(&[0x05]); // add eax, imm32
                 buf.emit_bytes(&v.to_le_bytes());
             }
-            buf.emit_rel32(&[0x0f, 0x82], overflow);
+            if check_ov {
+                buf.emit_rel32(&[0x0f, 0x82], overflow);
+            }
             return;
         }
         if ty == IntegerType::U32 && op == BinOp::Sub {
@@ -142,7 +147,9 @@ pub(crate) fn emit_binary(
                 buf.emit_bytes(&[0x2d]); // sub eax, imm32
                 buf.emit_bytes(&v.to_le_bytes());
             }
-            buf.emit_rel32(&[0x0f, 0x82], overflow);
+            if check_ov {
+                buf.emit_rel32(&[0x0f, 0x82], overflow);
+            }
             return;
         }
         if ty == IntegerType::I64 && op == BinOp::Add {
@@ -152,7 +159,9 @@ pub(crate) fn emit_binary(
                 buf.emit_bytes(&[0x48, 0x05]); // add rax, imm32
                 buf.emit_bytes(&v.to_le_bytes());
             }
-            buf.emit_rel32(&[0x0f, 0x80], overflow);
+            if check_ov {
+                buf.emit_rel32(&[0x0f, 0x80], overflow);
+            }
             return;
         }
         if ty == IntegerType::I64 && op == BinOp::Sub {
@@ -162,7 +171,9 @@ pub(crate) fn emit_binary(
                 buf.emit_bytes(&[0x48, 0x2d]); // sub rax, imm32
                 buf.emit_bytes(&v.to_le_bytes());
             }
-            buf.emit_rel32(&[0x0f, 0x80], overflow);
+            if check_ov {
+                buf.emit_rel32(&[0x0f, 0x80], overflow);
+            }
             return;
         }
     }

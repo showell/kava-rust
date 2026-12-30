@@ -9,7 +9,7 @@ use crate::env::{
     VarInfo,
 };
 use crate::expr::{bounds_for, check_args, check_bool, check_pair, check_val, infer_scalar_type};
-use crate::ir::{ArrayGlobalId, ArrayRef, BoolExpr, IntExpr, Stmt, Var};
+use crate::ir::{ArrayGlobalId, ArrayRef, BoolExpr, IntExpr, OverflowCheck, Stmt, Var};
 use crate::refusal::Refusal;
 
 pub(crate) fn always_returns(stmts: &[Stmt]) -> bool {
@@ -300,6 +300,8 @@ pub(crate) fn check_stmts(
                             ty: scalar_ty,
                             bits: 1,
                         }),
+                        // Guard `cur < end` guarantees `cur + 1 <= end <= ty::MAX`.
+                        overflow: OverflowCheck::Proven,
                     },
                 ));
                 out.push(Stmt::While {

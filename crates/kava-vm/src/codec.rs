@@ -132,6 +132,7 @@ fn write_op(out: &mut Vec<u8>, op: &Op) {
             ty,
             left,
             right,
+            overflow: _,
         } => {
             out.push(TAG_OP_BINARY);
             out.push(op.tag());
@@ -512,6 +513,7 @@ impl<'a> Reader<'a> {
                 ty: self.int_type()?,
                 left: self.read_val(c)?,
                 right: self.read_val(c)?,
+                overflow: kava_lower::OverflowCheck::Checked,
             }),
             TAG_OP_ARRAY_GET => Ok(Op::ArrayGet {
                 elem_ty: self.scalar_type()?,

@@ -186,6 +186,7 @@ fn op_text(op: &Op) -> String {
             ty,
             left,
             right,
+            overflow: _,
         } => binary_text(*op, *ty, *left, *right),
         Op::F64Binary { op, left, right } => format!(
             "{}_f64({}, {})",

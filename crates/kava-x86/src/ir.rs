@@ -1,4 +1,4 @@
-use kava_lower::{ArrayGlobalId, ArrayRef, BoundsCheck, FuncId, GlobalId};
+use kava_lower::{ArrayGlobalId, ArrayRef, BoundsCheck, FuncId, GlobalId, OverflowCheck};
 use kava_vocab::{BinOp, F64Op, Id, IntegerType, PrimaryMap, Relation, Rounding, ScalarType};
 
 use crate::regs::{FrameSlot, HoistReg};
@@ -35,6 +35,7 @@ pub(crate) enum Instr {
         ty: IntegerType,
         lhs: FrameSlot,
         rhs: Rhs,
+        overflow: OverflowCheck,
     },
     Select {
         rel: Relation,
