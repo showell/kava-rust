@@ -289,6 +289,19 @@ fn check_builtin_call(
     None
 }
 
+fn is_zero_int_literal(expr: &parse::Expr) -> bool {
+    match expr {
+        parse::Expr::Integer(mag, _) => mag.bits() == 0,
+        parse::Expr::Negate(inner, _) => is_zero_int_literal(inner),
+        _ => false,
+    }
+}
+
+fn is_small_f64(bits: u64) -> bool {
+    let v = f64::from_bits(bits).abs();
+    v == 0.0 || v == 1.0 || v == 2.0
+}
+
 pub(crate) fn check_val(
     expr: &parse::Expr,
     expected: ScalarType,
@@ -297,11 +310,26 @@ pub(crate) fn check_val(
     arrays: &BTreeMap<String, ArrayInfo>,
     proven: &BTreeMap<Var, ArrayRef>,
 ) -> Result<IntExpr, Refusal> {
+    check_val_ctx(expr, expected, funcs, vars, arrays, proven, false)
+}
+
+fn check_val_ctx(
+    expr: &parse::Expr,
+    expected: ScalarType,
+    funcs: &BTreeMap<String, FuncSig>,
+    vars: &BTreeMap<String, VarInfo>,
+    arrays: &BTreeMap<String, ArrayInfo>,
+    proven: &BTreeMap<Var, ArrayRef>,
+    in_op: bool,
+) -> Result<IntExpr, Refusal> {
     match expr {
         parse::Expr::Integer(mag, at) => match expected {
             ScalarType::F64 => Err(Refusal::IntegerLiteralWhereF64 { at: *at }),
             ScalarType::Int(ty) => {
                 let bits = mag.bits();
+                if in_op && bits > 2 {
+                    return Err(Refusal::BareLiteralInOp { at: *at });
+                }
                 if !ty.fits_literal(bits) {
                     return Err(Refusal::LiteralOutOfRange { ty, at: *at });
                 }
@@ -309,27 +337,36 @@ pub(crate) fn check_val(
             }
         },
         parse::Expr::F64(lit, at) => match expected {
-            ScalarType::F64 => Ok(IntExpr::Literal {
-                ty: ScalarType::F64,
-                bits: lit.bits(),
-            }),
+            ScalarType::F64 => {
+                if in_op && !is_small_f64(lit.bits()) {
+                    return Err(Refusal::BareLiteralInOp { at: *at });
+                }
+                Ok(IntExpr::Literal {
+                    ty: ScalarType::F64,
+                    bits: lit.bits(),
+                })
+            }
             ScalarType::Int(_) => Err(Refusal::F64WhereInteger { at: *at }),
         },
         parse::Expr::Negate(inner, at) => match expected {
             ScalarType::F64 => {
-                if let parse::Expr::F64(lit, _) = inner.as_ref() {
+                if let parse::Expr::F64(lit, lit_at) = inner.as_ref() {
+                    if in_op && !is_small_f64(lit.bits()) {
+                        return Err(Refusal::BareLiteralInOp { at: *lit_at });
+                    }
                     Ok(IntExpr::Literal {
                         ty: ScalarType::F64,
                         bits: lit.bits() ^ (1u64 << 63),
                     })
                 } else {
-                    Ok(IntExpr::F64Negate(Box::new(check_val(
+                    Ok(IntExpr::F64Negate(Box::new(check_val_ctx(
                         inner,
                         ScalarType::F64,
                         funcs,
                         vars,
                         arrays,
                         proven,
+                        in_op,
                     )?)))
                 }
             }
@@ -338,6 +375,9 @@ pub(crate) fn check_val(
                     return Err(Refusal::UnsignedNegation { ty, at: *at });
                 }
                 if let parse::Expr::Integer(mag, lit_at) = inner.as_ref() {
+                    if in_op && mag.bits() > 2 {
+                        return Err(Refusal::BareLiteralInOp { at: *lit_at });
+                    }
                     let limit = (ty.min_bits() as i64).unsigned_abs();
                     if mag.bits() > limit {
                         return Err(Refusal::LiteralOutOfRange { ty, at: *lit_at });
@@ -354,7 +394,9 @@ pub(crate) fn check_val(
                             ty: expected,
                             bits: 0,
                         }),
-                        right: Box::new(check_val(inner, expected, funcs, vars, arrays, proven)?),
+                        right: Box::new(check_val_ctx(
+                            inner, expected, funcs, vars, arrays, proven, in_op,
+                        )?),
                         overflow: OverflowCheck::Checked,
                     })
                 }
@@ -393,16 +435,38 @@ pub(crate) fn check_val(
         } => match expected {
             ScalarType::F64 => Ok(IntExpr::F64Binary {
                 op: f64_op_of(*op, *at)?,
-                left: Box::new(check_val(left, expected, funcs, vars, arrays, proven)?),
-                right: Box::new(check_val(right, expected, funcs, vars, arrays, proven)?),
+                left: Box::new(check_val_ctx(
+                    left, expected, funcs, vars, arrays, proven, true,
+                )?),
+                right: Box::new(check_val_ctx(
+                    right, expected, funcs, vars, arrays, proven, true,
+                )?),
             }),
-            ScalarType::Int(ty) => Ok(IntExpr::Binary {
-                op: binop_of(*op),
-                ty,
-                left: Box::new(check_val(left, expected, funcs, vars, arrays, proven)?),
-                right: Box::new(check_val(right, expected, funcs, vars, arrays, proven)?),
-                overflow: OverflowCheck::Checked,
-            }),
+            ScalarType::Int(ty) => {
+                if matches!(op, parse::BinOp::Div | parse::BinOp::Rem)
+                    && is_zero_int_literal(right)
+                {
+                    return Err(Refusal::ZeroDivisor {
+                        at: expr_pos(right),
+                    });
+                }
+                if infer_scalar_type(left, funcs, vars, arrays).is_none()
+                    && infer_scalar_type(right, funcs, vars, arrays).is_none()
+                {
+                    return Err(Refusal::UntypedLiteral { at: expr_pos(left) });
+                }
+                Ok(IntExpr::Binary {
+                    op: binop_of(*op),
+                    ty,
+                    left: Box::new(check_val_ctx(
+                        left, expected, funcs, vars, arrays, proven, true,
+                    )?),
+                    right: Box::new(check_val_ctx(
+                        right, expected, funcs, vars, arrays, proven, true,
+                    )?),
+                    overflow: OverflowCheck::Checked,
+                })
+            }
         },
         parse::Expr::Compare { at, .. } => Err(Refusal::ExpectedScalar { at: *at }),
         parse::Expr::Ternary {
@@ -413,8 +477,12 @@ pub(crate) fn check_val(
         } => Ok(IntExpr::If {
             ty: expected,
             cond: check_bool(cond, funcs, vars, arrays, proven, *at)?,
-            then_expr: Box::new(check_val(then_expr, expected, funcs, vars, arrays, proven)?),
-            else_expr: Box::new(check_val(else_expr, expected, funcs, vars, arrays, proven)?),
+            then_expr: Box::new(check_val_ctx(
+                then_expr, expected, funcs, vars, arrays, proven, in_op,
+            )?),
+            else_expr: Box::new(check_val_ctx(
+                else_expr, expected, funcs, vars, arrays, proven, in_op,
+            )?),
         }),
         parse::Expr::Call {
             name,
@@ -511,7 +579,7 @@ pub(crate) fn check_pair(
 ) -> Result<(ScalarType, IntExpr, IntExpr), Refusal> {
     let ty = infer_scalar_type(left, funcs, vars, arrays)
         .or_else(|| infer_scalar_type(right, funcs, vars, arrays))
-        .unwrap_or(ScalarType::Int(IntegerType::I64));
+        .ok_or_else(|| Refusal::UntypedLiteral { at: expr_pos(left) })?;
     Ok((
         ty,
         check_val(left, ty, funcs, vars, arrays, proven)?,

@@ -23,6 +23,9 @@ pub enum Refusal {
     F64Remainder { at: Position },
     F64WhereInteger { at: Position },
     IntegerLiteralWhereF64 { at: Position },
+    UntypedLiteral { at: Position },
+    BareLiteralInOp { at: Position },
+    ZeroDivisor { at: Position },
     ToF64OfF64 { at: Position },
     NoConversion { from: ScalarType, to: ScalarType, at: Position },
     UnsignedNegation { ty: IntegerType, at: Position },
@@ -122,6 +125,18 @@ impl Refusal {
             ),
             Refusal::IntegerLiteralWhereF64 { at } => format!(
                 "kava: refused: integer literal where f64 is expected (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::UntypedLiteral { at } => format!(
+                "kava: refused: literal has no declared type; give it one with a typed const or let (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::BareLiteralInOp { at } => format!(
+                "kava: refused: inside an operation only 0, 1, 2 (or 0.0, 1.0, 2.0) may stand bare; name this number with a const (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ZeroDivisor { at } => format!(
+                "kava: refused: division or remainder by literal 0 always traps (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::ToF64OfF64 { at } => format!(
