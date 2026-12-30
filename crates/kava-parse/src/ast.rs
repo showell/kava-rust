@@ -178,14 +178,24 @@ pub enum Stmt {
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
+pub enum TopItem {
+    Func(FuncDef),
+    Stmt(Stmt),
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
 pub struct Program {
-    pub funcs: Vec<FuncDef>,
-    pub stmts: Vec<Stmt>,
+    pub items: Vec<TopItem>,
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum Refusal {
     Expected { expected: &'static str, at: Position },
+    EmptyBlock { at: Position },
+    ConstInIf { at: Position },
+    LetInBlock { at: Position },
+    DoubleNegation { at: Position },
+    SubtractNegation { at: Position },
 }
 
 impl Refusal {
@@ -193,6 +203,26 @@ impl Refusal {
         match self {
             Refusal::Expected { expected, at } => format!(
                 "kava: refused: expected {expected} (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::EmptyBlock { at } => format!(
+                "kava: refused: empty block is not allowed (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ConstInIf { at } => format!(
+                "kava: refused: `const` is not allowed inside `if` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::LetInBlock { at } => format!(
+                "kava: refused: `let` is not allowed inside `if` or a loop (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::DoubleNegation { at } => format!(
+                "kava: refused: double negation (`--x` or `- -x`) is not allowed; write `x` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::SubtractNegation { at } => format!(
+                "kava: refused: subtracting a negation (`x - -y`) is not allowed; write `x + y` (line {}, column {})\n",
                 at.line, at.column
             ),
         }

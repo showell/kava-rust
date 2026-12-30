@@ -1,6 +1,17 @@
 use kava_lex::{Kind, Position, Punctuation, Token, Tokens, TypeWord};
 
-use crate::ast::{BinOp, Expr, FuncDef, Param, Program, Refusal, Relation, ReturnType, ScalarType, Stmt, TypeSpec};
+use crate::ast::{
+    BinOp, Expr, FuncDef, Param, Program, Refusal, Relation, ReturnType, ScalarType, Stmt,
+    TopItem, TypeSpec,
+};
+
+#[derive(Copy, Clone, Eq, PartialEq)]
+enum StmtCtx {
+    TopLevel,
+    FuncBody,
+    LoopBody,
+    IfBody,
+}
 
 struct Parser<'a> {
     tokens: &'a [Token],
@@ -269,6 +280,13 @@ impl<'a> Parser<'a> {
         {
             let at = *at;
             self.pos += 1;
+            if let Some(Token {
+                kind: Kind::Punctuation(Punctuation::Minus),
+                at: second_at,
+            }) = self.peek()
+            {
+                return Err(Refusal::DoubleNegation { at: *second_at });
+            }
             let inner = self.parse_unary()?;
             Ok(Expr::Negate(Box::new(inner), at))
         } else {
@@ -321,6 +339,15 @@ impl<'a> Parser<'a> {
                 _ => break,
             };
             self.pos += 1;
+            if op == BinOp::Sub {
+                if let Some(Token {
+                    kind: Kind::Punctuation(Punctuation::Minus),
+                    at: neg_at,
+                }) = self.peek()
+                {
+                    return Err(Refusal::SubtractNegation { at: *neg_at });
+                }
+            }
             let right = self.parse_multiplicative()?;
             left = Expr::Binary {
                 op,
@@ -385,7 +412,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_block(&mut self) -> Result<(Vec<Stmt>, Position), Refusal> {
+    fn parse_block(&mut self, ctx: StmtCtx) -> Result<(Vec<Stmt>, Position), Refusal> {
         self.expect_punct(Punctuation::OpenBrace, "`{`")?;
         let mut body = Vec::new();
         while !matches!(
@@ -401,10 +428,13 @@ impl<'a> Parser<'a> {
                     at: self.end_at,
                 });
             }
-            body.push(self.parse_stmt()?);
+            body.push(self.parse_stmt(ctx)?);
         }
         let close_at = self.current_at();
         self.expect_punct(Punctuation::CloseBrace, "`}`")?;
+        if ctx != StmtCtx::FuncBody && body.is_empty() {
+            return Err(Refusal::EmptyBlock { at: close_at });
+        }
         Ok((body, close_at))
     }
 
@@ -414,13 +444,13 @@ impl<'a> Parser<'a> {
         let cond_at = self.current_at();
         let cond = self.parse_expr()?;
         self.expect_punct(Punctuation::CloseParen, "`)`")?;
-        let (then_body, _) = self.parse_block()?;
+        let (then_body, _) = self.parse_block(StmtCtx::IfBody)?;
         let else_body = if matches!(self.peek(), Some(Token { kind: Kind::Else, .. })) {
             self.pos += 1;
             if matches!(self.peek(), Some(Token { kind: Kind::If, .. })) {
                 vec![self.parse_if()?]
             } else {
-                self.parse_block()?.0
+                self.parse_block(StmtCtx::IfBody)?.0
             }
         } else {
             Vec::new()
@@ -471,7 +501,7 @@ impl<'a> Parser<'a> {
         let params = self.parse_params()?;
         self.expect_punct(Punctuation::Colon, "`:`")?;
         let ret_ty = self.expect_return_type()?;
-        let (body, end_at) = self.parse_block()?;
+        let (body, end_at) = self.parse_block(StmtCtx::FuncBody)?;
         Ok(FuncDef {
             name,
             name_at,
@@ -482,9 +512,12 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_stmt(&mut self) -> Result<Stmt, Refusal> {
+    fn parse_stmt(&mut self, ctx: StmtCtx) -> Result<Stmt, Refusal> {
         match self.peek() {
             Some(tok) if tok.kind == Kind::Const => {
+                if ctx == StmtCtx::IfBody {
+                    return Err(Refusal::ConstInIf { at: tok.at });
+                }
                 self.pos += 1;
                 let (name, name_at) = self.expect_name("a name after `const`")?;
                 self.expect_punct(Punctuation::Colon, "`:`")?;
@@ -514,6 +547,9 @@ impl<'a> Parser<'a> {
                 }
             }
             Some(tok) if tok.kind == Kind::Let => {
+                if matches!(ctx, StmtCtx::LoopBody | StmtCtx::IfBody) {
+                    return Err(Refusal::LetInBlock { at: tok.at });
+                }
                 self.pos += 1;
                 let (name, name_at) = self.expect_name("a name after `let`")?;
                 self.expect_punct(Punctuation::Colon, "`:`")?;
@@ -570,7 +606,7 @@ impl<'a> Parser<'a> {
                 let cond_at = self.current_at();
                 let cond = self.parse_expr()?;
                 self.expect_punct(Punctuation::CloseParen, "`)`")?;
-                let (body, _) = self.parse_block()?;
+                let (body, _) = self.parse_block(StmtCtx::LoopBody)?;
                 Ok(Stmt::While {
                     cond,
                     cond_at,
@@ -596,7 +632,7 @@ impl<'a> Parser<'a> {
                 let hi = self.parse_expr()?;
                 self.expect_punct(Punctuation::CloseParen, "`)`")?;
                 self.expect_punct(Punctuation::CloseParen, "`)`")?;
-                let (body, _) = self.parse_block()?;
+                let (body, _) = self.parse_block(StmtCtx::LoopBody)?;
                 Ok(Stmt::ForRange {
                     name,
                     name_at,
@@ -706,14 +742,13 @@ pub(crate) fn run(tokens: &Tokens) -> Result<Program, Refusal> {
         end_at: tokens.end_at,
         pos: 0,
     };
-    let mut funcs = Vec::new();
-    let mut stmts = Vec::new();
+    let mut items = Vec::new();
     while let Some(tok) = parser.peek() {
         if tok.kind == Kind::Function {
-            funcs.push(parser.parse_func()?);
+            items.push(TopItem::Func(parser.parse_func()?));
         } else {
-            stmts.push(parser.parse_stmt()?);
+            items.push(TopItem::Stmt(parser.parse_stmt(StmtCtx::TopLevel)?));
         }
     }
-    Ok(Program { funcs, stmts })
+    Ok(Program { items })
 }

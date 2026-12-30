@@ -214,12 +214,14 @@ fn collect_stmt_refs(stmt: &parse::Stmt, vars: &mut BTreeSet<String>, calls: &mu
 pub(crate) fn link_if_used(program: &parse::Program) -> Option<parse::Program> {
     let mut user_vars = BTreeSet::new();
     let mut user_calls = BTreeSet::new();
-    for s in &program.stmts {
-        collect_stmt_refs(s, &mut user_vars, &mut user_calls);
-    }
-    for f in &program.funcs {
-        for s in &f.body {
-            collect_stmt_refs(s, &mut user_vars, &mut user_calls);
+    for item in &program.items {
+        match item {
+            parse::TopItem::Stmt(s) => collect_stmt_refs(s, &mut user_vars, &mut user_calls),
+            parse::TopItem::Func(f) => {
+                for s in &f.body {
+                    collect_stmt_refs(s, &mut user_vars, &mut user_calls);
+                }
+            }
         }
     }
 
@@ -235,48 +237,53 @@ pub(crate) fn link_if_used(program: &parse::Program) -> Option<parse::Program> {
     let mut lib = parse::run(&tokens).expect("math.kava parses cleanly");
 
     let mut private_names = BTreeSet::new();
-    for s in &lib.stmts {
-        if let parse::Stmt::Const { name, .. } = s {
-            if name.starts_with('_') {
+    for item in &lib.items {
+        match item {
+            parse::TopItem::Stmt(parse::Stmt::Const { name, .. }) if name.starts_with('_') => {
                 private_names.insert(name.clone());
             }
-        }
-    }
-    for f in &lib.funcs {
-        if f.name.starts_with('_') {
-            private_names.insert(f.name.clone());
-        }
-    }
-    for s in &mut lib.stmts {
-        if let parse::Stmt::Const { name, .. } = s {
-            if private_names.contains(name) {
-                *name = mangle_private(name);
+            parse::TopItem::Func(f) if f.name.starts_with('_') => {
+                private_names.insert(f.name.clone());
             }
+            _ => {}
         }
-        rewrite_stmt_names(s, &private_names);
     }
-    for f in &mut lib.funcs {
-        if private_names.contains(&f.name) {
-            f.name = mangle_private(&f.name);
-        }
-        for s in &mut f.body {
-            rewrite_stmt_names(s, &private_names);
+    for item in &mut lib.items {
+        match item {
+            parse::TopItem::Stmt(s) => {
+                if let parse::Stmt::Const { name, .. } = s {
+                    if private_names.contains(name) {
+                        *name = mangle_private(name);
+                    }
+                }
+                rewrite_stmt_names(s, &private_names);
+            }
+            parse::TopItem::Func(f) => {
+                if private_names.contains(&f.name) {
+                    f.name = mangle_private(&f.name);
+                }
+                for s in &mut f.body {
+                    rewrite_stmt_names(s, &private_names);
+                }
+            }
         }
     }
 
     let mut const_index: BTreeMap<String, usize> = BTreeMap::new();
-    for (i, s) in lib.stmts.iter().enumerate() {
-        if let parse::Stmt::Const { name, .. } = s {
-            const_index.insert(name.clone(), i);
+    let mut func_index: BTreeMap<String, usize> = BTreeMap::new();
+    for (i, item) in lib.items.iter().enumerate() {
+        match item {
+            parse::TopItem::Stmt(parse::Stmt::Const { name, .. }) => {
+                const_index.insert(name.clone(), i);
+            }
+            parse::TopItem::Func(f) => {
+                func_index.insert(f.name.clone(), i);
+            }
+            _ => {}
         }
     }
-    let mut func_index: BTreeMap<String, usize> = BTreeMap::new();
-    for (i, f) in lib.funcs.iter().enumerate() {
-        func_index.insert(f.name.clone(), i);
-    }
 
-    let mut keep_consts: BTreeSet<usize> = BTreeSet::new();
-    let mut keep_funcs: BTreeSet<usize> = BTreeSet::new();
+    let mut keep_items: BTreeSet<usize> = BTreeSet::new();
     let mut work_vars: Vec<String> = PUBLIC_VARS
         .iter()
         .filter(|&&n| user_vars.contains(n))
@@ -291,33 +298,35 @@ pub(crate) fn link_if_used(program: &parse::Program) -> Option<parse::Program> {
     while !work_vars.is_empty() || !work_funcs.is_empty() {
         while let Some(v) = work_vars.pop() {
             if let Some(&idx) = const_index.get(&v) {
-                if keep_consts.insert(idx) {
-                    let mut rv = BTreeSet::new();
-                    let mut rf = BTreeSet::new();
-                    collect_stmt_refs(&lib.stmts[idx], &mut rv, &mut rf);
-                    work_vars.extend(rv);
-                    work_funcs.extend(rf);
+                if keep_items.insert(idx) {
+                    if let parse::TopItem::Stmt(s) = &lib.items[idx] {
+                        let mut rv = BTreeSet::new();
+                        let mut rf = BTreeSet::new();
+                        collect_stmt_refs(s, &mut rv, &mut rf);
+                        work_vars.extend(rv);
+                        work_funcs.extend(rf);
+                    }
                 }
             }
         }
         while let Some(fn_name) = work_funcs.pop() {
             if let Some(&idx) = func_index.get(&fn_name) {
-                if keep_funcs.insert(idx) {
-                    let mut rv = BTreeSet::new();
-                    let mut rf = BTreeSet::new();
-                    for s in &lib.funcs[idx].body {
-                        collect_stmt_refs(s, &mut rv, &mut rf);
+                if keep_items.insert(idx) {
+                    if let parse::TopItem::Func(f) = &lib.items[idx] {
+                        let mut rv = BTreeSet::new();
+                        let mut rf = BTreeSet::new();
+                        for s in &f.body {
+                            collect_stmt_refs(s, &mut rv, &mut rf);
+                        }
+                        work_vars.extend(rv);
+                        work_funcs.extend(rf);
                     }
-                    work_vars.extend(rv);
-                    work_funcs.extend(rf);
                 }
             }
         }
     }
 
-    let mut funcs: Vec<parse::FuncDef> = keep_funcs.into_iter().map(|i| lib.funcs[i].clone()).collect();
-    funcs.extend(program.funcs.iter().cloned());
-    let mut stmts: Vec<parse::Stmt> = keep_consts.into_iter().map(|i| lib.stmts[i].clone()).collect();
-    stmts.extend(program.stmts.iter().cloned());
-    Some(parse::Program { funcs, stmts })
+    let mut items: Vec<parse::TopItem> = keep_items.into_iter().map(|i| lib.items[i].clone()).collect();
+    items.extend(program.items.iter().cloned());
+    Some(parse::Program { items })
 }
