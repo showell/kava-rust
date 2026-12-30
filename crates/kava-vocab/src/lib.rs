@@ -77,6 +77,14 @@ impl IntegerType {
         }
     }
 
+    pub fn min_bits(self) -> u64 {
+        match self {
+            IntegerType::U8 | IntegerType::U32 | IntegerType::U64 => 0,
+            IntegerType::I32 => i64::from(i32::MIN) as u64,
+            IntegerType::I64 => i64::MIN as u64,
+        }
+    }
+
     pub fn max_unsigned(self) -> u64 {
         match self {
             IntegerType::U8 => u64::from(u8::MAX),
@@ -318,6 +326,9 @@ mod tests {
     fn integer_type_and_trap_tables_round_trip() {
         for ty in IntegerType::ALL {
             assert_eq!(IntegerType::from_tag(ty.tag()), Some(ty));
+            if !ty.is_signed() {
+                assert_eq!(ty.min_bits(), 0);
+            }
         }
         for (i, trap) in Trap::ALL.iter().enumerate() {
             assert_eq!(trap.index(), i);

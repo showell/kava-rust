@@ -19,6 +19,7 @@ dependencies = [
  "kava-lex",
  "kava-lower",
  "kava-parse",
+ "kava-pascal",
  "kava-vm",
  "kava-wasm",
  "kava-x86",
@@ -41,6 +42,14 @@ name = "kava-parse"
 version = "0.1.0"
 dependencies = [
  "kava-lex",
+]
+
+[[package]]
+name = "kava-pascal"
+version = "0.1.0"
+dependencies = [
+ "kava-lower",
+ "kava-vocab",
 ]
 
 [[package]]

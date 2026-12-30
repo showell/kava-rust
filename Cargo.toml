@@ -9,6 +9,7 @@ members = [
     "crates/kava-vm",
     "crates/kava-wasm",
     "crates/kava-x86",
+    "crates/kava-pascal",
     "crates/kava-cli",
 ]
 

@@ -11,7 +11,7 @@ const UNDECODABLE_STATUS: i32 = 2;
 const USAGE_STATUS: i32 = 2;
 
 fn usage() -> ! {
-    let _ = io::stderr().write_all(b"usage: kava-rust tokens FILE | (vm|wasm|x86) FILE OUT | run-vm FILE\n");
+    let _ = io::stderr().write_all(b"usage: kava-rust tokens FILE | (vm|wasm|x86|pascal) FILE OUT | run-vm FILE\n");
     process::exit(USAGE_STATUS);
 }
 
@@ -87,6 +87,12 @@ fn main() {
             let lowered = kava_lower::run(&checked);
             let bytes = kava_x86::emit(&lowered);
             write_output(out_path, &bytes, true);
+        }
+        [_, cmd, path, out_path] if cmd == "pascal" => {
+            let checked = compile_checked(path);
+            let lowered = kava_lower::run(&checked);
+            let text = kava_pascal::emit(&lowered);
+            write_output(out_path, text.as_bytes(), false);
         }
         [_, cmd, path] if cmd == "run-vm" => {
             let bytes = read_bytes(path);

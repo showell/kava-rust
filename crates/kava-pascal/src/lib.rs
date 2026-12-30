@@ -1,0 +1,448 @@
+#![deny(dead_code, unused, unreachable_patterns)]
+
+use std::fmt::Write as _;
+
+use kava_lower::{ArrayRef, Cond, IntValue, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, Var};
+use kava_vocab::{expect_prefix, BinOp, Id, IntegerType, Relation, Trap, DEPTH_LIMIT, FAILURE_STATUS};
+
+fn pascal_string(s: &str) -> String {
+    if s.is_empty() {
+        return "''".to_owned();
+    }
+    let mut out = String::with_capacity(s.len() + 8);
+    let mut quoted = false;
+    for b in s.bytes() {
+        if (32..127).contains(&b) {
+            if !quoted {
+                out.push('\'');
+                quoted = true;
+            }
+            if b == b'\'' {
+                out.push_str("''");
+            } else {
+                out.push(b as char);
+            }
+        } else {
+            if quoted {
+                out.push('\'');
+                quoted = false;
+            }
+            write!(out, "#{b}").expect("string write");
+        }
+    }
+    if quoted {
+        out.push('\'');
+    }
+    out
+}
+
+fn bits(v: u64) -> String {
+    format!("Int64(${v:016X})")
+}
+
+fn temp_name(v: IntValue) -> String {
+    format!("t{}", v.index())
+}
+
+fn var_name(v: Var) -> String {
+    match v {
+        Var::Global(g) => format!("g{}", g.index()),
+        Var::Local(l) => format!("l{}", l.index()),
+    }
+}
+
+fn array_ref(r: ArrayRef) -> String {
+    match r {
+        ArrayRef::Global(id) => bits(id.index() as u64),
+        ArrayRef::Param(id) => format!("a{}", id.index()),
+    }
+}
+
+fn arg_text(arg: &LowerArg) -> String {
+    match arg {
+        LowerArg::Int(v) => temp_name(*v),
+        LowerArg::Array(r) => array_ref(*r),
+    }
+}
+
+fn func_name(index: usize) -> String {
+    format!("f{index}")
+}
+
+fn trap_args(trap: Trap) -> String {
+    format!("{}, {}", pascal_string(trap.text()), trap.status())
+}
+
+fn op_name(op: BinOp) -> &'static str {
+    match op {
+        BinOp::Add => "Add",
+        BinOp::Sub => "Subtract",
+        BinOp::Mul => "Multiply",
+        BinOp::Div => "Divide",
+        BinOp::Rem => "Remainder",
+    }
+}
+
+fn signedness(ty: IntegerType) -> &'static str {
+    if ty.is_signed() {
+        "signed"
+    } else {
+        "unsigned"
+    }
+}
+
+fn relation_fn(rel: Relation, ty: IntegerType) -> String {
+    let base = match rel {
+        Relation::Less => "Less",
+        Relation::LessEqual => "Less_equal",
+        Relation::Greater => "Greater",
+        Relation::GreaterEqual => "Greater_equal",
+        Relation::Equal => "Equal",
+        Relation::NotEqual => "Not_equal",
+    };
+    let suffix = match rel {
+        Relation::Equal | Relation::NotEqual => "integer",
+        Relation::Less | Relation::LessEqual | Relation::Greater | Relation::GreaterEqual => {
+            signedness(ty)
+        }
+    };
+    format!("{base}_{suffix}")
+}
+
+fn cond_text(cond: &Cond) -> String {
+    match cond {
+        Cond::Compare {
+            rel,
+            ty,
+            left,
+            right,
+        } => format!(
+            "{}({}, {})",
+            relation_fn(*rel, *ty),
+            temp_name(*left),
+            temp_name(*right)
+        ),
+    }
+}
+
+fn binary_text(op: BinOp, ty: IntegerType, left: IntValue, right: IntValue) -> String {
+    let l = temp_name(left);
+    let r = temp_name(right);
+    let overflow = trap_args(Trap::Overflow(ty));
+    let by_zero = trap_args(Trap::DivisionByZero);
+    match op {
+        BinOp::Add | BinOp::Sub | BinOp::Mul => {
+            let name = op_name(op);
+            match ty {
+                IntegerType::U8 | IntegerType::U32 | IntegerType::I32 => format!(
+                    "{name}_narrow({l}, {r}, {}, {}, {overflow})",
+                    bits(ty.min_bits()),
+                    bits(ty.max_unsigned()),
+                ),
+                IntegerType::I64 => format!("{name}_i64({l}, {r}, {overflow})"),
+                IntegerType::U64 => format!("{name}_u64({l}, {r}, {overflow})"),
+            }
+        }
+        BinOp::Div => {
+            if ty.is_signed() {
+                format!(
+                    "Divide_signed({l}, {r}, {}, {overflow}, {by_zero})",
+                    bits(ty.min_bits()),
+                )
+            } else {
+                format!("Divide_unsigned({l}, {r}, {by_zero})")
+            }
+        }
+        BinOp::Rem => format!("Remainder_{}({l}, {r}, {by_zero})", signedness(ty)),
+    }
+}
+
+fn op_text(op: &Op) -> String {
+    match op {
+        Op::ConstBits(b) => bits(*b),
+        Op::LoadVar(v) => var_name(*v),
+        Op::Binary {
+            op,
+            ty,
+            left,
+            right,
+        } => binary_text(*op, *ty, *left, *right),
+        Op::ArrayGet {
+            array,
+            elem_ty: _,
+            index,
+        } => format!(
+            "Index({}, {}, {})",
+            array_ref(*array),
+            temp_name(*index),
+            trap_args(Trap::IndexOutOfBounds)
+        ),
+        Op::ArrayLen(array) => format!("Length({})", array_ref(*array)),
+        Op::Call { func, args } => {
+            let rendered: Vec<String> = args.iter().map(arg_text).collect();
+            format!("{}({})", func_name(func.index()), rendered.join(", "))
+        }
+    }
+}
+
+fn emit_stmts(out: &mut String, indent: &str, stmts: &[Stmt]) {
+    let inner = format!("{indent}  ");
+    for stmt in stmts {
+        match stmt {
+            Stmt::Def(val, op) => {
+                writeln!(out, "{indent}{} := {};", temp_name(*val), op_text(op)).expect("write");
+            }
+            Stmt::StoreVar(var, val) => {
+                writeln!(out, "{indent}{} := {};", var_name(*var), temp_name(*val)).expect("write");
+            }
+            Stmt::InitArray {
+                id,
+                elem_ty: _,
+                elements,
+            } => {
+                let items: Vec<String> = elements.iter().map(|v| temp_name(*v)).collect();
+                writeln!(
+                    out,
+                    "{indent}Make_array({}, [{}], {});",
+                    id.index(),
+                    items.join(", "),
+                    trap_args(Trap::OutOfMemory)
+                )
+                .expect("write");
+            }
+            Stmt::ArraySet {
+                array,
+                elem_ty: _,
+                index,
+                value,
+            } => {
+                writeln!(
+                    out,
+                    "{indent}Assign_index({}, {}, {}, {});",
+                    array_ref(*array),
+                    temp_name(*index),
+                    temp_name(*value),
+                    trap_args(Trap::IndexOutOfBounds)
+                )
+                .expect("write");
+            }
+            Stmt::ArrayPush {
+                array,
+                elem_ty: _,
+                value,
+            } => {
+                writeln!(
+                    out,
+                    "{indent}Push({}, {}, {});",
+                    array_ref(*array),
+                    temp_name(*value),
+                    trap_args(Trap::OutOfMemory)
+                )
+                .expect("write");
+            }
+            Stmt::IfElse {
+                cond,
+                then_stmts,
+                then_result,
+                else_stmts,
+                else_result,
+                dst,
+            } => {
+                writeln!(out, "{indent}if {} then begin", cond_text(cond)).expect("write");
+                emit_stmts(out, &inner, then_stmts);
+                writeln!(out, "{inner}{} := {};", temp_name(*dst), temp_name(*then_result)).expect("write");
+                writeln!(out, "{indent}end else begin").expect("write");
+                emit_stmts(out, &inner, else_stmts);
+                writeln!(out, "{inner}{} := {};", temp_name(*dst), temp_name(*else_result)).expect("write");
+                writeln!(out, "{indent}end;").expect("write");
+            }
+            Stmt::IfStmt {
+                cond,
+                then_stmts,
+                else_stmts,
+            } => {
+                writeln!(out, "{indent}if {} then begin", cond_text(cond)).expect("write");
+                emit_stmts(out, &inner, then_stmts);
+                writeln!(out, "{indent}end else begin").expect("write");
+                emit_stmts(out, &inner, else_stmts);
+                writeln!(out, "{indent}end;").expect("write");
+            }
+            Stmt::While {
+                cond_stmts,
+                cond,
+                body,
+            } => {
+                writeln!(out, "{indent}while True do begin").expect("write");
+                emit_stmts(out, &inner, cond_stmts);
+                writeln!(out, "{inner}if not ({}) then Break;", cond_text(cond)).expect("write");
+                emit_stmts(out, &inner, body);
+                writeln!(out, "{indent}end;").expect("write");
+            }
+            Stmt::Expect {
+                rel,
+                ty,
+                left,
+                right,
+                line,
+                column,
+            } => {
+                let diag = if ty.is_signed() {
+                    "Diagnostic_signed"
+                } else {
+                    "Diagnostic_unsigned"
+                };
+                writeln!(
+                    out,
+                    "{indent}if not ({}({}, {})) then begin",
+                    relation_fn(*rel, *ty),
+                    temp_name(*left),
+                    temp_name(*right)
+                )
+                .expect("write");
+                writeln!(out, "{inner}Diagnostic_text({});", pascal_string(&expect_prefix(*line, *column))).expect("write");
+                writeln!(out, "{inner}{diag}({});", temp_name(*left)).expect("write");
+                writeln!(out, "{inner}Diagnostic_text({});", pascal_string(rel.expect_middle())).expect("write");
+                writeln!(out, "{inner}{diag}({});", temp_name(*right)).expect("write");
+                writeln!(out, "{inner}Diagnostic_text(#10);").expect("write");
+                writeln!(out, "{inner}Diagnostic_end({FAILURE_STATUS});").expect("write");
+                writeln!(out, "{indent}end;").expect("write");
+            }
+            Stmt::Return(val) => {
+                writeln!(out, "{indent}Leave_call;").expect("write");
+                if let Some(v) = val {
+                    writeln!(out, "{indent}Result := {};", temp_name(*v)).expect("write");
+                }
+                writeln!(out, "{indent}Exit;").expect("write");
+            }
+            Stmt::CallVoid { func, args } => {
+                let rendered: Vec<String> = args.iter().map(arg_text).collect();
+                writeln!(out, "{indent}{}({});", func_name(func.index()), rendered.join(", ")).expect("write");
+            }
+            Stmt::Print { ty, value } => {
+                writeln!(
+                    out,
+                    "{indent}Print_{}_newline({});",
+                    signedness(*ty),
+                    temp_name(*value)
+                )
+                .expect("write");
+            }
+        }
+    }
+}
+
+fn func_heading(index: usize, func: &LowerFunc) -> String {
+    let params: Vec<String> = func
+        .params
+        .iter()
+        .map(|slot| match slot {
+            ParamSlot::Int(id) => format!("l{}: Int64", id.index()),
+            ParamSlot::Array(id) => format!("a{}: Int64", id.index()),
+        })
+        .collect();
+    let param_list = params.join("; ");
+    if func.returns_value {
+        format!("function {}({param_list}): Int64;", func_name(index))
+    } else {
+        format!("procedure {}({param_list});", func_name(index))
+    }
+}
+
+fn emit_var_decls(out: &mut String, names: &[String]) {
+    if names.is_empty() {
+        return;
+    }
+    writeln!(out, "var").expect("write");
+    for name in names {
+        writeln!(out, "  {name}: Int64;").expect("write");
+    }
+}
+
+pub fn emit(program: &LowerProgram) -> String {
+    let mut out = String::new();
+    writeln!(out, "program kava_program;").expect("write");
+    writeln!(out, "{{$mode objfpc}}{{$H+}}{{$Q-}}{{$R-}}").expect("write");
+    writeln!(out, "uses kava_runtime;").expect("write");
+    writeln!(out).expect("write");
+
+    let globals: Vec<String> = (0..program.global_count).map(|i| format!("g{i}")).collect();
+    emit_var_decls(&mut out, &globals);
+
+    for (i, func) in program.funcs.iter().enumerate() {
+        writeln!(out, "{} forward;", func_heading(i, func)).expect("write");
+    }
+    if !program.funcs.is_empty() {
+        writeln!(out).expect("write");
+    }
+
+    for (i, func) in program.funcs.iter().enumerate() {
+        writeln!(out, "{}", func_heading(i, func)).expect("write");
+        let mut locals = Vec::new();
+        for l in 0..func.local_count {
+            let is_param = func
+                .params
+                .iter()
+                .any(|p| matches!(p, ParamSlot::Int(id) if id.index() == l));
+            if !is_param {
+                locals.push(format!("l{l}"));
+            }
+        }
+        for t in 0..func.value_count {
+            locals.push(format!("t{t}"));
+        }
+        emit_var_decls(&mut out, &locals);
+        writeln!(out, "begin").expect("write");
+        writeln!(
+            out,
+            "  Enter_call({DEPTH_LIMIT}, {});",
+            trap_args(Trap::CallTooDeep)
+        )
+        .expect("write");
+        emit_stmts(&mut out, "  ", &func.body);
+        if !func.returns_value {
+            writeln!(out, "  Leave_call;").expect("write");
+        }
+        writeln!(out, "end;").expect("write");
+        writeln!(out).expect("write");
+    }
+
+    let main_temps: Vec<String> = (0..program.main_value_count).map(|i| format!("t{i}")).collect();
+    emit_var_decls(&mut out, &main_temps);
+    writeln!(out, "begin").expect("write");
+    writeln!(out, "  Size_array_table({});", program.array_count).expect("write");
+    emit_stmts(&mut out, "  ", &program.stmts);
+    writeln!(out, "end.").expect("write");
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn emits_pascal_program_header() {
+        let program = LowerProgram {
+            global_count: 0,
+            array_count: 0,
+            funcs: vec![],
+            main_value_count: 1,
+            stmts: vec![
+                Stmt::Def(IntValue::from_index(0), Op::ConstBits(11)),
+                Stmt::Print {
+                    ty: IntegerType::I64,
+                    value: IntValue::from_index(0),
+                },
+            ],
+        };
+        let pas = emit(&program);
+        assert!(pas.starts_with("program kava_program;\n"));
+        assert!(pas.contains("Print_signed_newline(t0);"));
+        assert!(pas.ends_with("end.\n"));
+    }
+
+    #[test]
+    fn escapes_pascal_strings_and_newlines() {
+        assert_eq!(pascal_string("it's\n"), "'it''s'#10");
+        assert_eq!(pascal_string(""), "''");
+    }
+}

@@ -16,3 +16,4 @@ kava-lower = { path = "../kava-lower" }
 kava-vm = { path = "../kava-vm" }
 kava-wasm = { path = "../kava-wasm" }
 kava-x86 = { path = "../kava-x86" }
+kava-pascal = { path = "../kava-pascal" }
