@@ -50,18 +50,18 @@ The workspace is a strict dependency DAG mirroring the compiler pipeline:
 
 | Crate | Lines | Depends on | Role |
 |---|---:|---|---|
-| `kava-vocab` | 585 | *(none)* | `Id`/`PrimaryMap`, `IntegerType`, `ScalarType`, `BinOp`, `F64Op`, `Relation`, `Rounding`, `Trap`, `f64_text` |
+| `kava-vocab` | 600 | *(none)* | `Id`/`PrimaryMap`, `IntegerType`, `ScalarType`, `BinOp`, `F64Op`, `Relation`, `Rounding`, `Trap`, `f64_text` |
 | `kava-lex` | 614 | *(none)* | Byte-level lexer matching `lex.ml` verbatim |
 | `kava-parse` | 949 | `kava-lex` | `ast.rs`, `parser.rs`, `lib.rs` (AST with source positions) |
-| `kava-check` | 1,681 | `kava-lex`, `kava-parse`, `kava-vocab` | `ir.rs`, `refusal.rs`, `env.rs`, `expr.rs`, `stmt.rs`, `check.rs` |
-| `kava-lower` | 538 | `kava-check`, `kava-vocab` | Flat SSA-style `IntValue` defs + structured control flow |
-| `kava-vm` | 1,187 | `kava-lower`, `kava-vocab` | Flat-IR `.kvm` codec (v11) + executor |
-| `kava-wasm` | 2,279 | `kava-lower`, `kava-vocab` | Hand-encoded WASI preview1 module emitter + exact `f64` limb printer |
-| `kava-x86` | 1,972 | `kava-lower`, `kava-vocab` | Multi-module static ELF64 x86-64 emitter (SSE2/SSE4.1 + `f64` limb printer) |
-| `kava-pascal` | 486 | `kava-lower`, `kava-vocab` | Free Pascal emitter + `runtime/kava_runtime.pas` |
+| `kava-check` | 1,793 | `kava-lex`, `kava-parse`, `kava-vocab` | `ir.rs`, `refusal.rs`, `env.rs`, `expr.rs`, `stmt.rs`, `check.rs`, shared `BoundsCheck` proofs |
+| `kava-lower` | 703 | `kava-check`, `kava-vocab` | Flat SSA-style `IntValue` defs, structured control flow, `LoopArrayUse` stability summaries |
+| `kava-vm` | 1,199 | `kava-lower`, `kava-vocab` | Flat-IR `.kvm` codec (v11) + full-checking executor |
+| `kava-wasm` | 2,415 | `kava-lower`, `kava-vocab` | Hand-encoded WASI preview1 module emitter + hoisted loop pointers + exact `f64` limb printer |
+| `kava-x86` | 3,439 | `kava-lower`, `kava-vocab` | Basic-block CFG, liveness, copy/const prop, `r12`–`r14` homes, `r9`–`r11`/`rsi` hoists, `cmov` select, native `u32`, scaled `lea`, SSE2/SSE4.1 |
+| `kava-pascal` | 490 | `kava-lower`, `kava-vocab` | Free Pascal emitter + `runtime/kava_runtime.pas` |
 | `kava-cli` | 127 | all pipeline crates | `tokens`, `vm`, `wasm`, `x86`, `pascal`, `run-vm` |
 
-Total as of `f240f37`: **10,418 lines** across 10 crates (26 commits).
+Total as of `a49f031`: **12,329 lines** across 10 crates (36 commits).
 
 ### Type and code conventions
 
@@ -97,10 +97,10 @@ compares emitted `.pas` byte-for-byte against `expected-pascal/`; any new
 program, changed `.pas`, or changed `kava_runtime.pas` automatically
 triggers `fpc` and executes the binary.
 
-Current measured timings (`f240f37`, 2-core box, **187 programs / 1,147 runs / 4.4 s warm**):
-- `cargo build --offline`: 69 ms
-- `cargo test --offline --lib`: 108 ms
-- `tokens=4ms refused=57ms vm=1122ms wasm=1871ms x86=782ms pascal=442ms`
+Current measured timings (`a49f031`, 2-core box, **187 programs / 1,147 runs / 5.3 s dirty**, 0 `fpc` builds):
+- `cargo build --offline`: 566 ms
+- `cargo test --offline --lib`: 454 ms
+- `tokens=4ms refused=64ms vm=1147ms wasm=1789ms x86=825ms pascal=470ms`
 
 ### Optional helper scripts (`shale-testing-tools/`)
 
@@ -108,16 +108,24 @@ Current measured timings (`f240f37`, 2-core box, **187 programs / 1,147 runs / 4
 - `shale shale-testing-tools/kava_remaining.shale` — checklist of
   program names in `../kava/kava_programs/` not yet in `kava-programs/`
   (**187 of 416** covered: 20 `.out`, 1 `.trap`, 208 `.refused` left).
-- `shale shale-testing-tools/bench_fib.shale [k=10000]` — baseline
-  timing harness for `fibonacci_bignum`.
+- `shale shale-testing-tools/bench_fib.shale [k=10000]` — timing
+  harness for `fibonacci_bignum`.
 
-Baseline (`f240f37`, zero x86 optimizations yet):
+Phase 4–5 `bench_fib.shale` progression at `F(50,000)` (1,493 limbs):
 
-| Target | `F(10,000)` (299 limbs) | `F(50,000)` (1,493 limbs) | Binary size |
-|---|---:|---:|---:|
-| `x86` | 63 ms | 987 ms | 5,217 bytes |
-| `wasm` (`wasmtime`) | 54 ms | 929 ms | 4,012 bytes |
-| `pascal` (`fpc`) | 212 ms | 3,427 ms | — |
+| Step | `x86` | `x86` size | `wasm` (`wasmtime`) | `pascal` (`fpc`) |
+|---|---:|---:|---:|---:|
+| Baseline CFG (`aad7ee2`) | 944 ms | 5,237 B | 566 ms (4,012 B) | 2,987 ms |
+| 5a: liveness + `r12`–`r14` (`cbfcf10`) | 849 ms | 5,141 B | 605 ms | 3,008 ms |
+| 5b: range-loop bounds proofs (`cc7026a`) | 838 ms | 5,111 B | 541 ms (3,967 B) | 3,002 ms |
+| 5c: loop array ptr/len hoist (`b195012`) | 834 ms | 5,113 B | 396 ms (3,977 B) | 3,057 ms |
+| 5d: native `u32` + scaled `lea` (`c41895e`) | 757 ms | 5,002 B | 354 ms | 3,035 ms |
+| 5e: copy prop + dead-store elim (`8fbfd61`) | 534 ms | 4,478 B | 378 ms | 3,039 ms |
+| 5f: branchless `cmov` select (`e3d8e4e`) | 294 ms | 4,458 B | 384 ms | 2,991 ms |
+| 5g: const globals + `last_rax` (`cd65032`) | 237 ms | 4,373 B | 372 ms | 2,988 ms |
+| **5h: `Imm32` operand folding (`a49f031`)** | **166 ms** | **4,067 B** | **432 ms (3,977 B)** | **3,008 ms** |
+
+At `F(10,000)` (299 limbs): `x86=16 ms` (`4,067 B`), `wasm=50 ms`, `pascal=207 ms`.
 
 ## 5. Toolchain and workflow
 
@@ -141,11 +149,11 @@ Built columns (all byte-for-byte on VM, `wasmtime`, ELF64 x86-64, and `fpc`):
 - `print(x)` (no newline), parenthesized expressions, top-level `const`
   visible inside functions, `fibonacci_bignum`, `deepest`
 
-Next sequence (prioritizing clean `fibonacci_bignum` optimization):
-1. **Phase 4:** basic-block CFG + typed register roles in `kava-x86` (no
-   optimizations yet).
-2. **Phase 5:** block liveness + register allocation, shared range-loop
-   bounds-check proofs, loop-invariant array pointer hoisting, and only
-   then inlining/peepholes — measured against the baseline above.
-3. **Phase 6 (deferred):** 208 `.refused` tests, `math.kava` (`rocco`,
+Completed phases:
+- **Phase 4 (`aad7ee2`):** basic-block CFG + typed `FrameSlot`/`FrameLayout` in `kava-x86`.
+- **Phase 5 (`cbfcf10`..`a49f031`):** `r12`–`r14` home regs, shared `BoundsCheck` range proofs, shared `LoopArrayUse` pointer/len hoisting (Wasm + x86), native `u32` ops + scaled `lea`, CFG copy prop + dead-store elim + store fusion, branchless `cmov` select, write-once const-global folding + `last_rax` caching, and `Imm32` operand folding (`x86` **944 ms → 166 ms**, **5.7×** faster, **−1,170 B**).
+
+Next sequence:
+1. **Optional Phase 5 tail:** small-function inlining (with typed `Id` renaming) and/or `r12`–`r14` priority tweaks for `end`/`s` if we want to push `F(50,000)` even further.
+2. **Phase 6 (deferred):** 208 `.refused` tests, `math.kava` (`rocco`,
    trig tests), `line(x1, y1, x2, y2)`, JS playground.
