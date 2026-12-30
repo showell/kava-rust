@@ -1,0 +1,323 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use kava_parse as parse;
+
+const MATH_SOURCE: &str = include_str!("math.kava");
+const PRIVATE_PREFIX: &str = "\0lib:";
+
+fn mangle_private(name: &str) -> String {
+    if name.starts_with('_') {
+        format!("{PRIVATE_PREFIX}{name}")
+    } else {
+        name.to_owned()
+    }
+}
+
+fn rewrite_expr_names(expr: &mut parse::Expr, private_names: &BTreeSet<String>) {
+    match expr {
+        parse::Expr::Integer(_, _) | parse::Expr::F64(_, _) => {}
+        parse::Expr::Negate(inner, _) => rewrite_expr_names(inner, private_names),
+        parse::Expr::Name(name, _) => {
+            if private_names.contains(name) {
+                *name = mangle_private(name);
+            }
+        }
+        parse::Expr::Binary { left, right, .. }
+        | parse::Expr::Compare { left, right, .. } => {
+            rewrite_expr_names(left, private_names);
+            rewrite_expr_names(right, private_names);
+        }
+        parse::Expr::Ternary {
+            cond,
+            then_expr,
+            else_expr,
+            ..
+        } => {
+            rewrite_expr_names(cond, private_names);
+            rewrite_expr_names(then_expr, private_names);
+            rewrite_expr_names(else_expr, private_names);
+        }
+        parse::Expr::Call { name, args, .. } => {
+            if private_names.contains(name) {
+                *name = mangle_private(name);
+            }
+            for a in args {
+                rewrite_expr_names(a, private_names);
+            }
+        }
+        parse::Expr::Index { index, .. } => rewrite_expr_names(index, private_names),
+        parse::Expr::Length { .. } => {}
+    }
+}
+
+fn rewrite_stmt_names(stmt: &mut parse::Stmt, private_names: &BTreeSet<String>) {
+    match stmt {
+        parse::Stmt::Const { value, .. }
+        | parse::Stmt::Let { value, .. }
+        | parse::Stmt::Assign { value, .. }
+        | parse::Stmt::Print { value, .. }
+        | parse::Stmt::Push { value, .. } => rewrite_expr_names(value, private_names),
+        parse::Stmt::ConstArray { elements, .. } => {
+            for e in elements {
+                rewrite_expr_names(e, private_names);
+            }
+        }
+        parse::Stmt::StoreIndex { index, value, .. } => {
+            rewrite_expr_names(index, private_names);
+            rewrite_expr_names(value, private_names);
+        }
+        parse::Stmt::While { cond, body, .. } => {
+            rewrite_expr_names(cond, private_names);
+            for s in body {
+                rewrite_stmt_names(s, private_names);
+            }
+        }
+        parse::Stmt::ForRange { lo, hi, body, .. } => {
+            rewrite_expr_names(lo, private_names);
+            rewrite_expr_names(hi, private_names);
+            for s in body {
+                rewrite_stmt_names(s, private_names);
+            }
+        }
+        parse::Stmt::If {
+            cond,
+            then_body,
+            else_body,
+            ..
+        } => {
+            rewrite_expr_names(cond, private_names);
+            for s in then_body {
+                rewrite_stmt_names(s, private_names);
+            }
+            for s in else_body {
+                rewrite_stmt_names(s, private_names);
+            }
+        }
+        parse::Stmt::Expect { left, right, .. } => {
+            rewrite_expr_names(left, private_names);
+            rewrite_expr_names(right, private_names);
+        }
+        parse::Stmt::Return { value, .. } => {
+            if let Some(v) = value {
+                rewrite_expr_names(v, private_names);
+            }
+        }
+        parse::Stmt::CallStmt { name, args, .. } => {
+            if private_names.contains(name) {
+                *name = mangle_private(name);
+            }
+            for a in args {
+                rewrite_expr_names(a, private_names);
+            }
+        }
+    }
+}
+
+fn collect_expr_refs(expr: &parse::Expr, vars: &mut BTreeSet<String>, calls: &mut BTreeSet<String>) {
+    match expr {
+        parse::Expr::Integer(_, _) | parse::Expr::F64(_, _) => {}
+        parse::Expr::Negate(inner, _) => collect_expr_refs(inner, vars, calls),
+        parse::Expr::Name(name, _) => {
+            vars.insert(name.clone());
+        }
+        parse::Expr::Binary { left, right, .. }
+        | parse::Expr::Compare { left, right, .. } => {
+            collect_expr_refs(left, vars, calls);
+            collect_expr_refs(right, vars, calls);
+        }
+        parse::Expr::Ternary {
+            cond,
+            then_expr,
+            else_expr,
+            ..
+        } => {
+            collect_expr_refs(cond, vars, calls);
+            collect_expr_refs(then_expr, vars, calls);
+            collect_expr_refs(else_expr, vars, calls);
+        }
+        parse::Expr::Call { name, args, .. } => {
+            calls.insert(name.clone());
+            for a in args {
+                collect_expr_refs(a, vars, calls);
+            }
+        }
+        parse::Expr::Index { index, .. } => collect_expr_refs(index, vars, calls),
+        parse::Expr::Length { .. } => {}
+    }
+}
+
+fn collect_stmt_refs(stmt: &parse::Stmt, vars: &mut BTreeSet<String>, calls: &mut BTreeSet<String>) {
+    match stmt {
+        parse::Stmt::Const { value, .. }
+        | parse::Stmt::Let { value, .. }
+        | parse::Stmt::Assign { value, .. }
+        | parse::Stmt::Print { value, .. }
+        | parse::Stmt::Push { value, .. } => collect_expr_refs(value, vars, calls),
+        parse::Stmt::ConstArray { elements, .. } => {
+            for e in elements {
+                collect_expr_refs(e, vars, calls);
+            }
+        }
+        parse::Stmt::StoreIndex { index, value, .. } => {
+            collect_expr_refs(index, vars, calls);
+            collect_expr_refs(value, vars, calls);
+        }
+        parse::Stmt::While { cond, body, .. } => {
+            collect_expr_refs(cond, vars, calls);
+            for s in body {
+                collect_stmt_refs(s, vars, calls);
+            }
+        }
+        parse::Stmt::ForRange { lo, hi, body, .. } => {
+            collect_expr_refs(lo, vars, calls);
+            collect_expr_refs(hi, vars, calls);
+            for s in body {
+                collect_stmt_refs(s, vars, calls);
+            }
+        }
+        parse::Stmt::If {
+            cond,
+            then_body,
+            else_body,
+            ..
+        } => {
+            collect_expr_refs(cond, vars, calls);
+            for s in then_body {
+                collect_stmt_refs(s, vars, calls);
+            }
+            for s in else_body {
+                collect_stmt_refs(s, vars, calls);
+            }
+        }
+        parse::Stmt::Expect { left, right, .. } => {
+            collect_expr_refs(left, vars, calls);
+            collect_expr_refs(right, vars, calls);
+        }
+        parse::Stmt::Return { value, .. } => {
+            if let Some(v) = value {
+                collect_expr_refs(v, vars, calls);
+            }
+        }
+        parse::Stmt::CallStmt { name, args, .. } => {
+            calls.insert(name.clone());
+            for a in args {
+                collect_expr_refs(a, vars, calls);
+            }
+        }
+    }
+}
+
+/// Links only the transitively referenced `const`s and `function`s from
+/// `math.kava`, mangling private `_`-prefixed library names so they cannot
+/// collide with user identifiers. Returns `None` when the program references
+/// no library item.
+pub(crate) fn link_if_used(program: &parse::Program) -> Option<parse::Program> {
+    let mut user_vars = BTreeSet::new();
+    let mut user_calls = BTreeSet::new();
+    for s in &program.stmts {
+        collect_stmt_refs(s, &mut user_vars, &mut user_calls);
+    }
+    for f in &program.funcs {
+        for s in &f.body {
+            collect_stmt_refs(s, &mut user_vars, &mut user_calls);
+        }
+    }
+
+    const PUBLIC_VARS: &[&str] = &["PI"];
+    const PUBLIC_FUNCS: &[&str] = &["abs", "sin", "cos", "atan2", "acos"];
+    let needs_var = PUBLIC_VARS.iter().any(|&n| user_vars.contains(n));
+    let needs_func = PUBLIC_FUNCS.iter().any(|&n| user_calls.contains(n));
+    if !needs_var && !needs_func {
+        return None;
+    }
+
+    let tokens = kava_lex::run(MATH_SOURCE.as_bytes()).expect("math.kava lexes cleanly");
+    let mut lib = parse::run(&tokens).expect("math.kava parses cleanly");
+
+    let mut private_names = BTreeSet::new();
+    for s in &lib.stmts {
+        if let parse::Stmt::Const { name, .. } = s {
+            if name.starts_with('_') {
+                private_names.insert(name.clone());
+            }
+        }
+    }
+    for f in &lib.funcs {
+        if f.name.starts_with('_') {
+            private_names.insert(f.name.clone());
+        }
+    }
+    for s in &mut lib.stmts {
+        if let parse::Stmt::Const { name, .. } = s {
+            if private_names.contains(name) {
+                *name = mangle_private(name);
+            }
+        }
+        rewrite_stmt_names(s, &private_names);
+    }
+    for f in &mut lib.funcs {
+        if private_names.contains(&f.name) {
+            f.name = mangle_private(&f.name);
+        }
+        for s in &mut f.body {
+            rewrite_stmt_names(s, &private_names);
+        }
+    }
+
+    let mut const_index: BTreeMap<String, usize> = BTreeMap::new();
+    for (i, s) in lib.stmts.iter().enumerate() {
+        if let parse::Stmt::Const { name, .. } = s {
+            const_index.insert(name.clone(), i);
+        }
+    }
+    let mut func_index: BTreeMap<String, usize> = BTreeMap::new();
+    for (i, f) in lib.funcs.iter().enumerate() {
+        func_index.insert(f.name.clone(), i);
+    }
+
+    let mut keep_consts: BTreeSet<usize> = BTreeSet::new();
+    let mut keep_funcs: BTreeSet<usize> = BTreeSet::new();
+    let mut work_vars: Vec<String> = PUBLIC_VARS
+        .iter()
+        .filter(|&&n| user_vars.contains(n))
+        .map(|&n| n.to_owned())
+        .collect();
+    let mut work_funcs: Vec<String> = PUBLIC_FUNCS
+        .iter()
+        .filter(|&&n| user_calls.contains(n))
+        .map(|&n| n.to_owned())
+        .collect();
+
+    while !work_vars.is_empty() || !work_funcs.is_empty() {
+        while let Some(v) = work_vars.pop() {
+            if let Some(&idx) = const_index.get(&v) {
+                if keep_consts.insert(idx) {
+                    let mut rv = BTreeSet::new();
+                    let mut rf = BTreeSet::new();
+                    collect_stmt_refs(&lib.stmts[idx], &mut rv, &mut rf);
+                    work_vars.extend(rv);
+                    work_funcs.extend(rf);
+                }
+            }
+        }
+        while let Some(fn_name) = work_funcs.pop() {
+            if let Some(&idx) = func_index.get(&fn_name) {
+                if keep_funcs.insert(idx) {
+                    let mut rv = BTreeSet::new();
+                    let mut rf = BTreeSet::new();
+                    for s in &lib.funcs[idx].body {
+                        collect_stmt_refs(s, &mut rv, &mut rf);
+                    }
+                    work_vars.extend(rv);
+                    work_funcs.extend(rf);
+                }
+            }
+        }
+    }
+
+    let mut funcs: Vec<parse::FuncDef> = keep_funcs.into_iter().map(|i| lib.funcs[i].clone()).collect();
+    funcs.extend(program.funcs.iter().cloned());
+    let mut stmts: Vec<parse::Stmt> = keep_consts.into_iter().map(|i| lib.stmts[i].clone()).collect();
+    stmts.extend(program.stmts.iter().cloned());
+    Some(parse::Program { funcs, stmts })
+}

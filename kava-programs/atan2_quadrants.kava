@@ -1,0 +1,8 @@
+// atan2(y, x) is the angle of the point (x, y), measured from the positive
+// x axis: one point in each quadrant, (4, 3), (-4, 3), (-4, -3) and (4, -3).
+const X: f64 = 4.0;
+const Y: f64 = 3.0;
+print_line(atan2(Y, X));
+print_line(atan2(Y, -X));
+print_line(atan2(-Y, -X));
+print_line(atan2(-Y, X));

@@ -1,0 +1,57 @@
+// atan2's special values, C99 Annex F's table row by row.
+const ZERO: f64 = 0.0;
+const INF: f64 = 1.0 / ZERO;
+const NAN: f64 = ZERO / ZERO;
+const X: f64 = 2.0;
+const Y: f64 = 3.0;
+const TEN_TO_30: f64 = 1000000000000000000000000000000.0;
+const LARGE: f64 = TEN_TO_30 * TEN_TO_30 * TEN_TO_30 * TEN_TO_30 * TEN_TO_30 * TEN_TO_30 * TEN_TO_30 * TEN_TO_30 * TEN_TO_30 * TEN_TO_30;
+const SMALL: f64 = 1.0 / LARGE;
+// atan2(+-0, -0) is +-pi, and atan2(+-0, +0) is +-0.
+print_line(atan2(0.0, -0.0));
+print_line(atan2(-0.0, -0.0));
+print_line(atan2(0.0, 0.0));
+print_line(atan2(-0.0, 0.0));
+// atan2(+-0, x) is +-pi for x < 0, and +-0 for x > 0.
+print_line(atan2(0.0, -X));
+print_line(atan2(-0.0, -X));
+print_line(atan2(0.0, X));
+print_line(atan2(-0.0, X));
+// atan2(+-0, -inf) is +-pi, and atan2(+-0, +inf) is +-0.
+print_line(atan2(0.0, -INF));
+print_line(atan2(-0.0, -INF));
+print_line(atan2(0.0, INF));
+print_line(atan2(-0.0, INF));
+// atan2(y, +-0) is -pi/2 for y < 0, and pi/2 for y > 0.
+print_line(atan2(-Y, 0.0));
+print_line(atan2(-Y, -0.0));
+print_line(atan2(Y, 0.0));
+print_line(atan2(Y, -0.0));
+// atan2(+-inf, +-0) is +-pi/2.
+print_line(atan2(INF, 0.0));
+print_line(atan2(INF, -0.0));
+print_line(atan2(-INF, 0.0));
+print_line(atan2(-INF, -0.0));
+// atan2(+-y, -inf) is +-pi for finite y > 0, and atan2(+-y, +inf) is +-0.
+print_line(atan2(Y, -INF));
+print_line(atan2(-Y, -INF));
+print_line(atan2(Y, INF));
+print_line(atan2(-Y, INF));
+// atan2(+-inf, x) is +-pi/2 for finite x.
+print_line(atan2(INF, X));
+print_line(atan2(-INF, X));
+print_line(atan2(INF, -X));
+print_line(atan2(-INF, -X));
+// atan2(+-inf, -inf) is +-3pi/4, and atan2(+-inf, +inf) is +-pi/4.
+print_line(atan2(INF, -INF));
+print_line(atan2(-INF, -INF));
+print_line(atan2(INF, INF));
+print_line(atan2(-INF, INF));
+// A NaN in either argument gives NaN, x = 1.0 included.
+print_line(atan2(NAN, X));
+print_line(atan2(Y, NAN));
+print_line(atan2(NAN, 1.0));
+print_line(atan2(NAN, NAN));
+// |y/x| underflowing to zero keeps y's sign: atan2(-SMALL, LARGE), about
+// atan2(-1e-300, 1e300), is -0.
+print_line(atan2(-SMALL, LARGE));

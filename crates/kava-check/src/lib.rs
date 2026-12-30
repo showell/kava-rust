@@ -4,6 +4,7 @@ mod check;
 mod env;
 mod expr;
 mod ir;
+mod library;
 mod refusal;
 mod stmt;
 

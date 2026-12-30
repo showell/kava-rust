@@ -1,0 +1,6 @@
+// A name starting with _ is kava's library's own and invisible to a
+// program, so a program binds an _S1 of its own beside the library's, which
+// sin reads.
+const _S1: f64 = 2.0;
+print_line(_S1);
+print_line(sin(_S1));

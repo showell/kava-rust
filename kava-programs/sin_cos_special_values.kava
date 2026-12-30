@@ -1,0 +1,13 @@
+// sin and cos of NaN and of both infinities are NaN; sin(-0.0) keeps the
+// sign of zero, and cos(-0.0) is 1.
+const ZERO: f64 = 0.0;
+const INFINITY: f64 = 1.0 / ZERO;
+const NAN: f64 = ZERO / ZERO;
+print_line(sin(NAN));
+print_line(cos(NAN));
+print_line(sin(INFINITY));
+print_line(cos(INFINITY));
+print_line(sin(-INFINITY));
+print_line(cos(-INFINITY));
+print_line(sin(-0.0));
+print_line(cos(-0.0));

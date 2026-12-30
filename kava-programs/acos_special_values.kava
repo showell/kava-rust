@@ -1,0 +1,11 @@
+// acos is NaN past 1 and -1, for both infinities and for NaN; nothing
+// traps.
+const OVER: f64 = 1.5;
+const ZERO: f64 = 0.0;
+const INF: f64 = 1.0 / ZERO;
+const NAN: f64 = ZERO / ZERO;
+print_line(acos(OVER));
+print_line(acos(-OVER));
+print_line(acos(INF));
+print_line(acos(-INF));
+print_line(acos(NAN));

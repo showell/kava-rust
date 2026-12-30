@@ -1,0 +1,7 @@
+// Past 2^20 pi/2, about 1647099.33, sin and cos are NaN: kava's reduction
+// is no longer exact there.
+const PAST: f64 = 1647100.0;
+print_line(sin(PAST));
+print_line(cos(PAST));
+print_line(sin(-PAST));
+print_line(cos(-PAST));

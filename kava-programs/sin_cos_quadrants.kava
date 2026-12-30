@@ -1,0 +1,29 @@
+// sin and cos reduce x by a multiple n of pi/2 and read the quadrant n mod
+// 4: one value in each quadrant, of both signs, and pi/4 itself, the largest
+// value with no reduction, beside the next f64 above it.
+const Q0: f64 = 6.0;
+const Q1: f64 = 1.5;
+const Q2: f64 = 3.0;
+const Q3: f64 = 4.5;
+const PI_OVER_4: f64 = 0.7853981633974483;
+const ABOVE_PI_OVER_4: f64 = 0.7853981633974484;
+print_line(sin(Q0));
+print_line(cos(Q0));
+print_line(sin(Q1));
+print_line(cos(Q1));
+print_line(sin(Q2));
+print_line(cos(Q2));
+print_line(sin(Q3));
+print_line(cos(Q3));
+print_line(sin(-Q0));
+print_line(cos(-Q0));
+print_line(sin(-Q1));
+print_line(cos(-Q1));
+print_line(sin(-Q2));
+print_line(cos(-Q2));
+print_line(sin(-Q3));
+print_line(cos(-Q3));
+print_line(sin(PI_OVER_4));
+print_line(cos(PI_OVER_4));
+print_line(sin(ABOVE_PI_OVER_4));
+print_line(cos(ABOVE_PI_OVER_4));

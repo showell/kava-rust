@@ -1,0 +1,498 @@
+// kava's math library: PI, abs, sin, cos, atan2 and acos, compiled with each
+// program that names them. A name starting with _ is the library's own,
+// invisible to programs.
+//
+// sin and cos are FreeBSD msun's (fdlibm's maintained descendant). Its
+// kernels, __kernel_sin and __kernel_cos (k_sin.c, k_cos.c), are msun's
+// operations in msun's order, with __kernel_sin's iy flag split into two
+// kernels, one for an unreduced x and one taking a tail. The checks at entry
+// are kava's own: one cutoff at the f64 nearest pi/4, where msun compares
+// high words, and one at 2^-27 for both, below fdlibm's 2^-26 for sin and
+// 2^-27 sqrt 2 for cos.
+//
+// The reduction is e_rem_pio2.c's medium path: n is x 2/pi rounded to
+// nearest, ties to even, and x - n pi/2 is taken off in rounds, each round
+// subtracting n times the next 33 bits of pi/2, so each product is exact.
+// Rounds 1 and 2 are always taken (round 1's tail is overwritten before
+// anything reads it, so it is left out), leaving y0, good to about 118 bits.
+// Round 3 runs only when y0 is below |x| 2^-50, where msun's exponent test
+// (i > 49) runs it: so much of x has cancelled there that round 2's
+// subtraction was exact, and round 3 carries the cancellation on. Taking
+// round 3 always would lose round 2's rounding error whenever that
+// subtraction is inexact. Past 2^20 pi/2 the products are no longer exact,
+// so sin and cos give NaN there, as for the infinities.
+//
+// atan2 and acos are msun's s_atan.c (as the private _atan), e_atan2.c and
+// e_acos.c, msun's operations in msun's order, with its high-word tests as
+// f64 comparisons against named cut values, each an exact twin but one,
+// e_atan2.c's exponent test k. Three things are kava's own:
+// - atan2's shortcuts compare |y/x| against 2^60 and 2^-60, where msun
+//   compares the difference of the two high words' exponents, a test with
+//   no f64 twin, so the two differ in a band near each cutoff (for
+//   atan2(1.5 2^60, -1.0), kava gives pi/2 where msun goes on to atan);
+// - a sign is read from an f64, never a bit: a value that may be a zero
+//   carries its sign as x == 0.0 ? 1.0 / x : x, which is below 0.0 exactly
+//   when x is -0 or negative;
+// - acos clears s's low bits by a Veltkamp split, not msun's SET_LOW_WORD
+//   (see _acos_positive).
+// kava has no and, or or not, so msun's conjunctions are nested ifs, and
+// acos tests a < 1.0 first, so a NaN, failing every test, ends as NaN.
+// Dropped from msun: _atan's NaN test, since atan2 screens NaN before
+// calling it, and msun's + tiny and huge + x > one, which only raise IEEE's
+// inexact flag, which kava has no way to read.
+//
+// Each constant taken from msun is the shortest decimal that reads back as
+// msun's value, whose bits are given beside it; the exact powers of two are
+// written out in full, and a product msun computes, such as _3PIO4, is the
+// f64 that product gives.
+
+// M_PI's value, the f64 nearest pi, 0x400921FB54442D18.
+const PI: f64 = 3.141592653589793;
+
+// |x|: a negative x gives its exact magnitude, both zeros give 0.0, and NaN
+// passes through.
+function abs(x: f64): f64 {
+  return x <= 0.0 ? 0.0 - x : x;
+}
+
+// The f64 nearest pi/4, 0x3FE921FB54442D18: no reduction at or below it.
+const _PIO4: f64 = 0.7853981633974483;
+// 2^-27, 0x3E40000000000000: below it sin(x) is x, cos(x) is 1 and atan(x)
+// is x.
+const _TINY: f64 = 0.000000007450580596923828;
+// 2^20 times the f64 nearest pi/2, 0x413921FB54442D18: 2^20 pi/2, about
+// msun's medium bound.
+const _MEDIUM: f64 = 1647099.3291652855;
+// 2^-50, 0x3CD0000000000000: round 3 runs when y0 is below |x| times this.
+const _ROUND_3_BELOW: f64 = 0.0000000000000008881784197001252;
+const _NAN: f64 = 0.0 / 0.0;
+const _HALF: f64 = 0.5;
+const _QUADRANTS: i64 = 4;
+
+// e_rem_pio2.c: invpio2, 0x3FE45F306DC9C883, 53 bits of 2/pi.
+const _INVPIO2: f64 = 0.6366197723675814;
+// pio2_1, 0x3FF921FB54400000, the first 33 bits of pi/2.
+const _PIO2_1: f64 = 1.5707963267341256;
+// pio2_2, 0x3DD0B4611A600000, the second 33 bits of pi/2.
+const _PIO2_2: f64 = 0.00000000006077100506303966;
+// pio2_2t, 0x3BA3198A2E037073, pi/2 - (pio2_1 + pio2_2).
+const _PIO2_2T: f64 = 0.0000000000000000000020222662487959506;
+// pio2_3, 0x3BA3198A2E000000, the third 33 bits of pi/2.
+const _PIO2_3: f64 = 0.0000000000000000000020222662487111665;
+// pio2_3t, 0x397B839A252049C1, pi/2 - (pio2_1 + pio2_2 + pio2_3).
+const _PIO2_3T: f64 = 0.000000000000000000000000000000084784276603689;
+
+// k_sin.c: S1 to S6, sin on [-pi/4, pi/4].
+// 0xBFC5555555555549
+const _S1: f64 = -0.16666666666666632;
+// 0x3F8111111110F8A6
+const _S2: f64 = 0.00833333333332249;
+// 0xBF2A01A019C161D5
+const _S3: f64 = -0.0001984126982985795;
+// 0x3EC71DE357B1FE7D
+const _S4: f64 = 0.0000027557313707070068;
+// 0xBE5AE5E68A2B9CEB
+const _S5: f64 = -0.000000025050760253406863;
+// 0x3DE5D93A5ACFD57C
+const _S6: f64 = 0.000000000158969099521155;
+
+// k_cos.c: C1 to C6, cos on [-pi/4, pi/4].
+// 0x3FA555555555554C
+const _C1: f64 = 0.0416666666666666;
+// 0xBF56C16C16C15177
+const _C2: f64 = -0.001388888888887411;
+// 0x3EFA01A019CB1590
+const _C3: f64 = 0.00002480158728947673;
+// 0xBE927E4F809C52AD
+const _C4: f64 = -0.00000027557314351390663;
+// 0x3E21EE9EBDB4B1C4
+const _C5: f64 = 0.000000002087572321298175;
+// 0xBDA8FAE9BE8838D4
+const _C6: f64 = -0.000000000011359647557788195;
+
+// __kernel_sin's r, from z = x x.
+function _k_sin_r(z: f64): f64 {
+  const w: f64 = z * z;
+  return _S2 + z * (_S3 + z * _S4) + z * w * (_S5 + z * _S6);
+}
+
+// __kernel_sin(x, 0, 0): sin(x) for |x| <= pi/4.
+function _k_sin(x: f64): f64 {
+  const z: f64 = x * x;
+  const r: f64 = _k_sin_r(z);
+  const v: f64 = z * x;
+  return x + v * (_S1 + z * r);
+}
+
+// __kernel_sin(x, y, 1): sin(x + y) for |x + y| <= pi/4, y the tail of x.
+function _k_sin_tail(x: f64, y: f64): f64 {
+  const z: f64 = x * x;
+  const r: f64 = _k_sin_r(z);
+  const v: f64 = z * x;
+  return x - ((z * (_HALF * y - v * r) - y) - v * _S1);
+}
+
+// __kernel_cos(x, y): cos(x + y) for |x + y| <= pi/4, y the tail of x.
+function _k_cos(x: f64, y: f64): f64 {
+  const z: f64 = x * x;
+  let w: f64 = z * z;
+  const r: f64 = z * (_C1 + z * (_C2 + z * _C3)) + w * w * (_C4 + z * (_C5 + z * _C6));
+  const hz: f64 = _HALF * z;
+  w = 1.0 - hz;
+  return w + (((1.0 - w) - hz) + (z * r - x * y));
+}
+
+// sin's quadrant table: sin(y0 + y1 + q pi/2).
+function _quadrant(y0: f64, y1: f64, q: i64): f64 {
+  if (q == 0) {
+    return _k_sin_tail(y0, y1);
+  }
+  if (q == 1) {
+    return _k_cos(y0, y1);
+  }
+  if (q == 2) {
+    return -_k_sin_tail(y0, y1);
+  }
+  return -_k_cos(y0, y1);
+}
+
+// Round 3, on round 2's r, then the quadrant table.
+function _round_3(t: f64, fn: f64, q: i64): f64 {
+  const w3: f64 = fn * _PIO2_3;
+  const r: f64 = t - w3;
+  const w: f64 = fn * _PIO2_3T - ((t - r) - w3);
+  const y0: f64 = r - w;
+  return _quadrant(y0, (r - y0) - w, q);
+}
+
+// x, of size a = |x|, reduced to y0 + y1 = x - n pi/2, then sin's quadrant
+// table at n + shift: sin(x) is shift 0, and cos(x), since
+// cos(x) = sin(x + pi/2), is shift 1.
+function _reduced(x: f64, a: f64, shift: i64): f64 {
+  const n: i64 = round_to_i64(x * _INVPIO2);
+  const fn: f64 = to_f64(n);
+  const t: f64 = x - fn * _PIO2_1;
+  const w2: f64 = fn * _PIO2_2;
+  const r: f64 = t - w2;
+  const w: f64 = fn * _PIO2_2T - ((t - r) - w2);
+  const y0: f64 = r - w;
+  const q: i64 = ((n + shift) % _QUADRANTS + _QUADRANTS) % _QUADRANTS;
+  const size: f64 = abs(y0);
+  if (size < a * _ROUND_3_BELOW) {
+    return _round_3(r, fn, q);
+  }
+  return _quadrant(y0, (r - y0) - w, q);
+}
+
+// s_sin.c's cases, with kava's own cutoffs: x - x is NaN exactly when x is
+// NaN or an infinity; below 2^-27 sin(x) is x; at or below pi/4, no
+// reduction.
+function sin(x: f64): f64 {
+  const d: f64 = x - x;
+  if (d != d) {
+    return d;
+  }
+  const a: f64 = abs(x);
+  if (a < _TINY) {
+    return x;
+  }
+  if (a <= _PIO4) {
+    return _k_sin(x);
+  }
+  if (a >= _MEDIUM) {
+    return _NAN;
+  }
+  return _reduced(x, a, 0);
+}
+
+// s_cos.c's cases, with sin's cutoffs: below 2^-27 cos(x) is 1.
+function cos(x: f64): f64 {
+  const d: f64 = x - x;
+  if (d != d) {
+    return d;
+  }
+  const a: f64 = abs(x);
+  if (a < _TINY) {
+    return 1.0;
+  }
+  if (a <= _PIO4) {
+    return _k_cos(x, 0.0);
+  }
+  if (a >= _MEDIUM) {
+    return _NAN;
+  }
+  return _reduced(x, a, 1);
+}
+
+// pio2_hi, 0x3FF921FB54442D18, the f64 nearest pi/2: e_atan2.c's pi_o_2,
+// s_atan.c's atanhi[3] and e_acos.c's pio2_hi.
+const _PIO2_HI: f64 = 1.5707963267948966;
+// pio2_lo, 0x3C91A62633145C07, pi/2 - pio2_hi: atanlo[3] and e_acos.c's
+// pio2_lo.
+const _PIO2_LO: f64 = 0.00000000000000006123233995736766;
+// e_atan2.c's pi_lo, 0x3CA1A62633145C07, pi - PI.
+const _PI_LO: f64 = 0.00000000000000012246467991473532;
+// e_atan2.c's 3.0 * pi_o_4, 0x4002D97C7F3321D2.
+const _3PIO4: f64 = 2.356194490192345;
+const _INF: f64 = 1.0 / 0.0;
+// s_atan.c's 1.5, named since the bare-literal rule needs a name for it.
+const _THREE_HALVES: f64 = 1.5;
+// 2^60, 0x43B0000000000000, and 2^-60, 0x3C30000000000000: atan2's own
+// cutoffs for |y/x|.
+const _TWO_60: f64 = 1152921504606846976.0;
+const _TWO_M60: f64 = 0.0000000000000000008673617379884035;
+
+// s_atan.c's ranges, each a high-word test's exact twin: 7/16,
+// 0x3FDC000000000000; 11/16, 0x3FE6000000000000; 19/16,
+// 0x3FF3000000000000; 39/16, 0x4003800000000000; and 2^66,
+// 0x4410000000000000, at and past which atan(x) is pi/2.
+const _7_16: f64 = 0.4375;
+const _11_16: f64 = 0.6875;
+const _19_16: f64 = 1.1875;
+const _39_16: f64 = 2.4375;
+const _TWO_66: f64 = 73786976294838206464.0;
+// atanhi and atanlo, atan(0.5), atan(1.0) and atan(1.5) in two parts; atan(1)'s
+// high part is _PIO4, and atan(inf)'s are _PIO2_HI and _PIO2_LO.
+// 0x3FDDAC670561BB4F
+const _ATANHI_0: f64 = 0.4636476090008061;
+// 0x3FEF730BD281F69B
+const _ATANHI_2: f64 = 0.982793723247329;
+// 0x3C7A2B7F222F65E2
+const _ATANLO_0: f64 = 0.000000000000000022698777452961687;
+// 0x3C81A62633145C07
+const _ATANLO_1: f64 = 0.00000000000000003061616997868383;
+// 0x3C7007887AF0CBBD
+const _ATANLO_2: f64 = 0.000000000000000013903311031230998;
+// aT[0] to aT[10], atan's odd polynomial.
+// 0x3FD555555555550D
+const _AT0: f64 = 0.3333333333333293;
+// 0xBFC999999998EBC4
+const _AT1: f64 = -0.19999999999876483;
+// 0x3FC24924920083FF
+const _AT2: f64 = 0.14285714272503466;
+// 0xBFBC71C6FE231671
+const _AT3: f64 = -0.11111110405462356;
+// 0x3FB745CDC54C206E
+const _AT4: f64 = 0.09090887133436507;
+// 0xBFB3B0F2AF749A6D
+const _AT5: f64 = -0.0769187620504483;
+// 0x3FB10D66A0D03D51
+const _AT6: f64 = 0.06661073137387531;
+// 0xBFADDE2D52DEFD9A
+const _AT7: f64 = -0.058335701337905735;
+// 0x3FA97B4B24760DEB
+const _AT8: f64 = 0.049768779946159324;
+// 0xBFA2B4442C6A6C2F
+const _AT9: f64 = -0.036531572744216916;
+// 0x3F90AD3AE322DA11
+const _AT10: f64 = 0.016285820115365782;
+
+// e_acos.c: below 2^-57 (1 + 2^-20), 0x3C60000100000000, the twin of msun's
+// ix <= 0x3c600000, acos(x) is pio2_hi + pio2_lo.
+const _ACOS_TINY: f64 = 0.000000000000000006938900521352129;
+// 2^27 + 1, 0x41A0000002000000: Veltkamp's splitter for an f64.
+const _SPLIT: f64 = 134217729.0;
+// pS0 to pS5 and qS1 to qS4, acos's rational function.
+// 0x3FC5555555555555
+const _PS0: f64 = 0.16666666666666666;
+// 0xBFD4D61203EB6F7D
+const _PS1: f64 = -0.3255658186224009;
+// 0x3FC9C1550E884455
+const _PS2: f64 = 0.20121253213486293;
+// 0xBFA48228B5688F3B
+const _PS3: f64 = -0.04005553450067941;
+// 0x3F49EFE07501B288
+const _PS4: f64 = 0.0007915349942898145;
+// 0x3F023DE10DFDF709
+const _PS5: f64 = 0.00003479331075960212;
+// 0xC0033A271C8A2D4B
+const _QS1: f64 = -2.403394911734414;
+// 0x40002AE59C598AC8
+const _QS2: f64 = 2.0209457602335057;
+// 0xBFE6066C1B8D0159
+const _QS3: f64 = -0.6882839716054533;
+// 0x3FB3B8C5B12E9282
+const _QS4: f64 = 0.07703815055590194;
+
+// s_atan.c's polynomial: s1 + s2, the sum of aT[i] z^(i+1), split into
+// its odd and even halves.
+function _atan_sum(x: f64): f64 {
+  const z: f64 = x * x;
+  const w: f64 = z * z;
+  const s1: f64 = z * (_AT0 + w * (_AT2 + w * (_AT4 + w * (_AT6 + w * (_AT8 + w * _AT10)))));
+  const s2: f64 = w * (_AT1 + w * (_AT3 + w * (_AT5 + w * (_AT7 + w * _AT9))));
+  return s1 + s2;
+}
+
+// atan(t) as atan(c) + atan of the reduced t, c's parts hi and lo, given the
+// sign of the unreduced argument.
+function _atan_reduced(t: f64, hi: f64, lo: f64, signed: f64): f64 {
+  const z: f64 = hi - ((t * _atan_sum(t) - lo) - t);
+  return signed < 0.0 ? -z : z;
+}
+
+// s_atan.c: below 7/16 on x itself, the other ranges on |x|, then the sign
+// restored.
+function _atan(x: f64): f64 {
+  const a: f64 = abs(x);
+  if (a >= _TWO_66) {
+    return x > 0.0 ? _PIO2_HI + _PIO2_LO : -_PIO2_HI - _PIO2_LO;
+  }
+  if (a < _7_16) {
+    if (a < _TINY) {
+      return x;
+    }
+    return x - x * _atan_sum(x);
+  }
+  if (a < _11_16) {
+    return _atan_reduced((2.0 * a - 1.0) / (2.0 + a), _ATANHI_0, _ATANLO_0, x);
+  }
+  if (a < _19_16) {
+    return _atan_reduced((a - 1.0) / (a + 1.0), _PIO4, _ATANLO_1, x);
+  }
+  if (a < _39_16) {
+    return _atan_reduced((a - _THREE_HALVES) / (1.0 + _THREE_HALVES * a), _ATANHI_2, _ATANLO_2, x);
+  }
+  return _atan_reduced(-1.0 / a, _PIO2_HI, _PIO2_LO, x);
+}
+
+// e_atan2.c with y = +-0: atan2(+-0, x) is +-0 for x = +0 or x > 0, and
+// +-pi for x = -0 or x < 0.
+function _atan2_of_zero(y: f64, x: f64): f64 {
+  const sx: f64 = x == 0.0 ? 1.0 / x : x;
+  if (sx < 0.0) {
+    return 1.0 / y < 0.0 ? -PI : PI;
+  }
+  return y;
+}
+
+// e_atan2.c with x = +-inf and y nonzero, ay = |y|.
+function _atan2_of_infinite_x(y: f64, ay: f64, x: f64): f64 {
+  if (ay == _INF) {
+    if (x > 0.0) {
+      return y > 0.0 ? _PIO4 : -_PIO4;
+    }
+    return y > 0.0 ? _3PIO4 : -_3PIO4;
+  }
+  if (x > 0.0) {
+    return y > 0.0 ? 0.0 : -0.0;
+  }
+  return y > 0.0 ? PI : -PI;
+}
+
+// e_atan2.c's last switch: z = atan(|y/x|) placed in y and x's quadrant.
+function _atan2_quadrant(y: f64, x: f64, z: f64): f64 {
+  if (x > 0.0) {
+    return y > 0.0 ? z : -z;
+  }
+  if (y > 0.0) {
+    return PI - (z - _PI_LO);
+  }
+  return (z - _PI_LO) - PI;
+}
+
+// e_atan2.c with x and y finite and nonzero, ay = |y| and ax = |x|. |y/x| is
+// ay / ax, bit for bit, and never -0, which |y / x| written as q < 0.0 ? -q : q
+// would keep when y / x underflows to -0.
+function _atan2_finite(y: f64, ay: f64, x: f64, ax: f64): f64 {
+  const aq: f64 = ay / ax;
+  if (aq > _TWO_60) {
+    return y > 0.0 ? _PIO2_HI + _HALF * _PI_LO : -(_PIO2_HI + _HALF * _PI_LO);
+  }
+  if (x < 0.0) {
+    if (aq < _TWO_M60) {
+      return _atan2_quadrant(y, x, 0.0);
+    }
+  }
+  return _atan2_quadrant(y, x, _atan(aq));
+}
+
+// e_atan2.c: the angle of the point (x, y), in C's argument order.
+function atan2(y: f64, x: f64): f64 {
+  if (x != x) {
+    return x + y;
+  }
+  if (y != y) {
+    return x + y;
+  }
+  if (x == 1.0) {
+    return _atan(y);
+  }
+  if (y == 0.0) {
+    return _atan2_of_zero(y, x);
+  }
+  if (x == 0.0) {
+    return y < 0.0 ? -_PIO2_HI : _PIO2_HI;
+  }
+  const ax: f64 = abs(x);
+  const ay: f64 = abs(y);
+  if (ax == _INF) {
+    return _atan2_of_infinite_x(y, ay, x);
+  }
+  if (ay == _INF) {
+    return y < 0.0 ? -_PIO2_HI : _PIO2_HI;
+  }
+  return _atan2_finite(y, ay, x, ax);
+}
+
+// e_acos.c's p/q, from z.
+function _acos_rational(z: f64): f64 {
+  const p: f64 = z * (_PS0 + z * (_PS1 + z * (_PS2 + z * (_PS3 + z * (_PS4 + z * _PS5)))));
+  const q: f64 = 1.0 + z * (_QS1 + z * (_QS2 + z * (_QS3 + z * _QS4)));
+  return p / q;
+}
+
+// e_acos.c for |x| < 0.5.
+function _acos_middle(x: f64): f64 {
+  const r: f64 = _acos_rational(x * x);
+  return _PIO2_HI - (x - (_PIO2_LO - x * r));
+}
+
+// e_acos.c for -1 < x <= -0.5.
+function _acos_negative(x: f64): f64 {
+  const z: f64 = (1.0 + x) * _HALF;
+  const s: f64 = sqrt(z);
+  const r: f64 = _acos_rational(z);
+  const w: f64 = r * s - _PIO2_LO;
+  return PI - 2.0 * (s + w);
+}
+
+// e_acos.c for 0.5 <= x < 1. msun's df is s with its low 32 bits cleared;
+// here it is Veltkamp's split: hi = s _SPLIT, then hi - (hi - s) is s
+// rounded to 26 significant bits, so df * df is exact, z - df * df is exact
+// by Sterbenz's lemma, and c = (z - df * df) / (s + df) is the identity msun
+// relies on, df + c being sqrt(z) to about 80 bits.
+function _acos_positive(x: f64): f64 {
+  const z: f64 = (1.0 - x) * _HALF;
+  const s: f64 = sqrt(z);
+  const hi: f64 = s * _SPLIT;
+  const df: f64 = hi - (hi - s);
+  const c: f64 = (z - df * df) / (s + df);
+  const r: f64 = _acos_rational(z);
+  const w: f64 = r * s + c;
+  return 2.0 * (df + w);
+}
+
+// e_acos.c: acos(x) for |x| <= 1, and NaN for every other x and for NaN.
+function acos(x: f64): f64 {
+  const a: f64 = abs(x);
+  if (a < 1.0) {
+    if (a < _HALF) {
+      if (a < _ACOS_TINY) {
+        return _PIO2_HI + _PIO2_LO;
+      }
+      return _acos_middle(x);
+    }
+    if (x < 0.0) {
+      return _acos_negative(x);
+    }
+    return _acos_positive(x);
+  }
+  if (x == 1.0) {
+    return 0.0;
+  }
+  if (x == -1.0) {
+    return PI + 2.0 * _PIO2_LO;
+  }
+  return (x - x) / (x - x);
+}

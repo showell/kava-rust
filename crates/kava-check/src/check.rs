@@ -15,6 +15,8 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
     if program.funcs.is_empty() && program.stmts.is_empty() {
         return Err(Refusal::EmptyProgram);
     }
+    let linked = crate::library::link_if_used(program);
+    let program = linked.as_ref().unwrap_or(program);
 
     let mut func_table: PrimaryMap<FuncId, ()> = PrimaryMap::new();
     let mut func_names: BTreeMap<String, FuncSig> = BTreeMap::new();

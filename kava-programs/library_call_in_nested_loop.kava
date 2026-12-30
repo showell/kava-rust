@@ -1,0 +1,7 @@
+// A library function called only inside an inner loop is linked.
+const TWO: i64 = 2;
+for (const i of range(0, TWO)) {
+  for (const j of range(0, TWO)) {
+    print_line(abs(to_f64(i - j)));
+  }
+}

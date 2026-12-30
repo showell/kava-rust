@@ -1,0 +1,6 @@
+// Below 2^-27, sin(x) is x and cos(x) is 1.
+const SMALL: f64 = 0.000000001;
+print_line(sin(SMALL));
+print_line(cos(SMALL));
+print_line(sin(-SMALL));
+print_line(cos(-SMALL));

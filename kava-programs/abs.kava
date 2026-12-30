@@ -1,0 +1,14 @@
+// abs gives an f64's magnitude: a negative's is exact, a positive is itself,
+// both zeros give 0.0 (printed, so the sign shows), negative infinity gives
+// infinity, and NaN passes through.
+const NEGATIVE: f64 = -3.25;
+const POSITIVE: f64 = 1.5;
+const ZERO: f64 = 0.0;
+const NEGATIVE_INFINITY: f64 = -1.0 / ZERO;
+const NAN: f64 = ZERO / ZERO;
+print_line(abs(NEGATIVE));
+print_line(abs(POSITIVE));
+print_line(abs(0.0));
+print_line(abs(-0.0));
+print_line(abs(NEGATIVE_INFINITY));
+print_line(abs(NAN));

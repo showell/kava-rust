@@ -1,0 +1,6 @@
+// 1e6 is inside sin and cos's accurate range, below 2^20 pi/2.
+const MILLION: f64 = 1000000.0;
+print_line(sin(MILLION));
+print_line(cos(MILLION));
+print_line(sin(-MILLION));
+print_line(cos(-MILLION));

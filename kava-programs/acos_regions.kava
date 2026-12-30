@@ -1,0 +1,21 @@
+// acos by region: below 2^-57 (1 + 2^-20) it is pi/2; below 0.5, msun's
+// rational function; from 0.5 up to 1 and from -0.5 down to -1, its two
+// sqrt forms, 0.5 and -0.5 included; at 1 and -1, 0 and pi.
+const TINY: f64 = 0.00000000000000000001;
+const QUARTER: f64 = 0.25;
+const HALF: f64 = 0.5;
+const THREE_QUARTERS: f64 = 0.75;
+const NEAR_ONE: f64 = 0.999999;
+print_line(acos(0.0));
+print_line(acos(-0.0));
+print_line(acos(TINY));
+print_line(acos(QUARTER));
+print_line(acos(-QUARTER));
+print_line(acos(HALF));
+print_line(acos(-HALF));
+print_line(acos(THREE_QUARTERS));
+print_line(acos(-THREE_QUARTERS));
+print_line(acos(NEAR_ONE));
+print_line(acos(-NEAR_ONE));
+print_line(acos(1.0));
+print_line(acos(-1.0));

@@ -1,0 +1,28 @@
+// atan2(y, 1.0) is atan(y), whose argument msun reduces by range: below
+// 2^-27 atan(y) is y; below 7/16 there is no reduction; 7/16 itself starts
+// the next range, then 11/16, 19/16 and 39/16; at and past 2^66 it is pi/2;
+// a negative y is reduced as |y| and given its sign back.
+const TINY: f64 = 0.000000001;
+const QUARTER: f64 = 0.25;
+const SEVEN_SIXTEENTHS: f64 = 0.4375;
+const HALF: f64 = 0.5;
+const THREE_HALVES: f64 = 1.5;
+const TEN: f64 = 10.0;
+const TWO_TO_66: f64 = 73786976294838206464.0;
+print_line(atan2(TINY, 1.0));
+print_line(atan2(QUARTER, 1.0));
+print_line(atan2(SEVEN_SIXTEENTHS, 1.0));
+print_line(atan2(HALF, 1.0));
+print_line(atan2(1.0, 1.0));
+print_line(atan2(THREE_HALVES, 1.0));
+print_line(atan2(TEN, 1.0));
+print_line(atan2(TWO_TO_66, 1.0));
+print_line(atan2(-HALF, 1.0));
+print_line(atan2(-TEN, 1.0));
+// atan2's own cutoffs: past 2^60, |y/x| gives pi/2 with y's sign, even for
+// x < 0; and for x < 0, below 2^-60 it gives pi with y's sign.
+const PAST_TWO_TO_60: f64 = 1729382256910270464.0;
+const BELOW_TWO_TO_MINUS_60: f64 = 0.0000000000000000001;
+print_line(atan2(PAST_TWO_TO_60, -1.0));
+print_line(atan2(BELOW_TWO_TO_MINUS_60, -1.0));
+print_line(atan2(-BELOW_TWO_TO_MINUS_60, -1.0));
