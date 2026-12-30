@@ -18,23 +18,35 @@ impl FrameSlot {
     }
 }
 
-/// Callee-saved general-purpose registers preserved by every x86 runtime helper
-/// (arith, arrays, f64, print). R15 is permanently reserved for call depth.
+/// General-purpose home registers allocated by interference-graph coloring.
+/// - `R12..R14` are callee-saved and preserved by every x86 runtime helper.
+/// - `R8`, `Rsi` are caller-saved scratch registers used only for slots that
+///   never cross a call/push/print/expect/init-array/signed-div (and `Rsi`
+///   only when not already claimed by `HoistReg`).
+/// `R15` is permanently reserved for call recursion depth.
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
 pub(crate) enum HomeReg {
     R12,
     R13,
     R14,
+    R8,
+    Rsi,
 }
 
 impl HomeReg {
-    pub(crate) const ALL: [HomeReg; 3] = [HomeReg::R12, HomeReg::R13, HomeReg::R14];
+    pub(crate) const CALLEE_SAVED: [HomeReg; 3] = [HomeReg::R12, HomeReg::R13, HomeReg::R14];
+
+    pub(crate) const fn is_ext(self) -> bool {
+        !matches!(self, HomeReg::Rsi)
+    }
 
     pub(crate) const fn low_bits(self) -> u8 {
         match self {
+            HomeReg::R8 => 0,
             HomeReg::R12 => 4,
             HomeReg::R13 => 5,
             HomeReg::R14 => 6,
+            HomeReg::Rsi => 6,
         }
     }
 }
@@ -63,11 +75,11 @@ impl HoistReg {
     }
 }
 
-/// Maps hot scalar `FrameSlot`s to callee-saved home registers (`r12`..`r14`).
+/// Maps scalar `FrameSlot`s to home registers (`r12`..`r14`, `r8`, `rsi`).
 #[derive(Clone, Default, Debug)]
 pub(crate) struct RegAlloc {
     homes: BTreeMap<FrameSlot, HomeReg>,
-    used: Vec<HomeReg>,
+    saved: Vec<HomeReg>,
 }
 
 impl RegAlloc {
@@ -76,13 +88,13 @@ impl RegAlloc {
     }
 
     pub(crate) fn from_homes(homes: BTreeMap<FrameSlot, HomeReg>) -> Self {
-        let mut used = Vec::new();
-        for reg in HomeReg::ALL {
+        let mut saved = Vec::new();
+        for reg in HomeReg::CALLEE_SAVED {
             if homes.values().any(|&r| r == reg) {
-                used.push(reg);
+                saved.push(reg);
             }
         }
-        Self { homes, used }
+        Self { homes, saved }
     }
 
     pub(crate) fn home_of(&self, slot: FrameSlot) -> Option<HomeReg> {
@@ -90,7 +102,7 @@ impl RegAlloc {
     }
 
     pub(crate) fn used_regs(&self) -> &[HomeReg] {
-        &self.used
+        &self.saved
     }
 }
 

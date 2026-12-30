@@ -274,7 +274,8 @@ fn emit_instrs(
                 buf.emit_bytes(&[0xbf]); // mov edi, elem_size
                 buf.emit_u32(elem_ty.byte_size() as u32);
                 if let Some(reg) = alloc.home_of(*val) {
-                    buf.emit_bytes(&[0x4d, 0x89, 0xc2 | (reg.low_bits() << 3)]); // mov r10, r12..r14
+                    let rex = if reg.is_ext() { 0x4d } else { 0x4c };
+                    buf.emit_bytes(&[rex, 0x89, 0xc2 | (reg.low_bits() << 3)]); // mov r10, home
                 } else {
                     let disp = -i32::try_from(val.offset_bytes()).expect("slot fits i32");
                     buf.emit_bytes(&[0x4c, 0x8b, 0x95]); // mov r10, [rbp - val_slot]
@@ -329,7 +330,11 @@ fn emit_instrs(
             Instr::Call { func, arg_slots } => {
                 for slot in arg_slots {
                     if let Some(reg) = alloc.home_of(*slot) {
-                        buf.emit_bytes(&[0x41, 0x50 | reg.low_bits()]); // push r12..r14
+                        if reg.is_ext() {
+                            buf.emit_bytes(&[0x41, 0x50 | reg.low_bits()]); // push r8/r12..r14
+                        } else {
+                            buf.emit_bytes(&[0x50 | reg.low_bits()]); // push rsi
+                        }
                     } else {
                         let disp = -i32::try_from(slot.offset_bytes()).expect("slot fits i32");
                         buf.emit_bytes(&[0xff, 0xb5]); // push qword [rbp - slot]

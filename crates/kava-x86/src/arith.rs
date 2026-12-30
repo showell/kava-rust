@@ -8,7 +8,8 @@ use crate::regs::{FrameSlot, RegAlloc};
 
 pub(crate) fn emit_load_rax(buf: &mut CodeBuf, slot: FrameSlot, alloc: &RegAlloc) {
     if let Some(reg) = alloc.home_of(slot) {
-        buf.emit_bytes(&[0x4c, 0x89, 0xc0 | (reg.low_bits() << 3)]); // mov rax, r12..r14
+        let rex = if reg.is_ext() { 0x4c } else { 0x48 };
+        buf.emit_bytes(&[rex, 0x89, 0xc0 | (reg.low_bits() << 3)]); // mov rax, home
     } else {
         let disp = -i32::try_from(slot.offset_bytes()).expect("slot fits i32");
         buf.emit_bytes(&[0x48, 0x8b, 0x85]); // mov rax, [rbp - slot]
@@ -18,7 +19,8 @@ pub(crate) fn emit_load_rax(buf: &mut CodeBuf, slot: FrameSlot, alloc: &RegAlloc
 
 pub(crate) fn emit_load_rcx(buf: &mut CodeBuf, slot: FrameSlot, alloc: &RegAlloc) {
     if let Some(reg) = alloc.home_of(slot) {
-        buf.emit_bytes(&[0x4c, 0x89, 0xc1 | (reg.low_bits() << 3)]); // mov rcx, r12..r14
+        let rex = if reg.is_ext() { 0x4c } else { 0x48 };
+        buf.emit_bytes(&[rex, 0x89, 0xc1 | (reg.low_bits() << 3)]); // mov rcx, home
     } else {
         let disp = -i32::try_from(slot.offset_bytes()).expect("slot fits i32");
         buf.emit_bytes(&[0x48, 0x8b, 0x8d]); // mov rcx, [rbp - slot]
@@ -28,7 +30,8 @@ pub(crate) fn emit_load_rcx(buf: &mut CodeBuf, slot: FrameSlot, alloc: &RegAlloc
 
 pub(crate) fn emit_store_rax(buf: &mut CodeBuf, slot: FrameSlot, alloc: &RegAlloc) {
     if let Some(reg) = alloc.home_of(slot) {
-        buf.emit_bytes(&[0x49, 0x89, 0xc0 | reg.low_bits()]); // mov r12..r14, rax
+        let rex = if reg.is_ext() { 0x49 } else { 0x48 };
+        buf.emit_bytes(&[rex, 0x89, 0xc0 | reg.low_bits()]); // mov home, rax
     } else {
         let disp = -i32::try_from(slot.offset_bytes()).expect("slot fits i32");
         buf.emit_bytes(&[0x48, 0x89, 0x85]); // mov [rbp - slot], rax
@@ -38,7 +41,8 @@ pub(crate) fn emit_store_rax(buf: &mut CodeBuf, slot: FrameSlot, alloc: &RegAllo
 
 fn emit_cmp_rax(buf: &mut CodeBuf, slot: FrameSlot, alloc: &RegAlloc) {
     if let Some(reg) = alloc.home_of(slot) {
-        buf.emit_bytes(&[0x4c, 0x39, 0xc0 | (reg.low_bits() << 3)]); // cmp rax, r12..r14
+        let rex = if reg.is_ext() { 0x4c } else { 0x48 };
+        buf.emit_bytes(&[rex, 0x39, 0xc0 | (reg.low_bits() << 3)]); // cmp rax, home
     } else {
         let disp = -i32::try_from(slot.offset_bytes()).expect("slot fits i32");
         buf.emit_bytes(&[0x48, 0x3b, 0x85]); // cmp rax, [rbp - slot]

@@ -4,7 +4,7 @@ use kava_vocab::{Id, PrimaryMap};
 
 use crate::facts::{collect_facts, visit_instr_slots, visit_term_uses};
 use crate::ir::{Block, BlockId, Func, Instr, Rhs, Term};
-use crate::regs::{FrameSlot, HomeReg, RegAlloc};
+use crate::regs::{FrameSlot, HoistReg, HomeReg, RegAlloc};
 
 fn resolve_copy(copies: &BTreeMap<FrameSlot, FrameSlot>, mut slot: FrameSlot) -> FrameSlot {
     while let Some(&next) = copies.get(&slot) {
@@ -176,7 +176,7 @@ pub(crate) fn optimize_blocks(blocks: &mut PrimaryMap<BlockId, Block>) {
     }
 
     // Pass 2: backward dead-store elimination and single-use store-target fusion.
-    let facts = collect_facts(blocks);
+    let facts = collect_facts(blocks, &[]);
     for idx in 0..blocks.len() {
         let mut live = facts.live_out[idx].clone();
         let block = blocks.get_mut(BlockId::from_index(idx));
@@ -236,12 +236,13 @@ pub(crate) fn optimize_blocks(blocks: &mut PrimaryMap<BlockId, Block>) {
     }
 }
 
-/// Allocates the hottest scalar slots of a function into callee-saved home
-/// registers (`r12`..`r14`) using `facts::collect_facts`. Array-parameter
-/// header slots stay on the stack so `emit_load_header_rbx` remains simple.
+/// Allocates scalar slots to home registers using greedy interference-graph
+/// coloring over `facts::collect_facts`. Callee-saved `r12`..`r14` are open to
+/// every slot; caller-saved `r8` (and `rsi` when not used by `HoistReg`) are
+/// open to slots that never cross a call/push/print/expect/init/signed-div.
 pub(crate) fn allocate_func(func: &Func) -> RegAlloc {
     let arr_base_off = func.arr_base_slot.offset_bytes();
-    let facts = collect_facts(&func.blocks);
+    let facts = collect_facts(&func.blocks, &func.param_slots);
     let excluded: BTreeSet<FrameSlot> = func
         .param_slots
         .iter()
@@ -252,16 +253,37 @@ pub(crate) fn allocate_func(func: &Func) -> RegAlloc {
     let mut ranked: Vec<(FrameSlot, u64)> = facts
         .slot_scores
         .into_iter()
-        .filter(|(s, _)| !excluded.contains(s))
+        .filter(|(s, score)| *score > 0 && !excluded.contains(s))
         .collect();
     ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
 
-    let mut homes = BTreeMap::new();
-    for ((slot, score), &reg) in ranked.into_iter().zip(&HomeReg::ALL) {
-        if score == 0 {
-            break;
+    let mut caller_pool = vec![HomeReg::R8];
+    if !facts.hoisted_regs.contains(&HoistReg::Rsi) {
+        caller_pool.push(HomeReg::Rsi);
+    }
+
+    let mut homes: BTreeMap<FrameSlot, HomeReg> = BTreeMap::new();
+    for (slot, _) in ranked {
+        let crosses = facts.live_across_clobber.contains(&slot);
+        let neighbors = facts.interference.get(&slot);
+        // Prefer caller-saved regs for short-lived non-crossing temps so
+        // callee-saved r12..r14 stay available for values that cross calls.
+        let candidates: Vec<HomeReg> = if crosses {
+            HomeReg::CALLEE_SAVED.to_vec()
+        } else {
+            let mut v = caller_pool.clone();
+            v.extend_from_slice(&HomeReg::CALLEE_SAVED);
+            v
+        };
+        for reg in candidates {
+            let conflict = neighbors.is_some_and(|ns| {
+                ns.iter().any(|n| homes.get(n) == Some(&reg))
+            });
+            if !conflict {
+                homes.insert(slot, reg);
+                break;
+            }
         }
-        homes.insert(slot, reg);
     }
     RegAlloc::from_homes(homes)
 }

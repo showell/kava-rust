@@ -1,15 +1,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use kava_vocab::{Id, PrimaryMap};
+use kava_vocab::{BinOp, Id, PrimaryMap};
 
 use crate::ir::{Block, BlockId, Instr, Rhs, Term};
-use crate::regs::FrameSlot;
+use crate::regs::{FrameSlot, HoistReg};
 
 /// Pure analysis facts collected over a function's basic-block CFG before any
 /// optimization or register-allocation algorithm runs.
 pub(crate) struct CfgFacts {
     pub(crate) live_out: Vec<BTreeSet<FrameSlot>>,
     pub(crate) slot_scores: BTreeMap<FrameSlot, u64>,
+    pub(crate) interference: BTreeMap<FrameSlot, BTreeSet<FrameSlot>>,
+    pub(crate) live_across_clobber: BTreeSet<FrameSlot>,
+    pub(crate) hoisted_regs: BTreeSet<HoistReg>,
 }
 
 /// Computes block successors from a terminator.
@@ -190,14 +193,48 @@ pub(crate) fn compute_liveness(
     (live_in, live_out)
 }
 
-/// Collects loop weights, liveness, and weighted slot scores in one call.
-pub(crate) fn collect_facts(blocks: &PrimaryMap<BlockId, Block>) -> CfgFacts {
+fn clobbers_caller_saved(instr: &Instr) -> bool {
+    match instr {
+        Instr::Call { .. }
+        | Instr::ArrayPush { .. }
+        | Instr::CallPrint { .. }
+        | Instr::Expect { .. }
+        | Instr::InitArray { .. } => true,
+        Instr::Binary { op, ty, .. } => {
+            ty.is_signed() && matches!(op, BinOp::Div | BinOp::Rem)
+        }
+        _ => false,
+    }
+}
+
+/// Collects loop weights, liveness, interference, clobber crossings, and
+/// hoisted-register usage in one call. `param_slots` are treated as sequential
+/// definitions in the function entry prologue so live-in parameters interfere.
+pub(crate) fn collect_facts(
+    blocks: &PrimaryMap<BlockId, Block>,
+    param_slots: &[FrameSlot],
+) -> CfgFacts {
     let loop_weights = compute_loop_weights(blocks);
-    let (_live_in, live_out) = compute_liveness(blocks);
+    let (live_in, live_out) = compute_liveness(blocks);
     let mut slot_scores: BTreeMap<FrameSlot, u64> = BTreeMap::new();
+    let mut interference: BTreeMap<FrameSlot, BTreeSet<FrameSlot>> = BTreeMap::new();
+    let mut live_across_clobber: BTreeSet<FrameSlot> = BTreeSet::new();
+    let mut hoisted_regs: BTreeSet<HoistReg> = BTreeSet::new();
+
     for (id, block) in blocks.iter() {
         let w = loop_weights[id.index()];
         for instr in &block.instrs {
+            if let Instr::HoistArray {
+                ptr_reg, len_reg, ..
+            } = instr
+            {
+                if let Some(p) = ptr_reg {
+                    hoisted_regs.insert(*p);
+                }
+                if let Some(l) = len_reg {
+                    hoisted_regs.insert(*l);
+                }
+            }
             visit_instr_slots(instr, |s, _is_def| {
                 *slot_scores.entry(s).or_insert(0) += w;
             });
@@ -205,10 +242,67 @@ pub(crate) fn collect_facts(blocks: &PrimaryMap<BlockId, Block>) -> CfgFacts {
         visit_term_uses(&block.term, |s| {
             *slot_scores.entry(s).or_insert(0) += w;
         });
+
+        let mut live = live_out[id.index()].clone();
+        visit_term_uses(&block.term, |s| {
+            live.insert(s);
+        });
+        for instr in block.instrs.iter().rev() {
+            let mut defs = Vec::new();
+            let mut uses = Vec::new();
+            visit_instr_slots(instr, |s, is_def| {
+                if is_def {
+                    defs.push(s);
+                } else {
+                    uses.push(s);
+                }
+            });
+            for &d in &defs {
+                for &l in &live {
+                    if l != d {
+                        interference.entry(d).or_default().insert(l);
+                        interference.entry(l).or_default().insert(d);
+                    }
+                }
+                live.remove(&d);
+            }
+            if clobbers_caller_saved(instr) {
+                for &l in &live {
+                    live_across_clobber.insert(l);
+                }
+                // `Expect` and `InitArray` read their operands after clobbering
+                // caller-saved scratch registers (write literal / bump alloc).
+                if matches!(instr, Instr::Expect { .. } | Instr::InitArray { .. }) {
+                    for &u in &uses {
+                        live_across_clobber.insert(u);
+                    }
+                }
+            }
+            for u in uses {
+                live.insert(u);
+            }
+        }
     }
+
+    if !param_slots.is_empty() && !live_in.is_empty() {
+        let mut live = live_in[0].clone();
+        for &p in param_slots.iter().rev() {
+            for &l in &live {
+                if l != p {
+                    interference.entry(p).or_default().insert(l);
+                    interference.entry(l).or_default().insert(p);
+                }
+            }
+            live.remove(&p);
+        }
+    }
+
     CfgFacts {
         live_out,
         slot_scores,
+        interference,
+        live_across_clobber,
+        hoisted_regs,
     }
 }
 
@@ -250,5 +344,25 @@ mod tests {
 
         let weights = compute_loop_weights(&blocks);
         assert_eq!(weights, vec![1, 10, 1]);
+    }
+
+    #[test]
+    fn live_in_params_interfere_without_body_stores() {
+        let p0 = FrameSlot::from_index(0);
+        let p1 = FrameSlot::from_index(1);
+        let mut blocks = PrimaryMap::new();
+        blocks.push(Block {
+            instrs: vec![Instr::Binary {
+                op: BinOp::Add,
+                ty: kava_vocab::IntegerType::U8,
+                lhs: p0,
+                rhs: Rhs::Slot(p1),
+                overflow: kava_lower::OverflowCheck::Checked,
+            }],
+            term: Term::Return(None),
+        });
+        let facts = collect_facts(&blocks, &[p0, p1]);
+        assert!(facts.interference.get(&p0).is_some_and(|s| s.contains(&p1)));
+        assert!(facts.interference.get(&p1).is_some_and(|s| s.contains(&p0)));
     }
 }
