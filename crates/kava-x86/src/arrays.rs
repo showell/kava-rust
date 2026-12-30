@@ -8,20 +8,29 @@ use crate::f64::ARRAY_HEADERS_OFFSET;
 
 pub(crate) const ARRAY_HEADER_BYTES: u64 = 24; // [ptr: u64, len: u64, cap: u64]
 
-pub(crate) fn array_header_vaddr(id_index: usize) -> u64 {
-    DATA_VADDR + ARRAY_HEADERS_OFFSET + (id_index as u64) * ARRAY_HEADER_BYTES
+pub(crate) fn global_vaddr(id_index: usize) -> u64 {
+    DATA_VADDR + ARRAY_HEADERS_OFFSET + (id_index as u64) * 8
 }
 
-pub(crate) fn heap_start_vaddr(array_count: usize) -> u64 {
-    DATA_VADDR + ARRAY_HEADERS_OFFSET + (array_count as u64) * ARRAY_HEADER_BYTES
+pub(crate) fn array_header_vaddr(global_count: usize, id_index: usize) -> u64 {
+    DATA_VADDR + ARRAY_HEADERS_OFFSET + (global_count as u64) * 8 + (id_index as u64) * ARRAY_HEADER_BYTES
+}
+
+pub(crate) fn heap_start_vaddr(global_count: usize, array_count: usize) -> u64 {
+    DATA_VADDR + ARRAY_HEADERS_OFFSET + (global_count as u64) * 8 + (array_count as u64) * ARRAY_HEADER_BYTES
 }
 
 // Loads header pointer into rbx.
-pub(crate) fn emit_load_header_rbx(buf: &mut CodeBuf, array: ArrayRef, arr_base_slot: u32) {
+pub(crate) fn emit_load_header_rbx(
+    buf: &mut CodeBuf,
+    array: ArrayRef,
+    global_count: usize,
+    arr_base_slot: u32,
+) {
     match array {
         ArrayRef::Global(id) => {
             buf.emit_bytes(&[0x48, 0xbb]); // mov rbx, imm64
-            buf.emit_i64(array_header_vaddr(id.index()) as i64);
+            buf.emit_i64(array_header_vaddr(global_count, id.index()) as i64);
         }
         ArrayRef::Param(id) => {
             let slot = arr_base_slot + u32::try_from(id.index()).expect("id fits u32") * 8;
@@ -38,10 +47,11 @@ pub(crate) fn emit_elem_addr_rdi(
     array: ArrayRef,
     elem_ty: ScalarType,
     idx_slot: u32,
+    global_count: usize,
     arr_base_slot: u32,
     oob_label: usize,
 ) {
-    emit_load_header_rbx(buf, array, arr_base_slot);
+    emit_load_header_rbx(buf, array, global_count, arr_base_slot);
     emit_load_rbp_slot(buf, idx_slot); // rax = idx
     buf.emit_bytes(&[0x48, 0x3b, 0x43, 0x08]); // cmp rax, [rbx + 8] (len)
     buf.emit_rel32(&[0x0f, 0x83], oob_label); // jae oob (catches negative + >= len)

@@ -1,0 +1,72 @@
+// fibonacci_bignum: the fib benchmark's addInto and steps, holding F(1000) as
+// base-10^7 limbs, least significant first, then printNumber printing it in
+// decimal, each lower limb padded to 7 digits with print (Steve 12-27: "For
+// the race let's print the final string in both programs").
+const BASE: u32 = 10000000;
+
+function addInto(a: u32[], b: u32[]): void {
+  let carry: u32 = 0;
+  for (const i of range(0, a.length)) {
+    const s: u32 = a[i] + b[i] + carry;
+    carry = s >= BASE ? 1 : 0;
+    a[i] = s - carry * BASE;
+  }
+  for (const i of range(a.length, b.length)) {
+    const s: u32 = b[i] + carry;
+    carry = s >= BASE ? 1 : 0;
+    a.push(s - carry * BASE);
+  }
+  if (carry > 0) {
+    a.push(carry);
+  }
+}
+
+function steps(lo: u32[], hi: u32[], k: i64): void {
+  let j: i64 = 0;
+  while (j + 1 < k) {
+    addInto(lo, hi);
+    addInto(hi, lo);
+    j = j + 2;
+  }
+  if (j < k) {
+    addInto(lo, hi);
+  }
+}
+
+const TOP_PLACE: u32 = 1000000;
+const TEN: u32 = 10;
+const ZERO: u32 = 0;
+
+function zeros(limb: u32): void {
+  let place: u32 = TOP_PLACE;
+  while (place > 1) {
+    if (limb < place) {
+      print(ZERO);
+    }
+    place = place / TEN;
+  }
+}
+
+function printNumber(limbs: u32[]): void {
+  let i: i64 = limbs.length - 1;
+  while (i > 0) {
+    if (i < limbs.length - 1) {
+      zeros(limbs[i]);
+    }
+    print(limbs[i]);
+    i = i - 1;
+  }
+  if (limbs.length > 1) {
+    zeros(limbs[0]);
+  }
+  print_line(limbs[0]);
+}
+
+const lo: u32[] = [0];
+const hi: u32[] = [1];
+steps(lo, hi, 999);
+printNumber(lo);
+const padded: u32[] = [0, 42, 5];
+printNumber(padded);
+const single: u32[] = [7];
+printNumber(single);

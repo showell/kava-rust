@@ -1,0 +1,11 @@
+// Unary minus binds tighter than every operator, as in JavaScript: -x + y is
+// (-x) + y; -x * y is (-x) * y, which here is i64's least value where -(x * y)
+// would overflow; x + -y adds a negative, and -(-x) is x.
+const X: i64 = 6;
+const Y: i64 = 4;
+const HALF_OF_LEAST: i64 = 4611686018427387904;
+const TWO: i64 = 2;
+print_line(-X + Y);
+print_line(-HALF_OF_LEAST * TWO);
+print_line(X + -Y);
+print_line(-(-X));

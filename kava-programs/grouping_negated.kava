@@ -1,0 +1,11 @@
+// A minus negates a group as it negates any operand: -(a + b) for i64,
+// and for f64 an exact flip of the sign, so -(x - x) is negative zero where
+// 0.0 - (x - x) is positive zero.
+const A: i64 = 7;
+const B: i64 = 3;
+print_line(-(A + B));
+print_line(-(A - B) * B);
+const X: f64 = 1.5;
+print_line(-(X - X));
+print_line(0.0 - (X - X));
+print_line(-(X + X));

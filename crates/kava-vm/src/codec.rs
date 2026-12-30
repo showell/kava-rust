@@ -5,7 +5,7 @@ use kava_lower::{
 use kava_vocab::{BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType};
 
 const MAGIC: &[u8; 4] = b"KRVM";
-const VERSION: u8 = 10;
+const VERSION: u8 = 11;
 
 const TAG_VAR_GLOBAL: u8 = 1;
 const TAG_VAR_LOCAL: u8 = 2;
@@ -305,9 +305,10 @@ fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
                 write_u32(out, u32::try_from(func.index()).expect("func id fits u32"));
                 write_args(out, args);
             }
-            Stmt::Print { ty, value } => {
+            Stmt::Print { ty, value, newline } => {
                 out.push(TAG_STMT_PRINT);
                 out.push(ty.tag());
+                out.push(u8::from(*newline));
                 write_val(out, *value);
             }
         }
@@ -628,10 +629,20 @@ impl<'a> Reader<'a> {
                         args: self.read_args(c)?,
                     }
                 }
-                TAG_STMT_PRINT => Stmt::Print {
-                    ty: self.scalar_type()?,
-                    value: self.read_val(c)?,
-                },
+                TAG_STMT_PRINT => {
+                    let ty = self.scalar_type()?;
+                    let nl_at = self.pos;
+                    let newline = match self.byte()? {
+                        0 => false,
+                        1 => true,
+                        _ => return Err(DecodeError { at_byte: nl_at }),
+                    };
+                    Stmt::Print {
+                        ty,
+                        value: self.read_val(c)?,
+                        newline,
+                    }
+                }
                 _ => return Err(DecodeError { at_byte: tag_at }),
             };
             out.push(stmt);

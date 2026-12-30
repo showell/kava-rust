@@ -1,0 +1,14 @@
+// A value computed inside a branch is computed again after it when the branch
+// is skipped: k * THREE after the if is 15 whether or not the if ran.
+const values: i64[] = [5];
+const THREE: i64 = 3;
+function sum(inside: i64): i64 {
+  const k: i64 = values[0];
+  let found: i64 = 0;
+  if (inside > 0) {
+    found = k * THREE;
+  }
+  return found + k * THREE;
+}
+print_line(sum(1));
+print_line(sum(0));

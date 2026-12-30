@@ -47,9 +47,7 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, out: &mut Vec<Instr>) {
                         out.push(Instr::StoreSlot { slot: dst_slot });
                     }
                     Op::LoadVar(Var::Global(g)) => {
-                        out.push(Instr::LoadSlot {
-                            slot: slot_bytes(g.index()),
-                        });
+                        out.push(Instr::LoadGlobal { id: *g });
                         out.push(Instr::StoreSlot { slot: dst_slot });
                     }
                     Op::LoadVar(Var::Local(l)) => {
@@ -254,9 +252,7 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, out: &mut Vec<Instr>) {
                 out.push(Instr::LoadSlot {
                     slot: slot_bytes(val_base + val.index()),
                 });
-                out.push(Instr::StoreSlot {
-                    slot: slot_bytes(g.index()),
-                });
+                out.push(Instr::StoreGlobal { id: *g });
             }
             Stmt::StoreVar(Var::Local(l), val) => {
                 out.push(Instr::LoadSlot {
@@ -277,10 +273,11 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, out: &mut Vec<Instr>) {
                     arg_slots: select_args(args, val_base),
                 });
             }
-            Stmt::Print { ty, value } => {
+            Stmt::Print { ty, value, newline } => {
                 out.push(Instr::CallPrint {
                     ty: *ty,
                     slot: slot_bytes(val_base + value.index()),
+                    newline: *newline,
                 });
             }
         }
@@ -313,12 +310,13 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
     }
 
     let mut main_body = Vec::new();
-    select_stmts(&program.stmts, program.global_count, &mut main_body);
+    select_stmts(&program.stmts, 0, &mut main_body);
 
     Program {
+        global_count: program.global_count,
         array_count: program.array_count,
         funcs,
-        main_frame_bytes: align16(program.global_count + program.main_value_count),
+        main_frame_bytes: align16(program.main_value_count),
         main_body,
     }
 }

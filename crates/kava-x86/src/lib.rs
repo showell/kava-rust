@@ -35,6 +35,7 @@ mod tests {
                 Stmt::Print {
                     ty: ScalarType::Int(IntegerType::I64),
                     value: IntValue::from_index(0),
+                    newline: true,
                 },
             ],
         };

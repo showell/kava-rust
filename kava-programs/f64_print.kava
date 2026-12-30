@@ -1,0 +1,5 @@
+// print writes an f64 with no newline, as it writes an integer.
+const HALF: f64 = 0.5;
+print(HALF);
+print(HALF);
+print_line(HALF);

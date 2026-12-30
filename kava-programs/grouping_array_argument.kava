@@ -1,0 +1,11 @@
+// A group may pass an array argument: an array's name, or a ?: choosing
+// between two arrays.
+const SMALL: i64[] = [1, 2];
+const LARGE: i64[] = [10, 20, 30];
+function first(xs: i64[]): i64 {
+  return xs[0];
+}
+const A: i64 = 1;
+const B: i64 = 2;
+print_line(first((SMALL)));
+print_line(first((A < B ? LARGE : SMALL)));

@@ -1,0 +1,7 @@
+// A top-level f64 const is read inside a function, as any top-level const is.
+const HALF: f64 = 0.5;
+function show(): void {
+  print_line(HALF + HALF);
+  print_line(HALF);
+}
+show();

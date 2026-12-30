@@ -1,0 +1,19 @@
+// f64 arithmetic nested deeper than any machine keeps in registers, and around
+// a call that does arithmetic of its own, keeps each operand on its side.
+const HALF: f64 = 0.5;
+const QUARTER: f64 = 0.25;
+const TRIPLE: f64 = 3.0;
+function twice(v: f64): f64 {
+  return v * 2.0 + HALF;
+}
+const A: f64 = 1.0;
+const B: f64 = 2.0;
+const C: f64 = 3.0;
+const D: f64 = 4.0;
+const E: f64 = 5.0;
+const F: f64 = 6.0;
+const G: f64 = 7.0;
+const H: f64 = 8.0;
+const X: f64 = 1.25;
+print_line(A - (B - (C - (D - (E - (F - (G - H)))))));
+print_line(X * TRIPLE - twice(X) / (X - twice(QUARTER)));

@@ -1,0 +1,8 @@
+// The deepest recursion kava allows, 1000 calls, runs on every target, each
+// frame holding a value across its call. Steve, 12-26: "Yes, 1000 is fine."
+// (wasmtime's default stack held about 11000 frames of this shape; 10000
+// left too little margin.)
+function depth(n: i64): i64 {
+  return n < 2 ? 1 : 1 + depth(n - 1);
+}
+print_line(depth(1000));

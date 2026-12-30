@@ -1,0 +1,22 @@
+// two_loops_locals: two loops, each with its own counter, limit and const,
+// total live across both loops and after them, and last, assigned in the
+// first loop and read after it.
+const THREE: i64 = 3;
+
+function regions(n: i64): i64 {
+  let total: i64 = 100;
+  let last: i64 = 0;
+  for (const i of range(0, n)) {
+    const doubled: i64 = i * 2;
+    last = doubled;
+    total = total + doubled;
+  }
+  for (const j of range(0, n)) {
+    const tripled: i64 = j * THREE;
+    total = total + tripled;
+  }
+  print_line(last);
+  print_line(total);
+  return total + last;
+}
+print_line(regions(4));

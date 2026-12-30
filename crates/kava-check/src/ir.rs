@@ -229,7 +229,10 @@ pub enum Stmt {
         func: FuncId,
         args: Vec<ArgExpr>,
     },
-    PrintLine(IntExpr),
+    Print {
+        value: IntExpr,
+        newline: bool,
+    },
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]

@@ -642,7 +642,7 @@ fn always_returns(stmts: &[Stmt]) -> bool {
         | Stmt::While { .. }
         | Stmt::Expect { .. }
         | Stmt::CallVoid { .. }
-        | Stmt::PrintLine(_) => false,
+        | Stmt::Print { .. } => false,
     })
 }
 
@@ -944,13 +944,16 @@ fn check_stmts(
                     args: checked_args,
                 });
             }
-            parse::Stmt::PrintLine { value } => {
+            parse::Stmt::Print { value, newline } => {
                 let ty = infer_scalar_type(value, funcs, vars, arrays).ok_or_else(|| {
                     Refusal::ExpectedInt {
                         at: expr_pos(value),
                     }
                 })?;
-                out.push(Stmt::PrintLine(check_val(value, ty, funcs, vars, arrays)?));
+                out.push(Stmt::Print {
+                    value: check_val(value, ty, funcs, vars, arrays)?,
+                    newline: *newline,
+                });
             }
         }
     }
@@ -1002,15 +1005,21 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
         None,
     )?;
 
+    let global_consts: BTreeMap<String, VarInfo> = global_vars
+        .iter()
+        .filter(|(_, info)| info.mutability == Mutability::Const)
+        .map(|(k, v)| (k.clone(), *v))
+        .collect();
     let mut checked_funcs = Vec::with_capacity(program.funcs.len());
     for f in &program.funcs {
         let mut locals: PrimaryMap<LocalId, ()> = PrimaryMap::new();
         let mut array_params_map: PrimaryMap<ArrayParamId, ()> = PrimaryMap::new();
-        let mut local_vars: BTreeMap<String, VarInfo> = BTreeMap::new();
+        let mut local_vars: BTreeMap<String, VarInfo> = global_consts.clone();
+        let mut seen_params: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
         let mut func_arrays = global_arrays.clone();
         let mut param_slots = Vec::with_capacity(f.params.len());
         for p in &f.params {
-            if local_vars.contains_key(&p.name) {
+            if !seen_params.insert(p.name.clone()) {
                 return Err(Refusal::DuplicateName {
                     name: p.name.clone(),
                     at: p.at,

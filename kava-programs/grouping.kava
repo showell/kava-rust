@@ -1,0 +1,19 @@
+// Parentheses group an expression, as in JavaScript: what they hold is
+// computed first, so grouping can change a value, and whether a sum
+// overflows. They nest, and stand wherever an operand does.
+const A: i64 = 7;
+const B: i64 = 3;
+const C: i64 = 2;
+print_line(A - B - C);
+print_line(A - (B - C));
+print_line(A + B * C);
+print_line((A + B) * C);
+print_line(((A)));
+expect (A + B) * C == 20;
+// 200 + 100 is past u8's largest, 255, so BIG + HUNDRED - HUNDRED traps;
+// grouped, the difference comes first.
+const BIG: u8 = 200;
+const HUNDRED: u8 = 100;
+print_line(BIG + (HUNDRED - HUNDRED));
+const HALF: f64 = 0.5;
+print_line((HALF + 1.0) * 2.0);

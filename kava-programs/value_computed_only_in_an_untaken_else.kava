@@ -1,0 +1,16 @@
+// A value computed inside an else branch is computed again after the if
+// when the then branch ran: k * THREE after the if is 15 whichever branch ran.
+const values: i64[] = [5];
+const THREE: i64 = 3;
+function sum(inside: i64): i64 {
+  const k: i64 = values[0];
+  let found: i64 = 0;
+  if (inside > 0) {
+    found = 1;
+  } else {
+    found = k * THREE;
+  }
+  return found + k * THREE;
+}
+print_line(sum(1));
+print_line(sum(0));

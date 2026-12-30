@@ -1,0 +1,12 @@
+// A value computed inside one arm of a choice is computed again after it when
+// that arm isn't taken: k * THREE after the choice is 15 either way.
+const values: i64[] = [5];
+const THREE: i64 = 3;
+const NONE: i64 = 0;
+function sum(inside: i64): i64 {
+  const k: i64 = values[0];
+  const found: i64 = inside > NONE ? k * THREE : NONE;
+  return found + k * THREE;
+}
+print_line(sum(1));
+print_line(sum(0));

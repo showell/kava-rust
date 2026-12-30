@@ -1,0 +1,8 @@
+// A group standing alone is what it holds: (0.5), -(2) and -(0.5) take
+// their declared types, as 0.5, -2 and -0.5 do.
+const HALF: f64 = (0.5);
+const MINUS_TWO: i64 = -(2);
+const MINUS_HALF: f64 = -(0.5);
+print_line(HALF);
+print_line(MINUS_TWO);
+print_line(MINUS_HALF);

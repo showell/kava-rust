@@ -1,4 +1,4 @@
-use kava_lower::{ArrayGlobalId, ArrayRef, FuncId};
+use kava_lower::{ArrayGlobalId, ArrayRef, FuncId, GlobalId};
 use kava_vocab::{BinOp, F64Op, IntegerType, Relation, Rounding, ScalarType};
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -6,6 +6,8 @@ pub(crate) enum Instr {
     MovImm64 { bits: u64 },
     LoadSlot { slot: u32 },
     StoreSlot { slot: u32 },
+    LoadGlobal { id: GlobalId },
+    StoreGlobal { id: GlobalId },
     Binary {
         op: BinOp,
         ty: IntegerType,
@@ -85,7 +87,7 @@ pub(crate) enum Instr {
     },
     Return { slot: Option<u32> },
     Call { func: FuncId, arg_slots: Vec<u32> },
-    CallPrint { ty: ScalarType, slot: u32 },
+    CallPrint { ty: ScalarType, slot: u32, newline: bool },
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -98,6 +100,7 @@ pub(crate) struct Func {
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub(crate) struct Program {
+    pub(crate) global_count: usize,
     pub(crate) array_count: usize,
     pub(crate) funcs: Vec<Func>,
     pub(crate) main_frame_bytes: u32,

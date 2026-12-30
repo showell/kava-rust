@@ -1,0 +1,19 @@
+// An array pushed through a parameter two calls deep has moved: its second
+// number is read where the push put it, not past the room it started with.
+// Each function holds a loop, so neither is inlined and the push stays two
+// calls away from the array.
+const ONCE: i64 = 1;
+const grown: i64[] = [1];
+function grow(xs: i64[], times: i64): void {
+  for (const k of range(0, times)) {
+    xs.push(2);
+  }
+}
+function grow_inside(xs: i64[], times: i64): void {
+  for (const k of range(0, times)) {
+    grow(xs, ONCE);
+  }
+}
+grow_inside(grown, ONCE);
+print_line(grown[0]);
+print_line(grown[1]);

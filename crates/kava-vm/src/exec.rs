@@ -174,7 +174,7 @@ fn eval_call(
     caller: &Frame<'_>,
 ) -> Result<Option<u64>, Stop> {
     let next_depth = caller.depth + 1;
-    if next_depth >= DEPTH_LIMIT {
+    if next_depth > DEPTH_LIMIT {
         return Err(Stop::Trap(Trap::CallTooDeep));
     }
     let func = &st.funcs[func_id.index()];
@@ -371,8 +371,13 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
             Stmt::CallVoid { func, args } => {
                 let _ = eval_call(st, *func, args, frame)?;
             }
-            Stmt::Print { ty, value } => {
-                (st.emit)(&format!("{}\n", format_value(*ty, frame.values[value.index()])));
+            Stmt::Print { ty, value, newline } => {
+                let text = format_value(*ty, frame.values[value.index()]);
+                if *newline {
+                    (st.emit)(&format!("{text}\n"));
+                } else {
+                    (st.emit)(&text);
+                }
             }
         }
     }

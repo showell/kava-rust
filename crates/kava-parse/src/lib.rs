@@ -173,8 +173,9 @@ pub enum Stmt {
         name_at: Position,
         args: Vec<Expr>,
     },
-    PrintLine {
+    Print {
         value: Expr,
+        newline: bool,
     },
 }
 
@@ -387,6 +388,12 @@ impl<'a> Parser<'a> {
                     let at = tok.at;
                     self.pos += 1;
                     Ok(Expr::F64(f, at))
+                }
+                Kind::Punctuation(Punctuation::OpenParen) => {
+                    self.pos += 1;
+                    let expr = self.parse_expr()?;
+                    self.expect_punct(Punctuation::CloseParen, "`)`")?;
+                    Ok(expr)
                 }
                 Kind::Name(name) => {
                     let name = name.clone();
@@ -798,13 +805,14 @@ impl<'a> Parser<'a> {
                 })
             }
             Some(tok) => match &tok.kind {
-                Kind::Name(name) if name == "print_line" => {
+                Kind::Name(name) if name == "print_line" || name == "print" => {
+                    let newline = name == "print_line";
                     self.pos += 1;
                     self.expect_punct(Punctuation::OpenParen, "`(`")?;
                     let value = self.parse_expr()?;
                     self.expect_punct(Punctuation::CloseParen, "`)`")?;
                     self.expect_punct(Punctuation::Semicolon, "`;`")?;
-                    Ok(Stmt::PrintLine { value })
+                    Ok(Stmt::Print { value, newline })
                 }
                 Kind::Name(name) => {
                     let name = name.clone();

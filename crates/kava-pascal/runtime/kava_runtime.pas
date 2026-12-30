@@ -23,8 +23,11 @@ function Divide_signed(a, b, least: Int64; const overflow_text: AnsiString; over
 function Divide_unsigned(a, b: Int64; const zero_text: AnsiString; zero_status: LongInt): Int64;
 function Remainder_signed(a, b: Int64; const zero_text: AnsiString; zero_status: LongInt): Int64;
 function Remainder_unsigned(a, b: Int64; const zero_text: AnsiString; zero_status: LongInt): Int64;
+procedure Print_signed(value: Int64);
 procedure Print_signed_newline(value: Int64);
+procedure Print_unsigned(value: Int64);
 procedure Print_unsigned_newline(value: Int64);
+procedure Print_f64(value: Int64);
 procedure Print_f64_newline(value: Int64);
 procedure Size_array_table(count: Int64);
 procedure Size_f64_limbs(count: Int64);
@@ -227,9 +230,19 @@ begin
   Result := Int64(QWord(a) mod QWord(b));
 end;
 
+procedure Print_signed(value: Int64);
+begin
+  Write(Output, value);
+end;
+
 procedure Print_signed_newline(value: Int64);
 begin
   WriteLn(Output, value);
+end;
+
+procedure Print_unsigned(value: Int64);
+begin
+  Write(Output, QWord(value));
 end;
 
 procedure Print_unsigned_newline(value: Int64);
@@ -543,6 +556,11 @@ begin
   if magnitude < 10 then Result := Result + '0';
   Str(magnitude, piece);
   Result := Result + piece;
+end;
+
+procedure Print_f64(value: Int64);
+begin
+  Write(Output, F64_text(value));
 end;
 
 procedure Print_f64_newline(value: Int64);

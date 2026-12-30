@@ -1,0 +1,52 @@
+// cross_scratch_arrays: rocco's array access in miniature, a case study for
+// the rocco race's gap (q480). Each round crosses every one of POINTS points
+// with one axis into a scratch array, adds the cross's three numbers to the
+// round's sum, then nudges the axis so no round repeats another. Its arrays
+// are rocco.kava's shapes: separate global arrays, a vector 3 numbers at a
+// stride of 3, and vectorCross rocco.kava's own, its arrays and their places
+// parameters. It prints the sum of every round's sums times a million,
+// truncated toward zero, which its Roc twin cross_scratch_arrays.roc prints
+// bit for bit: every operation is in the same order.
+
+const ROUNDS: i64 = 40;
+const POINTS: i64 = 1000;
+const VECTOR: i64 = 3;
+const NUDGE: f64 = 0.000001;
+const MILLION: f64 = 1000000.0;
+
+// The points' numbers: k % CYCLE spread over [-HALF, HALF).
+const CYCLE: i64 = 17;
+const SPREAD: f64 = 16.0;
+const HALF: f64 = 0.5;
+
+const points: f64[] = [];
+const axis: f64[] = [0.6, 0.0, 0.8];
+const crossed: f64[] = [0.0, 0.0, 0.0];
+
+// Right-handed: the cross of x and y is z.
+function vectorCross(left: f64[], left_at: i64, right: f64[], right_at: i64, out: f64[], out_at: i64): void {
+  out[out_at] = left[left_at + 1] * right[right_at + 2] - left[left_at + 2] * right[right_at + 1];
+  out[out_at + 1] = left[left_at + 2] * right[right_at] - left[left_at] * right[right_at + 2];
+  out[out_at + 2] = left[left_at] * right[right_at + 1] - left[left_at + 1] * right[right_at];
+}
+
+// A round: every point crossed with the axis, the crosses' numbers summed,
+// then the axis nudged.
+function round(): f64 {
+  let sum: f64 = 0.0;
+  for (const j of range(0, POINTS)) {
+    vectorCross(points, j * VECTOR, axis, 0, crossed, 0);
+    sum = sum + crossed[0] + crossed[1] + crossed[2];
+  }
+  axis[2] = axis[2] + NUDGE;
+  return sum;
+}
+
+for (const k of range(0, POINTS * VECTOR)) {
+  points.push(to_f64(k % CYCLE) / SPREAD - HALF);
+}
+let total: f64 = 0.0;
+for (const r of range(0, ROUNDS)) {
+  total = total + round();
+}
+print_line(truncate_to_i64(total * MILLION));

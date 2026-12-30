@@ -1,0 +1,28 @@
+// A table no push reaches, read by a counter while nine running totals hold
+// every register: the table's place is made again where it is read.
+const table: i64[] = [3, 1, 4, 1, 5, 9, 2, 6];
+const SIZE: i64 = 8;
+function mix(n: i64): i64 {
+  let a: i64 = 1;
+  let b: i64 = 2;
+  let c: i64 = 3;
+  let d: i64 = 4;
+  let e: i64 = 5;
+  let f: i64 = 6;
+  let g: i64 = 7;
+  let h: i64 = 8;
+  let i: i64 = 9;
+  for (const k of range(0, n)) {
+    a = a + b;
+    b = b + c;
+    c = c + d;
+    d = d + e;
+    e = e + f;
+    f = f + g;
+    g = g + h;
+    h = h + i;
+    i = i + a + table[k % SIZE];
+  }
+  return a + b + c + d + e + f + g + h + i;
+}
+print_line(mix(6));

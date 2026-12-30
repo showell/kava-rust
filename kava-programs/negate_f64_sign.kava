@@ -1,0 +1,8 @@
+// Negating an f64 flips its sign bit: zero negates to negative zero and back,
+// and NaN stays NaN.
+const ZERO: f64 = 0.0;
+const NAN: f64 = 0.0 / 0.0;
+print_line(-ZERO);
+print_line(-(-ZERO));
+print_line(-NAN);
+print_line(-0.0);

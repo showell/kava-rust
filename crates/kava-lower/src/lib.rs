@@ -127,6 +127,7 @@ pub enum Stmt {
     Print {
         ty: ScalarType,
         value: IntValue,
+        newline: bool,
     },
 }
 
@@ -467,10 +468,14 @@ fn lower_stmts(
                     args: lowered_args,
                 });
             }
-            CheckedStmt::PrintLine(expr) => {
-                let ty = expr.ty();
-                let value = lower_val(expr, values, out);
-                out.push(Stmt::Print { ty, value });
+            CheckedStmt::Print { value, newline } => {
+                let ty = value.ty();
+                let lowered_val = lower_val(value, values, out);
+                out.push(Stmt::Print {
+                    ty,
+                    value: lowered_val,
+                    newline: *newline,
+                });
             }
         }
     }

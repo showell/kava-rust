@@ -456,13 +456,13 @@ fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'_>) {
                     FN_USER_BASE + u32::try_from(func.index()).expect("func id fits u32"),
                 );
             }
-            Stmt::Print { ty, value } => {
+            Stmt::Print { ty, value, newline } => {
                 local_get(
                     code,
                     ctx.val_base + u32::try_from(value.index()).expect("local fits u32"),
                 );
                 i32_const(code, 1);
-                i32_const(code, 1);
+                i32_const(code, u32::from(*newline));
                 call(code, fn_print(*ty));
             }
         }
@@ -517,7 +517,7 @@ fn build_user_func(
     global_set(&mut code, GLOBAL_DEPTH);
     global_get(&mut code, GLOBAL_DEPTH);
     i32_const(&mut code, DEPTH_LIMIT);
-    code.push(0x4f);
+    code.push(0x4b); // i32.gt_u: depth 1..=DEPTH_LIMIT allowed, > DEPTH_LIMIT traps
     code.push(0x04);
     code.push(VOID);
     call(&mut code, fn_trap(Trap::CallTooDeep));

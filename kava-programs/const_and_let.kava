@@ -1,0 +1,31 @@
+// const and let: a const is never assigned again; a let is (Steve 12-26:
+// "I agree with the zig approach"). A function sees the top-level consts
+// above it, as globals (Steve 12-26: "yes, real globals for top-level
+// consts"), and a loop's const is bound fresh on each pass.
+const BASE: i64 = 10;
+
+function digitSums(x: i64, y: i64): i64 {
+  let sum: i64 = 0;
+  let rest: i64 = x;
+  while (rest > 0) {
+    const digit: i64 = rest % BASE;
+    sum = sum + digit;
+    rest = rest / BASE;
+  }
+  rest = y;
+  while (rest > 0) {
+    const digit: i64 = rest % BASE;
+    sum = sum + digit;
+    rest = rest / BASE;
+  }
+  return sum;
+}
+
+const total: i64 = digitSums(1234, 56);
+print_line(total);
+let left: i64 = 3;
+while (left > 0) {
+  const shown: i64 = left * BASE;
+  print_line(shown);
+  left = left - 1;
+}

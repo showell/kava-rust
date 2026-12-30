@@ -1,0 +1,26 @@
+// A group stands wherever an operand does: as an index, as a range's
+// bound, in an if's and a while's comparison, and as an operation's right
+// side; a call inside a group still pushes.
+const XS: i64[] = [4, 5, 6];
+const A: i64 = 9;
+const B: i64 = 4;
+function grow(ys: i64[]): i64 {
+  ys.push(7);
+  return ys.length;
+}
+for (const i of range((0), XS.length)) {
+  print_line(XS[(i)]);
+}
+print_line(A - (B));
+if ((A - B) > B) {
+  print_line(A);
+}
+let n: i64 = 0;
+while ((n + 1) < B) {
+  n = n + 1;
+}
+print_line(n);
+for (const i of range(0, XS.length)) {
+  print_line((grow(XS)));
+  print_line(XS[i]);
+}

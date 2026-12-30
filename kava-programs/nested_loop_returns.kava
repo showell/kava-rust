@@ -1,0 +1,30 @@
+// nested_loop_returns: a return inside an inner loop leaves the function,
+// ending both loops.
+const FOUR: i64 = 4;
+const TEN: i64 = 10;
+
+function first_pair(target: i64): i64 {
+  for (const i of range(1, FOUR)) {
+    for (const j of range(1, FOUR)) {
+      if (i * j == target) {
+        return i * TEN + j;
+      }
+    }
+  }
+  return 0;
+}
+print_line(first_pair(6));
+print_line(first_pair(4));
+print_line(first_pair(5));
+
+function print_until(stop: i64): void {
+  for (const i of range(0, FOUR)) {
+    for (const j of range(0, FOUR)) {
+      if (j == stop) {
+        return;
+      }
+      print_line(i * TEN + j);
+    }
+  }
+}
+print_until(2);

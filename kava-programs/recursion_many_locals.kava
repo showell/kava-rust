@@ -1,0 +1,26 @@
+// recursion_many_locals: deep has many locals, and each call prints its
+// own after the call it makes returns.
+function deep(n: i64): i64 {
+  const a: i64 = n + 1;
+  const b: i64 = a + 1;
+  const c: i64 = b + 1;
+  const d: i64 = c + 1;
+  const e: i64 = d + 1;
+  const f: i64 = e + 1;
+  const g: i64 = f + 1;
+  const h: i64 = g + 1;
+  let below: i64 = 0;
+  if (n > 0) {
+    below = deep(n - 1);
+  }
+  print(a);
+  print(b);
+  print(c);
+  print(d);
+  print(e);
+  print(f);
+  print(g);
+  print_line(h);
+  return a + b + c + d + e + f + g + h + below;
+}
+print_line(deep(2));

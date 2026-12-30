@@ -1,0 +1,9 @@
+// A ?: inside parentheses is an operand like any other, so a choice sits
+// inside arithmetic.
+const A: i64 = 7;
+const B: i64 = 3;
+print_line(A + (A < B ? A : B));
+print_line((A < B ? A : B) * 2);
+const X: f64 = 0.5;
+const Y: f64 = 2.0;
+print_line(X * (X > Y ? X : Y));

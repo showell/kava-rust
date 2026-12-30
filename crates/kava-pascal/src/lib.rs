@@ -353,10 +353,11 @@ fn emit_stmts(out: &mut String, indent: &str, stmts: &[Stmt]) {
                 let rendered: Vec<String> = args.iter().map(arg_text).collect();
                 writeln!(out, "{indent}{}({});", func_name(func.index()), rendered.join(", ")).expect("write");
             }
-            Stmt::Print { ty, value } => {
+            Stmt::Print { ty, value, newline } => {
+                let suffix = if *newline { "_newline" } else { "" };
                 writeln!(
                     out,
-                    "{indent}Print_{}_newline({});",
+                    "{indent}Print_{}{suffix}({});",
                     scalar_kind(*ty),
                     temp_name(*value)
                 )
@@ -467,6 +468,7 @@ mod tests {
                 Stmt::Print {
                     ty: ScalarType::Int(IntegerType::I64),
                     value: IntValue::from_index(0),
+                    newline: true,
                 },
             ],
         };

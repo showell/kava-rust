@@ -1,0 +1,16 @@
+// A value computed inside a while loop's body is computed again after the
+// loop when the body never ran: k * THREE after a while of no passes is 15.
+const values: i64[] = [5];
+const THREE: i64 = 3;
+function sum(count: i64): i64 {
+  const k: i64 = values[0];
+  let found: i64 = 0;
+  let i: i64 = 0;
+  while (i < count) {
+    found = found + k * THREE;
+    i = i + 1;
+  }
+  return found + k * THREE;
+}
+print_line(sum(1));
+print_line(sum(0));
