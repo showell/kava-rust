@@ -7,7 +7,7 @@ use crate::arrays;
 use crate::elf::DATA_VADDR;
 use crate::encode::CodeBuf;
 use crate::f64;
-use crate::ir::{Block, BlockId, Instr, Program, Term};
+use crate::ir::{Block, BlockId, Instr, Program, Rhs, Term};
 use crate::liveness::allocate_func;
 use crate::regs::{FrameSlot, RegAlloc};
 
@@ -278,7 +278,16 @@ fn emit_instrs(
                 let fail_label = buf.new_label();
                 let ok_label = buf.new_label();
                 let print_fn = print_label_for(*ty, ctx);
-                emit_branch_if_false(buf, *rel, *ty, *lhs, *rhs, alloc, last_rax, fail_label);
+                emit_branch_if_false(
+                    buf,
+                    *rel,
+                    *ty,
+                    *lhs,
+                    Rhs::Slot(*rhs),
+                    alloc,
+                    last_rax,
+                    fail_label,
+                );
                 buf.emit_rel32(&[0xe9], ok_label);
                 buf.bind_label(fail_label);
 

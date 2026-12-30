@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use kava_vocab::{Id, PrimaryMap};
 
-use crate::ir::{Block, BlockId, Func, Instr, Term};
+use crate::ir::{Block, BlockId, Func, Instr, Rhs, Term};
 use crate::regs::{FrameSlot, HomeReg, RegAlloc};
 
 /// Computes block successors from a terminator.
@@ -115,9 +115,13 @@ fn visit_instr_slots(instr: &Instr, mut f: impl FnMut(FrameSlot, bool)) {
         Instr::MovImm64 { .. } | Instr::LoadGlobal { .. } | Instr::StoreGlobal { .. } => {}
         Instr::LoadSlot { slot } => f(*slot, false),
         Instr::StoreSlot { slot } => f(*slot, true),
-        Instr::Binary { lhs, rhs, .. }
-        | Instr::F64Binary { lhs, rhs, .. }
-        | Instr::Expect { lhs, rhs, .. } => {
+        Instr::Binary { lhs, rhs, .. } => {
+            f(*lhs, false);
+            if let Rhs::Slot(r) = *rhs {
+                f(r, false);
+            }
+        }
+        Instr::F64Binary { lhs, rhs, .. } | Instr::Expect { lhs, rhs, .. } => {
             f(*lhs, false);
             f(*rhs, false);
         }
@@ -129,9 +133,15 @@ fn visit_instr_slots(instr: &Instr, mut f: impl FnMut(FrameSlot, bool)) {
             ..
         } => {
             f(*lhs, false);
-            f(*rhs, false);
-            f(*then_val, false);
-            f(*else_val, false);
+            if let Rhs::Slot(r) = *rhs {
+                f(r, false);
+            }
+            if let Rhs::Slot(t) = *then_val {
+                f(t, false);
+            }
+            if let Rhs::Slot(e) = *else_val {
+                f(e, false);
+            }
         }
         Instr::F64Negate { val }
         | Instr::Sqrt { val }
@@ -163,7 +173,9 @@ fn visit_term_uses(term: &Term, mut on_use: impl FnMut(FrameSlot)) {
         Term::Jump(_) | Term::Exit => {}
         Term::Branch { lhs, rhs, .. } => {
             on_use(*lhs);
-            on_use(*rhs);
+            if let Rhs::Slot(r) = *rhs {
+                on_use(r);
+            }
         }
         Term::Return(Some(s)) => on_use(*s),
         Term::Return(None) => {}
@@ -185,7 +197,31 @@ fn invalidate_slot(copies: &mut BTreeMap<FrameSlot, FrameSlot>, slot: FrameSlot)
     copies.retain(|_, v| *v != slot);
 }
 
-fn rewrite_instr_uses(instr: &mut Instr, copies: &BTreeMap<FrameSlot, FrameSlot>) {
+fn resolve_rhs(
+    copies: &BTreeMap<FrameSlot, FrameSlot>,
+    imms: &BTreeMap<FrameSlot, i32>,
+    rhs: Rhs,
+    allow_imm: bool,
+) -> Rhs {
+    match rhs {
+        Rhs::Imm32(v) => Rhs::Imm32(v),
+        Rhs::Slot(s) => {
+            let r = resolve_copy(copies, s);
+            if allow_imm {
+                if let Some(&v) = imms.get(&r) {
+                    return Rhs::Imm32(v);
+                }
+            }
+            Rhs::Slot(r)
+        }
+    }
+}
+
+fn rewrite_instr_uses(
+    instr: &mut Instr,
+    copies: &BTreeMap<FrameSlot, FrameSlot>,
+    imms: &BTreeMap<FrameSlot, i32>,
+) {
     match instr {
         Instr::MovImm64 { .. }
         | Instr::StoreSlot { .. }
@@ -195,9 +231,11 @@ fn rewrite_instr_uses(instr: &mut Instr, copies: &BTreeMap<FrameSlot, FrameSlot>
         | Instr::ArrayHandle { .. }
         | Instr::HoistArray { .. } => {}
         Instr::LoadSlot { slot } => *slot = resolve_copy(copies, *slot),
-        Instr::Binary { lhs, rhs, .. }
-        | Instr::F64Binary { lhs, rhs, .. }
-        | Instr::Expect { lhs, rhs, .. } => {
+        Instr::Binary { lhs, rhs, .. } => {
+            *lhs = resolve_copy(copies, *lhs);
+            *rhs = resolve_rhs(copies, imms, *rhs, true);
+        }
+        Instr::F64Binary { lhs, rhs, .. } | Instr::Expect { lhs, rhs, .. } => {
             *lhs = resolve_copy(copies, *lhs);
             *rhs = resolve_copy(copies, *rhs);
         }
@@ -209,9 +247,9 @@ fn rewrite_instr_uses(instr: &mut Instr, copies: &BTreeMap<FrameSlot, FrameSlot>
             ..
         } => {
             *lhs = resolve_copy(copies, *lhs);
-            *rhs = resolve_copy(copies, *rhs);
-            *then_val = resolve_copy(copies, *then_val);
-            *else_val = resolve_copy(copies, *else_val);
+            *rhs = resolve_rhs(copies, imms, *rhs, true);
+            *then_val = resolve_rhs(copies, imms, *then_val, true);
+            *else_val = resolve_rhs(copies, imms, *else_val, true);
         }
         Instr::F64Negate { val }
         | Instr::Sqrt { val }
@@ -237,27 +275,33 @@ fn rewrite_instr_uses(instr: &mut Instr, copies: &BTreeMap<FrameSlot, FrameSlot>
     }
 }
 
-fn rewrite_term_uses(term: &mut Term, copies: &BTreeMap<FrameSlot, FrameSlot>) {
+fn rewrite_term_uses(
+    term: &mut Term,
+    copies: &BTreeMap<FrameSlot, FrameSlot>,
+    imms: &BTreeMap<FrameSlot, i32>,
+) {
     match term {
         Term::Jump(_) | Term::Exit | Term::Return(None) => {}
-        Term::Branch { lhs, rhs, .. } => {
+        Term::Branch { ty, lhs, rhs, .. } => {
             *lhs = resolve_copy(copies, *lhs);
-            *rhs = resolve_copy(copies, *rhs);
+            *rhs = resolve_rhs(copies, imms, *rhs, !ty.is_f64());
         }
         Term::Return(Some(s)) => *s = resolve_copy(copies, *s),
     }
 }
 
-/// Runs local slot copy propagation, dead `StoreSlot` elimination (dropping
-/// pure `LoadSlot`/`MovImm64` producers too), and `StoreSlot tmp; LoadSlot tmp;
-/// StoreSlot dst` fusion across a function's CFG using backward liveness.
+/// Runs local slot copy propagation, `Imm32` constant folding, dead `StoreSlot`
+/// elimination (dropping pure `LoadSlot`/`MovImm64` producers too), and
+/// `StoreSlot tmp; LoadSlot tmp; StoreSlot dst` fusion across a function's CFG
+/// using backward liveness.
 pub(crate) fn optimize_blocks(blocks: &mut PrimaryMap<BlockId, Block>) {
-    // Pass 1: local copy propagation within each basic block.
+    // Pass 1: local copy propagation and Imm32 folding within each basic block.
     for idx in 0..blocks.len() {
         let block = blocks.get_mut(BlockId::from_index(idx));
         let old = std::mem::take(&mut block.instrs);
         let mut out = Vec::with_capacity(old.len());
         let mut copies: BTreeMap<FrameSlot, FrameSlot> = BTreeMap::new();
+        let mut imms: BTreeMap<FrameSlot, i32> = BTreeMap::new();
         let mut i = 0;
         while i < old.len() {
             if i + 1 < old.len() {
@@ -265,25 +309,45 @@ pub(crate) fn optimize_blocks(blocks: &mut PrimaryMap<BlockId, Block>) {
                     (&old[i], &old[i + 1])
                 {
                     let root = resolve_copy(&copies, *src);
+                    let imm = imms.get(&root).copied();
                     invalidate_slot(&mut copies, *dst);
+                    imms.remove(dst);
                     if root != *dst {
                         out.push(Instr::LoadSlot { slot: root });
                         out.push(Instr::StoreSlot { slot: *dst });
                         copies.insert(*dst, root);
+                        if let Some(v) = imm {
+                            imms.insert(*dst, v);
+                        }
                     }
+                    i += 2;
+                    continue;
+                }
+                if let (Instr::MovImm64 { bits }, Instr::StoreSlot { slot: dst }) =
+                    (&old[i], &old[i + 1])
+                {
+                    invalidate_slot(&mut copies, *dst);
+                    imms.remove(dst);
+                    let signed = *bits as i64;
+                    if signed >= i64::from(i32::MIN) && signed <= i64::from(i32::MAX) {
+                        imms.insert(*dst, signed as i32);
+                    }
+                    out.push(old[i].clone());
+                    out.push(old[i + 1].clone());
                     i += 2;
                     continue;
                 }
             }
             let mut instr = old[i].clone();
-            rewrite_instr_uses(&mut instr, &copies);
+            rewrite_instr_uses(&mut instr, &copies, &imms);
             if let Instr::StoreSlot { slot } = instr {
                 invalidate_slot(&mut copies, slot);
+                imms.remove(&slot);
             }
             out.push(instr);
             i += 1;
         }
-        rewrite_term_uses(&mut block.term, &copies);
+        rewrite_term_uses(&mut block.term, &copies, &imms);
         block.instrs = out;
     }
 
@@ -414,7 +478,7 @@ mod tests {
                 rel: Relation::Less,
                 ty: kava_vocab::ScalarType::Int(kava_vocab::IntegerType::I64),
                 lhs: s0,
-                rhs: s1,
+                rhs: Rhs::Slot(s1),
                 then_block: BlockId::from_index(1),
                 else_block: BlockId::from_index(2),
             },
@@ -446,12 +510,12 @@ mod tests {
                 // t2 = 1
                 Instr::MovImm64 { bits: 1 },
                 Instr::StoreSlot { slot: t2 },
-                // t3 = t1 + t2; i = t3  ->  t3 = i + t2; return t3 (dead copy to i dropped)
+                // t3 = t1 + t2; i = t3  ->  t3 = i + 1; return t3 (dead copy & imm slot dropped)
                 Instr::Binary {
                     op: kava_vocab::BinOp::Add,
                     ty: kava_vocab::IntegerType::I64,
                     lhs: t1,
-                    rhs: t2,
+                    rhs: Rhs::Slot(t2),
                 },
                 Instr::StoreSlot { slot: t3 },
                 Instr::LoadSlot { slot: t3 },
@@ -463,13 +527,11 @@ mod tests {
         assert_eq!(
             blocks.get(b0).instrs,
             vec![
-                Instr::MovImm64 { bits: 1 },
-                Instr::StoreSlot { slot: t2 },
                 Instr::Binary {
                     op: kava_vocab::BinOp::Add,
                     ty: kava_vocab::IntegerType::I64,
                     lhs: i_slot,
-                    rhs: t2,
+                    rhs: Rhs::Imm32(1),
                 },
                 Instr::StoreSlot { slot: t3 },
             ]
@@ -487,7 +549,7 @@ mod tests {
                     op: kava_vocab::BinOp::Add,
                     ty: kava_vocab::IntegerType::I64,
                     lhs: i_slot,
-                    rhs: t2,
+                    rhs: Rhs::Slot(t2),
                 },
                 Instr::StoreSlot { slot: t3 },
                 Instr::LoadSlot { slot: t3 },
@@ -503,13 +565,11 @@ mod tests {
         assert_eq!(
             cfg.get(c0).instrs,
             vec![
-                Instr::MovImm64 { bits: 1 },
-                Instr::StoreSlot { slot: t2 },
                 Instr::Binary {
                     op: kava_vocab::BinOp::Add,
                     ty: kava_vocab::IntegerType::I64,
                     lhs: i_slot,
-                    rhs: t2,
+                    rhs: Rhs::Imm32(1),
                 },
                 Instr::StoreSlot { slot: i_slot },
             ]

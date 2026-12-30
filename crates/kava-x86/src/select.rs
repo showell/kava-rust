@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use kava_lower::{ArrayRef, Cond, GlobalId, IntValue, LowerArg, LowerProgram, Op, ParamSlot, Stmt, Var};
 use kava_vocab::{PrimaryMap, Relation, ScalarType};
 
-use crate::ir::{Block, BlockId, Func, Instr, Program, Term};
+use crate::ir::{Block, BlockId, Func, Instr, Program, Rhs, Term};
 use crate::regs::{FrameLayout, FrameSlot, HoistReg};
 
 fn collect_written_globals(stmts: &[Stmt], out: &mut BTreeMap<GlobalId, usize>) {
@@ -226,7 +226,7 @@ fn select_stmts(
                             op: *op,
                             ty: *ty,
                             lhs: layout.value(*left),
-                            rhs: layout.value(*right),
+                            rhs: Rhs::Slot(layout.value(*right)),
                         });
                         b.push(Instr::StoreSlot { slot: dst });
                     }
@@ -359,9 +359,9 @@ fn select_stmts(
                             rel,
                             ty: it,
                             lhs,
-                            rhs,
-                            then_val: layout.value(*then_result),
-                            else_val: layout.value(*else_result),
+                            rhs: Rhs::Slot(rhs),
+                            then_val: Rhs::Slot(layout.value(*then_result)),
+                            else_val: Rhs::Slot(layout.value(*else_result)),
                         });
                         b.push(Instr::StoreSlot {
                             slot: layout.value(*dst),
@@ -376,7 +376,7 @@ fn select_stmts(
                     rel,
                     ty,
                     lhs,
-                    rhs,
+                    rhs: Rhs::Slot(rhs),
                     then_block: then_bb,
                     else_block: else_bb,
                 });
@@ -416,7 +416,7 @@ fn select_stmts(
                         rel,
                         ty,
                         lhs,
-                        rhs,
+                        rhs: Rhs::Slot(rhs),
                         then_block: then_bb,
                         else_block: join_bb,
                     });
@@ -429,7 +429,7 @@ fn select_stmts(
                         rel,
                         ty,
                         lhs,
-                        rhs,
+                        rhs: Rhs::Slot(rhs),
                         then_block: then_bb,
                         else_block: else_bb,
                     });
@@ -511,7 +511,7 @@ fn select_stmts(
                     rel,
                     ty,
                     lhs,
-                    rhs,
+                    rhs: Rhs::Slot(rhs),
                     then_block: body_bb,
                     else_block: after_bb,
                 });

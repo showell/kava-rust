@@ -2,6 +2,7 @@ use kava_vocab::{BinOp, IntegerType, Relation, ScalarType, Trap};
 
 use crate::encode::CodeBuf;
 use crate::f64::emit_f64_branch_if_false;
+use crate::ir::Rhs;
 use crate::regs::{FrameSlot, RegAlloc};
 
 pub(crate) fn emit_load_rax(buf: &mut CodeBuf, slot: FrameSlot, alloc: &RegAlloc) {
@@ -66,13 +67,54 @@ fn emit_narrow_bounds_check(buf: &mut CodeBuf, ty: IntegerType, overflow_label: 
     }
 }
 
+fn emit_load_rax_rhs(buf: &mut CodeBuf, rhs: Rhs, alloc: &RegAlloc) {
+    match rhs {
+        Rhs::Slot(slot) => emit_load_rax(buf, slot, alloc),
+        Rhs::Imm32(v) if v >= 0 => {
+            buf.emit_bytes(&[0xb8]); // mov eax, imm32 (zero-extends, preserves flags)
+            buf.emit_bytes(&v.to_le_bytes());
+        }
+        Rhs::Imm32(v) => {
+            buf.emit_bytes(&[0x48, 0xc7, 0xc0]); // mov rax, sign_ext(imm32) (preserves flags)
+            buf.emit_bytes(&v.to_le_bytes());
+        }
+    }
+}
+
+fn emit_load_rcx_rhs(buf: &mut CodeBuf, rhs: Rhs, alloc: &RegAlloc) {
+    match rhs {
+        Rhs::Slot(slot) => emit_load_rcx(buf, slot, alloc),
+        Rhs::Imm32(v) if v >= 0 => {
+            buf.emit_bytes(&[0xb9]); // mov ecx, imm32 (zero-extends, preserves flags)
+            buf.emit_bytes(&v.to_le_bytes());
+        }
+        Rhs::Imm32(v) => {
+            buf.emit_bytes(&[0x48, 0xc7, 0xc1]); // mov rcx, sign_ext(imm32) (preserves flags)
+            buf.emit_bytes(&v.to_le_bytes());
+        }
+    }
+}
+
+fn emit_cmp_rax_rhs(buf: &mut CodeBuf, rhs: Rhs, alloc: &RegAlloc) {
+    match rhs {
+        Rhs::Slot(slot) => emit_cmp_rax(buf, slot, alloc),
+        Rhs::Imm32(v) if (-128..=127).contains(&v) => {
+            buf.emit_bytes(&[0x48, 0x83, 0xf8, v as u8]); // cmp rax, imm8
+        }
+        Rhs::Imm32(v) => {
+            buf.emit_bytes(&[0x48, 0x3d]); // cmp rax, sign_ext(imm32)
+            buf.emit_bytes(&v.to_le_bytes());
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn emit_binary(
     buf: &mut CodeBuf,
     op: BinOp,
     ty: IntegerType,
     lhs: FrameSlot,
-    rhs: FrameSlot,
+    rhs: Rhs,
     alloc: &RegAlloc,
     rax_holds: Option<FrameSlot>,
     trap_labels: &[usize],
@@ -82,7 +124,49 @@ pub(crate) fn emit_binary(
     if rax_holds != Some(lhs) {
         emit_load_rax(buf, lhs, alloc);
     }
-    emit_load_rcx(buf, rhs, alloc);
+    if let Rhs::Imm32(v) = rhs {
+        if ty == IntegerType::U32 && op == BinOp::Add {
+            if (-128..=127).contains(&v) {
+                buf.emit_bytes(&[0x83, 0xc0, v as u8]); // add eax, imm8
+            } else {
+                buf.emit_bytes(&[0x05]); // add eax, imm32
+                buf.emit_bytes(&v.to_le_bytes());
+            }
+            buf.emit_rel32(&[0x0f, 0x82], overflow);
+            return;
+        }
+        if ty == IntegerType::U32 && op == BinOp::Sub {
+            if (-128..=127).contains(&v) {
+                buf.emit_bytes(&[0x83, 0xe8, v as u8]); // sub eax, imm8
+            } else {
+                buf.emit_bytes(&[0x2d]); // sub eax, imm32
+                buf.emit_bytes(&v.to_le_bytes());
+            }
+            buf.emit_rel32(&[0x0f, 0x82], overflow);
+            return;
+        }
+        if ty == IntegerType::I64 && op == BinOp::Add {
+            if (-128..=127).contains(&v) {
+                buf.emit_bytes(&[0x48, 0x83, 0xc0, v as u8]); // add rax, imm8
+            } else {
+                buf.emit_bytes(&[0x48, 0x05]); // add rax, imm32
+                buf.emit_bytes(&v.to_le_bytes());
+            }
+            buf.emit_rel32(&[0x0f, 0x80], overflow);
+            return;
+        }
+        if ty == IntegerType::I64 && op == BinOp::Sub {
+            if (-128..=127).contains(&v) {
+                buf.emit_bytes(&[0x48, 0x83, 0xe8, v as u8]); // sub rax, imm8
+            } else {
+                buf.emit_bytes(&[0x48, 0x2d]); // sub rax, imm32
+                buf.emit_bytes(&v.to_le_bytes());
+            }
+            buf.emit_rel32(&[0x0f, 0x80], overflow);
+            return;
+        }
+    }
+    emit_load_rcx_rhs(buf, rhs, alloc);
 
     match (op, ty.is_signed()) {
         (BinOp::Add, false) if ty == IntegerType::U32 => {
@@ -205,14 +289,17 @@ pub(crate) fn emit_branch_if_false(
     rel: Relation,
     ty: ScalarType,
     lhs: FrameSlot,
-    rhs: FrameSlot,
+    rhs: Rhs,
     alloc: &RegAlloc,
     rax_holds: Option<FrameSlot>,
     target: usize,
 ) {
     let it = match ty {
         ScalarType::F64 => {
-            emit_f64_branch_if_false(buf, rel, lhs, rhs, alloc, target);
+            let Rhs::Slot(rhs_slot) = rhs else {
+                unreachable!("f64 branch never uses Imm32");
+            };
+            emit_f64_branch_if_false(buf, rel, lhs, rhs_slot, alloc, target);
             return;
         }
         ScalarType::Int(it) => it,
@@ -220,7 +307,7 @@ pub(crate) fn emit_branch_if_false(
     if rax_holds != Some(lhs) {
         emit_load_rax(buf, lhs, alloc);
     }
-    emit_cmp_rax(buf, rhs, alloc);
+    emit_cmp_rax_rhs(buf, rhs, alloc);
     let opcode = match (rel, it.is_signed()) {
         (Relation::Equal, _) => 0x85,
         (Relation::NotEqual, _) => 0x84,
@@ -243,18 +330,18 @@ pub(crate) fn emit_select(
     rel: Relation,
     ty: IntegerType,
     lhs: FrameSlot,
-    rhs: FrameSlot,
-    then_val: FrameSlot,
-    else_val: FrameSlot,
+    rhs: Rhs,
+    then_val: Rhs,
+    else_val: Rhs,
     alloc: &RegAlloc,
     rax_holds: Option<FrameSlot>,
 ) {
     if rax_holds != Some(lhs) {
         emit_load_rax(buf, lhs, alloc);
     }
-    emit_cmp_rax(buf, rhs, alloc);
-    emit_load_rax(buf, else_val, alloc);
-    emit_load_rcx(buf, then_val, alloc);
+    emit_cmp_rax_rhs(buf, rhs, alloc);
+    emit_load_rax_rhs(buf, else_val, alloc);
+    emit_load_rcx_rhs(buf, then_val, alloc);
     let cmov_op = match (rel, ty.is_signed()) {
         (Relation::Equal, _) => 0x44,
         (Relation::NotEqual, _) => 0x45,

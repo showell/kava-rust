@@ -16,6 +16,13 @@ impl Id for BlockId {
     }
 }
 
+/// Right-hand operand: either a frame slot or a sign-extended 32-bit immediate.
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub(crate) enum Rhs {
+    Slot(FrameSlot),
+    Imm32(i32),
+}
+
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub(crate) enum Instr {
     MovImm64 { bits: u64 },
@@ -27,15 +34,15 @@ pub(crate) enum Instr {
         op: BinOp,
         ty: IntegerType,
         lhs: FrameSlot,
-        rhs: FrameSlot,
+        rhs: Rhs,
     },
     Select {
         rel: Relation,
         ty: IntegerType,
         lhs: FrameSlot,
-        rhs: FrameSlot,
-        then_val: FrameSlot,
-        else_val: FrameSlot,
+        rhs: Rhs,
+        then_val: Rhs,
+        else_val: Rhs,
     },
     F64Binary {
         op: F64Op,
@@ -104,7 +111,7 @@ pub(crate) enum Term {
         rel: Relation,
         ty: ScalarType,
         lhs: FrameSlot,
-        rhs: FrameSlot,
+        rhs: Rhs,
         then_block: BlockId,
         else_block: BlockId,
     },
