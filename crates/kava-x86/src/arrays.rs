@@ -116,19 +116,27 @@ pub(crate) fn emit_elem_addr_rdi(
         }
         buf.emit_rel32(&[0x0f, 0x83], oob_label); // jae oob (catches negative + >= len)
     }
-    buf.emit_bytes(&[0x48, 0x6b, 0xc0, elem_ty.byte_size() as u8]); // imul rax, rax, esz
+    let scale_bits = match elem_ty.byte_size() {
+        1 => 0u8,
+        4 => 2u8,
+        8 => 3u8,
+        other => panic!("unsupported element byte size {other}"),
+    };
     if let Some(pr) = hoisted_ptr {
-        match pr {
-            HoistReg::R9 => buf.emit_bytes(&[0x4c, 0x89, 0xcf]),  // mov rdi, r9
-            HoistReg::R10 => buf.emit_bytes(&[0x4c, 0x89, 0xd7]), // mov rdi, r10
-            HoistReg::R11 => buf.emit_bytes(&[0x4c, 0x89, 0xdf]), // mov rdi, r11
-            HoistReg::Rsi => buf.emit_bytes(&[0x48, 0x89, 0xf7]), // mov rdi, rsi
-        }
+        let (rex, base_low) = match pr {
+            HoistReg::R9 => (0x49, 1),
+            HoistReg::R10 => (0x49, 2),
+            HoistReg::R11 => (0x49, 3),
+            HoistReg::Rsi => (0x48, 6),
+        };
+        let sib = (scale_bits << 6) | base_low;
+        buf.emit_bytes(&[rex, 0x8d, 0x3c, sib]); // lea rdi, [pr + rax*esz]
     } else {
         debug_assert!(loaded_header);
         buf.emit_bytes(&[0x48, 0x8b, 0x3b]); // mov rdi, [rbx] (ptr)
+        let sib = (scale_bits << 6) | 7;
+        buf.emit_bytes(&[0x48, 0x8d, 0x3c, sib]); // lea rdi, [rdi + rax*esz]
     }
-    buf.emit_bytes(&[0x48, 0x01, 0xc7]); // add rdi, rax
 }
 
 pub(crate) fn emit_elem_load_rax(buf: &mut CodeBuf, elem_ty: ScalarType) {

@@ -81,6 +81,31 @@ pub(crate) fn emit_binary(
     emit_load_rcx(buf, rhs, alloc);
 
     match (op, ty.is_signed()) {
+        (BinOp::Add, false) if ty == IntegerType::U32 => {
+            buf.emit_bytes(&[0x01, 0xc8]); // add eax, ecx (zero-extends to rax)
+            buf.emit_rel32(&[0x0f, 0x82], overflow); // jc overflow
+        }
+        (BinOp::Sub, false) if ty == IntegerType::U32 => {
+            buf.emit_bytes(&[0x29, 0xc8]); // sub eax, ecx (zero-extends to rax)
+            buf.emit_rel32(&[0x0f, 0x82], overflow); // jc overflow
+        }
+        (BinOp::Mul, false) if ty == IntegerType::U32 => {
+            buf.emit_bytes(&[0xf7, 0xe1]); // mul ecx -> edx:eax (zero-extends eax)
+            buf.emit_rel32(&[0x0f, 0x80], overflow); // jo overflow (edx != 0)
+        }
+        (BinOp::Div, false) if ty == IntegerType::U32 => {
+            buf.emit_bytes(&[0x85, 0xc9]); // test ecx, ecx
+            buf.emit_rel32(&[0x0f, 0x84], div0);
+            buf.emit_bytes(&[0x31, 0xd2]); // xor edx, edx
+            buf.emit_bytes(&[0xf7, 0xf1]); // div ecx (zero-extends eax)
+        }
+        (BinOp::Rem, false) if ty == IntegerType::U32 => {
+            buf.emit_bytes(&[0x85, 0xc9]); // test ecx, ecx
+            buf.emit_rel32(&[0x0f, 0x84], div0);
+            buf.emit_bytes(&[0x31, 0xd2]); // xor edx, edx
+            buf.emit_bytes(&[0xf7, 0xf1]); // div ecx
+            buf.emit_bytes(&[0x89, 0xd0]); // mov eax, edx (zero-extends to rax)
+        }
         (BinOp::Add, true) => {
             buf.emit_bytes(&[0x48, 0x01, 0xc8]);
             if ty == IntegerType::I64 {
