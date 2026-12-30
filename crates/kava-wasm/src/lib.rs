@@ -1,15 +1,16 @@
 #![deny(dead_code, unused, unreachable_patterns)]
 
 mod arith;
-mod emit;
 mod f64_print;
 mod leb;
+mod module;
 mod routines;
+mod stmt;
 
 use kava_lower::LowerProgram;
 
 pub fn emit(program: &LowerProgram) -> Vec<u8> {
-    emit::emit(program)
+    module::emit(program)
 }
 
 #[cfg(test)]
