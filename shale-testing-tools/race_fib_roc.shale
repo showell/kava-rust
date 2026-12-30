@@ -1,0 +1,241 @@
+-- race_fib_roc.shale: manual fib race comparing kava-rust x86 against Roc
+-- (and OCaml kava x86 when its built binary is present).
+--
+-- Keeps gate.shale standalone: only this manual script reads ../kava for
+-- fibonacci_bignum.roc, verify_fibonacci.js, and the optional kava.exe.
+--
+--   cd ~/showell_repos/kava-rust && shale shale-testing-tools/race_fib_roc.shale
+--   ... n=740000 rounds=1 aa_n=0 cg_n=0
+--
+-- Steps:
+--   1. Build kava-rust-x86, roc (--opt=speed), and optional kava-x86.
+--   2. Verify F(n) against node BigInt (verify_fibonacci.js, untimed).
+--   3. Optional A/A calibration (same kava-rust-x86 binary on CPU 1 lock).
+--   4. Optional Callgrind exact totals (Ir, Bc, Bcm) at cg_n.
+--   5. Interleaved race on CPU 1 (timing = true), with CPU 1 steal% and
+--      median settling (two medians within 10%, max 4 batches).
+-- budget: steps=20000000 arena_bytes=268435456 programs=500
+
+const KAVA_RUST_BIN = "target/debug/kava-rust"
+const OCAML_KAVA_BIN = "repos:kava/_build/default/command_line_tools/kava.exe"
+const FIB_SOURCE = "kava-programs/fibonacci_bignum.kava"
+const FIB_STEPS = "steps(lo, hi, 999);"
+const ROC_SOURCE = "repos:kava/kava_programs/benchmarks/fibonacci_bignum.roc"
+const ROC_BIN = "tools:roc-0.1.0_RC1/roc"
+const ORACLE_JS = "repos:kava/benchmark_tools/verify_fibonacci.js"
+const TIMEOUT_MS = 600000
+const SETTLE_PERCENT = 10
+const SETTLE_MEDIANS = 4
+
+function sized_fib(n)
+  local text = read(FIB_SOURCE)
+  local at = find(text, FIB_STEPS)
+  if at == nil then fail("race_fib_roc: could not find " .. FIB_STEPS) end
+  return sub(text, 1, at - 1) .. "steps(lo, hi, " .. (n - 1) .. ");" .. sub(text, at + #FIB_STEPS, #text)
+end
+
+function first_line(text)
+  local at = find(text, "\n")
+  if at == nil then return text end
+  return sub(text, 1, at - 1)
+end
+
+function median(xs)
+  local rows = {}
+  for x in xs do push(rows, {v = x}) end
+  sort(rows, "v")
+  return rows[(#rows + 1) // 2].v
+end
+
+function cpu1_jiffies()
+  local r = must(run({"cat", "/proc/stat"}, {timeout_ms = 10000, whole = 200000, want = "race: read CPU 1 steal from /proc/stat"}))
+  for l in lines(r.out) do
+    local f = split(l, " ")
+    if f[1] == "cpu1" then
+      local total = 0
+      for k = 2, 9 do total = total + tonumber(f[k]) end
+      return {steal = tonumber(f[9]), total = total}
+    end
+  end
+  fail("race_fib_roc: /proc/stat has no cpu1 line")
+end
+
+function steal_pct(before, after)
+  if after.total <= before.total then return "unknown" end
+  return "" .. ((after.steal - before.steal) * 100 // (after.total - before.total)) .. "%"
+end
+
+function medians_agree(ms)
+  for i = 1, #ms do
+    for j = i + 1, #ms do
+      local lo = ms[i]
+      local hi = ms[j]
+      if lo > hi then
+        lo = ms[j]
+        hi = ms[i]
+      end
+      if hi * 100 <= lo * (100 + SETTLE_PERCENT) then return true end
+    end
+  end
+  return false
+end
+
+function pad3(x)
+  local s = "" .. x
+  while #s < 3 do s = "0" .. s end
+  return s
+end
+
+function ratio_str(num, den)
+  local m = num * 1000 // den
+  return (m // 1000) .. "." .. pad3(m % 1000)
+end
+
+function map_text(xs)
+  local out = {}
+  for x in xs do push(out, "" .. x) end
+  return out
+end
+
+function build_x86_contestants(dir, n, include_ocaml, roc_out)
+  local src = dir .. "/fib_" .. n .. ".kava"
+  create(src, sized_fib(n))
+  local kr_out = dir .. "/fib_" .. n .. "_kava_rust.x86"
+  must(run({real(KAVA_RUST_BIN), "x86", real(src), real(dir) .. "/fib_" .. n .. "_kava_rust.x86"}, {timeout_ms = 60000, tail = 20, want = "race: run built kava-rust compiler"}))
+  local cs = {{name = "kava-rust-x86", argv = {real(kr_out)}, image = real(kr_out), want = "race: kava-rust x86 contestant"}}
+  if include_ocaml and exists(OCAML_KAVA_BIN) then
+    local oc_out = dir .. "/fib_" .. n .. "_kava_ocaml.x86"
+    must(run({real(OCAML_KAVA_BIN), "x86", real(src), real(dir) .. "/fib_" .. n .. "_kava_ocaml.x86"}, {timeout_ms = 60000, tail = 20, want = "race: run OCaml kava compiler"}))
+    push(cs, {name = "kava-ocaml-x86", argv = {real(oc_out)}, image = real(oc_out), want = "race: OCaml kava x86 contestant"})
+  end
+  push(cs, {name = "roc", argv = {roc_out, "" .. n}, image = roc_out, want = "race: Roc contestant"})
+  return cs
+end
+
+function callgrind_summary(argv, out_shale, want)
+  local a = {"valgrind", "--tool=callgrind", "--dump-instr=yes", "--branch-sim=yes", "--callgrind-out-file=" .. real(out_shale)}
+  for x in argv do push(a, x) end
+  must(run(a, {timeout_ms = TIMEOUT_MS, whole = 4000000, want = want}))
+  local text = read(out_shale)
+  local ev = re_find(text, "\nevents: ([^\n]+)")
+  local sm = re_find(text, "\nsummary: ([^\n]+)")
+  if ev == nil or sm == nil then fail("race_fib_roc: missing callgrind summary") end
+  local names = words(ev.groups[1])
+  local vals = words(sm.groups[1])
+  local map = {}
+  for i = 1, #names do
+    if i <= #vals then
+      map[names[i]] = tonumber(vals[i])
+    else
+      map[names[i]] = 0
+    end
+  end
+  return map
+end
+
+local n = arg("n", 300000)
+local rounds = arg("rounds", 3)
+local aa_n = arg("aa_n", 100000)
+local aa_rounds = arg("aa_rounds", 5)
+local cg_n = arg("cg_n", 5000)
+local include_ocaml = arg("ocaml", 1) == 1
+local settle = arg("settle", 1) == 1
+
+local work = fresh_dir("target", "race-roc")
+local roc_out = real(work) .. "/fib_roc"
+must(run({real(ROC_BIN), "build", "--opt=speed", "--output=" .. roc_out, real(ROC_SOURCE)}, {timeout_ms = TIMEOUT_MS, tail = 40, want = "race: build Roc fibonacci_bignum twin"}))
+
+-- 1. Build main race contestants and verify oracle
+local cs = build_x86_contestants(work, n, include_ocaml, roc_out)
+local oracle = must(run({"node", real(ORACLE_JS), "" .. n}, {timeout_ms = TIMEOUT_MS, whole = 4000000, nice = 19, want = "race: node BigInt F(N) oracle"}))
+local wanted = first_line(oracle.out)
+print("=== race setup: F(" .. n .. "), " .. #wanted .. " digits, " .. rounds .. " interleaved round(s) ===")
+
+-- 2. A/A noise calibration on CPU 1
+if aa_n > 0 then
+  local aa_src = work .. "/fib_aa.kava"
+  create(aa_src, sized_fib(aa_n))
+  local aa_bin = real(work) .. "/fib_aa.x86"
+  must(run({real(KAVA_RUST_BIN), "x86", real(aa_src), aa_bin}, {timeout_ms = 60000, tail = 20, want = "race: build A/A kava-rust binary"}))
+  local aa_oracle = first_line(must(run({"node", real(ORACLE_JS), "" .. aa_n}, {timeout_ms = TIMEOUT_MS, whole = 4000000, nice = 19, want = "race: A/A oracle"})).out)
+  local aa_before = cpu1_jiffies()
+  local ratios = {}
+  local as = {}
+  local bs = {}
+  for r = 1, aa_rounds do
+    local ra = must(run({aa_bin}, {timeout_ms = TIMEOUT_MS, whole = 4000000, timing = true, want = "race: A/A run a"}))
+    if first_line(ra.out) ~= aa_oracle then fail("race_fib_roc: A/A run a wrong F(N)") end
+    local rb = must(run({aa_bin}, {timeout_ms = TIMEOUT_MS, whole = 4000000, timing = true, want = "race: A/A run b"}))
+    if first_line(rb.out) ~= aa_oracle then fail("race_fib_roc: A/A run b wrong F(N)") end
+    push(as, ra.ms)
+    push(bs, rb.ms)
+    push(ratios, rb.ms * 1000 // ra.ms)
+    print("A/A round " .. r .. ": a=" .. ra.ms .. " ms, b=" .. rb.ms .. " ms (b/a=" .. ratio_str(rb.ms, ra.ms) .. ")")
+  end
+  local aa_after = cpu1_jiffies()
+  local med_r = median(ratios)
+  print("A/A F(" .. aa_n .. ") median: a=" .. median(as) .. " ms, b=" .. median(bs) .. " ms, b/a=" .. (med_r // 1000) .. "." .. pad3(med_r % 1000) .. ", cpu1 steal=" .. steal_pct(aa_before, aa_after))
+end
+
+-- 3. Exact Callgrind counts at cg_n
+if cg_n > 0 then
+  print("=== callgrind exact counts at F(" .. cg_n .. ") ===")
+  local cg_cs = build_x86_contestants(work, cg_n, include_ocaml, roc_out)
+  for c in cg_cs do
+    local out_f = work .. "/cg_" .. c.name .. ".out"
+    local m = callgrind_summary(c.argv, out_f, "race: callgrind " .. c.name)
+    local ir = get(m, "Ir", 0)
+    local bc = get(m, "Bc", 0)
+    local bcm = get(m, "Bcm", 0)
+    local bi = get(m, "Bi", 0)
+    print(c.name .. ": Ir=" .. ir .. ", Bc=" .. bc .. ", Bcm=" .. bcm .. ", Bi=" .. bi)
+  end
+end
+
+-- 4. Interleaved wall/CPU time race on CPU 1
+print("=== interleaved race F(" .. n .. ") ===")
+local before = cpu1_jiffies()
+local all_walls = {}
+local all_cpus = {}
+for c in cs do
+  all_walls[c.name] = {}
+  all_cpus[c.name] = {}
+end
+for round = 1, rounds do
+  for c in cs do
+    local r = must(run(c.argv, {timeout_ms = TIMEOUT_MS, whole = 4000000, timing = true, want = c.want}))
+    local ok = first_line(r.out) == wanted
+    if not ok then fail("race_fib_roc: " .. c.name .. " F(" .. n .. ") WRONG") end
+    push(all_walls[c.name], r.ms)
+    push(all_cpus[c.name], r.cpu_ms)
+    print("round " .. round .. " " .. c.name .. ": " .. r.ms .. " ms wall, " .. r.cpu_ms .. " ms cpu, F(" .. n .. ") matched")
+  end
+end
+
+if settle then
+  for c in cs do
+    local meds = {median(all_walls[c.name])}
+    while not medians_agree(meds) and #meds < SETTLE_MEDIANS do
+      print(c.name .. ": settling medians " .. join(map_text(meds), ", ") .. " ms -> running " .. rounds .. " more")
+      local batch = {}
+      for round = 1, rounds do
+        local r = must(run(c.argv, {timeout_ms = TIMEOUT_MS, whole = 4000000, timing = true, want = c.want}))
+        if first_line(r.out) ~= wanted then fail("race_fib_roc: " .. c.name .. " WRONG") end
+        push(all_walls[c.name], r.ms)
+        push(all_cpus[c.name], r.cpu_ms)
+        push(batch, r.ms)
+      end
+      push(meds, median(batch))
+    end
+    local status = "UNSETTLED"
+    if medians_agree(meds) then status = "settled" end
+    print("summary " .. c.name .. ": " .. status .. ", median=" .. median(all_walls[c.name]) .. " ms wall (" .. median(all_cpus[c.name]) .. " ms cpu), batches=" .. join(map_text(meds), ","))
+  end
+else
+  for c in cs do
+    print("summary " .. c.name .. ": median=" .. median(all_walls[c.name]) .. " ms wall (" .. median(all_cpus[c.name]) .. " ms cpu)")
+  end
+end
+local after = cpu1_jiffies()
+print("cpu1 steal during race: " .. steal_pct(before, after))
+remove_tree(work)
