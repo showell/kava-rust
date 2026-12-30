@@ -1,0 +1,349 @@
+// rocco: one frame of Rocco's 3D game math, Braeden Foster's engine
+// (github.com/Pixelsprout/rocco-engine), in f64, run ROUNDS times: the rocco
+// race's kava contestant, beside its Roc twin rocco.roc. NODES poses form a
+// binary tree, node i's parent node (i - 1) / 2, and POINTS points, point j in
+// node j % NODES's space. A frame turns each node's local rotation by its spin
+// and normalises it, composes every world pose from its parent's, takes
+// between from each node's world position's direction to its axis turned by
+// its world rotation, and moves every point to the world. It prints the sum of
+// every frame's betweens' four components and moved points' three, times a
+// million, truncated toward zero: every operation is + - * /, sqrt or abs, in
+// rocco.roc's order, so the checksum is Roc's bit for bit.
+//
+// Parallel arrays are temporary: they stand in for records until kava has
+// them (q436), and then each routine will read as Rocco's does, a vector and a
+// rotation each a record. Until then a vector is 3 numbers at a stride of 3 in
+// an f64[] and a rotation 4 at a stride of 4 (x, y, z, then w at offset W),
+// and a routine that gives one writes it into an out-array at an index passed
+// in. The rule: a routine's output never overlaps an input it has still to
+// read, and each call site's arrays follow it. The stand-in allows states this
+// program can't mean, the price until records: an index that isn't a multiple
+// of 3 or 4, a positions array and a rotations array of different lengths, one
+// array passed as both input and output, and a scratch slot read after a
+// nested call overwrote it.
+//
+// The frame steps and the scene reach the scene's and the poses' arrays
+// directly, and each routine its own scratch arrays; every other array a
+// routine reads or writes is a parameter.
+//
+// A frame is one function holding its four loops in a row, as rocco.roc's
+// frame is, with Roc's one running sum a frame from 0, added to the total.
+
+const ROUNDS: i64 = 40;
+const NODES: i64 = 63;
+const POINTS: i64 = 1000;
+
+// The strides, and a rotation's w at offset W.
+const VECTOR: i64 = 3;
+const ROTATION: i64 = 4;
+const W: i64 = 3;
+
+// The Park-Miller generator: its first seed, multiplier and modulus (every
+// product is below 2^46), and half its range, which unitOf divides by.
+const FIRST_SEED: i64 = 20261128;
+const MULTIPLIER: i64 = 16807;
+const MODULUS: i64 = 2147483647;
+const HALF_RANGE: f64 = 1073741823.5;
+
+// The draws a node takes and where its vectors sit in them, and a point's.
+const NODE_DRAWS: i64 = 15;
+const DRAWN_FROM: i64 = 3;
+const DRAWN_TO: i64 = 6;
+const DRAWN_NUDGE: i64 = 9;
+const DRAWN_AXIS: i64 = 12;
+const POINT_DRAWS: i64 = 3;
+
+// A spin's nudge, between's cutoff for opposite vectors and its test for a
+// side axis, and the checksum's scale.
+const NUDGE: f64 = 0.05;
+const OPPOSITE: f64 = 0.000001;
+const SIDE_CUTOFF: f64 = 0.9;
+const MILLION: f64 = 1000000.0;
+
+// The scene and the poses, each NODES entries but points' POINTS: vectors at
+// stride 3, rotations at stride 4.
+const local_positions: f64[] = [];
+const local_rotations: f64[] = [];
+const world_positions: f64[] = [];
+const world_rotations: f64[] = [];
+const spins: f64[] = [];
+const axes: f64[] = [];
+const points: f64[] = [];
+
+// The scratch, one array for each intermediate a routine needs at once, each
+// one vector (length 3) or one rotation (length 4). draws' latest numbers:
+const drawn: f64[] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+// The scene's vectors and its turn:
+const scene_from: f64[] = [0.0, 0.0, 0.0];
+const scene_to: f64[] = [0.0, 0.0, 0.0];
+const scene_nudge: f64[] = [0.0, 0.0, 0.0];
+const scene_nudged_sum: f64[] = [0.0, 0.0, 0.0];
+const scene_nudged: f64[] = [0.0, 0.0, 0.0];
+const scene_axis: f64[] = [0.0, 0.0, 0.0];
+const scene_turn: f64[] = [0.0, 0.0, 0.0, 0.0];
+// between's: the side axis and its cross in the opposite case, and the cross
+// of from and to in the other:
+const side: f64[] = [0.0, 0.0, 0.0];
+const opposite_cross: f64[] = [0.0, 0.0, 0.0];
+const between_cross: f64[] = [0.0, 0.0, 0.0];
+// rotate's steps: the axis part crossed with the vector, that doubled, the
+// doubled scaled by w and crossed with the axis part, and those two's sum:
+const rotate_cross: f64[] = [0.0, 0.0, 0.0];
+const twice_cross: f64[] = [0.0, 0.0, 0.0];
+const twice_scaled: f64[] = [0.0, 0.0, 0.0];
+const twice_crossed: f64[] = [0.0, 0.0, 0.0];
+const rotate_sum: f64[] = [0.0, 0.0, 0.0];
+// compose's child position turned by the parent's rotation:
+const compose_rotated: f64[] = [0.0, 0.0, 0.0];
+// Step A's turn before normalising:
+const frame_turn: f64[] = [0.0, 0.0, 0.0, 0.0];
+// Step C's two vectors and their between:
+const between_from: f64[] = [0.0, 0.0, 0.0];
+const between_to: f64[] = [0.0, 0.0, 0.0];
+const between_turn: f64[] = [0.0, 0.0, 0.0, 0.0];
+// Step D's point turned, then moved:
+const moved_turned: f64[] = [0.0, 0.0, 0.0];
+const moved: f64[] = [0.0, 0.0, 0.0];
+
+// RoccoVector: Rocco's Vec3.
+
+// left + right, one axis at a time.
+function vectorAdd(left: f64[], left_at: i64, right: f64[], right_at: i64, out: f64[], out_at: i64): void {
+  out[out_at] = left[left_at] + right[right_at];
+  out[out_at + 1] = left[left_at + 1] + right[right_at + 1];
+  out[out_at + 2] = left[left_at + 2] + right[right_at + 2];
+}
+
+// Each axis times factor.
+function vectorScale(vector: f64[], vector_at: i64, factor: f64, out: f64[], out_at: i64): void {
+  out[out_at] = vector[vector_at] * factor;
+  out[out_at + 1] = vector[vector_at + 1] * factor;
+  out[out_at + 2] = vector[vector_at + 2] * factor;
+}
+
+function vectorDot(left: f64[], left_at: i64, right: f64[], right_at: i64): f64 {
+  return left[left_at] * right[right_at] + left[left_at + 1] * right[right_at + 1] + left[left_at + 2] * right[right_at + 2];
+}
+
+// Right-handed: the cross of x and y is z.
+function vectorCross(left: f64[], left_at: i64, right: f64[], right_at: i64, out: f64[], out_at: i64): void {
+  out[out_at] = left[left_at + 1] * right[right_at + 2] - left[left_at + 2] * right[right_at + 1];
+  out[out_at + 1] = left[left_at + 2] * right[right_at] - left[left_at] * right[right_at + 2];
+  out[out_at + 2] = left[left_at] * right[right_at + 1] - left[left_at + 1] * right[right_at];
+}
+
+function vectorLength(vector: f64[], vector_at: i64): f64 {
+  return sqrt(vectorDot(vector, vector_at, vector, vector_at));
+}
+
+// Length 1 in the same direction; zero stays zero.
+function vectorNormalize(vector: f64[], vector_at: i64, out: f64[], out_at: i64): void {
+  const size: f64 = vectorLength(vector, vector_at);
+  if (size == 0.0) {
+    out[out_at] = 0.0;
+    out[out_at + 1] = 0.0;
+    out[out_at + 2] = 0.0;
+  } else {
+    vectorScale(vector, vector_at, 1.0 / size, out, out_at);
+  }
+}
+
+// RoccoRotation: Rocco's Quat.
+
+// The two turns as one: inner first, then outer.
+function rotationMultiply(outer: f64[], outer_at: i64, inner: f64[], inner_at: i64, out: f64[], out_at: i64): void {
+  out[out_at] = outer[outer_at + W] * inner[inner_at] + outer[outer_at] * inner[inner_at + W] + outer[outer_at + 1] * inner[inner_at + 2] - outer[outer_at + 2] * inner[inner_at + 1];
+  out[out_at + 1] = outer[outer_at + W] * inner[inner_at + 1] - outer[outer_at] * inner[inner_at + 2] + outer[outer_at + 1] * inner[inner_at + W] + outer[outer_at + 2] * inner[inner_at];
+  out[out_at + 2] = outer[outer_at + W] * inner[inner_at + 2] + outer[outer_at] * inner[inner_at + 1] - outer[outer_at + 1] * inner[inner_at] + outer[outer_at + 2] * inner[inner_at + W];
+  out[out_at + W] = outer[outer_at + W] * inner[inner_at + W] - outer[outer_at] * inner[inner_at] - outer[outer_at + 1] * inner[inner_at + 1] - outer[outer_at + 2] * inner[inner_at + 2];
+}
+
+// between's first branch, from and to opposite: a half turn about an axis
+// square to from.
+function betweenOpposite(from: f64[], from_at: i64, out: f64[], out_at: i64): void {
+  if (abs(from[from_at]) < SIDE_CUTOFF) {
+    side[0] = 1.0;
+    side[1] = 0.0;
+    side[2] = 0.0;
+  } else {
+    side[0] = 0.0;
+    side[1] = 0.0;
+    side[2] = 1.0;
+  }
+  vectorCross(from, from_at, side, 0, opposite_cross, 0);
+  vectorNormalize(opposite_cross, 0, out, out_at);
+  out[out_at + W] = 0.0;
+}
+
+// between's second branch: Rocco's one sum, left to right, its first three
+// terms named crossed_squared.
+function betweenTurn(from: f64[], from_at: i64, to: f64[], to_at: i64, scalar: f64, out: f64[], out_at: i64): void {
+  vectorCross(from, from_at, to, to_at, between_cross, 0);
+  const crossed_squared: f64 = between_cross[0] * between_cross[0] + between_cross[1] * between_cross[1] + between_cross[2] * between_cross[2];
+  const norm: f64 = sqrt(crossed_squared + scalar * scalar);
+  out[out_at] = between_cross[0] / norm;
+  out[out_at + 1] = between_cross[1] / norm;
+  out[out_at + 2] = between_cross[2] / norm;
+  out[out_at + W] = scalar / norm;
+}
+
+// The shortest turn that sends from to to, both unit length.
+function rotationBetween(from: f64[], from_at: i64, to: f64[], to_at: i64, out: f64[], out_at: i64): void {
+  const scalar: f64 = 1.0 + vectorDot(from, from_at, to, to_at);
+  if (scalar < OPPOSITE) {
+    betweenOpposite(from, from_at, out, out_at);
+  } else {
+    betweenTurn(from, from_at, to, to_at, scalar, out, out_at);
+  }
+}
+
+// vector turned by turn, which must be unit length; turn's first three
+// numbers are its axis part.
+function rotationRotate(vector: f64[], vector_at: i64, turn: f64[], turn_at: i64, out: f64[], out_at: i64): void {
+  vectorCross(turn, turn_at, vector, vector_at, rotate_cross, 0);
+  vectorScale(rotate_cross, 0, 2.0, twice_cross, 0);
+  vectorScale(twice_cross, 0, turn[turn_at + W], twice_scaled, 0);
+  vectorCross(turn, turn_at, twice_cross, 0, twice_crossed, 0);
+  vectorAdd(twice_scaled, 0, twice_crossed, 0, rotate_sum, 0);
+  vectorAdd(vector, vector_at, rotate_sum, 0, out, out_at);
+}
+
+// Not Rocco's: RoccoVector's normalize over a rotation's four numbers, zero
+// giving the identity.
+function normalizedTurn(turn: f64[], turn_at: i64, out: f64[], out_at: i64): void {
+  const size: f64 = sqrt(turn[turn_at] * turn[turn_at] + turn[turn_at + 1] * turn[turn_at + 1] + turn[turn_at + 2] * turn[turn_at + 2] + turn[turn_at + W] * turn[turn_at + W]);
+  if (size == 0.0) {
+    out[out_at] = 0.0;
+    out[out_at + 1] = 0.0;
+    out[out_at + 2] = 0.0;
+    out[out_at + W] = 1.0;
+  } else {
+    out[out_at] = turn[turn_at] / size;
+    out[out_at + 1] = turn[turn_at + 1] / size;
+    out[out_at + 2] = turn[turn_at + 2] / size;
+    out[out_at + W] = turn[turn_at + W] / size;
+  }
+}
+
+// RoccoPose: Rocco's Pose, a position and a rotation at one node's index in
+// a positions array and a rotations array.
+
+// The world pose of child, given in parent's space: it turns by the child's
+// rotation first, then by the parent's.
+function poseCompose(parent_positions: f64[], parent_rotations: f64[], parent: i64, child_positions: f64[], child_rotations: f64[], child: i64, out_positions: f64[], out_rotations: f64[], out: i64): void {
+  rotationRotate(child_positions, child * VECTOR, parent_rotations, parent * ROTATION, compose_rotated, 0);
+  vectorAdd(parent_positions, parent * VECTOR, compose_rotated, 0, out_positions, out * VECTOR);
+  rotationMultiply(parent_rotations, parent * ROTATION, child_rotations, child * ROTATION, out_rotations, out * ROTATION);
+}
+
+// The scene.
+
+// The generator's next seed, and a seed as a number from -1 up to 1.
+function nextSeed(seed: i64): i64 {
+  return seed * MULTIPLIER % MODULUS;
+}
+
+function unitOf(seed: i64): f64 {
+  return to_f64(seed) / HALF_RANGE - 1.0;
+}
+
+// The next count numbers of the generator from seed into drawn, and the seed
+// after.
+function draws(seed: i64, count: i64): i64 {
+  let next: i64 = seed;
+  for (const k of range(0, count)) {
+    next = nextSeed(next);
+    drawn[k] = unitOf(next);
+  }
+  return next;
+}
+
+function pushVector(vectors: f64[], vector: f64[], vector_at: i64): void {
+  vectors.push(vector[vector_at]);
+  vectors.push(vector[vector_at + 1]);
+  vectors.push(vector[vector_at + 2]);
+}
+
+function pushRotation(rotations: f64[], rotation: f64[], rotation_at: i64): void {
+  rotations.push(rotation[rotation_at]);
+  rotations.push(rotation[rotation_at + 1]);
+  rotations.push(rotation[rotation_at + 2]);
+  rotations.push(rotation[rotation_at + W]);
+}
+
+// A frame, as rocco.roc's: its four loops in a row, one running sum from 0.
+function frame(): f64 {
+  // A: each local rotation turned by its spin and normalised; its position kept.
+  for (const i of range(0, NODES)) {
+    rotationMultiply(local_rotations, i * ROTATION, spins, i * ROTATION, frame_turn, 0);
+    normalizedTurn(frame_turn, 0, local_rotations, i * ROTATION);
+  }
+  // B: the root's world pose is its local one, and every other's is composed
+  // from its parent's.
+  world_positions[0] = local_positions[0];
+  world_positions[1] = local_positions[1];
+  world_positions[2] = local_positions[2];
+  world_rotations[0] = local_rotations[0];
+  world_rotations[1] = local_rotations[1];
+  world_rotations[2] = local_rotations[2];
+  world_rotations[W] = local_rotations[W];
+  for (const i of range(1, NODES)) {
+    poseCompose(world_positions, world_rotations, (i - 1) / 2, local_positions, local_rotations, i, world_positions, world_rotations, i);
+  }
+  // C: each between's four components added to the frame's sum.
+  let sum: f64 = 0.0;
+  for (const i of range(0, NODES)) {
+    vectorNormalize(world_positions, i * VECTOR, between_from, 0);
+    rotationRotate(axes, i * VECTOR, world_rotations, i * ROTATION, between_to, 0);
+    rotationBetween(between_from, 0, between_to, 0, between_turn, 0);
+    sum = sum + between_turn[0] + between_turn[1] + between_turn[2] + between_turn[W];
+  }
+  // D: each moved point's three numbers added to the same sum.
+  for (const j of range(0, POINTS)) {
+    const node: i64 = j % NODES;
+    rotationRotate(points, j * VECTOR, world_rotations, node * ROTATION, moved_turned, 0);
+    vectorAdd(world_positions, node * VECTOR, moved_turned, 0, moved, 0);
+    sum = sum + moved[0] + moved[1] + moved[2];
+  }
+  return sum;
+}
+
+// The scene: each node's local pose, spin and axis, then every point, drawn
+// in rocco.roc's order. The worlds start as zeros, since a frame writes every
+// world before it reads one.
+let seed: i64 = FIRST_SEED;
+for (const i of range(0, NODES)) {
+  seed = draws(seed, NODE_DRAWS);
+  pushVector(local_positions, drawn, 0);
+  vectorNormalize(drawn, DRAWN_FROM, scene_from, 0);
+  vectorNormalize(drawn, DRAWN_TO, scene_to, 0);
+  rotationBetween(scene_from, 0, scene_to, 0, scene_turn, 0);
+  pushRotation(local_rotations, scene_turn, 0);
+  vectorScale(drawn, DRAWN_NUDGE, NUDGE, scene_nudge, 0);
+  vectorAdd(scene_to, 0, scene_nudge, 0, scene_nudged_sum, 0);
+  vectorNormalize(scene_nudged_sum, 0, scene_nudged, 0);
+  rotationBetween(scene_to, 0, scene_nudged, 0, scene_turn, 0);
+  pushRotation(spins, scene_turn, 0);
+  vectorNormalize(drawn, DRAWN_AXIS, scene_axis, 0);
+  pushVector(axes, scene_axis, 0);
+}
+for (const j of range(0, POINTS)) {
+  seed = draws(seed, POINT_DRAWS);
+  pushVector(points, drawn, 0);
+}
+for (const i of range(0, NODES)) {
+  world_positions.push(0.0);
+  world_positions.push(0.0);
+  world_positions.push(0.0);
+  world_rotations.push(0.0);
+  world_rotations.push(0.0);
+  world_rotations.push(0.0);
+  world_rotations.push(0.0);
+}
+
+// The frames, and the checksum.
+let total: f64 = 0.0;
+for (const round of range(0, ROUNDS)) {
+  total = total + frame();
+}
+print_line(truncate_to_i64(total * MILLION));

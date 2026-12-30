@@ -1,0 +1,10 @@
+// Twelve marks around a clock face of radius 100, one an hour from 12
+// o'clock, each as how far right and how far up it sits from the middle.
+const MARKS: i64 = 12;
+const RADIUS: f64 = 100.0;
+const SIX: f64 = 6.0;
+for (const i of range(0, MARKS)) {
+  const angle: f64 = to_f64(i) * PI / SIX;
+  print_line(RADIUS * sin(angle));
+  print_line(RADIUS * cos(angle));
+}
