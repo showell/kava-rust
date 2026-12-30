@@ -1,19 +1,29 @@
-use kava_vocab::{expect_prefix, Id, Trap, DEPTH_LIMIT};
+use kava_vocab::{expect_prefix, Id, ScalarType, Trap, DEPTH_LIMIT};
 
 use crate::arith::{emit_binary, emit_branch_if_false, emit_load_rbp_slot, emit_store_rbp_slot};
 use crate::arrays;
 use crate::elf::DATA_VADDR;
 use crate::encode::CodeBuf;
+use crate::f64;
 use crate::ir::{Instr, Program, SlotOrHeader};
 
 struct EmitCtx<'a> {
     func_labels: &'a [usize],
     print_signed: usize,
     print_unsigned: usize,
+    print_f64: usize,
     alloc_label: usize,
     push_label: usize,
     trap_labels: &'a [usize],
     data_blobs: Vec<(usize, Vec<u8>)>,
+}
+
+fn print_label_for(ty: ScalarType, ctx: &EmitCtx<'_>) -> usize {
+    match ty {
+        ScalarType::F64 => ctx.print_f64,
+        ScalarType::Int(it) if it.is_signed() => ctx.print_signed,
+        ScalarType::Int(_) => ctx.print_unsigned,
+    }
 }
 
 fn emit_write_literal(buf: &mut CodeBuf, fd: u32, text: &[u8], data_blobs: &mut Vec<(usize, Vec<u8>)>) {
@@ -47,6 +57,22 @@ fn emit_instrs(buf: &mut CodeBuf, instrs: &[Instr], arr_base_slot: u32, ctx: &mu
                 rhs_slot,
             } => {
                 emit_binary(buf, *op, *ty, *lhs_slot, *rhs_slot, ctx.trap_labels);
+            }
+            Instr::F64Binary {
+                op,
+                lhs_slot,
+                rhs_slot,
+            } => {
+                f64::emit_f64_binary(buf, *op, *lhs_slot, *rhs_slot);
+            }
+            Instr::F64Negate { val_slot } => {
+                f64::emit_f64_negate(buf, *val_slot);
+            }
+            Instr::Sqrt { val_slot } => {
+                f64::emit_f64_sqrt(buf, *val_slot);
+            }
+            Instr::ToF64 { from, val_slot } => {
+                f64::emit_to_f64(buf, *from, *val_slot);
             }
             Instr::InitArray {
                 id,
@@ -193,7 +219,7 @@ fn emit_instrs(buf: &mut CodeBuf, instrs: &[Instr], arr_base_slot: u32, ctx: &mu
             } => {
                 let fail_label = buf.new_label();
                 let ok_label = buf.new_label();
-                let print_fn = if ty.is_signed() { ctx.print_signed } else { ctx.print_unsigned };
+                let print_fn = print_label_for(*ty, ctx);
                 emit_branch_if_false(buf, *rel, *ty, *lhs_slot, *rhs_slot, fail_label);
                 buf.emit_rel32(&[0xe9], ok_label);
                 buf.bind_label(fail_label);
@@ -247,7 +273,7 @@ fn emit_instrs(buf: &mut CodeBuf, instrs: &[Instr], arr_base_slot: u32, ctx: &mu
                 }
             }
             Instr::CallPrint { ty, slot } => {
-                let print_fn = if ty.is_signed() { ctx.print_signed } else { ctx.print_unsigned };
+                let print_fn = print_label_for(*ty, ctx);
                 emit_load_rbp_slot(buf, *slot);
                 buf.emit_bytes(&[0xbf]); buf.emit_u32(1);
                 buf.emit_bytes(&[0x41, 0xb9]); buf.emit_u32(1);
@@ -312,6 +338,7 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
     let func_labels: Vec<usize> = (0..program.funcs.len()).map(|_| buf.new_label()).collect();
     let print_signed = buf.new_label();
     let print_unsigned = buf.new_label();
+    let print_f64 = buf.new_label();
     let alloc_label = buf.new_label();
     let push_label = buf.new_label();
     let trap_labels: Vec<usize> = Trap::ALL.iter().map(|_| buf.new_label()).collect();
@@ -319,6 +346,7 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
         func_labels: &func_labels,
         print_signed,
         print_unsigned,
+        print_f64,
         alloc_label,
         push_label,
         trap_labels: &trap_labels,
@@ -369,6 +397,10 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
 
     buf.bind_label(print_unsigned);
     emit_print_int_body(&mut buf, false);
+    buf.emit_bytes(&[0xc3]);
+
+    buf.bind_label(print_f64);
+    f64::emit_print_f64_body(&mut buf, &mut ctx.data_blobs);
     buf.emit_bytes(&[0xc3]);
 
     buf.bind_label(alloc_label);

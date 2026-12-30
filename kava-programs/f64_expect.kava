@@ -1,0 +1,10 @@
+// expect compares f64s with each relation; every expect here holds.
+const ROOT: f64 = sqrt(2.0);
+const HALF: f64 = 0.5;
+expect ROOT * ROOT != 2.0;
+expect HALF + HALF == 1.0;
+expect ROOT > 1.0;
+expect ROOT < 2.0;
+expect HALF <= HALF;
+expect HALF >= 0.0;
+print_line(ROOT);

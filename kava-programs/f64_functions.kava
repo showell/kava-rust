@@ -1,0 +1,23 @@
+// f64 parameters and returns sit between integer parameters: an f64
+// function is called inside an f64 expression and recurses, and a void
+// function takes an f64.
+function scaled(count: u8, factor: f64, offset: i64): f64 {
+  return to_f64(count) * factor + to_f64(offset);
+}
+function power(base: f64, times: u8): f64 {
+  if (times == 0) {
+    return 1.0;
+  }
+  return base * power(base, times - 1);
+}
+function show(label: i64, value: f64): void {
+  print_line(label);
+  print_line(value);
+}
+const THREE: u8 = 3;
+const HALF: f64 = 0.5;
+const TEN: i64 = 10;
+print_line(scaled(THREE, HALF, TEN));
+print_line(scaled(THREE, HALF, TEN) / 2.0 + 1.0);
+print_line(power(HALF, THREE));
+show(TEN, sqrt(2.0));

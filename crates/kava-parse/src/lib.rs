@@ -1,25 +1,26 @@
 #![deny(dead_code, unused, unreachable_patterns)]
 
-use kava_lex::{Kind, Magnitude, Position, Punctuation, Token, Tokens, TypeWord};
+use kava_lex::{F64Literal, Kind, Magnitude, Position, Punctuation, Token, Tokens, TypeWord};
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
-pub enum IntType {
+pub enum ScalarType {
     U8,
     U32,
     I32,
     U64,
     I64,
+    F64,
 }
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum TypeSpec {
-    Int(IntType),
-    Array(IntType),
+    Scalar(ScalarType),
+    Array(ScalarType),
 }
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum ReturnType {
-    Int(IntType),
+    Scalar(ScalarType),
     Void,
 }
 
@@ -45,6 +46,8 @@ pub enum Relation {
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum Expr {
     Integer(Magnitude, Position),
+    F64(F64Literal, Position),
+    Negate(Box<Expr>, Position),
     Name(String, Position),
     Binary {
         op: BinOp,
@@ -104,19 +107,19 @@ pub enum Stmt {
     Const {
         name: String,
         name_at: Position,
-        ty: IntType,
+        ty: ScalarType,
         value: Expr,
     },
     ConstArray {
         name: String,
         name_at: Position,
-        elem_ty: IntType,
+        elem_ty: ScalarType,
         elements: Vec<Expr>,
     },
     Let {
         name: String,
         name_at: Position,
-        ty: IntType,
+        ty: ScalarType,
         value: Expr,
     },
     Assign {
@@ -229,43 +232,47 @@ impl<'a> Parser<'a> {
         self.expect_kind(Kind::Punctuation(want), label)
     }
 
-    fn expect_int_type(&mut self) -> Result<IntType, Refusal> {
+    fn expect_scalar_type(&mut self) -> Result<ScalarType, Refusal> {
         match self.peek() {
             Some(tok) => match tok.kind {
                 Kind::Type(TypeWord::U8) => {
                     self.pos += 1;
-                    Ok(IntType::U8)
+                    Ok(ScalarType::U8)
                 }
                 Kind::Type(TypeWord::U32) => {
                     self.pos += 1;
-                    Ok(IntType::U32)
+                    Ok(ScalarType::U32)
                 }
                 Kind::Type(TypeWord::I32) => {
                     self.pos += 1;
-                    Ok(IntType::I32)
+                    Ok(ScalarType::I32)
                 }
                 Kind::Type(TypeWord::U64) => {
                     self.pos += 1;
-                    Ok(IntType::U64)
+                    Ok(ScalarType::U64)
                 }
                 Kind::Type(TypeWord::I64) => {
                     self.pos += 1;
-                    Ok(IntType::I64)
+                    Ok(ScalarType::I64)
+                }
+                Kind::Type(TypeWord::F64) => {
+                    self.pos += 1;
+                    Ok(ScalarType::F64)
                 }
                 _ => Err(Refusal::Expected {
-                    expected: "an integer type",
+                    expected: "a type",
                     at: tok.at,
                 }),
             },
             None => Err(Refusal::Expected {
-                expected: "an integer type",
+                expected: "a type",
                 at: self.end_at,
             }),
         }
     }
 
     fn expect_type_spec(&mut self) -> Result<TypeSpec, Refusal> {
-        let ty = self.expect_int_type()?;
+        let ty = self.expect_scalar_type()?;
         if matches!(
             self.peek(),
             Some(Token {
@@ -277,7 +284,7 @@ impl<'a> Parser<'a> {
             self.expect_punct(Punctuation::CloseBracket, "`]`")?;
             Ok(TypeSpec::Array(ty))
         } else {
-            Ok(TypeSpec::Int(ty))
+            Ok(TypeSpec::Scalar(ty))
         }
     }
 
@@ -315,7 +322,7 @@ impl<'a> Parser<'a> {
             self.pos += 1;
             Ok(ReturnType::Void)
         } else {
-            Ok(ReturnType::Int(self.expect_int_type()?))
+            Ok(ReturnType::Scalar(self.expect_scalar_type()?))
         }
     }
 
@@ -374,6 +381,12 @@ impl<'a> Parser<'a> {
                 Kind::Integer(n) => {
                     self.pos += 1;
                     Ok(Expr::Integer(*n, tok.at))
+                }
+                Kind::F64(f) => {
+                    let f = f.clone();
+                    let at = tok.at;
+                    self.pos += 1;
+                    Ok(Expr::F64(f, at))
                 }
                 Kind::Name(name) => {
                     let name = name.clone();
@@ -440,8 +453,23 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn parse_unary(&mut self) -> Result<Expr, Refusal> {
+        if let Some(Token {
+            kind: Kind::Punctuation(Punctuation::Minus),
+            at,
+        }) = self.peek()
+        {
+            let at = *at;
+            self.pos += 1;
+            let inner = self.parse_unary()?;
+            Ok(Expr::Negate(Box::new(inner), at))
+        } else {
+            self.parse_atom()
+        }
+    }
+
     fn parse_multiplicative(&mut self) -> Result<Expr, Refusal> {
-        let mut left = self.parse_atom()?;
+        let mut left = self.parse_unary()?;
         loop {
             let (op, at) = match self.peek() {
                 Some(Token {
@@ -459,7 +487,7 @@ impl<'a> Parser<'a> {
                 _ => break,
             };
             self.pos += 1;
-            let right = self.parse_atom()?;
+            let right = self.parse_unary()?;
             left = Expr::Binary {
                 op,
                 left: Box::new(left),
@@ -653,7 +681,7 @@ impl<'a> Parser<'a> {
                 let (name, name_at) = self.expect_name("a name after `const`")?;
                 self.expect_punct(Punctuation::Colon, "`:`")?;
                 match self.expect_type_spec()? {
-                    TypeSpec::Int(ty) => {
+                    TypeSpec::Scalar(ty) => {
                         self.expect_punct(Punctuation::Equals, "`=`")?;
                         let value = self.parse_expr()?;
                         self.expect_punct(Punctuation::Semicolon, "`;`")?;
@@ -681,7 +709,7 @@ impl<'a> Parser<'a> {
                 self.pos += 1;
                 let (name, name_at) = self.expect_name("a name after `let`")?;
                 self.expect_punct(Punctuation::Colon, "`:`")?;
-                let ty = self.expect_int_type()?;
+                let ty = self.expect_scalar_type()?;
                 self.expect_punct(Punctuation::Equals, "`=`")?;
                 let value = self.parse_expr()?;
                 self.expect_punct(Punctuation::Semicolon, "`;`")?;

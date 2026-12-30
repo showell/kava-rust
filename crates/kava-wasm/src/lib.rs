@@ -2,6 +2,7 @@
 
 mod arith;
 mod emit;
+mod f64_print;
 mod leb;
 mod routines;
 

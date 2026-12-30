@@ -1,18 +1,19 @@
 use kava_lower::ArrayRef;
-use kava_vocab::{Id, IntegerType};
+use kava_vocab::{Id, IntegerType, ScalarType};
 
 use crate::arith::emit_load_rbp_slot;
 use crate::elf::{DATA_VADDR, HEAP_BYTES};
 use crate::encode::CodeBuf;
+use crate::f64::ARRAY_HEADERS_OFFSET;
 
 pub(crate) const ARRAY_HEADER_BYTES: u64 = 24; // [ptr: u64, len: u64, cap: u64]
 
 pub(crate) fn array_header_vaddr(id_index: usize) -> u64 {
-    DATA_VADDR + 8 + (id_index as u64) * ARRAY_HEADER_BYTES
+    DATA_VADDR + ARRAY_HEADERS_OFFSET + (id_index as u64) * ARRAY_HEADER_BYTES
 }
 
 pub(crate) fn heap_start_vaddr(array_count: usize) -> u64 {
-    DATA_VADDR + 8 + (array_count as u64) * ARRAY_HEADER_BYTES
+    DATA_VADDR + ARRAY_HEADERS_OFFSET + (array_count as u64) * ARRAY_HEADER_BYTES
 }
 
 // Loads header pointer into rbx.
@@ -35,7 +36,7 @@ pub(crate) fn emit_load_header_rbx(buf: &mut CodeBuf, array: ArrayRef, arr_base_
 pub(crate) fn emit_elem_addr_rdi(
     buf: &mut CodeBuf,
     array: ArrayRef,
-    elem_ty: IntegerType,
+    elem_ty: ScalarType,
     idx_slot: u32,
     arr_base_slot: u32,
     oob_label: usize,
@@ -49,20 +50,24 @@ pub(crate) fn emit_elem_addr_rdi(
     buf.emit_bytes(&[0x48, 0x01, 0xc7]); // add rdi, rax
 }
 
-pub(crate) fn emit_elem_load_rax(buf: &mut CodeBuf, elem_ty: IntegerType) {
+pub(crate) fn emit_elem_load_rax(buf: &mut CodeBuf, elem_ty: ScalarType) {
     match elem_ty {
-        IntegerType::U8 => buf.emit_bytes(&[0x48, 0x0f, 0xb6, 0x07]), // movzx rax, byte [rdi]
-        IntegerType::U32 => buf.emit_bytes(&[0x8b, 0x07]), // mov eax, [rdi] (zero-ext)
-        IntegerType::I32 => buf.emit_bytes(&[0x48, 0x63, 0x07]), // movsxd rax, [rdi] (sign-ext)
-        IntegerType::U64 | IntegerType::I64 => buf.emit_bytes(&[0x48, 0x8b, 0x07]), // mov rax, [rdi]
+        ScalarType::Int(IntegerType::U8) => buf.emit_bytes(&[0x48, 0x0f, 0xb6, 0x07]), // movzx rax, byte [rdi]
+        ScalarType::Int(IntegerType::U32) => buf.emit_bytes(&[0x8b, 0x07]), // mov eax, [rdi]
+        ScalarType::Int(IntegerType::I32) => buf.emit_bytes(&[0x48, 0x63, 0x07]), // movsxd rax, [rdi]
+        ScalarType::Int(IntegerType::U64 | IntegerType::I64) | ScalarType::F64 => {
+            buf.emit_bytes(&[0x48, 0x8b, 0x07])
+        } // mov rax, [rdi]
     }
 }
 
-pub(crate) fn emit_elem_store_rax(buf: &mut CodeBuf, elem_ty: IntegerType) {
+pub(crate) fn emit_elem_store_rax(buf: &mut CodeBuf, elem_ty: ScalarType) {
     match elem_ty {
-        IntegerType::U8 => buf.emit_bytes(&[0x88, 0x07]), // mov [rdi], al
-        IntegerType::U32 | IntegerType::I32 => buf.emit_bytes(&[0x89, 0x07]), // mov [rdi], eax
-        IntegerType::U64 | IntegerType::I64 => buf.emit_bytes(&[0x48, 0x89, 0x07]), // mov [rdi], rax
+        ScalarType::Int(IntegerType::U8) => buf.emit_bytes(&[0x88, 0x07]), // mov [rdi], al
+        ScalarType::Int(IntegerType::U32 | IntegerType::I32) => buf.emit_bytes(&[0x89, 0x07]), // mov [rdi], eax
+        ScalarType::Int(IntegerType::U64 | IntegerType::I64) | ScalarType::F64 => {
+            buf.emit_bytes(&[0x48, 0x89, 0x07])
+        } // mov [rdi], rax
     }
 }
 

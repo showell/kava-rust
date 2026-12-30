@@ -1,5 +1,5 @@
 use kava_lower::{ArrayGlobalId, ArrayRef, FuncId};
-use kava_vocab::{BinOp, IntegerType, Relation};
+use kava_vocab::{BinOp, F64Op, IntegerType, Relation, ScalarType};
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub(crate) enum SlotOrHeader {
@@ -18,14 +18,22 @@ pub(crate) enum Instr {
         lhs_slot: u32,
         rhs_slot: u32,
     },
+    F64Binary {
+        op: F64Op,
+        lhs_slot: u32,
+        rhs_slot: u32,
+    },
+    F64Negate { val_slot: u32 },
+    Sqrt { val_slot: u32 },
+    ToF64 { from: IntegerType, val_slot: u32 },
     InitArray {
         id: ArrayGlobalId,
-        elem_ty: IntegerType,
+        elem_ty: ScalarType,
         elem_slots: Vec<u32>,
     },
     ArrayGet {
         array: ArrayRef,
-        elem_ty: IntegerType,
+        elem_ty: ScalarType,
         idx_slot: u32,
     },
     ArrayLen {
@@ -33,18 +41,18 @@ pub(crate) enum Instr {
     },
     ArraySet {
         array: ArrayRef,
-        elem_ty: IntegerType,
+        elem_ty: ScalarType,
         idx_slot: u32,
         val_slot: u32,
     },
     ArrayPush {
         array: ArrayRef,
-        elem_ty: IntegerType,
+        elem_ty: ScalarType,
         val_slot: u32,
     },
     IfElse {
         rel: Relation,
-        ty: IntegerType,
+        ty: ScalarType,
         lhs_slot: u32,
         rhs_slot: u32,
         then_body: Vec<Instr>,
@@ -55,7 +63,7 @@ pub(crate) enum Instr {
     },
     IfStmt {
         rel: Relation,
-        ty: IntegerType,
+        ty: ScalarType,
         lhs_slot: u32,
         rhs_slot: u32,
         then_body: Vec<Instr>,
@@ -64,14 +72,14 @@ pub(crate) enum Instr {
     While {
         cond_body: Vec<Instr>,
         rel: Relation,
-        ty: IntegerType,
+        ty: ScalarType,
         lhs_slot: u32,
         rhs_slot: u32,
         body: Vec<Instr>,
     },
     Expect {
         rel: Relation,
-        ty: IntegerType,
+        ty: ScalarType,
         lhs_slot: u32,
         rhs_slot: u32,
         line: usize,
@@ -79,7 +87,7 @@ pub(crate) enum Instr {
     },
     Return { slot: Option<u32> },
     Call { func: FuncId, args: Vec<SlotOrHeader> },
-    CallPrint { ty: IntegerType, slot: u32 },
+    CallPrint { ty: ScalarType, slot: u32 },
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]

@@ -1,0 +1,7 @@
+// A while's condition compares f64s: doubling until past a limit.
+const LIMIT: f64 = 10.0;
+let x: f64 = 1.0;
+while (x < LIMIT) {
+  x = x * 2.0;
+  print_line(x);
+}

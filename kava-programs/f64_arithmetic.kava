@@ -1,0 +1,11 @@
+// f64 arithmetic rounds each result to the nearest f64: a tenth plus a fifth
+// is not quite three tenths.
+const TENTH: f64 = 0.1;
+const FIFTH: f64 = 0.2;
+const SEVEN: f64 = 7.0;
+const THREE: f64 = 3.0;
+print_line(TENTH + FIFTH);
+print_line(FIFTH - TENTH);
+print_line(SEVEN - THREE);
+print_line(SEVEN * THREE);
+print_line(SEVEN / THREE);

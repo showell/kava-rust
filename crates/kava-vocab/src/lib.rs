@@ -1,5 +1,9 @@
 #![deny(dead_code, unused, unreachable_patterns)]
 
+mod f64_text;
+
+pub use f64_text::{f64_text, LIMBS_OF_ANY_F64};
+
 use std::marker::PhantomData;
 
 pub trait Id: Copy + Eq {
@@ -130,6 +134,56 @@ impl IntegerType {
 }
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum ScalarType {
+    Int(IntegerType),
+    F64,
+}
+
+impl ScalarType {
+    pub const ALL: [ScalarType; 6] = [
+        ScalarType::Int(IntegerType::U8),
+        ScalarType::Int(IntegerType::U32),
+        ScalarType::Int(IntegerType::I32),
+        ScalarType::Int(IntegerType::U64),
+        ScalarType::Int(IntegerType::I64),
+        ScalarType::F64,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ScalarType::Int(ty) => ty.as_str(),
+            ScalarType::F64 => "f64",
+        }
+    }
+
+    pub fn is_f64(self) -> bool {
+        matches!(self, ScalarType::F64)
+    }
+
+    pub fn byte_size(self) -> u32 {
+        match self {
+            ScalarType::Int(ty) => ty.byte_size(),
+            ScalarType::F64 => 8,
+        }
+    }
+
+    pub fn tag(self) -> u8 {
+        match self {
+            ScalarType::Int(ty) => ty.tag(),
+            ScalarType::F64 => 6,
+        }
+    }
+
+    pub fn from_tag(tag: u8) -> Option<Self> {
+        if tag == 6 {
+            Some(ScalarType::F64)
+        } else {
+            IntegerType::from_tag(tag).map(ScalarType::Int)
+        }
+    }
+}
+
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum BinOp {
     Add,
     Sub,
@@ -156,6 +210,35 @@ impl BinOp {
             3 => Some(BinOp::Mul),
             4 => Some(BinOp::Div),
             5 => Some(BinOp::Rem),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum F64Op {
+    Add,
+    Sub,
+    Mul,
+    Div,
+}
+
+impl F64Op {
+    pub fn tag(self) -> u8 {
+        match self {
+            F64Op::Add => 1,
+            F64Op::Sub => 2,
+            F64Op::Mul => 3,
+            F64Op::Div => 4,
+        }
+    }
+
+    pub fn from_tag(tag: u8) -> Option<Self> {
+        match tag {
+            1 => Some(F64Op::Add),
+            2 => Some(F64Op::Sub),
+            3 => Some(F64Op::Mul),
+            4 => Some(F64Op::Div),
             _ => None,
         }
     }
@@ -329,6 +412,9 @@ mod tests {
             if !ty.is_signed() {
                 assert_eq!(ty.min_bits(), 0);
             }
+        }
+        for s in ScalarType::ALL {
+            assert_eq!(ScalarType::from_tag(s.tag()), Some(s));
         }
         for (i, trap) in Trap::ALL.iter().enumerate() {
             assert_eq!(trap.index(), i);

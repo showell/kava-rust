@@ -1,4 +1,4 @@
-use kava_vocab::{IntegerType, Trap};
+use kava_vocab::{ScalarType, Trap};
 
 use crate::leb::{
     call, encode_func_body, global_get, global_set, i32_const, i32_store, i32_store8, i64_const,
@@ -30,7 +30,8 @@ pub(crate) const GLOBAL_USER_BASE: u32 = 2;
 //   13: print_unsigned(val, fd, nl)
 //   14: alloc_bytes(bytes: i32) -> i32
 //   15: array_push(hdr: i32, elem_size: i32, val: i64) -> ()
-//   16..: user functions
+//   16: print_f64(bits, fd, nl)
+//   17..: user functions
 pub(crate) const FN_FD_WRITE: u32 = 0;
 pub(crate) const FN_PROC_EXIT: u32 = 1;
 pub(crate) const FN_TRAP_BASE: u32 = 2;
@@ -39,17 +40,18 @@ pub(crate) const FN_PRINT_SIGNED: u32 = FN_WRITE_BYTES + 1;
 pub(crate) const FN_PRINT_UNSIGNED: u32 = FN_WRITE_BYTES + 2;
 pub(crate) const FN_ALLOC_BYTES: u32 = FN_WRITE_BYTES + 3;
 pub(crate) const FN_ARRAY_PUSH: u32 = FN_WRITE_BYTES + 4;
-pub(crate) const FN_USER_BASE: u32 = FN_WRITE_BYTES + 5;
+pub(crate) const FN_PRINT_F64: u32 = FN_WRITE_BYTES + 5;
+pub(crate) const FN_USER_BASE: u32 = FN_WRITE_BYTES + 6;
 
 pub(crate) fn fn_trap(trap: Trap) -> u32 {
     FN_TRAP_BASE + u32::try_from(trap.index()).expect("trap index fits u32")
 }
 
-pub(crate) fn fn_print(ty: IntegerType) -> u32 {
-    if ty.is_signed() {
-        FN_PRINT_SIGNED
-    } else {
-        FN_PRINT_UNSIGNED
+pub(crate) fn fn_print(ty: ScalarType) -> u32 {
+    match ty {
+        ScalarType::F64 => FN_PRINT_F64,
+        ScalarType::Int(it) if it.is_signed() => FN_PRINT_SIGNED,
+        ScalarType::Int(_) => FN_PRINT_UNSIGNED,
     }
 }
 
@@ -63,22 +65,26 @@ pub(crate) fn i32_load(code: &mut Vec<u8>, offset: u32) {
     leb_u32(code, offset);
 }
 
-pub(crate) fn emit_elem_load(code: &mut Vec<u8>, ty: IntegerType) {
+pub(crate) fn emit_elem_load(code: &mut Vec<u8>, ty: ScalarType) {
     match ty {
-        IntegerType::U8 => code.push(0x31), // i64.load8_u
-        IntegerType::U32 => code.push(0x35), // i64.load32_u
-        IntegerType::I32 => code.push(0x34), // i64.load32_s
-        IntegerType::U64 | IntegerType::I64 => code.push(0x29), // i64.load
+        ScalarType::Int(kava_vocab::IntegerType::U8) => code.push(0x31), // i64.load8_u
+        ScalarType::Int(kava_vocab::IntegerType::U32) => code.push(0x35), // i64.load32_u
+        ScalarType::Int(kava_vocab::IntegerType::I32) => code.push(0x34), // i64.load32_s
+        ScalarType::Int(kava_vocab::IntegerType::U64 | kava_vocab::IntegerType::I64)
+        | ScalarType::F64 => code.push(0x29), // i64.load
     }
     leb_u32(code, 0); // align 1 (always safe)
     leb_u32(code, 0);
 }
 
-pub(crate) fn emit_elem_store(code: &mut Vec<u8>, ty: IntegerType) {
+pub(crate) fn emit_elem_store(code: &mut Vec<u8>, ty: ScalarType) {
     match ty {
-        IntegerType::U8 => code.push(0x3c), // i64.store8
-        IntegerType::U32 | IntegerType::I32 => code.push(0x3e), // i64.store32
-        IntegerType::U64 | IntegerType::I64 => code.push(0x37), // i64.store
+        ScalarType::Int(kava_vocab::IntegerType::U8) => code.push(0x3c), // i64.store8
+        ScalarType::Int(kava_vocab::IntegerType::U32 | kava_vocab::IntegerType::I32) => {
+            code.push(0x3e)
+        } // i64.store32
+        ScalarType::Int(kava_vocab::IntegerType::U64 | kava_vocab::IntegerType::I64)
+        | ScalarType::F64 => code.push(0x37), // i64.store
     }
     leb_u32(code, 0);
     leb_u32(code, 0);
@@ -257,7 +263,7 @@ pub(crate) fn build_array_push() -> Vec<u8> {
     local_get(&mut fixed, LEN);
     fixed.push(0x6a);
     local_get(&mut fixed, VAL);
-    emit_elem_store(&mut fixed, IntegerType::U8);
+    emit_elem_store(&mut fixed, ScalarType::Int(kava_vocab::IntegerType::U8));
     fixed.push(0x05);
     local_get(&mut fixed, ESZ);
     i32_const(&mut fixed, 4);
@@ -269,7 +275,7 @@ pub(crate) fn build_array_push() -> Vec<u8> {
     fixed.push(0x6c);
     fixed.push(0x6a);
     local_get(&mut fixed, VAL);
-    emit_elem_store(&mut fixed, IntegerType::U32);
+    emit_elem_store(&mut fixed, ScalarType::Int(kava_vocab::IntegerType::U32));
     fixed.push(0x05);
     local_get(&mut fixed, OLD_PTR);
     local_get(&mut fixed, LEN);
@@ -277,7 +283,7 @@ pub(crate) fn build_array_push() -> Vec<u8> {
     fixed.push(0x6c);
     fixed.push(0x6a);
     local_get(&mut fixed, VAL);
-    emit_elem_store(&mut fixed, IntegerType::U64);
+    emit_elem_store(&mut fixed, ScalarType::Int(kava_vocab::IntegerType::U64));
     fixed.push(0x0b);
     fixed.push(0x0b);
 

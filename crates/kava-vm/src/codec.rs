@@ -2,10 +2,10 @@ use kava_lower::{
     ArrayGlobalId, ArrayParamId, ArrayRef, Cond, FuncId, IntValue, LowerArg, LowerFunc,
     LowerProgram, Op, ParamSlot, Stmt, Var,
 };
-use kava_vocab::{BinOp, Id, IntegerType, Relation};
+use kava_vocab::{BinOp, F64Op, Id, IntegerType, Relation, ScalarType};
 
 const MAGIC: &[u8; 4] = b"KRVM";
-const VERSION: u8 = 8;
+const VERSION: u8 = 9;
 
 const TAG_VAR_GLOBAL: u8 = 1;
 const TAG_VAR_LOCAL: u8 = 2;
@@ -22,6 +22,10 @@ const TAG_OP_BINARY: u8 = 3;
 const TAG_OP_ARRAY_GET: u8 = 4;
 const TAG_OP_ARRAY_LEN: u8 = 5;
 const TAG_OP_CALL: u8 = 6;
+const TAG_OP_F64_BINARY: u8 = 7;
+const TAG_OP_F64_NEGATE: u8 = 8;
+const TAG_OP_SQRT: u8 = 9;
+const TAG_OP_TO_F64: u8 = 10;
 
 const TAG_STMT_DEF: u8 = 1;
 const TAG_STMT_INIT_ARRAY: u8 = 2;
@@ -83,7 +87,7 @@ fn write_args(out: &mut Vec<u8>, args: &[LowerArg]) {
     write_u32(out, u32::try_from(args.len()).expect("args fit u32"));
     for arg in args {
         match arg {
-            LowerArg::Int(v) => {
+            LowerArg::Scalar(v) => {
                 out.push(TAG_ARG_INT);
                 write_val(out, *v);
             }
@@ -151,6 +155,25 @@ fn write_op(out: &mut Vec<u8>, op: &Op) {
             out.push(TAG_OP_CALL);
             write_u32(out, u32::try_from(func.index()).expect("func id fits u32"));
             write_args(out, args);
+        }
+        Op::F64Binary { op, left, right } => {
+            out.push(TAG_OP_F64_BINARY);
+            out.push(op.tag());
+            write_val(out, *left);
+            write_val(out, *right);
+        }
+        Op::F64Negate(v) => {
+            out.push(TAG_OP_F64_NEGATE);
+            write_val(out, *v);
+        }
+        Op::Sqrt(v) => {
+            out.push(TAG_OP_SQRT);
+            write_val(out, *v);
+        }
+        Op::ToF64 { from, value } => {
+            out.push(TAG_OP_TO_F64);
+            out.push(from.tag());
+            write_val(out, *value);
         }
     }
 }
@@ -295,7 +318,7 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
         write_u32(&mut out, u32::try_from(func.params.len()).expect("params fit u32"));
         for p in &func.params {
             match p {
-                ParamSlot::Int(id) => {
+                ParamSlot::Scalar(id) => {
                     out.push(TAG_ARG_INT);
                     write_u32(&mut out, u32::try_from(id.index()).expect("param id fits u32"));
                 }
@@ -337,6 +360,16 @@ impl<'a> Reader<'a> {
     fn int_type(&mut self) -> Result<IntegerType, DecodeError> {
         let at = self.pos;
         IntegerType::from_tag(self.byte()?).ok_or(DecodeError { at_byte: at })
+    }
+
+    fn scalar_type(&mut self) -> Result<ScalarType, DecodeError> {
+        let at = self.pos;
+        ScalarType::from_tag(self.byte()?).ok_or(DecodeError { at_byte: at })
+    }
+
+    fn f64_op(&mut self) -> Result<F64Op, DecodeError> {
+        let at = self.pos;
+        F64Op::from_tag(self.byte()?).ok_or(DecodeError { at_byte: at })
     }
 
     fn binop(&mut self) -> Result<BinOp, DecodeError> {
@@ -428,7 +461,7 @@ impl<'a> Reader<'a> {
         for _ in 0..argc {
             let tag_at = self.pos;
             match self.byte()? {
-                TAG_ARG_INT => args.push(LowerArg::Int(self.read_val(c)?)),
+                TAG_ARG_INT => args.push(LowerArg::Scalar(self.read_val(c)?)),
                 TAG_ARG_ARRAY => args.push(LowerArg::Array(self.read_array_ref(c)?)),
                 _ => return Err(DecodeError { at_byte: tag_at }),
             }
@@ -438,7 +471,7 @@ impl<'a> Reader<'a> {
 
     fn read_cond(&mut self, c: Counts) -> Result<Cond, DecodeError> {
         let rel = self.relation()?;
-        let ty = self.int_type()?;
+        let ty = self.scalar_type()?;
         let left = self.read_val(c)?;
         let right = self.read_val(c)?;
         Ok(Cond::Compare {
@@ -461,7 +494,7 @@ impl<'a> Reader<'a> {
                 right: self.read_val(c)?,
             }),
             TAG_OP_ARRAY_GET => Ok(Op::ArrayGet {
-                elem_ty: self.int_type()?,
+                elem_ty: self.scalar_type()?,
                 array: self.read_array_ref(c)?,
                 index: self.read_val(c)?,
             }),
@@ -477,6 +510,17 @@ impl<'a> Reader<'a> {
                     args: self.read_args(c)?,
                 })
             }
+            TAG_OP_F64_BINARY => Ok(Op::F64Binary {
+                op: self.f64_op()?,
+                left: self.read_val(c)?,
+                right: self.read_val(c)?,
+            }),
+            TAG_OP_F64_NEGATE => Ok(Op::F64Negate(self.read_val(c)?)),
+            TAG_OP_SQRT => Ok(Op::Sqrt(self.read_val(c)?)),
+            TAG_OP_TO_F64 => Ok(Op::ToF64 {
+                from: self.int_type()?,
+                value: self.read_val(c)?,
+            }),
             _ => Err(DecodeError { at_byte: tag_at }),
         }
     }
@@ -494,7 +538,7 @@ impl<'a> Reader<'a> {
                     if idx >= c.arrays {
                         return Err(DecodeError { at_byte: id_at });
                     }
-                    let elem_ty = self.int_type()?;
+                    let elem_ty = self.scalar_type()?;
                     let len = self.u32()? as usize;
                     let mut elements = Vec::with_capacity(len);
                     for _ in 0..len {
@@ -507,13 +551,13 @@ impl<'a> Reader<'a> {
                     }
                 }
                 TAG_STMT_ARRAY_SET => Stmt::ArraySet {
-                    elem_ty: self.int_type()?,
+                    elem_ty: self.scalar_type()?,
                     array: self.read_array_ref(c)?,
                     index: self.read_val(c)?,
                     value: self.read_val(c)?,
                 },
                 TAG_STMT_ARRAY_PUSH => Stmt::ArrayPush {
-                    elem_ty: self.int_type()?,
+                    elem_ty: self.scalar_type()?,
                     array: self.read_array_ref(c)?,
                     value: self.read_val(c)?,
                 },
@@ -537,7 +581,7 @@ impl<'a> Reader<'a> {
                 },
                 TAG_STMT_EXPECT => Stmt::Expect {
                     rel: self.relation()?,
-                    ty: self.int_type()?,
+                    ty: self.scalar_type()?,
                     line: self.u32()? as usize,
                     column: self.u32()? as usize,
                     left: self.read_val(c)?,
@@ -564,7 +608,7 @@ impl<'a> Reader<'a> {
                     }
                 }
                 TAG_STMT_PRINT => Stmt::Print {
-                    ty: self.int_type()?,
+                    ty: self.scalar_type()?,
                     value: self.read_val(c)?,
                 },
                 _ => return Err(DecodeError { at_byte: tag_at }),
@@ -608,7 +652,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
                     if idx >= locals {
                         return Err(DecodeError { at_byte: at });
                     }
-                    params.push(ParamSlot::Int(kava_lower::LocalId::from_index(idx)));
+                    params.push(ParamSlot::Scalar(kava_lower::LocalId::from_index(idx)));
                 }
                 TAG_ARG_ARRAY => {
                     let at = reader.pos;

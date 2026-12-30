@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use kava_lex::Position;
 use kava_parse as parse;
-use kava_vocab::{BinOp, IntegerType, PrimaryMap, Relation};
+use kava_vocab::{BinOp, F64Op, IntegerType, PrimaryMap, Relation, ScalarType};
 
 use crate::ir::{
     ArgExpr, ArrayGlobalId, ArrayParamId, ArrayRef, BoolExpr, CheckedProgram, FuncDef, FuncId,
@@ -18,28 +18,28 @@ enum Mutability {
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 enum ParamType {
-    Int(IntegerType),
-    Array(IntegerType),
+    Scalar(ScalarType),
+    Array(ScalarType),
 }
 
 #[derive(Clone)]
 struct FuncSig {
     id: FuncId,
     params: Vec<ParamType>,
-    ret_ty: Option<IntegerType>,
+    ret_ty: Option<ScalarType>,
 }
 
 #[derive(Copy, Clone)]
 struct VarInfo {
     var: Var,
-    ty: IntegerType,
+    ty: ScalarType,
     mutability: Mutability,
 }
 
 #[derive(Copy, Clone)]
 struct ArrayInfo {
     reference: ArrayRef,
-    elem_ty: IntegerType,
+    elem_ty: ScalarType,
 }
 
 enum Frame<'a> {
@@ -56,13 +56,14 @@ impl Frame<'_> {
     }
 }
 
-fn int_type_of(ty: parse::IntType) -> IntegerType {
+fn scalar_type_of(ty: parse::ScalarType) -> ScalarType {
     match ty {
-        parse::IntType::U8 => IntegerType::U8,
-        parse::IntType::U32 => IntegerType::U32,
-        parse::IntType::I32 => IntegerType::I32,
-        parse::IntType::U64 => IntegerType::U64,
-        parse::IntType::I64 => IntegerType::I64,
+        parse::ScalarType::U8 => ScalarType::Int(IntegerType::U8),
+        parse::ScalarType::U32 => ScalarType::Int(IntegerType::U32),
+        parse::ScalarType::I32 => ScalarType::Int(IntegerType::I32),
+        parse::ScalarType::U64 => ScalarType::Int(IntegerType::U64),
+        parse::ScalarType::I64 => ScalarType::Int(IntegerType::I64),
+        parse::ScalarType::F64 => ScalarType::F64,
     }
 }
 
@@ -73,6 +74,16 @@ fn binop_of(op: parse::BinOp) -> BinOp {
         parse::BinOp::Mul => BinOp::Mul,
         parse::BinOp::Div => BinOp::Div,
         parse::BinOp::Rem => BinOp::Rem,
+    }
+}
+
+fn f64_op_of(op: parse::BinOp, at: Position) -> Result<F64Op, Refusal> {
+    match op {
+        parse::BinOp::Add => Ok(F64Op::Add),
+        parse::BinOp::Sub => Ok(F64Op::Sub),
+        parse::BinOp::Mul => Ok(F64Op::Mul),
+        parse::BinOp::Div => Ok(F64Op::Div),
+        parse::BinOp::Rem => Err(Refusal::F64Remainder { at }),
     }
 }
 
@@ -90,6 +101,8 @@ fn relation_of(rel: parse::Relation) -> Relation {
 fn expr_pos(expr: &parse::Expr) -> Position {
     match expr {
         parse::Expr::Integer(_, at)
+        | parse::Expr::F64(_, at)
+        | parse::Expr::Negate(_, at)
         | parse::Expr::Name(_, at)
         | parse::Expr::Binary { at, .. }
         | parse::Expr::Compare { at, .. }
@@ -111,26 +124,31 @@ fn lookup_array<'a>(
     })
 }
 
-fn infer_int_type(
+fn infer_scalar_type(
     expr: &parse::Expr,
     funcs: &BTreeMap<String, FuncSig>,
     vars: &BTreeMap<String, VarInfo>,
     arrays: &BTreeMap<String, ArrayInfo>,
-) -> Option<IntegerType> {
+) -> Option<ScalarType> {
     match expr {
         parse::Expr::Integer(_, _) | parse::Expr::Compare { .. } => None,
+        parse::Expr::F64(_, _) => Some(ScalarType::F64),
+        parse::Expr::Negate(inner, _) => infer_scalar_type(inner, funcs, vars, arrays),
         parse::Expr::Name(name, _) => vars.get(name).map(|v| v.ty),
-        parse::Expr::Binary { left, right, .. } => infer_int_type(left, funcs, vars, arrays)
-            .or_else(|| infer_int_type(right, funcs, vars, arrays)),
+        parse::Expr::Binary { left, right, .. } => infer_scalar_type(left, funcs, vars, arrays)
+            .or_else(|| infer_scalar_type(right, funcs, vars, arrays)),
         parse::Expr::Ternary {
             then_expr,
             else_expr,
             ..
-        } => infer_int_type(then_expr, funcs, vars, arrays)
-            .or_else(|| infer_int_type(else_expr, funcs, vars, arrays)),
+        } => infer_scalar_type(then_expr, funcs, vars, arrays)
+            .or_else(|| infer_scalar_type(else_expr, funcs, vars, arrays)),
+        parse::Expr::Call { name, .. } if name == "sqrt" || name == "to_f64" => {
+            Some(ScalarType::F64)
+        }
         parse::Expr::Call { name, .. } => funcs.get(name).and_then(|f| f.ret_ty),
         parse::Expr::Index { array, .. } => arrays.get(array).map(|a| a.elem_ty),
-        parse::Expr::Length { .. } => Some(IntegerType::I64),
+        parse::Expr::Length { .. } => Some(ScalarType::Int(IntegerType::I64)),
     }
 }
 
@@ -154,7 +172,9 @@ fn check_args(
     let mut checked = Vec::with_capacity(args.len());
     for (arg, &param_ty) in args.iter().zip(&sig.params) {
         match param_ty {
-            ParamType::Int(ty) => checked.push(ArgExpr::Int(check_int(arg, ty, funcs, vars, arrays)?)),
+            ParamType::Scalar(ty) => {
+                checked.push(ArgExpr::Scalar(check_val(arg, ty, funcs, vars, arrays)?));
+            }
             ParamType::Array(elem_ty) => match arg {
                 parse::Expr::Name(aname, at) => {
                     let info = lookup_array(aname, *at, arrays)?;
@@ -179,24 +199,74 @@ fn check_args(
     Ok(checked)
 }
 
-fn check_int(
+fn check_val(
     expr: &parse::Expr,
-    expected: IntegerType,
+    expected: ScalarType,
     funcs: &BTreeMap<String, FuncSig>,
     vars: &BTreeMap<String, VarInfo>,
     arrays: &BTreeMap<String, ArrayInfo>,
 ) -> Result<IntExpr, Refusal> {
     match expr {
-        parse::Expr::Integer(mag, at) => {
-            let bits = mag.bits();
-            if !expected.fits_literal(bits) {
-                return Err(Refusal::LiteralOutOfRange {
-                    ty: expected,
-                    at: *at,
-                });
+        parse::Expr::Integer(mag, at) => match expected {
+            ScalarType::F64 => Err(Refusal::IntegerLiteralWhereF64 { at: *at }),
+            ScalarType::Int(ty) => {
+                let bits = mag.bits();
+                if !ty.fits_literal(bits) {
+                    return Err(Refusal::LiteralOutOfRange { ty, at: *at });
+                }
+                Ok(IntExpr::Literal { ty: expected, bits })
             }
-            Ok(IntExpr::Literal { ty: expected, bits })
-        }
+        },
+        parse::Expr::F64(lit, at) => match expected {
+            ScalarType::F64 => Ok(IntExpr::Literal {
+                ty: ScalarType::F64,
+                bits: lit.bits(),
+            }),
+            ScalarType::Int(_) => Err(Refusal::F64WhereInteger { at: *at }),
+        },
+        parse::Expr::Negate(inner, at) => match expected {
+            ScalarType::F64 => {
+                if let parse::Expr::F64(lit, _) = inner.as_ref() {
+                    Ok(IntExpr::Literal {
+                        ty: ScalarType::F64,
+                        bits: lit.bits() ^ (1u64 << 63),
+                    })
+                } else {
+                    Ok(IntExpr::F64Negate(Box::new(check_val(
+                        inner,
+                        ScalarType::F64,
+                        funcs,
+                        vars,
+                        arrays,
+                    )?)))
+                }
+            }
+            ScalarType::Int(ty) => {
+                if !ty.is_signed() {
+                    return Err(Refusal::UnsignedNegation { ty, at: *at });
+                }
+                if let parse::Expr::Integer(mag, lit_at) = inner.as_ref() {
+                    let limit = (ty.min_bits() as i64).unsigned_abs();
+                    if mag.bits() > limit {
+                        return Err(Refusal::LiteralOutOfRange { ty, at: *lit_at });
+                    }
+                    Ok(IntExpr::Literal {
+                        ty: expected,
+                        bits: 0u64.wrapping_sub(mag.bits()),
+                    })
+                } else {
+                    Ok(IntExpr::Binary {
+                        op: BinOp::Sub,
+                        ty,
+                        left: Box::new(IntExpr::Literal {
+                            ty: expected,
+                            bits: 0,
+                        }),
+                        right: Box::new(check_val(inner, expected, funcs, vars, arrays)?),
+                    })
+                }
+            }
+        },
         parse::Expr::Name(name, at) => {
             if let Some(info) = vars.get(name).copied() {
                 if info.ty != expected {
@@ -226,14 +296,21 @@ fn check_int(
             op,
             left,
             right,
-            at: _,
-        } => Ok(IntExpr::Binary {
-            op: binop_of(*op),
-            ty: expected,
-            left: Box::new(check_int(left, expected, funcs, vars, arrays)?),
-            right: Box::new(check_int(right, expected, funcs, vars, arrays)?),
-        }),
-        parse::Expr::Compare { at, .. } => Err(Refusal::ExpectedInt { at: *at }),
+            at,
+        } => match expected {
+            ScalarType::F64 => Ok(IntExpr::F64Binary {
+                op: f64_op_of(*op, *at)?,
+                left: Box::new(check_val(left, expected, funcs, vars, arrays)?),
+                right: Box::new(check_val(right, expected, funcs, vars, arrays)?),
+            }),
+            ScalarType::Int(ty) => Ok(IntExpr::Binary {
+                op: binop_of(*op),
+                ty,
+                left: Box::new(check_val(left, expected, funcs, vars, arrays)?),
+                right: Box::new(check_val(right, expected, funcs, vars, arrays)?),
+            }),
+        },
+        parse::Expr::Compare { at, .. } => Err(Refusal::ExpectedScalar { at: *at }),
         parse::Expr::Ternary {
             cond,
             then_expr,
@@ -242,9 +319,64 @@ fn check_int(
         } => Ok(IntExpr::If {
             ty: expected,
             cond: check_bool(cond, funcs, vars, arrays, *at)?,
-            then_expr: Box::new(check_int(then_expr, expected, funcs, vars, arrays)?),
-            else_expr: Box::new(check_int(else_expr, expected, funcs, vars, arrays)?),
+            then_expr: Box::new(check_val(then_expr, expected, funcs, vars, arrays)?),
+            else_expr: Box::new(check_val(else_expr, expected, funcs, vars, arrays)?),
         }),
+        parse::Expr::Call {
+            name,
+            name_at,
+            args,
+        } if name == "sqrt" => {
+            if args.len() != 1 {
+                return Err(Refusal::WrongArgumentCount {
+                    name: name.clone(),
+                    expected: 1,
+                    found: args.len(),
+                    at: *name_at,
+                });
+            }
+            if expected != ScalarType::F64 {
+                return Err(Refusal::TypeMismatch {
+                    expected,
+                    found: ScalarType::F64,
+                    at: *name_at,
+                });
+            }
+            let arg = check_val(&args[0], ScalarType::F64, funcs, vars, arrays)?;
+            Ok(IntExpr::Sqrt(Box::new(arg)))
+        }
+        parse::Expr::Call {
+            name,
+            name_at,
+            args,
+        } if name == "to_f64" => {
+            if args.len() != 1 {
+                return Err(Refusal::WrongArgumentCount {
+                    name: name.clone(),
+                    expected: 1,
+                    found: args.len(),
+                    at: *name_at,
+                });
+            }
+            if expected != ScalarType::F64 {
+                return Err(Refusal::TypeMismatch {
+                    expected,
+                    found: ScalarType::F64,
+                    at: *name_at,
+                });
+            }
+            let arg_ty = infer_scalar_type(&args[0], funcs, vars, arrays)
+                .unwrap_or(ScalarType::Int(IntegerType::I64));
+            let from = match arg_ty {
+                ScalarType::Int(ty) => ty,
+                ScalarType::F64 => return Err(Refusal::ToF64OfF64 { at: expr_pos(&args[0]) }),
+            };
+            let val = check_val(&args[0], ScalarType::Int(from), funcs, vars, arrays)?;
+            Ok(IntExpr::ToF64 {
+                from,
+                value: Box::new(val),
+            })
+        }
         parse::Expr::Call {
             name,
             name_at,
@@ -288,7 +420,13 @@ fn check_int(
                     at: *at,
                 });
             }
-            let idx = check_int(index, IntegerType::I64, funcs, vars, arrays)?;
+            let idx = check_val(
+                index,
+                ScalarType::Int(IntegerType::I64),
+                funcs,
+                vars,
+                arrays,
+            )?;
             Ok(IntExpr::ArrayGet {
                 array: info.reference,
                 elem_ty: info.elem_ty,
@@ -301,10 +439,11 @@ fn check_int(
             at,
         } => {
             let info = lookup_array(array, *array_at, arrays)?;
-            if expected != IntegerType::I64 {
+            let i64_ty = ScalarType::Int(IntegerType::I64);
+            if expected != i64_ty {
                 return Err(Refusal::TypeMismatch {
                     expected,
-                    found: IntegerType::I64,
+                    found: i64_ty,
                     at: *at,
                 });
             }
@@ -321,14 +460,14 @@ fn check_pair(
     funcs: &BTreeMap<String, FuncSig>,
     vars: &BTreeMap<String, VarInfo>,
     arrays: &BTreeMap<String, ArrayInfo>,
-) -> Result<(IntegerType, IntExpr, IntExpr), Refusal> {
-    let ty = infer_int_type(left, funcs, vars, arrays)
-        .or_else(|| infer_int_type(right, funcs, vars, arrays))
-        .unwrap_or(IntegerType::I64);
+) -> Result<(ScalarType, IntExpr, IntExpr), Refusal> {
+    let ty = infer_scalar_type(left, funcs, vars, arrays)
+        .or_else(|| infer_scalar_type(right, funcs, vars, arrays))
+        .unwrap_or(ScalarType::Int(IntegerType::I64));
     Ok((
         ty,
-        check_int(left, ty, funcs, vars, arrays)?,
-        check_int(right, ty, funcs, vars, arrays)?,
+        check_val(left, ty, funcs, vars, arrays)?,
+        check_val(right, ty, funcs, vars, arrays)?,
     ))
 }
 
@@ -381,7 +520,7 @@ fn always_returns(stmts: &[Stmt]) -> bool {
 fn bind_var(
     name: &str,
     name_at: Position,
-    ty: parse::IntType,
+    ty: parse::ScalarType,
     value: &parse::Expr,
     mutability: Mutability,
     funcs: &BTreeMap<String, FuncSig>,
@@ -395,8 +534,8 @@ fn bind_var(
             at: name_at,
         });
     }
-    let ty = int_type_of(ty);
-    let checked = check_int(value, ty, funcs, vars, arrays)?;
+    let ty = scalar_type_of(ty);
+    let checked = check_val(value, ty, funcs, vars, arrays)?;
     let var = frame.mint();
     vars.insert(
         name.to_owned(),
@@ -416,7 +555,7 @@ fn check_stmts(
     vars: &mut BTreeMap<String, VarInfo>,
     array_table: &mut PrimaryMap<ArrayGlobalId, ()>,
     arrays: &mut BTreeMap<String, ArrayInfo>,
-    in_func: Option<Option<IntegerType>>,
+    in_func: Option<Option<ScalarType>>,
 ) -> Result<Vec<Stmt>, Refusal> {
     let mut out = Vec::with_capacity(stmts_in.len());
     for stmt in stmts_in {
@@ -444,10 +583,10 @@ fn check_stmts(
                         at: *name_at,
                     });
                 }
-                let ty = int_type_of(*elem_ty);
+                let ty = scalar_type_of(*elem_ty);
                 let mut checked_elems = Vec::with_capacity(elements.len());
                 for e in elements {
-                    checked_elems.push(check_int(e, ty, funcs, vars, arrays)?);
+                    checked_elems.push(check_val(e, ty, funcs, vars, arrays)?);
                 }
                 let id = array_table.push(());
                 arrays.insert(
@@ -486,7 +625,7 @@ fn check_stmts(
                         at: *name_at,
                     });
                 }
-                out.push(Stmt::Assign(info.var, check_int(value, info.ty, funcs, vars, arrays)?));
+                out.push(Stmt::Assign(info.var, check_val(value, info.ty, funcs, vars, arrays)?));
             }
             parse::Stmt::StoreIndex {
                 array,
@@ -496,8 +635,14 @@ fn check_stmts(
                 at: _,
             } => {
                 let info = lookup_array(array, *array_at, arrays)?;
-                let idx = check_int(index, IntegerType::I64, funcs, vars, arrays)?;
-                let val = check_int(value, info.elem_ty, funcs, vars, arrays)?;
+                let idx = check_val(
+                    index,
+                    ScalarType::Int(IntegerType::I64),
+                    funcs,
+                    vars,
+                    arrays,
+                )?;
+                let val = check_val(value, info.elem_ty, funcs, vars, arrays)?;
                 out.push(Stmt::ArraySet {
                     array: info.reference,
                     elem_ty: info.elem_ty,
@@ -512,7 +657,7 @@ fn check_stmts(
                 at: _,
             } => {
                 let info = lookup_array(array, *array_at, arrays)?;
-                let val = check_int(value, info.elem_ty, funcs, vars, arrays)?;
+                let val = check_val(value, info.elem_ty, funcs, vars, arrays)?;
                 out.push(Stmt::ArrayPush {
                     array: info.reference,
                     elem_ty: info.elem_ty,
@@ -546,7 +691,11 @@ fn check_stmts(
                         at: *name_at,
                     });
                 }
-                let (ty, checked_lo, checked_hi) = check_pair(lo, hi, funcs, vars, arrays)?;
+                let (scalar_ty, checked_lo, checked_hi) = check_pair(lo, hi, funcs, vars, arrays)?;
+                let ty = match scalar_ty {
+                    ScalarType::Int(t) => t,
+                    ScalarType::F64 => return Err(Refusal::RangeF64Bounds { at: expr_pos(lo) }),
+                };
                 let cur = frame.mint();
                 let end = frame.mint();
                 out.push(Stmt::Bind(cur, checked_lo));
@@ -556,7 +705,7 @@ fn check_stmts(
                     name.clone(),
                     VarInfo {
                         var: cur,
-                        ty,
+                        ty: scalar_ty,
                         mutability: Mutability::Const,
                     },
                 );
@@ -570,22 +719,33 @@ fn check_stmts(
                     &mut inner_arrays,
                     in_func,
                 )?;
-                // Guard `cur < end` guarantees `cur + 1 <= end <= max(ty)`, so no overflow.
                 checked_body.push(Stmt::Assign(
                     cur,
                     IntExpr::Binary {
                         op: BinOp::Add,
                         ty,
-                        left: Box::new(IntExpr::Var { var: cur, ty }),
-                        right: Box::new(IntExpr::Literal { ty, bits: 1 }),
+                        left: Box::new(IntExpr::Var {
+                            var: cur,
+                            ty: scalar_ty,
+                        }),
+                        right: Box::new(IntExpr::Literal {
+                            ty: scalar_ty,
+                            bits: 1,
+                        }),
                     },
                 ));
                 out.push(Stmt::While {
                     cond: BoolExpr::Compare {
                         rel: Relation::Less,
-                        ty,
-                        left: Box::new(IntExpr::Var { var: cur, ty }),
-                        right: Box::new(IntExpr::Var { var: end, ty }),
+                        ty: scalar_ty,
+                        left: Box::new(IntExpr::Var {
+                            var: cur,
+                            ty: scalar_ty,
+                        }),
+                        right: Box::new(IntExpr::Var {
+                            var: end,
+                            ty: scalar_ty,
+                        }),
                     },
                     body: checked_body,
                 });
@@ -631,7 +791,7 @@ fn check_stmts(
                 (Some(None), Some(_)) => return Err(Refusal::ReturnValueInVoid { at: *at }),
                 (Some(Some(_)), None) => return Err(Refusal::MissingReturnValue { at: *at }),
                 (Some(Some(ret_ty)), Some(expr)) => {
-                    out.push(Stmt::Return(Some(check_int(expr, ret_ty, funcs, vars, arrays)?)));
+                    out.push(Stmt::Return(Some(check_val(expr, ret_ty, funcs, vars, arrays)?)));
                 }
             },
             parse::Stmt::CallStmt {
@@ -656,10 +816,12 @@ fn check_stmts(
                 });
             }
             parse::Stmt::PrintLine { value } => {
-                let ty = infer_int_type(value, funcs, vars, arrays).ok_or_else(|| Refusal::ExpectedInt {
-                    at: expr_pos(value),
+                let ty = infer_scalar_type(value, funcs, vars, arrays).ok_or_else(|| {
+                    Refusal::ExpectedInt {
+                        at: expr_pos(value),
+                    }
                 })?;
-                out.push(Stmt::PrintLine(check_int(value, ty, funcs, vars, arrays)?));
+                out.push(Stmt::PrintLine(check_val(value, ty, funcs, vars, arrays)?));
             }
         }
     }
@@ -682,21 +844,20 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
         }
         let id = func_table.push(());
         let ret_ty = match f.ret_ty {
-            parse::ReturnType::Int(t) => Some(int_type_of(t)),
+            parse::ReturnType::Scalar(t) => Some(scalar_type_of(t)),
             parse::ReturnType::Void => None,
         };
         let params = f
             .params
             .iter()
             .map(|p| match p.ty {
-                parse::TypeSpec::Int(t) => ParamType::Int(int_type_of(t)),
-                parse::TypeSpec::Array(t) => ParamType::Array(int_type_of(t)),
+                parse::TypeSpec::Scalar(t) => ParamType::Scalar(scalar_type_of(t)),
+                parse::TypeSpec::Array(t) => ParamType::Array(scalar_type_of(t)),
             })
             .collect();
         func_names.insert(f.name.clone(), FuncSig { id, params, ret_ty });
     }
 
-    // Check top-level statements first so top-level const arrays are visible inside functions.
     let mut global_table: PrimaryMap<GlobalId, ()> = PrimaryMap::new();
     let mut array_table: PrimaryMap<ArrayGlobalId, ()> = PrimaryMap::new();
     let mut global_vars: BTreeMap<String, VarInfo> = BTreeMap::new();
@@ -727,14 +888,14 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                 });
             }
             match p.ty {
-                parse::TypeSpec::Int(t) => {
+                parse::TypeSpec::Scalar(t) => {
                     let id = locals.push(());
-                    param_slots.push(ParamSlot::Int(id));
+                    param_slots.push(ParamSlot::Scalar(id));
                     local_vars.insert(
                         p.name.clone(),
                         VarInfo {
                             var: Var::Local(id),
-                            ty: int_type_of(t),
+                            ty: scalar_type_of(t),
                             mutability: Mutability::Const,
                         },
                     );
@@ -746,14 +907,14 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                         p.name.clone(),
                         ArrayInfo {
                             reference: ArrayRef::Param(id),
-                            elem_ty: int_type_of(t),
+                            elem_ty: scalar_type_of(t),
                         },
                     );
                 }
             }
         }
         let ret_ty = match f.ret_ty {
-            parse::ReturnType::Int(t) => Some(int_type_of(t)),
+            parse::ReturnType::Scalar(t) => Some(scalar_type_of(t)),
             parse::ReturnType::Void => None,
         };
         let mut frame = Frame::Local(&mut locals);

@@ -1,5 +1,5 @@
 use kava_lower::{LowerArg, LowerProgram, Cond, Op, ParamSlot, Stmt, Var};
-use kava_vocab::{Id, IntegerType, Relation};
+use kava_vocab::{Id, Relation, ScalarType};
 
 use crate::ir::{Func, Instr, Program, SlotOrHeader};
 
@@ -12,7 +12,7 @@ fn align16(slots: usize) -> u32 {
     u32::try_from((raw + 15) & !15).expect("frame fits in u32")
 }
 
-fn select_cond(cond: &Cond, val_base: usize) -> (Relation, IntegerType, u32, u32) {
+fn select_cond(cond: &Cond, val_base: usize) -> (Relation, ScalarType, u32, u32) {
     match cond {
         Cond::Compare {
             rel,
@@ -31,7 +31,7 @@ fn select_cond(cond: &Cond, val_base: usize) -> (Relation, IntegerType, u32, u32
 fn select_args(args: &[LowerArg], val_base: usize) -> Vec<SlotOrHeader> {
     args.iter()
         .map(|arg| match arg {
-            LowerArg::Int(v) => SlotOrHeader::Slot(slot_bytes(val_base + v.index())),
+            LowerArg::Scalar(v) => SlotOrHeader::Slot(slot_bytes(val_base + v.index())),
             LowerArg::Array(r) => SlotOrHeader::ArrayHeader(*r),
         })
         .collect()
@@ -70,6 +70,33 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, out: &mut Vec<Instr>) {
                             ty: *ty,
                             lhs_slot: slot_bytes(val_base + left.index()),
                             rhs_slot: slot_bytes(val_base + right.index()),
+                        });
+                        out.push(Instr::StoreSlot { slot: dst_slot });
+                    }
+                    Op::F64Binary { op, left, right } => {
+                        out.push(Instr::F64Binary {
+                            op: *op,
+                            lhs_slot: slot_bytes(val_base + left.index()),
+                            rhs_slot: slot_bytes(val_base + right.index()),
+                        });
+                        out.push(Instr::StoreSlot { slot: dst_slot });
+                    }
+                    Op::F64Negate(v) => {
+                        out.push(Instr::F64Negate {
+                            val_slot: slot_bytes(val_base + v.index()),
+                        });
+                        out.push(Instr::StoreSlot { slot: dst_slot });
+                    }
+                    Op::Sqrt(v) => {
+                        out.push(Instr::Sqrt {
+                            val_slot: slot_bytes(val_base + v.index()),
+                        });
+                        out.push(Instr::StoreSlot { slot: dst_slot });
+                    }
+                    Op::ToF64 { from, value } => {
+                        out.push(Instr::ToF64 {
+                            from: *from,
+                            val_slot: slot_bytes(val_base + value.index()),
                         });
                         out.push(Instr::StoreSlot { slot: dst_slot });
                     }
@@ -261,7 +288,7 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
             .params
             .iter()
             .map(|p| match p {
-                ParamSlot::Int(id) => slot_bytes(id.index()),
+                ParamSlot::Scalar(id) => slot_bytes(id.index()),
                 ParamSlot::Array(id) => slot_bytes(arr_base + id.index()),
             })
             .collect();

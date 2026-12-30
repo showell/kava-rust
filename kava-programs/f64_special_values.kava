@@ -1,0 +1,11 @@
+// An f64 operation never traps: dividing by zero gives an infinity, zero
+// over zero and the square root of a negative are not numbers, and zero
+// keeps its sign.
+const ZERO: f64 = 0.0;
+const MINUS_ONE: f64 = -1.0;
+print_line(1.0 / ZERO);
+print_line(MINUS_ONE / ZERO);
+print_line(ZERO / ZERO);
+print_line(sqrt(MINUS_ONE));
+print_line(ZERO * MINUS_ONE);
+print_line(ZERO);

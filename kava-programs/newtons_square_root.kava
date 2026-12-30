@@ -1,0 +1,10 @@
+// Newton's method closing in on the square root of 2
+const STEPS: i64 = 5;
+let x: f64 = 1.0;
+let step: i64 = 0;
+while (step < STEPS) {
+  x = x / 2.0 + 1.0 / x;
+  print_line(x);
+  step = step + 1;
+}
+print_line(sqrt(2.0));

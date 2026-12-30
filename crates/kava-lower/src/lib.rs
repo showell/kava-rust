@@ -4,7 +4,7 @@ pub use kava_check::{
     ArrayGlobalId, ArrayParamId, ArrayRef, FuncId, GlobalId, LocalId, ParamSlot, Var,
 };
 use kava_check::{ArgExpr, BoolExpr, CheckedProgram, IntExpr, Stmt as CheckedStmt};
-use kava_vocab::{BinOp, Id, IntegerType, PrimaryMap, Relation};
+use kava_vocab::{BinOp, F64Op, Id, IntegerType, PrimaryMap, Relation, ScalarType};
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub struct IntValue(u32);
@@ -21,7 +21,7 @@ impl Id for IntValue {
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum LowerArg {
-    Int(IntValue),
+    Scalar(IntValue),
     Array(ArrayRef),
 }
 
@@ -35,9 +35,20 @@ pub enum Op {
         left: IntValue,
         right: IntValue,
     },
+    F64Binary {
+        op: F64Op,
+        left: IntValue,
+        right: IntValue,
+    },
+    F64Negate(IntValue),
+    Sqrt(IntValue),
+    ToF64 {
+        from: IntegerType,
+        value: IntValue,
+    },
     ArrayGet {
         array: ArrayRef,
-        elem_ty: IntegerType,
+        elem_ty: ScalarType,
         index: IntValue,
     },
     ArrayLen(ArrayRef),
@@ -51,7 +62,7 @@ pub enum Op {
 pub enum Cond {
     Compare {
         rel: Relation,
-        ty: IntegerType,
+        ty: ScalarType,
         left: IntValue,
         right: IntValue,
     },
@@ -62,18 +73,18 @@ pub enum Stmt {
     Def(IntValue, Op),
     InitArray {
         id: ArrayGlobalId,
-        elem_ty: IntegerType,
+        elem_ty: ScalarType,
         elements: Vec<IntValue>,
     },
     ArraySet {
         array: ArrayRef,
-        elem_ty: IntegerType,
+        elem_ty: ScalarType,
         index: IntValue,
         value: IntValue,
     },
     ArrayPush {
         array: ArrayRef,
-        elem_ty: IntegerType,
+        elem_ty: ScalarType,
         value: IntValue,
     },
     IfElse {
@@ -96,7 +107,7 @@ pub enum Stmt {
     },
     Expect {
         rel: Relation,
-        ty: IntegerType,
+        ty: ScalarType,
         left: IntValue,
         right: IntValue,
         line: usize,
@@ -109,7 +120,7 @@ pub enum Stmt {
         args: Vec<LowerArg>,
     },
     Print {
-        ty: IntegerType,
+        ty: ScalarType,
         value: IntValue,
     },
 }
@@ -143,8 +154,8 @@ fn lower_cond(cond: &BoolExpr, values: &mut PrimaryMap<IntValue, ()>, out: &mut 
         } => Cond::Compare {
             rel: *rel,
             ty: *ty,
-            left: lower_int(left, values, out),
-            right: lower_int(right, values, out),
+            left: lower_val(left, values, out),
+            right: lower_val(right, values, out),
         },
     }
 }
@@ -156,13 +167,13 @@ fn lower_args(
 ) -> Vec<LowerArg> {
     args.iter()
         .map(|arg| match arg {
-            ArgExpr::Int(expr) => LowerArg::Int(lower_int(expr, values, out)),
+            ArgExpr::Scalar(expr) => LowerArg::Scalar(lower_val(expr, values, out)),
             ArgExpr::Array(array_ref) => LowerArg::Array(*array_ref),
         })
         .collect()
 }
 
-fn lower_int(
+fn lower_val(
     expr: &IntExpr,
     values: &mut PrimaryMap<IntValue, ()>,
     out: &mut Vec<Stmt>,
@@ -184,8 +195,8 @@ fn lower_int(
             left,
             right,
         } => {
-            let l = lower_int(left, values, out);
-            let r = lower_int(right, values, out);
+            let l = lower_val(left, values, out);
+            let r = lower_val(right, values, out);
             let id = values.push(());
             out.push(Stmt::Def(
                 id,
@@ -198,12 +209,50 @@ fn lower_int(
             ));
             id
         }
+        IntExpr::F64Binary { op, left, right } => {
+            let l = lower_val(left, values, out);
+            let r = lower_val(right, values, out);
+            let id = values.push(());
+            out.push(Stmt::Def(
+                id,
+                Op::F64Binary {
+                    op: *op,
+                    left: l,
+                    right: r,
+                },
+            ));
+            id
+        }
+        IntExpr::F64Negate(inner) => {
+            let v = lower_val(inner, values, out);
+            let id = values.push(());
+            out.push(Stmt::Def(id, Op::F64Negate(v)));
+            id
+        }
+        IntExpr::Sqrt(inner) => {
+            let v = lower_val(inner, values, out);
+            let id = values.push(());
+            out.push(Stmt::Def(id, Op::Sqrt(v)));
+            id
+        }
+        IntExpr::ToF64 { from, value } => {
+            let v = lower_val(value, values, out);
+            let id = values.push(());
+            out.push(Stmt::Def(
+                id,
+                Op::ToF64 {
+                    from: *from,
+                    value: v,
+                },
+            ));
+            id
+        }
         IntExpr::ArrayGet {
             array,
             elem_ty,
             index,
         } => {
-            let idx = lower_int(index, values, out);
+            let idx = lower_val(index, values, out);
             let id = values.push(());
             out.push(Stmt::Def(
                 id,
@@ -228,9 +277,9 @@ fn lower_int(
         } => {
             let lowered_cond = lower_cond(cond, values, out);
             let mut then_stmts = Vec::new();
-            let then_result = lower_int(then_expr, values, &mut then_stmts);
+            let then_result = lower_val(then_expr, values, &mut then_stmts);
             let mut else_stmts = Vec::new();
-            let else_result = lower_int(else_expr, values, &mut else_stmts);
+            let else_result = lower_val(else_expr, values, &mut else_stmts);
             let dst = values.push(());
             out.push(Stmt::IfElse {
                 cond: lowered_cond,
@@ -265,7 +314,7 @@ fn lower_stmts(
     for stmt in stmts_in {
         match stmt {
             CheckedStmt::Bind(var, expr) | CheckedStmt::Assign(var, expr) => {
-                let value = lower_int(expr, values, out);
+                let value = lower_val(expr, values, out);
                 out.push(Stmt::StoreVar(*var, value));
             }
             CheckedStmt::InitArray {
@@ -274,7 +323,7 @@ fn lower_stmts(
                 elements,
             } => {
                 let elems: Vec<IntValue> =
-                    elements.iter().map(|e| lower_int(e, values, out)).collect();
+                    elements.iter().map(|e| lower_val(e, values, out)).collect();
                 out.push(Stmt::InitArray {
                     id: *id,
                     elem_ty: *elem_ty,
@@ -287,8 +336,8 @@ fn lower_stmts(
                 index,
                 value,
             } => {
-                let idx = lower_int(index, values, out);
-                let val = lower_int(value, values, out);
+                let idx = lower_val(index, values, out);
+                let val = lower_val(value, values, out);
                 out.push(Stmt::ArraySet {
                     array: *array,
                     elem_ty: *elem_ty,
@@ -301,7 +350,7 @@ fn lower_stmts(
                 elem_ty,
                 value,
             } => {
-                let val = lower_int(value, values, out);
+                let val = lower_val(value, values, out);
                 out.push(Stmt::ArrayPush {
                     array: *array,
                     elem_ty: *elem_ty,
@@ -343,8 +392,8 @@ fn lower_stmts(
                 line,
                 column,
             } => {
-                let l = lower_int(left, values, out);
-                let r = lower_int(right, values, out);
+                let l = lower_val(left, values, out);
+                let r = lower_val(right, values, out);
                 out.push(Stmt::Expect {
                     rel: *rel,
                     ty: *ty,
@@ -355,7 +404,7 @@ fn lower_stmts(
                 });
             }
             CheckedStmt::Return(expr) => {
-                let val = expr.as_ref().map(|e| lower_int(e, values, out));
+                let val = expr.as_ref().map(|e| lower_val(e, values, out));
                 out.push(Stmt::Return(val));
             }
             CheckedStmt::CallVoid { func, args } => {
@@ -367,7 +416,7 @@ fn lower_stmts(
             }
             CheckedStmt::PrintLine(expr) => {
                 let ty = expr.ty();
-                let value = lower_int(expr, values, out);
+                let value = lower_val(expr, values, out);
                 out.push(Stmt::Print { ty, value });
             }
         }

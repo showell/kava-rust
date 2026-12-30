@@ -3,7 +3,10 @@
 use std::fmt::Write as _;
 
 use kava_lower::{ArrayRef, Cond, IntValue, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, Var};
-use kava_vocab::{expect_prefix, BinOp, Id, IntegerType, Relation, Trap, DEPTH_LIMIT, FAILURE_STATUS};
+use kava_vocab::{
+    expect_prefix, BinOp, F64Op, Id, IntegerType, Relation, ScalarType, DEPTH_LIMIT,
+    FAILURE_STATUS, LIMBS_OF_ANY_F64, Trap,
+};
 
 fn pascal_string(s: &str) -> String {
     if s.is_empty() {
@@ -60,7 +63,7 @@ fn array_ref(r: ArrayRef) -> String {
 
 fn arg_text(arg: &LowerArg) -> String {
     match arg {
-        LowerArg::Int(v) => temp_name(*v),
+        LowerArg::Scalar(v) => temp_name(*v),
         LowerArg::Array(r) => array_ref(*r),
     }
 }
@@ -91,7 +94,23 @@ fn signedness(ty: IntegerType) -> &'static str {
     }
 }
 
-fn relation_fn(rel: Relation, ty: IntegerType) -> String {
+fn scalar_kind(ty: ScalarType) -> &'static str {
+    match ty {
+        ScalarType::F64 => "f64",
+        ScalarType::Int(it) => signedness(it),
+    }
+}
+
+fn f64_op_name(op: F64Op) -> &'static str {
+    match op {
+        F64Op::Add => "Add",
+        F64Op::Sub => "Subtract",
+        F64Op::Mul => "Multiply",
+        F64Op::Div => "Divide",
+    }
+}
+
+fn relation_fn(rel: Relation, ty: ScalarType) -> String {
     let base = match rel {
         Relation::Less => "Less",
         Relation::LessEqual => "Less_equal",
@@ -100,11 +119,13 @@ fn relation_fn(rel: Relation, ty: IntegerType) -> String {
         Relation::Equal => "Equal",
         Relation::NotEqual => "Not_equal",
     };
-    let suffix = match rel {
-        Relation::Equal | Relation::NotEqual => "integer",
-        Relation::Less | Relation::LessEqual | Relation::Greater | Relation::GreaterEqual => {
-            signedness(ty)
-        }
+    let suffix = match (rel, ty) {
+        (_, ScalarType::F64) => "f64",
+        (Relation::Equal | Relation::NotEqual, ScalarType::Int(_)) => "integer",
+        (
+            Relation::Less | Relation::LessEqual | Relation::Greater | Relation::GreaterEqual,
+            ScalarType::Int(it),
+        ) => signedness(it),
     };
     format!("{base}_{suffix}")
 }
@@ -167,6 +188,17 @@ fn op_text(op: &Op) -> String {
             left,
             right,
         } => binary_text(*op, *ty, *left, *right),
+        Op::F64Binary { op, left, right } => format!(
+            "{}_f64({}, {})",
+            f64_op_name(*op),
+            temp_name(*left),
+            temp_name(*right)
+        ),
+        Op::F64Negate(v) => format!("Negate_f64({})", temp_name(*v)),
+        Op::Sqrt(v) => format!("Sqrt_f64({})", temp_name(*v)),
+        Op::ToF64 { from, value } => {
+            format!("To_f64_{}({})", signedness(*from), temp_name(*value))
+        }
         Op::ArrayGet {
             array,
             elem_ty: _,
@@ -286,11 +318,7 @@ fn emit_stmts(out: &mut String, indent: &str, stmts: &[Stmt]) {
                 line,
                 column,
             } => {
-                let diag = if ty.is_signed() {
-                    "Diagnostic_signed"
-                } else {
-                    "Diagnostic_unsigned"
-                };
+                let diag = format!("Diagnostic_{}", scalar_kind(*ty));
                 writeln!(
                     out,
                     "{indent}if not ({}({}, {})) then begin",
@@ -322,7 +350,7 @@ fn emit_stmts(out: &mut String, indent: &str, stmts: &[Stmt]) {
                 writeln!(
                     out,
                     "{indent}Print_{}_newline({});",
-                    signedness(*ty),
+                    scalar_kind(*ty),
                     temp_name(*value)
                 )
                 .expect("write");
@@ -336,7 +364,7 @@ fn func_heading(index: usize, func: &LowerFunc) -> String {
         .params
         .iter()
         .map(|slot| match slot {
-            ParamSlot::Int(id) => format!("l{}: Int64", id.index()),
+            ParamSlot::Scalar(id) => format!("l{}: Int64", id.index()),
             ParamSlot::Array(id) => format!("a{}: Int64", id.index()),
         })
         .collect();
@@ -382,7 +410,7 @@ pub fn emit(program: &LowerProgram) -> String {
             let is_param = func
                 .params
                 .iter()
-                .any(|p| matches!(p, ParamSlot::Int(id) if id.index() == l));
+                .any(|p| matches!(p, ParamSlot::Scalar(id) if id.index() == l));
             if !is_param {
                 locals.push(format!("l{l}"));
             }
@@ -410,6 +438,7 @@ pub fn emit(program: &LowerProgram) -> String {
     emit_var_decls(&mut out, &main_temps);
     writeln!(out, "begin").expect("write");
     writeln!(out, "  Size_array_table({});", program.array_count).expect("write");
+    writeln!(out, "  Size_f64_limbs({LIMBS_OF_ANY_F64});").expect("write");
     emit_stmts(&mut out, "  ", &program.stmts);
     writeln!(out, "end.").expect("write");
     out
@@ -429,7 +458,7 @@ mod tests {
             stmts: vec![
                 Stmt::Def(IntValue::from_index(0), Op::ConstBits(11)),
                 Stmt::Print {
-                    ty: IntegerType::I64,
+                    ty: ScalarType::Int(IntegerType::I64),
                     value: IntValue::from_index(0),
                 },
             ],

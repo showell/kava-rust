@@ -1,0 +1,23 @@
+// NaN makes every relation false but != wherever a condition stands: an if, a
+// while, a ?: with constant arms or not, a ?: choosing integers, an expect.
+const NAN: f64 = 0.0 / 0.0;
+const ONE: f64 = 1.0;
+const TWO: f64 = 2.0;
+const YES: i64 = 1;
+const NO: i64 = 0;
+if (NAN < ONE) {
+  print_line(YES);
+} else {
+  print_line(NO);
+}
+while (NAN == NAN) {
+  print_line(YES);
+}
+const CONSTANT_ARMS: f64 = NAN > ONE ? 1.0 : 2.0;
+print_line(CONSTANT_ARMS);
+print_line(NAN >= ONE ? ONE : TWO);
+print_line(NAN <= ONE ? YES : NO);
+const INTEGER_ARMS: i64 = NAN <= ONE ? 1 : 0;
+print_line(INTEGER_ARMS);
+expect NAN != NAN;
+print_line(TWO);

@@ -1,20 +1,30 @@
-use kava_vocab::{BinOp, IntegerType, Relation, Trap};
+use kava_vocab::{BinOp, IntegerType, Relation, ScalarType, Trap};
 
 use crate::leb::{call, i64_const, local_get, local_set, VAL_I64, VOID};
 use crate::routines::fn_trap;
 
-pub(crate) fn compare_opcode(rel: Relation, ty: IntegerType) -> u8 {
-    match (rel, ty.is_signed()) {
-        (Relation::Equal, _) => 0x51,
-        (Relation::NotEqual, _) => 0x52,
-        (Relation::Less, true) => 0x53,
-        (Relation::Less, false) => 0x54,
-        (Relation::Greater, true) => 0x55,
-        (Relation::Greater, false) => 0x56,
-        (Relation::LessEqual, true) => 0x57,
-        (Relation::LessEqual, false) => 0x58,
-        (Relation::GreaterEqual, true) => 0x59,
-        (Relation::GreaterEqual, false) => 0x5a,
+pub(crate) fn compare_opcode(rel: Relation, ty: ScalarType) -> u8 {
+    match ty {
+        ScalarType::F64 => match rel {
+            Relation::Equal => 0x61,
+            Relation::NotEqual => 0x62,
+            Relation::Less => 0x63,
+            Relation::Greater => 0x64,
+            Relation::LessEqual => 0x65,
+            Relation::GreaterEqual => 0x66,
+        },
+        ScalarType::Int(it) => match (rel, it.is_signed()) {
+            (Relation::Equal, _) => 0x51,
+            (Relation::NotEqual, _) => 0x52,
+            (Relation::Less, true) => 0x53,
+            (Relation::Less, false) => 0x54,
+            (Relation::Greater, true) => 0x55,
+            (Relation::Greater, false) => 0x56,
+            (Relation::LessEqual, true) => 0x57,
+            (Relation::LessEqual, false) => 0x58,
+            (Relation::GreaterEqual, true) => 0x59,
+            (Relation::GreaterEqual, false) => 0x5a,
+        },
     }
 }
 

@@ -1,0 +1,28 @@
+// The six relations compare f64s as IEEE does, and NaN makes each one false
+// but !=; ?: chooses between f64s, and an if tests them.
+const ONE: f64 = 1.0;
+const TWO: f64 = 2.0;
+const NAN: f64 = 0.0 / 0.0;
+const YES: i64 = 1;
+const NO: i64 = 0;
+print_line(ONE < TWO ? YES : NO);
+print_line(ONE <= TWO ? YES : NO);
+print_line(ONE > TWO ? YES : NO);
+print_line(ONE >= TWO ? YES : NO);
+print_line(ONE == TWO ? YES : NO);
+print_line(ONE != TWO ? YES : NO);
+print_line(ONE <= ONE ? YES : NO);
+print_line(ONE >= ONE ? YES : NO);
+print_line(ONE == ONE ? YES : NO);
+print_line(NAN < ONE ? YES : NO);
+print_line(NAN <= ONE ? YES : NO);
+print_line(NAN > ONE ? YES : NO);
+print_line(NAN >= ONE ? YES : NO);
+print_line(NAN == NAN ? YES : NO);
+print_line(NAN != NAN ? YES : NO);
+print_line(ONE < TWO ? ONE : TWO);
+if (TWO > ONE) {
+  print_line(TWO);
+} else {
+  print_line(ONE);
+}

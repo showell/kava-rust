@@ -1,6 +1,7 @@
-use kava_vocab::{BinOp, IntegerType, Relation, Trap};
+use kava_vocab::{BinOp, IntegerType, Relation, ScalarType, Trap};
 
 use crate::encode::CodeBuf;
+use crate::f64::emit_f64_branch_if_false;
 
 pub(crate) fn emit_load_rbp_slot(buf: &mut CodeBuf, slot: u32) {
     let disp = -i32::try_from(slot).expect("slot fits i32");
@@ -154,14 +155,21 @@ pub(crate) fn emit_binary(
 pub(crate) fn emit_branch_if_false(
     buf: &mut CodeBuf,
     rel: Relation,
-    ty: IntegerType,
+    ty: ScalarType,
     lhs_slot: u32,
     rhs_slot: u32,
     target: usize,
 ) {
+    let it = match ty {
+        ScalarType::F64 => {
+            emit_f64_branch_if_false(buf, rel, lhs_slot, rhs_slot, target);
+            return;
+        }
+        ScalarType::Int(it) => it,
+    };
     emit_load_rbp_slot(buf, lhs_slot);
     emit_cmp_rbp_slot(buf, rhs_slot);
-    let opcode = match (rel, ty.is_signed()) {
+    let opcode = match (rel, it.is_signed()) {
         (Relation::Equal, _) => 0x85,
         (Relation::NotEqual, _) => 0x84,
         (Relation::Less, true) => 0x8d,

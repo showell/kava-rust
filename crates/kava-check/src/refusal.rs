@@ -1,5 +1,5 @@
 use kava_lex::Position;
-use kava_vocab::IntegerType;
+use kava_vocab::{IntegerType, ScalarType};
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum Refusal {
@@ -11,11 +11,18 @@ pub enum Refusal {
     UnknownFunction { name: String, at: Position },
     WrongArgumentCount { name: String, expected: usize, found: usize, at: Position },
     LiteralOutOfRange { ty: IntegerType, at: Position },
-    TypeMismatch { expected: IntegerType, found: IntegerType, at: Position },
+    TypeMismatch { expected: ScalarType, found: ScalarType, at: Position },
     ExpectedArray { name: String, at: Position },
     ExpectedInt { at: Position },
+    ExpectedScalar { at: Position },
     ExpectedBool { at: Position },
-    ArrayElemMismatch { expected: IntegerType, found: IntegerType, at: Position },
+    ArrayElemMismatch { expected: ScalarType, found: ScalarType, at: Position },
+    F64Remainder { at: Position },
+    F64WhereInteger { at: Position },
+    IntegerLiteralWhereF64 { at: Position },
+    ToF64OfF64 { at: Position },
+    UnsignedNegation { ty: IntegerType, at: Position },
+    RangeF64Bounds { at: Position },
     ArrayWhereInt { name: String, at: Position },
     VoidAsValue { name: String, at: Position },
     NonVoidAsStatement { name: String, at: Position },
@@ -75,6 +82,10 @@ impl Refusal {
                 "kava: refused: expected an integer expression (line {}, column {})\n",
                 at.line, at.column
             ),
+            Refusal::ExpectedScalar { at } => format!(
+                "kava: refused: expected a numeric expression (line {}, column {})\n",
+                at.line, at.column
+            ),
             Refusal::ExpectedBool { at } => format!(
                 "kava: refused: expected a boolean condition (line {}, column {})\n",
                 at.line, at.column
@@ -85,6 +96,32 @@ impl Refusal {
                 found.as_str(),
                 at.line,
                 at.column
+            ),
+            Refusal::F64Remainder { at } => format!(
+                "kava: refused: `%` is not defined for f64 (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::F64WhereInteger { at } => format!(
+                "kava: refused: f64 where an integer is expected (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::IntegerLiteralWhereF64 { at } => format!(
+                "kava: refused: integer literal where f64 is expected (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ToF64OfF64 { at } => format!(
+                "kava: refused: to_f64 expects an integer, not f64 (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::UnsignedNegation { ty, at } => format!(
+                "kava: refused: cannot negate unsigned {} (line {}, column {})\n",
+                ty.as_str(),
+                at.line,
+                at.column
+            ),
+            Refusal::RangeF64Bounds { at } => format!(
+                "kava: refused: range bounds must be integers, not f64 (line {}, column {})\n",
+                at.line, at.column
             ),
             Refusal::ArrayWhereInt { name, at } => format!(
                 "kava: refused: array `{name}` cannot be used as an integer (line {}, column {})\n",

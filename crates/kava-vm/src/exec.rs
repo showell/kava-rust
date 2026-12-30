@@ -1,5 +1,5 @@
 use kava_lower::{ArrayRef, Cond, FuncId, LowerArg, LowerFunc, Op, ParamSlot, Stmt, Var};
-use kava_vocab::{expect_prefix, BinOp, Id, IntegerType, Relation, Trap, DEPTH_LIMIT};
+use kava_vocab::{expect_prefix, f64_text, BinOp, F64Op, Id, IntegerType, Relation, ScalarType, Trap, DEPTH_LIMIT};
 
 use crate::codec::{decode, DecodeError};
 
@@ -30,12 +30,24 @@ struct Frame<'a> {
     depth: u32,
 }
 
-fn format_value(ty: IntegerType, bits: u64) -> String {
-    if ty.is_signed() {
-        format!("{}", bits as i64)
-    } else {
-        format!("{bits}")
+fn format_value(ty: ScalarType, bits: u64) -> String {
+    match ty {
+        ScalarType::F64 => f64_text(bits),
+        ScalarType::Int(it) if it.is_signed() => format!("{}", bits as i64),
+        ScalarType::Int(_) => format!("{bits}"),
     }
+}
+
+fn eval_f64_binary(op: F64Op, l: u64, r: u64) -> u64 {
+    let lf = f64::from_bits(l);
+    let rf = f64::from_bits(r);
+    let res = match op {
+        F64Op::Add => lf + rf,
+        F64Op::Sub => lf - rf,
+        F64Op::Mul => lf * rf,
+        F64Op::Div => lf / rf,
+    };
+    res.to_bits()
 }
 
 pub(crate) fn eval_binary(op: BinOp, ty: IntegerType, l: u64, r: u64) -> Result<u64, Trap> {
@@ -97,27 +109,40 @@ pub(crate) fn eval_binary(op: BinOp, ty: IntegerType, l: u64, r: u64) -> Result<
     }
 }
 
-fn eval_relation(rel: Relation, ty: IntegerType, l: u64, r: u64) -> bool {
-    if ty.is_signed() {
-        let li = l as i64;
-        let ri = r as i64;
-        match rel {
-            Relation::Less => li < ri,
-            Relation::LessEqual => li <= ri,
-            Relation::Greater => li > ri,
-            Relation::GreaterEqual => li >= ri,
-            Relation::Equal => li == ri,
-            Relation::NotEqual => li != ri,
+fn eval_relation(rel: Relation, ty: ScalarType, l: u64, r: u64) -> bool {
+    match ty {
+        ScalarType::F64 => {
+            let lf = f64::from_bits(l);
+            let rf = f64::from_bits(r);
+            match rel {
+                Relation::Less => lf < rf,
+                Relation::LessEqual => lf <= rf,
+                Relation::Greater => lf > rf,
+                Relation::GreaterEqual => lf >= rf,
+                Relation::Equal => lf == rf,
+                Relation::NotEqual => lf != rf,
+            }
         }
-    } else {
-        match rel {
+        ScalarType::Int(it) if it.is_signed() => {
+            let li = l as i64;
+            let ri = r as i64;
+            match rel {
+                Relation::Less => li < ri,
+                Relation::LessEqual => li <= ri,
+                Relation::Greater => li > ri,
+                Relation::GreaterEqual => li >= ri,
+                Relation::Equal => li == ri,
+                Relation::NotEqual => li != ri,
+            }
+        }
+        ScalarType::Int(_) => match rel {
             Relation::Less => l < r,
             Relation::LessEqual => l <= r,
             Relation::Greater => l > r,
             Relation::GreaterEqual => l >= r,
             Relation::Equal => l == r,
             Relation::NotEqual => l != r,
-        }
+        },
     }
 }
 
@@ -155,7 +180,7 @@ fn eval_call(
     let mut callee_arrays = vec![0usize; func.array_param_count];
     for (slot, arg) in func.params.iter().zip(args) {
         match (slot, arg) {
-            (ParamSlot::Int(id), LowerArg::Int(v)) => {
+            (ParamSlot::Scalar(id), LowerArg::Scalar(v)) => {
                 callee_locals[id.index()] = caller.values[v.index()];
             }
             (ParamSlot::Array(id), LowerArg::Array(r)) => {
@@ -197,6 +222,21 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                         frame.values[right.index()],
                     )
                     .map_err(Stop::Trap)?,
+                    Op::F64Binary { op, left, right } => eval_f64_binary(
+                        *op,
+                        frame.values[left.index()],
+                        frame.values[right.index()],
+                    ),
+                    Op::F64Negate(v) => frame.values[v.index()] ^ (1u64 << 63),
+                    Op::Sqrt(v) => f64::from_bits(frame.values[v.index()]).sqrt().to_bits(),
+                    Op::ToF64 { from, value } => {
+                        let bits = frame.values[value.index()];
+                        if from.is_signed() {
+                            (bits as i64 as f64).to_bits()
+                        } else {
+                            (bits as f64).to_bits()
+                        }
+                    }
                     Op::ArrayGet {
                         array,
                         elem_ty: _,

@@ -1,0 +1,6 @@
+// The hypotenuse of each right triangle with legs i and 1, i from 1 to 5
+const END: u8 = 6;
+for (const i of range(1, END)) {
+  const leg: f64 = to_f64(i);
+  print_line(sqrt(leg * leg + 1.0));
+}

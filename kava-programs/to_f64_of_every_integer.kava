@@ -1,0 +1,24 @@
+// to_f64(i) takes every integer type: each type's largest and least, then a
+// u64 whose conversion must keep the low bit it halves away.
+const U8_LARGEST: u8 = 255;
+const U8_LEAST: u8 = 0;
+const U32_LARGEST: u32 = 4294967295;
+const U32_LEAST: u32 = 0;
+const I32_LARGEST: i32 = 2147483647;
+const I32_LEAST: i32 = -2147483648;
+const U64_LARGEST: u64 = 18446744073709551615;
+const U64_LEAST: u64 = 0;
+const I64_LARGEST: i64 = 9223372036854775807;
+const I64_LEAST: i64 = -9223372036854775808;
+const LOW_BIT: u64 = 9223372036854776833;
+print_line(to_f64(U8_LARGEST));
+print_line(to_f64(U8_LEAST));
+print_line(to_f64(U32_LARGEST));
+print_line(to_f64(U32_LEAST));
+print_line(to_f64(I32_LARGEST));
+print_line(to_f64(I32_LEAST));
+print_line(to_f64(U64_LARGEST));
+print_line(to_f64(U64_LEAST));
+print_line(to_f64(I64_LARGEST));
+print_line(to_f64(I64_LEAST));
+print_line(to_f64(LOW_BIT));

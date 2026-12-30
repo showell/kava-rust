@@ -4,6 +4,7 @@ mod arith;
 mod arrays;
 mod elf;
 mod encode;
+mod f64;
 mod ir;
 mod routines;
 mod select;
@@ -20,7 +21,7 @@ pub fn emit(program: &LowerProgram) -> Vec<u8> {
 mod tests {
     use super::*;
     use kava_lower::{IntValue, Op, Stmt};
-    use kava_vocab::{Id, IntegerType};
+    use kava_vocab::{Id, IntegerType, ScalarType};
 
     #[test]
     fn emits_elf64_header() {
@@ -32,7 +33,7 @@ mod tests {
             stmts: vec![
                 Stmt::Def(IntValue::from_index(0), Op::ConstBits(11)),
                 Stmt::Print {
-                    ty: IntegerType::I64,
+                    ty: ScalarType::Int(IntegerType::I64),
                     value: IntValue::from_index(0),
                 },
             ],
