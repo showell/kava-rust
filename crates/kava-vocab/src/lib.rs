@@ -195,11 +195,79 @@ impl Trap {
     }
 }
 
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum Relation {
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
+    Equal,
+    NotEqual,
+}
+
+impl Relation {
+    pub const ALL: [Relation; 6] = [
+        Relation::Less,
+        Relation::LessEqual,
+        Relation::Greater,
+        Relation::GreaterEqual,
+        Relation::Equal,
+        Relation::NotEqual,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Relation::Less => "<",
+            Relation::LessEqual => "<=",
+            Relation::Greater => ">",
+            Relation::GreaterEqual => ">=",
+            Relation::Equal => "==",
+            Relation::NotEqual => "!=",
+        }
+    }
+
+    pub fn tag(self) -> u8 {
+        match self {
+            Relation::Less => 1,
+            Relation::LessEqual => 2,
+            Relation::Greater => 3,
+            Relation::GreaterEqual => 4,
+            Relation::Equal => 5,
+            Relation::NotEqual => 6,
+        }
+    }
+
+    pub fn from_tag(tag: u8) -> Option<Self> {
+        match tag {
+            1 => Some(Relation::Less),
+            2 => Some(Relation::LessEqual),
+            3 => Some(Relation::Greater),
+            4 => Some(Relation::GreaterEqual),
+            5 => Some(Relation::Equal),
+            6 => Some(Relation::NotEqual),
+            _ => None,
+        }
+    }
+
+    pub fn index(self) -> usize {
+        usize::from(self.tag() - 1)
+    }
+
+    pub fn expect_middle(self) -> &'static str {
+        match self {
+            Relation::Less => ", expected < ",
+            Relation::LessEqual => ", expected <= ",
+            Relation::Greater => ", expected > ",
+            Relation::GreaterEqual => ", expected >= ",
+            Relation::Equal => ", expected == ",
+            Relation::NotEqual => ", expected != ",
+        }
+    }
+}
+
 pub fn expect_prefix(line: usize, column: usize) -> String {
     format!("kava: expect failed (line {line}, column {column}): got ")
 }
-
-pub const EXPECT_MIDDLE: &str = ", expected == ";
 
 #[cfg(test)]
 mod tests {
@@ -237,6 +305,10 @@ mod tests {
         }
         for (i, trap) in Trap::ALL.iter().enumerate() {
             assert_eq!(trap.index(), i);
+        }
+        for (i, rel) in Relation::ALL.iter().enumerate() {
+            assert_eq!(Relation::from_tag(rel.tag()), Some(*rel));
+            assert_eq!(rel.index(), i);
         }
     }
 }

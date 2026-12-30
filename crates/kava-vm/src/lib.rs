@@ -1,10 +1,10 @@
 #![deny(dead_code, unused, unreachable_patterns)]
 
 use kava_check::{BoolExpr, CheckedProgram, FuncDef, IntExpr, Stmt};
-use kava_vocab::{expect_prefix, BinOp, Id, IntegerType, Trap, DEPTH_LIMIT, EXPECT_MIDDLE};
+use kava_vocab::{expect_prefix, BinOp, Id, IntegerType, Relation, Trap, DEPTH_LIMIT};
 
 const MAGIC: &[u8; 4] = b"KRVM";
-const VERSION: u8 = 4;
+const VERSION: u8 = 5;
 
 const TAG_INT_LIT: u8 = 1;
 const TAG_INT_GLOBAL: u8 = 2;
@@ -13,14 +13,14 @@ const TAG_INT_BINARY: u8 = 4;
 const TAG_INT_IF: u8 = 5;
 const TAG_INT_CALL: u8 = 6;
 
-const TAG_BOOL_LESS: u8 = 1;
-const TAG_BOOL_EQUAL: u8 = 2;
+const TAG_BOOL_COMPARE: u8 = 1;
 
 const TAG_STMT_BIND: u8 = 1;
 const TAG_STMT_PRINT_LINE: u8 = 2;
 const TAG_STMT_ASSIGN: u8 = 3;
 const TAG_STMT_WHILE: u8 = 4;
-const TAG_STMT_EXPECT_EQ: u8 = 5;
+const TAG_STMT_EXPECT: u8 = 5;
+const TAG_STMT_IF: u8 = 6;
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub struct DecodeError {
@@ -44,14 +44,14 @@ fn write_u64(out: &mut Vec<u8>, value: u64) {
 
 fn write_bool(out: &mut Vec<u8>, expr: &BoolExpr) {
     match expr {
-        BoolExpr::Less { ty, left, right } => {
-            out.push(TAG_BOOL_LESS);
-            out.push(ty.tag());
-            write_int(out, left);
-            write_int(out, right);
-        }
-        BoolExpr::Equal { ty, left, right } => {
-            out.push(TAG_BOOL_EQUAL);
+        BoolExpr::Compare {
+            rel,
+            ty,
+            left,
+            right,
+        } => {
+            out.push(TAG_BOOL_COMPARE);
+            out.push(rel.tag());
             out.push(ty.tag());
             write_int(out, left);
             write_int(out, right);
@@ -128,14 +128,28 @@ fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
                 write_u32(out, u32::try_from(body.len()).expect("body len fits u32"));
                 write_stmts(out, body);
             }
-            Stmt::ExpectEq {
+            Stmt::If {
+                cond,
+                then_body,
+                else_body,
+            } => {
+                out.push(TAG_STMT_IF);
+                write_bool(out, cond);
+                write_u32(out, u32::try_from(then_body.len()).expect("then len fits u32"));
+                write_stmts(out, then_body);
+                write_u32(out, u32::try_from(else_body.len()).expect("else len fits u32"));
+                write_stmts(out, else_body);
+            }
+            Stmt::Expect {
+                rel,
                 ty,
                 left,
                 right,
                 line,
                 column,
             } => {
-                out.push(TAG_STMT_EXPECT_EQ);
+                out.push(TAG_STMT_EXPECT);
+                out.push(rel.tag());
                 out.push(ty.tag());
                 write_u32(out, u32::try_from(*line).expect("line fits u32"));
                 write_u32(out, u32::try_from(*column).expect("column fits u32"));
@@ -219,6 +233,11 @@ impl<'a> Reader<'a> {
         Ok(u64::from_le_bytes(arr))
     }
 
+    fn relation(&mut self) -> Result<Relation, DecodeError> {
+        let at = self.pos;
+        Relation::from_tag(self.byte()?).ok_or(DecodeError { at_byte: at })
+    }
+
     fn read_bool(
         &mut self,
         global_count: usize,
@@ -227,21 +246,13 @@ impl<'a> Reader<'a> {
     ) -> Result<BoolExpr, DecodeError> {
         let tag_at = self.pos;
         match self.byte()? {
-            TAG_BOOL_LESS => {
+            TAG_BOOL_COMPARE => {
+                let rel = self.relation()?;
                 let ty = self.int_type()?;
                 let left = self.read_int(global_count, func_count, param)?;
                 let right = self.read_int(global_count, func_count, param)?;
-                Ok(BoolExpr::Less {
-                    ty,
-                    left: Box::new(left),
-                    right: Box::new(right),
-                })
-            }
-            TAG_BOOL_EQUAL => {
-                let ty = self.int_type()?;
-                let left = self.read_int(global_count, func_count, param)?;
-                let right = self.read_int(global_count, func_count, param)?;
-                Ok(BoolExpr::Equal {
+                Ok(BoolExpr::Compare {
+                    rel,
                     ty,
                     left: Box::new(left),
                     right: Box::new(right),
@@ -360,13 +371,33 @@ impl<'a> Reader<'a> {
                 }
                 Ok(Stmt::While { cond, body })
             }
-            TAG_STMT_EXPECT_EQ => {
+            TAG_STMT_IF => {
+                let cond = self.read_bool(global_count, func_count, None)?;
+                let then_len = self.u32()? as usize;
+                let mut then_body = Vec::with_capacity(then_len);
+                for _ in 0..then_len {
+                    then_body.push(self.read_stmt(global_count, func_count)?);
+                }
+                let else_len = self.u32()? as usize;
+                let mut else_body = Vec::with_capacity(else_len);
+                for _ in 0..else_len {
+                    else_body.push(self.read_stmt(global_count, func_count)?);
+                }
+                Ok(Stmt::If {
+                    cond,
+                    then_body,
+                    else_body,
+                })
+            }
+            TAG_STMT_EXPECT => {
+                let rel = self.relation()?;
                 let ty = self.int_type()?;
                 let line = self.u32()? as usize;
                 let column = self.u32()? as usize;
                 let left = self.read_int(global_count, func_count, None)?;
                 let right = self.read_int(global_count, func_count, None)?;
-                Ok(Stmt::ExpectEq {
+                Ok(Stmt::Expect {
+                    rel,
                     ty,
                     left,
                     right,
@@ -495,6 +526,30 @@ enum Stop {
     ExpectFailed(String),
 }
 
+fn eval_relation(rel: Relation, ty: IntegerType, l: u64, r: u64) -> bool {
+    if ty.is_signed() {
+        let li = l as i64;
+        let ri = r as i64;
+        match rel {
+            Relation::Less => li < ri,
+            Relation::LessEqual => li <= ri,
+            Relation::Greater => li > ri,
+            Relation::GreaterEqual => li >= ri,
+            Relation::Equal => li == ri,
+            Relation::NotEqual => li != ri,
+        }
+    } else {
+        match rel {
+            Relation::Less => l < r,
+            Relation::LessEqual => l <= r,
+            Relation::Greater => l > r,
+            Relation::GreaterEqual => l >= r,
+            Relation::Equal => l == r,
+            Relation::NotEqual => l != r,
+        }
+    }
+}
+
 fn eval_bool(
     expr: &BoolExpr,
     funcs: &[FuncDef],
@@ -503,19 +558,15 @@ fn eval_bool(
     depth: u32,
 ) -> Result<bool, Trap> {
     match expr {
-        BoolExpr::Less { ty, left, right } => {
+        BoolExpr::Compare {
+            rel,
+            ty,
+            left,
+            right,
+        } => {
             let l = eval_int(left, funcs, globals, local, depth)?;
             let r = eval_int(right, funcs, globals, local, depth)?;
-            if ty.is_signed() {
-                Ok((l as i64) < (r as i64))
-            } else {
-                Ok(l < r)
-            }
-        }
-        BoolExpr::Equal { ty: _, left, right } => {
-            let l = eval_int(left, funcs, globals, local, depth)?;
-            let r = eval_int(right, funcs, globals, local, depth)?;
-            Ok(l == r)
+            Ok(eval_relation(*rel, *ty, l, r))
         }
     }
 }
@@ -581,7 +632,19 @@ fn exec_stmts(
                     exec_stmts(body, funcs, globals, emit)?;
                 }
             }
-            Stmt::ExpectEq {
+            Stmt::If {
+                cond,
+                then_body,
+                else_body,
+            } => {
+                if eval_bool(cond, funcs, globals, None, 0).map_err(Stop::Trap)? {
+                    exec_stmts(then_body, funcs, globals, emit)?;
+                } else {
+                    exec_stmts(else_body, funcs, globals, emit)?;
+                }
+            }
+            Stmt::Expect {
+                rel,
                 ty,
                 left,
                 right,
@@ -590,12 +653,12 @@ fn exec_stmts(
             } => {
                 let l = eval_int(left, funcs, globals, None, 0).map_err(Stop::Trap)?;
                 let r = eval_int(right, funcs, globals, None, 0).map_err(Stop::Trap)?;
-                if l != r {
+                if !eval_relation(*rel, *ty, l, r) {
                     return Err(Stop::ExpectFailed(format!(
                         "{}{}{}{}\n",
                         expect_prefix(*line, *column),
                         format_value(*ty, l),
-                        EXPECT_MIDDLE,
+                        rel.expect_middle(),
                         format_value(*ty, r)
                     )));
                 }

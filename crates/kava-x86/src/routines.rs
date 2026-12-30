@@ -1,4 +1,4 @@
-use kava_vocab::{expect_prefix, BinOp, Id, IntegerType, Trap, DEPTH_LIMIT, EXPECT_MIDDLE};
+use kava_vocab::{expect_prefix, BinOp, Id, IntegerType, Relation, Trap, DEPTH_LIMIT};
 
 use crate::encode::CodeBuf;
 use crate::ir::{Instr, Program};
@@ -168,16 +168,29 @@ fn emit_binary(
     }
 }
 
-fn emit_branch_if_false(buf: &mut CodeBuf, ty: IntegerType, lhs_slot: u32, rhs_slot: u32, is_equal: bool, target: usize) {
+fn emit_branch_if_false(
+    buf: &mut CodeBuf,
+    rel: Relation,
+    ty: IntegerType,
+    lhs_slot: u32,
+    rhs_slot: u32,
+    target: usize,
+) {
     emit_load_rbp_slot(buf, lhs_slot);
     emit_cmp_rbp_slot(buf, rhs_slot);
-    if is_equal {
-        buf.emit_rel32(&[0x0f, 0x85], target); // jne
-    } else if ty.is_signed() {
-        buf.emit_rel32(&[0x0f, 0x8d], target); // jge
-    } else {
-        buf.emit_rel32(&[0x0f, 0x83], target); // jae
-    }
+    let opcode = match (rel, ty.is_signed()) {
+        (Relation::Equal, _) => 0x85,                // jne
+        (Relation::NotEqual, _) => 0x84,             // je
+        (Relation::Less, true) => 0x8d,              // jge
+        (Relation::LessEqual, true) => 0x8f,         // jg
+        (Relation::Greater, true) => 0x8e,           // jle
+        (Relation::GreaterEqual, true) => 0x8c,      // jl
+        (Relation::Less, false) => 0x83,             // jae
+        (Relation::LessEqual, false) => 0x87,        // ja
+        (Relation::Greater, false) => 0x86,          // jbe
+        (Relation::GreaterEqual, false) => 0x82,     // jb
+    };
+    buf.emit_rel32(&[0x0f, opcode], target);
 }
 
 fn emit_instrs(
@@ -210,10 +223,10 @@ fn emit_instrs(
                 emit_binary(buf, *op, *ty, *lhs_slot, *rhs_slot, trap_labels);
             }
             Instr::IfElse {
+                rel,
                 ty,
                 lhs_slot,
                 rhs_slot,
-                is_equal,
                 then_body,
                 then_result_slot,
                 else_body,
@@ -222,7 +235,7 @@ fn emit_instrs(
             } => {
                 let else_label = buf.new_label();
                 let after_label = buf.new_label();
-                emit_branch_if_false(buf, *ty, *lhs_slot, *rhs_slot, *is_equal, else_label);
+                emit_branch_if_false(buf, *rel, *ty, *lhs_slot, *rhs_slot, else_label);
                 emit_instrs(buf, then_body, func_labels, print_signed, print_unsigned, trap_labels, data_blobs);
                 emit_load_rbp_slot(buf, *then_result_slot);
                 emit_store_rbp_slot(buf, *dst_slot);
@@ -233,49 +246,72 @@ fn emit_instrs(
                 emit_store_rbp_slot(buf, *dst_slot);
                 buf.bind_label(after_label);
             }
-            Instr::While {
-                cond_body,
+            Instr::IfStmt {
+                rel,
                 ty,
                 lhs_slot,
                 rhs_slot,
-                is_equal,
+                then_body,
+                else_body,
+            } => {
+                let else_label = buf.new_label();
+                let after_label = buf.new_label();
+                emit_branch_if_false(buf, *rel, *ty, *lhs_slot, *rhs_slot, else_label);
+                emit_instrs(buf, then_body, func_labels, print_signed, print_unsigned, trap_labels, data_blobs);
+                if else_body.is_empty() {
+                    buf.bind_label(else_label);
+                } else {
+                    buf.emit_rel32(&[0xe9], after_label);
+                    buf.bind_label(else_label);
+                    emit_instrs(buf, else_body, func_labels, print_signed, print_unsigned, trap_labels, data_blobs);
+                    buf.bind_label(after_label);
+                }
+            }
+            Instr::While {
+                cond_body,
+                rel,
+                ty,
+                lhs_slot,
+                rhs_slot,
                 body,
             } => {
                 let loop_label = buf.new_label();
                 let after_label = buf.new_label();
                 buf.bind_label(loop_label);
                 emit_instrs(buf, cond_body, func_labels, print_signed, print_unsigned, trap_labels, data_blobs);
-                emit_branch_if_false(buf, *ty, *lhs_slot, *rhs_slot, *is_equal, after_label);
+                emit_branch_if_false(buf, *rel, *ty, *lhs_slot, *rhs_slot, after_label);
                 emit_instrs(buf, body, func_labels, print_signed, print_unsigned, trap_labels, data_blobs);
                 buf.emit_rel32(&[0xe9], loop_label);
                 buf.bind_label(after_label);
             }
-            Instr::ExpectEq {
+            Instr::Expect {
+                rel,
                 ty,
                 lhs_slot,
                 rhs_slot,
                 line,
                 column,
             } => {
+                let fail_label = buf.new_label();
                 let ok_label = buf.new_label();
                 let print_fn = if ty.is_signed() { print_signed } else { print_unsigned };
-                emit_load_rbp_slot(buf, *lhs_slot);
-                emit_cmp_rbp_slot(buf, *rhs_slot);
-                buf.emit_rel32(&[0x0f, 0x84], ok_label); // je ok
+                emit_branch_if_false(buf, *rel, *ty, *lhs_slot, *rhs_slot, fail_label);
+                buf.emit_rel32(&[0xe9], ok_label);
+                buf.bind_label(fail_label);
 
                 let prefix = expect_prefix(*line, *column);
                 emit_write_literal(buf, 2, prefix.as_bytes(), data_blobs);
                 emit_load_rbp_slot(buf, *lhs_slot);
-                buf.emit_bytes(&[0xbf]); buf.emit_u32(2); // edi = stderr
-                buf.emit_bytes(&[0x41, 0xb9]); buf.emit_u32(0); // r9d = no newline
+                buf.emit_bytes(&[0xbf]); buf.emit_u32(2);
+                buf.emit_bytes(&[0x41, 0xb9]); buf.emit_u32(0);
                 buf.emit_rel32(&[0xe8], print_fn);
-                emit_write_literal(buf, 2, EXPECT_MIDDLE.as_bytes(), data_blobs);
+                emit_write_literal(buf, 2, rel.expect_middle().as_bytes(), data_blobs);
                 emit_load_rbp_slot(buf, *rhs_slot);
                 buf.emit_bytes(&[0xbf]); buf.emit_u32(2);
                 buf.emit_bytes(&[0x41, 0xb9]); buf.emit_u32(0);
                 buf.emit_rel32(&[0xe8], print_fn);
                 emit_write_literal(buf, 2, b"\n", data_blobs);
-                buf.emit_bytes(&[0xb8]); buf.emit_u32(60); // sys_exit
+                buf.emit_bytes(&[0xb8]); buf.emit_u32(60);
                 buf.emit_bytes(&[0xbf]); buf.emit_u32(1);
                 buf.emit_bytes(&[0x0f, 0x05]);
 

@@ -1,5 +1,5 @@
 use kava_lower::{Cond, LowerFunc, LowerProgram, Op, Stmt};
-use kava_vocab::{expect_prefix, BinOp, Id, IntegerType, Trap, DEPTH_LIMIT, EXPECT_MIDDLE};
+use kava_vocab::{expect_prefix, BinOp, Id, IntegerType, Relation, Trap, DEPTH_LIMIT};
 
 use crate::leb::{
     call, encode_func_body, global_get, global_set, i32_const, i64_const, leb_u32, local_get,
@@ -42,7 +42,7 @@ struct EmitCtx<'a> {
     rhs_tmp: u32,
     res_tmp: u32,
     data: &'a mut DataPool,
-    expect_mid: (u32, u32),
+    expect_mids: [(u32, u32); 6],
     newline: (u32, u32),
 }
 
@@ -297,17 +297,32 @@ fn emit_binary(code: &mut Vec<u8>, op: BinOp, ty: IntegerType, dst: u32, li: u32
     local_set(code, dst);
 }
 
+fn compare_opcode(rel: Relation, ty: IntegerType) -> u8 {
+    match (rel, ty.is_signed()) {
+        (Relation::Equal, _) => 0x51,
+        (Relation::NotEqual, _) => 0x52,
+        (Relation::Less, true) => 0x53,
+        (Relation::Less, false) => 0x54,
+        (Relation::Greater, true) => 0x55,
+        (Relation::Greater, false) => 0x56,
+        (Relation::LessEqual, true) => 0x57,
+        (Relation::LessEqual, false) => 0x58,
+        (Relation::GreaterEqual, true) => 0x59,
+        (Relation::GreaterEqual, false) => 0x5a,
+    }
+}
+
 fn emit_cond(code: &mut Vec<u8>, cond: &Cond, ctx: &EmitCtx<'_>) {
     match cond {
-        Cond::Less { ty, left, right } => {
+        Cond::Compare {
+            rel,
+            ty,
+            left,
+            right,
+        } => {
             local_get(code, ctx.val_base + u32::try_from(left.index()).expect("local fits u32"));
             local_get(code, ctx.val_base + u32::try_from(right.index()).expect("local fits u32"));
-            code.push(if ty.is_signed() { 0x53 } else { 0x54 }); // lt_s / lt_u
-        }
-        Cond::Equal { left, right } => {
-            local_get(code, ctx.val_base + u32::try_from(left.index()).expect("local fits u32"));
-            local_get(code, ctx.val_base + u32::try_from(right.index()).expect("local fits u32"));
-            code.push(0x51); // i64.eq
+            code.push(compare_opcode(*rel, *ty));
         }
     }
 }
@@ -403,7 +418,21 @@ fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'_>) {
                 code.push(0x0b);
                 code.push(0x0b);
             }
-            Stmt::ExpectEq {
+            Stmt::IfStmt {
+                cond,
+                then_stmts,
+                else_stmts,
+            } => {
+                emit_cond(code, cond, ctx);
+                code.push(0x04);
+                code.push(VOID);
+                emit_stmts(code, then_stmts, ctx);
+                code.push(0x05);
+                emit_stmts(code, else_stmts, ctx);
+                code.push(0x0b);
+            }
+            Stmt::Expect {
+                rel,
                 ty,
                 left,
                 right,
@@ -414,7 +443,8 @@ fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'_>) {
                 let ri = ctx.val_base + u32::try_from(right.index()).expect("local fits u32");
                 local_get(code, li);
                 local_get(code, ri);
-                code.push(0x52); // i64.ne
+                code.push(compare_opcode(*rel, *ty));
+                code.push(0x45); // i32.eqz
                 code.push(0x04);
                 code.push(VOID);
                 let prefix = expect_prefix(*line, *column);
@@ -427,8 +457,9 @@ fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'_>) {
                 i32_const(code, 2);
                 i32_const(code, 0);
                 call(code, fn_print(*ty));
-                i32_const(code, ctx.expect_mid.0);
-                i32_const(code, ctx.expect_mid.1);
+                let mid = ctx.expect_mids[rel.index()];
+                i32_const(code, mid.0);
+                i32_const(code, mid.1);
                 i32_const(code, 2);
                 call(code, FN_WRITE_BYTES);
                 local_get(code, ri);
@@ -470,7 +501,7 @@ fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'_>) {
 fn build_user_func(
     func: &LowerFunc,
     data: &mut DataPool,
-    expect_mid: (u32, u32),
+    expect_mids: [(u32, u32); 6],
     newline: (u32, u32),
 ) -> Vec<u8> {
     let val_base = 1;
@@ -481,7 +512,7 @@ fn build_user_func(
         rhs_tmp: lhs_tmp + 1,
         res_tmp: lhs_tmp + 2,
         data,
-        expect_mid,
+        expect_mids,
         newline,
     };
     let mut code = Vec::new();
@@ -515,7 +546,7 @@ fn build_user_func(
 fn build_start(
     program: &LowerProgram,
     data: &mut DataPool,
-    expect_mid: (u32, u32),
+    expect_mids: [(u32, u32); 6],
     newline: (u32, u32),
 ) -> Vec<u8> {
     let lhs_tmp = u32::try_from(program.main_value_count).expect("locals fit u32");
@@ -525,7 +556,7 @@ fn build_start(
         rhs_tmp: lhs_tmp + 1,
         res_tmp: lhs_tmp + 2,
         data,
-        expect_mid,
+        expect_mids,
         newline,
     };
     let mut code = Vec::new();
@@ -537,7 +568,7 @@ fn build_start(
 pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     let mut out = Vec::from(WASM_MAGIC);
     let mut data_pool = DataPool::new(EXTRA_DATA_BASE);
-    let expect_mid = data_pool.push(EXPECT_MIDDLE.as_bytes());
+    let expect_mids = Relation::ALL.map(|rel| data_pool.push(rel.expect_middle().as_bytes()));
     let newline = data_pool.push(b"\n");
 
     // Types:
@@ -624,9 +655,9 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     code.extend_from_slice(&build_print_fn(true));
     code.extend_from_slice(&build_print_fn(false));
     for func in &program.funcs {
-        code.extend_from_slice(&build_user_func(func, &mut data_pool, expect_mid, newline));
+        code.extend_from_slice(&build_user_func(func, &mut data_pool, expect_mids, newline));
     }
-    code.extend_from_slice(&build_start(program, &mut data_pool, expect_mid, newline));
+    code.extend_from_slice(&build_start(program, &mut data_pool, expect_mids, newline));
     write_section(&mut out, SEC_CODE, &code);
 
     let total_segs = Trap::ALL.len() + data_pool.segments.len();

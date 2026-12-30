@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use kava_lex::Position;
 use kava_parse as parse;
-use kava_vocab::{BinOp, Id, IntegerType, PrimaryMap};
+use kava_vocab::{BinOp, Id, IntegerType, PrimaryMap, Relation};
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub struct GlobalId(u32);
@@ -84,12 +84,8 @@ impl IntExpr {
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum BoolExpr {
-    Less {
-        ty: IntegerType,
-        left: Box<IntExpr>,
-        right: Box<IntExpr>,
-    },
-    Equal {
+    Compare {
+        rel: Relation,
         ty: IntegerType,
         left: Box<IntExpr>,
         right: Box<IntExpr>,
@@ -118,7 +114,13 @@ pub enum Stmt {
         cond: BoolExpr,
         body: Vec<Stmt>,
     },
-    ExpectEq {
+    If {
+        cond: BoolExpr,
+        then_body: Vec<Stmt>,
+        else_body: Vec<Stmt>,
+    },
+    Expect {
+        rel: Relation,
         ty: IntegerType,
         left: IntExpr,
         right: IntExpr,
@@ -218,6 +220,17 @@ fn binop_of(op: parse::BinOp) -> BinOp {
     }
 }
 
+fn relation_of(rel: parse::Relation) -> Relation {
+    match rel {
+        parse::Relation::Less => Relation::Less,
+        parse::Relation::LessEqual => Relation::LessEqual,
+        parse::Relation::Greater => Relation::Greater,
+        parse::Relation::GreaterEqual => Relation::GreaterEqual,
+        parse::Relation::Equal => Relation::Equal,
+        parse::Relation::NotEqual => Relation::NotEqual,
+    }
+}
+
 #[derive(Copy, Clone)]
 struct FuncSig {
     id: FuncId,
@@ -243,8 +256,7 @@ fn expr_pos(expr: &parse::Expr) -> Position {
         parse::Expr::Integer(_, at)
         | parse::Expr::Name(_, at)
         | parse::Expr::Binary { at, .. }
-        | parse::Expr::Less(_, _, at)
-        | parse::Expr::DoubleEqual(_, _, at)
+        | parse::Expr::Compare { at, .. }
         | parse::Expr::Ternary { at, .. }
         | parse::Expr::Call { name_at: at, .. } => *at,
     }
@@ -270,7 +282,7 @@ fn infer_int_type(expr: &parse::Expr, scope: &Scope<'_>) -> Option<IntegerType> 
             ..
         } => infer_int_type(then_expr, scope).or_else(|| infer_int_type(else_expr, scope)),
         parse::Expr::Call { name, .. } => scope.funcs.get(name).map(|f| f.ret_ty),
-        parse::Expr::Less(_, _, _) | parse::Expr::DoubleEqual(_, _, _) => None,
+        parse::Expr::Compare { .. } => None,
     }
 }
 
@@ -334,9 +346,7 @@ fn check_int(
             left: Box::new(check_int(left, expected, scope)?),
             right: Box::new(check_int(right, expected, scope)?),
         }),
-        parse::Expr::Less(_, _, at) | parse::Expr::DoubleEqual(_, _, at) => {
-            Err(Refusal::ExpectedInt { at: *at })
-        }
+        parse::Expr::Compare { at, .. } => Err(Refusal::ExpectedInt { at: *at }),
         parse::Expr::Ternary {
             cond,
             then_expr,
@@ -394,17 +404,15 @@ fn check_pair(
 
 fn check_bool(expr: &parse::Expr, scope: &Scope<'_>, at: Position) -> Result<BoolExpr, Refusal> {
     match expr {
-        parse::Expr::Less(left, right, _) => {
+        parse::Expr::Compare {
+            rel,
+            left,
+            right,
+            at: _,
+        } => {
             let (ty, cl, cr) = check_pair(left, right, scope)?;
-            Ok(BoolExpr::Less {
-                ty,
-                left: Box::new(cl),
-                right: Box::new(cr),
-            })
-        }
-        parse::Expr::DoubleEqual(left, right, _) => {
-            let (ty, cl, cr) = check_pair(left, right, scope)?;
-            Ok(BoolExpr::Equal {
+            Ok(BoolExpr::Compare {
+                rel: relation_of(*rel),
                 ty,
                 left: Box::new(cl),
                 right: Box::new(cr),
@@ -541,14 +549,44 @@ fn check_stmts(
                     body: checked_body,
                 });
             }
-            parse::Stmt::ExpectEq { left, right, at } => {
+            parse::Stmt::If {
+                cond,
+                cond_at,
+                then_body,
+                else_body,
+            } => {
+                let scope = Scope {
+                    funcs: func_names,
+                    globals: global_names,
+                    param: None,
+                };
+                let checked_cond = check_bool(cond, &scope, *cond_at)?;
+                let mut then_names = global_names.clone();
+                let checked_then =
+                    check_stmts(then_body, func_names, global_table, &mut then_names)?;
+                let mut else_names = global_names.clone();
+                let checked_else =
+                    check_stmts(else_body, func_names, global_table, &mut else_names)?;
+                out.push(Stmt::If {
+                    cond: checked_cond,
+                    then_body: checked_then,
+                    else_body: checked_else,
+                });
+            }
+            parse::Stmt::Expect {
+                rel,
+                left,
+                right,
+                at,
+            } => {
                 let scope = Scope {
                     funcs: func_names,
                     globals: global_names,
                     param: None,
                 };
                 let (ty, cl, cr) = check_pair(left, right, &scope)?;
-                out.push(Stmt::ExpectEq {
+                out.push(Stmt::Expect {
+                    rel: relation_of(*rel),
                     ty,
                     left: cl,
                     right: cr,

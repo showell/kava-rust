@@ -20,6 +20,16 @@ pub enum BinOp {
     Rem,
 }
 
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum Relation {
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
+    Equal,
+    NotEqual,
+}
+
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum Expr {
     Integer(Magnitude, Position),
@@ -30,8 +40,12 @@ pub enum Expr {
         right: Box<Expr>,
         at: Position,
     },
-    Less(Box<Expr>, Box<Expr>, Position),
-    DoubleEqual(Box<Expr>, Box<Expr>, Position),
+    Compare {
+        rel: Relation,
+        left: Box<Expr>,
+        right: Box<Expr>,
+        at: Position,
+    },
     Ternary {
         cond: Box<Expr>,
         then_expr: Box<Expr>,
@@ -79,7 +93,14 @@ pub enum Stmt {
         cond_at: Position,
         body: Vec<Stmt>,
     },
-    ExpectEq {
+    If {
+        cond: Expr,
+        cond_at: Position,
+        then_body: Vec<Stmt>,
+        else_body: Vec<Stmt>,
+    },
+    Expect {
+        rel: Relation,
         left: Expr,
         right: Expr,
         at: Position,
@@ -296,29 +317,81 @@ impl<'a> Parser<'a> {
         Ok(left)
     }
 
+    fn peek_relation(&self) -> Option<(Relation, Position)> {
+        let tok = self.peek()?;
+        let rel = match tok.kind {
+            Kind::Punctuation(Punctuation::Less) => Relation::Less,
+            Kind::Punctuation(Punctuation::LessEqual) => Relation::LessEqual,
+            Kind::Punctuation(Punctuation::Greater) => Relation::Greater,
+            Kind::Punctuation(Punctuation::GreaterEqual) => Relation::GreaterEqual,
+            Kind::Punctuation(Punctuation::DoubleEqual) => Relation::Equal,
+            Kind::Punctuation(Punctuation::NotEqual) => Relation::NotEqual,
+            _ => return None,
+        };
+        Some((rel, tok.at))
+    }
+
     fn parse_comparison(&mut self) -> Result<Expr, Refusal> {
         let left = self.parse_additive()?;
-        match self.peek() {
-            Some(Token {
-                kind: Kind::Punctuation(Punctuation::Less),
+        if let Some((rel, at)) = self.peek_relation() {
+            self.pos += 1;
+            let right = self.parse_additive()?;
+            Ok(Expr::Compare {
+                rel,
+                left: Box::new(left),
+                right: Box::new(right),
                 at,
-            }) => {
-                let at = *at;
-                self.pos += 1;
-                let right = self.parse_additive()?;
-                Ok(Expr::Less(Box::new(left), Box::new(right), at))
-            }
-            Some(Token {
-                kind: Kind::Punctuation(Punctuation::DoubleEqual),
-                at,
-            }) => {
-                let at = *at;
-                self.pos += 1;
-                let right = self.parse_additive()?;
-                Ok(Expr::DoubleEqual(Box::new(left), Box::new(right), at))
-            }
-            _ => Ok(left),
+            })
+        } else {
+            Ok(left)
         }
+    }
+
+    fn parse_block(&mut self) -> Result<Vec<Stmt>, Refusal> {
+        self.expect_punct(Punctuation::OpenBrace, "`{`")?;
+        let mut body = Vec::new();
+        while !matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::CloseBrace),
+                ..
+            })
+        ) {
+            if self.peek().is_none() {
+                return Err(Refusal::Expected {
+                    expected: "`}`",
+                    at: self.end_at,
+                });
+            }
+            body.push(self.parse_stmt()?);
+        }
+        self.expect_punct(Punctuation::CloseBrace, "`}`")?;
+        Ok(body)
+    }
+
+    fn parse_if(&mut self) -> Result<Stmt, Refusal> {
+        self.expect_kind(Kind::If, "`if`")?;
+        self.expect_punct(Punctuation::OpenParen, "`(`")?;
+        let cond_at = self.current_at();
+        let cond = self.parse_expr()?;
+        self.expect_punct(Punctuation::CloseParen, "`)`")?;
+        let then_body = self.parse_block()?;
+        let else_body = if matches!(self.peek(), Some(Token { kind: Kind::Else, .. })) {
+            self.pos += 1;
+            if matches!(self.peek(), Some(Token { kind: Kind::If, .. })) {
+                vec![self.parse_if()?]
+            } else {
+                self.parse_block()?
+            }
+        } else {
+            Vec::new()
+        };
+        Ok(Stmt::If {
+            cond,
+            cond_at,
+            then_body,
+            else_body,
+        })
     }
 
     fn parse_expr(&mut self) -> Result<Expr, Refusal> {
@@ -405,35 +478,28 @@ impl<'a> Parser<'a> {
                 let at = tok.at;
                 self.pos += 1;
                 let left = self.parse_additive()?;
-                self.expect_punct(Punctuation::DoubleEqual, "`==`")?;
+                let (rel, _) = self.peek_relation().ok_or_else(|| Refusal::Expected {
+                    expected: "a comparison operator",
+                    at: self.current_at(),
+                })?;
+                self.pos += 1;
                 let right = self.parse_additive()?;
                 self.expect_punct(Punctuation::Semicolon, "`;`")?;
-                Ok(Stmt::ExpectEq { left, right, at })
+                Ok(Stmt::Expect {
+                    rel,
+                    left,
+                    right,
+                    at,
+                })
             }
+            Some(tok) if tok.kind == Kind::If => self.parse_if(),
             Some(tok) if tok.kind == Kind::While => {
                 self.pos += 1;
                 self.expect_punct(Punctuation::OpenParen, "`(`")?;
                 let cond_at = self.current_at();
                 let cond = self.parse_expr()?;
                 self.expect_punct(Punctuation::CloseParen, "`)`")?;
-                self.expect_punct(Punctuation::OpenBrace, "`{`")?;
-                let mut body = Vec::new();
-                while !matches!(
-                    self.peek(),
-                    Some(Token {
-                        kind: Kind::Punctuation(Punctuation::CloseBrace),
-                        ..
-                    })
-                ) {
-                    if self.peek().is_none() {
-                        return Err(Refusal::Expected {
-                            expected: "`}`",
-                            at: self.end_at,
-                        });
-                    }
-                    body.push(self.parse_stmt()?);
-                }
-                self.expect_punct(Punctuation::CloseBrace, "`}`")?;
+                let body = self.parse_block()?;
                 Ok(Stmt::While {
                     cond,
                     cond_at,
@@ -484,7 +550,7 @@ pub fn run(tokens: &Tokens) -> Result<Program, Refusal> {
     let mut funcs = Vec::new();
     let mut stmts = Vec::new();
     while let Some(tok) = parser.peek() {
-        if tok.kind == Kind::Function && stmts.is_empty() {
+        if tok.kind == Kind::Function {
             funcs.push(parser.parse_func()?);
         } else {
             stmts.push(parser.parse_stmt()?);
@@ -503,7 +569,8 @@ mod tests {
         let tokens = kava_lex::run(src).unwrap();
         let program = run(&tokens).unwrap();
         match &program.stmts[0] {
-            Stmt::ExpectEq {
+            Stmt::Expect {
+                rel: Relation::Equal,
                 left: Expr::Binary { op: BinOp::Add, right, .. },
                 ..
             } => assert!(matches!(**right, Expr::Binary { op: BinOp::Mul, .. })),

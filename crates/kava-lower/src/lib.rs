@@ -2,7 +2,7 @@
 
 pub use kava_check::FuncId;
 use kava_check::{BoolExpr, CheckedProgram, GlobalId, IntExpr, LocalId, Stmt as CheckedStmt};
-use kava_vocab::{BinOp, Id, IntegerType, PrimaryMap};
+use kava_vocab::{BinOp, Id, IntegerType, PrimaryMap, Relation};
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub struct IntValue(u32);
@@ -33,12 +33,9 @@ pub enum Op {
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum Cond {
-    Less {
+    Compare {
+        rel: Relation,
         ty: IntegerType,
-        left: IntValue,
-        right: IntValue,
-    },
-    Equal {
         left: IntValue,
         right: IntValue,
     },
@@ -60,7 +57,13 @@ pub enum Stmt {
         cond: Cond,
         body: Vec<Stmt>,
     },
-    ExpectEq {
+    IfStmt {
+        cond: Cond,
+        then_stmts: Vec<Stmt>,
+        else_stmts: Vec<Stmt>,
+    },
+    Expect {
+        rel: Relation,
         ty: IntegerType,
         left: IntValue,
         right: IntValue,
@@ -92,12 +95,14 @@ pub struct LowerProgram {
 
 fn lower_cond(cond: &BoolExpr, values: &mut PrimaryMap<IntValue, ()>, out: &mut Vec<Stmt>) -> Cond {
     match cond {
-        BoolExpr::Less { ty, left, right } => Cond::Less {
+        BoolExpr::Compare {
+            rel,
+            ty,
+            left,
+            right,
+        } => Cond::Compare {
+            rel: *rel,
             ty: *ty,
-            left: lower_int(left, values, out),
-            right: lower_int(right, values, out),
-        },
-        BoolExpr::Equal { ty: _, left, right } => Cond::Equal {
             left: lower_int(left, values, out),
             right: lower_int(right, values, out),
         },
@@ -198,7 +203,24 @@ fn lower_stmts(
                     body: lowered_body,
                 });
             }
-            CheckedStmt::ExpectEq {
+            CheckedStmt::If {
+                cond,
+                then_body,
+                else_body,
+            } => {
+                let lowered_cond = lower_cond(cond, values, out);
+                let mut then_stmts = Vec::new();
+                lower_stmts(then_body, values, &mut then_stmts);
+                let mut else_stmts = Vec::new();
+                lower_stmts(else_body, values, &mut else_stmts);
+                out.push(Stmt::IfStmt {
+                    cond: lowered_cond,
+                    then_stmts,
+                    else_stmts,
+                });
+            }
+            CheckedStmt::Expect {
+                rel,
                 ty,
                 left,
                 right,
@@ -207,7 +229,8 @@ fn lower_stmts(
             } => {
                 let l = lower_int(left, values, out);
                 let r = lower_int(right, values, out);
-                out.push(Stmt::ExpectEq {
+                out.push(Stmt::Expect {
+                    rel: *rel,
                     ty: *ty,
                     left: l,
                     right: r,
@@ -259,7 +282,8 @@ mod tests {
         let checked = CheckedProgram {
             global_count: 0,
             funcs: vec![],
-            stmts: vec![CheckedStmt::ExpectEq {
+            stmts: vec![CheckedStmt::Expect {
+                rel: Relation::Equal,
                 ty: IntegerType::U8,
                 left: IntExpr::Literal { ty: IntegerType::U8, bits: 1 },
                 right: IntExpr::Literal { ty: IntegerType::U8, bits: 1 },
@@ -268,6 +292,6 @@ mod tests {
             }],
         };
         let lowered = run(&checked);
-        assert!(matches!(lowered.stmts.last(), Some(Stmt::ExpectEq { ty: IntegerType::U8, .. })));
+        assert!(matches!(lowered.stmts.last(), Some(Stmt::Expect { ty: IntegerType::U8, .. })));
     }
 }

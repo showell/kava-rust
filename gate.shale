@@ -114,6 +114,7 @@ local columns = {
   {label = "fib_recursive", path = "repos:kava/kava_programs/test_programs/fib_recursive"},
   {label = "fib_iterative", path = "repos:kava/kava_programs/playground/fib_iterative"},
   {label = "integer_arithmetic", path = "repos:kava/kava_programs/test_programs/integer_arithmetic"},
+  {label = "comparisons", path = "repos:kava/kava_programs/test_programs/comparisons"},
 }
 for col in columns do
   local src = col.path .. ".kava"
@@ -123,7 +124,7 @@ end
 print("ok " .. #columns .. " column programs match .out on VM, wasm, and x86")
 
 -- 6. Trap programs matching both .out and .trap on VM, wasm, and x86
-local traps = {"trap_call_too_deep", "trap_i64_underflow", "trap_i64_least_by_minus_one", "trap_division_by_zero", "trap_expect_failed"}
+local traps = {"trap_call_too_deep", "trap_i64_underflow", "trap_i64_least_by_minus_one", "trap_division_by_zero", "trap_expect_failed", "trap_expect_failed_negative"}
 for name in traps do
   local src = "repos:kava/kava_programs/test_programs/" .. name .. ".kava"
   local want = read("repos:kava/kava_programs/test_programs/" .. name .. ".out")

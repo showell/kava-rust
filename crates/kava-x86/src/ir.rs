@@ -1,5 +1,5 @@
 use kava_lower::FuncId;
-use kava_vocab::{BinOp, IntegerType};
+use kava_vocab::{BinOp, IntegerType, Relation};
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub(crate) enum Instr {
@@ -16,25 +16,34 @@ pub(crate) enum Instr {
         rhs_slot: u32,
     },
     IfElse {
+        rel: Relation,
         ty: IntegerType,
         lhs_slot: u32,
         rhs_slot: u32,
-        is_equal: bool,
         then_body: Vec<Instr>,
         then_result_slot: u32,
         else_body: Vec<Instr>,
         else_result_slot: u32,
         dst_slot: u32,
     },
-    While {
-        cond_body: Vec<Instr>,
+    IfStmt {
+        rel: Relation,
         ty: IntegerType,
         lhs_slot: u32,
         rhs_slot: u32,
-        is_equal: bool,
+        then_body: Vec<Instr>,
+        else_body: Vec<Instr>,
+    },
+    While {
+        cond_body: Vec<Instr>,
+        rel: Relation,
+        ty: IntegerType,
+        lhs_slot: u32,
+        rhs_slot: u32,
         body: Vec<Instr>,
     },
-    ExpectEq {
+    Expect {
+        rel: Relation,
         ty: IntegerType,
         lhs_slot: u32,
         rhs_slot: u32,
