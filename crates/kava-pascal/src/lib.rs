@@ -312,6 +312,8 @@ fn emit_stmts(out: &mut String, indent: &str, stmts: &[Stmt]) {
                 cond_stmts,
                 cond,
                 body,
+                stable_arrays: _,
+                no_io: _,
             } => {
                 writeln!(out, "{indent}while True do begin").expect("write");
                 emit_stmts(out, &inner, cond_stmts);

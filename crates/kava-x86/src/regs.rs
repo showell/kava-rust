@@ -39,6 +39,30 @@ impl HomeReg {
     }
 }
 
+/// Scratch registers untouched by arithmetic, f64 ops, and element indexing,
+/// used to hold loop-invariant array `ptr` / `len` inside `no_io` stable loops.
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+pub(crate) enum HoistReg {
+    R9,
+    R10,
+    R11,
+    Rsi,
+}
+
+impl HoistReg {
+    pub(crate) const ALL: [HoistReg; 4] =
+        [HoistReg::R9, HoistReg::R10, HoistReg::R11, HoistReg::Rsi];
+
+    pub(crate) const fn index(self) -> usize {
+        match self {
+            HoistReg::R9 => 0,
+            HoistReg::R10 => 1,
+            HoistReg::R11 => 2,
+            HoistReg::Rsi => 3,
+        }
+    }
+}
+
 /// Maps hot scalar `FrameSlot`s to callee-saved home registers (`r12`..`r14`).
 #[derive(Clone, Default, Debug)]
 pub(crate) struct RegAlloc {

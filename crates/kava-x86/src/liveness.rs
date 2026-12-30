@@ -134,7 +134,7 @@ fn visit_instr_slots(instr: &Instr, mut f: impl FnMut(FrameSlot, bool)) {
             }
         }
         Instr::ArrayGet { idx, .. } => f(*idx, false),
-        Instr::ArrayLen { .. } | Instr::ArrayHandle { .. } => {}
+        Instr::ArrayLen { .. } | Instr::ArrayHandle { .. } | Instr::HoistArray { .. } => {}
         Instr::ArraySet { idx, val, .. } => {
             f(*idx, false);
             f(*val, false);

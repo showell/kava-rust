@@ -1,7 +1,7 @@
 use kava_lower::{ArrayGlobalId, ArrayRef, BoundsCheck, FuncId, GlobalId};
 use kava_vocab::{BinOp, F64Op, Id, IntegerType, PrimaryMap, Relation, Rounding, ScalarType};
 
-use crate::regs::FrameSlot;
+use crate::regs::{FrameSlot, HoistReg};
 
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
 pub(crate) struct BlockId(u32);
@@ -43,14 +43,22 @@ pub(crate) enum Instr {
         elem_ty: ScalarType,
         elem_slots: Vec<FrameSlot>,
     },
+    HoistArray {
+        array: ArrayRef,
+        ptr_reg: Option<HoistReg>,
+        len_reg: Option<HoistReg>,
+    },
     ArrayGet {
         array: ArrayRef,
         elem_ty: ScalarType,
         idx: FrameSlot,
         bounds: BoundsCheck,
+        hoisted_ptr: Option<HoistReg>,
+        hoisted_len: Option<HoistReg>,
     },
     ArrayLen {
         array: ArrayRef,
+        hoisted_len: Option<HoistReg>,
     },
     ArrayHandle {
         array: ArrayRef,
@@ -61,6 +69,8 @@ pub(crate) enum Instr {
         idx: FrameSlot,
         val: FrameSlot,
         bounds: BoundsCheck,
+        hoisted_ptr: Option<HoistReg>,
+        hoisted_len: Option<HoistReg>,
     },
     ArrayPush {
         array: ArrayRef,

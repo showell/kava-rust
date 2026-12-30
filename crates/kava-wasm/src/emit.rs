@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use kava_lower::{
     ArrayRef, BoundsCheck, Cond, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, Var,
 };
@@ -49,9 +51,70 @@ struct EmitCtx<'a> {
     array_param_locals: Vec<u32>,
     // Maps LocalId.index() -> Wasm local index (i64)
     local_var_locals: Vec<u32>,
+    // Preallocated i32 locals (ptr, optional len) for arrays hoisted out of stable loops.
+    hoist_slots: BTreeMap<ArrayRef, (u32, Option<u32>)>,
+    // Currently live hoisted arrays inside enclosing stable loops.
+    active_hoists: BTreeMap<ArrayRef, (u32, Option<u32>)>,
     data: &'a mut DataPool,
     expect_mids: [(u32, u32); 6],
     newline: (u32, u32),
+}
+
+fn collect_hoist_needs(stmts: &[Stmt], out: &mut BTreeMap<ArrayRef, bool>) {
+    for stmt in stmts {
+        match stmt {
+            Stmt::While {
+                cond_stmts,
+                body,
+                stable_arrays,
+                ..
+            } => {
+                for u in stable_arrays {
+                    let entry = out.entry(u.array).or_insert(false);
+                    *entry = *entry || u.needs_len;
+                }
+                collect_hoist_needs(cond_stmts, out);
+                collect_hoist_needs(body, out);
+            }
+            Stmt::IfElse {
+                then_stmts,
+                else_stmts,
+                ..
+            }
+            | Stmt::IfStmt {
+                then_stmts,
+                else_stmts,
+                ..
+            } => {
+                collect_hoist_needs(then_stmts, out);
+                collect_hoist_needs(else_stmts, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn alloc_hoist_slots(
+    stmts: &[Stmt],
+    first_i32_local: u32,
+) -> (BTreeMap<ArrayRef, (u32, Option<u32>)>, u32) {
+    let mut needs = BTreeMap::new();
+    collect_hoist_needs(stmts, &mut needs);
+    let mut next = first_i32_local;
+    let mut slots = BTreeMap::new();
+    for (arr, needs_len) in needs {
+        let ptr_loc = next;
+        next += 1;
+        let len_loc = if needs_len {
+            let l = next;
+            next += 1;
+            Some(l)
+        } else {
+            None
+        };
+        slots.insert(arr, (ptr_loc, len_loc));
+    }
+    (slots, next - first_i32_local)
 }
 
 fn push_header_addr(code: &mut Vec<u8>, array: ArrayRef, ctx: &EmitCtx<'_>) {
@@ -74,11 +137,16 @@ fn emit_array_addr(
     bounds: BoundsCheck,
     ctx: &EmitCtx<'_>,
 ) {
+    let hoisted = ctx.active_hoists.get(&array).copied();
     if bounds == BoundsCheck::Checked {
         // Check unsigned idx >= u64(len) -> catches negative and >= len in one test
         local_get(code, idx_local);
-        push_header_addr(code, array, ctx);
-        i32_load(code, 4); // len (i32)
+        if let Some((_, Some(len_loc))) = hoisted {
+            local_get(code, len_loc);
+        } else {
+            push_header_addr(code, array, ctx);
+            i32_load(code, 4); // len (i32)
+        }
         code.push(0xad); // i64.extend_i32_u
         code.push(0x5a); // i64.ge_u
         code.push(0x04);
@@ -87,8 +155,12 @@ fn emit_array_addr(
         code.push(0x0b);
     }
 
-    push_header_addr(code, array, ctx);
-    i32_load(code, 0); // ptr
+    if let Some((ptr_loc, _)) = hoisted {
+        local_get(code, ptr_loc);
+    } else {
+        push_header_addr(code, array, ctx);
+        i32_load(code, 0); // ptr
+    }
     local_get(code, idx_local);
     code.push(0xa7); // i32.wrap_i64
     i32_const(code, elem_ty.byte_size());
@@ -231,8 +303,12 @@ fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'_>) {
                         local_set(code, dst);
                     }
                     Op::ArrayLen(array) => {
-                        push_header_addr(code, *array, ctx);
-                        i32_load(code, 4);
+                        if let Some((_, Some(len_loc))) = ctx.active_hoists.get(array).copied() {
+                            local_get(code, len_loc);
+                        } else {
+                            push_header_addr(code, *array, ctx);
+                            i32_load(code, 4);
+                        }
                         code.push(0xad); // i64.extend_i32_u
                         local_set(code, dst);
                     }
@@ -360,7 +436,34 @@ fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'_>) {
                 cond_stmts,
                 cond,
                 body,
+                stable_arrays,
+                no_io: _,
             } => {
+                let mut saved: Vec<(ArrayRef, Option<(u32, Option<u32>)>)> = Vec::new();
+                for u in stable_arrays {
+                    let prev = ctx.active_hoists.get(&u.array).copied();
+                    let already_ok = matches!(prev, Some((_, len)) if !u.needs_len || len.is_some());
+                    if already_ok {
+                        continue;
+                    }
+                    let (ptr_loc, len_loc) = ctx.hoist_slots[&u.array];
+                    if prev.is_none() {
+                        push_header_addr(code, u.array, ctx);
+                        i32_load(code, 0);
+                        local_set(code, ptr_loc);
+                    }
+                    let loaded_len = if u.needs_len {
+                        let l = len_loc.expect("allocated len local");
+                        push_header_addr(code, u.array, ctx);
+                        i32_load(code, 4);
+                        local_set(code, l);
+                        Some(l)
+                    } else {
+                        prev.and_then(|(_, l)| l)
+                    };
+                    saved.push((u.array, prev));
+                    ctx.active_hoists.insert(u.array, (ptr_loc, loaded_len));
+                }
                 code.push(0x02);
                 code.push(VOID);
                 code.push(0x03);
@@ -375,6 +478,16 @@ fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'_>) {
                 leb_u32(code, 0);
                 code.push(0x0b);
                 code.push(0x0b);
+                for (arr, prev) in saved.into_iter().rev() {
+                    match prev {
+                        Some(p) => {
+                            ctx.active_hoists.insert(arr, p);
+                        }
+                        None => {
+                            ctx.active_hoists.remove(&arr);
+                        }
+                    }
+                }
             }
             Stmt::Expect {
                 rel,
@@ -505,6 +618,9 @@ fn build_user_func(
     let extra_locals = (next_local - u32::try_from(func.params.len()).expect("params fit u32"))
         + u32::try_from(func.value_count + 3).expect("locals fit u32");
 
+    let first_i32 = u32::try_from(func.params.len()).expect("params fit u32") + extra_locals;
+    let (hoist_slots, i32_count) = alloc_hoist_slots(&func.body, first_i32);
+
     let mut ctx = EmitCtx {
         val_base,
         lhs_tmp,
@@ -512,6 +628,8 @@ fn build_user_func(
         res_tmp: lhs_tmp + 2,
         array_param_locals,
         local_var_locals,
+        hoist_slots,
+        active_hoists: BTreeMap::new(),
         data,
         expect_mids,
         newline,
@@ -541,7 +659,11 @@ fn build_user_func(
         global_set(&mut code, GLOBAL_DEPTH);
     }
 
-    encode_func_body(&[(extra_locals, VAL_I64)], &code)
+    if i32_count > 0 {
+        encode_func_body(&[(extra_locals, VAL_I64), (i32_count, VAL_I32)], &code)
+    } else {
+        encode_func_body(&[(extra_locals, VAL_I64)], &code)
+    }
 }
 
 fn build_start(
@@ -551,6 +673,8 @@ fn build_start(
     newline: (u32, u32),
 ) -> Vec<u8> {
     let lhs_tmp = u32::try_from(program.main_value_count).expect("locals fit u32");
+    let total_locals = u32::try_from(program.main_value_count + 3).expect("locals fit u32");
+    let (hoist_slots, i32_count) = alloc_hoist_slots(&program.stmts, total_locals);
     let mut ctx = EmitCtx {
         val_base: 0,
         lhs_tmp,
@@ -558,14 +682,19 @@ fn build_start(
         res_tmp: lhs_tmp + 2,
         array_param_locals: Vec::new(),
         local_var_locals: Vec::new(),
+        hoist_slots,
+        active_hoists: BTreeMap::new(),
         data,
         expect_mids,
         newline,
     };
     let mut code = Vec::new();
     emit_stmts(&mut code, &program.stmts, &mut ctx);
-    let total_locals = u32::try_from(program.main_value_count + 3).expect("locals fit u32");
-    encode_func_body(&[(total_locals, VAL_I64)], &code)
+    if i32_count > 0 {
+        encode_func_body(&[(total_locals, VAL_I64), (i32_count, VAL_I32)], &code)
+    } else {
+        encode_func_body(&[(total_locals, VAL_I64)], &code)
+    }
 }
 
 pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {

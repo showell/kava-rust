@@ -1,8 +1,45 @@
-use kava_lower::{Cond, LowerArg, LowerProgram, Op, ParamSlot, Stmt, Var};
+use std::collections::BTreeMap;
+
+use kava_lower::{ArrayRef, Cond, LowerArg, LowerProgram, Op, ParamSlot, Stmt, Var};
 use kava_vocab::{PrimaryMap, Relation, ScalarType};
 
 use crate::ir::{Block, BlockId, Func, Instr, Program, Term};
-use crate::regs::{FrameLayout, FrameSlot};
+use crate::regs::{FrameLayout, FrameSlot, HoistReg};
+
+struct HoistState {
+    active: BTreeMap<ArrayRef, (HoistReg, Option<HoistReg>)>,
+    used: [bool; 4],
+}
+
+impl HoistState {
+    fn new() -> Self {
+        Self {
+            active: BTreeMap::new(),
+            used: [false; 4],
+        }
+    }
+
+    fn alloc_reg(&mut self) -> Option<HoistReg> {
+        for reg in HoistReg::ALL {
+            if !self.used[reg.index()] {
+                self.used[reg.index()] = true;
+                return Some(reg);
+            }
+        }
+        None
+    }
+
+    fn free_reg(&mut self, reg: HoistReg) {
+        self.used[reg.index()] = false;
+    }
+
+    fn get(&self, array: ArrayRef) -> (Option<HoistReg>, Option<HoistReg>) {
+        match self.active.get(&array).copied() {
+            Some((p, l)) => (Some(p), l),
+            None => (None, None),
+        }
+    }
+}
 
 struct CfgBuilder {
     blocks: PrimaryMap<BlockId, Block>,
@@ -67,7 +104,12 @@ fn select_args(args: &[LowerArg], layout: FrameLayout) -> Vec<FrameSlot> {
         .collect()
 }
 
-fn select_stmts(stmts: &[Stmt], b: &mut CfgBuilder, fallthrough_term: Term) {
+fn select_stmts(
+    stmts: &[Stmt],
+    b: &mut CfgBuilder,
+    hoist: &mut HoistState,
+    fallthrough_term: Term,
+) {
     let layout = b.layout;
     for stmt in stmts {
         match stmt {
@@ -142,16 +184,23 @@ fn select_stmts(stmts: &[Stmt], b: &mut CfgBuilder, fallthrough_term: Term) {
                         index,
                         bounds,
                     } => {
+                        let (hoisted_ptr, hoisted_len) = hoist.get(*array);
                         b.push(Instr::ArrayGet {
                             array: *array,
                             elem_ty: *elem_ty,
                             idx: layout.value(*index),
                             bounds: *bounds,
+                            hoisted_ptr,
+                            hoisted_len,
                         });
                         b.push(Instr::StoreSlot { slot: dst });
                     }
                     Op::ArrayLen(array) => {
-                        b.push(Instr::ArrayLen { array: *array });
+                        let (_, hoisted_len) = hoist.get(*array);
+                        b.push(Instr::ArrayLen {
+                            array: *array,
+                            hoisted_len,
+                        });
                         b.push(Instr::StoreSlot { slot: dst });
                     }
                     Op::ArrayHandle(array) => {
@@ -185,12 +234,15 @@ fn select_stmts(stmts: &[Stmt], b: &mut CfgBuilder, fallthrough_term: Term) {
                 value,
                 bounds,
             } => {
+                let (hoisted_ptr, hoisted_len) = hoist.get(*array);
                 b.push(Instr::ArraySet {
                     array: *array,
                     elem_ty: *elem_ty,
                     idx: layout.value(*index),
                     val: layout.value(*value),
                     bounds: *bounds,
+                    hoisted_ptr,
+                    hoisted_len,
                 });
             }
             Stmt::ArrayPush {
@@ -226,7 +278,7 @@ fn select_stmts(stmts: &[Stmt], b: &mut CfgBuilder, fallthrough_term: Term) {
                 });
 
                 b.switch_to(then_bb);
-                select_stmts(then_stmts, b, fallthrough_term.clone());
+                select_stmts(then_stmts, b, hoist, fallthrough_term.clone());
                 b.push(Instr::LoadSlot {
                     slot: layout.value(*then_result),
                 });
@@ -236,7 +288,7 @@ fn select_stmts(stmts: &[Stmt], b: &mut CfgBuilder, fallthrough_term: Term) {
                 b.set_term(Term::Jump(join_bb));
 
                 b.switch_to(else_bb);
-                select_stmts(else_stmts, b, fallthrough_term.clone());
+                select_stmts(else_stmts, b, hoist, fallthrough_term.clone());
                 b.push(Instr::LoadSlot {
                     slot: layout.value(*else_result),
                 });
@@ -265,7 +317,7 @@ fn select_stmts(stmts: &[Stmt], b: &mut CfgBuilder, fallthrough_term: Term) {
                         else_block: join_bb,
                     });
                     b.switch_to(then_bb);
-                    select_stmts(then_stmts, b, fallthrough_term.clone());
+                    select_stmts(then_stmts, b, hoist, fallthrough_term.clone());
                     b.set_term(Term::Jump(join_bb));
                 } else {
                     let else_bb = b.new_block(fallthrough_term.clone());
@@ -278,11 +330,11 @@ fn select_stmts(stmts: &[Stmt], b: &mut CfgBuilder, fallthrough_term: Term) {
                         else_block: else_bb,
                     });
                     b.switch_to(then_bb);
-                    select_stmts(then_stmts, b, fallthrough_term.clone());
+                    select_stmts(then_stmts, b, hoist, fallthrough_term.clone());
                     b.set_term(Term::Jump(join_bb));
 
                     b.switch_to(else_bb);
-                    select_stmts(else_stmts, b, fallthrough_term.clone());
+                    select_stmts(else_stmts, b, hoist, fallthrough_term.clone());
                     b.set_term(Term::Jump(join_bb));
                 }
                 b.switch_to(join_bb);
@@ -291,14 +343,65 @@ fn select_stmts(stmts: &[Stmt], b: &mut CfgBuilder, fallthrough_term: Term) {
                 cond_stmts,
                 cond,
                 body,
+                stable_arrays,
+                no_io,
             } => {
+                let mut saved: Vec<(ArrayRef, Option<(HoistReg, Option<HoistReg>)>, Vec<HoistReg>)> =
+                    Vec::new();
+                if *no_io {
+                    for u in stable_arrays {
+                        let prev = hoist.active.get(&u.array).copied();
+                        let already_ok =
+                            matches!(prev, Some((_, len)) if !u.needs_len || len.is_some());
+                        if already_ok {
+                            continue;
+                        }
+                        let mut claimed = Vec::new();
+                        let (ptr_reg, load_ptr) = match prev {
+                            Some((p, _)) => (p, None),
+                            None => match hoist.alloc_reg() {
+                                Some(p) => {
+                                    claimed.push(p);
+                                    (p, Some(p))
+                                }
+                                None => break,
+                            },
+                        };
+                        let (len_reg, load_len) = if u.needs_len {
+                            match prev.and_then(|(_, l)| l) {
+                                Some(l) => (Some(l), None),
+                                None => match hoist.alloc_reg() {
+                                    Some(l) => {
+                                        claimed.push(l);
+                                        (Some(l), Some(l))
+                                    }
+                                    None => {
+                                        // Still hoist `ptr_reg` if we got one, leaving `len` on header.
+                                        (None, None)
+                                    }
+                                },
+                            }
+                        } else {
+                            (prev.and_then(|(_, l)| l), None)
+                        };
+                        if load_ptr.is_some() || load_len.is_some() {
+                            b.push(Instr::HoistArray {
+                                array: u.array,
+                                ptr_reg: load_ptr,
+                                len_reg: load_len,
+                            });
+                            saved.push((u.array, prev, claimed));
+                            hoist.active.insert(u.array, (ptr_reg, len_reg));
+                        }
+                    }
+                }
                 let cond_bb = b.new_block(fallthrough_term.clone());
                 let body_bb = b.new_block(fallthrough_term.clone());
                 let after_bb = b.new_block(fallthrough_term.clone());
                 b.set_term(Term::Jump(cond_bb));
 
                 b.switch_to(cond_bb);
-                select_stmts(cond_stmts, b, fallthrough_term.clone());
+                select_stmts(cond_stmts, b, hoist, fallthrough_term.clone());
                 let (rel, ty, lhs, rhs) = select_cond(cond, layout);
                 b.set_term(Term::Branch {
                     rel,
@@ -310,9 +413,22 @@ fn select_stmts(stmts: &[Stmt], b: &mut CfgBuilder, fallthrough_term: Term) {
                 });
 
                 b.switch_to(body_bb);
-                select_stmts(body, b, fallthrough_term.clone());
+                select_stmts(body, b, hoist, fallthrough_term.clone());
                 b.set_term(Term::Jump(cond_bb));
 
+                for (arr, prev, claimed) in saved.into_iter().rev() {
+                    for r in claimed {
+                        hoist.free_reg(r);
+                    }
+                    match prev {
+                        Some(p) => {
+                            hoist.active.insert(arr, p);
+                        }
+                        None => {
+                            hoist.active.remove(&arr);
+                        }
+                    }
+                }
                 b.switch_to(after_bb);
             }
             Stmt::Expect {
@@ -383,7 +499,8 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
             })
             .collect();
         let mut builder = CfgBuilder::new(layout, Term::Return(None));
-        select_stmts(&func.body, &mut builder, Term::Return(None));
+        let mut hoist = HoistState::new();
+        select_stmts(&func.body, &mut builder, &mut hoist, Term::Return(None));
         funcs.push(Func {
             param_slots,
             arr_base_slot: layout.arr_base_slot(),
@@ -394,7 +511,8 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
 
     let main_layout = FrameLayout::for_main(program.main_value_count);
     let mut main_builder = CfgBuilder::new(main_layout, Term::Exit);
-    select_stmts(&program.stmts, &mut main_builder, Term::Exit);
+    let mut main_hoist = HoistState::new();
+    select_stmts(&program.stmts, &mut main_builder, &mut main_hoist, Term::Exit);
 
     Program {
         global_count: program.global_count,

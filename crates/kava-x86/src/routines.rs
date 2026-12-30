@@ -132,11 +132,27 @@ fn emit_instrs(
                     buf.emit_u32(0);
                 }
             }
+            Instr::HoistArray {
+                array,
+                ptr_reg,
+                len_reg,
+            } => {
+                arrays::emit_hoist_array(
+                    buf,
+                    *array,
+                    *ptr_reg,
+                    *len_reg,
+                    ctx.global_count,
+                    arr_base,
+                );
+            }
             Instr::ArrayGet {
                 array,
                 elem_ty,
                 idx,
                 bounds,
+                hoisted_ptr,
+                hoisted_len,
             } => {
                 arrays::emit_elem_addr_rdi(
                     buf,
@@ -144,6 +160,8 @@ fn emit_instrs(
                     *elem_ty,
                     *idx,
                     *bounds,
+                    *hoisted_ptr,
+                    *hoisted_len,
                     ctx.global_count,
                     arr_base,
                     alloc,
@@ -151,9 +169,13 @@ fn emit_instrs(
                 );
                 arrays::emit_elem_load_rax(buf, *elem_ty);
             }
-            Instr::ArrayLen { array } => {
-                arrays::emit_load_header_rbx(buf, *array, ctx.global_count, arr_base);
-                buf.emit_bytes(&[0x48, 0x8b, 0x43, 0x08]); // mov rax, [rbx + 8]
+            Instr::ArrayLen { array, hoisted_len } => {
+                if let Some(lr) = *hoisted_len {
+                    arrays::emit_load_hoisted_len_rax(buf, lr);
+                } else {
+                    arrays::emit_load_header_rbx(buf, *array, ctx.global_count, arr_base);
+                    buf.emit_bytes(&[0x48, 0x8b, 0x43, 0x08]); // mov rax, [rbx + 8]
+                }
             }
             Instr::ArrayHandle { array } => {
                 arrays::emit_load_header_rbx(buf, *array, ctx.global_count, arr_base);
@@ -165,6 +187,8 @@ fn emit_instrs(
                 idx,
                 val,
                 bounds,
+                hoisted_ptr,
+                hoisted_len,
             } => {
                 arrays::emit_elem_addr_rdi(
                     buf,
@@ -172,6 +196,8 @@ fn emit_instrs(
                     *elem_ty,
                     *idx,
                     *bounds,
+                    *hoisted_ptr,
+                    *hoisted_len,
                     ctx.global_count,
                     arr_base,
                     alloc,

@@ -39,7 +39,7 @@ impl Id for LocalId {
     }
 }
 
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Debug)]
 pub struct ArrayGlobalId(u32);
 
 impl Id for ArrayGlobalId {
@@ -52,7 +52,7 @@ impl Id for ArrayGlobalId {
     }
 }
 
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Debug)]
 pub struct ArrayParamId(u32);
 
 impl Id for ArrayParamId {
@@ -79,7 +79,7 @@ pub enum BoundsCheck {
     Proven,
 }
 
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Debug)]
 pub enum ArrayRef {
     Global(ArrayGlobalId),
     Param(ArrayParamId),
