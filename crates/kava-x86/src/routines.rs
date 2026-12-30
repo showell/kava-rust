@@ -136,12 +136,14 @@ fn emit_instrs(
                 array,
                 elem_ty,
                 idx,
+                bounds,
             } => {
                 arrays::emit_elem_addr_rdi(
                     buf,
                     *array,
                     *elem_ty,
                     *idx,
+                    *bounds,
                     ctx.global_count,
                     arr_base,
                     alloc,
@@ -162,12 +164,14 @@ fn emit_instrs(
                 elem_ty,
                 idx,
                 val,
+                bounds,
             } => {
                 arrays::emit_elem_addr_rdi(
                     buf,
                     *array,
                     *elem_ty,
                     *idx,
+                    *bounds,
                     ctx.global_count,
                     arr_base,
                     alloc,

@@ -1,4 +1,6 @@
-use kava_lower::{ArrayRef, Cond, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, Var};
+use kava_lower::{
+    ArrayRef, BoundsCheck, Cond, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, Var,
+};
 use kava_vocab::{expect_prefix, F64Op, Id, Relation, Rounding, ScalarType, Trap, DEPTH_LIMIT};
 
 use crate::arith::{compare_opcode, emit_binary};
@@ -64,23 +66,26 @@ fn push_header_addr(code: &mut Vec<u8>, array: ArrayRef, ctx: &EmitCtx<'_>) {
     }
 }
 
-fn emit_bounds_checked_addr(
+fn emit_array_addr(
     code: &mut Vec<u8>,
     array: ArrayRef,
     elem_ty: ScalarType,
     idx_local: u32,
+    bounds: BoundsCheck,
     ctx: &EmitCtx<'_>,
 ) {
-    // Check unsigned idx >= u64(len) -> catches negative and >= len in one test
-    local_get(code, idx_local);
-    push_header_addr(code, array, ctx);
-    i32_load(code, 4); // len (i32)
-    code.push(0xad); // i64.extend_i32_u
-    code.push(0x5a); // i64.ge_u
-    code.push(0x04);
-    code.push(VOID);
-    call(code, fn_trap(Trap::IndexOutOfBounds));
-    code.push(0x0b);
+    if bounds == BoundsCheck::Checked {
+        // Check unsigned idx >= u64(len) -> catches negative and >= len in one test
+        local_get(code, idx_local);
+        push_header_addr(code, array, ctx);
+        i32_load(code, 4); // len (i32)
+        code.push(0xad); // i64.extend_i32_u
+        code.push(0x5a); // i64.ge_u
+        code.push(0x04);
+        code.push(VOID);
+        call(code, fn_trap(Trap::IndexOutOfBounds));
+        code.push(0x0b);
+    }
 
     push_header_addr(code, array, ctx);
     i32_load(code, 0); // ptr
@@ -218,9 +223,10 @@ fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'_>) {
                         array,
                         elem_ty,
                         index,
+                        bounds,
                     } => {
                         let idx_local = ctx.val_base + u32::try_from(index.index()).expect("local fits u32");
-                        emit_bounds_checked_addr(code, *array, *elem_ty, idx_local, ctx);
+                        emit_array_addr(code, *array, *elem_ty, idx_local, *bounds, ctx);
                         emit_elem_load(code, *elem_ty);
                         local_set(code, dst);
                     }
@@ -287,9 +293,10 @@ fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'_>) {
                 elem_ty,
                 index,
                 value,
+                bounds,
             } => {
                 let idx_local = ctx.val_base + u32::try_from(index.index()).expect("local fits u32");
-                emit_bounds_checked_addr(code, *array, *elem_ty, idx_local, ctx);
+                emit_array_addr(code, *array, *elem_ty, idx_local, *bounds, ctx);
                 local_get(
                     code,
                     ctx.val_base + u32::try_from(value.index()).expect("local fits u32"),

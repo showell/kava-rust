@@ -46,6 +46,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
     let mut global_vars: BTreeMap<String, VarInfo> = BTreeMap::new();
     let mut global_arrays: BTreeMap<String, ArrayInfo> = BTreeMap::new();
     let mut global_frame = Frame::Global(&mut global_table);
+    let empty_proven = BTreeMap::new();
     let stmts = check_stmts(
         &program.stmts,
         &func_names,
@@ -53,6 +54,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
         &mut global_vars,
         &mut array_table,
         &mut global_arrays,
+        &empty_proven,
         None,
     )?;
 
@@ -114,6 +116,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
             &mut local_vars,
             &mut array_table,
             &mut func_arrays,
+            &empty_proven,
             Some(ret_ty),
         )?;
         if ret_ty.is_some() && !always_returns(&body) {

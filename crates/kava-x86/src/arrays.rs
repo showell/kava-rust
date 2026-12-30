@@ -1,4 +1,4 @@
-use kava_lower::ArrayRef;
+use kava_lower::{ArrayRef, BoundsCheck};
 use kava_vocab::{Id, IntegerType, ScalarType};
 
 use crate::arith::emit_load_rax;
@@ -42,12 +42,14 @@ pub(crate) fn emit_load_header_rbx(
     }
 }
 
-// Computes element address in rdi = ptr + idx * elem_size, bounds-checked against len.
+// Computes element address in rdi = ptr + idx * elem_size, bounds-checked against len
+// unless `kava-check` already proved `0 <= idx < len`.
 pub(crate) fn emit_elem_addr_rdi(
     buf: &mut CodeBuf,
     array: ArrayRef,
     elem_ty: ScalarType,
     idx: FrameSlot,
+    bounds: BoundsCheck,
     global_count: usize,
     arr_base_slot: u32,
     alloc: &RegAlloc,
@@ -55,8 +57,10 @@ pub(crate) fn emit_elem_addr_rdi(
 ) {
     emit_load_header_rbx(buf, array, global_count, arr_base_slot);
     emit_load_rax(buf, idx, alloc); // rax = idx
-    buf.emit_bytes(&[0x48, 0x3b, 0x43, 0x08]); // cmp rax, [rbx + 8] (len)
-    buf.emit_rel32(&[0x0f, 0x83], oob_label); // jae oob (catches negative + >= len)
+    if bounds == BoundsCheck::Checked {
+        buf.emit_bytes(&[0x48, 0x3b, 0x43, 0x08]); // cmp rax, [rbx + 8] (len)
+        buf.emit_rel32(&[0x0f, 0x83], oob_label); // jae oob (catches negative + >= len)
+    }
     buf.emit_bytes(&[0x48, 0x6b, 0xc0, elem_ty.byte_size() as u8]); // imul rax, rax, esz
     buf.emit_bytes(&[0x48, 0x8b, 0x3b]); // mov rdi, [rbx] (ptr)
     buf.emit_bytes(&[0x48, 0x01, 0xc7]); // add rdi, rax

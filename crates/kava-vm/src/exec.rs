@@ -255,6 +255,7 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                         array,
                         elem_ty: _,
                         index,
+                        bounds: _,
                     } => {
                         let idx = frame.values[index.index()] as i64;
                         let arr = &st.arrays[resolve_array(*array, frame.array_params)];
@@ -284,6 +285,7 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                 elem_ty: _,
                 index,
                 value,
+                bounds: _,
             } => {
                 let idx = frame.values[index.index()] as i64;
                 let val = frame.values[value.index()];

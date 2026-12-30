@@ -1,7 +1,7 @@
 #![deny(dead_code, unused, unreachable_patterns)]
 
 pub use kava_check::{
-    ArrayGlobalId, ArrayParamId, ArrayRef, FuncId, GlobalId, LocalId, ParamSlot, Var,
+    ArrayGlobalId, ArrayParamId, ArrayRef, BoundsCheck, FuncId, GlobalId, LocalId, ParamSlot, Var,
 };
 use kava_check::{ArgExpr, ArrayExpr, BoolExpr, CheckedProgram, IntExpr, Stmt as CheckedStmt};
 use kava_vocab::{BinOp, F64Op, Id, IntegerType, PrimaryMap, Relation, Rounding, ScalarType};
@@ -54,6 +54,7 @@ pub enum Op {
         array: ArrayRef,
         elem_ty: ScalarType,
         index: IntValue,
+        bounds: BoundsCheck,
     },
     ArrayLen(ArrayRef),
     ArrayHandle(ArrayRef),
@@ -86,6 +87,7 @@ pub enum Stmt {
         elem_ty: ScalarType,
         index: IntValue,
         value: IntValue,
+        bounds: BoundsCheck,
     },
     ArrayPush {
         array: ArrayRef,
@@ -305,6 +307,7 @@ fn lower_val(
             array,
             elem_ty,
             index,
+            bounds,
         } => {
             let idx = lower_val(index, values, out);
             let id = values.push(());
@@ -314,6 +317,7 @@ fn lower_val(
                     array: *array,
                     elem_ty: *elem_ty,
                     index: idx,
+                    bounds: *bounds,
                 },
             ));
             id
@@ -389,6 +393,7 @@ fn lower_stmts(
                 elem_ty,
                 index,
                 value,
+                bounds,
             } => {
                 let idx = lower_val(index, values, out);
                 let val = lower_val(value, values, out);
@@ -397,6 +402,7 @@ fn lower_stmts(
                     elem_ty: *elem_ty,
                     index: idx,
                     value: val,
+                    bounds: *bounds,
                 });
             }
             CheckedStmt::ArrayPush {

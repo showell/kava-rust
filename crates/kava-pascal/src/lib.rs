@@ -209,6 +209,7 @@ fn op_text(op: &Op) -> String {
             array,
             elem_ty: _,
             index,
+            bounds: _,
         } => format!(
             "Index({}, {}, {})",
             array_ref(*array),
@@ -254,6 +255,7 @@ fn emit_stmts(out: &mut String, indent: &str, stmts: &[Stmt]) {
                 elem_ty: _,
                 index,
                 value,
+                bounds: _,
             } => {
                 writeln!(
                     out,

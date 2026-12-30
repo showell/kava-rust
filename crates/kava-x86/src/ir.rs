@@ -1,4 +1,4 @@
-use kava_lower::{ArrayGlobalId, ArrayRef, FuncId, GlobalId};
+use kava_lower::{ArrayGlobalId, ArrayRef, BoundsCheck, FuncId, GlobalId};
 use kava_vocab::{BinOp, F64Op, Id, IntegerType, PrimaryMap, Relation, Rounding, ScalarType};
 
 use crate::regs::FrameSlot;
@@ -47,6 +47,7 @@ pub(crate) enum Instr {
         array: ArrayRef,
         elem_ty: ScalarType,
         idx: FrameSlot,
+        bounds: BoundsCheck,
     },
     ArrayLen {
         array: ArrayRef,
@@ -59,6 +60,7 @@ pub(crate) enum Instr {
         elem_ty: ScalarType,
         idx: FrameSlot,
         val: FrameSlot,
+        bounds: BoundsCheck,
     },
     ArrayPush {
         array: ArrayRef,

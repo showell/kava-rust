@@ -8,8 +8,8 @@ use crate::env::{
     expr_pos, lookup_array, relation_of, scalar_type_of, ArrayInfo, Frame, FuncSig, Mutability,
     VarInfo,
 };
-use crate::expr::{check_args, check_bool, check_pair, check_val, infer_scalar_type};
-use crate::ir::{ArrayGlobalId, ArrayRef, BoolExpr, IntExpr, Stmt};
+use crate::expr::{bounds_for, check_args, check_bool, check_pair, check_val, infer_scalar_type};
+use crate::ir::{ArrayGlobalId, ArrayRef, BoolExpr, IntExpr, Stmt, Var};
 use crate::refusal::Refusal;
 
 pub(crate) fn always_returns(stmts: &[Stmt]) -> bool {
@@ -42,6 +42,7 @@ fn bind_var(
     frame: &mut Frame<'_>,
     vars: &mut BTreeMap<String, VarInfo>,
     arrays: &BTreeMap<String, ArrayInfo>,
+    proven: &BTreeMap<Var, ArrayRef>,
 ) -> Result<Stmt, Refusal> {
     if vars.contains_key(name) {
         return Err(Refusal::DuplicateName {
@@ -50,7 +51,7 @@ fn bind_var(
         });
     }
     let ty = scalar_type_of(ty);
-    let checked = check_val(value, ty, funcs, vars, arrays)?;
+    let checked = check_val(value, ty, funcs, vars, arrays, proven)?;
     let var = frame.mint();
     vars.insert(
         name.to_owned(),
@@ -70,6 +71,7 @@ pub(crate) fn check_stmts(
     vars: &mut BTreeMap<String, VarInfo>,
     array_table: &mut PrimaryMap<ArrayGlobalId, ()>,
     arrays: &mut BTreeMap<String, ArrayInfo>,
+    proven: &BTreeMap<Var, ArrayRef>,
     in_func: Option<Option<ScalarType>>,
 ) -> Result<Vec<Stmt>, Refusal> {
     let mut out = Vec::with_capacity(stmts_in.len());
@@ -91,6 +93,7 @@ pub(crate) fn check_stmts(
                     frame,
                     vars,
                     arrays,
+                    proven,
                 )?);
             }
             parse::Stmt::ConstArray {
@@ -111,7 +114,7 @@ pub(crate) fn check_stmts(
                 let ty = scalar_type_of(*elem_ty);
                 let mut checked_elems = Vec::with_capacity(elements.len());
                 for e in elements {
-                    checked_elems.push(check_val(e, ty, funcs, vars, arrays)?);
+                    checked_elems.push(check_val(e, ty, funcs, vars, arrays, proven)?);
                 }
                 let id = array_table.push(());
                 arrays.insert(
@@ -143,6 +146,7 @@ pub(crate) fn check_stmts(
                     frame,
                     vars,
                     arrays,
+                    proven,
                 )?);
             }
             parse::Stmt::Assign {
@@ -162,7 +166,7 @@ pub(crate) fn check_stmts(
                 }
                 out.push(Stmt::Assign(
                     info.var,
-                    check_val(value, info.ty, funcs, vars, arrays)?,
+                    check_val(value, info.ty, funcs, vars, arrays, proven)?,
                 ));
             }
             parse::Stmt::StoreIndex {
@@ -179,13 +183,16 @@ pub(crate) fn check_stmts(
                     funcs,
                     vars,
                     arrays,
+                    proven,
                 )?;
-                let val = check_val(value, info.elem_ty, funcs, vars, arrays)?;
+                let val = check_val(value, info.elem_ty, funcs, vars, arrays, proven)?;
+                let bounds = bounds_for(info.reference, &idx, proven);
                 out.push(Stmt::ArraySet {
                     array: info.reference,
                     elem_ty: info.elem_ty,
                     index: idx,
                     value: val,
+                    bounds,
                 });
             }
             parse::Stmt::Push {
@@ -195,7 +202,7 @@ pub(crate) fn check_stmts(
                 at: _,
             } => {
                 let info = lookup_array(array, *array_at, arrays)?;
-                let val = check_val(value, info.elem_ty, funcs, vars, arrays)?;
+                let val = check_val(value, info.elem_ty, funcs, vars, arrays, proven)?;
                 out.push(Stmt::ArrayPush {
                     array: info.reference,
                     elem_ty: info.elem_ty,
@@ -207,7 +214,7 @@ pub(crate) fn check_stmts(
                 cond_at,
                 body,
             } => {
-                let checked_cond = check_bool(cond, funcs, vars, arrays, *cond_at)?;
+                let checked_cond = check_bool(cond, funcs, vars, arrays, proven, *cond_at)?;
                 let mut inner_vars = vars.clone();
                 let mut inner_arrays = arrays.clone();
                 let checked_body = check_stmts(
@@ -217,6 +224,7 @@ pub(crate) fn check_stmts(
                     &mut inner_vars,
                     array_table,
                     &mut inner_arrays,
+                    proven,
                     in_func,
                 )?;
                 out.push(Stmt::While {
@@ -237,13 +245,26 @@ pub(crate) fn check_stmts(
                         at: *name_at,
                     });
                 }
-                let (scalar_ty, checked_lo, checked_hi) = check_pair(lo, hi, funcs, vars, arrays)?;
+                let (scalar_ty, checked_lo, checked_hi) =
+                    check_pair(lo, hi, funcs, vars, arrays, proven)?;
                 let ty = match scalar_ty {
                     ScalarType::Int(t) => t,
                     ScalarType::F64 => return Err(Refusal::RangeF64Bounds { at: expr_pos(lo) }),
                 };
                 let cur = frame.mint();
                 let end = frame.mint();
+                let mut inner_proven = proven.clone();
+                if ty == IntegerType::I64 {
+                    let lo_nonneg = matches!(&checked_lo, IntExpr::Literal { bits, .. } if (*bits as i64) >= 0)
+                        || matches!(&checked_lo, IntExpr::ArrayLen { .. });
+                    if lo_nonneg {
+                        if let IntExpr::ArrayLen { array: bound_arr } = &checked_hi {
+                            // `cur` is const and captured `lo >= 0`; `end` is `bound_arr.length`
+                            // and arrays are append-only, so `0 <= cur < end <= bound_arr.length`.
+                            inner_proven.insert(cur, *bound_arr);
+                        }
+                    }
+                }
                 out.push(Stmt::Bind(cur, checked_lo));
                 out.push(Stmt::Bind(end, checked_hi));
                 let mut inner_vars = vars.clone();
@@ -263,6 +284,7 @@ pub(crate) fn check_stmts(
                     &mut inner_vars,
                     array_table,
                     &mut inner_arrays,
+                    &inner_proven,
                     in_func,
                 )?;
                 checked_body.push(Stmt::Assign(
@@ -302,7 +324,7 @@ pub(crate) fn check_stmts(
                 then_body,
                 else_body,
             } => {
-                let checked_cond = check_bool(cond, funcs, vars, arrays, *cond_at)?;
+                let checked_cond = check_bool(cond, funcs, vars, arrays, proven, *cond_at)?;
                 let mut then_vars = vars.clone();
                 let mut then_arrays = arrays.clone();
                 let checked_then = check_stmts(
@@ -312,6 +334,7 @@ pub(crate) fn check_stmts(
                     &mut then_vars,
                     array_table,
                     &mut then_arrays,
+                    proven,
                     in_func,
                 )?;
                 let mut else_vars = vars.clone();
@@ -323,6 +346,7 @@ pub(crate) fn check_stmts(
                     &mut else_vars,
                     array_table,
                     &mut else_arrays,
+                    proven,
                     in_func,
                 )?;
                 out.push(Stmt::If {
@@ -337,7 +361,7 @@ pub(crate) fn check_stmts(
                 right,
                 at,
             } => {
-                let (ty, cl, cr) = check_pair(left, right, funcs, vars, arrays)?;
+                let (ty, cl, cr) = check_pair(left, right, funcs, vars, arrays, proven)?;
                 out.push(Stmt::Expect {
                     rel: relation_of(*rel),
                     ty,
@@ -354,7 +378,7 @@ pub(crate) fn check_stmts(
                 (Some(Some(_)), None) => return Err(Refusal::MissingReturnValue { at: *at }),
                 (Some(Some(ret_ty)), Some(expr)) => {
                     out.push(Stmt::Return(Some(check_val(
-                        expr, ret_ty, funcs, vars, arrays,
+                        expr, ret_ty, funcs, vars, arrays, proven,
                     )?)));
                 }
             },
@@ -375,7 +399,8 @@ pub(crate) fn check_stmts(
                         at: *name_at,
                     });
                 }
-                let checked_args = check_args(name, *name_at, sig, args, funcs, vars, arrays)?;
+                let checked_args =
+                    check_args(name, *name_at, sig, args, funcs, vars, arrays, proven)?;
                 out.push(Stmt::CallVoid {
                     func: sig.id,
                     args: checked_args,
@@ -388,7 +413,7 @@ pub(crate) fn check_stmts(
                     }
                 })?;
                 out.push(Stmt::Print {
-                    value: check_val(value, ty, funcs, vars, arrays)?,
+                    value: check_val(value, ty, funcs, vars, arrays, proven)?,
                     newline: *newline,
                 });
             }

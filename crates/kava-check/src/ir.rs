@@ -1,6 +1,6 @@
 use kava_vocab::{BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType};
 
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Debug)]
 pub struct GlobalId(u32);
 
 impl Id for GlobalId {
@@ -26,7 +26,7 @@ impl Id for FuncId {
     }
 }
 
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Debug)]
 pub struct LocalId(u32);
 
 impl Id for LocalId {
@@ -65,10 +65,18 @@ impl Id for ArrayParamId {
     }
 }
 
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Debug)]
 pub enum Var {
     Global(GlobalId),
     Local(LocalId),
+}
+
+/// Whether an array access still needs a runtime bounds check or has been
+/// proven in range (`0 <= index < array.length`) by `kava-check`.
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum BoundsCheck {
+    Checked,
+    Proven,
 }
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
@@ -137,6 +145,7 @@ pub enum IntExpr {
         array: ArrayRef,
         elem_ty: ScalarType,
         index: Box<IntExpr>,
+        bounds: BoundsCheck,
     },
     ArrayLen {
         array: ArrayRef,
@@ -201,6 +210,7 @@ pub enum Stmt {
         elem_ty: ScalarType,
         index: IntExpr,
         value: IntExpr,
+        bounds: BoundsCheck,
     },
     ArrayPush {
         array: ArrayRef,

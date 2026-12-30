@@ -143,6 +143,7 @@ fn write_op(out: &mut Vec<u8>, op: &Op) {
             array,
             elem_ty,
             index,
+            bounds: _,
         } => {
             out.push(TAG_OP_ARRAY_GET);
             out.push(elem_ty.tag());
@@ -216,6 +217,7 @@ fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
                 elem_ty,
                 index,
                 value,
+                bounds: _,
             } => {
                 out.push(TAG_STMT_ARRAY_SET);
                 out.push(elem_ty.tag());
@@ -514,6 +516,7 @@ impl<'a> Reader<'a> {
                 elem_ty: self.scalar_type()?,
                 array: self.read_array_ref(c)?,
                 index: self.read_val(c)?,
+                bounds: kava_lower::BoundsCheck::Checked,
             }),
             TAG_OP_ARRAY_LEN => Ok(Op::ArrayLen(self.read_array_ref(c)?)),
             TAG_OP_ARRAY_HANDLE => Ok(Op::ArrayHandle(self.read_array_ref(c)?)),
@@ -577,6 +580,7 @@ impl<'a> Reader<'a> {
                     array: self.read_array_ref(c)?,
                     index: self.read_val(c)?,
                     value: self.read_val(c)?,
+                    bounds: kava_lower::BoundsCheck::Checked,
                 },
                 TAG_STMT_ARRAY_PUSH => Stmt::ArrayPush {
                     elem_ty: self.scalar_type()?,

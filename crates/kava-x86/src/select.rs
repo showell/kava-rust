@@ -140,11 +140,13 @@ fn select_stmts(stmts: &[Stmt], b: &mut CfgBuilder, fallthrough_term: Term) {
                         array,
                         elem_ty,
                         index,
+                        bounds,
                     } => {
                         b.push(Instr::ArrayGet {
                             array: *array,
                             elem_ty: *elem_ty,
                             idx: layout.value(*index),
+                            bounds: *bounds,
                         });
                         b.push(Instr::StoreSlot { slot: dst });
                     }
@@ -181,12 +183,14 @@ fn select_stmts(stmts: &[Stmt], b: &mut CfgBuilder, fallthrough_term: Term) {
                 elem_ty,
                 index,
                 value,
+                bounds,
             } => {
                 b.push(Instr::ArraySet {
                     array: *array,
                     elem_ty: *elem_ty,
                     idx: layout.value(*index),
                     val: layout.value(*value),
+                    bounds: *bounds,
                 });
             }
             Stmt::ArrayPush {
