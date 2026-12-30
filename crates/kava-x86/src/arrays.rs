@@ -92,6 +92,7 @@ pub(crate) fn emit_elem_addr_rdi(
     global_count: usize,
     arr_base_slot: u32,
     alloc: &RegAlloc,
+    rax_holds: Option<FrameSlot>,
     oob_label: usize,
 ) {
     let loaded_header = match (hoisted_ptr, bounds == BoundsCheck::Checked, hoisted_len) {
@@ -101,7 +102,9 @@ pub(crate) fn emit_elem_addr_rdi(
         }
         _ => false,
     };
-    emit_load_rax(buf, idx, alloc); // rax = idx
+    if rax_holds != Some(idx) {
+        emit_load_rax(buf, idx, alloc); // rax = idx
+    }
     if bounds == BoundsCheck::Checked {
         if let Some(lr) = hoisted_len {
             match lr {

@@ -66,6 +66,7 @@ fn emit_narrow_bounds_check(buf: &mut CodeBuf, ty: IntegerType, overflow_label: 
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn emit_binary(
     buf: &mut CodeBuf,
     op: BinOp,
@@ -73,11 +74,14 @@ pub(crate) fn emit_binary(
     lhs: FrameSlot,
     rhs: FrameSlot,
     alloc: &RegAlloc,
+    rax_holds: Option<FrameSlot>,
     trap_labels: &[usize],
 ) {
     let overflow = trap_labels[Trap::Overflow(ty).index()];
     let div0 = trap_labels[Trap::DivisionByZero.index()];
-    emit_load_rax(buf, lhs, alloc);
+    if rax_holds != Some(lhs) {
+        emit_load_rax(buf, lhs, alloc);
+    }
     emit_load_rcx(buf, rhs, alloc);
 
     match (op, ty.is_signed()) {
@@ -195,6 +199,7 @@ pub(crate) fn emit_binary(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn emit_branch_if_false(
     buf: &mut CodeBuf,
     rel: Relation,
@@ -202,6 +207,7 @@ pub(crate) fn emit_branch_if_false(
     lhs: FrameSlot,
     rhs: FrameSlot,
     alloc: &RegAlloc,
+    rax_holds: Option<FrameSlot>,
     target: usize,
 ) {
     let it = match ty {
@@ -211,7 +217,9 @@ pub(crate) fn emit_branch_if_false(
         }
         ScalarType::Int(it) => it,
     };
-    emit_load_rax(buf, lhs, alloc);
+    if rax_holds != Some(lhs) {
+        emit_load_rax(buf, lhs, alloc);
+    }
     emit_cmp_rax(buf, rhs, alloc);
     let opcode = match (rel, it.is_signed()) {
         (Relation::Equal, _) => 0x85,
@@ -229,6 +237,7 @@ pub(crate) fn emit_branch_if_false(
 }
 
 /// Branchless integer select: `rax = (lhs <rel> rhs) ? then_val : else_val`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn emit_select(
     buf: &mut CodeBuf,
     rel: Relation,
@@ -238,8 +247,11 @@ pub(crate) fn emit_select(
     then_val: FrameSlot,
     else_val: FrameSlot,
     alloc: &RegAlloc,
+    rax_holds: Option<FrameSlot>,
 ) {
-    emit_load_rax(buf, lhs, alloc);
+    if rax_holds != Some(lhs) {
+        emit_load_rax(buf, lhs, alloc);
+    }
     emit_cmp_rax(buf, rhs, alloc);
     emit_load_rax(buf, else_val, alloc);
     emit_load_rcx(buf, then_val, alloc);
