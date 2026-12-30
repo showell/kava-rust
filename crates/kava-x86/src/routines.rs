@@ -86,6 +86,23 @@ fn emit_instrs(
                 emit_store_rbp_slot(buf, *dst_slot);
                 buf.bind_label(after_label);
             }
+            Instr::While {
+                cond_body,
+                lhs_slot,
+                rhs_slot,
+                body,
+            } => {
+                let loop_label = buf.new_label();
+                let after_label = buf.new_label();
+                buf.bind_label(loop_label);
+                emit_instrs(buf, cond_body, func_labels, print_label, overflow_label);
+                emit_load_rbp_slot(buf, *lhs_slot);
+                emit_cmp_rbp_slot(buf, *rhs_slot);
+                buf.emit_rel32(&[0x0f, 0x8d], after_label); // jge after_label
+                emit_instrs(buf, body, func_labels, print_label, overflow_label);
+                buf.emit_rel32(&[0xe9], loop_label); // jmp loop_label
+                buf.bind_label(after_label);
+            }
             Instr::Call { func, arg_slot } => {
                 let disp = -i32::try_from(*arg_slot).expect("slot fits i32");
                 buf.emit_bytes(&[0x48, 0x8b, 0xbd]); // mov rdi, [rbp - arg_slot]

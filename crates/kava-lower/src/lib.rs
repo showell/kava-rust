@@ -43,6 +43,11 @@ pub enum Stmt {
         else_result: IntValue,
         dst: IntValue,
     },
+    While {
+        cond_stmts: Vec<Stmt>,
+        cond: Cond,
+        body: Vec<Stmt>,
+    },
     StoreGlobal(GlobalId, IntValue),
     PrintI64(IntValue),
 }
@@ -146,24 +151,49 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
 
     let mut main_values: PrimaryMap<IntValue, ()> = PrimaryMap::new();
     let mut stmts = Vec::new();
-    for stmt in &program.stmts {
-        match stmt {
-            CheckedStmt::Bind(global, expr) => {
-                let value = lower_int(expr, &mut main_values, &mut stmts);
-                stmts.push(Stmt::StoreGlobal(*global, value));
-            }
-            CheckedStmt::PrintLine(expr) => {
-                let value = lower_int(expr, &mut main_values, &mut stmts);
-                stmts.push(Stmt::PrintI64(value));
-            }
-        }
-    }
+    lower_stmts(&program.stmts, &mut main_values, &mut stmts);
 
     LowerProgram {
         global_count: program.global_count,
         funcs,
         main_value_count: main_values.len(),
         stmts,
+    }
+}
+
+fn lower_stmts(
+    stmts_in: &[CheckedStmt],
+    values: &mut PrimaryMap<IntValue, ()>,
+    out: &mut Vec<Stmt>,
+) {
+    for stmt in stmts_in {
+        match stmt {
+            CheckedStmt::Bind(global, expr) | CheckedStmt::Assign(global, expr) => {
+                let value = lower_int(expr, values, out);
+                out.push(Stmt::StoreGlobal(*global, value));
+            }
+            CheckedStmt::While { cond, body } => {
+                let mut cond_stmts = Vec::new();
+                let lowered_cond = match cond {
+                    BoolExpr::Less(left, right) => {
+                        let l = lower_int(left, values, &mut cond_stmts);
+                        let r = lower_int(right, values, &mut cond_stmts);
+                        Cond::LessI64(l, r)
+                    }
+                };
+                let mut lowered_body = Vec::new();
+                lower_stmts(body, values, &mut lowered_body);
+                out.push(Stmt::While {
+                    cond_stmts,
+                    cond: lowered_cond,
+                    body: lowered_body,
+                });
+            }
+            CheckedStmt::PrintLine(expr) => {
+                let value = lower_int(expr, values, out);
+                out.push(Stmt::PrintI64(value));
+            }
+        }
     }
 }
 

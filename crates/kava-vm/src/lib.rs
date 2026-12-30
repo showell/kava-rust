@@ -4,7 +4,7 @@ use kava_check::{BoolExpr, CheckedProgram, FuncDef, IntExpr, Stmt};
 use kava_vocab::{Id, Trap, DEPTH_LIMIT};
 
 const MAGIC: &[u8; 4] = b"KRVM";
-const VERSION: u8 = 2;
+const VERSION: u8 = 3;
 
 const TAG_INT_I64: u8 = 1;
 const TAG_INT_GLOBAL: u8 = 2;
@@ -18,6 +18,8 @@ const TAG_BOOL_LESS: u8 = 1;
 
 const TAG_STMT_BIND: u8 = 1;
 const TAG_STMT_PRINT_LINE: u8 = 2;
+const TAG_STMT_ASSIGN: u8 = 3;
+const TAG_STMT_WHILE: u8 = 4;
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub struct DecodeError {
@@ -113,20 +115,35 @@ pub fn emit(program: &CheckedProgram) -> Vec<u8> {
         &mut out,
         u32::try_from(program.stmts.len()).expect("stmt count fits u32"),
     );
-    for stmt in &program.stmts {
+    write_stmts(&mut out, &program.stmts);
+    out
+}
+
+fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
+    for stmt in stmts {
         match stmt {
             Stmt::Bind(id, expr) => {
                 out.push(TAG_STMT_BIND);
-                write_u32(&mut out, u32::try_from(id.index()).expect("global id fits u32"));
-                write_int(&mut out, expr);
+                write_u32(out, u32::try_from(id.index()).expect("global id fits u32"));
+                write_int(out, expr);
+            }
+            Stmt::Assign(id, expr) => {
+                out.push(TAG_STMT_ASSIGN);
+                write_u32(out, u32::try_from(id.index()).expect("global id fits u32"));
+                write_int(out, expr);
+            }
+            Stmt::While { cond, body } => {
+                out.push(TAG_STMT_WHILE);
+                write_bool(out, cond);
+                write_u32(out, u32::try_from(body.len()).expect("body len fits u32"));
+                write_stmts(out, body);
             }
             Stmt::PrintLine(expr) => {
                 out.push(TAG_STMT_PRINT_LINE);
-                write_int(&mut out, expr);
+                write_int(out, expr);
             }
         }
     }
-    out
 }
 
 struct Reader<'a> {
@@ -250,6 +267,24 @@ impl<'a> Reader<'a> {
                 let expr = self.read_int(global_count, func_count, None)?;
                 Ok(Stmt::Bind(kava_check::GlobalId::from_index(idx), expr))
             }
+            TAG_STMT_ASSIGN => {
+                let id_at = self.pos;
+                let idx = self.u32()? as usize;
+                if idx >= global_count {
+                    return Err(DecodeError { at_byte: id_at });
+                }
+                let expr = self.read_int(global_count, func_count, None)?;
+                Ok(Stmt::Assign(kava_check::GlobalId::from_index(idx), expr))
+            }
+            TAG_STMT_WHILE => {
+                let cond = self.read_bool(global_count, func_count, None)?;
+                let body_len = self.u32()? as usize;
+                let mut body = Vec::with_capacity(body_len);
+                for _ in 0..body_len {
+                    body.push(self.read_stmt(global_count, func_count)?);
+                }
+                Ok(Stmt::While { cond, body })
+            }
             TAG_STMT_PRINT_LINE => Ok(Stmt::PrintLine(
                 self.read_int(global_count, func_count, None)?,
             )),
@@ -348,22 +383,39 @@ fn eval_int(
     }
 }
 
+fn exec_stmts(
+    stmts: &[Stmt],
+    funcs: &[FuncDef],
+    globals: &mut [i64],
+    emit: &mut dyn FnMut(&str),
+) -> Result<(), Trap> {
+    for stmt in stmts {
+        match stmt {
+            Stmt::Bind(id, expr) | Stmt::Assign(id, expr) => {
+                let value = eval_int(expr, funcs, globals, None, 0)?;
+                globals[id.index()] = value;
+            }
+            Stmt::While { cond, body } => {
+                while eval_bool(cond, funcs, globals, None, 0)? {
+                    exec_stmts(body, funcs, globals, emit)?;
+                }
+            }
+            Stmt::PrintLine(expr) => {
+                let value = eval_int(expr, funcs, globals, None, 0)?;
+                emit(&format!("{value}\n"));
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn execute(bytes: &[u8], emit: &mut dyn FnMut(&str)) -> Result<Outcome, DecodeError> {
     let program = decode(bytes)?;
     let mut globals = vec![0i64; program.global_count];
-    for stmt in &program.stmts {
-        match stmt {
-            Stmt::Bind(id, expr) => match eval_int(expr, &program.funcs, &globals, None, 0) {
-                Ok(value) => globals[id.index()] = value,
-                Err(trap) => return Ok(Outcome::Trapped(trap)),
-            },
-            Stmt::PrintLine(expr) => match eval_int(expr, &program.funcs, &globals, None, 0) {
-                Ok(value) => emit(&format!("{value}\n")),
-                Err(trap) => return Ok(Outcome::Trapped(trap)),
-            },
-        }
+    match exec_stmts(&program.stmts, &program.funcs, &mut globals, emit) {
+        Ok(()) => Ok(Outcome::Finished),
+        Err(trap) => Ok(Outcome::Trapped(trap)),
     }
-    Ok(Outcome::Finished)
 }
 
 #[cfg(test)]

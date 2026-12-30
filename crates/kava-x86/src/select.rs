@@ -85,6 +85,28 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, param_slot: Option<u32>, out: &
                     dst_slot: slot_bytes(val_base + dst.index()),
                 });
             }
+            Stmt::While {
+                cond_stmts,
+                cond,
+                body,
+            } => {
+                let mut cond_body = Vec::new();
+                select_stmts(cond_stmts, val_base, param_slot, &mut cond_body);
+                let (lhs_slot, rhs_slot) = match cond {
+                    Cond::LessI64(l, r) => (
+                        slot_bytes(val_base + l.index()),
+                        slot_bytes(val_base + r.index()),
+                    ),
+                };
+                let mut lowered_body = Vec::new();
+                select_stmts(body, val_base, param_slot, &mut lowered_body);
+                out.push(Instr::While {
+                    cond_body,
+                    lhs_slot,
+                    rhs_slot,
+                    body: lowered_body,
+                });
+            }
             Stmt::StoreGlobal(g, val) => {
                 out.push(Instr::LoadValue {
                     slot: slot_bytes(val_base + val.index()),

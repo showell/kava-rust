@@ -38,6 +38,21 @@ pub enum Stmt {
         name_at: Position,
         value: Expr,
     },
+    LetI64 {
+        name: String,
+        name_at: Position,
+        value: Expr,
+    },
+    Assign {
+        name: String,
+        name_at: Position,
+        value: Expr,
+    },
+    While {
+        cond: Expr,
+        cond_at: Position,
+        body: Vec<Stmt>,
+    },
     PrintLine {
         value: Expr,
     },
@@ -265,6 +280,50 @@ impl<'a> Parser<'a> {
                     value,
                 })
             }
+            Some(tok) if tok.kind == Kind::Let => {
+                self.pos += 1;
+                let (name, name_at) = self.expect_name("a name after `let`")?;
+                self.expect_punct(Punctuation::Colon, "`:`")?;
+                self.expect_kind(Kind::Type(TypeWord::I64), "`i64`")?;
+                self.expect_punct(Punctuation::Equals, "`=`")?;
+                let value = self.parse_expr()?;
+                self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                Ok(Stmt::LetI64 {
+                    name,
+                    name_at,
+                    value,
+                })
+            }
+            Some(tok) if tok.kind == Kind::While => {
+                self.pos += 1;
+                self.expect_punct(Punctuation::OpenParen, "`(`")?;
+                let cond_at = self.current_at();
+                let cond = self.parse_expr()?;
+                self.expect_punct(Punctuation::CloseParen, "`)`")?;
+                self.expect_punct(Punctuation::OpenBrace, "`{`")?;
+                let mut body = Vec::new();
+                while !matches!(
+                    self.peek(),
+                    Some(Token {
+                        kind: Kind::Punctuation(Punctuation::CloseBrace),
+                        ..
+                    })
+                ) {
+                    if self.peek().is_none() {
+                        return Err(Refusal::Expected {
+                            expected: "`}`",
+                            at: self.end_at,
+                        });
+                    }
+                    body.push(self.parse_stmt()?);
+                }
+                self.expect_punct(Punctuation::CloseBrace, "`}`")?;
+                Ok(Stmt::While {
+                    cond,
+                    cond_at,
+                    body,
+                })
+            }
             Some(tok) => match &tok.kind {
                 Kind::Name(name) if name == "print_line" => {
                     self.pos += 1;
@@ -273,6 +332,19 @@ impl<'a> Parser<'a> {
                     self.expect_punct(Punctuation::CloseParen, "`)`")?;
                     self.expect_punct(Punctuation::Semicolon, "`;`")?;
                     Ok(Stmt::PrintLine { value })
+                }
+                Kind::Name(name) => {
+                    let name = name.clone();
+                    let name_at = tok.at;
+                    self.pos += 1;
+                    self.expect_punct(Punctuation::Equals, "`=`")?;
+                    let value = self.parse_expr()?;
+                    self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                    Ok(Stmt::Assign {
+                        name,
+                        name_at,
+                        value,
+                    })
                 }
                 _ => Err(Refusal::Expected {
                     expected: "a statement",

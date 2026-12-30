@@ -74,9 +74,20 @@ pub struct FuncDef {
     pub body: IntExpr,
 }
 
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+enum Mutability {
+    Const,
+    Let,
+}
+
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum Stmt {
     Bind(GlobalId, IntExpr),
+    Assign(GlobalId, IntExpr),
+    While {
+        cond: BoolExpr,
+        body: Vec<Stmt>,
+    },
     PrintLine(IntExpr),
 }
 
@@ -92,6 +103,7 @@ pub enum Refusal {
     EmptyProgram,
     DuplicateGlobal { name: String, at: Position },
     DuplicateFunction { name: String, at: Position },
+    AssignToConst { name: String, at: Position },
     UnknownName { name: String, at: Position },
     UnknownFunction { name: String, at: Position },
     I64OutOfRange { at: Position },
@@ -109,6 +121,10 @@ impl Refusal {
             ),
             Refusal::DuplicateFunction { name, at } => format!(
                 "kava: refused: function `{name}` is already defined (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::AssignToConst { name, at } => format!(
+                "kava: refused: cannot assign to const `{name}` (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::UnknownName { name, at } => format!(
@@ -259,9 +275,31 @@ pub fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
 
     let mut global_table: PrimaryMap<GlobalId, ()> = PrimaryMap::new();
     let mut global_names: BTreeMap<String, GlobalId> = BTreeMap::new();
-    let mut stmts = Vec::with_capacity(program.stmts.len());
+    let mut global_mutability: BTreeMap<String, Mutability> = BTreeMap::new();
+    let stmts = check_stmts(
+        &program.stmts,
+        &func_names,
+        &mut global_table,
+        &mut global_names,
+        &mut global_mutability,
+    )?;
 
-    for stmt in &program.stmts {
+    Ok(CheckedProgram {
+        global_count: global_table.len(),
+        funcs: checked_funcs,
+        stmts,
+    })
+}
+
+fn check_stmts(
+    stmts_in: &[parse::Stmt],
+    func_names: &BTreeMap<String, FuncId>,
+    global_table: &mut PrimaryMap<GlobalId, ()>,
+    global_names: &mut BTreeMap<String, GlobalId>,
+    global_mutability: &mut BTreeMap<String, Mutability>,
+) -> Result<Vec<Stmt>, Refusal> {
+    let mut out = Vec::with_capacity(stmts_in.len());
+    for stmt in stmts_in {
         match stmt {
             parse::Stmt::ConstI64 {
                 name,
@@ -275,32 +313,101 @@ pub fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                     });
                 }
                 let scope = Scope {
-                    funcs: &func_names,
-                    globals: &global_names,
+                    funcs: func_names,
+                    globals: global_names,
                     param: None,
                 };
                 let checked = check_int(value, &scope)?;
                 let id = global_table.push(());
                 global_names.insert(name.clone(), id);
-                stmts.push(Stmt::Bind(id, checked));
+                global_mutability.insert(name.clone(), Mutability::Const);
+                out.push(Stmt::Bind(id, checked));
             }
-            parse::Stmt::PrintLine { value } => {
+            parse::Stmt::LetI64 {
+                name,
+                name_at,
+                value,
+            } => {
+                if global_names.contains_key(name) {
+                    return Err(Refusal::DuplicateGlobal {
+                        name: name.clone(),
+                        at: *name_at,
+                    });
+                }
                 let scope = Scope {
-                    funcs: &func_names,
-                    globals: &global_names,
+                    funcs: func_names,
+                    globals: global_names,
                     param: None,
                 };
                 let checked = check_int(value, &scope)?;
-                stmts.push(Stmt::PrintLine(checked));
+                let id = global_table.push(());
+                global_names.insert(name.clone(), id);
+                global_mutability.insert(name.clone(), Mutability::Let);
+                out.push(Stmt::Bind(id, checked));
+            }
+            parse::Stmt::Assign {
+                name,
+                name_at,
+                value,
+            } => {
+                let id = global_names
+                    .get(name)
+                    .copied()
+                    .ok_or_else(|| Refusal::UnknownName {
+                        name: name.clone(),
+                        at: *name_at,
+                    })?;
+                if global_mutability.get(name) == Some(&Mutability::Const) {
+                    return Err(Refusal::AssignToConst {
+                        name: name.clone(),
+                        at: *name_at,
+                    });
+                }
+                let scope = Scope {
+                    funcs: func_names,
+                    globals: global_names,
+                    param: None,
+                };
+                let checked = check_int(value, &scope)?;
+                out.push(Stmt::Assign(id, checked));
+            }
+            parse::Stmt::While {
+                cond,
+                cond_at,
+                body,
+            } => {
+                let scope = Scope {
+                    funcs: func_names,
+                    globals: global_names,
+                    param: None,
+                };
+                let checked_cond = check_bool(cond, &scope, *cond_at)?;
+                let mut inner_names = global_names.clone();
+                let mut inner_mut = global_mutability.clone();
+                let checked_body = check_stmts(
+                    body,
+                    func_names,
+                    global_table,
+                    &mut inner_names,
+                    &mut inner_mut,
+                )?;
+                out.push(Stmt::While {
+                    cond: checked_cond,
+                    body: checked_body,
+                });
+            }
+            parse::Stmt::PrintLine { value } => {
+                let scope = Scope {
+                    funcs: func_names,
+                    globals: global_names,
+                    param: None,
+                };
+                let checked = check_int(value, &scope)?;
+                out.push(Stmt::PrintLine(checked));
             }
         }
     }
-
-    Ok(CheckedProgram {
-        global_count: global_table.len(),
-        funcs: checked_funcs,
-        stmts,
-    })
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -317,5 +424,12 @@ mod tests {
         let bad = b"function bad(n: i64): i64 { return n ? 1 : 2; }\n";
         let err = run(&parse::run(&kava_lex::run(bad).unwrap()).unwrap()).unwrap_err();
         assert!(matches!(err, Refusal::ExpectedBool { .. }));
+    }
+
+    #[test]
+    fn refuses_assigning_to_const() {
+        let bad = b"const x: i64 = 1;\nx = 2;\n";
+        let err = run(&parse::run(&kava_lex::run(bad).unwrap()).unwrap()).unwrap_err();
+        assert!(matches!(err, Refusal::AssignToConst { .. }));
     }
 }

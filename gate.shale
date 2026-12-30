@@ -96,11 +96,15 @@ print("ok " .. lex_checked .. " lexer .refused oracles match byte for byte")
 
 -- 5. Completed columns on all three targets: VM, wasm (wasmtime), and x86 (native ELF)
 local work = fresh_dir("scratch:", "kava-rust-gate")
-local columns = {"j11_i64", "fib_recursive"}
-for name in columns do
-  local src = "repos:kava/kava_programs/test_programs/" .. name .. ".kava"
-  local want = read("repos:kava/kava_programs/test_programs/" .. name .. ".out")
-  check_all_targets(bin, work, name, real(src), 0, want)
+local columns = {
+  {label = "j11_i64", path = "repos:kava/kava_programs/test_programs/j11_i64"},
+  {label = "fib_recursive", path = "repos:kava/kava_programs/test_programs/fib_recursive"},
+  {label = "fib_iterative", path = "repos:kava/kava_programs/playground/fib_iterative"},
+}
+for col in columns do
+  local src = col.path .. ".kava"
+  local want = read(col.path .. ".out")
+  check_all_targets(bin, work, col.label, real(src), 0, want)
 end
 print("ok " .. #columns .. " column programs match .out on VM, wasm, and x86")
 

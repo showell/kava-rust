@@ -19,6 +19,12 @@ pub(crate) enum Instr {
         else_result_slot: u32,
         dst_slot: u32,
     },
+    While {
+        cond_body: Vec<Instr>,
+        lhs_slot: u32,
+        rhs_slot: u32,
+        body: Vec<Instr>,
+    },
     Call { func: FuncId, arg_slot: u32 },
     CallPrintI64 { slot: u32 },
 }

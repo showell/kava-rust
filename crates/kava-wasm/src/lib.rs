@@ -396,6 +396,38 @@ fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &EmitCtx) {
                 local_set(code, dst_local);
                 code.push(0x0b);
             }
+            Stmt::While {
+                cond_stmts,
+                cond,
+                body,
+            } => {
+                code.push(0x02); // block void (exit)
+                code.push(VOID);
+                code.push(0x03); // loop void (top)
+                code.push(VOID);
+                emit_stmts(code, cond_stmts, ctx);
+                match cond {
+                    Cond::LessI64(l, r) => {
+                        local_get(
+                            code,
+                            ctx.val_base + u32::try_from(l.index()).expect("local fits u32"),
+                        );
+                        local_get(
+                            code,
+                            ctx.val_base + u32::try_from(r.index()).expect("local fits u32"),
+                        );
+                        code.push(0x53); // i64.lt_s
+                    }
+                }
+                code.push(0x45); // i32.eqz
+                code.push(0x0d); // br_if 1 (exit)
+                leb_u32(code, 1);
+                emit_stmts(code, body, ctx);
+                code.push(0x0c); // br 0 (top)
+                leb_u32(code, 0);
+                code.push(0x0b); // end loop
+                code.push(0x0b); // end block
+            }
             Stmt::StoreGlobal(g, v) => {
                 local_get(
                     code,
