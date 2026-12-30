@@ -38,6 +38,21 @@ impl<K: Id, V> PrimaryMap<K, V> {
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
+
+    pub fn get(&self, key: K) -> &V {
+        &self.items[key.index()]
+    }
+
+    pub fn get_mut(&mut self, key: K) -> &mut V {
+        &mut self.items[key.index()]
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (K, &V)> {
+        self.items
+            .iter()
+            .enumerate()
+            .map(|(i, v)| (K::from_index(i), v))
+    }
 }
 
 impl<K: Id, V> Default for PrimaryMap<K, V> {

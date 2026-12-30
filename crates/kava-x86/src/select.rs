@@ -1,60 +1,92 @@
-use kava_lower::{LowerArg, LowerProgram, Cond, Op, ParamSlot, Stmt, Var};
-use kava_vocab::{Id, Relation, ScalarType};
+use kava_lower::{Cond, LowerArg, LowerProgram, Op, ParamSlot, Stmt, Var};
+use kava_vocab::{PrimaryMap, Relation, ScalarType};
 
-use crate::ir::{Func, Instr, Program};
+use crate::ir::{Block, BlockId, Func, Instr, Program, Term};
+use crate::regs::{FrameLayout, FrameSlot};
 
-fn slot_bytes(index: usize) -> u32 {
-    u32::try_from((index + 1) * 8).expect("stack slot fits in u32")
+struct CfgBuilder {
+    blocks: PrimaryMap<BlockId, Block>,
+    current: BlockId,
+    layout: FrameLayout,
 }
 
-fn align16(slots: usize) -> u32 {
-    let raw = slots * 8;
-    u32::try_from((raw + 15) & !15).expect("frame fits in u32")
+impl CfgBuilder {
+    fn new(layout: FrameLayout, default_term: Term) -> Self {
+        let mut blocks = PrimaryMap::new();
+        let entry = blocks.push(Block {
+            instrs: Vec::new(),
+            term: default_term,
+        });
+        Self {
+            blocks,
+            current: entry,
+            layout,
+        }
+    }
+
+    fn new_block(&mut self, default_term: Term) -> BlockId {
+        self.blocks.push(Block {
+            instrs: Vec::new(),
+            term: default_term,
+        })
+    }
+
+    fn push(&mut self, instr: Instr) {
+        self.blocks.get_mut(self.current).instrs.push(instr);
+    }
+
+    fn set_term(&mut self, term: Term) {
+        self.blocks.get_mut(self.current).term = term;
+    }
+
+    fn switch_to(&mut self, block: BlockId) {
+        self.current = block;
+    }
+
+    fn finish(self) -> PrimaryMap<BlockId, Block> {
+        self.blocks
+    }
 }
 
-fn select_cond(cond: &Cond, val_base: usize) -> (Relation, ScalarType, u32, u32) {
+fn select_cond(cond: &Cond, layout: FrameLayout) -> (Relation, ScalarType, FrameSlot, FrameSlot) {
     match cond {
         Cond::Compare {
             rel,
             ty,
             left,
             right,
-        } => (
-            *rel,
-            *ty,
-            slot_bytes(val_base + left.index()),
-            slot_bytes(val_base + right.index()),
-        ),
+        } => (*rel, *ty, layout.value(*left), layout.value(*right)),
     }
 }
 
-fn select_args(args: &[LowerArg], val_base: usize) -> Vec<u32> {
+fn select_args(args: &[LowerArg], layout: FrameLayout) -> Vec<FrameSlot> {
     args.iter()
         .map(|arg| match arg {
-            LowerArg::Scalar(v) | LowerArg::ArrayHandle(v) => slot_bytes(val_base + v.index()),
+            LowerArg::Scalar(v) | LowerArg::ArrayHandle(v) => layout.value(*v),
         })
         .collect()
 }
 
-fn select_stmts(stmts: &[Stmt], val_base: usize, out: &mut Vec<Instr>) {
+fn select_stmts(stmts: &[Stmt], b: &mut CfgBuilder, fallthrough_term: Term) {
+    let layout = b.layout;
     for stmt in stmts {
         match stmt {
             Stmt::Def(val, op) => {
-                let dst_slot = slot_bytes(val_base + val.index());
+                let dst = layout.value(*val);
                 match op {
                     Op::ConstBits(bits) => {
-                        out.push(Instr::MovImm64 { bits: *bits });
-                        out.push(Instr::StoreSlot { slot: dst_slot });
+                        b.push(Instr::MovImm64 { bits: *bits });
+                        b.push(Instr::StoreSlot { slot: dst });
                     }
                     Op::LoadVar(Var::Global(g)) => {
-                        out.push(Instr::LoadGlobal { id: *g });
-                        out.push(Instr::StoreSlot { slot: dst_slot });
+                        b.push(Instr::LoadGlobal { id: *g });
+                        b.push(Instr::StoreSlot { slot: dst });
                     }
                     Op::LoadVar(Var::Local(l)) => {
-                        out.push(Instr::LoadSlot {
-                            slot: slot_bytes(l.index()),
+                        b.push(Instr::LoadSlot {
+                            slot: layout.local(*l),
                         });
-                        out.push(Instr::StoreSlot { slot: dst_slot });
+                        b.push(Instr::StoreSlot { slot: dst });
                     }
                     Op::Binary {
                         op,
@@ -62,74 +94,74 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, out: &mut Vec<Instr>) {
                         left,
                         right,
                     } => {
-                        out.push(Instr::Binary {
+                        b.push(Instr::Binary {
                             op: *op,
                             ty: *ty,
-                            lhs_slot: slot_bytes(val_base + left.index()),
-                            rhs_slot: slot_bytes(val_base + right.index()),
+                            lhs: layout.value(*left),
+                            rhs: layout.value(*right),
                         });
-                        out.push(Instr::StoreSlot { slot: dst_slot });
+                        b.push(Instr::StoreSlot { slot: dst });
                     }
                     Op::F64Binary { op, left, right } => {
-                        out.push(Instr::F64Binary {
+                        b.push(Instr::F64Binary {
                             op: *op,
-                            lhs_slot: slot_bytes(val_base + left.index()),
-                            rhs_slot: slot_bytes(val_base + right.index()),
+                            lhs: layout.value(*left),
+                            rhs: layout.value(*right),
                         });
-                        out.push(Instr::StoreSlot { slot: dst_slot });
+                        b.push(Instr::StoreSlot { slot: dst });
                     }
                     Op::F64Negate(v) => {
-                        out.push(Instr::F64Negate {
-                            val_slot: slot_bytes(val_base + v.index()),
+                        b.push(Instr::F64Negate {
+                            val: layout.value(*v),
                         });
-                        out.push(Instr::StoreSlot { slot: dst_slot });
+                        b.push(Instr::StoreSlot { slot: dst });
                     }
                     Op::Sqrt(v) => {
-                        out.push(Instr::Sqrt {
-                            val_slot: slot_bytes(val_base + v.index()),
+                        b.push(Instr::Sqrt {
+                            val: layout.value(*v),
                         });
-                        out.push(Instr::StoreSlot { slot: dst_slot });
+                        b.push(Instr::StoreSlot { slot: dst });
                     }
                     Op::ToF64 { from, value } => {
-                        out.push(Instr::ToF64 {
+                        b.push(Instr::ToF64 {
                             from: *from,
-                            val_slot: slot_bytes(val_base + value.index()),
+                            val: layout.value(*value),
                         });
-                        out.push(Instr::StoreSlot { slot: dst_slot });
+                        b.push(Instr::StoreSlot { slot: dst });
                     }
                     Op::RoundToI64 { rounding, value } => {
-                        out.push(Instr::RoundToI64 {
+                        b.push(Instr::RoundToI64 {
                             rounding: *rounding,
-                            val_slot: slot_bytes(val_base + value.index()),
+                            val: layout.value(*value),
                         });
-                        out.push(Instr::StoreSlot { slot: dst_slot });
+                        b.push(Instr::StoreSlot { slot: dst });
                     }
                     Op::ArrayGet {
                         array,
                         elem_ty,
                         index,
                     } => {
-                        out.push(Instr::ArrayGet {
+                        b.push(Instr::ArrayGet {
                             array: *array,
                             elem_ty: *elem_ty,
-                            idx_slot: slot_bytes(val_base + index.index()),
+                            idx: layout.value(*index),
                         });
-                        out.push(Instr::StoreSlot { slot: dst_slot });
+                        b.push(Instr::StoreSlot { slot: dst });
                     }
                     Op::ArrayLen(array) => {
-                        out.push(Instr::ArrayLen { array: *array });
-                        out.push(Instr::StoreSlot { slot: dst_slot });
+                        b.push(Instr::ArrayLen { array: *array });
+                        b.push(Instr::StoreSlot { slot: dst });
                     }
                     Op::ArrayHandle(array) => {
-                        out.push(Instr::ArrayHandle { array: *array });
-                        out.push(Instr::StoreSlot { slot: dst_slot });
+                        b.push(Instr::ArrayHandle { array: *array });
+                        b.push(Instr::StoreSlot { slot: dst });
                     }
                     Op::Call { func, args } => {
-                        out.push(Instr::Call {
+                        b.push(Instr::Call {
                             func: *func,
-                            arg_slots: select_args(args, val_base),
+                            arg_slots: select_args(args, layout),
                         });
-                        out.push(Instr::StoreSlot { slot: dst_slot });
+                        b.push(Instr::StoreSlot { slot: dst });
                     }
                 }
             }
@@ -138,10 +170,10 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, out: &mut Vec<Instr>) {
                 elem_ty,
                 elements,
             } => {
-                out.push(Instr::InitArray {
+                b.push(Instr::InitArray {
                     id: *id,
                     elem_ty: *elem_ty,
-                    elem_slots: elements.iter().map(|e| slot_bytes(val_base + e.index())).collect(),
+                    elem_slots: elements.iter().map(|e| layout.value(*e)).collect(),
                 });
             }
             Stmt::ArraySet {
@@ -150,11 +182,11 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, out: &mut Vec<Instr>) {
                 index,
                 value,
             } => {
-                out.push(Instr::ArraySet {
+                b.push(Instr::ArraySet {
                     array: *array,
                     elem_ty: *elem_ty,
-                    idx_slot: slot_bytes(val_base + index.index()),
-                    val_slot: slot_bytes(val_base + value.index()),
+                    idx: layout.value(*index),
+                    val: layout.value(*value),
                 });
             }
             Stmt::ArrayPush {
@@ -162,10 +194,10 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, out: &mut Vec<Instr>) {
                 elem_ty,
                 value,
             } => {
-                out.push(Instr::ArrayPush {
+                b.push(Instr::ArrayPush {
                     array: *array,
                     elem_ty: *elem_ty,
-                    val_slot: slot_bytes(val_base + value.index()),
+                    val: layout.value(*value),
                 });
             }
             Stmt::IfElse {
@@ -176,60 +208,108 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, out: &mut Vec<Instr>) {
                 else_result,
                 dst,
             } => {
-                let (rel, ty, lhs_slot, rhs_slot) = select_cond(cond, val_base);
-                let mut then_body = Vec::new();
-                select_stmts(then_stmts, val_base, &mut then_body);
-                let mut else_body = Vec::new();
-                select_stmts(else_stmts, val_base, &mut else_body);
-                out.push(Instr::IfElse {
+                let (rel, ty, lhs, rhs) = select_cond(cond, layout);
+                let then_bb = b.new_block(fallthrough_term.clone());
+                let else_bb = b.new_block(fallthrough_term.clone());
+                let join_bb = b.new_block(fallthrough_term.clone());
+                b.set_term(Term::Branch {
                     rel,
                     ty,
-                    lhs_slot,
-                    rhs_slot,
-                    then_body,
-                    then_result_slot: slot_bytes(val_base + then_result.index()),
-                    else_body,
-                    else_result_slot: slot_bytes(val_base + else_result.index()),
-                    dst_slot: slot_bytes(val_base + dst.index()),
+                    lhs,
+                    rhs,
+                    then_block: then_bb,
+                    else_block: else_bb,
                 });
+
+                b.switch_to(then_bb);
+                select_stmts(then_stmts, b, fallthrough_term.clone());
+                b.push(Instr::LoadSlot {
+                    slot: layout.value(*then_result),
+                });
+                b.push(Instr::StoreSlot {
+                    slot: layout.value(*dst),
+                });
+                b.set_term(Term::Jump(join_bb));
+
+                b.switch_to(else_bb);
+                select_stmts(else_stmts, b, fallthrough_term.clone());
+                b.push(Instr::LoadSlot {
+                    slot: layout.value(*else_result),
+                });
+                b.push(Instr::StoreSlot {
+                    slot: layout.value(*dst),
+                });
+                b.set_term(Term::Jump(join_bb));
+
+                b.switch_to(join_bb);
             }
             Stmt::IfStmt {
                 cond,
                 then_stmts,
                 else_stmts,
             } => {
-                let (rel, ty, lhs_slot, rhs_slot) = select_cond(cond, val_base);
-                let mut then_body = Vec::new();
-                select_stmts(then_stmts, val_base, &mut then_body);
-                let mut else_body = Vec::new();
-                select_stmts(else_stmts, val_base, &mut else_body);
-                out.push(Instr::IfStmt {
-                    rel,
-                    ty,
-                    lhs_slot,
-                    rhs_slot,
-                    then_body,
-                    else_body,
-                });
+                let (rel, ty, lhs, rhs) = select_cond(cond, layout);
+                let then_bb = b.new_block(fallthrough_term.clone());
+                let join_bb = b.new_block(fallthrough_term.clone());
+                if else_stmts.is_empty() {
+                    b.set_term(Term::Branch {
+                        rel,
+                        ty,
+                        lhs,
+                        rhs,
+                        then_block: then_bb,
+                        else_block: join_bb,
+                    });
+                    b.switch_to(then_bb);
+                    select_stmts(then_stmts, b, fallthrough_term.clone());
+                    b.set_term(Term::Jump(join_bb));
+                } else {
+                    let else_bb = b.new_block(fallthrough_term.clone());
+                    b.set_term(Term::Branch {
+                        rel,
+                        ty,
+                        lhs,
+                        rhs,
+                        then_block: then_bb,
+                        else_block: else_bb,
+                    });
+                    b.switch_to(then_bb);
+                    select_stmts(then_stmts, b, fallthrough_term.clone());
+                    b.set_term(Term::Jump(join_bb));
+
+                    b.switch_to(else_bb);
+                    select_stmts(else_stmts, b, fallthrough_term.clone());
+                    b.set_term(Term::Jump(join_bb));
+                }
+                b.switch_to(join_bb);
             }
             Stmt::While {
                 cond_stmts,
                 cond,
                 body,
             } => {
-                let mut cond_body = Vec::new();
-                select_stmts(cond_stmts, val_base, &mut cond_body);
-                let (rel, ty, lhs_slot, rhs_slot) = select_cond(cond, val_base);
-                let mut lowered_body = Vec::new();
-                select_stmts(body, val_base, &mut lowered_body);
-                out.push(Instr::While {
-                    cond_body,
+                let cond_bb = b.new_block(fallthrough_term.clone());
+                let body_bb = b.new_block(fallthrough_term.clone());
+                let after_bb = b.new_block(fallthrough_term.clone());
+                b.set_term(Term::Jump(cond_bb));
+
+                b.switch_to(cond_bb);
+                select_stmts(cond_stmts, b, fallthrough_term.clone());
+                let (rel, ty, lhs, rhs) = select_cond(cond, layout);
+                b.set_term(Term::Branch {
                     rel,
                     ty,
-                    lhs_slot,
-                    rhs_slot,
-                    body: lowered_body,
+                    lhs,
+                    rhs,
+                    then_block: body_bb,
+                    else_block: after_bb,
                 });
+
+                b.switch_to(body_bb);
+                select_stmts(body, b, fallthrough_term.clone());
+                b.set_term(Term::Jump(cond_bb));
+
+                b.switch_to(after_bb);
             }
             Stmt::Expect {
                 rel,
@@ -239,44 +319,45 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, out: &mut Vec<Instr>) {
                 line,
                 column,
             } => {
-                out.push(Instr::Expect {
+                b.push(Instr::Expect {
                     rel: *rel,
                     ty: *ty,
-                    lhs_slot: slot_bytes(val_base + left.index()),
-                    rhs_slot: slot_bytes(val_base + right.index()),
+                    lhs: layout.value(*left),
+                    rhs: layout.value(*right),
                     line: *line,
                     column: *column,
                 });
             }
             Stmt::StoreVar(Var::Global(g), val) => {
-                out.push(Instr::LoadSlot {
-                    slot: slot_bytes(val_base + val.index()),
+                b.push(Instr::LoadSlot {
+                    slot: layout.value(*val),
                 });
-                out.push(Instr::StoreGlobal { id: *g });
+                b.push(Instr::StoreGlobal { id: *g });
             }
             Stmt::StoreVar(Var::Local(l), val) => {
-                out.push(Instr::LoadSlot {
-                    slot: slot_bytes(val_base + val.index()),
+                b.push(Instr::LoadSlot {
+                    slot: layout.value(*val),
                 });
-                out.push(Instr::StoreSlot {
-                    slot: slot_bytes(l.index()),
+                b.push(Instr::StoreSlot {
+                    slot: layout.local(*l),
                 });
             }
             Stmt::Return(val) => {
-                out.push(Instr::Return {
-                    slot: val.map(|v| slot_bytes(val_base + v.index())),
-                });
+                b.set_term(Term::Return(val.map(|v| layout.value(v))));
+                // Any subsequent unreachable statements land in a detached block.
+                let dead = b.new_block(fallthrough_term.clone());
+                b.switch_to(dead);
             }
             Stmt::CallVoid { func, args } => {
-                out.push(Instr::Call {
+                b.push(Instr::Call {
                     func: *func,
-                    arg_slots: select_args(args, val_base),
+                    arg_slots: select_args(args, layout),
                 });
             }
             Stmt::Print { ty, value, newline } => {
-                out.push(Instr::CallPrint {
+                b.push(Instr::CallPrint {
                     ty: *ty,
-                    slot: slot_bytes(val_base + value.index()),
+                    slot: layout.value(*value),
                     newline: *newline,
                 });
             }
@@ -287,36 +368,35 @@ fn select_stmts(stmts: &[Stmt], val_base: usize, out: &mut Vec<Instr>) {
 pub(crate) fn select(program: &LowerProgram) -> Program {
     let mut funcs = Vec::with_capacity(program.funcs.len());
     for func in &program.funcs {
-        // Frame layout: [0..local_count] locals, [local_count..+array_param_count] array param hdr ptrs,
-        // then IntValue temporaries.
-        let arr_base = func.local_count;
-        let val_base = func.local_count + func.array_param_count;
+        let layout =
+            FrameLayout::for_func(func.local_count, func.array_param_count, func.value_count);
         let param_slots = func
             .params
             .iter()
             .map(|p| match p {
-                ParamSlot::Scalar(id) => slot_bytes(id.index()),
-                ParamSlot::Array(id) => slot_bytes(arr_base + id.index()),
+                ParamSlot::Scalar(id) => layout.local(*id),
+                ParamSlot::Array(id) => layout.array_param(*id),
             })
             .collect();
-        let mut body = Vec::new();
-        select_stmts(&func.body, val_base, &mut body);
+        let mut builder = CfgBuilder::new(layout, Term::Return(None));
+        select_stmts(&func.body, &mut builder, Term::Return(None));
         funcs.push(Func {
             param_slots,
-            arr_base_slot: slot_bytes(arr_base),
-            frame_bytes: align16(val_base + func.value_count),
-            body,
+            arr_base_slot: layout.arr_base_slot(),
+            frame_bytes: layout.frame_bytes(),
+            blocks: builder.finish(),
         });
     }
 
-    let mut main_body = Vec::new();
-    select_stmts(&program.stmts, 0, &mut main_body);
+    let main_layout = FrameLayout::for_main(program.main_value_count);
+    let mut main_builder = CfgBuilder::new(main_layout, Term::Exit);
+    select_stmts(&program.stmts, &mut main_builder, Term::Exit);
 
     Program {
         global_count: program.global_count,
         array_count: program.array_count,
         funcs,
-        main_frame_bytes: align16(program.main_value_count),
-        main_body,
+        main_frame_bytes: main_layout.frame_bytes(),
+        main_blocks: main_builder.finish(),
     }
 }
