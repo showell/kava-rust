@@ -4,7 +4,7 @@ use kava_vocab::{BinOp, IntegerType, Relation, ScalarType, Trap};
 use crate::encode::CodeBuf;
 use crate::f64::emit_f64_branch_if_false;
 use crate::ir::Rhs;
-use crate::regs::{FrameSlot, RegAlloc};
+use crate::regs::{rex, FrameSlot, HomeReg, RegAlloc};
 
 pub(crate) fn emit_load_rax(buf: &mut CodeBuf, slot: FrameSlot, alloc: &RegAlloc) {
     if let Some(reg) = alloc.home_of(slot) {
@@ -111,6 +111,104 @@ fn emit_cmp_rax_rhs(buf: &mut CodeBuf, rhs: Rhs, alloc: &RegAlloc) {
             buf.emit_bytes(&v.to_le_bytes());
         }
     }
+}
+
+fn emit_cmp_home_rhs(buf: &mut CodeBuf, lhs_reg: HomeReg, rhs: Rhs, alloc: &RegAlloc) -> bool {
+    match rhs {
+        Rhs::Slot(s) => {
+            let Some(rhs_reg) = alloc.home_of(s) else {
+                return false;
+            };
+            let prefix = rex(true, rhs_reg.is_ext(), false, lhs_reg.is_ext());
+            let modrm = 0xc0 | (rhs_reg.low_bits() << 3) | lhs_reg.low_bits();
+            buf.emit_bytes(&[prefix, 0x39, modrm]); // cmp lhs_reg, rhs_reg
+            true
+        }
+        Rhs::Imm32(v) if (-128..=127).contains(&v) => {
+            let prefix = rex(true, false, false, lhs_reg.is_ext());
+            buf.emit_bytes(&[prefix, 0x83, 0xf8 | lhs_reg.low_bits(), v as u8]); // cmp lhs_reg, imm8
+            true
+        }
+        Rhs::Imm32(v) => {
+            let prefix = rex(true, false, false, lhs_reg.is_ext());
+            buf.emit_bytes(&[prefix, 0x81, 0xf8 | lhs_reg.low_bits()]); // cmp lhs_reg, imm32
+            buf.emit_bytes(&v.to_le_bytes());
+            true
+        }
+    }
+}
+
+/// Emits `dst = lhs <op> rhs` directly in `HomeReg`s for `U32`/`I64` `Add`/`Sub`.
+/// Returns `false` if operands do not qualify so the caller falls back to `rax`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn try_emit_direct_add_sub(
+    buf: &mut CodeBuf,
+    op: BinOp,
+    ty: IntegerType,
+    lhs: FrameSlot,
+    rhs: Rhs,
+    dst: FrameSlot,
+    overflow_check: OverflowCheck,
+    alloc: &RegAlloc,
+    trap_labels: &[usize],
+) -> bool {
+    if !matches!((op, ty), (BinOp::Add | BinOp::Sub, IntegerType::U32 | IntegerType::I64)) {
+        return false;
+    }
+    let (Some(dst_reg), Some(lhs_reg)) = (alloc.home_of(dst), alloc.home_of(lhs)) else {
+        return false;
+    };
+    if lhs_reg != dst_reg && matches!(rhs, Rhs::Slot(r) if alloc.home_of(r) == Some(dst_reg)) {
+        return false;
+    }
+    let rhs_reg = match rhs {
+        Rhs::Slot(r) => match alloc.home_of(r) {
+            Some(hr) => Some(hr),
+            None => return false,
+        },
+        Rhs::Imm32(_) => None,
+    };
+
+    let wide = ty == IntegerType::I64;
+    if lhs_reg != dst_reg {
+        let prefix = rex(wide, lhs_reg.is_ext(), false, dst_reg.is_ext());
+        let modrm = 0xc0 | (lhs_reg.low_bits() << 3) | dst_reg.low_bits();
+        if wide || prefix != 0x40 {
+            buf.emit_bytes(&[prefix]);
+        }
+        buf.emit_bytes(&[0x89, modrm]); // mov dst_reg, lhs_reg
+    }
+    match rhs_reg {
+        Some(rr) => {
+            let prefix = rex(wide, rr.is_ext(), false, dst_reg.is_ext());
+            let modrm = 0xc0 | (rr.low_bits() << 3) | dst_reg.low_bits();
+            let opc = if op == BinOp::Add { 0x01 } else { 0x29 };
+            if wide || prefix != 0x40 {
+                buf.emit_bytes(&[prefix]);
+            }
+            buf.emit_bytes(&[opc, modrm]); // add/sub dst_reg, rhs_reg
+        }
+        None => {
+            let Rhs::Imm32(v) = rhs else { unreachable!() };
+            let prefix = rex(wide, false, false, dst_reg.is_ext());
+            let modrm_ext = if op == BinOp::Add { 0xc0 } else { 0xe8 };
+            if wide || prefix != 0x40 {
+                buf.emit_bytes(&[prefix]);
+            }
+            if (-128..=127).contains(&v) {
+                buf.emit_bytes(&[0x83, modrm_ext | dst_reg.low_bits(), v as u8]);
+            } else {
+                buf.emit_bytes(&[0x81, modrm_ext | dst_reg.low_bits()]);
+                buf.emit_bytes(&v.to_le_bytes());
+            }
+        }
+    }
+    if overflow_check == OverflowCheck::Checked {
+        let ov_label = trap_labels[Trap::Overflow(ty).index()];
+        let jcc = if wide { 0x80 } else { 0x82 }; // jo (i64) / jb (u32)
+        buf.emit_rel32(&[0x0f, jcc], ov_label);
+    }
+    true
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -319,10 +417,15 @@ pub(crate) fn emit_branch_if_false(
         }
         ScalarType::Int(it) => it,
     };
-    if rax_holds != Some(lhs) {
-        emit_load_rax(buf, lhs, alloc);
+    let used_direct = alloc
+        .home_of(lhs)
+        .is_some_and(|hr| emit_cmp_home_rhs(buf, hr, rhs, alloc));
+    if !used_direct {
+        if rax_holds != Some(lhs) {
+            emit_load_rax(buf, lhs, alloc);
+        }
+        emit_cmp_rax_rhs(buf, rhs, alloc);
     }
-    emit_cmp_rax_rhs(buf, rhs, alloc);
     let opcode = match (rel, it.is_signed()) {
         (Relation::Equal, _) => 0x85,
         (Relation::NotEqual, _) => 0x84,
@@ -351,10 +454,15 @@ pub(crate) fn emit_select(
     alloc: &RegAlloc,
     rax_holds: Option<FrameSlot>,
 ) {
-    if rax_holds != Some(lhs) {
-        emit_load_rax(buf, lhs, alloc);
+    let used_direct = alloc
+        .home_of(lhs)
+        .is_some_and(|hr| emit_cmp_home_rhs(buf, hr, rhs, alloc));
+    if !used_direct {
+        if rax_holds != Some(lhs) {
+            emit_load_rax(buf, lhs, alloc);
+        }
+        emit_cmp_rax_rhs(buf, rhs, alloc);
     }
-    emit_cmp_rax_rhs(buf, rhs, alloc);
     emit_load_rax_rhs(buf, else_val, alloc);
     emit_load_rcx_rhs(buf, then_val, alloc);
     let cmov_op = match (rel, ty.is_signed()) {

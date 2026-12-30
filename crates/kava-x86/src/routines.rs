@@ -2,6 +2,7 @@ use kava_vocab::{expect_prefix, Id, PrimaryMap, ScalarType, Trap, DEPTH_LIMIT};
 
 use crate::arith::{
     emit_binary, emit_branch_if_false, emit_load_rax, emit_select, emit_store_rax,
+    try_emit_direct_add_sub,
 };
 use crate::arrays;
 use crate::elf::DATA_VADDR;
@@ -55,7 +56,68 @@ fn emit_instrs(
     let oob_label = ctx.trap_labels[Trap::IndexOutOfBounds.index()];
     let arr_base = arr_base_slot.offset_bytes();
     let mut last_rax: Option<FrameSlot> = None;
-    for instr in instrs {
+    let mut i = 0;
+    while i < instrs.len() {
+        let instr = &instrs[i];
+        if let Instr::ArrayGet {
+            elem_ty,
+            idx,
+            bounds,
+            hoisted_ptr: Some(ptr_reg),
+            hoisted_len,
+            ..
+        } = instr
+        {
+            if let Some(Instr::StoreSlot { slot: dst }) = instrs.get(i + 1) {
+                if let (Some(dst_reg), Some(idx_reg)) = (alloc.home_of(*dst), alloc.home_of(*idx)) {
+                    let check_ok = *bounds == kava_lower::BoundsCheck::Proven || hoisted_len.is_some();
+                    if check_ok {
+                        if *bounds == kava_lower::BoundsCheck::Checked {
+                            arrays::emit_direct_bounds_check(
+                                buf,
+                                idx_reg,
+                                hoisted_len.unwrap(),
+                                oob_label,
+                            );
+                        }
+                        arrays::emit_direct_elem_load(buf, dst_reg, *elem_ty, *ptr_reg, idx_reg);
+                        if last_rax == Some(*dst) {
+                            last_rax = None;
+                        }
+                        i += 2;
+                        continue;
+                    }
+                }
+            }
+        }
+        if let Instr::Binary {
+            op,
+            ty,
+            lhs,
+            rhs,
+            overflow,
+        } = instr
+        {
+            if let Some(Instr::StoreSlot { slot: dst }) = instrs.get(i + 1) {
+                if try_emit_direct_add_sub(
+                    buf,
+                    *op,
+                    *ty,
+                    *lhs,
+                    *rhs,
+                    *dst,
+                    *overflow,
+                    alloc,
+                    ctx.trap_labels,
+                ) {
+                    if last_rax == Some(*dst) {
+                        last_rax = None;
+                    }
+                    i += 2;
+                    continue;
+                }
+            }
+        }
         match instr {
             Instr::MovImm64 { bits } => {
                 buf.emit_bytes(&[0x48, 0xb8]);
@@ -245,6 +307,23 @@ fn emit_instrs(
                 hoisted_ptr,
                 hoisted_len,
             } => {
+                if let (Some(ptr_reg), Some(idx_reg), Some(val_reg)) =
+                    (*hoisted_ptr, alloc.home_of(*idx), alloc.home_of(*val))
+                {
+                    if *bounds == kava_lower::BoundsCheck::Proven || hoisted_len.is_some() {
+                        if *bounds == kava_lower::BoundsCheck::Checked {
+                            arrays::emit_direct_bounds_check(
+                                buf,
+                                idx_reg,
+                                hoisted_len.unwrap(),
+                                oob_label,
+                            );
+                        }
+                        arrays::emit_direct_elem_store(buf, val_reg, *elem_ty, ptr_reg, idx_reg);
+                        i += 1;
+                        continue;
+                    }
+                }
                 arrays::emit_elem_addr_rdi(
                     buf,
                     *array,
@@ -360,6 +439,7 @@ fn emit_instrs(
                 last_rax = None;
             }
         }
+        i += 1;
     }
     last_rax
 }

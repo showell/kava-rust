@@ -61,6 +61,14 @@ pub(crate) enum HoistReg {
     Rsi,
 }
 
+/// Builds an x86-64 REX prefix byte from `(W, R, X, B)`.
+pub(crate) const fn rex(w: bool, r: bool, x: bool, b: bool) -> u8 {
+    0x40 | (if w { 8 } else { 0 })
+        | (if r { 4 } else { 0 })
+        | (if x { 2 } else { 0 })
+        | (if b { 1 } else { 0 })
+}
+
 impl HoistReg {
     pub(crate) const ALL: [HoistReg; 4] =
         [HoistReg::R9, HoistReg::R10, HoistReg::R11, HoistReg::Rsi];
@@ -71,6 +79,19 @@ impl HoistReg {
             HoistReg::R10 => 1,
             HoistReg::R11 => 2,
             HoistReg::Rsi => 3,
+        }
+    }
+
+    pub(crate) const fn is_ext(self) -> bool {
+        !matches!(self, HoistReg::Rsi)
+    }
+
+    pub(crate) const fn low_bits(self) -> u8 {
+        match self {
+            HoistReg::R9 => 1,
+            HoistReg::R10 => 2,
+            HoistReg::R11 => 3,
+            HoistReg::Rsi => 6,
         }
     }
 }

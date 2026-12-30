@@ -5,7 +5,7 @@ use crate::arith::emit_load_rax;
 use crate::elf::{DATA_VADDR, HEAP_BYTES};
 use crate::encode::CodeBuf;
 use crate::f64::ARRAY_HEADERS_OFFSET;
-use crate::regs::{FrameSlot, HoistReg, RegAlloc};
+use crate::regs::{rex, FrameSlot, HoistReg, HomeReg, RegAlloc};
 
 pub(crate) const ARRAY_HEADER_BYTES: u64 = 24; // [ptr: u64, len: u64, cap: u64]
 
@@ -160,6 +160,88 @@ pub(crate) fn emit_elem_store_rax(buf: &mut CodeBuf, elem_ty: ScalarType) {
         ScalarType::Int(IntegerType::U64 | IntegerType::I64) | ScalarType::F64 => {
             buf.emit_bytes(&[0x48, 0x89, 0x07])
         } // mov [rdi], rax
+    }
+}
+
+fn elem_scale_bits(elem_ty: ScalarType) -> u8 {
+    match elem_ty.byte_size() {
+        1 => 0,
+        4 => 2,
+        8 => 3,
+        other => panic!("unsupported element byte size {other}"),
+    }
+}
+
+pub(crate) fn emit_direct_bounds_check(
+    buf: &mut CodeBuf,
+    idx_reg: HomeReg,
+    len_reg: HoistReg,
+    oob_label: usize,
+) {
+    let prefix = rex(true, len_reg.is_ext(), false, idx_reg.is_ext());
+    let modrm = 0xc0 | (len_reg.low_bits() << 3) | idx_reg.low_bits();
+    buf.emit_bytes(&[prefix, 0x39, modrm]); // cmp idx_reg, len_reg
+    buf.emit_rel32(&[0x0f, 0x83], oob_label); // jae oob
+}
+
+pub(crate) fn emit_direct_elem_load(
+    buf: &mut CodeBuf,
+    dst_reg: HomeReg,
+    elem_ty: ScalarType,
+    ptr_reg: HoistReg,
+    idx_reg: HomeReg,
+) {
+    let sib = (elem_scale_bits(elem_ty) << 6) | (idx_reg.low_bits() << 3) | ptr_reg.low_bits();
+    let modrm = 0x04 | (dst_reg.low_bits() << 3);
+    match elem_ty {
+        ScalarType::Int(IntegerType::U8) => {
+            let prefix = rex(true, dst_reg.is_ext(), idx_reg.is_ext(), ptr_reg.is_ext());
+            buf.emit_bytes(&[prefix, 0x0f, 0xb6, modrm, sib]); // movzx dst, byte [ptr+idx]
+        }
+        ScalarType::Int(IntegerType::U32) => {
+            let prefix = rex(false, dst_reg.is_ext(), idx_reg.is_ext(), ptr_reg.is_ext());
+            if prefix != 0x40 {
+                buf.emit_bytes(&[prefix]);
+            }
+            buf.emit_bytes(&[0x8b, modrm, sib]); // mov dst_32, [ptr+idx*4]
+        }
+        ScalarType::Int(IntegerType::I32) => {
+            let prefix = rex(true, dst_reg.is_ext(), idx_reg.is_ext(), ptr_reg.is_ext());
+            buf.emit_bytes(&[prefix, 0x63, modrm, sib]); // movsxd dst, [ptr+idx*4]
+        }
+        ScalarType::Int(IntegerType::U64 | IntegerType::I64) | ScalarType::F64 => {
+            let prefix = rex(true, dst_reg.is_ext(), idx_reg.is_ext(), ptr_reg.is_ext());
+            buf.emit_bytes(&[prefix, 0x8b, modrm, sib]); // mov dst, [ptr+idx*8]
+        }
+    }
+}
+
+pub(crate) fn emit_direct_elem_store(
+    buf: &mut CodeBuf,
+    val_reg: HomeReg,
+    elem_ty: ScalarType,
+    ptr_reg: HoistReg,
+    idx_reg: HomeReg,
+) {
+    let sib = (elem_scale_bits(elem_ty) << 6) | (idx_reg.low_bits() << 3) | ptr_reg.low_bits();
+    let modrm = 0x04 | (val_reg.low_bits() << 3);
+    match elem_ty {
+        ScalarType::Int(IntegerType::U8) => {
+            // Always emit REX so `rsi` encodes `sil` rather than `dh`.
+            let prefix = rex(false, val_reg.is_ext(), idx_reg.is_ext(), ptr_reg.is_ext());
+            buf.emit_bytes(&[prefix, 0x88, modrm, sib]); // mov [ptr+idx], val_b
+        }
+        ScalarType::Int(IntegerType::U32 | IntegerType::I32) => {
+            let prefix = rex(false, val_reg.is_ext(), idx_reg.is_ext(), ptr_reg.is_ext());
+            if prefix != 0x40 {
+                buf.emit_bytes(&[prefix]);
+            }
+            buf.emit_bytes(&[0x89, modrm, sib]); // mov [ptr+idx*4], val_32
+        }
+        ScalarType::Int(IntegerType::U64 | IntegerType::I64) | ScalarType::F64 => {
+            let prefix = rex(true, val_reg.is_ext(), idx_reg.is_ext(), ptr_reg.is_ext());
+            buf.emit_bytes(&[prefix, 0x89, modrm, sib]); // mov [ptr+idx*8], val
+        }
     }
 }
 
