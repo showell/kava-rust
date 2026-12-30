@@ -1,0 +1,79 @@
+-- gate.shale: column-1 gate for kava-rust (kava-lex).
+-- Builds with zero external deps via the cargo:/rustup: mounts, runs cargo test,
+-- and holds `kava-rust tokens FILE` to every `.tokens` oracle and every
+-- lexer-refused `.refused` oracle in repos:kava/kava_programs/.
+--
+--   cd ~/showell_repos/kava-rust && shale gate.shale
+
+const RUST_ENV = {
+  CARGO_HOME = real("cargo:"),
+  RUSTUP_HOME = real("rustup:"),
+}
+const RUSTUP = real("cargo:bin/rustup")
+
+function cargo(args, opts)
+  local argv = {RUSTUP, "run", "stable", "cargo"}
+  for a in args do push(argv, a) end
+  local run_opts = {timeout_ms = 120000, env = RUST_ENV}
+  if opts ~= nil then
+    for k in keys(opts) do run_opts[k] = opts[k] end
+  end
+  if not has_key(run_opts, "whole") and not has_key(run_opts, "head") and not has_key(run_opts, "tail") then
+    run_opts.tail = 40
+  end
+  return run(argv, run_opts)
+end
+
+function is_lex_refusal(text)
+  return contains(text, "is not in kava yet")
+    or contains(text, "is not in kava (")
+    or contains(text, "past the largest kava reads")
+    or contains(text, "starts with 0 only")
+    or contains(text, "past the largest f64")
+end
+
+-- 1. Build debug binary
+local build = must(cargo({"build", "--offline"}, {tail = 40}))
+print("ok cargo build --offline (" .. build.ms .. " ms)")
+
+-- 2. Run unit tests
+local tests = must(cargo({"test", "--offline"}, {tail = 40}))
+print("ok cargo test --offline (" .. tests.ms .. " ms)")
+
+-- 3. Check every .tokens oracle in repos:kava/kava_programs/
+local token_oracles = glob("repos:kava/kava_programs/**/*.tokens")
+sort(token_oracles)
+if #token_oracles == 0 then fail("gate: found no .tokens oracles in repos:kava") end
+for oracle in token_oracles do
+  local src = sub(oracle, 1, #oracle - 7) .. ".kava"
+  local want = read(oracle)
+  local r = cargo({"run", "--offline", "--quiet", "--", "tokens", real(src)}, {timeout_ms = 10000, whole = 65536})
+  if r.code ~= 0 then
+    fail("gate: " .. oracle .. ": expected exit 0, got " .. r.code .. ": " .. r.out)
+  end
+  if r.out ~= want then
+    fail("gate: " .. oracle .. ": output mismatch\n--- got ---\n" .. r.out .. "--- want ---\n" .. want)
+  end
+end
+print("ok " .. #token_oracles .. " .tokens oracles match byte for byte")
+
+-- 4. Check every lexer-refused .refused oracle in repos:kava/kava_programs/
+local all_refused = glob("repos:kava/kava_programs/**/*.refused")
+sort(all_refused)
+local lex_checked = 0
+for oracle in all_refused do
+  local want = read(oracle)
+  if is_lex_refusal(want) then
+    local src = sub(oracle, 1, #oracle - 8) .. ".kava"
+    local r = cargo({"run", "--offline", "--quiet", "--", "tokens", real(src)}, {timeout_ms = 10000, whole = 65536})
+    if r.code ~= 1 then
+      fail("gate: " .. oracle .. ": expected exit 1, got " .. r.code .. ": " .. r.out)
+    end
+    if r.out ~= want then
+      fail("gate: " .. oracle .. ": refusal mismatch\n--- got ---\n" .. r.out .. "--- want ---\n" .. want)
+    end
+    lex_checked = lex_checked + 1
+  end
+end
+if lex_checked == 0 then fail("gate: found no lexer-refused oracles") end
+print("ok " .. lex_checked .. " lexer .refused oracles match byte for byte")
