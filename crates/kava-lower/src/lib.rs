@@ -1,6 +1,8 @@
 #![deny(dead_code, unused, unreachable_patterns)]
 
-pub use kava_check::{ArrayGlobalId, ArrayParamId, ArrayRef, FuncId, ParamSlot, Var};
+pub use kava_check::{
+    ArrayGlobalId, ArrayParamId, ArrayRef, FuncId, GlobalId, LocalId, ParamSlot, Var,
+};
 use kava_check::{ArgExpr, BoolExpr, CheckedProgram, IntExpr, Stmt as CheckedStmt};
 use kava_vocab::{BinOp, Id, IntegerType, PrimaryMap, Relation};
 

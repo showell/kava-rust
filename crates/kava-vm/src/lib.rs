@@ -6,7 +6,7 @@ mod exec;
 pub use codec::DecodeError;
 pub use exec::Outcome;
 
-pub fn emit(program: &kava_check::CheckedProgram) -> Vec<u8> {
+pub fn emit(program: &kava_lower::LowerProgram) -> Vec<u8> {
     codec::emit(program)
 }
 

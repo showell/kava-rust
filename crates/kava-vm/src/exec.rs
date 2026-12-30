@@ -1,4 +1,4 @@
-use kava_check::{ArgExpr, ArrayRef, BoolExpr, FuncDef, FuncId, IntExpr, ParamSlot, Stmt, Var};
+use kava_lower::{ArrayRef, Cond, FuncId, LowerArg, LowerFunc, Op, ParamSlot, Stmt, Var};
 use kava_vocab::{expect_prefix, BinOp, Id, IntegerType, Relation, Trap, DEPTH_LIMIT};
 
 use crate::codec::{decode, DecodeError};
@@ -17,10 +17,17 @@ enum Stop {
 }
 
 struct State<'a> {
-    funcs: &'a [FuncDef],
+    funcs: &'a [LowerFunc],
     globals: Vec<u64>,
     arrays: Vec<Vec<u64>>,
     emit: &'a mut dyn FnMut(&str),
+}
+
+struct Frame<'a> {
+    locals: &'a mut [u64],
+    values: &'a mut [u64],
+    array_params: &'a [usize],
+    depth: u32,
 }
 
 fn format_value(ty: IntegerType, bits: u64) -> String {
@@ -35,11 +42,8 @@ pub(crate) fn eval_binary(op: BinOp, ty: IntegerType, l: u64, r: u64) -> Result<
     if ty.is_signed() {
         let li = l as i64;
         let ri = r as i64;
-        let (min_v, max_v) = match ty {
-            IntegerType::I32 => (i64::from(i32::MIN), i64::from(i32::MAX)),
-            IntegerType::I64 => (i64::MIN, i64::MAX),
-            IntegerType::U8 | IntegerType::U32 | IntegerType::U64 => unreachable!(),
-        };
+        let min_v = ty.min_bits() as i64;
+        let max_v = ty.max_unsigned() as i64;
         let res = match op {
             BinOp::Add => li.checked_add(ri).ok_or(Trap::Overflow(ty))?,
             BinOp::Sub => li.checked_sub(ri).ok_or(Trap::Overflow(ty))?,
@@ -124,139 +128,101 @@ fn resolve_array(r: ArrayRef, array_params: &[usize]) -> usize {
     }
 }
 
+fn eval_cond(cond: &Cond, frame: &Frame<'_>) -> bool {
+    match cond {
+        Cond::Compare {
+            rel,
+            ty,
+            left,
+            right,
+        } => eval_relation(*rel, *ty, frame.values[left.index()], frame.values[right.index()]),
+    }
+}
+
 fn eval_call(
     st: &mut State<'_>,
     func_id: FuncId,
-    args: &[ArgExpr],
-    locals: &[u64],
-    array_params: &[usize],
-    depth: u32,
+    args: &[LowerArg],
+    caller: &Frame<'_>,
 ) -> Result<Option<u64>, Stop> {
-    let next_depth = depth + 1;
+    let next_depth = caller.depth + 1;
     if next_depth >= DEPTH_LIMIT {
         return Err(Stop::Trap(Trap::CallTooDeep));
     }
     let func = &st.funcs[func_id.index()];
     let mut callee_locals = vec![0u64; func.local_count];
+    let mut callee_values = vec![0u64; func.value_count];
     let mut callee_arrays = vec![0usize; func.array_param_count];
     for (slot, arg) in func.params.iter().zip(args) {
         match (slot, arg) {
-            (ParamSlot::Int(id), ArgExpr::Int(expr)) => {
-                callee_locals[id.index()] = eval_int(st, expr, locals, array_params, depth)?;
+            (ParamSlot::Int(id), LowerArg::Int(v)) => {
+                callee_locals[id.index()] = caller.values[v.index()];
             }
-            (ParamSlot::Array(id), ArgExpr::Array(r)) => {
-                callee_arrays[id.index()] = resolve_array(*r, array_params);
+            (ParamSlot::Array(id), LowerArg::Array(r)) => {
+                callee_arrays[id.index()] = resolve_array(*r, caller.array_params);
             }
-            _ => unreachable!("checker guarantees matching param/arg kinds"),
+            _ => unreachable!("lower guarantees matching param/arg kinds"),
         }
     }
-    match exec_stmts(st, &func.body, &mut callee_locals, &callee_arrays, next_depth) {
+    let mut callee_frame = Frame {
+        locals: &mut callee_locals,
+        values: &mut callee_values,
+        array_params: &callee_arrays,
+        depth: next_depth,
+    };
+    match exec_stmts(st, &func.body, &mut callee_frame) {
         Ok(()) => Ok(None),
         Err(Stop::Returned(val)) => Ok(val),
         Err(other) => Err(other),
     }
 }
 
-fn eval_bool(
-    st: &mut State<'_>,
-    expr: &BoolExpr,
-    locals: &[u64],
-    array_params: &[usize],
-    depth: u32,
-) -> Result<bool, Stop> {
-    match expr {
-        BoolExpr::Compare {
-            rel,
-            ty,
-            left,
-            right,
-        } => {
-            let l = eval_int(st, left, locals, array_params, depth)?;
-            let r = eval_int(st, right, locals, array_params, depth)?;
-            Ok(eval_relation(*rel, *ty, l, r))
-        }
-    }
-}
-
-fn eval_int(
-    st: &mut State<'_>,
-    expr: &IntExpr,
-    locals: &[u64],
-    array_params: &[usize],
-    depth: u32,
-) -> Result<u64, Stop> {
-    match expr {
-        IntExpr::Literal { ty: _, bits } => Ok(*bits),
-        IntExpr::Var { var: Var::Global(id), .. } => Ok(st.globals[id.index()]),
-        IntExpr::Var { var: Var::Local(id), .. } => Ok(locals[id.index()]),
-        IntExpr::Binary {
-            op,
-            ty,
-            left,
-            right,
-        } => {
-            let l = eval_int(st, left, locals, array_params, depth)?;
-            let r = eval_int(st, right, locals, array_params, depth)?;
-            eval_binary(*op, *ty, l, r).map_err(Stop::Trap)
-        }
-        IntExpr::If {
-            ty: _,
-            cond,
-            then_expr,
-            else_expr,
-        } => {
-            if eval_bool(st, cond, locals, array_params, depth)? {
-                eval_int(st, then_expr, locals, array_params, depth)
-            } else {
-                eval_int(st, else_expr, locals, array_params, depth)
-            }
-        }
-        IntExpr::Call { func, ty: _, args } => Ok(eval_call(
-            st, *func, args, locals, array_params, depth,
-        )?
-        .expect("value call returned a value")),
-        IntExpr::ArrayGet {
-            array,
-            elem_ty: _,
-            index,
-        } => {
-            let idx = eval_int(st, index, locals, array_params, depth)? as i64;
-            let arr = &st.arrays[resolve_array(*array, array_params)];
-            if idx < 0 || (idx as usize) >= arr.len() {
-                return Err(Stop::Trap(Trap::IndexOutOfBounds));
-            }
-            Ok(arr[idx as usize])
-        }
-        IntExpr::ArrayLen { array } => Ok(st.arrays[resolve_array(*array, array_params)].len() as u64),
-    }
-}
-
-fn exec_stmts(
-    st: &mut State<'_>,
-    stmts: &[Stmt],
-    locals: &mut [u64],
-    array_params: &[usize],
-    depth: u32,
-) -> Result<(), Stop> {
+fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Result<(), Stop> {
     for stmt in stmts {
         match stmt {
-            Stmt::Bind(var, expr) | Stmt::Assign(var, expr) => {
-                let value = eval_int(st, expr, locals, array_params, depth)?;
-                match var {
-                    Var::Global(id) => st.globals[id.index()] = value,
-                    Var::Local(id) => locals[id.index()] = value,
-                }
+            Stmt::Def(val, op) => {
+                let result = match op {
+                    Op::ConstBits(bits) => *bits,
+                    Op::LoadVar(Var::Global(id)) => st.globals[id.index()],
+                    Op::LoadVar(Var::Local(id)) => frame.locals[id.index()],
+                    Op::Binary {
+                        op,
+                        ty,
+                        left,
+                        right,
+                    } => eval_binary(
+                        *op,
+                        *ty,
+                        frame.values[left.index()],
+                        frame.values[right.index()],
+                    )
+                    .map_err(Stop::Trap)?,
+                    Op::ArrayGet {
+                        array,
+                        elem_ty: _,
+                        index,
+                    } => {
+                        let idx = frame.values[index.index()] as i64;
+                        let arr = &st.arrays[resolve_array(*array, frame.array_params)];
+                        if idx < 0 || (idx as usize) >= arr.len() {
+                            return Err(Stop::Trap(Trap::IndexOutOfBounds));
+                        }
+                        arr[idx as usize]
+                    }
+                    Op::ArrayLen(array) => {
+                        st.arrays[resolve_array(*array, frame.array_params)].len() as u64
+                    }
+                    Op::Call { func, args } => eval_call(st, *func, args, frame)?
+                        .expect("value call returned a value"),
+                };
+                frame.values[val.index()] = result;
             }
             Stmt::InitArray {
                 id,
                 elem_ty: _,
                 elements,
             } => {
-                let mut vals = Vec::with_capacity(elements.len());
-                for e in elements {
-                    vals.push(eval_int(st, e, locals, array_params, depth)?);
-                }
-                st.arrays[id.index()] = vals;
+                st.arrays[id.index()] = elements.iter().map(|v| frame.values[v.index()]).collect();
             }
             Stmt::ArraySet {
                 array,
@@ -264,9 +230,9 @@ fn exec_stmts(
                 index,
                 value,
             } => {
-                let idx = eval_int(st, index, locals, array_params, depth)? as i64;
-                let val = eval_int(st, value, locals, array_params, depth)?;
-                let arr = &mut st.arrays[resolve_array(*array, array_params)];
+                let idx = frame.values[index.index()] as i64;
+                let val = frame.values[value.index()];
+                let arr = &mut st.arrays[resolve_array(*array, frame.array_params)];
                 if idx < 0 || (idx as usize) >= arr.len() {
                     return Err(Stop::Trap(Trap::IndexOutOfBounds));
                 }
@@ -277,25 +243,47 @@ fn exec_stmts(
                 elem_ty: _,
                 value,
             } => {
-                let val = eval_int(st, value, locals, array_params, depth)?;
-                st.arrays[resolve_array(*array, array_params)].push(val);
+                let val = frame.values[value.index()];
+                st.arrays[resolve_array(*array, frame.array_params)].push(val);
             }
-            Stmt::While { cond, body } => {
-                while eval_bool(st, cond, locals, array_params, depth)? {
-                    exec_stmts(st, body, locals, array_params, depth)?;
-                }
-            }
-            Stmt::If {
+            Stmt::IfElse {
                 cond,
-                then_body,
-                else_body,
+                then_stmts,
+                then_result,
+                else_stmts,
+                else_result,
+                dst,
             } => {
-                if eval_bool(st, cond, locals, array_params, depth)? {
-                    exec_stmts(st, then_body, locals, array_params, depth)?;
+                if eval_cond(cond, frame) {
+                    exec_stmts(st, then_stmts, frame)?;
+                    frame.values[dst.index()] = frame.values[then_result.index()];
                 } else {
-                    exec_stmts(st, else_body, locals, array_params, depth)?;
+                    exec_stmts(st, else_stmts, frame)?;
+                    frame.values[dst.index()] = frame.values[else_result.index()];
                 }
             }
+            Stmt::IfStmt {
+                cond,
+                then_stmts,
+                else_stmts,
+            } => {
+                if eval_cond(cond, frame) {
+                    exec_stmts(st, then_stmts, frame)?;
+                } else {
+                    exec_stmts(st, else_stmts, frame)?;
+                }
+            }
+            Stmt::While {
+                cond_stmts,
+                cond,
+                body,
+            } => loop {
+                exec_stmts(st, cond_stmts, frame)?;
+                if !eval_cond(cond, frame) {
+                    break;
+                }
+                exec_stmts(st, body, frame)?;
+            },
             Stmt::Expect {
                 rel,
                 ty,
@@ -304,8 +292,8 @@ fn exec_stmts(
                 line,
                 column,
             } => {
-                let l = eval_int(st, left, locals, array_params, depth)?;
-                let r = eval_int(st, right, locals, array_params, depth)?;
+                let l = frame.values[left.index()];
+                let r = frame.values[right.index()];
                 if !eval_relation(*rel, *ty, l, r) {
                     return Err(Stop::ExpectFailed(format!(
                         "{}{}{}{}\n",
@@ -316,20 +304,20 @@ fn exec_stmts(
                     )));
                 }
             }
+            Stmt::StoreVar(Var::Global(id), val) => {
+                st.globals[id.index()] = frame.values[val.index()];
+            }
+            Stmt::StoreVar(Var::Local(id), val) => {
+                frame.locals[id.index()] = frame.values[val.index()];
+            }
             Stmt::Return(val) => {
-                let res = match val {
-                    None => None,
-                    Some(expr) => Some(eval_int(st, expr, locals, array_params, depth)?),
-                };
-                return Err(Stop::Returned(res));
+                return Err(Stop::Returned(val.map(|v| frame.values[v.index()])));
             }
             Stmt::CallVoid { func, args } => {
-                let _ = eval_call(st, *func, args, locals, array_params, depth)?;
+                let _ = eval_call(st, *func, args, frame)?;
             }
-            Stmt::PrintLine(expr) => {
-                let ty = expr.ty();
-                let value = eval_int(st, expr, locals, array_params, depth)?;
-                (st.emit)(&format!("{}\n", format_value(ty, value)));
+            Stmt::Print { ty, value } => {
+                (st.emit)(&format!("{}\n", format_value(*ty, frame.values[value.index()])));
             }
         }
     }
@@ -344,7 +332,14 @@ pub(crate) fn execute(bytes: &[u8], emit: &mut dyn FnMut(&str)) -> Result<Outcom
         arrays: vec![Vec::new(); program.array_count],
         emit,
     };
-    match exec_stmts(&mut st, &program.stmts, &mut [], &[], 0) {
+    let mut main_values = vec![0u64; program.main_value_count];
+    let mut frame = Frame {
+        locals: &mut [],
+        values: &mut main_values,
+        array_params: &[],
+        depth: 0,
+    };
+    match exec_stmts(&mut st, &program.stmts, &mut frame) {
         Ok(()) | Err(Stop::Returned(_)) => Ok(Outcome::Finished),
         Err(Stop::Trap(trap)) => Ok(Outcome::Trapped(trap)),
         Err(Stop::ExpectFailed(msg)) => Ok(Outcome::Failed(msg)),

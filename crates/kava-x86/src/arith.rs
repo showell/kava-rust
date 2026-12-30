@@ -36,11 +36,11 @@ fn emit_narrow_bounds_check(buf: &mut CodeBuf, ty: IntegerType, overflow_label: 
         }
         IntegerType::I32 => {
             buf.emit_bytes(&[0x48, 0xb9]); // mov rcx, i32::MIN
-            buf.emit_i64(i64::from(i32::MIN));
+            buf.emit_i64(ty.min_bits() as i64);
             buf.emit_bytes(&[0x48, 0x39, 0xc8]); // cmp rax, rcx
             buf.emit_rel32(&[0x0f, 0x8c], overflow_label); // jl overflow
             buf.emit_bytes(&[0x48, 0xb9]); // mov rcx, i32::MAX
-            buf.emit_i64(i64::from(i32::MAX));
+            buf.emit_i64(ty.max_unsigned() as i64);
             buf.emit_bytes(&[0x48, 0x39, 0xc8]); // cmp rax, rcx
             buf.emit_rel32(&[0x0f, 0x8f], overflow_label); // jg overflow
         }
@@ -107,7 +107,7 @@ pub(crate) fn emit_binary(
         }
         (BinOp::Div, true) => {
             let ok_label = buf.new_label();
-            let min_v = if ty == IntegerType::I32 { i64::from(i32::MIN) } else { i64::MIN };
+            let min_v = ty.min_bits() as i64;
             buf.emit_bytes(&[0x48, 0x85, 0xc9]);
             buf.emit_rel32(&[0x0f, 0x84], div0);
             buf.emit_bytes(&[0x48, 0x83, 0xf9, 0xff]);

@@ -31,10 +31,10 @@ fn emit_bounds_check_narrow(code: &mut Vec<u8>, ty: IntegerType, res_tmp: u32) {
         }
         IntegerType::I32 => {
             local_get(code, res_tmp);
-            i64_const(code, i64::from(i32::MIN));
+            i64_const(code, ty.min_bits() as i64);
             code.push(0x53); // i64.lt_s
             local_get(code, res_tmp);
-            i64_const(code, i64::from(i32::MAX));
+            i64_const(code, ty.max_unsigned() as i64);
             code.push(0x55); // i64.gt_s
             code.push(0x72); // i32.or
             code.push(0x04);
@@ -201,7 +201,7 @@ pub(crate) fn emit_binary(
             }
         }
         (BinOp::Div, true) => {
-            let min_v = if ty == IntegerType::I32 { i64::from(i32::MIN) } else { i64::MIN };
+            let min_v = ty.min_bits() as i64;
             local_get(code, rhs_tmp);
             i64_const(code, 0);
             code.push(0x51);

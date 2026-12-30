@@ -73,7 +73,8 @@ fn main() {
         }
         [_, cmd, path, out_path] if cmd == "vm" => {
             let checked = compile_checked(path);
-            let bytes = kava_vm::emit(&checked);
+            let lowered = kava_lower::run(&checked);
+            let bytes = kava_vm::emit(&lowered);
             write_output(out_path, &bytes, false);
         }
         [_, cmd, path, out_path] if cmd == "wasm" => {

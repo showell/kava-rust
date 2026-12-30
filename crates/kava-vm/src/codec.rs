@@ -1,11 +1,11 @@
-use kava_check::{
-    ArgExpr, ArrayGlobalId, ArrayParamId, ArrayRef, BoolExpr, CheckedProgram, FuncDef, IntExpr,
-    ParamSlot, Stmt, Var,
+use kava_lower::{
+    ArrayGlobalId, ArrayParamId, ArrayRef, Cond, FuncId, IntValue, LowerArg, LowerFunc,
+    LowerProgram, Op, ParamSlot, Stmt, Var,
 };
 use kava_vocab::{BinOp, Id, IntegerType, Relation};
 
 const MAGIC: &[u8; 4] = b"KRVM";
-const VERSION: u8 = 7;
+const VERSION: u8 = 8;
 
 const TAG_VAR_GLOBAL: u8 = 1;
 const TAG_VAR_LOCAL: u8 = 2;
@@ -16,27 +16,25 @@ const TAG_ARR_PARAM: u8 = 2;
 const TAG_ARG_INT: u8 = 1;
 const TAG_ARG_ARRAY: u8 = 2;
 
-const TAG_INT_LIT: u8 = 1;
-const TAG_INT_VAR: u8 = 2;
-const TAG_INT_BINARY: u8 = 3;
-const TAG_INT_IF: u8 = 4;
-const TAG_INT_CALL: u8 = 5;
-const TAG_INT_ARRAY_GET: u8 = 6;
-const TAG_INT_ARRAY_LEN: u8 = 7;
+const TAG_OP_CONST: u8 = 1;
+const TAG_OP_LOAD_VAR: u8 = 2;
+const TAG_OP_BINARY: u8 = 3;
+const TAG_OP_ARRAY_GET: u8 = 4;
+const TAG_OP_ARRAY_LEN: u8 = 5;
+const TAG_OP_CALL: u8 = 6;
 
-const TAG_BOOL_COMPARE: u8 = 1;
-
-const TAG_STMT_BIND: u8 = 1;
-const TAG_STMT_PRINT_LINE: u8 = 2;
-const TAG_STMT_ASSIGN: u8 = 3;
-const TAG_STMT_WHILE: u8 = 4;
-const TAG_STMT_EXPECT: u8 = 5;
-const TAG_STMT_IF: u8 = 6;
-const TAG_STMT_RETURN: u8 = 7;
-const TAG_STMT_CALL_VOID: u8 = 8;
-const TAG_STMT_INIT_ARRAY: u8 = 9;
-const TAG_STMT_ARRAY_SET: u8 = 10;
-const TAG_STMT_ARRAY_PUSH: u8 = 11;
+const TAG_STMT_DEF: u8 = 1;
+const TAG_STMT_INIT_ARRAY: u8 = 2;
+const TAG_STMT_ARRAY_SET: u8 = 3;
+const TAG_STMT_ARRAY_PUSH: u8 = 4;
+const TAG_STMT_IF_ELSE: u8 = 5;
+const TAG_STMT_IF_STMT: u8 = 6;
+const TAG_STMT_WHILE: u8 = 7;
+const TAG_STMT_EXPECT: u8 = 8;
+const TAG_STMT_STORE_VAR: u8 = 9;
+const TAG_STMT_RETURN: u8 = 10;
+const TAG_STMT_CALL_VOID: u8 = 11;
+const TAG_STMT_PRINT: u8 = 12;
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub struct DecodeError {
@@ -49,6 +47,10 @@ fn write_u32(out: &mut Vec<u8>, value: u32) {
 
 fn write_u64(out: &mut Vec<u8>, value: u64) {
     out.extend_from_slice(&value.to_le_bytes());
+}
+
+fn write_val(out: &mut Vec<u8>, v: IntValue) {
+    write_u32(out, u32::try_from(v.index()).expect("value id fits u32"));
 }
 
 fn write_var(out: &mut Vec<u8>, var: Var) {
@@ -77,15 +79,15 @@ fn write_array_ref(out: &mut Vec<u8>, r: ArrayRef) {
     }
 }
 
-fn write_args(out: &mut Vec<u8>, args: &[ArgExpr]) {
+fn write_args(out: &mut Vec<u8>, args: &[LowerArg]) {
     write_u32(out, u32::try_from(args.len()).expect("args fit u32"));
     for arg in args {
         match arg {
-            ArgExpr::Int(expr) => {
+            LowerArg::Int(v) => {
                 out.push(TAG_ARG_INT);
-                write_int(out, expr);
+                write_val(out, *v);
             }
-            ArgExpr::Array(r) => {
+            LowerArg::Array(r) => {
                 out.push(TAG_ARG_ARRAY);
                 write_array_ref(out, *r);
             }
@@ -93,78 +95,62 @@ fn write_args(out: &mut Vec<u8>, args: &[ArgExpr]) {
     }
 }
 
-fn write_bool(out: &mut Vec<u8>, expr: &BoolExpr) {
-    match expr {
-        BoolExpr::Compare {
+fn write_cond(out: &mut Vec<u8>, cond: &Cond) {
+    match cond {
+        Cond::Compare {
             rel,
             ty,
             left,
             right,
         } => {
-            out.push(TAG_BOOL_COMPARE);
             out.push(rel.tag());
             out.push(ty.tag());
-            write_int(out, left);
-            write_int(out, right);
+            write_val(out, *left);
+            write_val(out, *right);
         }
     }
 }
 
-fn write_int(out: &mut Vec<u8>, expr: &IntExpr) {
-    match expr {
-        IntExpr::Literal { ty, bits } => {
-            out.push(TAG_INT_LIT);
-            out.push(ty.tag());
+fn write_op(out: &mut Vec<u8>, op: &Op) {
+    match op {
+        Op::ConstBits(bits) => {
+            out.push(TAG_OP_CONST);
             write_u64(out, *bits);
         }
-        IntExpr::Var { var, ty } => {
-            out.push(TAG_INT_VAR);
-            out.push(ty.tag());
+        Op::LoadVar(var) => {
+            out.push(TAG_OP_LOAD_VAR);
             write_var(out, *var);
         }
-        IntExpr::Binary {
+        Op::Binary {
             op,
             ty,
             left,
             right,
         } => {
-            out.push(TAG_INT_BINARY);
+            out.push(TAG_OP_BINARY);
             out.push(op.tag());
             out.push(ty.tag());
-            write_int(out, left);
-            write_int(out, right);
+            write_val(out, *left);
+            write_val(out, *right);
         }
-        IntExpr::If {
-            ty,
-            cond,
-            then_expr,
-            else_expr,
-        } => {
-            out.push(TAG_INT_IF);
-            out.push(ty.tag());
-            write_bool(out, cond);
-            write_int(out, then_expr);
-            write_int(out, else_expr);
-        }
-        IntExpr::Call { func, ty, args } => {
-            out.push(TAG_INT_CALL);
-            out.push(ty.tag());
-            write_u32(out, u32::try_from(func.index()).expect("func id fits u32"));
-            write_args(out, args);
-        }
-        IntExpr::ArrayGet {
+        Op::ArrayGet {
             array,
             elem_ty,
             index,
         } => {
-            out.push(TAG_INT_ARRAY_GET);
+            out.push(TAG_OP_ARRAY_GET);
             out.push(elem_ty.tag());
             write_array_ref(out, *array);
-            write_int(out, index);
+            write_val(out, *index);
         }
-        IntExpr::ArrayLen { array } => {
-            out.push(TAG_INT_ARRAY_LEN);
+        Op::ArrayLen(array) => {
+            out.push(TAG_OP_ARRAY_LEN);
             write_array_ref(out, *array);
+        }
+        Op::Call { func, args } => {
+            out.push(TAG_OP_CALL);
+            write_u32(out, u32::try_from(func.index()).expect("func id fits u32"));
+            write_args(out, args);
         }
     }
 }
@@ -173,15 +159,10 @@ fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
     write_u32(out, u32::try_from(stmts.len()).expect("stmt count fits u32"));
     for stmt in stmts {
         match stmt {
-            Stmt::Bind(var, expr) => {
-                out.push(TAG_STMT_BIND);
-                write_var(out, *var);
-                write_int(out, expr);
-            }
-            Stmt::Assign(var, expr) => {
-                out.push(TAG_STMT_ASSIGN);
-                write_var(out, *var);
-                write_int(out, expr);
+            Stmt::Def(val, op) => {
+                out.push(TAG_STMT_DEF);
+                write_val(out, *val);
+                write_op(out, op);
             }
             Stmt::InitArray {
                 id,
@@ -193,7 +174,7 @@ fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
                 out.push(elem_ty.tag());
                 write_u32(out, u32::try_from(elements.len()).expect("elems fit u32"));
                 for e in elements {
-                    write_int(out, e);
+                    write_val(out, *e);
                 }
             }
             Stmt::ArraySet {
@@ -205,8 +186,8 @@ fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
                 out.push(TAG_STMT_ARRAY_SET);
                 out.push(elem_ty.tag());
                 write_array_ref(out, *array);
-                write_int(out, index);
-                write_int(out, value);
+                write_val(out, *index);
+                write_val(out, *value);
             }
             Stmt::ArrayPush {
                 array,
@@ -216,22 +197,43 @@ fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
                 out.push(TAG_STMT_ARRAY_PUSH);
                 out.push(elem_ty.tag());
                 write_array_ref(out, *array);
-                write_int(out, value);
+                write_val(out, *value);
             }
-            Stmt::While { cond, body } => {
-                out.push(TAG_STMT_WHILE);
-                write_bool(out, cond);
-                write_stmts(out, body);
-            }
-            Stmt::If {
+            Stmt::IfElse {
                 cond,
-                then_body,
-                else_body,
+                then_stmts,
+                then_result,
+                else_stmts,
+                else_result,
+                dst,
             } => {
-                out.push(TAG_STMT_IF);
-                write_bool(out, cond);
-                write_stmts(out, then_body);
-                write_stmts(out, else_body);
+                out.push(TAG_STMT_IF_ELSE);
+                write_cond(out, cond);
+                write_stmts(out, then_stmts);
+                write_val(out, *then_result);
+                write_stmts(out, else_stmts);
+                write_val(out, *else_result);
+                write_val(out, *dst);
+            }
+            Stmt::IfStmt {
+                cond,
+                then_stmts,
+                else_stmts,
+            } => {
+                out.push(TAG_STMT_IF_STMT);
+                write_cond(out, cond);
+                write_stmts(out, then_stmts);
+                write_stmts(out, else_stmts);
+            }
+            Stmt::While {
+                cond_stmts,
+                cond,
+                body,
+            } => {
+                out.push(TAG_STMT_WHILE);
+                write_stmts(out, cond_stmts);
+                write_cond(out, cond);
+                write_stmts(out, body);
             }
             Stmt::Expect {
                 rel,
@@ -246,16 +248,21 @@ fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
                 out.push(ty.tag());
                 write_u32(out, u32::try_from(*line).expect("line fits u32"));
                 write_u32(out, u32::try_from(*column).expect("column fits u32"));
-                write_int(out, left);
-                write_int(out, right);
+                write_val(out, *left);
+                write_val(out, *right);
+            }
+            Stmt::StoreVar(var, val) => {
+                out.push(TAG_STMT_STORE_VAR);
+                write_var(out, *var);
+                write_val(out, *val);
             }
             Stmt::Return(val) => {
                 out.push(TAG_STMT_RETURN);
                 match val {
                     None => out.push(0),
-                    Some(expr) => {
+                    Some(v) => {
                         out.push(1);
-                        write_int(out, expr);
+                        write_val(out, *v);
                     }
                 }
             }
@@ -264,15 +271,16 @@ fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
                 write_u32(out, u32::try_from(func.index()).expect("func id fits u32"));
                 write_args(out, args);
             }
-            Stmt::PrintLine(expr) => {
-                out.push(TAG_STMT_PRINT_LINE);
-                write_int(out, expr);
+            Stmt::Print { ty, value } => {
+                out.push(TAG_STMT_PRINT);
+                out.push(ty.tag());
+                write_val(out, *value);
             }
         }
     }
 }
 
-pub(crate) fn emit(program: &CheckedProgram) -> Vec<u8> {
+pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(MAGIC);
     out.push(VERSION);
@@ -282,6 +290,8 @@ pub(crate) fn emit(program: &CheckedProgram) -> Vec<u8> {
     for func in &program.funcs {
         write_u32(&mut out, u32::try_from(func.local_count).expect("locals fit u32"));
         write_u32(&mut out, u32::try_from(func.array_param_count).expect("arr params fit u32"));
+        write_u32(&mut out, u32::try_from(func.value_count).expect("values fit u32"));
+        out.push(u8::from(func.returns_value));
         write_u32(&mut out, u32::try_from(func.params.len()).expect("params fit u32"));
         for p in &func.params {
             match p {
@@ -295,12 +305,9 @@ pub(crate) fn emit(program: &CheckedProgram) -> Vec<u8> {
                 }
             }
         }
-        match func.ret_ty {
-            None => out.push(0),
-            Some(ty) => out.push(ty.tag()),
-        }
         write_stmts(&mut out, &func.body);
     }
+    write_u32(&mut out, u32::try_from(program.main_value_count).expect("values fit u32"));
     write_stmts(&mut out, &program.stmts);
     out
 }
@@ -312,6 +319,7 @@ struct Counts {
     funcs: usize,
     locals: usize,
     array_params: usize,
+    values: usize,
 }
 
 struct Reader<'a> {
@@ -359,6 +367,15 @@ impl<'a> Reader<'a> {
         Ok(u64::from_le_bytes(arr))
     }
 
+    fn read_val(&mut self, c: Counts) -> Result<IntValue, DecodeError> {
+        let at = self.pos;
+        let idx = self.u32()? as usize;
+        if idx >= c.values {
+            return Err(DecodeError { at_byte: at });
+        }
+        Ok(IntValue::from_index(idx))
+    }
+
     fn read_var(&mut self, c: Counts) -> Result<Var, DecodeError> {
         let tag_at = self.pos;
         match self.byte()? {
@@ -368,7 +385,7 @@ impl<'a> Reader<'a> {
                 if idx >= c.globals {
                     return Err(DecodeError { at_byte: id_at });
                 }
-                Ok(Var::Global(kava_check::GlobalId::from_index(idx)))
+                Ok(Var::Global(kava_lower::GlobalId::from_index(idx)))
             }
             TAG_VAR_LOCAL => {
                 let id_at = self.pos;
@@ -376,7 +393,7 @@ impl<'a> Reader<'a> {
                 if idx >= c.locals {
                     return Err(DecodeError { at_byte: id_at });
                 }
-                Ok(Var::Local(kava_check::LocalId::from_index(idx)))
+                Ok(Var::Local(kava_lower::LocalId::from_index(idx)))
             }
             _ => Err(DecodeError { at_byte: tag_at }),
         }
@@ -405,107 +422,61 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn read_args(&mut self, c: Counts) -> Result<Vec<ArgExpr>, DecodeError> {
+    fn read_args(&mut self, c: Counts) -> Result<Vec<LowerArg>, DecodeError> {
         let argc = self.u32()? as usize;
         let mut args = Vec::with_capacity(argc);
         for _ in 0..argc {
             let tag_at = self.pos;
             match self.byte()? {
-                TAG_ARG_INT => args.push(ArgExpr::Int(self.read_int(c)?)),
-                TAG_ARG_ARRAY => args.push(ArgExpr::Array(self.read_array_ref(c)?)),
+                TAG_ARG_INT => args.push(LowerArg::Int(self.read_val(c)?)),
+                TAG_ARG_ARRAY => args.push(LowerArg::Array(self.read_array_ref(c)?)),
                 _ => return Err(DecodeError { at_byte: tag_at }),
             }
         }
         Ok(args)
     }
 
-    fn read_bool(&mut self, c: Counts) -> Result<BoolExpr, DecodeError> {
-        let tag_at = self.pos;
-        match self.byte()? {
-            TAG_BOOL_COMPARE => {
-                let rel = self.relation()?;
-                let ty = self.int_type()?;
-                let left = self.read_int(c)?;
-                let right = self.read_int(c)?;
-                Ok(BoolExpr::Compare {
-                    rel,
-                    ty,
-                    left: Box::new(left),
-                    right: Box::new(right),
-                })
-            }
-            _ => Err(DecodeError { at_byte: tag_at }),
-        }
+    fn read_cond(&mut self, c: Counts) -> Result<Cond, DecodeError> {
+        let rel = self.relation()?;
+        let ty = self.int_type()?;
+        let left = self.read_val(c)?;
+        let right = self.read_val(c)?;
+        Ok(Cond::Compare {
+            rel,
+            ty,
+            left,
+            right,
+        })
     }
 
-    fn read_int(&mut self, c: Counts) -> Result<IntExpr, DecodeError> {
+    fn read_op(&mut self, c: Counts) -> Result<Op, DecodeError> {
         let tag_at = self.pos;
         match self.byte()? {
-            TAG_INT_LIT => {
-                let ty = self.int_type()?;
-                Ok(IntExpr::Literal {
-                    ty,
-                    bits: self.u64()?,
-                })
-            }
-            TAG_INT_VAR => {
-                let ty = self.int_type()?;
-                Ok(IntExpr::Var {
-                    var: self.read_var(c)?,
-                    ty,
-                })
-            }
-            TAG_INT_BINARY => {
-                let op = self.binop()?;
-                let ty = self.int_type()?;
-                let left = self.read_int(c)?;
-                let right = self.read_int(c)?;
-                Ok(IntExpr::Binary {
-                    op,
-                    ty,
-                    left: Box::new(left),
-                    right: Box::new(right),
-                })
-            }
-            TAG_INT_IF => {
-                let ty = self.int_type()?;
-                let cond = self.read_bool(c)?;
-                let then_expr = self.read_int(c)?;
-                let else_expr = self.read_int(c)?;
-                Ok(IntExpr::If {
-                    ty,
-                    cond,
-                    then_expr: Box::new(then_expr),
-                    else_expr: Box::new(else_expr),
-                })
-            }
-            TAG_INT_CALL => {
-                let ty = self.int_type()?;
+            TAG_OP_CONST => Ok(Op::ConstBits(self.u64()?)),
+            TAG_OP_LOAD_VAR => Ok(Op::LoadVar(self.read_var(c)?)),
+            TAG_OP_BINARY => Ok(Op::Binary {
+                op: self.binop()?,
+                ty: self.int_type()?,
+                left: self.read_val(c)?,
+                right: self.read_val(c)?,
+            }),
+            TAG_OP_ARRAY_GET => Ok(Op::ArrayGet {
+                elem_ty: self.int_type()?,
+                array: self.read_array_ref(c)?,
+                index: self.read_val(c)?,
+            }),
+            TAG_OP_ARRAY_LEN => Ok(Op::ArrayLen(self.read_array_ref(c)?)),
+            TAG_OP_CALL => {
                 let id_at = self.pos;
                 let idx = self.u32()? as usize;
                 if idx >= c.funcs {
                     return Err(DecodeError { at_byte: id_at });
                 }
-                let args = self.read_args(c)?;
-                Ok(IntExpr::Call {
-                    func: kava_check::FuncId::from_index(idx),
-                    ty,
-                    args,
+                Ok(Op::Call {
+                    func: FuncId::from_index(idx),
+                    args: self.read_args(c)?,
                 })
             }
-            TAG_INT_ARRAY_GET => {
-                let elem_ty = self.int_type()?;
-                let array = self.read_array_ref(c)?;
-                let index = self.read_int(c)?;
-                Ok(IntExpr::ArrayGet {
-                    array,
-                    elem_ty,
-                    index: Box::new(index),
-                })
-            }
-            TAG_INT_ARRAY_LEN => Ok(IntExpr::ArrayLen {
-                array: self.read_array_ref(c)?,
-            }),
             _ => Err(DecodeError { at_byte: tag_at }),
         }
     }
@@ -516,8 +487,7 @@ impl<'a> Reader<'a> {
         for _ in 0..count {
             let tag_at = self.pos;
             let stmt = match self.byte()? {
-                TAG_STMT_BIND => Stmt::Bind(self.read_var(c)?, self.read_int(c)?),
-                TAG_STMT_ASSIGN => Stmt::Assign(self.read_var(c)?, self.read_int(c)?),
+                TAG_STMT_DEF => Stmt::Def(self.read_val(c)?, self.read_op(c)?),
                 TAG_STMT_INIT_ARRAY => {
                     let id_at = self.pos;
                     let idx = self.u32()? as usize;
@@ -528,7 +498,7 @@ impl<'a> Reader<'a> {
                     let len = self.u32()? as usize;
                     let mut elements = Vec::with_capacity(len);
                     for _ in 0..len {
-                        elements.push(self.read_int(c)?);
+                        elements.push(self.read_val(c)?);
                     }
                     Stmt::InitArray {
                         id: ArrayGlobalId::from_index(idx),
@@ -536,58 +506,49 @@ impl<'a> Reader<'a> {
                         elements,
                     }
                 }
-                TAG_STMT_ARRAY_SET => {
-                    let elem_ty = self.int_type()?;
-                    let array = self.read_array_ref(c)?;
-                    let index = self.read_int(c)?;
-                    let value = self.read_int(c)?;
-                    Stmt::ArraySet {
-                        array,
-                        elem_ty,
-                        index,
-                        value,
-                    }
-                }
-                TAG_STMT_ARRAY_PUSH => {
-                    let elem_ty = self.int_type()?;
-                    let array = self.read_array_ref(c)?;
-                    let value = self.read_int(c)?;
-                    Stmt::ArrayPush {
-                        array,
-                        elem_ty,
-                        value,
-                    }
-                }
+                TAG_STMT_ARRAY_SET => Stmt::ArraySet {
+                    elem_ty: self.int_type()?,
+                    array: self.read_array_ref(c)?,
+                    index: self.read_val(c)?,
+                    value: self.read_val(c)?,
+                },
+                TAG_STMT_ARRAY_PUSH => Stmt::ArrayPush {
+                    elem_ty: self.int_type()?,
+                    array: self.read_array_ref(c)?,
+                    value: self.read_val(c)?,
+                },
+                TAG_STMT_IF_ELSE => Stmt::IfElse {
+                    cond: self.read_cond(c)?,
+                    then_stmts: self.read_stmts(c)?,
+                    then_result: self.read_val(c)?,
+                    else_stmts: self.read_stmts(c)?,
+                    else_result: self.read_val(c)?,
+                    dst: self.read_val(c)?,
+                },
+                TAG_STMT_IF_STMT => Stmt::IfStmt {
+                    cond: self.read_cond(c)?,
+                    then_stmts: self.read_stmts(c)?,
+                    else_stmts: self.read_stmts(c)?,
+                },
                 TAG_STMT_WHILE => Stmt::While {
-                    cond: self.read_bool(c)?,
+                    cond_stmts: self.read_stmts(c)?,
+                    cond: self.read_cond(c)?,
                     body: self.read_stmts(c)?,
                 },
-                TAG_STMT_IF => Stmt::If {
-                    cond: self.read_bool(c)?,
-                    then_body: self.read_stmts(c)?,
-                    else_body: self.read_stmts(c)?,
+                TAG_STMT_EXPECT => Stmt::Expect {
+                    rel: self.relation()?,
+                    ty: self.int_type()?,
+                    line: self.u32()? as usize,
+                    column: self.u32()? as usize,
+                    left: self.read_val(c)?,
+                    right: self.read_val(c)?,
                 },
-                TAG_STMT_EXPECT => {
-                    let rel = self.relation()?;
-                    let ty = self.int_type()?;
-                    let line = self.u32()? as usize;
-                    let column = self.u32()? as usize;
-                    let left = self.read_int(c)?;
-                    let right = self.read_int(c)?;
-                    Stmt::Expect {
-                        rel,
-                        ty,
-                        left,
-                        right,
-                        line,
-                        column,
-                    }
-                }
+                TAG_STMT_STORE_VAR => Stmt::StoreVar(self.read_var(c)?, self.read_val(c)?),
                 TAG_STMT_RETURN => {
                     let at = self.pos;
                     match self.byte()? {
                         0 => Stmt::Return(None),
-                        1 => Stmt::Return(Some(self.read_int(c)?)),
+                        1 => Stmt::Return(Some(self.read_val(c)?)),
                         _ => return Err(DecodeError { at_byte: at }),
                     }
                 }
@@ -598,11 +559,14 @@ impl<'a> Reader<'a> {
                         return Err(DecodeError { at_byte: id_at });
                     }
                     Stmt::CallVoid {
-                        func: kava_check::FuncId::from_index(idx),
+                        func: FuncId::from_index(idx),
                         args: self.read_args(c)?,
                     }
                 }
-                TAG_STMT_PRINT_LINE => Stmt::PrintLine(self.read_int(c)?),
+                TAG_STMT_PRINT => Stmt::Print {
+                    ty: self.int_type()?,
+                    value: self.read_val(c)?,
+                },
                 _ => return Err(DecodeError { at_byte: tag_at }),
             };
             out.push(stmt);
@@ -611,7 +575,7 @@ impl<'a> Reader<'a> {
     }
 }
 
-pub(crate) fn decode(bytes: &[u8]) -> Result<CheckedProgram, DecodeError> {
+pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
     if bytes.len() < 4 || &bytes[0..4] != MAGIC {
         return Err(DecodeError { at_byte: 0 });
     }
@@ -626,6 +590,13 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<CheckedProgram, DecodeError> {
     for _ in 0..func_count {
         let locals = reader.u32()? as usize;
         let array_params = reader.u32()? as usize;
+        let values = reader.u32()? as usize;
+        let ret_at = reader.pos;
+        let returns_value = match reader.byte()? {
+            0 => false,
+            1 => true,
+            _ => return Err(DecodeError { at_byte: ret_at }),
+        };
         let param_count = reader.u32()? as usize;
         let mut params = Vec::with_capacity(param_count);
         for _ in 0..param_count {
@@ -637,7 +608,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<CheckedProgram, DecodeError> {
                     if idx >= locals {
                         return Err(DecodeError { at_byte: at });
                     }
-                    params.push(ParamSlot::Int(kava_check::LocalId::from_index(idx)));
+                    params.push(ParamSlot::Int(kava_lower::LocalId::from_index(idx)));
                 }
                 TAG_ARG_ARRAY => {
                     let at = reader.pos;
@@ -650,42 +621,42 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<CheckedProgram, DecodeError> {
                 _ => return Err(DecodeError { at_byte: tag_at }),
             }
         }
-        let ret_at = reader.pos;
-        let ret_ty = match reader.byte()? {
-            0 => None,
-            t => Some(IntegerType::from_tag(t).ok_or(DecodeError { at_byte: ret_at })?),
-        };
         let c = Counts {
             globals,
             arrays,
             funcs: func_count,
             locals,
             array_params,
+            values,
         };
         let body = reader.read_stmts(c)?;
-        funcs.push(FuncDef {
+        funcs.push(LowerFunc {
             params,
             local_count: locals,
             array_param_count: array_params,
-            ret_ty,
+            returns_value,
+            value_count: values,
             body,
         });
     }
+    let main_values = reader.u32()? as usize;
     let main_c = Counts {
         globals,
         arrays,
         funcs: func_count,
         locals: 0,
         array_params: 0,
+        values: main_values,
     };
     let stmts = reader.read_stmts(main_c)?;
     if reader.pos != bytes.len() {
         return Err(DecodeError { at_byte: reader.pos });
     }
-    Ok(CheckedProgram {
+    Ok(LowerProgram {
         global_count: globals,
         array_count: arrays,
         funcs,
+        main_value_count: main_values,
         stmts,
     })
 }
