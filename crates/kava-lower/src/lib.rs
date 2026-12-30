@@ -1,5 +1,6 @@
 #![deny(dead_code, unused, unreachable_patterns)]
 
+mod arrays;
 mod facts;
 mod fold;
 mod inline;
@@ -570,6 +571,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
     };
     fold::fold_const_globals(&mut lowered);
     inline::inline_small_funcs(&mut lowered);
+    arrays::optimize_fixed_arrays(&mut lowered);
     facts::refresh_loop_facts(&mut lowered);
     fold::fold_select_arith(&mut lowered);
     lowered

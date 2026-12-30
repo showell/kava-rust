@@ -54,8 +54,7 @@ begin
   Print_signed_newline(t11);
   t12 := Int64($00000000FFFFFFFF);
   t13 := Int64($FFFFFFFF80000000);
-  t14 := Add_i64(t12, t13, 'kava: i64 overflow'#10, 1);
+  t14 := Int64($000000007FFFFFFF);
   g4 := t14;
-  t15 := g4;
-  Print_signed_newline(t15);
+  Print_signed_newline(t14);
 end.

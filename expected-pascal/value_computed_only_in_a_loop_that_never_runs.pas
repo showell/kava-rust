@@ -45,12 +45,10 @@ begin
   l4 := t4;
   while True do begin
     t5 := l3;
-    t6 := l4;
-    if not (Less_signed(t5, t6)) then Break;
+    if not (Less_signed(t5, t4)) then Break;
     t7 := l2;
-    t8 := l1;
     t9 := g0;
-    t10 := Multiply_i64(t8, t9, 'kava: i64 overflow'#10, 1);
+    t10 := Multiply_i64(t1, t9, 'kava: i64 overflow'#10, 1);
     t11 := Add_i64(t7, t10, 'kava: i64 overflow'#10, 1);
     l2 := t11;
     t12 := l3;
@@ -59,9 +57,8 @@ begin
     l3 := t14;
   end;
   t15 := l2;
-  t16 := l1;
   t17 := g0;
-  t18 := Multiply_i64(t16, t17, 'kava: i64 overflow'#10, 1);
+  t18 := Multiply_i64(t1, t17, 'kava: i64 overflow'#10, 1);
   t19 := Add_i64(t15, t18, 'kava: i64 overflow'#10, 1);
   Leave_call;
   Result := t19;

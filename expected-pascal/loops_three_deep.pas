@@ -102,24 +102,21 @@ begin
   g1 := t9;
   while True do begin
     t10 := g0;
-    t11 := g1;
-    if not (Less_signed(t10, t11)) then Break;
+    if not (Less_signed(t10, t9)) then Break;
     t12 := Int64($0000000000000000);
     g2 := t12;
     t13 := Length(Int64($0000000000000000));
     g3 := t13;
     while True do begin
       t14 := g2;
-      t15 := g3;
-      if not (Less_signed(t14, t15)) then Break;
+      if not (Less_signed(t14, t13)) then Break;
       t16 := Int64($0000000000000000);
       g4 := t16;
       t17 := Length(Int64($0000000000000000));
       g5 := t17;
       while True do begin
         t18 := g4;
-        t19 := g5;
-        if not (Less_signed(t18, t19)) then Break;
+        if not (Less_signed(t18, t17)) then Break;
         t20 := g0;
         t21 := Index(Int64($0000000000000001), t20, 'kava: index out of bounds'#10, 1);
         t22 := g2;
@@ -162,8 +159,7 @@ begin
     g10 := t45;
     while True do begin
       t46 := g9;
-      t47 := g10;
-      if not (Less_signed(t46, t47)) then Break;
+      if not (Less_signed(t46, t45)) then Break;
       t48 := Int64($0000000000000000);
       g7 := t48;
       while True do begin

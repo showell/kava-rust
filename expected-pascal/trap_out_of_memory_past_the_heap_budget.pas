@@ -35,12 +35,10 @@ begin
   g1 := t1;
   t2 := Int64($0000000000000000);
   g2 := t2;
-  t3 := g1;
-  g3 := t3;
+  g3 := t1;
   while True do begin
     t4 := g2;
-    t5 := g3;
-    if not (Less_signed(t4, t5)) then Break;
+    if not (Less_signed(t4, t1)) then Break;
     t6 := g2;
     Push(Int64($0000000000000000), 8, t6, 'kava: out of memory'#10, 1);
     t7 := g2;
@@ -50,14 +48,11 @@ begin
   end;
   t10 := Length(Int64($0000000000000000));
   Print_signed_newline(t10);
-  t11 := g0;
-  Push(Int64($0000000000000001), 4, t11, 'kava: out of memory'#10, 1);
-  t12 := g0;
-  Push(Int64($0000000000000001), 4, t12, 'kava: out of memory'#10, 1);
+  Push(Int64($0000000000000001), 4, t0, 'kava: out of memory'#10, 1);
+  Push(Int64($0000000000000001), 4, t0, 'kava: out of memory'#10, 1);
   t13 := Length(Int64($0000000000000001));
   Print_signed_newline(t13);
-  t14 := g0;
-  Push(Int64($0000000000000001), 4, t14, 'kava: out of memory'#10, 1);
+  Push(Int64($0000000000000001), 4, t0, 'kava: out of memory'#10, 1);
   t15 := Length(Int64($0000000000000001));
   Print_signed_newline(t15);
 end.

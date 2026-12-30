@@ -23,6 +23,5 @@ begin
   t3 := Int64($0000000000000001);
   t4 := Add_narrow(t2, t3, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
   g1 := t4;
-  t5 := g1;
-  Print_signed_newline(t5);
+  Print_signed_newline(t4);
 end.

@@ -127,53 +127,47 @@ begin
   g2 := t14;
   t15 := Int64($0000000000000000);
   t16 := Int64($0000000000000003);
-  t17 := Subtract_i64(t15, t16, 'kava: i64 overflow'#10, 1);
+  t17 := Int64($FFFFFFFFFFFFFFFD);
   g3 := t17;
-  t18 := g3;
   t19 := Int64($0000000000000003);
-  if not (Less_signed(t18, t19)) then begin
+  if not (Less_signed(t17, t19)) then begin
     Diagnostic_text('kava: expect failed (line 12, column 1): got ');
-    Diagnostic_signed(t18);
+    Diagnostic_signed(t17);
     Diagnostic_text(', expected < ');
     Diagnostic_signed(t19);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t20 := g3;
   t21 := Int64($0000000000000000);
-  if not (Less_equal_signed(t20, t21)) then begin
+  if not (Less_equal_signed(t17, t21)) then begin
     Diagnostic_text('kava: expect failed (line 13, column 1): got ');
-    Diagnostic_signed(t20);
+    Diagnostic_signed(t17);
     Diagnostic_text(', expected <= ');
     Diagnostic_signed(t21);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
   t22 := Int64($0000000000000003);
-  t23 := g3;
-  if not (Greater_signed(t22, t23)) then begin
+  if not (Greater_signed(t22, t17)) then begin
     Diagnostic_text('kava: expect failed (line 14, column 1): got ');
     Diagnostic_signed(t22);
     Diagnostic_text(', expected > ');
-    Diagnostic_signed(t23);
+    Diagnostic_signed(t17);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t24 := g3;
-  t25 := g3;
-  if not (Greater_equal_signed(t24, t25)) then begin
+  if not (Greater_equal_signed(t17, t17)) then begin
     Diagnostic_text('kava: expect failed (line 15, column 1): got ');
-    Diagnostic_signed(t24);
+    Diagnostic_signed(t17);
     Diagnostic_text(', expected >= ');
-    Diagnostic_signed(t25);
+    Diagnostic_signed(t17);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t26 := g3;
   t27 := Int64($0000000000000003);
-  if not (Not_equal_integer(t26, t27)) then begin
+  if not (Not_equal_integer(t17, t27)) then begin
     Diagnostic_text('kava: expect failed (line 16, column 1): got ');
-    Diagnostic_signed(t26);
+    Diagnostic_signed(t17);
     Diagnostic_text(', expected != ');
     Diagnostic_signed(t27);
     Diagnostic_text(#10);

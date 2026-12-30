@@ -27,8 +27,7 @@ begin
   l2 := t1;
   while True do begin
     t2 := l1;
-    t3 := l2;
-    if not (Less_signed(t2, t3)) then Break;
+    if not (Less_signed(t2, t1)) then Break;
     t4 := l1;
     t5 := Index(a0, t4, 'kava: index out of bounds'#10, 1);
     Print_signed_newline(t5);
@@ -59,6 +58,6 @@ begin
   t3 := Int64($0000000000000000);
   t4 := Int64($0000000000000000);
   t5 := Int64($0000000000000001);
-  t6 := Subtract_i64(t4, t5, 'kava: i64 overflow'#10, 1);
+  t6 := Int64($FFFFFFFFFFFFFFFF);
   f0(t3, t6);
 end.

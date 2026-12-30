@@ -19,8 +19,6 @@ begin
   t1 := Int64($4563918244F40000);
   g0 := t1;
   t2 := Int64($0000000000000005);
-  t3 := g0;
-  t4 := g0;
-  t5 := Add_i64(t3, t4, 'kava: i64 overflow'#10, 1);
+  t5 := Add_i64(t1, t1, 'kava: i64 overflow'#10, 1);
   Assign_index(Int64($0000000000000000), t2, t5, 'kava: index out of bounds'#10, 1);
 end.

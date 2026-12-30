@@ -19,10 +19,8 @@ begin
   t0 := Int64($0000000000000000);
   t1 := Index(Int64($0000000000000000), t0, 'kava: index out of bounds'#10, 1);
   l0 := t1;
-  t2 := l0;
-  t3 := Index(Int64($0000000000000001), t2, 'kava: index out of bounds'#10, 1);
-  t4 := l0;
-  t5 := Index(Int64($0000000000000002), t4, 'kava: index out of bounds'#10, 1);
+  t3 := Index(Int64($0000000000000001), t1, 'kava: index out of bounds'#10, 1);
+  t5 := Index(Int64($0000000000000002), t1, 'kava: index out of bounds'#10, 1);
   t6 := Add_i64(t3, t5, 'kava: i64 overflow'#10, 1);
   Leave_call;
   Result := t6;

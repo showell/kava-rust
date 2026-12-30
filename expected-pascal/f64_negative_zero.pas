@@ -42,11 +42,9 @@ begin
   g3 := t5;
   t6 := Int64($0000000000000000);
   g4 := t6;
-  t7 := g1;
-  Print_f64_newline(t7);
-  t8 := g1;
+  Print_f64_newline(t3);
   t9 := Int64($0000000000000000);
-  if Equal_f64(t8, t9) then begin
+  if Equal_f64(t3, t9) then begin
     t10 := Int64($0000000000000001);
     t12 := t10;
   end else begin
@@ -54,9 +52,8 @@ begin
     t12 := t11;
   end;
   Print_signed_newline(t12);
-  t13 := g1;
   t14 := Int64($0000000000000000);
-  if Less_f64(t13, t14) then begin
+  if Less_f64(t3, t14) then begin
     t15 := Int64($0000000000000001);
     t17 := t15;
   end else begin

@@ -33,9 +33,7 @@ begin
   t5 := Index(a0, t4, 'kava: index out of bounds'#10, 1);
   t6 := Subtract_i64(t3, t5, 'kava: i64 overflow'#10, 1);
   l1 := t6;
-  t7 := l1;
-  t8 := l1;
-  t9 := Multiply_i64(t7, t8, 'kava: i64 overflow'#10, 1);
+  t9 := Multiply_i64(t6, t6, 'kava: i64 overflow'#10, 1);
   Leave_call;
   Result := t9;
   Exit;
@@ -83,25 +81,20 @@ begin
   l3 := t2;
   while True do begin
     t3 := l2;
-    t4 := l3;
-    if not (Less_signed(t3, t4)) then Break;
+    if not (Less_signed(t3, t2)) then Break;
     t5 := l1;
     t6 := a0;
     t7 := l2;
     t8 := Int64($0000000000000001);
     t9 := Subtract_i64(t7, t8, 'kava: i64 overflow'#10, 1);
     l4 := t9;
-    t16 := l4;
     t17 := Int64($0000000000000001);
-    t18 := Add_i64(t16, t17, 'kava: i64 overflow'#10, 1);
+    t18 := Add_i64(t9, t17, 'kava: i64 overflow'#10, 1);
     t19 := Index(a0, t18, 'kava: index out of bounds'#10, 1);
-    t20 := l4;
-    t21 := Index(a0, t20, 'kava: index out of bounds'#10, 1);
+    t21 := Index(a0, t9, 'kava: index out of bounds'#10, 1);
     t22 := Subtract_i64(t19, t21, 'kava: i64 overflow'#10, 1);
     l5 := t22;
-    t23 := l5;
-    t24 := l5;
-    t10 := Multiply_i64(t23, t24, 'kava: i64 overflow'#10, 1);
+    t10 := Multiply_i64(t22, t22, 'kava: i64 overflow'#10, 1);
     t11 := Add_i64(t5, t10, 'kava: i64 overflow'#10, 1);
     l1 := t11;
     t12 := l2;
@@ -163,11 +156,9 @@ begin
     t13 := Subtract_i64(t11, t12, 'kava: i64 overflow'#10, 1);
     t14 := f0(t10, t13);
     g3 := t14;
-    t15 := g3;
-    Print_signed_newline(t15);
-    t16 := g3;
+    Print_signed_newline(t14);
     t17 := g0;
-    if Greater_signed(t16, t17) then begin
+    if Greater_signed(t14, t17) then begin
       t18 := Int64($0000000000000000);
       t19 := g1;
       f1(t18, t19);

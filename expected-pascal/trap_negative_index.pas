@@ -18,9 +18,8 @@ begin
   Make_array(0, 8, [t0], 'kava: out of memory'#10, 1);
   t1 := Int64($0000000000000000);
   g0 := t1;
-  t2 := g0;
   t3 := Int64($0000000000000001);
-  t4 := Subtract_i64(t2, t3, 'kava: i64 overflow'#10, 1);
+  t4 := Int64($FFFFFFFFFFFFFFFF);
   t5 := Index(Int64($0000000000000000), t4, 'kava: index out of bounds'#10, 1);
   Print_signed_newline(t5);
 end.

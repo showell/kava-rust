@@ -44,9 +44,8 @@ begin
     t5 := l0;
     if not (Less_signed(t4, t5)) then Break;
     t6 := l2;
-    t7 := l1;
     t8 := g0;
-    t9 := Multiply_i64(t7, t8, 'kava: i64 overflow'#10, 1);
+    t9 := Multiply_i64(t1, t8, 'kava: i64 overflow'#10, 1);
     t10 := Add_i64(t6, t9, 'kava: i64 overflow'#10, 1);
     l2 := t10;
     t11 := l3;
@@ -55,9 +54,8 @@ begin
     l3 := t13;
   end;
   t14 := l2;
-  t15 := l1;
   t16 := g0;
-  t17 := Multiply_i64(t15, t16, 'kava: i64 overflow'#10, 1);
+  t17 := Multiply_i64(t1, t16, 'kava: i64 overflow'#10, 1);
   t18 := Add_i64(t14, t17, 'kava: i64 overflow'#10, 1);
   Leave_call;
   Result := t18;

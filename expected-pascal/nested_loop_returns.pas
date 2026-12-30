@@ -46,16 +46,14 @@ begin
   l2 := t1;
   while True do begin
     t2 := l1;
-    t3 := l2;
-    if not (Less_signed(t2, t3)) then Break;
+    if not (Less_signed(t2, t1)) then Break;
     t4 := Int64($0000000000000001);
     l3 := t4;
     t5 := Int64($0000000000000004);
     l4 := t5;
     while True do begin
       t6 := l3;
-      t7 := l4;
-      if not (Less_signed(t6, t7)) then Break;
+      if not (Less_signed(t6, t5)) then Break;
       t8 := l1;
       t9 := l3;
       t10 := Multiply_i64(t8, t9, 'kava: i64 overflow'#10, 1);
@@ -122,16 +120,14 @@ begin
   l2 := t1;
   while True do begin
     t2 := l1;
-    t3 := l2;
-    if not (Less_signed(t2, t3)) then Break;
+    if not (Less_signed(t2, t1)) then Break;
     t4 := Int64($0000000000000000);
     l3 := t4;
     t5 := Int64($0000000000000004);
     l4 := t5;
     while True do begin
       t6 := l3;
-      t7 := l4;
-      if not (Less_signed(t6, t7)) then Break;
+      if not (Less_signed(t6, t5)) then Break;
       t8 := l3;
       t9 := l0;
       if Equal_integer(t8, t9) then begin

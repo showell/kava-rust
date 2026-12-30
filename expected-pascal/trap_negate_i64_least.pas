@@ -23,7 +23,7 @@ begin
   g1 := t1;
   t2 := Int64($0000000000000000);
   t3 := Int64($0000000000000001);
-  t4 := Subtract_i64(t2, t3, 'kava: i64 overflow'#10, 1);
+  t4 := Int64($FFFFFFFFFFFFFFFF);
   Print_signed_newline(t4);
   t5 := Int64($0000000000000000);
   t6 := Int64($8000000000000000);

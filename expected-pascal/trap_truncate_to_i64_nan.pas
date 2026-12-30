@@ -26,7 +26,6 @@ begin
   t4 := Int64($3FF0000000000000);
   t5 := Truncate_to_i64(t4, 'kava: no i64 for nan, an infinity or a value past i64'#10, 1);
   Print_signed_newline(t5);
-  t6 := g1;
-  t7 := Truncate_to_i64(t6, 'kava: no i64 for nan, an infinity or a value past i64'#10, 1);
+  t7 := Truncate_to_i64(t3, 'kava: no i64 for nan, an infinity or a value past i64'#10, 1);
   Print_signed_newline(t7);
 end.

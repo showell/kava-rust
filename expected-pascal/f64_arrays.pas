@@ -39,8 +39,7 @@ begin
   l2 := t2;
   while True do begin
     t3 := l1;
-    t4 := l2;
-    if not (Less_signed(t3, t4)) then Break;
+    if not (Less_signed(t3, t2)) then Break;
     t5 := l0;
     t6 := l1;
     t7 := Index(a0, t6, 'kava: index out of bounds'#10, 1);
@@ -81,8 +80,7 @@ begin
   l1 := t1;
   while True do begin
     t2 := l0;
-    t3 := l1;
-    if not (Less_signed(t2, t3)) then Break;
+    if not (Less_signed(t2, t1)) then Break;
     t4 := l0;
     t5 := l0;
     t6 := Index(a0, t5, 'kava: index out of bounds'#10, 1);
@@ -183,8 +181,7 @@ begin
   g1 := t13;
   while True do begin
     t14 := g1;
-    t15 := g0;
-    if not (Less_signed(t14, t15)) then Break;
+    if not (Less_signed(t14, t12)) then Break;
     t16 := g1;
     t17 := Index(Int64($0000000000000000), t16, 'kava: index out of bounds'#10, 1);
     t18 := Int64($4000000000000000);
@@ -207,9 +204,8 @@ begin
   Make_array(1, 8, [t28], 'kava: out of memory'#10, 1);
   t29 := Int64($0000000000000001);
   g2 := t29;
-  t30 := g2;
   t31 := Int64($0000000000000001);
-  if Equal_integer(t30, t31) then begin
+  if Equal_integer(t29, t31) then begin
     t32 := Int64($0000000000000001);
     t34 := t32;
   end else begin
@@ -235,8 +231,7 @@ begin
   g4 := t43;
   while True do begin
     t44 := g3;
-    t45 := g4;
-    if not (Less_signed(t44, t45)) then Break;
+    if not (Less_signed(t44, t43)) then Break;
     t46 := g3;
     t47 := g3;
     t48 := Index(Int64($0000000000000000), t47, 'kava: index out of bounds'#10, 1);

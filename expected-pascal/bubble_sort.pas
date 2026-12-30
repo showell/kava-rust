@@ -56,17 +56,13 @@ begin
     t8 := l1;
     t9 := Index(a0, t8, 'kava: index out of bounds'#10, 1);
     l3 := t9;
-    t10 := l2;
-    t11 := l3;
-    if Greater_signed(t10, t11) then begin
+    if Greater_signed(t7, t9) then begin
       t12 := l1;
       t13 := Int64($0000000000000001);
       t14 := Subtract_i64(t12, t13, 'kava: i64 overflow'#10, 1);
-      t15 := l3;
-      Assign_index(a0, t14, t15, 'kava: index out of bounds'#10, 1);
+      Assign_index(a0, t14, t9, 'kava: index out of bounds'#10, 1);
       t16 := l1;
-      t17 := l2;
-      Assign_index(a0, t16, t17, 'kava: index out of bounds'#10, 1);
+      Assign_index(a0, t16, t7, 'kava: index out of bounds'#10, 1);
       t18 := l0;
       t19 := Int64($0000000000000001);
       t20 := Add_i64(t18, t19, 'kava: i64 overflow'#10, 1);

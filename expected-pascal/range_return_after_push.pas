@@ -56,8 +56,7 @@ begin
   l1 := t1;
   while True do begin
     t2 := l0;
-    t3 := l1;
-    if not (Less_signed(t2, t3)) then Break;
+    if not (Less_signed(t2, t1)) then Break;
     t4 := l0;
     t5 := Index(a0, t4, 'kava: index out of bounds'#10, 1);
     Print_signed_newline(t5);

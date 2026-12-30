@@ -27,8 +27,7 @@ begin
   l2 := t1;
   while True do begin
     t2 := l1;
-    t3 := l2;
-    if not (Less_signed(t2, t3)) then Break;
+    if not (Less_signed(t2, t1)) then Break;
     t4 := Int64($0000000000000002);
     Push(a0, 8, t4, 'kava: out of memory'#10, 1);
     t5 := l1;
@@ -71,19 +70,16 @@ begin
   l2 := t1;
   while True do begin
     t2 := l1;
-    t3 := l2;
-    if not (Less_signed(t2, t3)) then Break;
+    if not (Less_signed(t2, t1)) then Break;
     t4 := a0;
     t5 := Int64($0000000000000001);
     l3 := t5;
     t9 := Int64($0000000000000000);
     l4 := t9;
-    t10 := l3;
-    l5 := t10;
+    l5 := t5;
     while True do begin
       t11 := l4;
-      t12 := l5;
-      if not (Less_signed(t11, t12)) then Break;
+      if not (Less_signed(t11, t5)) then Break;
       t13 := Int64($0000000000000002);
       Push(a0, 8, t13, 'kava: out of memory'#10, 1);
       t14 := l4;

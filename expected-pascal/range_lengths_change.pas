@@ -138,8 +138,7 @@ begin
   g3 := t5;
   while True do begin
     t6 := g2;
-    t7 := g3;
-    if not (Less_signed(t6, t7)) then Break;
+    if not (Less_signed(t6, t5)) then Break;
     t8 := g2;
     t9 := Index(Int64($0000000000000000), t8, 'kava: index out of bounds'#10, 1);
     t10 := Int64($000000000000000A);
@@ -162,8 +161,7 @@ begin
   g5 := t21;
   while True do begin
     t22 := g4;
-    t23 := g5;
-    if not (Less_signed(t22, t23)) then Break;
+    if not (Less_signed(t22, t21)) then Break;
     t24 := g4;
     t25 := Index(Int64($0000000000000000), t24, 'kava: index out of bounds'#10, 1);
     Print_signed_newline(t25);
@@ -201,8 +199,7 @@ begin
   g9 := t44;
   while True do begin
     t45 := g8;
-    t46 := g9;
-    if not (Less_signed(t45, t46)) then Break;
+    if not (Less_signed(t45, t44)) then Break;
     t47 := g8;
     t48 := Index(Int64($0000000000000001), t47, 'kava: index out of bounds'#10, 1);
     Print_signed_newline(t48);
@@ -227,8 +224,7 @@ begin
     t59 := g10;
     t60 := g10;
     t61 := Index(Int64($0000000000000002), t60, 'kava: index out of bounds'#10, 1);
-    t62 := g12;
-    t63 := Add_i64(t61, t62, 'kava: i64 overflow'#10, 1);
+    t63 := Add_i64(t61, t58, 'kava: i64 overflow'#10, 1);
     Assign_index(Int64($0000000000000002), t59, t63, 'kava: index out of bounds'#10, 1);
     t64 := g10;
     t65 := Int64($0000000000000001);
@@ -241,8 +237,7 @@ begin
   g14 := t68;
   while True do begin
     t69 := g13;
-    t70 := g14;
-    if not (Less_signed(t69, t70)) then Break;
+    if not (Less_signed(t69, t68)) then Break;
     t71 := g13;
     t72 := Index(Int64($0000000000000002), t71, 'kava: index out of bounds'#10, 1);
     Print_signed_newline(t72);

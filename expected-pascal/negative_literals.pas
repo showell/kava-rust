@@ -37,6 +37,6 @@ begin
   Print_f64_newline(t6);
   t7 := Int64($0000000000000005);
   t8 := Int64($FFFFFFFFFFFFFFFE);
-  t9 := Multiply_i64(t7, t8, 'kava: i64 overflow'#10, 1);
+  t9 := Int64($FFFFFFFFFFFFFFF6);
   Print_signed_newline(t9);
 end.

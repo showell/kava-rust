@@ -1,0 +1,820 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use kava_vocab::{BinOp, IntegerType};
+
+use crate::{
+    ArrayGlobalId, ArrayRef, BoundsCheck, Cond, IntValue, LowerArg, LowerProgram, Op, Stmt, Var,
+};
+
+fn collect_escaping_handles_in_stmts(
+    stmts: &[Stmt],
+    handle_of: &mut BTreeMap<IntValue, BTreeSet<ArrayGlobalId>>,
+    escaping: &mut BTreeSet<ArrayGlobalId>,
+    grows: &mut BTreeSet<ArrayGlobalId>,
+) {
+    for stmt in stmts {
+        match stmt {
+            Stmt::Def(v, Op::ArrayHandle(ArrayRef::Global(g))) => {
+                handle_of.entry(*v).or_default().insert(*g);
+            }
+            Stmt::Def(_, Op::Call { args, .. }) | Stmt::CallVoid { args, .. } => {
+                for arg in args {
+                    if let LowerArg::ArrayHandle(v) = arg {
+                        if let Some(gs) = handle_of.get(v) {
+                            escaping.extend(gs.iter().copied());
+                        }
+                    }
+                }
+            }
+            Stmt::ArrayPush {
+                array: ArrayRef::Global(g),
+                ..
+            } => {
+                grows.insert(*g);
+            }
+            Stmt::IfElse {
+                then_stmts,
+                then_result,
+                else_stmts,
+                else_result,
+                dst,
+                ..
+            } => {
+                collect_escaping_handles_in_stmts(then_stmts, handle_of, escaping, grows);
+                collect_escaping_handles_in_stmts(else_stmts, handle_of, escaping, grows);
+                let mut merged = BTreeSet::new();
+                if let Some(gs) = handle_of.get(then_result) {
+                    merged.extend(gs.iter().copied());
+                }
+                if let Some(gs) = handle_of.get(else_result) {
+                    merged.extend(gs.iter().copied());
+                }
+                if !merged.is_empty() {
+                    handle_of.insert(*dst, merged);
+                }
+            }
+            Stmt::IfStmt {
+                then_stmts,
+                else_stmts,
+                ..
+            } => {
+                collect_escaping_handles_in_stmts(then_stmts, handle_of, escaping, grows);
+                collect_escaping_handles_in_stmts(else_stmts, handle_of, escaping, grows);
+            }
+            Stmt::While {
+                cond_stmts, body, ..
+            } => {
+                collect_escaping_handles_in_stmts(cond_stmts, handle_of, escaping, grows);
+                collect_escaping_handles_in_stmts(body, handle_of, escaping, grows);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Computes `(fixed_lens, escaping_globals)`:
+/// - `fixed_lens`: global arrays initialized once by top-level `InitArray`,
+///   never `ArrayPush`ed, and never passed as an `ArrayHandle` to any remaining call.
+/// - `escaping_globals`: global arrays whose `ArrayHandle` reaches any remaining call.
+fn analyze_global_arrays(
+    program: &LowerProgram,
+) -> (BTreeMap<ArrayGlobalId, usize>, BTreeSet<ArrayGlobalId>) {
+    let mut init_lens: BTreeMap<ArrayGlobalId, usize> = BTreeMap::new();
+    let mut multi_init: BTreeSet<ArrayGlobalId> = BTreeSet::new();
+    for stmt in &program.stmts {
+        if let Stmt::InitArray { id, elements, .. } = stmt {
+            if init_lens.insert(*id, elements.len()).is_some() {
+                multi_init.insert(*id);
+            }
+        }
+    }
+
+    let mut escaping = BTreeSet::new();
+    let mut grows = BTreeSet::new();
+    let mut main_handles = BTreeMap::new();
+    collect_escaping_handles_in_stmts(&program.stmts, &mut main_handles, &mut escaping, &mut grows);
+    for func in &program.funcs {
+        let mut handles = BTreeMap::new();
+        collect_escaping_handles_in_stmts(&func.body, &mut handles, &mut escaping, &mut grows);
+    }
+
+    let fixed_lens = init_lens
+        .into_iter()
+        .filter(|(g, _)| !multi_init.contains(g) && !grows.contains(g) && !escaping.contains(g))
+        .collect();
+    (fixed_lens, escaping)
+}
+
+fn resolve(aliases: &BTreeMap<IntValue, IntValue>, mut v: IntValue) -> IntValue {
+    while let Some(&next) = aliases.get(&v) {
+        if next == v {
+            break;
+        }
+        v = next;
+    }
+    v
+}
+
+fn rewrite_cond(cond: &mut Cond, aliases: &BTreeMap<IntValue, IntValue>) {
+    let Cond::Compare { left, right, .. } = cond;
+    *left = resolve(aliases, *left);
+    *right = resolve(aliases, *right);
+}
+
+fn rewrite_args(args: &mut [LowerArg], aliases: &BTreeMap<IntValue, IntValue>) {
+    for arg in args {
+        match arg {
+            LowerArg::Scalar(v) | LowerArg::ArrayHandle(v) => *v = resolve(aliases, *v),
+        }
+    }
+}
+
+fn checked_const_binop(ty: IntegerType, op: BinOp, l: u64, r: u64) -> Option<u64> {
+    if ty.is_signed() {
+        let sl = match ty {
+            IntegerType::I32 => i128::from(l as i32),
+            IntegerType::I64 => i128::from(l as i64),
+            _ => unreachable!(),
+        };
+        let sr = match ty {
+            IntegerType::I32 => i128::from(r as i32),
+            IntegerType::I64 => i128::from(r as i64),
+            _ => unreachable!(),
+        };
+        let res = match op {
+            BinOp::Add => sl.checked_add(sr)?,
+            BinOp::Sub => sl.checked_sub(sr)?,
+            BinOp::Mul => sl.checked_mul(sr)?,
+            BinOp::Div | BinOp::Rem => return None,
+        };
+        let min = i128::from(ty.min_bits() as i64);
+        let max = i128::from(ty.max_unsigned());
+        (res >= min && res <= max).then_some(res as i64 as u64)
+    } else {
+        let ul = u128::from(l);
+        let ur = u128::from(r);
+        let res = match op {
+            BinOp::Add => ul.checked_add(ur)?,
+            BinOp::Sub => ul.checked_sub(ur)?,
+            BinOp::Mul => ul.checked_mul(ur)?,
+            BinOp::Div | BinOp::Rem => return None,
+        };
+        (res <= u128::from(ty.max_unsigned())).then_some(res as u64)
+    }
+}
+
+#[derive(Default)]
+struct Mutations {
+    vars: BTreeSet<Var>,
+    arrays: BTreeSet<ArrayGlobalId>,
+    has_call: bool,
+    writes_param_array: bool,
+}
+
+fn collect_mutations(stmts: &[Stmt], out: &mut Mutations) {
+    for stmt in stmts {
+        match stmt {
+            Stmt::StoreVar(var, _) => {
+                out.vars.insert(*var);
+            }
+            Stmt::ArraySet { array, .. } | Stmt::ArrayPush { array, .. } => match *array {
+                ArrayRef::Global(g) => {
+                    out.arrays.insert(g);
+                }
+                ArrayRef::Param(_) => out.writes_param_array = true,
+            },
+            Stmt::Def(_, Op::Call { .. }) | Stmt::CallVoid { .. } => {
+                out.has_call = true;
+            }
+            Stmt::IfElse {
+                then_stmts,
+                else_stmts,
+                ..
+            }
+            | Stmt::IfStmt {
+                then_stmts,
+                else_stmts,
+                ..
+            } => {
+                collect_mutations(then_stmts, out);
+                collect_mutations(else_stmts, out);
+            }
+            Stmt::While {
+                cond_stmts, body, ..
+            } => {
+                collect_mutations(cond_stmts, out);
+                collect_mutations(body, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn apply_mutations(
+    muts: &Mutations,
+    var_vals: &mut BTreeMap<Var, IntValue>,
+    known_elems: &mut BTreeMap<(ArrayGlobalId, u64), IntValue>,
+) {
+    for v in &muts.vars {
+        var_vals.remove(v);
+    }
+    if muts.has_call {
+        var_vals.retain(|v, _| matches!(v, Var::Local(_)));
+        known_elems.clear();
+    } else if muts.writes_param_array {
+        known_elems.clear();
+    } else if !muts.arrays.is_empty() {
+        known_elems.retain(|&(g, _), _| !muts.arrays.contains(&g));
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn simplify_block(
+    stmts: Vec<Stmt>,
+    fixed_lens: &BTreeMap<ArrayGlobalId, usize>,
+    aliases: &mut BTreeMap<IntValue, IntValue>,
+    consts: &mut BTreeMap<IntValue, u64>,
+    var_vals: &mut BTreeMap<Var, IntValue>,
+    known_elems: &mut BTreeMap<(ArrayGlobalId, u64), IntValue>,
+) -> Vec<Stmt> {
+    let mut out = Vec::with_capacity(stmts.len());
+    for stmt in stmts {
+        match stmt {
+            Stmt::Def(v, op) => match op {
+                Op::ConstBits(bits) => {
+                    consts.insert(v, bits);
+                    out.push(Stmt::Def(v, Op::ConstBits(bits)));
+                }
+                Op::LoadVar(var) => {
+                    if let Some(&src) = var_vals.get(&var) {
+                        let root = resolve(aliases, src);
+                        aliases.insert(v, root);
+                    } else {
+                        out.push(Stmt::Def(v, Op::LoadVar(var)));
+                    }
+                }
+                Op::Binary {
+                    op,
+                    ty,
+                    left,
+                    right,
+                    overflow,
+                } => {
+                    let l = resolve(aliases, left);
+                    let r = resolve(aliases, right);
+                    if let (Some(&lc), Some(&rc)) = (consts.get(&l), consts.get(&r)) {
+                        if let Some(res) = checked_const_binop(ty, op, lc, rc) {
+                            consts.insert(v, res);
+                            out.push(Stmt::Def(v, Op::ConstBits(res)));
+                            continue;
+                        }
+                    }
+                    let l_const = consts.get(&l).copied();
+                    let r_const = consts.get(&r).copied();
+                    let identity = match op {
+                        BinOp::Add if r_const == Some(0) => Some(l),
+                        BinOp::Add if l_const == Some(0) => Some(r),
+                        BinOp::Sub if r_const == Some(0) => Some(l),
+                        BinOp::Mul if r_const == Some(1) => Some(l),
+                        BinOp::Mul if l_const == Some(1) => Some(r),
+                        _ => None,
+                    };
+                    if let Some(id_val) = identity {
+                        aliases.insert(v, id_val);
+                        continue;
+                    }
+                    out.push(Stmt::Def(
+                        v,
+                        Op::Binary {
+                            op,
+                            ty,
+                            left: l,
+                            right: r,
+                            overflow,
+                        },
+                    ));
+                }
+                Op::F64Binary { op, left, right } => {
+                    out.push(Stmt::Def(
+                        v,
+                        Op::F64Binary {
+                            op,
+                            left: resolve(aliases, left),
+                            right: resolve(aliases, right),
+                        },
+                    ));
+                }
+                Op::F64Negate(x) => out.push(Stmt::Def(v, Op::F64Negate(resolve(aliases, x)))),
+                Op::Sqrt(x) => out.push(Stmt::Def(v, Op::Sqrt(resolve(aliases, x)))),
+                Op::ToF64 { from, value } => out.push(Stmt::Def(
+                    v,
+                    Op::ToF64 {
+                        from,
+                        value: resolve(aliases, value),
+                    },
+                )),
+                Op::RoundToI64 { rounding, value } => out.push(Stmt::Def(
+                    v,
+                    Op::RoundToI64 {
+                        rounding,
+                        value: resolve(aliases, value),
+                    },
+                )),
+                Op::ArrayGet {
+                    array,
+                    elem_ty,
+                    index,
+                    mut bounds,
+                } => {
+                    let idx = resolve(aliases, index);
+                    if let ArrayRef::Global(g) = array {
+                        if let Some(&k) = consts.get(&idx) {
+                            if fixed_lens
+                                .get(&g)
+                                .is_some_and(|&len| (k as i64) >= 0 && (k as usize) < len)
+                            {
+                                bounds = BoundsCheck::Proven;
+                                if let Some(&fwd) = known_elems.get(&(g, k)) {
+                                    let root = resolve(aliases, fwd);
+                                    aliases.insert(v, root);
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                    out.push(Stmt::Def(
+                        v,
+                        Op::ArrayGet {
+                            array,
+                            elem_ty,
+                            index: idx,
+                            bounds,
+                        },
+                    ));
+                }
+                Op::ArrayLen(a) => out.push(Stmt::Def(v, Op::ArrayLen(a))),
+                Op::ArrayHandle(a) => out.push(Stmt::Def(v, Op::ArrayHandle(a))),
+                Op::Call { func, mut args } => {
+                    rewrite_args(&mut args, aliases);
+                    var_vals.retain(|var, _| matches!(var, Var::Local(_)));
+                    known_elems.clear();
+                    out.push(Stmt::Def(v, Op::Call { func, args }));
+                }
+            },
+            Stmt::InitArray {
+                id,
+                elem_ty,
+                mut elements,
+            } => {
+                for e in &mut elements {
+                    *e = resolve(aliases, *e);
+                }
+                out.push(Stmt::InitArray {
+                    id,
+                    elem_ty,
+                    elements,
+                });
+            }
+            Stmt::ArraySet {
+                array,
+                elem_ty,
+                index,
+                value,
+                mut bounds,
+            } => {
+                let idx = resolve(aliases, index);
+                let val = resolve(aliases, value);
+                match array {
+                    ArrayRef::Global(g) => {
+                        if let Some(&k) = consts.get(&idx) {
+                            if fixed_lens
+                                .get(&g)
+                                .is_some_and(|&len| (k as i64) >= 0 && (k as usize) < len)
+                            {
+                                bounds = BoundsCheck::Proven;
+                                known_elems.insert((g, k), val);
+                            } else {
+                                known_elems.retain(|&(ag, _), _| ag != g);
+                            }
+                        } else {
+                            known_elems.retain(|&(ag, _), _| ag != g);
+                        }
+                    }
+                    ArrayRef::Param(_) => known_elems.clear(),
+                }
+                out.push(Stmt::ArraySet {
+                    array,
+                    elem_ty,
+                    index: idx,
+                    value: val,
+                    bounds,
+                });
+            }
+            Stmt::ArrayPush {
+                array,
+                elem_ty,
+                value,
+            } => {
+                let val = resolve(aliases, value);
+                match array {
+                    ArrayRef::Global(g) => known_elems.retain(|&(ag, _), _| ag != g),
+                    ArrayRef::Param(_) => known_elems.clear(),
+                }
+                out.push(Stmt::ArrayPush {
+                    array,
+                    elem_ty,
+                    value: val,
+                });
+            }
+            Stmt::IfElse {
+                mut cond,
+                then_stmts,
+                then_result,
+                else_stmts,
+                else_result,
+                dst,
+            } => {
+                rewrite_cond(&mut cond, aliases);
+                let mut muts = Mutations::default();
+                collect_mutations(&then_stmts, &mut muts);
+                collect_mutations(&else_stmts, &mut muts);
+                let mut then_vars = var_vals.clone();
+                let mut then_elems = known_elems.clone();
+                let ts = simplify_block(
+                    then_stmts,
+                    fixed_lens,
+                    aliases,
+                    consts,
+                    &mut then_vars,
+                    &mut then_elems,
+                );
+                let tr = resolve(aliases, then_result);
+                let mut else_vars = var_vals.clone();
+                let mut else_elems = known_elems.clone();
+                let es = simplify_block(
+                    else_stmts,
+                    fixed_lens,
+                    aliases,
+                    consts,
+                    &mut else_vars,
+                    &mut else_elems,
+                );
+                let er = resolve(aliases, else_result);
+                apply_mutations(&muts, var_vals, known_elems);
+                out.push(Stmt::IfElse {
+                    cond,
+                    then_stmts: ts,
+                    then_result: tr,
+                    else_stmts: es,
+                    else_result: er,
+                    dst,
+                });
+            }
+            Stmt::IfStmt {
+                mut cond,
+                then_stmts,
+                else_stmts,
+            } => {
+                rewrite_cond(&mut cond, aliases);
+                let mut muts = Mutations::default();
+                collect_mutations(&then_stmts, &mut muts);
+                collect_mutations(&else_stmts, &mut muts);
+                let mut then_vars = var_vals.clone();
+                let mut then_elems = known_elems.clone();
+                let ts = simplify_block(
+                    then_stmts,
+                    fixed_lens,
+                    aliases,
+                    consts,
+                    &mut then_vars,
+                    &mut then_elems,
+                );
+                let mut else_vars = var_vals.clone();
+                let mut else_elems = known_elems.clone();
+                let es = simplify_block(
+                    else_stmts,
+                    fixed_lens,
+                    aliases,
+                    consts,
+                    &mut else_vars,
+                    &mut else_elems,
+                );
+                apply_mutations(&muts, var_vals, known_elems);
+                out.push(Stmt::IfStmt {
+                    cond,
+                    then_stmts: ts,
+                    else_stmts: es,
+                });
+            }
+            Stmt::While {
+                cond_stmts,
+                mut cond,
+                body,
+                facts,
+            } => {
+                let mut muts = Mutations::default();
+                collect_mutations(&cond_stmts, &mut muts);
+                collect_mutations(&body, &mut muts);
+                apply_mutations(&muts, var_vals, known_elems);
+                let mut loop_vars = var_vals.clone();
+                let mut loop_elems = known_elems.clone();
+                let cs = simplify_block(
+                    cond_stmts,
+                    fixed_lens,
+                    aliases,
+                    consts,
+                    &mut loop_vars,
+                    &mut loop_elems,
+                );
+                rewrite_cond(&mut cond, aliases);
+                let bs = simplify_block(
+                    body,
+                    fixed_lens,
+                    aliases,
+                    consts,
+                    &mut loop_vars,
+                    &mut loop_elems,
+                );
+                out.push(Stmt::While {
+                    cond_stmts: cs,
+                    cond,
+                    body: bs,
+                    facts,
+                });
+            }
+            Stmt::Expect {
+                rel,
+                ty,
+                left,
+                right,
+                line,
+                column,
+            } => out.push(Stmt::Expect {
+                rel,
+                ty,
+                left: resolve(aliases, left),
+                right: resolve(aliases, right),
+                line,
+                column,
+            }),
+            Stmt::StoreVar(var, val) => {
+                let resolved = resolve(aliases, val);
+                var_vals.insert(var, resolved);
+                out.push(Stmt::StoreVar(var, resolved));
+            }
+            Stmt::Return(opt) => out.push(Stmt::Return(opt.map(|v| resolve(aliases, v)))),
+            Stmt::CallVoid { func, mut args } => {
+                rewrite_args(&mut args, aliases);
+                var_vals.retain(|var, _| matches!(var, Var::Local(_)));
+                known_elems.clear();
+                out.push(Stmt::CallVoid { func, args });
+            }
+            Stmt::Print { ty, value, newline } => out.push(Stmt::Print {
+                ty,
+                value: resolve(aliases, value),
+                newline,
+            }),
+            Stmt::Line { x1, y1, x2, y2 } => out.push(Stmt::Line {
+                x1: resolve(aliases, x1),
+                y1: resolve(aliases, y1),
+                x2: resolve(aliases, x2),
+                y2: resolve(aliases, y2),
+            }),
+        }
+    }
+    out
+}
+
+fn collect_read_globals(stmts: &[Stmt], reads: &mut BTreeSet<ArrayGlobalId>) {
+    for stmt in stmts {
+        match stmt {
+            Stmt::Def(
+                _,
+                Op::ArrayGet {
+                    array: ArrayRef::Global(g),
+                    ..
+                },
+            ) => {
+                reads.insert(*g);
+            }
+            Stmt::IfElse {
+                then_stmts,
+                else_stmts,
+                ..
+            }
+            | Stmt::IfStmt {
+                then_stmts,
+                else_stmts,
+                ..
+            } => {
+                collect_read_globals(then_stmts, reads);
+                collect_read_globals(else_stmts, reads);
+            }
+            Stmt::While {
+                cond_stmts, body, ..
+            } => {
+                collect_read_globals(cond_stmts, reads);
+                collect_read_globals(body, reads);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn drop_write_only_sets(stmts: &mut Vec<Stmt>, readable: &BTreeSet<ArrayGlobalId>) {
+    stmts.retain_mut(|stmt| match stmt {
+        Stmt::ArraySet {
+            array: ArrayRef::Global(g),
+            bounds: BoundsCheck::Proven,
+            ..
+        } if !readable.contains(g) => false,
+        Stmt::IfElse {
+            then_stmts,
+            else_stmts,
+            ..
+        }
+        | Stmt::IfStmt {
+            then_stmts,
+            else_stmts,
+            ..
+        } => {
+            drop_write_only_sets(then_stmts, readable);
+            drop_write_only_sets(else_stmts, readable);
+            true
+        }
+        Stmt::While {
+            cond_stmts, body, ..
+        } => {
+            drop_write_only_sets(cond_stmts, readable);
+            drop_write_only_sets(body, readable);
+            true
+        }
+        _ => true,
+    });
+}
+
+/// Simplifies straight-line scalar/constant arithmetic, proves constant-index
+/// bounds on non-growing global arrays, forwards straight-line stores to loads
+/// on those arrays, and drops proven-in-bounds writes to never-read global arrays.
+pub(crate) fn optimize_fixed_arrays(program: &mut LowerProgram) {
+    let (fixed_lens, escaping) = analyze_global_arrays(program);
+
+    for func in &mut program.funcs {
+        let mut aliases = BTreeMap::new();
+        let mut consts = BTreeMap::new();
+        let mut var_vals = BTreeMap::new();
+        let mut known_elems = BTreeMap::new();
+        let body = std::mem::take(&mut func.body);
+        func.body = simplify_block(
+            body,
+            &fixed_lens,
+            &mut aliases,
+            &mut consts,
+            &mut var_vals,
+            &mut known_elems,
+        );
+    }
+
+    let mut aliases = BTreeMap::new();
+    let mut consts = BTreeMap::new();
+    let mut var_vals = BTreeMap::new();
+    let mut known_elems = BTreeMap::new();
+    let stmts = std::mem::take(&mut program.stmts);
+    program.stmts = simplify_block(
+        stmts,
+        &fixed_lens,
+        &mut aliases,
+        &mut consts,
+        &mut var_vals,
+        &mut known_elems,
+    );
+
+    let mut readable = escaping;
+    collect_read_globals(&program.stmts, &mut readable);
+    for func in &program.funcs {
+        collect_read_globals(&func.body, &mut readable);
+    }
+    for func in &mut program.funcs {
+        drop_write_only_sets(&mut func.body, &readable);
+    }
+    drop_write_only_sets(&mut program.stmts, &readable);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{LocalId, LowerFunc, OverflowCheck};
+    use kava_vocab::{F64Op, Id, ScalarType};
+
+    #[test]
+    fn forwards_fixed_scratch_stores_and_drops_dead_writes() {
+        let scratch = ArrayGlobalId::from_index(0);
+        let f64_ty = ScalarType::F64;
+        let i64_ty = ScalarType::Int(IntegerType::I64);
+        let v0 = IntValue::from_index(0);
+        let v1 = IntValue::from_index(1);
+        let v2 = IntValue::from_index(2);
+        let v3 = IntValue::from_index(3);
+        let v4 = IntValue::from_index(4);
+        let v5 = IntValue::from_index(5);
+        let v6 = IntValue::from_index(6);
+
+        // func 0: scratch[0] = x; scratch[0 + 1] = x; return scratch[0] + scratch[1];
+        let x_local = LocalId::from_index(0);
+        let f0 = LowerFunc {
+            params: vec![crate::ParamSlot::Scalar(x_local)],
+            local_types: vec![f64_ty],
+            array_param_count: 0,
+            returns_value: true,
+            value_types: vec![f64_ty, i64_ty, i64_ty, i64_ty, f64_ty, f64_ty, f64_ty],
+            body: vec![
+                Stmt::Def(v0, Op::LoadVar(Var::Local(x_local))),
+                Stmt::Def(v1, Op::ConstBits(0)),
+                Stmt::ArraySet {
+                    array: ArrayRef::Global(scratch),
+                    elem_ty: f64_ty,
+                    index: v1,
+                    value: v0,
+                    bounds: BoundsCheck::Checked,
+                },
+                Stmt::Def(v2, Op::ConstBits(1)),
+                Stmt::Def(
+                    v3,
+                    Op::Binary {
+                        op: BinOp::Add,
+                        ty: IntegerType::I64,
+                        left: v1,
+                        right: v2,
+                        overflow: OverflowCheck::Checked,
+                    },
+                ),
+                Stmt::ArraySet {
+                    array: ArrayRef::Global(scratch),
+                    elem_ty: f64_ty,
+                    index: v3,
+                    value: v0,
+                    bounds: BoundsCheck::Checked,
+                },
+                Stmt::Def(
+                    v4,
+                    Op::ArrayGet {
+                        array: ArrayRef::Global(scratch),
+                        elem_ty: f64_ty,
+                        index: v1,
+                        bounds: BoundsCheck::Checked,
+                    },
+                ),
+                Stmt::Def(
+                    v5,
+                    Op::ArrayGet {
+                        array: ArrayRef::Global(scratch),
+                        elem_ty: f64_ty,
+                        index: v2,
+                        bounds: BoundsCheck::Checked,
+                    },
+                ),
+                Stmt::Def(
+                    v6,
+                    Op::F64Binary {
+                        op: F64Op::Add,
+                        left: v4,
+                        right: v5,
+                    },
+                ),
+                Stmt::Return(Some(v6)),
+            ],
+        };
+        let m0 = IntValue::from_index(0);
+        let mut prog = LowerProgram {
+            global_types: vec![],
+            array_count: 1,
+            funcs: vec![f0],
+            main_value_types: vec![f64_ty],
+            stmts: vec![
+                Stmt::Def(m0, Op::ConstBits(0)),
+                Stmt::InitArray {
+                    id: scratch,
+                    elem_ty: f64_ty,
+                    elements: vec![m0, m0],
+                },
+            ],
+        };
+        optimize_fixed_arrays(&mut prog);
+        // Both ArrayGets forwarded to v0, and both write-only ArraySets dropped!
+        assert!(prog.funcs[0]
+            .body
+            .iter()
+            .all(|s| !matches!(s, Stmt::ArraySet { .. } | Stmt::Def(_, Op::ArrayGet { .. }))));
+        assert!(prog.funcs[0].body.iter().any(|s| matches!(
+            s,
+            Stmt::Def(
+                v,
+                Op::F64Binary {
+                    op: F64Op::Add,
+                    left,
+                    right,
+                }
+            ) if *v == v6 && *left == v0 && *right == v0
+        )));
+    }
+}

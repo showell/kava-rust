@@ -42,9 +42,8 @@ begin
   Make_array(1, 8, [t2, t3], 'kava: out of memory'#10, 1);
   t4 := Int64($0000000000000002);
   g0 := t4;
-  t5 := g0;
   t6 := Int64($0000000000000001);
-  if Equal_integer(t5, t6) then begin
+  if Equal_integer(t4, t6) then begin
     t7 := Int64($0000000000000000);
     t9 := t7;
   end else begin

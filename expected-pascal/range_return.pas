@@ -30,8 +30,7 @@ begin
   l1 := t1;
   while True do begin
     t2 := l0;
-    t3 := l1;
-    if not (Less_signed(t2, t3)) then Break;
+    if not (Less_signed(t2, t1)) then Break;
     t4 := l0;
     t5 := Index(a0, t4, 'kava: index out of bounds'#10, 1);
     Leave_call;
@@ -72,8 +71,7 @@ begin
   l2 := t1;
   while True do begin
     t2 := l1;
-    t3 := l2;
-    if not (Less_signed(t2, t3)) then Break;
+    if not (Less_signed(t2, t1)) then Break;
     t4 := l1;
     t5 := Index(a0, t4, 'kava: index out of bounds'#10, 1);
     t6 := l0;

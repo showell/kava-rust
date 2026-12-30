@@ -25,7 +25,7 @@ begin
   Print_signed_newline(t2);
   t3 := Int64($0000000000000004);
   t4 := Int64($0000000000000005);
-  t5 := Add_i64(t3, t4, 'kava: i64 overflow'#10, 1);
+  t5 := Int64($0000000000000009);
   t6 := Int64($000000000000000A);
   if not (Equal_integer(t5, t6)) then begin
     Diagnostic_text('kava: expect failed (line 5, column 1): got ');

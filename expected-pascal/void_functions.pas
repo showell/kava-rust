@@ -216,12 +216,9 @@ begin
   g0 := t2;
   t3 := Int64($0000000000000001);
   g1 := t3;
-  t4 := g0;
-  t5 := g1;
-  t6 := Subtract_i64(t4, t5, 'kava: i64 overflow'#10, 1);
+  t6 := Int64($FFFFFFFFFFFFFFFF);
   g2 := t6;
-  t7 := g2;
-  f3(t7);
+  f3(t6);
   t8 := Int64($0000000000000001);
   t9 := Int64($0000000000000003);
   f5(t8, t9);

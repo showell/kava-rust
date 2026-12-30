@@ -76,16 +76,11 @@ begin
   g2 := t16;
   t17 := Int64($4000000000000000);
   g3 := t17;
-  t18 := g2;
-  t19 := g2;
-  t20 := g3;
-  if Greater_f64(t19, t20) then begin
-    t21 := g2;
-    t23 := t21;
+  if Greater_f64(t16, t17) then begin
+    t23 := t16;
   end else begin
-    t22 := g3;
-    t23 := t22;
+    t23 := t17;
   end;
-  t24 := Multiply_f64(t18, t23);
+  t24 := Multiply_f64(t16, t23);
   Print_f64_newline(t24);
 end.

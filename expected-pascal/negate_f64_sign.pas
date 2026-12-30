@@ -34,8 +34,7 @@ begin
   t7 := Negate_f64(t6);
   t8 := Negate_f64(t7);
   Print_f64_newline(t8);
-  t9 := g1;
-  t10 := Negate_f64(t9);
+  t10 := Negate_f64(t3);
   Print_f64_newline(t10);
   t11 := Int64($8000000000000000);
   Print_f64_newline(t11);

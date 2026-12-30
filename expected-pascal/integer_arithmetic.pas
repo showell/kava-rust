@@ -289,15 +289,15 @@ begin
   g3 := t3;
   t4 := Int64($0000000000000000);
   t5 := Int64($0000000000000001);
-  t6 := Subtract_i64(t4, t5, 'kava: i64 overflow'#10, 1);
+  t6 := Int64($FFFFFFFFFFFFFFFF);
   g4 := t6;
   t7 := Int64($0000000000000000);
   t8 := Int64($0000000000000004);
-  t9 := Subtract_i64(t7, t8, 'kava: i64 overflow'#10, 1);
+  t9 := Int64($FFFFFFFFFFFFFFFC);
   g5 := t9;
   t10 := Int64($0000000000000007);
   t11 := Int64($0000000000000003);
-  t12 := Add_i64(t10, t11, 'kava: i64 overflow'#10, 1);
+  t12 := Int64($000000000000000A);
   t13 := Int64($000000000000000A);
   if not (Equal_integer(t12, t13)) then begin
     Diagnostic_text('kava: expect failed (line 10, column 1): got ');
@@ -309,7 +309,7 @@ begin
   end;
   t14 := Int64($0000000000000007);
   t15 := Int64($0000000000000003);
-  t16 := Subtract_i64(t14, t15, 'kava: i64 overflow'#10, 1);
+  t16 := Int64($0000000000000004);
   t17 := Int64($0000000000000004);
   if not (Equal_integer(t16, t17)) then begin
     Diagnostic_text('kava: expect failed (line 11, column 1): got ');
@@ -321,7 +321,7 @@ begin
   end;
   t18 := Int64($0000000000000007);
   t19 := Int64($0000000000000003);
-  t20 := Multiply_i64(t18, t19, 'kava: i64 overflow'#10, 1);
+  t20 := Int64($0000000000000015);
   t21 := Int64($0000000000000015);
   if not (Equal_integer(t20, t21)) then begin
     Diagnostic_text('kava: expect failed (line 12, column 1): got ');
@@ -358,8 +358,8 @@ begin
   t30 := Int64($0000000000000007);
   t31 := Int64($0000000000000003);
   t32 := Int64($0000000000000002);
-  t33 := Multiply_i64(t31, t32, 'kava: i64 overflow'#10, 1);
-  t34 := Add_i64(t30, t33, 'kava: i64 overflow'#10, 1);
+  t33 := Int64($0000000000000006);
+  t34 := Int64($000000000000000D);
   t35 := Int64($000000000000000D);
   if not (Equal_integer(t34, t35)) then begin
     Diagnostic_text('kava: expect failed (line 15, column 1): got ');
@@ -371,39 +371,33 @@ begin
   end;
   t36 := Int64($0000000000000003);
   t37 := Int64($0000000000000007);
-  t38 := Subtract_i64(t36, t37, 'kava: i64 overflow'#10, 1);
+  t38 := Int64($FFFFFFFFFFFFFFFC);
   g6 := t38;
-  t39 := g6;
-  t40 := g5;
-  if not (Equal_integer(t39, t40)) then begin
+  if not (Equal_integer(t38, t9)) then begin
     Diagnostic_text('kava: expect failed (line 17, column 1): got ');
-    Diagnostic_signed(t39);
+    Diagnostic_signed(t38);
     Diagnostic_text(', expected == ');
-    Diagnostic_signed(t40);
+    Diagnostic_signed(t9);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t41 := g6;
   t42 := Int64($0000000000000003);
-  t43 := Divide_signed(t41, t42, Int64($8000000000000000), 'kava: i64 overflow'#10, 1, 'kava: division by zero'#10, 1);
-  t44 := g4;
-  if not (Equal_integer(t43, t44)) then begin
+  t43 := Divide_signed(t38, t42, Int64($8000000000000000), 'kava: i64 overflow'#10, 1, 'kava: division by zero'#10, 1);
+  if not (Equal_integer(t43, t6)) then begin
     Diagnostic_text('kava: expect failed (line 18, column 1): got ');
     Diagnostic_signed(t43);
     Diagnostic_text(', expected == ');
-    Diagnostic_signed(t44);
+    Diagnostic_signed(t6);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t45 := g6;
   t46 := Int64($0000000000000003);
-  t47 := Remainder_signed(t45, t46, 'kava: division by zero'#10, 1);
-  t48 := g4;
-  if not (Equal_integer(t47, t48)) then begin
+  t47 := Remainder_signed(t38, t46, 'kava: division by zero'#10, 1);
+  if not (Equal_integer(t47, t6)) then begin
     Diagnostic_text('kava: expect failed (line 19, column 1): got ');
     Diagnostic_signed(t47);
     Diagnostic_text(', expected == ');
-    Diagnostic_signed(t48);
+    Diagnostic_signed(t6);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
@@ -411,25 +405,23 @@ begin
   g7 := t49;
   t50 := Int64($0000000000000000);
   t51 := Int64($7FFFFFFFFFFFFFFF);
-  t52 := Subtract_i64(t50, t51, 'kava: i64 overflow'#10, 1);
+  t52 := Int64($8000000000000001);
   t53 := Int64($0000000000000001);
-  t54 := Subtract_i64(t52, t53, 'kava: i64 overflow'#10, 1);
+  t54 := Int64($8000000000000000);
   g8 := t54;
-  t55 := g8;
   t56 := Int64($7FFFFFFFFFFFFFFF);
-  t57 := Add_i64(t55, t56, 'kava: i64 overflow'#10, 1);
-  t58 := g4;
-  if not (Equal_integer(t57, t58)) then begin
+  t57 := Int64($FFFFFFFFFFFFFFFF);
+  if not (Equal_integer(t57, t6)) then begin
     Diagnostic_text('kava: expect failed (line 22, column 1): got ');
     Diagnostic_signed(t57);
     Diagnostic_text(', expected == ');
-    Diagnostic_signed(t58);
+    Diagnostic_signed(t6);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
   t59 := Int64($7FFFFFFFFFFFFFFF);
   t60 := Int64($0000000000000001);
-  t61 := Subtract_i64(t59, t60, 'kava: i64 overflow'#10, 1);
+  t61 := Int64($7FFFFFFFFFFFFFFE);
   t62 := Int64($7FFFFFFFFFFFFFFE);
   if not (Equal_integer(t61, t62)) then begin
     Diagnostic_text('kava: expect failed (line 23, column 1): got ');
@@ -439,9 +431,7 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t63 := g8;
-  t64 := g4;
-  t65 := Remainder_signed(t63, t64, 'kava: division by zero'#10, 1);
+  t65 := Remainder_signed(t54, t6, 'kava: division by zero'#10, 1);
   t66 := Int64($0000000000000000);
   if not (Equal_integer(t65, t66)) then begin
     Diagnostic_text('kava: expect failed (line 24, column 1): got ');
@@ -461,15 +451,15 @@ begin
   g12 := t70;
   t71 := Int64($0000000000000000);
   t72 := Int64($0000000000000001);
-  t73 := Subtract_narrow(t71, t72, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
+  t73 := Int64($FFFFFFFFFFFFFFFF);
   g13 := t73;
   t74 := Int64($0000000000000000);
   t75 := Int64($0000000000000004);
-  t76 := Subtract_narrow(t74, t75, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
+  t76 := Int64($FFFFFFFFFFFFFFFC);
   g14 := t76;
   t77 := Int64($0000000000000007);
   t78 := Int64($0000000000000003);
-  t79 := Add_narrow(t77, t78, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
+  t79 := Int64($000000000000000A);
   t80 := Int64($000000000000000A);
   if not (Equal_integer(t79, t80)) then begin
     Diagnostic_text('kava: expect failed (line 32, column 1): got ');
@@ -481,7 +471,7 @@ begin
   end;
   t81 := Int64($0000000000000007);
   t82 := Int64($0000000000000003);
-  t83 := Subtract_narrow(t81, t82, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
+  t83 := Int64($0000000000000004);
   t84 := Int64($0000000000000004);
   if not (Equal_integer(t83, t84)) then begin
     Diagnostic_text('kava: expect failed (line 33, column 1): got ');
@@ -493,7 +483,7 @@ begin
   end;
   t85 := Int64($0000000000000007);
   t86 := Int64($0000000000000003);
-  t87 := Multiply_narrow(t85, t86, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
+  t87 := Int64($0000000000000015);
   t88 := Int64($0000000000000015);
   if not (Equal_integer(t87, t88)) then begin
     Diagnostic_text('kava: expect failed (line 34, column 1): got ');
@@ -530,8 +520,8 @@ begin
   t97 := Int64($0000000000000007);
   t98 := Int64($0000000000000003);
   t99 := Int64($0000000000000002);
-  t100 := Multiply_narrow(t98, t99, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
-  t101 := Add_narrow(t97, t100, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
+  t100 := Int64($0000000000000006);
+  t101 := Int64($000000000000000D);
   t102 := Int64($000000000000000D);
   if not (Equal_integer(t101, t102)) then begin
     Diagnostic_text('kava: expect failed (line 37, column 1): got ');
@@ -543,39 +533,33 @@ begin
   end;
   t103 := Int64($0000000000000003);
   t104 := Int64($0000000000000007);
-  t105 := Subtract_narrow(t103, t104, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
+  t105 := Int64($FFFFFFFFFFFFFFFC);
   g15 := t105;
-  t106 := g15;
-  t107 := g14;
-  if not (Equal_integer(t106, t107)) then begin
+  if not (Equal_integer(t105, t76)) then begin
     Diagnostic_text('kava: expect failed (line 39, column 1): got ');
-    Diagnostic_signed(t106);
+    Diagnostic_signed(t105);
     Diagnostic_text(', expected == ');
-    Diagnostic_signed(t107);
+    Diagnostic_signed(t76);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t108 := g15;
   t109 := Int64($0000000000000003);
-  t110 := Divide_signed(t108, t109, Int64($FFFFFFFF80000000), 'kava: i32 overflow'#10, 1, 'kava: division by zero'#10, 1);
-  t111 := g13;
-  if not (Equal_integer(t110, t111)) then begin
+  t110 := Divide_signed(t105, t109, Int64($FFFFFFFF80000000), 'kava: i32 overflow'#10, 1, 'kava: division by zero'#10, 1);
+  if not (Equal_integer(t110, t73)) then begin
     Diagnostic_text('kava: expect failed (line 40, column 1): got ');
     Diagnostic_signed(t110);
     Diagnostic_text(', expected == ');
-    Diagnostic_signed(t111);
+    Diagnostic_signed(t73);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t112 := g15;
   t113 := Int64($0000000000000003);
-  t114 := Remainder_signed(t112, t113, 'kava: division by zero'#10, 1);
-  t115 := g13;
-  if not (Equal_integer(t114, t115)) then begin
+  t114 := Remainder_signed(t105, t113, 'kava: division by zero'#10, 1);
+  if not (Equal_integer(t114, t73)) then begin
     Diagnostic_text('kava: expect failed (line 41, column 1): got ');
     Diagnostic_signed(t114);
     Diagnostic_text(', expected == ');
-    Diagnostic_signed(t115);
+    Diagnostic_signed(t73);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
@@ -583,25 +567,23 @@ begin
   g16 := t116;
   t117 := Int64($0000000000000000);
   t118 := Int64($000000007FFFFFFF);
-  t119 := Subtract_narrow(t117, t118, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
+  t119 := Int64($FFFFFFFF80000001);
   t120 := Int64($0000000000000001);
-  t121 := Subtract_narrow(t119, t120, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
+  t121 := Int64($FFFFFFFF80000000);
   g17 := t121;
-  t122 := g17;
   t123 := Int64($000000007FFFFFFF);
-  t124 := Add_narrow(t122, t123, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
-  t125 := g13;
-  if not (Equal_integer(t124, t125)) then begin
+  t124 := Int64($FFFFFFFFFFFFFFFF);
+  if not (Equal_integer(t124, t73)) then begin
     Diagnostic_text('kava: expect failed (line 44, column 1): got ');
     Diagnostic_signed(t124);
     Diagnostic_text(', expected == ');
-    Diagnostic_signed(t125);
+    Diagnostic_signed(t73);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
   t126 := Int64($000000007FFFFFFF);
   t127 := Int64($0000000000000001);
-  t128 := Subtract_narrow(t126, t127, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
+  t128 := Int64($000000007FFFFFFE);
   t129 := Int64($000000007FFFFFFE);
   if not (Equal_integer(t128, t129)) then begin
     Diagnostic_text('kava: expect failed (line 45, column 1): got ');
@@ -611,9 +593,7 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t130 := g17;
-  t131 := g13;
-  t132 := Remainder_signed(t130, t131, 'kava: division by zero'#10, 1);
+  t132 := Remainder_signed(t121, t73, 'kava: division by zero'#10, 1);
   t133 := Int64($0000000000000000);
   if not (Equal_integer(t132, t133)) then begin
     Diagnostic_text('kava: expect failed (line 46, column 1): got ');
@@ -629,7 +609,7 @@ begin
   g19 := t135;
   t136 := Int64($0000000000000007);
   t137 := Int64($0000000000000003);
-  t138 := Add_u64(t136, t137, 'kava: u64 overflow'#10, 1);
+  t138 := Int64($000000000000000A);
   t139 := Int64($000000000000000A);
   if not (Equal_integer(t138, t139)) then begin
     Diagnostic_text('kava: expect failed (line 50, column 1): got ');
@@ -641,7 +621,7 @@ begin
   end;
   t140 := Int64($0000000000000007);
   t141 := Int64($0000000000000003);
-  t142 := Subtract_u64(t140, t141, 'kava: u64 overflow'#10, 1);
+  t142 := Int64($0000000000000004);
   t143 := Int64($0000000000000004);
   if not (Equal_integer(t142, t143)) then begin
     Diagnostic_text('kava: expect failed (line 51, column 1): got ');
@@ -653,7 +633,7 @@ begin
   end;
   t144 := Int64($0000000000000007);
   t145 := Int64($0000000000000003);
-  t146 := Multiply_u64(t144, t145, 'kava: u64 overflow'#10, 1);
+  t146 := Int64($0000000000000015);
   t147 := Int64($0000000000000015);
   if not (Equal_integer(t146, t147)) then begin
     Diagnostic_text('kava: expect failed (line 52, column 1): got ');
@@ -690,8 +670,8 @@ begin
   t156 := Int64($0000000000000007);
   t157 := Int64($0000000000000003);
   t158 := Int64($0000000000000002);
-  t159 := Multiply_u64(t157, t158, 'kava: u64 overflow'#10, 1);
-  t160 := Add_u64(t156, t159, 'kava: u64 overflow'#10, 1);
+  t159 := Int64($0000000000000006);
+  t160 := Int64($000000000000000D);
   t161 := Int64($000000000000000D);
   if not (Equal_integer(t160, t161)) then begin
     Diagnostic_text('kava: expect failed (line 55, column 1): got ');
@@ -729,7 +709,7 @@ begin
   end;
   t171 := Int64($FFFFFFFFFFFFFFFF);
   t172 := Int64($0000000000000001);
-  t173 := Subtract_u64(t171, t172, 'kava: u64 overflow'#10, 1);
+  t173 := Int64($FFFFFFFFFFFFFFFE);
   t174 := Int64($FFFFFFFFFFFFFFFE);
   if not (Equal_integer(t173, t174)) then begin
     Diagnostic_text('kava: expect failed (line 59, column 1): got ');
@@ -745,7 +725,7 @@ begin
   g22 := t176;
   t177 := Int64($0000000000000007);
   t178 := Int64($0000000000000003);
-  t179 := Add_narrow(t177, t178, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
+  t179 := Int64($000000000000000A);
   t180 := Int64($000000000000000A);
   if not (Equal_integer(t179, t180)) then begin
     Diagnostic_text('kava: expect failed (line 63, column 1): got ');
@@ -757,7 +737,7 @@ begin
   end;
   t181 := Int64($0000000000000007);
   t182 := Int64($0000000000000003);
-  t183 := Subtract_narrow(t181, t182, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
+  t183 := Int64($0000000000000004);
   t184 := Int64($0000000000000004);
   if not (Equal_integer(t183, t184)) then begin
     Diagnostic_text('kava: expect failed (line 64, column 1): got ');
@@ -769,7 +749,7 @@ begin
   end;
   t185 := Int64($0000000000000007);
   t186 := Int64($0000000000000003);
-  t187 := Multiply_narrow(t185, t186, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
+  t187 := Int64($0000000000000015);
   t188 := Int64($0000000000000015);
   if not (Equal_integer(t187, t188)) then begin
     Diagnostic_text('kava: expect failed (line 65, column 1): got ');
@@ -806,8 +786,8 @@ begin
   t197 := Int64($0000000000000007);
   t198 := Int64($0000000000000003);
   t199 := Int64($0000000000000002);
-  t200 := Multiply_narrow(t198, t199, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
-  t201 := Add_narrow(t197, t200, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
+  t200 := Int64($0000000000000006);
+  t201 := Int64($000000000000000D);
   t202 := Int64($000000000000000D);
   if not (Equal_integer(t201, t202)) then begin
     Diagnostic_text('kava: expect failed (line 68, column 1): got ');
@@ -845,7 +825,7 @@ begin
   end;
   t212 := Int64($00000000FFFFFFFF);
   t213 := Int64($0000000000000001);
-  t214 := Subtract_narrow(t212, t213, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
+  t214 := Int64($00000000FFFFFFFE);
   t215 := Int64($00000000FFFFFFFE);
   if not (Equal_integer(t214, t215)) then begin
     Diagnostic_text('kava: expect failed (line 72, column 1): got ');
@@ -863,7 +843,7 @@ begin
   g26 := t218;
   t219 := Int64($00000000000000C8);
   t220 := Int64($0000000000000037);
-  t221 := Add_narrow(t219, t220, Int64($0000000000000000), Int64($00000000000000FF), 'kava: u8 overflow'#10, 1);
+  t221 := Int64($00000000000000FF);
   t222 := Int64($00000000000000FF);
   if not (Equal_integer(t221, t222)) then begin
     Diagnostic_text('kava: expect failed (line 77, column 1): got ');
@@ -875,7 +855,7 @@ begin
   end;
   t223 := Int64($00000000000000C8);
   t224 := Int64($0000000000000037);
-  t225 := Subtract_narrow(t223, t224, Int64($0000000000000000), Int64($00000000000000FF), 'kava: u8 overflow'#10, 1);
+  t225 := Int64($0000000000000091);
   t226 := Int64($0000000000000091);
   if not (Equal_integer(t225, t226)) then begin
     Diagnostic_text('kava: expect failed (line 78, column 1): got ');
@@ -911,7 +891,7 @@ begin
   end;
   t235 := Int64($0000000000000037);
   t236 := Int64($0000000000000004);
-  t237 := Multiply_narrow(t235, t236, Int64($0000000000000000), Int64($00000000000000FF), 'kava: u8 overflow'#10, 1);
+  t237 := Int64($00000000000000DC);
   t238 := Int64($00000000000000DC);
   if not (Equal_integer(t237, t238)) then begin
     Diagnostic_text('kava: expect failed (line 81, column 1): got ');
@@ -925,7 +905,7 @@ begin
   g27 := t239;
   t240 := Int64($00000000000000FF);
   t241 := Int64($0000000000000001);
-  t242 := Subtract_narrow(t240, t241, Int64($0000000000000000), Int64($00000000000000FF), 'kava: u8 overflow'#10, 1);
+  t242 := Int64($00000000000000FE);
   t243 := Int64($00000000000000FE);
   if not (Equal_integer(t242, t243)) then begin
     Diagnostic_text('kava: expect failed (line 83, column 1): got ');

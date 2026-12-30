@@ -23,6 +23,5 @@ begin
   t3 := Int64($0000000000010000);
   t4 := Multiply_narrow(t2, t3, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
   g1 := t4;
-  t5 := g1;
-  Print_unsigned_newline(t5);
+  Print_unsigned_newline(t4);
 end.

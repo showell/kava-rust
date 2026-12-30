@@ -205,9 +205,8 @@ begin
     t51 := t50;
   end;
   Print_signed_newline(t51);
-  t52 := g2;
   t53 := Int64($3FF0000000000000);
-  if Less_f64(t52, t53) then begin
+  if Less_f64(t4, t53) then begin
     t54 := Int64($0000000000000001);
     t56 := t54;
   end else begin
@@ -215,9 +214,8 @@ begin
     t56 := t55;
   end;
   Print_signed_newline(t56);
-  t57 := g2;
   t58 := Int64($3FF0000000000000);
-  if Less_equal_f64(t57, t58) then begin
+  if Less_equal_f64(t4, t58) then begin
     t59 := Int64($0000000000000001);
     t61 := t59;
   end else begin
@@ -225,9 +223,8 @@ begin
     t61 := t60;
   end;
   Print_signed_newline(t61);
-  t62 := g2;
   t63 := Int64($3FF0000000000000);
-  if Greater_f64(t62, t63) then begin
+  if Greater_f64(t4, t63) then begin
     t64 := Int64($0000000000000001);
     t66 := t64;
   end else begin
@@ -235,9 +232,8 @@ begin
     t66 := t65;
   end;
   Print_signed_newline(t66);
-  t67 := g2;
   t68 := Int64($3FF0000000000000);
-  if Greater_equal_f64(t67, t68) then begin
+  if Greater_equal_f64(t4, t68) then begin
     t69 := Int64($0000000000000001);
     t71 := t69;
   end else begin
@@ -245,9 +241,7 @@ begin
     t71 := t70;
   end;
   Print_signed_newline(t71);
-  t72 := g2;
-  t73 := g2;
-  if Equal_f64(t72, t73) then begin
+  if Equal_f64(t4, t4) then begin
     t74 := Int64($0000000000000001);
     t76 := t74;
   end else begin
@@ -255,9 +249,7 @@ begin
     t76 := t75;
   end;
   Print_signed_newline(t76);
-  t77 := g2;
-  t78 := g2;
-  if Not_equal_f64(t77, t78) then begin
+  if Not_equal_f64(t4, t4) then begin
     t79 := Int64($0000000000000001);
     t81 := t79;
   end else begin

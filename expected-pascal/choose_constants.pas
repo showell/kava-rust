@@ -70,8 +70,7 @@ begin
     t5 := t4;
   end;
   l2 := t5;
-  t6 := l2;
-  Print_signed_newline(t6);
+  Print_signed_newline(t5);
   t7 := l0;
   t8 := l1;
   if Less_equal_signed(t7, t8) then begin
@@ -82,8 +81,7 @@ begin
     t11 := t10;
   end;
   l2 := t11;
-  t12 := l2;
-  Print_signed_newline(t12);
+  Print_signed_newline(t11);
   t13 := l0;
   t14 := l1;
   if Greater_signed(t13, t14) then begin
@@ -94,8 +92,7 @@ begin
     t17 := t16;
   end;
   l2 := t17;
-  t18 := l2;
-  Print_signed_newline(t18);
+  Print_signed_newline(t17);
   t19 := l0;
   t20 := l1;
   if Greater_equal_signed(t19, t20) then begin
@@ -106,8 +103,7 @@ begin
     t23 := t22;
   end;
   l2 := t23;
-  t24 := l2;
-  Print_signed_newline(t24);
+  Print_signed_newline(t23);
   t25 := l0;
   t26 := l1;
   if Equal_integer(t25, t26) then begin
@@ -118,8 +114,7 @@ begin
     t29 := t28;
   end;
   l2 := t29;
-  t30 := l2;
-  Print_signed_newline(t30);
+  Print_signed_newline(t29);
   t31 := l0;
   t32 := l1;
   if Not_equal_integer(t31, t32) then begin
@@ -130,8 +125,7 @@ begin
     t35 := t34;
   end;
   l2 := t35;
-  t36 := l2;
-  Print_signed_newline(t36);
+  Print_signed_newline(t35);
   Leave_call;
 end;
 
@@ -189,8 +183,7 @@ begin
     t5 := t4;
   end;
   l2 := t5;
-  t6 := l2;
-  Print_unsigned_newline(t6);
+  Print_unsigned_newline(t5);
   t7 := l0;
   t8 := l1;
   if Less_equal_unsigned(t7, t8) then begin
@@ -201,8 +194,7 @@ begin
     t11 := t10;
   end;
   l2 := t11;
-  t12 := l2;
-  Print_unsigned_newline(t12);
+  Print_unsigned_newline(t11);
   t13 := l0;
   t14 := l1;
   if Greater_unsigned(t13, t14) then begin
@@ -213,8 +205,7 @@ begin
     t17 := t16;
   end;
   l2 := t17;
-  t18 := l2;
-  Print_unsigned_newline(t18);
+  Print_unsigned_newline(t17);
   t19 := l0;
   t20 := l1;
   if Greater_equal_unsigned(t19, t20) then begin
@@ -225,8 +216,7 @@ begin
     t23 := t22;
   end;
   l2 := t23;
-  t24 := l2;
-  Print_unsigned_newline(t24);
+  Print_unsigned_newline(t23);
   t25 := l0;
   t26 := l1;
   if Equal_integer(t25, t26) then begin
@@ -237,8 +227,7 @@ begin
     t29 := t28;
   end;
   l2 := t29;
-  t30 := l2;
-  Print_unsigned_newline(t30);
+  Print_unsigned_newline(t29);
   t31 := l0;
   t32 := l1;
   if Not_equal_integer(t31, t32) then begin
@@ -249,8 +238,7 @@ begin
     t35 := t34;
   end;
   l2 := t35;
-  t36 := l2;
-  Print_unsigned_newline(t36);
+  Print_unsigned_newline(t35);
   Leave_call;
 end;
 
@@ -298,7 +286,7 @@ begin
   g4 := t4;
   t5 := Int64($0000000000000000);
   t6 := Int64($0000000000000005);
-  t7 := Subtract_i64(t5, t6, 'kava: i64 overflow'#10, 1);
+  t7 := Int64($FFFFFFFFFFFFFFFB);
   g5 := t7;
   t8 := Int64($0000000000000001);
   g6 := t8;

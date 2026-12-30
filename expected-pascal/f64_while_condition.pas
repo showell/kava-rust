@@ -29,7 +29,6 @@ begin
     t5 := Int64($4000000000000000);
     t6 := Multiply_f64(t4, t5);
     g1 := t6;
-    t7 := g1;
-    Print_f64_newline(t7);
+    Print_f64_newline(t6);
   end;
 end.

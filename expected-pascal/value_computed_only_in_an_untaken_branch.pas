@@ -33,16 +33,14 @@ begin
   t3 := l0;
   t4 := Int64($0000000000000000);
   if Greater_signed(t3, t4) then begin
-    t5 := l1;
     t6 := g0;
-    t7 := Multiply_i64(t5, t6, 'kava: i64 overflow'#10, 1);
+    t7 := Multiply_i64(t1, t6, 'kava: i64 overflow'#10, 1);
     l2 := t7;
   end else begin
   end;
   t8 := l2;
-  t9 := l1;
   t10 := g0;
-  t11 := Multiply_i64(t9, t10, 'kava: i64 overflow'#10, 1);
+  t11 := Multiply_i64(t1, t10, 'kava: i64 overflow'#10, 1);
   t12 := Add_i64(t8, t11, 'kava: i64 overflow'#10, 1);
   Leave_call;
   Result := t12;

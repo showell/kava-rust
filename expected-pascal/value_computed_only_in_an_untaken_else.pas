@@ -37,15 +37,13 @@ begin
     t5 := Int64($0000000000000001);
     l2 := t5;
   end else begin
-    t6 := l1;
     t7 := g0;
-    t8 := Multiply_i64(t6, t7, 'kava: i64 overflow'#10, 1);
+    t8 := Multiply_i64(t1, t7, 'kava: i64 overflow'#10, 1);
     l2 := t8;
   end;
   t9 := l2;
-  t10 := l1;
   t11 := g0;
-  t12 := Multiply_i64(t10, t11, 'kava: i64 overflow'#10, 1);
+  t12 := Multiply_i64(t1, t11, 'kava: i64 overflow'#10, 1);
   t13 := Add_i64(t9, t12, 'kava: i64 overflow'#10, 1);
   Leave_call;
   Result := t13;

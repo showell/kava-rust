@@ -23,6 +23,5 @@ begin
   t3 := Int64($0000000000000001);
   t4 := Subtract_u64(t2, t3, 'kava: u64 overflow'#10, 1);
   g1 := t4;
-  t5 := g1;
-  Print_unsigned_newline(t5);
+  Print_unsigned_newline(t4);
 end.

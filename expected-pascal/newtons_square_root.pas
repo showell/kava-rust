@@ -46,8 +46,7 @@ begin
     t10 := Divide_f64(t8, t9);
     t11 := Add_f64(t7, t10);
     g1 := t11;
-    t12 := g1;
-    Print_f64_newline(t12);
+    Print_f64_newline(t11);
     t13 := g2;
     t14 := Int64($0000000000000001);
     t15 := Add_i64(t13, t14, 'kava: i64 overflow'#10, 1);

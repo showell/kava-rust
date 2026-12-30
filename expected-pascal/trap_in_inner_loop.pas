@@ -42,16 +42,14 @@ begin
   g1 := t4;
   while True do begin
     t5 := g0;
-    t6 := g1;
-    if not (Less_signed(t5, t6)) then Break;
+    if not (Less_signed(t5, t4)) then Break;
     t7 := Int64($0000000000000000);
     g2 := t7;
     t8 := Length(Int64($0000000000000000));
     g3 := t8;
     while True do begin
       t9 := g2;
-      t10 := g3;
-      if not (Less_signed(t9, t10)) then Break;
+      if not (Less_signed(t9, t8)) then Break;
       t11 := g0;
       t12 := g2;
       t13 := Add_i64(t11, t12, 'kava: i64 overflow'#10, 1);

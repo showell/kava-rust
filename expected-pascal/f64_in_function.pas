@@ -22,20 +22,15 @@ begin
   Enter_call(1000, 'kava: call stack too deep'#10, 1);
   t0 := Int64($3FF0000000000000);
   l0 := t0;
-  t1 := l0;
-  l1 := t1;
-  t2 := l1;
+  l1 := t0;
   t3 := Int64($4000000000000000);
-  t4 := Divide_f64(t2, t3);
+  t4 := Divide_f64(t0, t3);
   l1 := t4;
-  t5 := l1;
-  Print_f64_newline(t5);
-  t6 := l1;
+  Print_f64_newline(t4);
   t7 := Int64($4000000000000000);
-  t8 := Divide_f64(t6, t7);
+  t8 := Divide_f64(t4, t7);
   l1 := t8;
-  t9 := l1;
-  Print_f64_newline(t9);
+  Print_f64_newline(t8);
   Leave_call;
 end;
 

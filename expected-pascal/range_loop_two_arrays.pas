@@ -38,8 +38,7 @@ begin
   l1 := t1;
   while True do begin
     t2 := l0;
-    t3 := l1;
-    if not (Less_signed(t2, t3)) then Break;
+    if not (Less_signed(t2, t1)) then Break;
     t4 := l0;
     t5 := l0;
     t6 := Index(a1, t5, 'kava: index out of bounds'#10, 1);
@@ -144,8 +143,7 @@ begin
   g7 := t25;
   while True do begin
     t26 := g6;
-    t27 := g7;
-    if not (Less_signed(t26, t27)) then Break;
+    if not (Less_signed(t26, t25)) then Break;
     t28 := g5;
     t29 := g6;
     t30 := Index(Int64($0000000000000000), t29, 'kava: index out of bounds'#10, 1);

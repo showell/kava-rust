@@ -56,8 +56,7 @@ begin
     t6 := Remainder_signed(t4, t5, 'kava: division by zero'#10, 1);
     l4 := t6;
     t7 := l2;
-    t8 := l4;
-    t9 := Add_i64(t7, t8, 'kava: i64 overflow'#10, 1);
+    t9 := Add_i64(t7, t6, 'kava: i64 overflow'#10, 1);
     l2 := t9;
     t10 := l3;
     t11 := Int64($000000000000000A);
@@ -75,8 +74,7 @@ begin
     t18 := Remainder_signed(t16, t17, 'kava: division by zero'#10, 1);
     l5 := t18;
     t19 := l2;
-    t20 := l5;
-    t21 := Add_i64(t19, t20, 'kava: i64 overflow'#10, 1);
+    t21 := Add_i64(t19, t18, 'kava: i64 overflow'#10, 1);
     l2 := t21;
     t22 := l3;
     t23 := Int64($000000000000000A);
@@ -114,8 +112,7 @@ begin
   t2 := Int64($0000000000000038);
   t3 := f0(t1, t2);
   g1 := t3;
-  t4 := g1;
-  Print_signed_newline(t4);
+  Print_signed_newline(t3);
   t5 := Int64($0000000000000003);
   g2 := t5;
   while True do begin
@@ -126,8 +123,7 @@ begin
     t9 := Int64($000000000000000A);
     t10 := Multiply_i64(t8, t9, 'kava: i64 overflow'#10, 1);
     g3 := t10;
-    t11 := g3;
-    Print_signed_newline(t11);
+    Print_signed_newline(t10);
     t12 := g2;
     t13 := Int64($0000000000000001);
     t14 := Subtract_i64(t12, t13, 'kava: i64 overflow'#10, 1);

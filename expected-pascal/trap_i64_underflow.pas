@@ -25,16 +25,13 @@ begin
   g0 := t0;
   t1 := Int64($0000000000000000);
   t2 := Int64($7FFFFFFFFFFFFFFF);
-  t3 := Subtract_i64(t1, t2, 'kava: i64 overflow'#10, 1);
+  t3 := Int64($8000000000000001);
   t4 := Int64($0000000000000001);
-  t5 := Subtract_i64(t3, t4, 'kava: i64 overflow'#10, 1);
+  t5 := Int64($8000000000000000);
   g1 := t5;
-  t6 := g1;
-  Print_signed_newline(t6);
-  t7 := g1;
+  Print_signed_newline(t5);
   t8 := Int64($0000000000000001);
-  t9 := Subtract_i64(t7, t8, 'kava: i64 overflow'#10, 1);
+  t9 := Subtract_i64(t5, t8, 'kava: i64 overflow'#10, 1);
   g2 := t9;
-  t10 := g2;
-  Print_signed_newline(t10);
+  Print_signed_newline(t9);
 end.

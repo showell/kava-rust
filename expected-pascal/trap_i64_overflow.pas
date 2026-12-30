@@ -23,6 +23,5 @@ begin
   t3 := Int64($0000000000000001);
   t4 := Add_i64(t2, t3, 'kava: i64 overflow'#10, 1);
   g1 := t4;
-  t5 := g1;
-  Print_signed_newline(t5);
+  Print_signed_newline(t4);
 end.

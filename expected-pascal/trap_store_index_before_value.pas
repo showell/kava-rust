@@ -24,11 +24,7 @@ begin
   g0 := t1;
   t2 := Int64($0000000000000000);
   g1 := t2;
-  t3 := g0;
-  t4 := g0;
-  t5 := Add_i64(t3, t4, 'kava: i64 overflow'#10, 1);
-  t6 := g0;
-  t7 := g1;
-  t8 := Divide_signed(t6, t7, Int64($8000000000000000), 'kava: i64 overflow'#10, 1, 'kava: division by zero'#10, 1);
+  t5 := Add_i64(t1, t1, 'kava: i64 overflow'#10, 1);
+  t8 := Divide_signed(t1, t2, Int64($8000000000000000), 'kava: i64 overflow'#10, 1, 'kava: division by zero'#10, 1);
   Assign_index(Int64($0000000000000000), t5, t8, 'kava: index out of bounds'#10, 1);
 end.

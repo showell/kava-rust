@@ -44,8 +44,7 @@ begin
   l4 := t2;
   while True do begin
     t3 := l3;
-    t4 := l4;
-    if not (Less_signed(t3, t4)) then Break;
+    if not (Less_signed(t3, t2)) then Break;
     t5 := l3;
     t6 := l1;
     if not (Less_signed(t5, t6)) then begin
@@ -60,11 +59,10 @@ begin
     t8 := l3;
     t9 := Add_i64(t7, t8, 'kava: i64 overflow'#10, 1);
     l2 := t9;
-    t10 := l2;
     t11 := l0;
-    if not (Greater_equal_signed(t10, t11)) then begin
+    if not (Greater_equal_signed(t9, t11)) then begin
       Diagnostic_text('kava: expect failed (line 8, column 5): got ');
-      Diagnostic_signed(t10);
+      Diagnostic_signed(t9);
       Diagnostic_text(', expected >= ');
       Diagnostic_signed(t11);
       Diagnostic_text(#10);
@@ -117,18 +115,14 @@ begin
   g0 := t3;
   t4 := Int64($0000000000000002);
   g1 := t4;
-  t5 := g0;
-  t6 := g1;
-  if not (Greater_signed(t5, t6)) then begin
+  if not (Greater_signed(t3, t4)) then begin
     Diagnostic_text('kava: expect failed (line 16, column 1): got ');
-    Diagnostic_signed(t5);
+    Diagnostic_signed(t3);
     Diagnostic_text(', expected > ');
-    Diagnostic_signed(t6);
+    Diagnostic_signed(t4);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t7 := g0;
-  t8 := g1;
-  t9 := Add_i64(t7, t8, 'kava: i64 overflow'#10, 1);
+  t9 := Int64($000000000000002A);
   Print_signed_newline(t9);
 end.

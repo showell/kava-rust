@@ -62,17 +62,14 @@ begin
   l4 := t3;
   while True do begin
     t4 := l3;
-    t5 := l4;
-    if not (Less_signed(t4, t5)) then Break;
+    if not (Less_signed(t4, t3)) then Break;
     t6 := l3;
     t7 := Int64($0000000000000002);
     t8 := Multiply_i64(t6, t7, 'kava: i64 overflow'#10, 1);
     l5 := t8;
-    t9 := l5;
-    l2 := t9;
+    l2 := t8;
     t10 := l1;
-    t11 := l5;
-    t12 := Add_i64(t10, t11, 'kava: i64 overflow'#10, 1);
+    t12 := Add_i64(t10, t8, 'kava: i64 overflow'#10, 1);
     l1 := t12;
     t13 := l3;
     t14 := Int64($0000000000000001);
@@ -85,15 +82,13 @@ begin
   l7 := t17;
   while True do begin
     t18 := l6;
-    t19 := l7;
-    if not (Less_signed(t18, t19)) then Break;
+    if not (Less_signed(t18, t17)) then Break;
     t20 := l6;
     t21 := Int64($0000000000000003);
     t22 := Multiply_i64(t20, t21, 'kava: i64 overflow'#10, 1);
     l8 := t22;
     t23 := l1;
-    t24 := l8;
-    t25 := Add_i64(t23, t24, 'kava: i64 overflow'#10, 1);
+    t25 := Add_i64(t23, t22, 'kava: i64 overflow'#10, 1);
     l1 := t25;
     t26 := l6;
     t27 := Int64($0000000000000001);
