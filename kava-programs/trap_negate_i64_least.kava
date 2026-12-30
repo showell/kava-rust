@@ -1,0 +1,6 @@
+// Negating i64's least value traps, as 0 - x would: its negation is past the
+// largest i64.
+const LEAST: i64 = -9223372036854775808;
+const ONE: i64 = 1;
+print_line(-ONE);
+print_line(-LEAST);

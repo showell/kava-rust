@@ -1,0 +1,12 @@
+// A bounds check inside a branch covers nothing after it: pick(2, 0) skips
+// the branch, so a[k] after it is checked there, and traps.
+const a: i64[] = [1, 2];
+function pick(k: i64, inside: i64): i64 {
+  let found: i64 = 0;
+  if (inside > 0) {
+    found = a[k];
+  }
+  return found + a[k];
+}
+print_line(pick(1, 1));
+print_line(pick(2, 0));

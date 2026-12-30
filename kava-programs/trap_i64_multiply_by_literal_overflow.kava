@@ -1,0 +1,4 @@
+// A product with a literal on its right traps on overflow as any product does.
+const big: i64 = 4611686018427387904;
+print_line(big * 1);
+print_line(big * 2);

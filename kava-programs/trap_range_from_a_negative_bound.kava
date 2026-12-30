@@ -1,0 +1,6 @@
+// A range from below zero indexes below zero: its first index traps on every
+// target, so a negative bound proves no index in bounds.
+const a: i64[] = [10, 20, 30];
+for (const i of range(-1, a.length)) {
+  print_line(a[i]);
+}

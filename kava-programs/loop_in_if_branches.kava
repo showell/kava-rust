@@ -1,0 +1,41 @@
+// loop_in_if_branches: a loop stands in an if's branches, as any step does,
+// in main and in a function, where a branch's loop takes frame slots of its
+// own beside the locals bound after the if.
+const THREE: i64 = 3;
+const a: i64 = 1;
+let w: i64 = 0;
+if (a < 2) {
+  for (const i of range(0, THREE)) {
+    print_line(i);
+  }
+} else {
+  print_line(a);
+}
+if (a > 2) {
+  print_line(a);
+} else {
+  while (w < THREE) {
+    print_line(w);
+    w = w + 1;
+  }
+}
+print_line(w);
+
+function sum_below(n: i64): i64 {
+  let total: i64 = 0;
+  if (n > 0) {
+    for (const i of range(0, n)) {
+      const doubled: i64 = i + i;
+      total = total + doubled;
+    }
+  } else {
+    for (const j of range(n, 0)) {
+      total = total - j;
+    }
+  }
+  const result: i64 = total;
+  return result;
+}
+// 0 + 2 + 4, then -(-2) - (-1).
+print_line(sum_below(THREE));
+print_line(sum_below(-2));

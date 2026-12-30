@@ -1,0 +1,11 @@
+// An index plus a small constant, after the index's bounds check passed,
+// needs no overflow check of its own and is still the sum: at + 1 after
+// xs[at] is 3. at is read from an array, so it stays unknown when
+// after_reading is inlined.
+const items: i64[] = [5, 6, 7];
+const places: i64[] = [2];
+function after_reading(xs: i64[], at: i64): i64 {
+  print_line(xs[at]);
+  return at + 1;
+}
+print_line(after_reading(items, places[0]));

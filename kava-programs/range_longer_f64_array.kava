@@ -1,0 +1,13 @@
+// A range over an i64[]'s length that indexes an f64[] runs behind a guard,
+// weights.length >= counts.length; here the guard holds, and the loop reads
+// and stores the f64[].
+const counts: i64[] = [1, 2, 3];
+const weights: f64[] = [0.5, 0.25, 2.0, 8.0];
+let total: f64 = 0.0;
+for (const i of range(0, counts.length)) {
+  total = total + to_f64(counts[i]) * weights[i];
+  weights[i] = weights[i] + 1.0;
+}
+print_line(total);
+print_line(weights[0]);
+print_line(weights[3]);

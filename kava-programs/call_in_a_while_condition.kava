@@ -1,0 +1,11 @@
+// A call in a while condition runs on every test of the condition, inlined
+// or not: loud prints 2 each time the condition is tested, three times for i
+// at 0, 1 and 2, where a call hoisted out of the loop would print it once.
+function loud(n: i64): i64 {
+  print_line(n);
+  return n;
+}
+let i: i64 = 0;
+while (i < loud(2)) {
+  i = i + 1;
+}

@@ -1,0 +1,14 @@
+// push_order: a push evaluates its value before it reads the array, so
+// the push inside f lands before the push of f's value.
+const xs: i64[] = [1];
+
+function f(): i64 {
+  xs.push(7);
+  return 8;
+}
+
+xs.push(f());
+print_line(xs.length);
+print_line(xs[0]);
+print_line(xs[1]);
+print_line(xs[2]);

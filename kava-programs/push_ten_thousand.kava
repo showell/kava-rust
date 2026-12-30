@@ -1,0 +1,13 @@
+// push_ten_thousand: one i64[] pushed from empty to 10000 elements, each its
+// own index, then summed.
+const COUNT: i64 = 10000;
+const xs: i64[] = [];
+for (const i of range(0, COUNT)) {
+  xs.push(i);
+}
+let sum: i64 = 0;
+for (const i of range(0, xs.length)) {
+  sum = sum + xs[i];
+}
+print_line(xs.length);
+print_line(sum);

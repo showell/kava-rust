@@ -1,0 +1,14 @@
+// u32_boundaries: u32 add, subtract and multiply landing exactly on 0 and on
+// the largest u32, none of which traps.
+const most: u32 = 4294967295;
+const below_most: u32 = 4294967294;
+const zero: u32 = 0;
+const low: u32 = 65535;
+const high: u32 = 65537;
+print_line(below_most + 1);
+print_line(most - most);
+print_line(low * high);
+print_line(most * 1);
+print_line(zero * most);
+print_line(most - zero);
+print_line(zero + zero);

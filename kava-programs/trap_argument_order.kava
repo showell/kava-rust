@@ -1,0 +1,9 @@
+// Arguments are evaluated left to right, so when two would trap, the first
+// one's trap is the one reported.
+function first(a: u8, b: u8): u8 {
+  return a;
+}
+const big: u8 = 255;
+const zero: u8 = 0;
+print_line(first(big, zero));
+print_line(first(big + 1, big / zero));

@@ -1,0 +1,17 @@
+// expect_local_sides: expects whose expected side is a local, a literal or a
+// const, in a loop, after it and in main.
+function guarded(a: i64, b: i64): i64 {
+  let sum: i64 = 0;
+  for (const i of range(a, b)) {
+    expect i < b;
+    sum = sum + i;
+    expect sum >= a;
+  }
+  expect sum > 0;
+  return sum + a + b;
+}
+print_line(guarded(2, 5));
+const x: i64 = 40;
+const y: i64 = 2;
+expect x > y;
+print_line(x + y);

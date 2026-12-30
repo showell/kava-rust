@@ -1,0 +1,29 @@
+// loops_three_deep: three range loops, each indexing an array by its own
+// counter under another array's length, so each is guarded; then a while
+// inside a range inside a while.
+const xs: i64[] = [0, 0];
+const hundreds: i64[] = [100, 200];
+const tens: i64[] = [10, 20];
+const ones: i64[] = [1, 2];
+for (const i of range(0, xs.length)) {
+  for (const j of range(0, xs.length)) {
+    for (const k of range(0, xs.length)) {
+      print_line(hundreds[i] + tens[j] + ones[k]);
+    }
+  }
+}
+
+let n: i64 = 0;
+let m: i64 = 0;
+let count: i64 = 0;
+while (n < 2) {
+  for (const i of range(0, n + 1)) {
+    m = 0;
+    while (m < i + 1) {
+      count = count + 1;
+      m = m + 1;
+    }
+  }
+  n = n + 1;
+}
+print_line(count);

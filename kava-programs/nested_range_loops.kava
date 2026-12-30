@@ -1,0 +1,11 @@
+// nested_range_loops: a range loop inside a range loop, a multiplication
+// table; the outer body goes on after its inner loop ends.
+const FOUR: i64 = 4;
+const TEN: i64 = 10;
+for (const i of range(1, FOUR)) {
+  for (const j of range(1, FOUR)) {
+    const product: i64 = i * j;
+    print_line(product);
+  }
+  print_line(i * TEN);
+}

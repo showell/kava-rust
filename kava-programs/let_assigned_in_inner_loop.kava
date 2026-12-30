@@ -1,0 +1,9 @@
+// A let that only an inner loop assigns is assigned all the same.
+const THREE: i64 = 3;
+let last: i64 = 0;
+for (const i of range(0, THREE)) {
+  for (const j of range(0, i)) {
+    last = i * THREE + j;
+  }
+}
+print_line(last);

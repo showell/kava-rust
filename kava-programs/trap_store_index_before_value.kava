@@ -1,0 +1,6 @@
+// trap_store_index_before_value: a[i] = v evaluates i before v, so the
+// index's overflow traps before the value's division by zero.
+const a: i64[] = [1];
+const big: i64 = 5000000000000000000;
+const zero: i64 = 0;
+a[big + big] = big / zero;

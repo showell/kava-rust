@@ -1,0 +1,39 @@
+// range_lengths_change: a body that pushes, runs a function that pushes, or
+// binds a const to a call that pushes still reads each array's current
+// elements.
+const TEN: i64 = 10;
+const THREE: i64 = 3;
+
+const xs: i64[] = [1, 2];
+for (const i of range(0, xs.length)) {
+  xs.push(xs[i] * TEN);
+  xs[i] = xs[i] + 1;
+}
+for (const i of range(0, xs.length)) {
+  print_line(xs[i]);
+}
+
+function grow(a: i64[]): void {
+  a.push(a.length);
+}
+const ys: i64[] = [7];
+for (const i of range(0, THREE)) {
+  grow(ys);
+  ys[i] = ys[i] + 1;
+}
+for (const i of range(0, ys.length)) {
+  print_line(ys[i]);
+}
+
+function grown(a: i64[]): i64 {
+  a.push(a.length);
+  return a.length;
+}
+const zs: i64[] = [5];
+for (const i of range(0, THREE)) {
+  const n: i64 = grown(zs);
+  zs[i] = zs[i] + n;
+}
+for (const i of range(0, zs.length)) {
+  print_line(zs[i]);
+}

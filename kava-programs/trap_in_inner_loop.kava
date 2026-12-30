@@ -1,0 +1,8 @@
+// An index past the end traps inside an inner loop, after what the passes
+// before it printed.
+const xs: i64[] = [1, 2, 3];
+for (const i of range(0, xs.length)) {
+  for (const j of range(0, xs.length)) {
+    print_line(xs[i + j]);
+  }
+}

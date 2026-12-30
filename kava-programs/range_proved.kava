@@ -1,0 +1,24 @@
+// range_proved: x[i] under range(0, x.length), and b[i] under
+// range(a.length, b.length), each read and stored.
+const TEN: i64 = 10;
+const xs: i64[] = [1, 2, 3];
+for (const i of range(0, xs.length)) {
+  xs[i] = xs[i] * TEN;
+}
+print_line(xs[0] + xs[1] + xs[2]);
+
+const a: i64[] = [1, 2];
+const b: i64[] = [5, 6, 7, 8];
+for (const i of range(a.length, b.length)) {
+  b[i] = b[i] + i;
+  print_line(b[i]);
+}
+
+function total(x: i64[]): i64 {
+  let sum: i64 = 0;
+  for (const i of range(0, x.length)) {
+    sum = sum + x[i];
+  }
+  return sum;
+}
+print_line(total(b));

@@ -1,0 +1,28 @@
+// Bubble sort: ten numbers sorted in place, one pass at a time.
+const NUMBERS: i64[] = [5, 3, 9, 1, 7, 2, 8, 6, 4, 0];
+
+function pass(a: i64[]): i64 {
+  let swaps: i64 = 0;
+  let i: i64 = 1;
+  while (i < a.length) {
+    const left: i64 = a[i - 1];
+    const right: i64 = a[i];
+    if (left > right) {
+      a[i - 1] = right;
+      a[i] = left;
+      swaps = swaps + 1;
+    }
+    i = i + 1;
+  }
+  return swaps;
+}
+
+let swapped: i64 = pass(NUMBERS);
+while (swapped > 0) {
+  swapped = pass(NUMBERS);
+}
+let k: i64 = 0;
+while (k < NUMBERS.length) {
+  print_line(NUMBERS[k]);
+  k = k + 1;
+}

@@ -1,0 +1,4 @@
+// Steve, 12-26: "full 64-bit i64, trap on overflow", for literals as for any
+// value: top + 1 is past i64's largest.
+const top: i64 = 9223372036854775807;
+print_line(top + 1);

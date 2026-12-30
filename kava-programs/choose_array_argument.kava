@@ -1,0 +1,32 @@
+// choose_array_argument: `?:` chooses which array a call borrows. Each
+// pass of the loop takes the other branch, to a function that reads and
+// one that pushes; then a nested choice, and a choice between parameters.
+const xs: i64[] = [10];
+const ys: i64[] = [20];
+const zs: i64[] = [30];
+
+function last(a: i64[]): i64 {
+  return a[a.length - 1];
+}
+
+function grow(a: i64[], v: i64): void {
+  a.push(v);
+}
+
+let pass: i64 = 0;
+while (pass < 2) {
+  print_line(last(pass == 0 ? xs : ys));
+  grow(pass == 0 ? xs : ys, pass);
+  pass = pass + 1;
+}
+print_line(xs.length);
+print_line(last(xs));
+print_line(ys.length);
+print_line(last(ys));
+print_line(last(pass == 0 ? xs : pass == 1 ? ys : zs));
+
+function later(a: i64[], b: i64[], k: i64): i64 {
+  return last(k == 0 ? a : b);
+}
+print_line(later(xs, zs, 1));
+print_line(later(xs, zs, 0));

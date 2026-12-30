@@ -1,0 +1,21 @@
+// range_return_after_push: a return value inside a range loop that calls a
+// function which pushes, then reads the array: the read sees the grown
+// array.
+function grow(a: i64[]): i64 {
+  a.push(7);
+  a[0] = 99;
+  return 1;
+}
+
+function first(a: i64[]): i64 {
+  for (const i of range(0, a.length)) {
+    print_line(a[i]);
+    if (i == 0) {
+      return grow(a) + a[0];
+    }
+  }
+  return 0;
+}
+
+const xs: i64[] = [5];
+print_line(first(xs));

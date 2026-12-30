@@ -1,0 +1,9 @@
+// Arithmetic: change a and b, and see what each operator gives.
+const a: i64 = 17;
+const b: i64 = 5;
+print_line(a + b);
+print_line(a - b);
+print_line(a * b);
+print_line(a / b);
+print_line(a % b);
+print_line(b - a);

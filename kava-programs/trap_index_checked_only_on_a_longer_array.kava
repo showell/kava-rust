@@ -1,0 +1,11 @@
+// A bounds check on one array covers no other: k = 2 is in a's bounds and past
+// b's, so b[k] traps after a[k] passed.
+const indexes: i64[] = [2];
+const a: i64[] = [1, 2, 3];
+const b: i64[] = [1, 2];
+function both(): i64 {
+  const k: i64 = indexes[0];
+  return a[k] + b[k];
+}
+print_line(a[indexes[0]]);
+print_line(both());

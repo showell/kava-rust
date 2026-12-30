@@ -1,0 +1,8 @@
+// A ternary's branches take the type the ternary is checked against, so a
+// branch may be a bare 0, 1 or 2.
+function positive(n: i64): i64 {
+  return n < 1 ? 0 : 1;
+}
+const zero: i64 = 0;
+print_line(positive(zero));
+print_line(positive(2));

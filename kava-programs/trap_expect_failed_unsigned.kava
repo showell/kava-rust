@@ -1,0 +1,3 @@
+const big: u64 = 18446744073709551615;
+const one: u64 = 1;
+expect big < 1;

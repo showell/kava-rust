@@ -1,0 +1,6 @@
+// Negating i32's least value traps, as 0 - x would: its negation is past the
+// largest i32.
+const LEAST: i32 = -2147483648;
+const ONE: i32 = 1;
+print_line(-ONE);
+print_line(-LEAST);

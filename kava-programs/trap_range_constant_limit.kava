@@ -1,0 +1,6 @@
+// x[i] under range(0, five) stays checked, so it traps once i passes x's end.
+const five: i64 = 5;
+const x: i64[] = [1, 2, 3];
+for (const i of range(0, five)) {
+  print_line(x[i]);
+}

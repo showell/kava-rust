@@ -1,0 +1,7 @@
+// trap_one_past_deepest: deepest.kava's recursion one call deeper, 1001
+// calls, traps with the call-depth trap on every target, so the limit is
+// exactly 1000 calls.
+function depth(n: i64): i64 {
+  return n < 2 ? 1 : 1 + depth(n - 1);
+}
+print_line(depth(1001));

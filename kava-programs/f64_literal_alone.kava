@@ -1,0 +1,7 @@
+// A literal standing alone as a whole value is fine where its type is known,
+// and an f64 literal is typed: print_line(2.5) and expect x == 2.5 are kava,
+// while print_line(3) is refused.
+const x: f64 = 2.5;
+print_line(2.5);
+expect x == 2.5;
+print_line(x);

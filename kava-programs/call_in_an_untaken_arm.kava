@@ -1,0 +1,9 @@
+// A call in a ?: arm runs only when its arm is taken, inlined or not: loud
+// prints what it gives, and its one call is in the arm this program never
+// takes, so only the other arm's 2 is printed.
+function loud(n: i64): i64 {
+  print_line(n);
+  return n;
+}
+const pick: i64 = 1;
+print_line(pick == 1 ? 2 : loud(9));

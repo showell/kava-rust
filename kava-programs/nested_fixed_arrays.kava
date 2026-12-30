@@ -1,0 +1,17 @@
+// nested_fixed_arrays: inner loops of a loop whose lengths are fixed index
+// the arrays it reads, xs, and arrays of their own, ys and zs; the outer
+// loop reads xs again after them.
+const xs: i64[] = [1, 2, 3];
+const ys: i64[] = [10, 20];
+const zs: i64[] = [1];
+let total: i64 = 0;
+for (const i of range(0, xs.length)) {
+  for (const j of range(0, ys.length)) {
+    total = total + xs[i] * ys[j];
+  }
+  for (const k of range(0, zs.length)) {
+    total = total - zs[k];
+  }
+  print_line(total);
+  print_line(xs[i]);
+}

@@ -1,0 +1,3 @@
+// i64's least times -1 is past i64's largest, for literals as for any value.
+const least: i64 = -9223372036854775808;
+print_line(least * -1);

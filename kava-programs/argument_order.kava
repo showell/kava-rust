@@ -1,0 +1,9 @@
+// Arguments are evaluated left to right, which a body that prints shows.
+function shown(n: u8): u8 {
+  print_line(n);
+  return n;
+}
+function sum2(a: u8, b: u8): u8 {
+  return a + b;
+}
+print_line(sum2(shown(1), shown(2)));

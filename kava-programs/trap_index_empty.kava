@@ -1,0 +1,4 @@
+// trap_index_empty: an index into an empty array is out of bounds,
+// whatever room the array has for its first push.
+const xs: i64[] = [];
+print_line(xs[0]);

@@ -1,0 +1,4 @@
+// a[i] = v evaluates i, then v, then checks i: the overflow traps first.
+const a: i64[] = [1];
+const big: i64 = 5000000000000000000;
+a[5] = big + big;

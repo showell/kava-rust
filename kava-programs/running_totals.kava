@@ -1,0 +1,8 @@
+// Running totals: each element becomes the sum of itself and every element before it, with range loops.
+const xs: i64[] = [3, 1, 4, 1, 5, 9, 2, 6];
+for (const i of range(1, xs.length)) {
+  xs[i] = xs[i] + xs[i - 1];
+}
+for (const i of range(0, xs.length)) {
+  print_line(xs[i]);
+}

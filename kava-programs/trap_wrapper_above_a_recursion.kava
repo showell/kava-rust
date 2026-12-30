@@ -1,0 +1,23 @@
+// A frame above a recursion counts toward the call depth too, so a function
+// that reaches a recursion is never inlined: main's call to wrapper is the
+// 1st call, down(998) the 2nd, down(1) the 999th, bottom the 1000th, and its
+// call to print_one the 1001st traps with the call-depth trap on every
+// target. Were wrapper inlined into main, print_one would be the 1000th call
+// and would print 1.
+function print_one(n: i64): void {
+  print_line(n);
+}
+function bottom(n: i64): void {
+  print_one(n);
+}
+function down(n: i64): void {
+  if (n < 2) {
+    bottom(n);
+  } else {
+    down(n - 1);
+  }
+}
+function wrapper(n: i64): void {
+  down(n);
+}
+wrapper(998);

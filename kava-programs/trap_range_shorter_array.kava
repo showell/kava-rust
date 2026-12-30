@@ -1,0 +1,6 @@
+// x[i] under range(0, y.length) stays checked, so it traps once i passes x's end.
+const x: i64[] = [1, 2];
+const y: i64[] = [1, 2, 3];
+for (const i of range(0, y.length)) {
+  print_line(x[i]);
+}

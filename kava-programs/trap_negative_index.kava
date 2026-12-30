@@ -1,0 +1,3 @@
+const a: i64[] = [1];
+const zero: i64 = 0;
+print_line(a[zero - 1]);

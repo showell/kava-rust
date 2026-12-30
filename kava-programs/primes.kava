@@ -1,0 +1,25 @@
+// Primes: the sieve of Eratosthenes, every prime below 60.
+const LIMIT: i64 = 60;
+
+function markMultiples(marked: i64[], p: i64): void {
+  let m: i64 = p + p;
+  while (m < marked.length) {
+    marked[m] = 1;
+    m = m + p;
+  }
+}
+
+const marked: i64[] = [1, 1];
+let n: i64 = 2;
+while (n < LIMIT) {
+  marked.push(0);
+  n = n + 1;
+}
+let p: i64 = 2;
+while (p < LIMIT) {
+  if (marked[p] == 0) {
+    print_line(p);
+    markMultiples(marked, p);
+  }
+  p = p + 1;
+}

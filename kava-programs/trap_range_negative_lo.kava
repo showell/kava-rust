@@ -1,0 +1,9 @@
+// A lo that's a negative local leaves a[i] checked, so the first pass traps.
+const ZERO: i64 = 0;
+const x: i64[] = [1, 2];
+function show(a: i64[], lo: i64): void {
+  for (const i of range(lo, a.length)) {
+    print_line(a[i]);
+  }
+}
+show(x, ZERO - 1);

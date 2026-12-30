@@ -1,0 +1,26 @@
+// Every relation holds where it should, signed and unsigned.
+const three: i64 = 3;
+const seven: i64 = 7;
+expect three < 7;
+expect three <= 3;
+expect seven > 3;
+expect seven >= 7;
+expect three == 3;
+expect three != 7;
+const zero: i64 = 0;
+const minus_three: i64 = zero - three;
+expect minus_three < 3;
+expect minus_three <= 0;
+expect three > minus_three;
+expect minus_three >= minus_three;
+expect minus_three != 3;
+const big: u64 = 18446744073709551615;
+const one: u64 = 1;
+expect one < 18446744073709551615;
+expect one <= 1;
+expect big > 1;
+expect big >= 18446744073709551615;
+expect one <= 18446744073709551615;
+expect big >= 1;
+expect big == 18446744073709551615;
+expect big != 1;

@@ -1,0 +1,8 @@
+// An index past the end traps however it is computed, here from constants a
+// call passes in: third(a, 0) reads a[2], and third(a, 1) reads one past it.
+const a: i64[] = [1, 2, 3];
+function third(xs: i64[], k: i64): i64 {
+  return xs[k + 2];
+}
+print_line(third(a, 0));
+print_line(third(a, 1));

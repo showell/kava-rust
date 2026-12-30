@@ -1,0 +1,6 @@
+// i32_boundaries: i32 add and subtract landing exactly on the largest and
+// the least i32, neither of which traps.
+const below_most: i32 = 2147483646;
+const above_least: i32 = -2147483647;
+print_line(below_most + 1);
+print_line(above_least - 1);

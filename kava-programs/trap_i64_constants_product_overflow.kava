@@ -1,0 +1,4 @@
+// Steve, 12-26: "full 64-bit i64, trap on overflow", for literals as for any
+// value: 2^32 times 2^32 is past i64's largest, though its low 64 bits are 0.
+const big: i64 = 4294967296;
+print_line(big * big);

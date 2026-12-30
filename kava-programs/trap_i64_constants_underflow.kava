@@ -1,0 +1,4 @@
+// Steve, 12-26: "full 64-bit i64, trap on overflow", for literals as for any
+// value: 0 - top - 2 is below i64's least.
+const top: i64 = 9223372036854775807;
+print_line(0 - top - 2);

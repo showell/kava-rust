@@ -1,0 +1,7 @@
+// Unary minus negates each signed type: i32, i64 and f64.
+const A: i32 = 7;
+const B: i64 = 9;
+const X: f64 = 2.5;
+print_line(-A);
+print_line(-B);
+print_line(-X);

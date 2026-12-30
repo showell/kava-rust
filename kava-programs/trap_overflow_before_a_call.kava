@@ -1,0 +1,9 @@
+// What a statement does before a call happens before the callee's work,
+// inlined or not: the sum overflows before loud runs, so its print never
+// shows.
+function loud(n: i64): i64 {
+  print_line(n);
+  return n;
+}
+const largest: i64 = 9223372036854775807;
+print_line(largest + 1 + loud(1));

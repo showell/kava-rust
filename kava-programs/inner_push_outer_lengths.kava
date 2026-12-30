@@ -1,0 +1,12 @@
+// inner_push_outer_lengths: a push in an inner loop lets the outer loop's
+// lengths change, so the outer loop's indexes read ys afresh after it grows.
+const xs: i64[] = [1, 2];
+const ys: i64[] = [5];
+for (const i of range(0, xs.length)) {
+  print_line(xs[i]);
+  print_line(ys[i]);
+  for (const j of range(0, xs.length)) {
+    ys.push(xs[j]);
+  }
+}
+print_line(ys.length);

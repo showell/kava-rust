@@ -1,0 +1,54 @@
+// choose_constants: a conditional whose arms are both constants, which x86
+// compiles with no jump (a cmov): each relation, signed and unsigned, below,
+// at and above the boundary, with arms at the edges of their integers (kava
+// has no negative literal, so a negative is an argument).
+function signed(a: i64, b: i64): void {
+  let r: i64 = 0;
+  r = a < b ? 7 : 9223372036854775807;
+  print_line(r);
+  r = a <= b ? 7 : 9223372036854775807;
+  print_line(r);
+  r = a > b ? 7 : 9223372036854775807;
+  print_line(r);
+  r = a >= b ? 7 : 9223372036854775807;
+  print_line(r);
+  r = a == b ? 7 : 9223372036854775807;
+  print_line(r);
+  r = a != b ? 7 : 9223372036854775807;
+  print_line(r);
+}
+
+function unsigned(a: u64, b: u64): void {
+  let r: u64 = 0;
+  r = a < b ? 18446744073709551615 : 0;
+  print_line(r);
+  r = a <= b ? 18446744073709551615 : 0;
+  print_line(r);
+  r = a > b ? 18446744073709551615 : 0;
+  print_line(r);
+  r = a >= b ? 18446744073709551615 : 0;
+  print_line(r);
+  r = a == b ? 18446744073709551615 : 0;
+  print_line(r);
+  r = a != b ? 18446744073709551615 : 0;
+  print_line(r);
+}
+
+const ONE: i64 = 1;
+const TWO: i64 = 2;
+const THREE: i64 = 3;
+const ZERO: i64 = 0;
+const FIVE: i64 = 5;
+const MINUS_FIVE: i64 = ZERO - FIVE;
+const U_ONE: u64 = 1;
+const U_TWO: u64 = 2;
+const U_THREE: u64 = 3;
+const U_MOST: u64 = 18446744073709551615;
+signed(ONE, TWO);
+signed(TWO, TWO);
+signed(THREE, TWO);
+signed(MINUS_FIVE, TWO);
+unsigned(U_ONE, U_TWO);
+unsigned(U_TWO, U_TWO);
+unsigned(U_THREE, U_TWO);
+unsigned(U_MOST, U_TWO);

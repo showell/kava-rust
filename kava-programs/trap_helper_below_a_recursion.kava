@@ -1,0 +1,19 @@
+// A call that can run beneath a recursive frame stays a call: nothing is
+// inlined into a function that calls itself, nor into one such a function
+// reaches. down's 999th call reaches bottom, the 1000th call, whose call to
+// print_one is the 1001st and traps with the call-depth trap on every target.
+// Were print_one inlined into bottom, it would print 1 and end without a trap.
+function print_one(n: i64): void {
+  print_line(n);
+}
+function bottom(n: i64): void {
+  print_one(n);
+}
+function down(n: i64): void {
+  if (n < 2) {
+    bottom(n);
+  } else {
+    down(n - 1);
+  }
+}
+down(999);

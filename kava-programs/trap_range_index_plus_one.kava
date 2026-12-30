@@ -1,0 +1,5 @@
+// x[i + 1] under range(0, x.length) stays checked, so the last pass traps.
+const x: i64[] = [1, 2];
+for (const i of range(0, x.length)) {
+  print_line(x[i + 1]);
+}

@@ -1,0 +1,11 @@
+// A negative literal takes its type from where it stands, as any literal does,
+// so each signed type's least value is a literal, and -2 stands bare in an
+// operation as 2 does.
+const I64_LEAST: i64 = -9223372036854775808;
+const I32_LEAST: i32 = -2147483648;
+const C: f64 = -0.16666666666666632;
+const FIVE: i64 = 5;
+print_line(I64_LEAST);
+print_line(I32_LEAST);
+print_line(C);
+print_line(FIVE * -2);

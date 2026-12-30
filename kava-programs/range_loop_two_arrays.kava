@@ -1,0 +1,33 @@
+// range_loop_two_arrays: a range loop over a that reads b[i] too, the shape a
+// range loop's guard serves. Each sweep sets every a[i] to b[i] - a[i]; with
+// a[k] = k and b[k] = k + 1 that alternates a[k] between k and 1, so it never
+// overflows, and after an even number of sweeps a is as it began. The sum at
+// the end keeps the work from being skipped. benchmark_tools/time_range_loop_two_arrays.shale
+// sets SIZE and SWEEPS to time it at several sizes.
+function kernel(a: i64[], b: i64[]): void {
+  for (const i of range(0, a.length)) {
+    a[i] = b[i] - a[i];
+  }
+}
+
+const SIZE: i64 = 1000;
+const SWEEPS: i64 = 3;
+const ONE: i64 = 1;
+const a: i64[] = [0];
+const b: i64[] = [1];
+let k: i64 = ONE;
+while (k < SIZE) {
+  a.push(k);
+  b.push(k + ONE);
+  k = k + ONE;
+}
+let sweep: i64 = 0;
+while (sweep < SWEEPS) {
+  kernel(a, b);
+  sweep = sweep + ONE;
+}
+let sum: i64 = 0;
+for (const i of range(0, a.length)) {
+  sum = sum + a[i];
+}
+print_line(sum);

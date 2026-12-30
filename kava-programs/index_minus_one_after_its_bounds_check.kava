@@ -1,0 +1,10 @@
+// An index minus a small constant, after the index's bounds check passed,
+// is the difference: at - 1 after xs[at] is 1. at is read from an array, so
+// it stays unknown when before_reading is inlined.
+const items: i64[] = [5, 6, 7];
+const places: i64[] = [2];
+function before_reading(xs: i64[], at: i64): i64 {
+  print_line(xs[at]);
+  return at - 1;
+}
+print_line(before_reading(items, places[0]));

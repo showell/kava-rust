@@ -1,0 +1,10 @@
+// An f64 const and an f64 let live in a function body as they do in main.
+function halves(): void {
+  const WHOLE: f64 = 1.0;
+  let part: f64 = WHOLE;
+  part = part / 2.0;
+  print_line(part);
+  part = part / 2.0;
+  print_line(part);
+}
+halves();

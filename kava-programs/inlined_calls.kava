@@ -1,0 +1,27 @@
+// Inlined calls give what the calls gave. gap is small and called from two
+// places, report's loop body and main's; report is called once, from an if
+// branch; each takes an array and a scalar, and each binds locals of its own
+// beside its caller's.
+const squares: i64[] = [0, 1, 4, 9, 16];
+const LIMIT: i64 = 4;
+
+function gap(xs: i64[], at: i64): i64 {
+  const step: i64 = xs[at + 1] - xs[at];
+  return step * step;
+}
+
+function report(xs: i64[], from: i64): void {
+  let total: i64 = 0;
+  for (const i of range(from, xs.length)) {
+    total = total + gap(xs, i - 1);
+  }
+  print_line(total);
+}
+
+for (const i of range(1, squares.length)) {
+  const g: i64 = gap(squares, i - 1);
+  print_line(g);
+  if (g > LIMIT) {
+    report(squares, i);
+  }
+}

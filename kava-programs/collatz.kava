@@ -1,0 +1,22 @@
+// Collatz: how many steps each start from 1 to 12 takes to reach 1.
+const LAST: i64 = 12;
+
+function steps(start: i64): i64 {
+  let n: i64 = start;
+  let count: i64 = 0;
+  while (n != 1) {
+    if (n % 2 == 0) {
+      n = n / 2;
+    } else {
+      n = n + n + n + 1;
+    }
+    count = count + 1;
+  }
+  return count;
+}
+
+let k: i64 = 1;
+while (k <= LAST) {
+  print_line(steps(k));
+  k = k + 1;
+}

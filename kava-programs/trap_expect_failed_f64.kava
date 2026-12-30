@@ -1,0 +1,7 @@
+// A failed expect on f64s shows got and expected as the printer does, then
+// stops.
+const TENTH: f64 = 0.1;
+const FIFTH: f64 = 0.2;
+print_line(FIFTH);
+expect TENTH + FIFTH == 0.3;
+print_line(TENTH);

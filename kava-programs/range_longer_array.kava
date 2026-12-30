@@ -1,0 +1,10 @@
+// b[i] under range(0, a.length), with b at least as long as a: the loop runs
+// behind its guard, b.length >= a.length, and reads and writes as any loop.
+const a: i64[] = [10, 20, 30];
+const b: i64[] = [1, 2, 3, 4];
+for (const i of range(0, a.length)) {
+  a[i] = a[i] + b[i];
+  b[i] = a[i];
+  print_line(b[i]);
+}
+print_line(b[3]);
