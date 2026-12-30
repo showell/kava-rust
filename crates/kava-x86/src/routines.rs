@@ -8,7 +8,7 @@ use crate::elf::DATA_VADDR;
 use crate::encode::CodeBuf;
 use crate::f64;
 use crate::ir::{Block, BlockId, Instr, Program, Rhs, Term};
-use crate::liveness::allocate_func;
+use crate::opt::allocate_func;
 use crate::regs::{FrameSlot, RegAlloc};
 
 struct EmitCtx<'a> {
