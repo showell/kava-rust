@@ -1,8 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use kava_check::RangeBound;
+use kava_vocab::{BinOp, Id, IntegerType, Relation, ScalarType};
 
-use crate::{ArrayRef, BoundsCheck, GlobalId, IntValue, LowerProgram, Op, Stmt, Var};
+use crate::{ArrayRef, BoundsCheck, Cond, GlobalId, IntValue, LowerProgram, Op, OverflowCheck, Stmt, Var};
 
 /// An array referenced inside a loop whose header (`ptr`, `len`) is provably
 /// invariant across every iteration.
@@ -333,6 +334,232 @@ pub(crate) fn fold_const_globals(program: &mut LowerProgram) {
         rewrite_const_loads(&mut func.body, &consts);
     }
     rewrite_const_loads(&mut program.stmts, &consts);
+}
+
+fn checked_mul_ty(ty: IntegerType, a: u64, b: u64) -> Option<u64> {
+    if ty.is_signed() {
+        let sa = match ty {
+            IntegerType::I32 => i128::from(a as i32),
+            IntegerType::I64 => i128::from(a as i64),
+            _ => unreachable!(),
+        };
+        let sb = match ty {
+            IntegerType::I32 => i128::from(b as i32),
+            IntegerType::I64 => i128::from(b as i64),
+            _ => unreachable!(),
+        };
+        let p = sa.checked_mul(sb)?;
+        let min = i128::from(ty.min_bits() as i64);
+        let max = i128::from(ty.max_unsigned());
+        (p >= min && p <= max).then_some(p as i64 as u64)
+    } else {
+        let p = u128::from(a).checked_mul(u128::from(b))?;
+        (p <= u128::from(ty.max_unsigned())).then_some(p as u64)
+    }
+}
+
+fn same_source(a: IntValue, b: IntValue, load_of: &BTreeMap<IntValue, Var>) -> bool {
+    a == b || matches!((load_of.get(&a), load_of.get(&b)), (Some(va), Some(vb)) if va == vb)
+}
+
+fn single_const_arm(stmts: &[Stmt], result: IntValue, consts: &BTreeMap<IntValue, u64>) -> Option<u64> {
+    if stmts.is_empty() {
+        return consts.get(&result).copied();
+    }
+    if let [Stmt::Def(v, Op::ConstBits(bits))] = stmts {
+        if *v == result {
+            return Some(*bits);
+        }
+    }
+    None
+}
+
+fn mint_val(next_val: &mut usize) -> IntValue {
+    let id = IntValue::from_index(*next_val);
+    *next_val += 1;
+    id
+}
+
+fn fold_select_block(stmts: &mut [Stmt], next_val: &mut usize) {
+    let mut consts: BTreeMap<IntValue, u64> = BTreeMap::new();
+    let mut load_of: BTreeMap<IntValue, Var> = BTreeMap::new();
+    let mut const_selects: BTreeMap<IntValue, (Cond, u64, u64)> = BTreeMap::new();
+    let mut var_selects: BTreeMap<Var, (Cond, u64, u64)> = BTreeMap::new();
+
+    for stmt in stmts.iter_mut() {
+        match stmt {
+            Stmt::Def(v, Op::ConstBits(bits)) => {
+                consts.insert(*v, *bits);
+            }
+            Stmt::Def(v, Op::LoadVar(var)) => {
+                load_of.insert(*v, *var);
+                if let Some(sel) = var_selects.get(var) {
+                    const_selects.insert(*v, sel.clone());
+                }
+            }
+            Stmt::Def(
+                v,
+                Op::Binary {
+                    op: BinOp::Mul,
+                    ty,
+                    left,
+                    right,
+                    ..
+                },
+            ) => {
+                let matched = match (const_selects.get(left), consts.get(right)) {
+                    (Some((cond, k1, k2)), Some(&m)) => Some((cond.clone(), *k1, *k2, m)),
+                    _ => match (const_selects.get(right), consts.get(left)) {
+                        (Some((cond, k1, k2)), Some(&m)) => Some((cond.clone(), *k1, *k2, m)),
+                        _ => None,
+                    },
+                };
+                if let Some((cond, k1, k2, m)) = matched {
+                    if let (Some(p1), Some(p2)) =
+                        (checked_mul_ty(*ty, k1, m), checked_mul_ty(*ty, k2, m))
+                    {
+                        let dst = *v;
+                        let v1 = mint_val(next_val);
+                        let v2 = mint_val(next_val);
+                        consts.insert(v1, p1);
+                        consts.insert(v2, p2);
+                        const_selects.insert(dst, (cond.clone(), p1, p2));
+                        *stmt = Stmt::IfElse {
+                            cond,
+                            then_stmts: vec![Stmt::Def(v1, Op::ConstBits(p1))],
+                            then_result: v1,
+                            else_stmts: vec![Stmt::Def(v2, Op::ConstBits(p2))],
+                            else_result: v2,
+                            dst,
+                        };
+                    }
+                }
+            }
+            Stmt::Def(
+                v,
+                Op::Binary {
+                    op: BinOp::Sub,
+                    ty,
+                    left,
+                    right,
+                    ..
+                },
+            ) if !ty.is_signed() => {
+                if let Some((cond, k_then, k_else)) = const_selects.get(right) {
+                    if *k_else == 0 {
+                        if let Cond::Compare {
+                            rel: Relation::GreaterEqual,
+                            ty: ScalarType::Int(ct),
+                            left: c_lhs,
+                            right: c_rhs,
+                        } = cond
+                        {
+                            if ct == ty
+                                && consts.get(c_rhs) == Some(k_then)
+                                && same_source(*c_lhs, *left, &load_of)
+                            {
+                                let dst = *v;
+                                let x = *left;
+                                let k_val = *c_rhs;
+                                let cond_clone = cond.clone();
+                                let tmp = mint_val(next_val);
+                                *stmt = Stmt::IfElse {
+                                    cond: cond_clone,
+                                    then_stmts: vec![Stmt::Def(
+                                        tmp,
+                                        Op::Binary {
+                                            op: BinOp::Sub,
+                                            ty: *ty,
+                                            left: x,
+                                            right: k_val,
+                                            overflow: OverflowCheck::Proven,
+                                        },
+                                    )],
+                                    then_result: tmp,
+                                    else_stmts: Vec::new(),
+                                    else_result: x,
+                                    dst,
+                                };
+                            }
+                        }
+                    }
+                }
+            }
+            Stmt::IfElse {
+                cond,
+                then_stmts,
+                then_result,
+                else_stmts,
+                else_result,
+                dst,
+            } => {
+                fold_select_block(then_stmts, next_val);
+                fold_select_block(else_stmts, next_val);
+                if let (Some(k1), Some(k2)) = (
+                    single_const_arm(then_stmts, *then_result, &consts),
+                    single_const_arm(else_stmts, *else_result, &consts),
+                ) {
+                    const_selects.insert(*dst, (cond.clone(), k1, k2));
+                }
+            }
+            Stmt::IfStmt {
+                then_stmts,
+                else_stmts,
+                ..
+            } => {
+                fold_select_block(then_stmts, next_val);
+                fold_select_block(else_stmts, next_val);
+                load_of.clear();
+                const_selects.clear();
+                var_selects.clear();
+            }
+            Stmt::While {
+                cond_stmts, body, ..
+            } => {
+                fold_select_block(cond_stmts, next_val);
+                fold_select_block(body, next_val);
+                load_of.clear();
+                const_selects.clear();
+                var_selects.clear();
+            }
+            Stmt::StoreVar(var, val) => {
+                let stored_sel = const_selects.get(val).cloned();
+                const_selects.retain(|_, (c, _, _)| {
+                    let Cond::Compare { left, right, .. } = c;
+                    load_of.get(left) != Some(var) && load_of.get(right) != Some(var)
+                });
+                var_selects.retain(|k, (c, _, _)| {
+                    let Cond::Compare { left, right, .. } = c;
+                    k != var && load_of.get(left) != Some(var) && load_of.get(right) != Some(var)
+                });
+                if let Some(sel) = stored_sel {
+                    let Cond::Compare { left, right, .. } = &sel.0;
+                    if load_of.get(left) != Some(var) && load_of.get(right) != Some(var) {
+                        var_selects.insert(*var, sel);
+                    }
+                }
+                load_of.retain(|_, v| v != var);
+            }
+            Stmt::Def(_, _)
+            | Stmt::InitArray { .. }
+            | Stmt::ArraySet { .. }
+            | Stmt::ArrayPush { .. }
+            | Stmt::Expect { .. }
+            | Stmt::Return(_)
+            | Stmt::CallVoid { .. }
+            | Stmt::Print { .. } => {}
+        }
+    }
+}
+
+/// Folds two general constant-select arithmetic identities across every backend:
+/// 1. `c = (cond ? k1 : k2); c * m` -> `(cond ? k1*m : k2*m)` when both products fit.
+/// 2. `p = (x >= k ? k : 0); x - p` (unsigned) -> `(x >= k ? x - k : x)` with `OverflowCheck::Proven`.
+pub(crate) fn fold_select_arith(program: &mut LowerProgram) {
+    for func in &mut program.funcs {
+        fold_select_block(&mut func.body, &mut func.value_count);
+    }
+    fold_select_block(&mut program.stmts, &mut program.main_value_count);
 }
 
 #[cfg(test)]

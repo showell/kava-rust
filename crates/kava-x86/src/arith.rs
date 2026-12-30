@@ -286,12 +286,16 @@ pub(crate) fn emit_binary(
         (BinOp::Add, false) if ty == IntegerType::U32 => {
             let pair_start = buf.pos();
             buf.emit_bytes(&[0x01, 0xc8]); // add eax, ecx (zero-extends to rax)
-            buf.emit_jcc_within_32b(pair_start, &[0x0f, 0x82], overflow); // jc overflow
+            if check_ov {
+                buf.emit_jcc_within_32b(pair_start, &[0x0f, 0x82], overflow); // jc overflow
+            }
         }
         (BinOp::Sub, false) if ty == IntegerType::U32 => {
             let pair_start = buf.pos();
             buf.emit_bytes(&[0x29, 0xc8]); // sub eax, ecx (zero-extends to rax)
-            buf.emit_jcc_within_32b(pair_start, &[0x0f, 0x82], overflow); // jc overflow
+            if check_ov {
+                buf.emit_jcc_within_32b(pair_start, &[0x0f, 0x82], overflow); // jc overflow
+            }
         }
         (BinOp::Mul, false) if ty == IntegerType::U32 => {
             let pair_start = buf.pos();

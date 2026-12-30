@@ -71,6 +71,12 @@ var
   t47: Int64;
   t48: Int64;
   t49: Int64;
+  t50: Int64;
+  t51: Int64;
+  t52: Int64;
+  t53: Int64;
+  t54: Int64;
+  t55: Int64;
 begin
   Enter_call(1000, 'kava: call stack too deep'#10, 1);
   t0 := Int64($0000000000000000);
@@ -105,8 +111,19 @@ begin
     t18 := l3;
     t19 := l0;
     t20 := Int64($0000000000989680);
-    t21 := Multiply_narrow(t19, t20, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
-    t22 := Subtract_narrow(t18, t21, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
+    if Greater_equal_unsigned(t12, t13) then begin
+      t50 := Int64($0000000000989680);
+      t21 := t50;
+    end else begin
+      t51 := Int64($0000000000000000);
+      t21 := t51;
+    end;
+    if Greater_equal_unsigned(t12, t13) then begin
+      t52 := Subtract_narrow(t18, t13, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
+      t22 := t52;
+    end else begin
+      t22 := t18;
+    end;
     Assign_index(a0, t17, t22, 'kava: index out of bounds'#10, 1);
     t23 := l1;
     t24 := Int64($0000000000000001);
@@ -139,8 +156,19 @@ begin
     t39 := l6;
     t40 := l0;
     t41 := Int64($0000000000989680);
-    t42 := Multiply_narrow(t40, t41, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
-    t43 := Subtract_narrow(t39, t42, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
+    if Greater_equal_unsigned(t34, t35) then begin
+      t53 := Int64($0000000000989680);
+      t42 := t53;
+    end else begin
+      t54 := Int64($0000000000000000);
+      t42 := t54;
+    end;
+    if Greater_equal_unsigned(t34, t35) then begin
+      t55 := Subtract_narrow(t39, t35, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
+      t43 := t55;
+    end else begin
+      t43 := t39;
+    end;
     Push(a0, t43, 'kava: out of memory'#10, 1);
     t44 := l4;
     t45 := Int64($0000000000000001);

@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
 use kava_lower::{
-    ArrayRef, BoundsCheck, Cond, IntValue, LoopBoundGuard, LowerArg, LowerProgram, Op, ParamSlot,
-    Stmt, Var,
+    ArrayRef, BoundsCheck, Cond, IntValue, LoopBoundGuard, LowerArg, LowerProgram, Op,
+    OverflowCheck, ParamSlot, Stmt, Var,
 };
-use kava_vocab::{PrimaryMap, Relation, ScalarType};
+use kava_vocab::{BinOp, IntegerType, PrimaryMap, Relation, ScalarType};
 
 use crate::ir::{Block, BlockId, Func, Instr, Program, Rhs, Term};
 use crate::regs::{FrameLayout, FrameSlot, HoistReg};
@@ -111,7 +111,18 @@ fn is_pure_select_arm(stmts: &[Stmt]) -> bool {
     stmts.iter().all(|s| {
         matches!(
             s,
-            Stmt::Def(_, Op::ConstBits(_) | Op::LoadVar(_) | Op::ArrayHandle(_))
+            Stmt::Def(
+                _,
+                Op::ConstBits(_)
+                    | Op::LoadVar(_)
+                    | Op::ArrayHandle(_)
+                    | Op::Binary {
+                        op: BinOp::Add | BinOp::Sub,
+                        ty: IntegerType::U32 | IntegerType::I64,
+                        overflow: OverflowCheck::Proven,
+                        ..
+                    }
+            )
         )
     })
 }

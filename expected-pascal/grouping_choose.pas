@@ -33,6 +33,8 @@ var
   t22: Int64;
   t23: Int64;
   t24: Int64;
+  t25: Int64;
+  t26: Int64;
 begin
   Size_array_table(0);
   Size_f64_limbs(200);
@@ -62,7 +64,13 @@ begin
     t13 := t12;
   end;
   t14 := Int64($0000000000000002);
-  t15 := Multiply_i64(t13, t14, 'kava: i64 overflow'#10, 1);
+  if Less_signed(t9, t10) then begin
+    t25 := Int64($000000000000000E);
+    t15 := t25;
+  end else begin
+    t26 := Int64($0000000000000006);
+    t15 := t26;
+  end;
   Print_signed_newline(t15);
   t16 := Int64($3FE0000000000000);
   g2 := t16;

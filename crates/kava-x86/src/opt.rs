@@ -208,7 +208,10 @@ pub(crate) fn optimize_blocks(blocks: &mut PrimaryMap<BlockId, Block>) {
             if let Instr::StoreSlot { slot } = instr {
                 if !live.contains(slot) {
                     if i >= 2
-                        && matches!(old[i - 2], Instr::LoadSlot { .. } | Instr::MovImm64 { .. })
+                        && matches!(
+                            old[i - 2],
+                            Instr::LoadSlot { .. } | Instr::MovImm64 { .. } | Instr::Select { .. }
+                        )
                     {
                         i -= 2;
                         continue;

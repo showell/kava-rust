@@ -529,6 +529,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
         stmts,
     };
     facts::fold_const_globals(&mut lowered);
+    facts::fold_select_arith(&mut lowered);
     lowered
 }
 
