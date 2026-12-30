@@ -8,7 +8,7 @@ pub enum Expr {
     Name(String, Position),
     Add(Box<Expr>, Box<Expr>),
     Sub(Box<Expr>, Box<Expr>),
-    Less(Box<Expr>, Box<Expr>),
+    Less(Box<Expr>, Box<Expr>, Position),
     Ternary {
         cond: Box<Expr>,
         then_expr: Box<Expr>,
@@ -202,16 +202,15 @@ impl<'a> Parser<'a> {
 
     fn parse_comparison(&mut self) -> Result<Expr, Refusal> {
         let left = self.parse_additive()?;
-        if matches!(
-            self.peek(),
-            Some(Token {
-                kind: Kind::Punctuation(Punctuation::Less),
-                ..
-            })
-        ) {
+        if let Some(Token {
+            kind: Kind::Punctuation(Punctuation::Less),
+            at,
+        }) = self.peek()
+        {
+            let at = *at;
             self.pos += 1;
             let right = self.parse_additive()?;
-            Ok(Expr::Less(Box::new(left), Box::new(right)))
+            Ok(Expr::Less(Box::new(left), Box::new(right), at))
         } else {
             Ok(left)
         }

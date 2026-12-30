@@ -51,23 +51,31 @@ function check_all_targets(bin, work, label, src_path, want_code, want_out)
   local vm_file = work .. "/" .. label .. ".kvm"
   local wasm_file = work .. "/" .. label .. ".wasm"
   local x86_file = work .. "/" .. label .. ".x86"
-  must(run_compiler(bin, {"vm", src_path, real(vm_file)}))
-  must(run_compiler(bin, {"wasm", src_path, real(wasm_file)}))
-  must(run_compiler(bin, {"x86", src_path, real(x86_file)}))
-  expect_run(label .. " (vm)", run_compiler(bin, {"run-vm", real(vm_file)}), want_code, want_out)
-  expect_run(label .. " (wasm)", run({"wasmtime", real(wasm_file)}, {timeout_ms = 10000, whole = 65536}), want_code, want_out)
-  expect_run(label .. " (x86)", run({real(x86_file)}, {timeout_ms = 10000, whole = 65536, want = "gate: the x86 executable kava-rust just wrote"}), want_code, want_out)
+  local ms = 0
+  local c1 = must(run_compiler(bin, {"vm", src_path, real(vm_file)}))
+  local c2 = must(run_compiler(bin, {"wasm", src_path, real(wasm_file)}))
+  local c3 = must(run_compiler(bin, {"x86", src_path, real(x86_file)}))
+  ms = ms + c1.ms + c2.ms + c3.ms
+  local r1 = run_compiler(bin, {"run-vm", real(vm_file)})
+  local r2 = run({"wasmtime", real(wasm_file)}, {timeout_ms = 10000, whole = 65536})
+  local r3 = run({real(x86_file)}, {timeout_ms = 10000, whole = 65536, want = "gate: the x86 executable kava-rust just wrote"})
+  ms = ms + r1.ms + r2.ms + r3.ms
+  expect_run(label .. " (vm)", r1, want_code, want_out)
+  expect_run(label .. " (wasm)", r2, want_code, want_out)
+  expect_run(label .. " (x86)", r3, want_code, want_out)
+  return ms
 end
 
 -- 1. Build debug binary
 local build = must(cargo({"build", "--offline"}, {tail = 40}))
 print("ok cargo build --offline (" .. build.ms .. " ms)")
 
--- 2. Run unit tests
-local tests = must(cargo({"test", "--offline"}, {tail = 40}))
-print("ok cargo test --offline (" .. tests.ms .. " ms)")
+-- 2. Run unit tests (skip empty doc-tests)
+local tests = must(cargo({"test", "--offline", "--lib"}, {tail = 40}))
+print("ok cargo test --offline --lib (" .. tests.ms .. " ms)")
 
 local bin = real("target/debug/kava-rust")
+local oracle_ms = 0
 
 -- 3. Check every .tokens oracle in repos:kava/kava_programs/
 local token_oracles = glob("repos:kava/kava_programs/**/*.tokens")
@@ -75,7 +83,9 @@ sort(token_oracles)
 if #token_oracles == 0 then fail("gate: found no .tokens oracles in repos:kava") end
 for oracle in token_oracles do
   local src = sub(oracle, 1, #oracle - 7) .. ".kava"
-  expect_run(oracle, run_compiler(bin, {"tokens", real(src)}), 0, read(oracle))
+  local r = run_compiler(bin, {"tokens", real(src)})
+  oracle_ms = oracle_ms + r.ms
+  expect_run(oracle, r, 0, read(oracle))
 end
 print("ok " .. #token_oracles .. " .tokens oracles match byte for byte")
 
@@ -87,7 +97,9 @@ for oracle in all_refused do
   local want = read(oracle)
   if is_lex_refusal(want) then
     local src = sub(oracle, 1, #oracle - 8) .. ".kava"
-    expect_run(oracle, run_compiler(bin, {"tokens", real(src)}), 1, want)
+    local r = run_compiler(bin, {"tokens", real(src)})
+    oracle_ms = oracle_ms + r.ms
+    expect_run(oracle, r, 1, want)
     lex_checked = lex_checked + 1
   end
 end
@@ -104,7 +116,7 @@ local columns = {
 for col in columns do
   local src = col.path .. ".kava"
   local want = read(col.path .. ".out")
-  check_all_targets(bin, work, col.label, real(src), 0, want)
+  oracle_ms = oracle_ms + check_all_targets(bin, work, col.label, real(src), 0, want)
 end
 print("ok " .. #columns .. " column programs match .out on VM, wasm, and x86")
 
@@ -114,12 +126,12 @@ for name in traps do
   local src = "repos:kava/kava_programs/test_programs/" .. name .. ".kava"
   local want = read("repos:kava/kava_programs/test_programs/" .. name .. ".out")
     .. read("repos:kava/kava_programs/test_programs/" .. name .. ".trap")
-  check_all_targets(bin, work, name, real(src), 1, want)
+  oracle_ms = oracle_ms + check_all_targets(bin, work, name, real(src), 1, want)
 end
 print("ok " .. #traps .. " trap programs match .out + .trap on VM, wasm, and x86")
 
 -- 7. Verify i64 add overflow trap agrees across VM, wasm, and x86
 local overflow_src = work .. "/overflow.kava"
 create(overflow_src, "const a: i64 = 9223372036854775807;\nconst b: i64 = a + 1;\nprint_line(b);\n")
-check_all_targets(bin, work, "overflow", real(overflow_src), 1, "kava: i64 overflow\n")
-print("ok i64 overflow trap matches on VM, wasm, and x86")
+oracle_ms = oracle_ms + check_all_targets(bin, work, "overflow", real(overflow_src), 1, "kava: i64 overflow\n")
+print("ok i64 overflow trap matches on VM, wasm, and x86 (" .. oracle_ms .. " ms across all oracles)")

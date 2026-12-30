@@ -187,9 +187,7 @@ fn check_int(expr: &parse::Expr, scope: &Scope<'_>) -> Result<IntExpr, Refusal> 
             Box::new(check_int(left, scope)?),
             Box::new(check_int(right, scope)?),
         )),
-        parse::Expr::Less(_, _) => Err(Refusal::ExpectedI64 {
-            at: Position { line: 1, column: 1 },
-        }),
+        parse::Expr::Less(_, _, at) => Err(Refusal::ExpectedI64 { at: *at }),
         parse::Expr::Ternary {
             cond,
             then_expr,
@@ -225,7 +223,7 @@ fn check_int(expr: &parse::Expr, scope: &Scope<'_>) -> Result<IntExpr, Refusal> 
 
 fn check_bool(expr: &parse::Expr, scope: &Scope<'_>, at: Position) -> Result<BoolExpr, Refusal> {
     match expr {
-        parse::Expr::Less(left, right) => Ok(BoolExpr::Less(
+        parse::Expr::Less(left, right, _) => Ok(BoolExpr::Less(
             Box::new(check_int(left, scope)?),
             Box::new(check_int(right, scope)?),
         )),
@@ -291,6 +289,34 @@ pub fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
     })
 }
 
+fn bind_global(
+    name: &str,
+    name_at: Position,
+    value: &parse::Expr,
+    mutability: Mutability,
+    func_names: &BTreeMap<String, FuncId>,
+    global_table: &mut PrimaryMap<GlobalId, ()>,
+    global_names: &mut BTreeMap<String, GlobalId>,
+    global_mutability: &mut BTreeMap<String, Mutability>,
+) -> Result<Stmt, Refusal> {
+    if global_names.contains_key(name) {
+        return Err(Refusal::DuplicateGlobal {
+            name: name.to_owned(),
+            at: name_at,
+        });
+    }
+    let scope = Scope {
+        funcs: func_names,
+        globals: global_names,
+        param: None,
+    };
+    let checked = check_int(value, &scope)?;
+    let id = global_table.push(());
+    global_names.insert(name.to_owned(), id);
+    global_mutability.insert(name.to_owned(), mutability);
+    Ok(Stmt::Bind(id, checked))
+}
+
 fn check_stmts(
     stmts_in: &[parse::Stmt],
     func_names: &BTreeMap<String, FuncId>,
@@ -306,44 +332,34 @@ fn check_stmts(
                 name_at,
                 value,
             } => {
-                if global_names.contains_key(name) {
-                    return Err(Refusal::DuplicateGlobal {
-                        name: name.clone(),
-                        at: *name_at,
-                    });
-                }
-                let scope = Scope {
-                    funcs: func_names,
-                    globals: global_names,
-                    param: None,
-                };
-                let checked = check_int(value, &scope)?;
-                let id = global_table.push(());
-                global_names.insert(name.clone(), id);
-                global_mutability.insert(name.clone(), Mutability::Const);
-                out.push(Stmt::Bind(id, checked));
+                let bound = bind_global(
+                    name,
+                    *name_at,
+                    value,
+                    Mutability::Const,
+                    func_names,
+                    global_table,
+                    global_names,
+                    global_mutability,
+                )?;
+                out.push(bound);
             }
             parse::Stmt::LetI64 {
                 name,
                 name_at,
                 value,
             } => {
-                if global_names.contains_key(name) {
-                    return Err(Refusal::DuplicateGlobal {
-                        name: name.clone(),
-                        at: *name_at,
-                    });
-                }
-                let scope = Scope {
-                    funcs: func_names,
-                    globals: global_names,
-                    param: None,
-                };
-                let checked = check_int(value, &scope)?;
-                let id = global_table.push(());
-                global_names.insert(name.clone(), id);
-                global_mutability.insert(name.clone(), Mutability::Let);
-                out.push(Stmt::Bind(id, checked));
+                let bound = bind_global(
+                    name,
+                    *name_at,
+                    value,
+                    Mutability::Let,
+                    func_names,
+                    global_table,
+                    global_names,
+                    global_mutability,
+                )?;
+                out.push(bound);
             }
             parse::Stmt::Assign {
                 name,
@@ -431,5 +447,17 @@ mod tests {
         let bad = b"const x: i64 = 1;\nx = 2;\n";
         let err = run(&parse::run(&kava_lex::run(bad).unwrap()).unwrap()).unwrap_err();
         assert!(matches!(err, Refusal::AssignToConst { .. }));
+    }
+
+    #[test]
+    fn reports_exact_position_for_less_as_i64() {
+        let bad = b"\nconst x: i64 = 1 < 2;\n";
+        let err = run(&parse::run(&kava_lex::run(bad).unwrap()).unwrap()).unwrap_err();
+        assert_eq!(
+            err,
+            Refusal::ExpectedI64 {
+                at: Position { line: 2, column: 18 }
+            }
+        );
     }
 }
