@@ -56,8 +56,6 @@ fn loop_weights(blocks: &PrimaryMap<BlockId, Block>) -> Vec<u64> {
 }
 
 /// Computes backward liveness (`live_in[b]`, `live_out[b]`) over the CFG.
-/// Exposed for unit testing and future linear-scan/graph-coloring passes.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn compute_liveness(
     blocks: &PrimaryMap<BlockId, Block>,
 ) -> (Vec<BTreeSet<FrameSlot>>, Vec<BTreeSet<FrameSlot>>) {
@@ -160,6 +158,173 @@ fn visit_term_uses(term: &Term, mut on_use: impl FnMut(FrameSlot)) {
     }
 }
 
+fn resolve_copy(copies: &BTreeMap<FrameSlot, FrameSlot>, mut slot: FrameSlot) -> FrameSlot {
+    while let Some(&next) = copies.get(&slot) {
+        if next == slot {
+            break;
+        }
+        slot = next;
+    }
+    slot
+}
+
+fn invalidate_slot(copies: &mut BTreeMap<FrameSlot, FrameSlot>, slot: FrameSlot) {
+    copies.remove(&slot);
+    copies.retain(|_, v| *v != slot);
+}
+
+fn rewrite_instr_uses(instr: &mut Instr, copies: &BTreeMap<FrameSlot, FrameSlot>) {
+    match instr {
+        Instr::MovImm64 { .. }
+        | Instr::StoreSlot { .. }
+        | Instr::LoadGlobal { .. }
+        | Instr::StoreGlobal { .. }
+        | Instr::ArrayLen { .. }
+        | Instr::ArrayHandle { .. }
+        | Instr::HoistArray { .. } => {}
+        Instr::LoadSlot { slot } => *slot = resolve_copy(copies, *slot),
+        Instr::Binary { lhs, rhs, .. }
+        | Instr::F64Binary { lhs, rhs, .. }
+        | Instr::Expect { lhs, rhs, .. } => {
+            *lhs = resolve_copy(copies, *lhs);
+            *rhs = resolve_copy(copies, *rhs);
+        }
+        Instr::F64Negate { val }
+        | Instr::Sqrt { val }
+        | Instr::ToF64 { val, .. }
+        | Instr::RoundToI64 { val, .. }
+        | Instr::ArrayPush { val, .. } => *val = resolve_copy(copies, *val),
+        Instr::InitArray { elem_slots, .. } => {
+            for s in elem_slots {
+                *s = resolve_copy(copies, *s);
+            }
+        }
+        Instr::ArrayGet { idx, .. } => *idx = resolve_copy(copies, *idx),
+        Instr::ArraySet { idx, val, .. } => {
+            *idx = resolve_copy(copies, *idx);
+            *val = resolve_copy(copies, *val);
+        }
+        Instr::Call { arg_slots, .. } => {
+            for s in arg_slots {
+                *s = resolve_copy(copies, *s);
+            }
+        }
+        Instr::CallPrint { slot, .. } => *slot = resolve_copy(copies, *slot),
+    }
+}
+
+fn rewrite_term_uses(term: &mut Term, copies: &BTreeMap<FrameSlot, FrameSlot>) {
+    match term {
+        Term::Jump(_) | Term::Exit | Term::Return(None) => {}
+        Term::Branch { lhs, rhs, .. } => {
+            *lhs = resolve_copy(copies, *lhs);
+            *rhs = resolve_copy(copies, *rhs);
+        }
+        Term::Return(Some(s)) => *s = resolve_copy(copies, *s),
+    }
+}
+
+/// Runs local slot copy propagation, dead `StoreSlot` elimination (dropping
+/// pure `LoadSlot`/`MovImm64` producers too), and `StoreSlot tmp; LoadSlot tmp;
+/// StoreSlot dst` fusion across a function's CFG using backward liveness.
+pub(crate) fn optimize_blocks(blocks: &mut PrimaryMap<BlockId, Block>) {
+    // Pass 1: local copy propagation within each basic block.
+    for idx in 0..blocks.len() {
+        let block = blocks.get_mut(BlockId::from_index(idx));
+        let old = std::mem::take(&mut block.instrs);
+        let mut out = Vec::with_capacity(old.len());
+        let mut copies: BTreeMap<FrameSlot, FrameSlot> = BTreeMap::new();
+        let mut i = 0;
+        while i < old.len() {
+            if i + 1 < old.len() {
+                if let (Instr::LoadSlot { slot: src }, Instr::StoreSlot { slot: dst }) =
+                    (&old[i], &old[i + 1])
+                {
+                    let root = resolve_copy(&copies, *src);
+                    invalidate_slot(&mut copies, *dst);
+                    if root != *dst {
+                        out.push(Instr::LoadSlot { slot: root });
+                        out.push(Instr::StoreSlot { slot: *dst });
+                        copies.insert(*dst, root);
+                    }
+                    i += 2;
+                    continue;
+                }
+            }
+            let mut instr = old[i].clone();
+            rewrite_instr_uses(&mut instr, &copies);
+            if let Instr::StoreSlot { slot } = instr {
+                invalidate_slot(&mut copies, slot);
+            }
+            out.push(instr);
+            i += 1;
+        }
+        rewrite_term_uses(&mut block.term, &copies);
+        block.instrs = out;
+    }
+
+    // Pass 2: backward dead-store elimination and single-use store-target fusion.
+    let (_live_in, live_out) = compute_liveness(blocks);
+    for idx in 0..blocks.len() {
+        let mut live = live_out[idx].clone();
+        let block = blocks.get_mut(BlockId::from_index(idx));
+        visit_term_uses(&block.term, |s| {
+            live.insert(s);
+        });
+        let old = std::mem::take(&mut block.instrs);
+        let mut rev: Vec<Instr> = Vec::with_capacity(old.len());
+        let mut i = old.len();
+        while i > 0 {
+            // Fuse `StoreSlot { tmp }; LoadSlot { tmp }; StoreSlot { dst }` when
+            // `tmp` is dead after the pair -> `StoreSlot { dst }`.
+            if i >= 3 {
+                if let (
+                    Instr::StoreSlot { slot: tmp1 },
+                    Instr::LoadSlot { slot: tmp2 },
+                    Instr::StoreSlot { slot: dst },
+                ) = (&old[i - 3], &old[i - 2], &old[i - 1])
+                {
+                    if tmp1 == tmp2 && !live.contains(tmp1) {
+                        rev.push(Instr::StoreSlot { slot: *dst });
+                        live.remove(dst);
+                        i -= 3;
+                        continue;
+                    }
+                }
+            }
+            let instr = &old[i - 1];
+            if let Instr::StoreSlot { slot } = instr {
+                if !live.contains(slot) {
+                    // Drop pure producers along with their dead store.
+                    if i >= 2
+                        && matches!(old[i - 2], Instr::LoadSlot { .. } | Instr::MovImm64 { .. })
+                    {
+                        i -= 2;
+                        continue;
+                    }
+                    i -= 1;
+                    continue;
+                }
+                live.remove(slot);
+                rev.push(instr.clone());
+                i -= 1;
+                continue;
+            }
+            visit_instr_slots(instr, |s, is_def| {
+                if is_def {
+                    live.remove(&s);
+                } else {
+                    live.insert(s);
+                }
+            });
+            rev.push(instr.clone());
+            i -= 1;
+        }
+        rev.reverse();
+        block.instrs = rev;
+    }
+}
+
 /// Allocates the hottest scalar slots of a function into callee-saved home
 /// registers (`r12`..`r14`). Array-parameter header slots stay on the stack so
 /// `emit_load_header_rbx` remains simple.
@@ -240,5 +405,90 @@ mod tests {
         assert!(live_out[b0.index()].contains(&s0));
         assert!(live_out[b1.index()].contains(&s1));
         assert!(live_in[b2.index()].is_empty());
+    }
+
+    #[test]
+    fn propagates_copies_and_fuses_dead_temp_stores() {
+        let i_slot = FrameSlot::from_index(0);
+        let t1 = FrameSlot::from_index(1);
+        let t2 = FrameSlot::from_index(2);
+        let t3 = FrameSlot::from_index(3);
+        let mut blocks = PrimaryMap::new();
+        let b0 = blocks.push(Block {
+            instrs: vec![
+                // t1 = i (copy should be propagated and then dropped)
+                Instr::LoadSlot { slot: i_slot },
+                Instr::StoreSlot { slot: t1 },
+                // t2 = 1
+                Instr::MovImm64 { bits: 1 },
+                Instr::StoreSlot { slot: t2 },
+                // t3 = t1 + t2; i = t3  ->  t3 = i + t2; return t3 (dead copy to i dropped)
+                Instr::Binary {
+                    op: kava_vocab::BinOp::Add,
+                    ty: kava_vocab::IntegerType::I64,
+                    lhs: t1,
+                    rhs: t2,
+                },
+                Instr::StoreSlot { slot: t3 },
+                Instr::LoadSlot { slot: t3 },
+                Instr::StoreSlot { slot: i_slot },
+            ],
+            term: Term::Return(Some(i_slot)),
+        });
+        optimize_blocks(&mut blocks);
+        assert_eq!(
+            blocks.get(b0).instrs,
+            vec![
+                Instr::MovImm64 { bits: 1 },
+                Instr::StoreSlot { slot: t2 },
+                Instr::Binary {
+                    op: kava_vocab::BinOp::Add,
+                    ty: kava_vocab::IntegerType::I64,
+                    lhs: i_slot,
+                    rhs: t2,
+                },
+                Instr::StoreSlot { slot: t3 },
+            ]
+        );
+        assert_eq!(blocks.get(b0).term, Term::Return(Some(t3)));
+
+        // Cross-block: `t3 = i + t2; i = t3; jump b1` where b1 reads `i` (not `t3`)
+        // must fuse `StoreSlot t3; LoadSlot t3; StoreSlot i` into `StoreSlot i`.
+        let mut cfg = PrimaryMap::new();
+        let c0 = cfg.push(Block {
+            instrs: vec![
+                Instr::MovImm64 { bits: 1 },
+                Instr::StoreSlot { slot: t2 },
+                Instr::Binary {
+                    op: kava_vocab::BinOp::Add,
+                    ty: kava_vocab::IntegerType::I64,
+                    lhs: i_slot,
+                    rhs: t2,
+                },
+                Instr::StoreSlot { slot: t3 },
+                Instr::LoadSlot { slot: t3 },
+                Instr::StoreSlot { slot: i_slot },
+            ],
+            term: Term::Jump(BlockId::from_index(1)),
+        });
+        cfg.push(Block {
+            instrs: vec![],
+            term: Term::Return(Some(i_slot)),
+        });
+        optimize_blocks(&mut cfg);
+        assert_eq!(
+            cfg.get(c0).instrs,
+            vec![
+                Instr::MovImm64 { bits: 1 },
+                Instr::StoreSlot { slot: t2 },
+                Instr::Binary {
+                    op: kava_vocab::BinOp::Add,
+                    ty: kava_vocab::IntegerType::I64,
+                    lhs: i_slot,
+                    rhs: t2,
+                },
+                Instr::StoreSlot { slot: i_slot },
+            ]
+        );
     }
 }

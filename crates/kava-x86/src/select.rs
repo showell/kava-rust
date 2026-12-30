@@ -501,11 +501,13 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
         let mut builder = CfgBuilder::new(layout, Term::Return(None));
         let mut hoist = HoistState::new();
         select_stmts(&func.body, &mut builder, &mut hoist, Term::Return(None));
+        let mut blocks = builder.finish();
+        crate::liveness::optimize_blocks(&mut blocks);
         funcs.push(Func {
             param_slots,
             arr_base_slot: layout.arr_base_slot(),
             frame_bytes: layout.frame_bytes(),
-            blocks: builder.finish(),
+            blocks,
         });
     }
 
@@ -513,12 +515,14 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
     let mut main_builder = CfgBuilder::new(main_layout, Term::Exit);
     let mut main_hoist = HoistState::new();
     select_stmts(&program.stmts, &mut main_builder, &mut main_hoist, Term::Exit);
+    let mut main_blocks = main_builder.finish();
+    crate::liveness::optimize_blocks(&mut main_blocks);
 
     Program {
         global_count: program.global_count,
         array_count: program.array_count,
         funcs,
         main_frame_bytes: main_layout.frame_bytes(),
-        main_blocks: main_builder.finish(),
+        main_blocks,
     }
 }
