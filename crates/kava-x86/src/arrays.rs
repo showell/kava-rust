@@ -283,8 +283,34 @@ pub(crate) fn emit_alloc_body(buf: &mut CodeBuf, oom_label: usize) {
     buf.mov_mbase_r(Gpr::Rcx, 0, Gpr::Rdx);
 }
 
+// Frees `rdi` (`rsi` bytes) via `sys_munmap` when `rdi` is a non-null `mmap`
+// buffer (outside the static BSS arena `[DATA_VADDR, DATA_VADDR + HEAP_BYTES)`).
+// Clobbers `rax`, `rcx`, `r11`; preserves `rbx`, `rbp`, `r12-r15`.
+pub(crate) fn emit_munmap_if_mmap(buf: &mut CodeBuf) {
+    let skip = buf.new_label();
+    buf.emit_bytes(&[0x48, 0x85, 0xff]); // test rdi, rdi
+    buf.jcc(Cc::E, skip);
+    buf.mov_rr(Gpr::Rax, Gpr::Rdi);
+    buf.mov_ri64(Gpr::Rcx, DATA_VADDR);
+    buf.emit_bytes(&[0x48, 0x29, 0xc8]); // sub rax, rcx
+    buf.mov_ri64(Gpr::Rcx, HEAP_BYTES);
+    buf.cmp_rr(Gpr::Rax, Gpr::Rcx);
+    buf.jcc(Cc::B, skip);
+    buf.emit_bytes(&[0xb8]);
+    buf.emit_u32(11); // sys_munmap
+    buf.emit_bytes(&[0x0f, 0x05]); // syscall
+    buf.bind_label(skip);
+}
+
+// Clear unmaps mmap-backed buffers at or above this byte size so large
+// temporary arrays return pages to the OS, while keeping smaller buffers warm
+// for repeated clear-and-refill loops with zero syscalls.
+pub(crate) const UNMAP_ON_CLEAR_BYTES: u64 = 65536;
+
 // rbx = header, rdi = elem_size, r10 = val. Preserves r12-r15.
-pub(crate) fn emit_push_body(buf: &mut CodeBuf, alloc_label: usize, oom_label: usize) {
+// All dynamic growth uses `sys_mmap` and releases replaced mmap buffers via
+// `sys_munmap` so repeated push/clear cycles cannot exhaust the fixed BSS arena.
+pub(crate) fn emit_push_body(buf: &mut CodeBuf, oom_label: usize) {
     let no_grow = buf.new_label();
     let has_cap = buf.new_label();
     let alloc_go = buf.new_label();
@@ -328,10 +354,22 @@ pub(crate) fn emit_push_body(buf: &mut CodeBuf, alloc_label: usize, oom_label: u
     buf.emit_bytes(&[0x48, 0xd1, 0xe1]); // shl rcx, 1
 
     buf.bind_label(alloc_go);
-    buf.mov_rr(Gpr::Rbx, Gpr::Rcx); // save new_cap; alloc preserves rbx
-    buf.mov_rr(Gpr::Rdi, Gpr::Rcx);
-    buf.emit_bytes(&[0x49, 0x0f, 0xaf, 0xfc]); // imul rdi, r12
-    buf.call(alloc_label); // rax = new_ptr
+    buf.mov_rr(Gpr::Rbx, Gpr::Rcx); // save new_cap; sys_mmap preserves rbx
+    buf.mov_rr(Gpr::Rsi, Gpr::Rcx);
+    buf.emit_bytes(&[0x49, 0x0f, 0xaf, 0xf4]); // imul rsi, r12 (len bytes)
+    buf.emit_bytes(&[0x31, 0xff]); // xor edi, edi (addr = NULL)
+    buf.emit_bytes(&[0xba]);
+    buf.emit_u32(3); // PROT_READ | PROT_WRITE
+    buf.emit_bytes(&[0x41, 0xba]);
+    buf.emit_u32(0x22); // MAP_PRIVATE | MAP_ANONYMOUS
+    buf.mov_ri64(Gpr::R8, u64::MAX); // fd = -1
+    buf.emit_bytes(&[0x45, 0x31, 0xc9]); // xor r9d, r9d (offset = 0)
+    buf.emit_bytes(&[0xb8]);
+    buf.emit_u32(9); // sys_mmap
+    buf.emit_bytes(&[0x0f, 0x05]); // syscall
+    buf.mov_ri64(Gpr::Rcx, (-4095i64) as u64);
+    buf.cmp_rr(Gpr::Rax, Gpr::Rcx);
+    buf.jcc(Cc::Ae, oom_label);
 
     // Copy len * elem_size bytes from old_ptr ([r14]) to new_ptr (rax).
     buf.mov_rr(Gpr::Rdi, Gpr::Rax);
@@ -341,9 +379,13 @@ pub(crate) fn emit_push_body(buf: &mut CodeBuf, alloc_label: usize, oom_label: u
     buf.emit_bytes(&[0xfc]); // cld
     buf.emit_bytes(&[0xf3, 0xa4]); // rep movsb
 
-    // Update header: ptr = new_ptr, cap = new_cap.
+    // Save old_ptr & old_cap before updating header, then munmap if old buffer was mmap'd.
+    buf.mov_r_mbase(Gpr::Rdi, Gpr::R14, 0);
+    buf.mov_r_mbase(Gpr::Rsi, Gpr::R14, 16);
     buf.mov_mbase_r(Gpr::R14, 0, Gpr::Rax);
     buf.mov_mbase_r(Gpr::R14, 16, Gpr::Rbx);
+    buf.emit_bytes(&[0x49, 0x0f, 0xaf, 0xf4]); // imul rsi, r12
+    emit_munmap_if_mmap(buf);
 
     buf.bind_label(no_grow);
     // rdi = ptr + len * elem_size, rax = val.

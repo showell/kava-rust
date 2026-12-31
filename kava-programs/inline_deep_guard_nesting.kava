@@ -1,0 +1,541 @@
+// Regression for B4: 180-deep if calling an 85-guard function (180 + 85 = 265 > MAX_STMT_NESTING).
+function guarded(x: i64): i64 {
+  const k1: i64 = 1;
+  if (x == k1) { return k1; }
+  const k2: i64 = 2;
+  if (x == k2) { return k2; }
+  const k3: i64 = 3;
+  if (x == k3) { return k3; }
+  const k4: i64 = 4;
+  if (x == k4) { return k4; }
+  const k5: i64 = 5;
+  if (x == k5) { return k5; }
+  const k6: i64 = 6;
+  if (x == k6) { return k6; }
+  const k7: i64 = 7;
+  if (x == k7) { return k7; }
+  const k8: i64 = 8;
+  if (x == k8) { return k8; }
+  const k9: i64 = 9;
+  if (x == k9) { return k9; }
+  const k10: i64 = 10;
+  if (x == k10) { return k10; }
+  const k11: i64 = 11;
+  if (x == k11) { return k11; }
+  const k12: i64 = 12;
+  if (x == k12) { return k12; }
+  const k13: i64 = 13;
+  if (x == k13) { return k13; }
+  const k14: i64 = 14;
+  if (x == k14) { return k14; }
+  const k15: i64 = 15;
+  if (x == k15) { return k15; }
+  const k16: i64 = 16;
+  if (x == k16) { return k16; }
+  const k17: i64 = 17;
+  if (x == k17) { return k17; }
+  const k18: i64 = 18;
+  if (x == k18) { return k18; }
+  const k19: i64 = 19;
+  if (x == k19) { return k19; }
+  const k20: i64 = 20;
+  if (x == k20) { return k20; }
+  const k21: i64 = 21;
+  if (x == k21) { return k21; }
+  const k22: i64 = 22;
+  if (x == k22) { return k22; }
+  const k23: i64 = 23;
+  if (x == k23) { return k23; }
+  const k24: i64 = 24;
+  if (x == k24) { return k24; }
+  const k25: i64 = 25;
+  if (x == k25) { return k25; }
+  const k26: i64 = 26;
+  if (x == k26) { return k26; }
+  const k27: i64 = 27;
+  if (x == k27) { return k27; }
+  const k28: i64 = 28;
+  if (x == k28) { return k28; }
+  const k29: i64 = 29;
+  if (x == k29) { return k29; }
+  const k30: i64 = 30;
+  if (x == k30) { return k30; }
+  const k31: i64 = 31;
+  if (x == k31) { return k31; }
+  const k32: i64 = 32;
+  if (x == k32) { return k32; }
+  const k33: i64 = 33;
+  if (x == k33) { return k33; }
+  const k34: i64 = 34;
+  if (x == k34) { return k34; }
+  const k35: i64 = 35;
+  if (x == k35) { return k35; }
+  const k36: i64 = 36;
+  if (x == k36) { return k36; }
+  const k37: i64 = 37;
+  if (x == k37) { return k37; }
+  const k38: i64 = 38;
+  if (x == k38) { return k38; }
+  const k39: i64 = 39;
+  if (x == k39) { return k39; }
+  const k40: i64 = 40;
+  if (x == k40) { return k40; }
+  const k41: i64 = 41;
+  if (x == k41) { return k41; }
+  const k42: i64 = 42;
+  if (x == k42) { return k42; }
+  const k43: i64 = 43;
+  if (x == k43) { return k43; }
+  const k44: i64 = 44;
+  if (x == k44) { return k44; }
+  const k45: i64 = 45;
+  if (x == k45) { return k45; }
+  const k46: i64 = 46;
+  if (x == k46) { return k46; }
+  const k47: i64 = 47;
+  if (x == k47) { return k47; }
+  const k48: i64 = 48;
+  if (x == k48) { return k48; }
+  const k49: i64 = 49;
+  if (x == k49) { return k49; }
+  const k50: i64 = 50;
+  if (x == k50) { return k50; }
+  const k51: i64 = 51;
+  if (x == k51) { return k51; }
+  const k52: i64 = 52;
+  if (x == k52) { return k52; }
+  const k53: i64 = 53;
+  if (x == k53) { return k53; }
+  const k54: i64 = 54;
+  if (x == k54) { return k54; }
+  const k55: i64 = 55;
+  if (x == k55) { return k55; }
+  const k56: i64 = 56;
+  if (x == k56) { return k56; }
+  const k57: i64 = 57;
+  if (x == k57) { return k57; }
+  const k58: i64 = 58;
+  if (x == k58) { return k58; }
+  const k59: i64 = 59;
+  if (x == k59) { return k59; }
+  const k60: i64 = 60;
+  if (x == k60) { return k60; }
+  const k61: i64 = 61;
+  if (x == k61) { return k61; }
+  const k62: i64 = 62;
+  if (x == k62) { return k62; }
+  const k63: i64 = 63;
+  if (x == k63) { return k63; }
+  const k64: i64 = 64;
+  if (x == k64) { return k64; }
+  const k65: i64 = 65;
+  if (x == k65) { return k65; }
+  const k66: i64 = 66;
+  if (x == k66) { return k66; }
+  const k67: i64 = 67;
+  if (x == k67) { return k67; }
+  const k68: i64 = 68;
+  if (x == k68) { return k68; }
+  const k69: i64 = 69;
+  if (x == k69) { return k69; }
+  const k70: i64 = 70;
+  if (x == k70) { return k70; }
+  const k71: i64 = 71;
+  if (x == k71) { return k71; }
+  const k72: i64 = 72;
+  if (x == k72) { return k72; }
+  const k73: i64 = 73;
+  if (x == k73) { return k73; }
+  const k74: i64 = 74;
+  if (x == k74) { return k74; }
+  const k75: i64 = 75;
+  if (x == k75) { return k75; }
+  const k76: i64 = 76;
+  if (x == k76) { return k76; }
+  const k77: i64 = 77;
+  if (x == k77) { return k77; }
+  const k78: i64 = 78;
+  if (x == k78) { return k78; }
+  const k79: i64 = 79;
+  if (x == k79) { return k79; }
+  const k80: i64 = 80;
+  if (x == k80) { return k80; }
+  const k81: i64 = 81;
+  if (x == k81) { return k81; }
+  const k82: i64 = 82;
+  if (x == k82) { return k82; }
+  const k83: i64 = 83;
+  if (x == k83) { return k83; }
+  const k84: i64 = 84;
+  if (x == k84) { return k84; }
+  const k85: i64 = 85;
+  if (x == k85) { return k85; }
+  return 0;
+}
+function deep(x: i64): i64 {
+  let out: i64 = 0;
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  if (x > 0) {
+  out = guarded(x);
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  }
+  return out;
+}
+const ARG: i64 = 2;
+print_line(deep(ARG));

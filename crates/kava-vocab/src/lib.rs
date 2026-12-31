@@ -66,6 +66,10 @@ impl<K: Id, V> Default for PrimaryMap<K, V> {
 /// enforced identically on all four backends.
 pub const HEAP_BUDGET: u64 = 64 * 1024 * 1024;
 
+/// Maximum structured statement nesting depth accepted by the IR verifier,
+/// inliner, and `.kvm` decoder.
+pub const MAX_STMT_NESTING: usize = 256;
+
 /// Logical header bytes charged per heap-allocated string (`[len: u64][bytes...]`).
 pub const STRING_HEADER_BYTES: u64 = 8;
 

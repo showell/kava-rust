@@ -476,7 +476,7 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
     buf.emit_bytes(&[0xc3]);
 
     buf.bind_label(push_label);
-    arrays::emit_push_body(&mut buf, alloc_label, trap_labels[Trap::OutOfMemory.index()]);
+    arrays::emit_push_body(&mut buf, trap_labels[Trap::OutOfMemory.index()]);
     buf.emit_bytes(&[0xc3]);
 
     buf.bind_label(draw_polygon);

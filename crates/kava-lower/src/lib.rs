@@ -28,8 +28,8 @@ pub use kava_check::{
 use std::collections::BTreeMap;
 
 use kava_check::{
-    ArgExpr, ArrayExpr, CheckedProgram, EnumDef, RecordDef, ScalarExpr, Stmt as CheckedStmt,
-    ToStringType, ValueType,
+    ArgExpr, ArrayExpr, CheckedProgram, EnumDef, EnumId, RecordDef, ScalarExpr,
+    Stmt as CheckedStmt, ToStringType, ValueType,
 };
 use kava_vocab::{BinOp, Id, IntegerType, PrimaryMap, Relation, ScalarType};
 
@@ -201,8 +201,14 @@ pub(crate) enum VarFrame<'a> {
     Local(&'a mut Vec<ScalarType>),
 }
 
+pub(crate) struct EqHelpers {
+    pub(crate) base_func_id: usize,
+    pub(crate) map: BTreeMap<EnumId, FuncId>,
+    pub(crate) funcs: Vec<LowerFunc>,
+}
+
 impl VarFrame<'_> {
-    fn mint(&mut self, ty: ScalarType) -> Var {
+    pub(crate) fn mint(&mut self, ty: ScalarType) -> Var {
         match self {
             VarFrame::Global(v) => {
                 let id = GlobalId::from_index(v.len());
@@ -221,6 +227,7 @@ impl VarFrame<'_> {
 pub(crate) struct LowerCtx<'a, 'b> {
     pub(crate) tables: &'a LowerTables<'a>,
     pub(crate) strings: &'b mut StringPool,
+    pub(crate) eq_helpers: &'b mut EqHelpers,
     pub(crate) frame: VarFrame<'b>,
     pub(crate) values: &'b mut PrimaryMap<ValueId, ScalarType>,
     pub(crate) for_step: Option<(Var, IntegerType)>,
@@ -1023,6 +1030,11 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
     }
 
     let mut strings = StringPool::default();
+    let mut eq_helpers = EqHelpers {
+        base_func_id: program.funcs.len(),
+        map: BTreeMap::new(),
+        funcs: Vec::new(),
+    };
     let mut funcs = Vec::with_capacity(program.funcs.len());
     for func in &program.funcs {
         let mut local_types: Vec<ScalarType> = Vec::new();
@@ -1084,6 +1096,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
             let mut ctx = LowerCtx {
                 tables: &tables,
                 strings: &mut strings,
+                eq_helpers: &mut eq_helpers,
                 frame: VarFrame::Local(&mut local_types),
                 values: &mut values,
                 for_step: None,
@@ -1116,12 +1129,14 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
         let mut ctx = LowerCtx {
             tables: &main_tables,
             strings: &mut strings,
+            eq_helpers: &mut eq_helpers,
             frame: VarFrame::Global(&mut global_types),
             values: &mut main_values,
             for_step: None,
         };
         lower_stmts(&program.stmts, &mut ctx, &mut stmts);
     }
+    funcs.extend(eq_helpers.funcs);
 
     let mut lowered = LowerProgram {
         enum_tables,

@@ -1,4 +1,4 @@
-use kava_vocab::Id;
+use kava_vocab::{Id, MAX_STMT_NESTING};
 
 use crate::{ArrayRef, Cond, LowerArg, LowerProgram, Op, Stmt, ValueFmt, ValueId, Var};
 
@@ -161,77 +161,161 @@ impl Scope<'_> {
         Ok(callee)
     }
 
-    fn check_stmts(&mut self, stmts: &[Stmt], in_scope: &mut [bool]) -> Result<(), String> {
+    #[inline(never)]
+    fn check_def_op(&mut self, v: ValueId, op: &Op, in_scope: &mut [bool]) -> Result<(), String> {
+        match op {
+            Op::ConstBits(_) => {}
+            Op::ConstString(idx) => {
+                if (*idx as usize) >= self.program.strings.len() {
+                    return Err(format!(
+                        "{}: ConstString {} out of range (count {})",
+                        self.ctx,
+                        idx,
+                        self.program.strings.len()
+                    ));
+                }
+            }
+            Op::StringConcat { left, right } => {
+                self.check_val(*left, in_scope)?;
+                self.check_val(*right, in_scope)?;
+            }
+            Op::StringLen(s) => self.check_val(*s, in_scope)?,
+            Op::ToString { fmt, value } => {
+                if let crate::ToStringFmt::Enum(idx) = *fmt {
+                    self.check_fmt(ValueFmt::Enum(idx))?;
+                }
+                self.check_val(*value, in_scope)?;
+            }
+            Op::LoadVar(var) => self.check_var(*var)?,
+            Op::Binary { left, right, .. } | Op::F64Binary { left, right, .. } => {
+                self.check_val(*left, in_scope)?;
+                self.check_val(*right, in_scope)?;
+            }
+            Op::F64Negate(x)
+            | Op::Sqrt(x)
+            | Op::ToF64 { value: x, .. }
+            | Op::RoundToI64 { value: x, .. } => {
+                self.check_val(*x, in_scope)?;
+            }
+            Op::ArrayGet { array, index, .. } => {
+                self.check_array(*array)?;
+                self.check_val(*index, in_scope)?;
+            }
+            Op::ArrayLen(array) | Op::ArrayHandle(array) => {
+                self.check_array(*array)?;
+            }
+            Op::Call { func, args } => {
+                let callee = self.check_call_args(*func, args, in_scope)?;
+                if callee.ret_tys.len() != 1 {
+                    return Err(format!(
+                        "{}: Op::Call to func#{} expects 1 return value, got {}",
+                        self.ctx,
+                        func.index(),
+                        callee.ret_tys.len()
+                    ));
+                }
+                let expected_ty = callee.ret_tys[0];
+                if v.index() < self.value_types.len()
+                    && self.value_types[v.index()] != expected_ty
+                {
+                    return Err(format!(
+                        "{}: Op::Call dst {:?} type {:?} mismatches callee return {:?}",
+                        self.ctx,
+                        v,
+                        self.value_types[v.index()],
+                        expected_ty
+                    ));
+                }
+            }
+        }
+        self.define_val(v, in_scope)
+    }
+
+    #[inline(never)]
+    fn check_return(&self, vals: &[ValueId], in_scope: &[bool]) -> Result<(), String> {
+        match self.ret_tys {
+            None => Err(format!("{}: Return not allowed in main", self.ctx)),
+            Some(expected) => {
+                if vals.len() != expected.len() {
+                    return Err(format!(
+                        "{}: Return arity {} mismatches function signature {}",
+                        self.ctx,
+                        vals.len(),
+                        expected.len()
+                    ));
+                }
+                for (&v, &ty) in vals.iter().zip(expected.iter()) {
+                    self.check_val(v, in_scope)?;
+                    if !self.value_types[v.index()].can_assign_to(ty) {
+                        return Err(format!(
+                            "{}: Return value type {:?} mismatches signature {:?}",
+                            self.ctx,
+                            self.value_types[v.index()],
+                            ty
+                        ));
+                    }
+                }
+                Ok(())
+            }
+        }
+    }
+
+    #[inline(never)]
+    fn check_call_multi(
+        &mut self,
+        dsts: &[ValueId],
+        func: crate::FuncId,
+        args: &[LowerArg],
+        in_scope: &mut [bool],
+    ) -> Result<(), String> {
+        let callee = self.check_call_args(func, args, in_scope)?;
+        if callee.ret_tys.len() < 2 {
+            return Err(format!(
+                "{}: CallMulti to func#{} expects >= 2 returns, got {}",
+                self.ctx,
+                func.index(),
+                callee.ret_tys.len()
+            ));
+        }
+        if dsts.len() != callee.ret_tys.len() {
+            return Err(format!(
+                "{}: CallMulti dst count {} mismatches callee return count {}",
+                self.ctx,
+                dsts.len(),
+                callee.ret_tys.len()
+            ));
+        }
+        let expected_tys = callee.ret_tys.clone();
+        for (&d, ty) in dsts.iter().zip(expected_tys) {
+            self.define_val(d, in_scope)?;
+            if self.value_types[d.index()] != ty {
+                return Err(format!(
+                    "{}: CallMulti dst {:?} type {:?} mismatches callee return {:?}",
+                    self.ctx,
+                    d,
+                    self.value_types[d.index()],
+                    ty
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn check_stmts(
+        &mut self,
+        stmts: &[Stmt],
+        in_scope: &mut [bool],
+        depth: usize,
+    ) -> Result<(), String> {
+        if depth > MAX_STMT_NESTING {
+            return Err(format!(
+                "{}: statement nesting depth {depth} exceeds limit {MAX_STMT_NESTING}",
+                self.ctx
+            ));
+        }
         for stmt in stmts {
             match stmt {
-                Stmt::Def(v, op) => {
-                    match op {
-                        Op::ConstBits(_) => {}
-                        Op::ConstString(idx) => {
-                            if (*idx as usize) >= self.program.strings.len() {
-                                return Err(format!(
-                                    "{}: ConstString {} out of range (count {})",
-                                    self.ctx,
-                                    idx,
-                                    self.program.strings.len()
-                                ));
-                            }
-                        }
-                        Op::StringConcat { left, right } => {
-                            self.check_val(*left, in_scope)?;
-                            self.check_val(*right, in_scope)?;
-                        }
-                        Op::StringLen(s) => self.check_val(*s, in_scope)?,
-                        Op::ToString { fmt, value } => {
-                            if let crate::ToStringFmt::Enum(idx) = *fmt {
-                                self.check_fmt(ValueFmt::Enum(idx))?;
-                            }
-                            self.check_val(*value, in_scope)?;
-                        }
-                        Op::LoadVar(var) => self.check_var(*var)?,
-                        Op::Binary { left, right, .. } | Op::F64Binary { left, right, .. } => {
-                            self.check_val(*left, in_scope)?;
-                            self.check_val(*right, in_scope)?;
-                        }
-                        Op::F64Negate(x)
-                        | Op::Sqrt(x)
-                        | Op::ToF64 { value: x, .. }
-                        | Op::RoundToI64 { value: x, .. } => {
-                            self.check_val(*x, in_scope)?;
-                        }
-                        Op::ArrayGet { array, index, .. } => {
-                            self.check_array(*array)?;
-                            self.check_val(*index, in_scope)?;
-                        }
-                        Op::ArrayLen(array) | Op::ArrayHandle(array) => {
-                            self.check_array(*array)?;
-                        }
-                        Op::Call { func, args } => {
-                            let callee = self.check_call_args(*func, args, in_scope)?;
-                            if callee.ret_tys.len() != 1 {
-                                return Err(format!(
-                                    "{}: Op::Call to func#{} expects 1 return value, got {}",
-                                    self.ctx,
-                                    func.index(),
-                                    callee.ret_tys.len()
-                                ));
-                            }
-                            let expected_ty = callee.ret_tys[0];
-                            if v.index() < self.value_types.len()
-                                && self.value_types[v.index()] != expected_ty
-                            {
-                                return Err(format!(
-                                    "{}: Op::Call dst {:?} type {:?} mismatches callee return {:?}",
-                                    self.ctx,
-                                    v,
-                                    self.value_types[v.index()],
-                                    expected_ty
-                                ));
-                            }
-                        }
-                    }
-                    self.define_val(*v, in_scope)?;
-                }
+                Stmt::Def(v, op) => self.check_def_op(*v, op, in_scope)?,
                 Stmt::InitArray { id, elements, .. } => {
                     self.check_array(ArrayRef::Global(*id))?;
                     for &e in elements {
@@ -267,10 +351,10 @@ impl Scope<'_> {
                     let prev_loop = self.in_loop;
                     self.in_loop = false;
                     let mut then_scope = in_scope.to_vec();
-                    self.check_stmts(then_stmts, &mut then_scope)?;
+                    self.check_stmts(then_stmts, &mut then_scope, depth + 1)?;
                     self.check_val(*then_result, &then_scope)?;
                     let mut else_scope = in_scope.to_vec();
-                    self.check_stmts(else_stmts, &mut else_scope)?;
+                    self.check_stmts(else_stmts, &mut else_scope, depth + 1)?;
                     self.check_val(*else_result, &else_scope)?;
                     self.in_loop = prev_loop;
                     self.define_val(*dst, in_scope)?;
@@ -282,9 +366,9 @@ impl Scope<'_> {
                 } => {
                     self.check_cond(cond, in_scope)?;
                     let mut then_scope = in_scope.to_vec();
-                    self.check_stmts(then_stmts, &mut then_scope)?;
+                    self.check_stmts(then_stmts, &mut then_scope, depth + 1)?;
                     let mut else_scope = in_scope.to_vec();
-                    self.check_stmts(else_stmts, &mut else_scope)?;
+                    self.check_stmts(else_stmts, &mut else_scope, depth + 1)?;
                 }
                 Stmt::While {
                     cond_stmts,
@@ -296,11 +380,11 @@ impl Scope<'_> {
                     let prev_loop = self.in_loop;
                     self.in_loop = false;
                     let mut cond_scope = in_scope.to_vec();
-                    self.check_stmts(cond_stmts, &mut cond_scope)?;
+                    self.check_stmts(cond_stmts, &mut cond_scope, depth + 1)?;
                     self.check_cond(cond, &cond_scope)?;
                     let mut body_scope = cond_scope;
                     self.in_loop = true;
-                    self.check_stmts(body, &mut body_scope)?;
+                    self.check_stmts(body, &mut body_scope, depth + 1)?;
                     self.in_loop = prev_loop;
                 }
                 Stmt::Expect {
@@ -314,32 +398,7 @@ impl Scope<'_> {
                     self.check_var(*var)?;
                     self.check_val(*val, in_scope)?;
                 }
-                Stmt::Return(vals) => match self.ret_tys {
-                    None => {
-                        return Err(format!("{}: Return not allowed in main", self.ctx));
-                    }
-                    Some(expected) => {
-                        if vals.len() != expected.len() {
-                            return Err(format!(
-                                "{}: Return arity {} mismatches function signature {}",
-                                self.ctx,
-                                vals.len(),
-                                expected.len()
-                            ));
-                        }
-                        for (&v, &ty) in vals.iter().zip(expected.iter()) {
-                            self.check_val(v, in_scope)?;
-                            if !self.value_types[v.index()].can_assign_to(ty) {
-                                return Err(format!(
-                                    "{}: Return value type {:?} mismatches signature {:?}",
-                                    self.ctx,
-                                    self.value_types[v.index()],
-                                    ty
-                                ));
-                            }
-                        }
-                    }
-                },
+                Stmt::Return(vals) => self.check_return(vals, in_scope)?,
                 Stmt::Break => {
                     if !self.in_loop {
                         return Err(format!("{}: Break outside loop", self.ctx));
@@ -362,36 +421,7 @@ impl Scope<'_> {
                     }
                 }
                 Stmt::CallMulti { dsts, func, args } => {
-                    let callee = self.check_call_args(*func, args, in_scope)?;
-                    if callee.ret_tys.len() < 2 {
-                        return Err(format!(
-                            "{}: CallMulti to func#{} expects >= 2 returns, got {}",
-                            self.ctx,
-                            func.index(),
-                            callee.ret_tys.len()
-                        ));
-                    }
-                    if dsts.len() != callee.ret_tys.len() {
-                        return Err(format!(
-                            "{}: CallMulti dst count {} mismatches callee return count {}",
-                            self.ctx,
-                            dsts.len(),
-                            callee.ret_tys.len()
-                        ));
-                    }
-                    let expected_tys = callee.ret_tys.clone();
-                    for (&d, ty) in dsts.iter().zip(expected_tys) {
-                        self.define_val(d, in_scope)?;
-                        if self.value_types[d.index()] != ty {
-                            return Err(format!(
-                                "{}: CallMulti dst {:?} type {:?} mismatches callee return {:?}",
-                                self.ctx,
-                                d,
-                                self.value_types[d.index()],
-                                ty
-                            ));
-                        }
-                    }
+                    self.check_call_multi(dsts, *func, args, in_scope)?;
                 }
                 Stmt::Print { fmt, value, .. } => {
                     self.check_fmt(*fmt)?;
@@ -442,7 +472,7 @@ pub fn verify(program: &LowerProgram) -> Result<(), String> {
             in_loop: false,
         };
         let mut in_scope = vec![false; func.value_count()];
-        scope.check_stmts(&func.body, &mut in_scope)?;
+        scope.check_stmts(&func.body, &mut in_scope, 0)?;
     }
     let mut main_scope = Scope {
         ctx: "main",
@@ -455,7 +485,7 @@ pub fn verify(program: &LowerProgram) -> Result<(), String> {
         in_loop: false,
     };
     let mut in_scope = vec![false; program.main_value_count()];
-    main_scope.check_stmts(&program.stmts, &mut in_scope)
+    main_scope.check_stmts(&program.stmts, &mut in_scope, 0)
 }
 
 #[cfg(test)]
@@ -527,5 +557,29 @@ mod tests {
             ],
         );
         assert!(verify(&leak).is_err());
+    }
+
+    #[test]
+    fn rejects_nesting_depth_past_max_stmt_nesting() {
+        let v0 = ValueId::from_index(0);
+        let i64_ty = ScalarType::Int(IntegerType::I64);
+        let mut inner = Vec::new();
+        for _ in 0..=MAX_STMT_NESTING {
+            inner = vec![Stmt::IfStmt {
+                cond: Cond::Compare {
+                    rel: Relation::Equal,
+                    ty: i64_ty,
+                    left: v0,
+                    right: v0,
+                },
+                then_stmts: inner,
+                else_stmts: vec![],
+            }];
+        }
+        let mut stmts = vec![Stmt::Def(v0, Op::ConstBits(1))];
+        stmts.extend(inner);
+        let prog = empty_program(vec![i64_ty], stmts);
+        let err = verify(&prog).unwrap_err();
+        assert!(err.contains("nesting depth"), "unexpected err: {err}");
     }
 }

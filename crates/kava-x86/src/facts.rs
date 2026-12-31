@@ -296,6 +296,7 @@ fn clobbers_caller_saved(instr: &Instr) -> bool {
         Instr::Call { .. }
         | Instr::CallMulti { .. }
         | Instr::ArrayPush { .. }
+        | Instr::ArrayClear { .. }
         | Instr::StringConcat { .. }
         | Instr::ToString { .. }
         | Instr::CallPrint { .. }
@@ -337,8 +338,7 @@ fn clobbers_caller_saved(instr: &Instr) -> bool {
         | Instr::ArrayLen { .. }
         | Instr::ArrayHandle { .. }
         | Instr::ArraySet { .. }
-        | Instr::ArrayPop { .. }
-        | Instr::ArrayClear { .. } => false,
+        | Instr::ArrayPop { .. } => false,
     }
 }
 

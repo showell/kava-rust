@@ -4,7 +4,9 @@ use kava_lower::{
     ArrayGlobalId, ArrayParamId, ArrayRef, Cond, FuncId, LocalId, LowerArg, LowerFunc,
     LowerProgram, Op, ParamSlot, Stmt, ToStringFmt, ValueFmt, ValueId, Var,
 };
-use kava_vocab::{BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType};
+use kava_vocab::{
+    BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType, MAX_STMT_NESTING,
+};
 
 use crate::codec::{
     DecodeError, MAGIC, TAG_ARG_ARRAY, TAG_ARG_INT, TAG_ARR_GLOBAL, TAG_ARR_PARAM,
@@ -261,8 +263,7 @@ impl<'a> Reader<'a> {
     }
 
     fn read_stmts(&mut self, c: Counts, depth: usize) -> Result<Vec<Stmt>, DecodeError> {
-        const MAX_NESTING: usize = 256;
-        if depth > MAX_NESTING {
+        if depth > MAX_STMT_NESTING {
             return Err(DecodeError { at_byte: self.pos });
         }
         // `Stmt::Break` and `Stmt::Continue` encode as a single tag byte.

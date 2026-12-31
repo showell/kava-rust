@@ -3,7 +3,7 @@ use kava_vocab::{Id, ScalarType, Trap, HEAP_BUDGET};
 
 use crate::arith::{emit_load_rax, emit_store_rax};
 use crate::arrays::{self, ElemAddr};
-use crate::elf::{array_header_vaddr, HEAP_USED_VADDR};
+use crate::elf::{array_header_vaddr, DATA_VADDR, HEAP_BYTES, HEAP_USED_VADDR};
 use crate::emit_instr::BlockEmitter;
 use crate::encode::Cc;
 use crate::f64;
@@ -347,6 +347,7 @@ impl BlockEmitter<'_, '_> {
     }
 
     pub(crate) fn emit_array_clear(&mut self, array: kava_lower::ArrayRef, elem_ty: ScalarType) {
+        let skip_unmap = self.buf.new_label();
         arrays::emit_load_header_rbx(
             self.buf,
             array,
@@ -361,8 +362,33 @@ impl BlockEmitter<'_, '_> {
         }
         self.buf.mov_ri64(Gpr::Rcx, HEAP_USED_VADDR);
         self.buf.emit_bytes(&[0x48, 0x29, 0x01]); // sub qword [rcx], rax
-        self.st.clear_rax();
-        self.st.clobber_flags();
+
+        // If the buffer was mmap-allocated (outside BSS) and is large, release
+        // it to the OS and reset ptr/cap; smaller buffers stay warm for reuse.
+        self.buf.mov_r_mbase(Gpr::Rdi, Gpr::Rbx, 0);
+        self.buf.emit_bytes(&[0x48, 0x85, 0xff]); // test rdi, rdi
+        self.buf.jcc(Cc::E, skip_unmap);
+        self.buf.mov_rr(Gpr::Rax, Gpr::Rdi);
+        self.buf.mov_ri64(Gpr::Rcx, DATA_VADDR);
+        self.buf.emit_bytes(&[0x48, 0x29, 0xc8]); // sub rax, rcx
+        self.buf.mov_ri64(Gpr::Rcx, HEAP_BYTES);
+        self.buf.cmp_rr(Gpr::Rax, Gpr::Rcx);
+        self.buf.jcc(Cc::B, skip_unmap);
+        self.buf.mov_r_mbase(Gpr::Rsi, Gpr::Rbx, 16); // cap
+        if shift > 0 {
+            self.buf.emit_bytes(&[0x48, 0xc1, 0xe6, shift]); // shl rsi, shift
+        }
+        self.buf.mov_ri64(Gpr::Rcx, arrays::UNMAP_ON_CLEAR_BYTES);
+        self.buf.cmp_rr(Gpr::Rsi, Gpr::Rcx);
+        self.buf.jcc(Cc::B, skip_unmap);
+        self.buf.emit_bytes(&[0x48, 0xc7, 0x03, 0, 0, 0, 0]); // mov qword [rbx+0], 0
+        self.buf.emit_bytes(&[0x48, 0xc7, 0x43, 0x10, 0, 0, 0, 0]); // mov qword [rbx+16], 0
+        self.buf.emit_bytes(&[0xb8]);
+        self.buf.emit_u32(11); // sys_munmap
+        self.buf.emit_bytes(&[0x0f, 0x05]); // syscall
+        self.buf.bind_label(skip_unmap);
+
+        self.st.clobber_all();
     }
 
     pub(crate) fn emit_array_push(&mut self, array: ArrayRef, elem_ty: ScalarType, val: FrameSlot) {

@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use kava_vocab::{Id, ScalarType, DEPTH_LIMIT};
+use kava_vocab::{Id, ScalarType, DEPTH_LIMIT, MAX_STMT_NESTING};
 
 use crate::inline_remap::{contains_return, Remap};
 use crate::ir::visit_stmts;
@@ -15,6 +15,129 @@ fn stmt_count(stmts: &[Stmt]) -> usize {
     let mut n = 0;
     visit_stmts(stmts, &mut |_| n += 1);
     n
+}
+
+fn stmt_nesting_depth(stmts: &[Stmt]) -> usize {
+    let mut max_d = 0;
+    for s in stmts {
+        let d = match s {
+            Stmt::IfElse {
+                then_stmts,
+                else_stmts,
+                ..
+            }
+            | Stmt::IfStmt {
+                then_stmts,
+                else_stmts,
+                ..
+            } => 1 + stmt_nesting_depth(then_stmts).max(stmt_nesting_depth(else_stmts)),
+            Stmt::While {
+                cond_stmts, body, ..
+            } => 1 + stmt_nesting_depth(cond_stmts).max(stmt_nesting_depth(body)),
+            Stmt::Def(_, _)
+            | Stmt::InitArray { .. }
+            | Stmt::ArraySet { .. }
+            | Stmt::ArrayPush { .. }
+            | Stmt::ArrayPop { .. }
+            | Stmt::ArrayClear { .. }
+            | Stmt::Expect { .. }
+            | Stmt::StoreVar(_, _)
+            | Stmt::Return(_)
+            | Stmt::Break
+            | Stmt::Continue
+            | Stmt::CallVoid { .. }
+            | Stmt::CallMulti { .. }
+            | Stmt::Print { .. }
+            | Stmt::Line { .. }
+            | Stmt::Background { .. }
+            | Stmt::Stroke { .. }
+            | Stmt::Fill { .. }
+            | Stmt::Circle { .. }
+            | Stmt::Polygon { .. }
+            | Stmt::Frame { .. } => 0,
+        };
+        max_d = max_d.max(d);
+    }
+    max_d
+}
+
+/// Computes the exact nesting depth produced by `Remap::stmts_with_ret`,
+/// accounting for each early-return guard folding trailing statements into its
+/// sibling branch.
+fn inlined_branch_return_depth(stmts: &[Stmt]) -> usize {
+    let mut max_d = 0;
+    for (i, s) in stmts.iter().enumerate() {
+        match s {
+            Stmt::Return(_) => return max_d,
+            Stmt::IfStmt {
+                then_stmts,
+                else_stmts,
+                ..
+            } => {
+                let then_has = contains_return(then_stmts);
+                let else_has = contains_return(else_stmts);
+                match (then_has, else_has) {
+                    (false, false) => {
+                        let d = 1 + stmt_nesting_depth(then_stmts)
+                            .max(stmt_nesting_depth(else_stmts));
+                        max_d = max_d.max(d);
+                    }
+                    (true, true) => {
+                        let d = 1 + inlined_branch_return_depth(then_stmts)
+                            .max(inlined_branch_return_depth(else_stmts));
+                        return max_d.max(d);
+                    }
+                    (true, false) => {
+                        let td = inlined_branch_return_depth(then_stmts);
+                        let ed = stmt_nesting_depth(else_stmts)
+                            .max(inlined_branch_return_depth(&stmts[i + 1..]));
+                        return max_d.max(1 + td.max(ed));
+                    }
+                    (false, true) => {
+                        let td = stmt_nesting_depth(then_stmts)
+                            .max(inlined_branch_return_depth(&stmts[i + 1..]));
+                        let ed = inlined_branch_return_depth(else_stmts);
+                        return max_d.max(1 + td.max(ed));
+                    }
+                }
+            }
+            Stmt::IfElse {
+                then_stmts,
+                else_stmts,
+                ..
+            } => {
+                let d = 1 + stmt_nesting_depth(then_stmts).max(stmt_nesting_depth(else_stmts));
+                max_d = max_d.max(d);
+            }
+            Stmt::While {
+                cond_stmts, body, ..
+            } => {
+                let d = 1 + stmt_nesting_depth(cond_stmts).max(stmt_nesting_depth(body));
+                max_d = max_d.max(d);
+            }
+            Stmt::Def(_, _)
+            | Stmt::InitArray { .. }
+            | Stmt::ArraySet { .. }
+            | Stmt::ArrayPush { .. }
+            | Stmt::ArrayPop { .. }
+            | Stmt::ArrayClear { .. }
+            | Stmt::Expect { .. }
+            | Stmt::StoreVar(_, _)
+            | Stmt::Break
+            | Stmt::Continue
+            | Stmt::CallVoid { .. }
+            | Stmt::CallMulti { .. }
+            | Stmt::Print { .. }
+            | Stmt::Line { .. }
+            | Stmt::Background { .. }
+            | Stmt::Stroke { .. }
+            | Stmt::Fill { .. }
+            | Stmt::Circle { .. }
+            | Stmt::Polygon { .. }
+            | Stmt::Frame { .. } => {}
+        }
+    }
+    max_d
 }
 
 fn collect_calls(stmts: &[Stmt], out: &mut BTreeSet<FuncId>) {
@@ -214,6 +337,7 @@ struct CallerCtx<'a> {
     local_types: Vec<ScalarType>,
     value_types: Vec<ScalarType>,
     size: usize,
+    depth: usize,
 }
 
 fn try_inline_call(
@@ -233,6 +357,14 @@ fn try_inline_call(
     }
     let single_ret = single_tail_return(callee);
     if single_ret.is_none() && !can_inline_branch_returns(&callee.body, ret_dsts.len()) {
+        return false;
+    }
+    let added_depth = if single_ret.is_some() {
+        stmt_nesting_depth(&callee.body)
+    } else {
+        inlined_branch_return_depth(&callee.body)
+    };
+    if caller.depth + added_depth > MAX_STMT_NESTING {
         return false;
     }
 
@@ -415,10 +547,12 @@ fn inline_stmts(
                 else_result,
                 dst,
             } => {
+                caller.depth += 1;
                 let mut then_handles = array_handles.clone();
                 let ts = inline_stmts(then_stmts, &mut then_handles, caller);
                 let mut else_handles = array_handles.clone();
                 let es = inline_stmts(else_stmts, &mut else_handles, caller);
+                caller.depth -= 1;
                 out.push(Stmt::IfElse {
                     cond,
                     then_stmts: ts,
@@ -433,10 +567,12 @@ fn inline_stmts(
                 then_stmts,
                 else_stmts,
             } => {
+                caller.depth += 1;
                 let mut then_handles = array_handles.clone();
                 let ts = inline_stmts(then_stmts, &mut then_handles, caller);
                 let mut else_handles = array_handles.clone();
                 let es = inline_stmts(else_stmts, &mut else_handles, caller);
+                caller.depth -= 1;
                 out.push(Stmt::IfStmt {
                     cond,
                     then_stmts: ts,
@@ -449,9 +585,11 @@ fn inline_stmts(
                 body,
                 facts,
             } => {
+                caller.depth += 1;
                 let cs = inline_stmts(cond_stmts, array_handles, caller);
                 let mut body_handles = array_handles.clone();
                 let bs = inline_stmts(body, &mut body_handles, caller);
+                caller.depth -= 1;
                 out.push(Stmt::While {
                     cond_stmts: cs,
                     cond,
@@ -533,6 +671,7 @@ pub(crate) fn inline_small_funcs(program: &mut LowerProgram) {
             local_types: program.funcs[func_id.index()].local_types.clone(),
             value_types: program.funcs[func_id.index()].value_types.clone(),
             size: stmt_count(&body),
+            depth: 0,
         };
         let mut handles = BTreeMap::new();
         let new_body = inline_stmts(body, &mut handles, &mut caller);

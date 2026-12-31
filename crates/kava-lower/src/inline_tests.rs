@@ -362,3 +362,86 @@ fn inlines_void_early_return_and_multi_arm_branch_call_multi() {
         .all(|s| !matches!(s, Stmt::CallVoid { .. } | Stmt::CallMulti { .. })));
     crate::verify::verify(&prog).expect("void early-return and match multi-return verify");
 }
+
+#[test]
+fn skips_inlining_when_branch_guards_would_exceed_max_stmt_nesting() {
+    let i64_ty = ScalarType::Int(IntegerType::I64);
+    let x_local = LocalId::from_index(0);
+    // Callee with 85 early-return guards (stmts_with_ret produces depth 85).
+    let mut callee_values = vec![i64_ty];
+    let mut callee_body = vec![Stmt::Def(ValueId::from_index(0), Op::LoadVar(Var::Local(x_local)))];
+    for i in 0..85u64 {
+        let k = ValueId::from_index(callee_values.len());
+        callee_values.push(i64_ty);
+        callee_body.push(Stmt::Def(k, Op::ConstBits(i)));
+        callee_body.push(Stmt::IfStmt {
+            cond: Cond::Compare {
+                rel: kava_vocab::Relation::Equal,
+                ty: i64_ty,
+                left: ValueId::from_index(0),
+                right: k,
+            },
+            then_stmts: vec![Stmt::Return(vec![k])],
+            else_stmts: vec![],
+        });
+    }
+    callee_body.push(Stmt::Return(vec![ValueId::from_index(0)]));
+    let callee = LowerFunc {
+        params: vec![ParamSlot::Scalar(x_local)],
+        local_types: vec![i64_ty],
+        array_param_count: 0,
+        ret_tys: vec![i64_ty],
+        value_types: callee_values,
+        body: callee_body,
+    };
+
+    // Caller nests the call 180 levels deep: 180 + 85 = 265 > MAX_STMT_NESTING (256).
+    let v_arg = ValueId::from_index(0);
+    let v_res = ValueId::from_index(1);
+    let mut nested = vec![
+        Stmt::Def(
+            v_res,
+            Op::Call {
+                func: FuncId::from_index(0),
+                args: vec![LowerArg::Scalar(v_arg)],
+            },
+        ),
+        Stmt::Return(vec![v_res]),
+    ];
+    for _ in 0..180 {
+        nested = vec![Stmt::IfStmt {
+            cond: Cond::Compare {
+                rel: kava_vocab::Relation::Equal,
+                ty: i64_ty,
+                left: v_arg,
+                right: v_arg,
+            },
+            then_stmts: nested,
+            else_stmts: vec![],
+        }];
+    }
+    let mut caller_body = vec![Stmt::Def(v_arg, Op::ConstBits(1))];
+    caller_body.extend(nested);
+    caller_body.push(Stmt::Return(vec![v_arg]));
+
+    let caller = LowerFunc {
+        params: vec![],
+        local_types: vec![],
+        array_param_count: 0,
+        ret_tys: vec![i64_ty],
+        value_types: vec![i64_ty, i64_ty],
+        body: caller_body,
+    };
+
+    let mut prog = LowerProgram {
+        enum_tables: vec![],
+        strings: vec![],
+        global_types: vec![],
+        array_count: 0,
+        funcs: vec![callee, caller],
+        main_value_types: vec![],
+        stmts: vec![],
+    };
+    inline_small_funcs(&mut prog);
+    crate::verify::verify(&prog).expect("nesting limit preserved by inliner");
+}

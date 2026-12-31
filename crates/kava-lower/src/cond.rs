@@ -1,7 +1,10 @@
-use kava_check::{BoolExpr, ScalarExpr, ValueType};
-use kava_vocab::{Id, IntegerType, Relation, ScalarType};
+use kava_check::{BoolExpr, EnumId, ScalarExpr, ValueType};
+use kava_vocab::{Id, IntegerType, PrimaryMap, Relation, ScalarType};
 
-use crate::{lower_expr, lower_val, Cond, LowerCtx, Op, Stmt, ValueId};
+use crate::{
+    lower_expr, lower_val, Cond, FuncId, LocalId, LowerArg, LowerCtx, LowerFunc, Op, ParamSlot,
+    Stmt, ValueId, Var, VarFrame,
+};
 
 fn is_compound_eq(ty: ValueType, ctx: &LowerCtx<'_, '_>) -> bool {
     match ty {
@@ -89,6 +92,30 @@ fn lower_value_eq_cond(
     }
 }
 
+fn type_contains_payload_enum(ty: ValueType, ctx: &LowerCtx<'_, '_>) -> bool {
+    match ty {
+        ValueType::Scalar(_) | ValueType::String => false,
+        ValueType::Enum(id) => ctx.tables.enums[id.index()].has_payload(),
+        ValueType::Record(id) => ctx.tables.records[id.index()]
+            .fields
+            .iter()
+            .any(|f| type_contains_payload_enum(f.ty, ctx)),
+    }
+}
+
+fn enum_needs_eq_helper(enum_id: EnumId, ctx: &LowerCtx<'_, '_>) -> bool {
+    let def = &ctx.tables.enums[enum_id.index()];
+    let payload_variants = def.variants.iter().filter(|v| !v.fields.is_empty()).count();
+    if payload_variants > 4 {
+        return true;
+    }
+    def.variants.iter().any(|v| {
+        v.fields
+            .iter()
+            .any(|&fty| type_contains_payload_enum(fty, ctx))
+    })
+}
+
 fn lower_fields_eq_val(
     equal: bool,
     fields: &[(ValueType, Vec<ValueId>, Vec<ValueId>)],
@@ -96,44 +123,190 @@ fn lower_fields_eq_val(
     out: &mut Vec<Stmt>,
 ) -> ValueId {
     let u8_ty = ScalarType::Int(IntegerType::U8);
-    let Some(((last_ty, last_l, last_r), init)) = fields.split_last() else {
+    if fields.is_empty() {
         let val = ctx.values.push(u8_ty);
         out.push(Stmt::Def(val, Op::ConstBits(u64::from(equal))));
         return val;
-    };
-    let mut cur_stmts = Vec::new();
-    let mut cur_val = lower_value_eq_val(*last_ty, equal, last_l, last_r, ctx, &mut cur_stmts);
-    for (fty, fl, fr) in init.iter().rev() {
-        let mut head_stmts = Vec::new();
-        let cond = lower_value_eq_cond(*fty, equal, fl, fr, ctx, &mut head_stmts);
-        let dst = ctx.values.push(u8_ty);
-        let rest_stmts = std::mem::take(&mut cur_stmts);
-        if equal {
-            let zero = ctx.values.push(u8_ty);
-            head_stmts.push(Stmt::IfElse {
-                cond,
-                then_stmts: rest_stmts,
-                then_result: cur_val,
-                else_stmts: vec![Stmt::Def(zero, Op::ConstBits(0))],
-                else_result: zero,
-                dst,
-            });
+    }
+    if fields.len() == 1 {
+        let (fty, fl, fr) = &fields[0];
+        return lower_value_eq_val(*fty, equal, fl, fr, ctx, out);
+    }
+    // Flat sequential short-circuit via a single temp u8 var: O(1) nesting depth
+    // regardless of how many fields a record or enum variant contains.
+    let res_var = ctx.frame.mint(u8_ty);
+    let init = ctx.values.push(u8_ty);
+    out.push(Stmt::Def(init, Op::ConstBits(u64::from(equal))));
+    out.push(Stmt::StoreVar(res_var, init));
+
+    let stop_val = u64::from(!equal);
+    for (i, (fty, fl, fr)) in fields.iter().enumerate() {
+        if i == 0 {
+            let v = lower_value_eq_val(*fty, equal, fl, fr, ctx, out);
+            out.push(Stmt::StoreVar(res_var, v));
         } else {
-            let one = ctx.values.push(u8_ty);
-            head_stmts.push(Stmt::IfElse {
-                cond,
-                then_stmts: vec![Stmt::Def(one, Op::ConstBits(1))],
-                then_result: one,
-                else_stmts: rest_stmts,
-                else_result: cur_val,
-                dst,
+            let cur = ctx.values.push(u8_ty);
+            let stop_c = ctx.values.push(u8_ty);
+            out.push(Stmt::Def(cur, Op::LoadVar(res_var)));
+            out.push(Stmt::Def(stop_c, Op::ConstBits(stop_val)));
+            let mut step = Vec::new();
+            let v = lower_value_eq_val(*fty, equal, fl, fr, ctx, &mut step);
+            step.push(Stmt::StoreVar(res_var, v));
+            out.push(Stmt::IfStmt {
+                cond: Cond::Compare {
+                    rel: Relation::NotEqual,
+                    ty: u8_ty,
+                    left: cur,
+                    right: stop_c,
+                },
+                then_stmts: step,
+                else_stmts: Vec::new(),
             });
         }
-        cur_stmts = head_stmts;
-        cur_val = dst;
     }
-    out.extend(cur_stmts);
-    cur_val
+    let out_val = ctx.values.push(u8_ty);
+    out.push(Stmt::Def(out_val, Op::LoadVar(res_var)));
+    out_val
+}
+
+/// Lowers `==`/`!=` on a payload enum with O(1) statement nesting depth using
+/// a single temp `u8` variable and flat per-variant checks.
+fn lower_payload_enum_eq_flat(
+    enum_id: EnumId,
+    equal: bool,
+    lvals: &[ValueId],
+    rvals: &[ValueId],
+    ctx: &mut LowerCtx<'_, '_>,
+    out: &mut Vec<Stmt>,
+) -> ValueId {
+    let u8_ty = ScalarType::Int(IntegerType::U8);
+    let def = &ctx.tables.enums[enum_id.index()];
+    let layout = &ctx.tables.enum_layouts[enum_id.index()];
+    let l_tag = lvals[0];
+    let r_tag = rvals[0];
+
+    let res_var = ctx.frame.mint(u8_ty);
+    let mismatch_c = ctx.values.push(u8_ty);
+    out.push(Stmt::Def(mismatch_c, Op::ConstBits(u64::from(!equal))));
+    out.push(Stmt::StoreVar(res_var, mismatch_c));
+
+    let mut same_tag_stmts = Vec::new();
+    let unit_match_c = ctx.values.push(u8_ty);
+    same_tag_stmts.push(Stmt::Def(unit_match_c, Op::ConstBits(u64::from(equal))));
+    same_tag_stmts.push(Stmt::StoreVar(res_var, unit_match_c));
+
+    for (tag, vdef) in def.variants.iter().enumerate() {
+        if vdef.fields.is_empty() {
+            continue;
+        }
+        let field_slots = &layout.variant_field_slots[tag];
+        let fields: Vec<(ValueType, Vec<ValueId>, Vec<ValueId>)> = vdef
+            .fields
+            .iter()
+            .zip(field_slots)
+            .map(|(&fty, slots)| {
+                let fl: Vec<ValueId> = slots.iter().map(|&s| lvals[s]).collect();
+                let fr: Vec<ValueId> = slots.iter().map(|&s| rvals[s]).collect();
+                (fty, fl, fr)
+            })
+            .collect();
+        let tag_c = ctx.values.push(u8_ty);
+        same_tag_stmts.push(Stmt::Def(tag_c, Op::ConstBits(tag as u64)));
+        let mut arm_stmts = Vec::new();
+        let v_val = lower_fields_eq_val(equal, &fields, ctx, &mut arm_stmts);
+        arm_stmts.push(Stmt::StoreVar(res_var, v_val));
+        same_tag_stmts.push(Stmt::IfStmt {
+            cond: Cond::Compare {
+                rel: Relation::Equal,
+                ty: u8_ty,
+                left: l_tag,
+                right: tag_c,
+            },
+            then_stmts: arm_stmts,
+            else_stmts: Vec::new(),
+        });
+    }
+
+    out.push(Stmt::IfStmt {
+        cond: Cond::Compare {
+            rel: Relation::Equal,
+            ty: u8_ty,
+            left: l_tag,
+            right: r_tag,
+        },
+        then_stmts: same_tag_stmts,
+        else_stmts: Vec::new(),
+    });
+    let final_val = ctx.values.push(u8_ty);
+    out.push(Stmt::Def(final_val, Op::LoadVar(res_var)));
+    final_val
+}
+
+/// Synthesizes (and caches) a dedicated `LowerFunc` implementing `==` for a
+/// large or nested payload enum so nested enum equality stays O(N + M) instead
+/// of multiplying variant counts across nesting levels.
+fn ensure_eq_enum_helper(enum_id: EnumId, ctx: &mut LowerCtx<'_, '_>) -> FuncId {
+    if let Some(&fid) = ctx.eq_helpers.map.get(&enum_id) {
+        return fid;
+    }
+    let u8_ty = ScalarType::Int(IntegerType::U8);
+    let slot_tys = ctx.tables.enum_layouts[enum_id.index()].leaves.clone();
+    let n = slot_tys.len();
+    let mut local_types: Vec<ScalarType> = Vec::with_capacity(2 * n + 1);
+    let mut params: Vec<ParamSlot> = Vec::with_capacity(2 * n);
+    for &ty in &slot_tys {
+        let lid = LocalId::from_index(local_types.len());
+        local_types.push(ty);
+        params.push(ParamSlot::Scalar(lid));
+    }
+    for &ty in &slot_tys {
+        let lid = LocalId::from_index(local_types.len());
+        local_types.push(ty);
+        params.push(ParamSlot::Scalar(lid));
+    }
+
+    let mut values: PrimaryMap<ValueId, ScalarType> = PrimaryMap::new();
+    let mut body = Vec::new();
+    let mut lvals = Vec::with_capacity(n);
+    let mut rvals = Vec::with_capacity(n);
+    for (i, &ty) in slot_tys.iter().enumerate() {
+        let lv = values.push(ty);
+        body.push(Stmt::Def(lv, Op::LoadVar(Var::Local(LocalId::from_index(i)))));
+        lvals.push(lv);
+    }
+    for (i, &ty) in slot_tys.iter().enumerate() {
+        let rv = values.push(ty);
+        body.push(Stmt::Def(
+            rv,
+            Op::LoadVar(Var::Local(LocalId::from_index(n + i))),
+        ));
+        rvals.push(rv);
+    }
+
+    let res_val = {
+        let mut helper_ctx = LowerCtx {
+            tables: ctx.tables,
+            strings: ctx.strings,
+            eq_helpers: ctx.eq_helpers,
+            frame: VarFrame::Local(&mut local_types),
+            values: &mut values,
+            for_step: None,
+        };
+        lower_payload_enum_eq_flat(enum_id, true, &lvals, &rvals, &mut helper_ctx, &mut body)
+    };
+    body.push(Stmt::Return(vec![res_val]));
+
+    let fid = FuncId::from_index(ctx.eq_helpers.base_func_id + ctx.eq_helpers.funcs.len());
+    ctx.eq_helpers.funcs.push(LowerFunc {
+        params,
+        local_types,
+        array_param_count: 0,
+        ret_tys: vec![u8_ty],
+        value_types: values.iter().map(|(_, &ty)| ty).collect(),
+        body,
+    });
+    ctx.eq_helpers.map.insert(enum_id, fid);
+    fid
 }
 
 fn lower_value_eq_val(
@@ -166,75 +339,37 @@ fn lower_value_eq_val(
                 let cond = lower_value_eq_cond(ty, equal, lvals, rvals, ctx, out);
                 return emit_cond_as_u8(cond, ctx, out);
             }
-            let u8_ty = ScalarType::Int(IntegerType::U8);
-            let layout = &ctx.tables.enum_layouts[enum_id.index()];
-            let l_tag = lvals[0];
-            let r_tag = rvals[0];
-
-            let mut variant_branches: Vec<(Vec<Stmt>, ValueId)> =
-                Vec::with_capacity(def.variants.len());
-            for (tag, vdef) in def.variants.iter().enumerate() {
-                let field_slots = &layout.variant_field_slots[tag];
-                let fields: Vec<(ValueType, Vec<ValueId>, Vec<ValueId>)> = vdef
-                    .fields
-                    .iter()
-                    .zip(field_slots)
-                    .map(|(&fty, slots)| {
-                        let fl: Vec<ValueId> = slots.iter().map(|&s| lvals[s]).collect();
-                        let fr: Vec<ValueId> = slots.iter().map(|&s| rvals[s]).collect();
-                        (fty, fl, fr)
-                    })
-                    .collect();
-                let mut v_stmts = Vec::new();
-                let v_val = lower_fields_eq_val(equal, &fields, ctx, &mut v_stmts);
-                variant_branches.push((v_stmts, v_val));
+            if enum_needs_eq_helper(enum_id, ctx) {
+                let fid = ensure_eq_enum_helper(enum_id, ctx);
+                let u8_ty = ScalarType::Int(IntegerType::U8);
+                let mut args = Vec::with_capacity(lvals.len() + rvals.len());
+                for &v in lvals {
+                    args.push(LowerArg::Scalar(v));
+                }
+                for &v in rvals {
+                    args.push(LowerArg::Scalar(v));
+                }
+                let eq_res = ctx.values.push(u8_ty);
+                out.push(Stmt::Def(eq_res, Op::Call { func: fid, args }));
+                if equal {
+                    eq_res
+                } else {
+                    let zero = ctx.values.push(u8_ty);
+                    out.push(Stmt::Def(zero, Op::ConstBits(0)));
+                    emit_cond_as_u8(
+                        Cond::Compare {
+                            rel: Relation::Equal,
+                            ty: u8_ty,
+                            left: eq_res,
+                            right: zero,
+                        },
+                        ctx,
+                        out,
+                    )
+                }
+            } else {
+                lower_payload_enum_eq_flat(enum_id, equal, lvals, rvals, ctx, out)
             }
-
-            let Some((mut same_stmts, mut same_val)) = variant_branches.pop() else {
-                let val = ctx.values.push(u8_ty);
-                out.push(Stmt::Def(val, Op::ConstBits(u64::from(equal))));
-                return val;
-            };
-            if variant_branches.is_empty() {
-                out.extend(same_stmts);
-                return same_val;
-            }
-            for (tag, (v_stmts, v_val)) in variant_branches.into_iter().enumerate().rev() {
-                let tag_c = ctx.values.push(u8_ty);
-                let dst = ctx.values.push(u8_ty);
-                let if_else = Stmt::IfElse {
-                    cond: Cond::Compare {
-                        rel: Relation::Equal,
-                        ty: u8_ty,
-                        left: l_tag,
-                        right: tag_c,
-                    },
-                    then_stmts: v_stmts,
-                    then_result: v_val,
-                    else_stmts: same_stmts,
-                    else_result: same_val,
-                    dst,
-                };
-                same_stmts = vec![Stmt::Def(tag_c, Op::ConstBits(tag as u64)), if_else];
-                same_val = dst;
-            }
-
-            let mismatch = ctx.values.push(u8_ty);
-            let dst = ctx.values.push(u8_ty);
-            out.push(Stmt::IfElse {
-                cond: Cond::Compare {
-                    rel: Relation::Equal,
-                    ty: u8_ty,
-                    left: l_tag,
-                    right: r_tag,
-                },
-                then_stmts: same_stmts,
-                then_result: same_val,
-                else_stmts: vec![Stmt::Def(mismatch, Op::ConstBits(u64::from(!equal)))],
-                else_result: mismatch,
-                dst,
-            });
-            dst
         }
     }
 }
