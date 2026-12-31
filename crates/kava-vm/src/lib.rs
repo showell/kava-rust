@@ -66,6 +66,49 @@ mod tests {
     }
 
     #[test]
+    fn rejects_array_dos_return_in_main_and_f64_int_type_mismatch() {
+        use kava_lower::{LowerProgram, Op, Stmt, ValueId};
+        use kava_vocab::{Id, ScalarType};
+
+        // 1. Tiny input claiming 1,000,000 global arrays -> rejected without allocating 24 MB.
+        let mut huge_arrays = Vec::new();
+        huge_arrays.extend_from_slice(b"KRVM\x0c");
+        huge_arrays.extend_from_slice(&0u32.to_le_bytes()); // globals = 0
+        huge_arrays.extend_from_slice(&1_000_000u32.to_le_bytes()); // arrays = 1M
+        huge_arrays.extend_from_slice(&0u32.to_le_bytes()); // funcs = 0
+        huge_arrays.extend_from_slice(&0u32.to_le_bytes()); // main_values = 0
+        huge_arrays.extend_from_slice(&0u32.to_le_bytes()); // stmts = 0
+        assert!(codec::decode(&huge_arrays).is_err());
+
+        // 2. Return inside main -> rejected.
+        let bad_ret = LowerProgram {
+            global_types: vec![],
+            array_count: 0,
+            funcs: vec![],
+            main_value_types: vec![],
+            stmts: vec![Stmt::Return(None)],
+        };
+        assert!(codec::decode(&emit(&bad_ret)).is_err());
+
+        // 3. F64 value fed to i64 Print -> rejected by v12 type validator.
+        let bad_ty = LowerProgram {
+            global_types: vec![],
+            array_count: 0,
+            funcs: vec![],
+            main_value_types: vec![ScalarType::F64],
+            stmts: vec![
+                Stmt::Def(ValueId::from_index(0), Op::ConstBits(1.0f64.to_bits())),
+                Stmt::Print {
+                    ty: ScalarType::Int(IntegerType::I64),
+                    value: ValueId::from_index(0),
+                    newline: true,
+                },
+            ],
+        };
+        assert!(codec::decode(&emit(&bad_ty)).is_err());
+    }
+
+    #[test]
     fn handles_signed_least_rem_and_div_by_zero() {
         assert_eq!(
             IntegerType::I64.eval_binary(BinOp::Rem, i64::MIN as u64, (-1i64) as u64),
