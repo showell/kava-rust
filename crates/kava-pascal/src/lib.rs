@@ -3,7 +3,8 @@
 use std::fmt::Write as _;
 
 use kava_lower::{
-    ArrayRef, Cond, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, ValueFmt, ValueId, Var,
+    ArrayRef, Cond, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, ToStringFmt, ValueFmt,
+    ValueId, Var,
 };
 use kava_vocab::{
     expect_prefix, BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType, DEPTH_LIMIT,
@@ -202,7 +203,7 @@ fn binary_text(op: BinOp, ty: IntegerType, left: ValueId, right: ValueId) -> Str
 fn collect_enum_to_strings(stmts: &[Stmt], used: &mut [bool]) {
     for stmt in stmts {
         match stmt {
-            Stmt::Def(_, Op::ToString { fmt: ValueFmt::Enum(idx), .. }) => {
+            Stmt::Def(_, Op::ToString { fmt: ToStringFmt::Enum(idx), .. }) => {
                 used[*idx as usize] = true;
             }
             Stmt::IfElse {
@@ -241,17 +242,16 @@ fn op_text(op: &Op, enum_str_bases: &[Option<usize>]) -> String {
         ),
         Op::StringLen(s) => format!("String_length({})", temp_name(*s)),
         Op::ToString { fmt, value } => match *fmt {
-            ValueFmt::Scalar(ty) => format!(
+            ToStringFmt::Scalar(ty) => format!(
                 "To_string_{}({}, {})",
                 scalar_kind(ty),
                 temp_name(*value),
                 trap_args(Trap::OutOfMemory)
             ),
-            ValueFmt::Enum(idx) => {
+            ToStringFmt::Enum(idx) => {
                 let base = enum_str_bases[idx as usize].expect("enum string base allocated");
                 format!("({} + {})", bits(base as u64), temp_name(*value))
             }
-            ValueFmt::String => unreachable!("ToString cannot have ValueFmt::String"),
         },
         Op::LoadVar(v) => var_name(*v),
         Op::Binary {
@@ -453,7 +453,7 @@ fn emit_stmts(
                         temp_name(*left),
                         temp_name(*right)
                     ),
-                    _ => format!(
+                    ValueFmt::Scalar(_) | ValueFmt::Enum(_) => format!(
                         "{}({}, {})",
                         relation_fn(*rel, fmt.scalar_type()),
                         temp_name(*left),

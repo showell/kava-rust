@@ -280,11 +280,10 @@ impl ScalarType {
 
     /// Log2 of `byte_size` (`0` for 1B, `2` for 4B, `3` for 8B) for SIB/shift indexing.
     pub fn byte_shift(self) -> u32 {
-        match self.byte_size() {
-            1 => 0,
-            4 => 2,
-            8 => 3,
-            other => unreachable!("unsupported scalar byte size {other}"),
+        match self {
+            ScalarType::Int(IntegerType::U8) => 0,
+            ScalarType::Int(IntegerType::U32 | IntegerType::I32) => 2,
+            ScalarType::Int(IntegerType::U64 | IntegerType::I64) | ScalarType::F64 => 3,
         }
     }
 

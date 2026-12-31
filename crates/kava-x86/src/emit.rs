@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use kava_lower::ValueFmt;
+use kava_lower::{ToStringFmt, ValueFmt};
 use kava_vocab::{
     expect_prefix, BinOp, Id, IntegerType, PrimaryMap, Relation, ScalarType, Trap,
     BACKGROUND_PREFIX, FAILURE_STATUS, HEAP_BUDGET, LINE_PREFIX, STROKE_PREFIX,
@@ -269,15 +269,15 @@ fn emit_instrs(
                     emit_load_rax(buf, *src, alloc);
                 }
                 match *fmt {
-                    ValueFmt::Scalar(ScalarType::F64) => {
+                    ToStringFmt::Scalar(ScalarType::F64) => {
                         buf.call(ctx.f64_to_str);
                     }
-                    ValueFmt::Scalar(ScalarType::Int(it)) => {
+                    ToStringFmt::Scalar(ScalarType::Int(it)) => {
                         buf.emit_bytes(&[0x41, 0xb9]); // mov r9d, signed
                         buf.emit_u32(u32::from(it.is_signed()));
                         buf.call(ctx.int_to_str);
                     }
-                    ValueFmt::Enum(idx) => {
+                    ToStringFmt::Enum(idx) => {
                         let done = buf.new_label();
                         for (tag, name) in ctx.enum_tables[idx as usize].iter().enumerate() {
                             let next = buf.new_label();
@@ -290,9 +290,6 @@ fn emit_instrs(
                             buf.bind_label(next);
                         }
                         buf.bind_label(done);
-                    }
-                    ValueFmt::String => {
-                        unreachable!("ToString cannot have ValueFmt::String");
                     }
                 }
                 emit_store_rax(buf, *dst, alloc);
@@ -534,41 +531,32 @@ fn emit_instrs(
             } => {
                 if let Some(d) = *dst {
                     if let (Some(ptr_reg), Some(idx_reg)) = (*hoisted_ptr, alloc.home_of(*idx)) {
-                        let check_ok =
-                            *bounds == kava_lower::BoundsCheck::Proven || hoisted_len.is_some();
-                        if check_ok {
+                        let direct_check = match (*bounds, *hoisted_len) {
+                            (kava_lower::BoundsCheck::Proven, _) => Some(None),
+                            (kava_lower::BoundsCheck::Checked, Some(lr)) => Some(Some(lr)),
+                            (kava_lower::BoundsCheck::Checked, None) => None,
+                        };
+                        if let Some(len_reg) = direct_check {
                             if let Some(dst_reg) = alloc.home_of(d) {
-                                if *bounds == kava_lower::BoundsCheck::Checked {
-                                    arrays::emit_direct_bounds_check(
-                                        buf,
-                                        idx_reg,
-                                        hoisted_len.unwrap(),
-                                        oob_label,
-                                    );
+                                if let Some(lr) = len_reg {
+                                    arrays::emit_direct_bounds_check(buf, idx_reg, lr, oob_label);
+                                    st.clobber_flags();
                                 }
                                 arrays::emit_direct_elem_load(
                                     buf, dst_reg, *elem_ty, ptr_reg, idx_reg,
                                 );
                                 st.kill_slot(d);
-                                if *bounds == kava_lower::BoundsCheck::Checked {
-                                    st.clobber_flags();
-                                }
                                 continue;
                             } else if *elem_ty == ScalarType::F64 {
                                 if let Some(xr) = alloc.xmm_of(d) {
-                                    if *bounds == kava_lower::BoundsCheck::Checked {
+                                    if let Some(lr) = len_reg {
                                         arrays::emit_direct_bounds_check(
-                                            buf,
-                                            idx_reg,
-                                            hoisted_len.unwrap(),
-                                            oob_label,
+                                            buf, idx_reg, lr, oob_label,
                                         );
+                                        st.clobber_flags();
                                     }
                                     arrays::emit_direct_f64_load(buf, xr, ptr_reg, idx_reg);
                                     st.kill_slot(d);
-                                    if *bounds == kava_lower::BoundsCheck::Checked {
-                                        st.clobber_flags();
-                                    }
                                     continue;
                                 }
                             }
@@ -667,35 +655,26 @@ fn emit_instrs(
                 hoisted_len,
             } => {
                 if let (Some(ptr_reg), Some(idx_reg)) = (*hoisted_ptr, alloc.home_of(*idx)) {
-                    if *bounds == kava_lower::BoundsCheck::Proven || hoisted_len.is_some() {
+                    let direct_check = match (*bounds, *hoisted_len) {
+                        (kava_lower::BoundsCheck::Proven, _) => Some(None),
+                        (kava_lower::BoundsCheck::Checked, Some(lr)) => Some(Some(lr)),
+                        (kava_lower::BoundsCheck::Checked, None) => None,
+                    };
+                    if let Some(len_reg) = direct_check {
                         if let Some(val_reg) = alloc.home_of(*val) {
-                            if *bounds == kava_lower::BoundsCheck::Checked {
-                                arrays::emit_direct_bounds_check(
-                                    buf,
-                                    idx_reg,
-                                    hoisted_len.unwrap(),
-                                    oob_label,
-                                );
-                            }
-                            arrays::emit_direct_elem_store(buf, val_reg, *elem_ty, ptr_reg, idx_reg);
-                            if *bounds == kava_lower::BoundsCheck::Checked {
+                            if let Some(lr) = len_reg {
+                                arrays::emit_direct_bounds_check(buf, idx_reg, lr, oob_label);
                                 st.clobber_flags();
                             }
+                            arrays::emit_direct_elem_store(buf, val_reg, *elem_ty, ptr_reg, idx_reg);
                             continue;
                         } else if *elem_ty == ScalarType::F64 {
                             if let Some(xr) = alloc.xmm_of(*val) {
-                                if *bounds == kava_lower::BoundsCheck::Checked {
-                                    arrays::emit_direct_bounds_check(
-                                        buf,
-                                        idx_reg,
-                                        hoisted_len.unwrap(),
-                                        oob_label,
-                                    );
-                                }
-                                arrays::emit_direct_f64_store(buf, xr, ptr_reg, idx_reg);
-                                if *bounds == kava_lower::BoundsCheck::Checked {
+                                if let Some(lr) = len_reg {
+                                    arrays::emit_direct_bounds_check(buf, idx_reg, lr, oob_label);
                                     st.clobber_flags();
                                 }
+                                arrays::emit_direct_f64_store(buf, xr, ptr_reg, idx_reg);
                                 continue;
                             }
                         }
@@ -774,7 +753,7 @@ fn emit_instrs(
                         let fail_cc = if *rel == Relation::Equal { Cc::E } else { Cc::Ne };
                         buf.jcc(fail_cc, fail_label);
                     }
-                    _ => {
+                    ValueFmt::Scalar(_) | ValueFmt::Enum(_) => {
                         let ty = fmt.scalar_type();
                         emit_branch_if_false(
                             buf,

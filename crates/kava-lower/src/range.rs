@@ -265,14 +265,12 @@ fn analyze_stmts(
                                 }
                             }
                             BinOp::Mul => {
-                                let ps = [
-                                    l.lo.saturating_mul(r.lo),
-                                    l.lo.saturating_mul(r.hi),
-                                    l.hi.saturating_mul(r.lo),
-                                    l.hi.saturating_mul(r.hi),
-                                ];
-                                let lo = *ps.iter().min().unwrap();
-                                let hi = *ps.iter().max().unwrap();
+                                let p0 = l.lo.saturating_mul(r.lo);
+                                let p1 = l.lo.saturating_mul(r.hi);
+                                let p2 = l.hi.saturating_mul(r.lo);
+                                let p3 = l.hi.saturating_mul(r.hi);
+                                let lo = p0.min(p1).min(p2).min(p3);
+                                let hi = p0.max(p1).max(p2).max(p3);
                                 if lo >= ty_min && hi <= ty_max {
                                     *overflow = OverflowCheck::Proven;
                                     ranges.insert(*v, Interval { lo, hi });

@@ -11,7 +11,7 @@ mod stmt;
 pub use ir::{
     ArgExpr, ArrayExpr, ArrayGlobalId, ArrayParamId, ArrayRef, BoolExpr, CheckedProgram, EnumDef,
     EnumId, FuncDef, FuncId, GlobalId, LocalId, ParamSlot, RecordDef, RecordField, RecordId,
-    ScalarExpr, Stmt, ValueType, Var,
+    ScalarExpr, Stmt, ToStringType, ValueType, Var,
 };
 pub use refusal::Refusal;
 

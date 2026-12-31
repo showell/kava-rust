@@ -145,6 +145,22 @@ pub enum ArgExpr {
     Array(ArrayExpr),
 }
 
+/// Value type accepted by `to_string(...)`: a scalar or an enum (never `string` or record).
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum ToStringType {
+    Scalar(ScalarType),
+    Enum(EnumId),
+}
+
+impl ToStringType {
+    pub fn as_value_type(self) -> ValueType {
+        match self {
+            ToStringType::Scalar(s) => ValueType::Scalar(s),
+            ToStringType::Enum(id) => ValueType::Enum(id),
+        }
+    }
+}
+
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum ScalarExpr {
     Literal { ty: ScalarType, bits: u64 },
@@ -201,7 +217,7 @@ pub enum ScalarExpr {
     },
     StringLen(Box<ScalarExpr>),
     ToString {
-        ty: ValueType,
+        ty: ToStringType,
         value: Box<ScalarExpr>,
     },
     RecordLit {

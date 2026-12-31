@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use kava_lower::{
-    ArrayRef, BoundsCheck, Cond, LoopGuard, LowerArg, Op, OverflowCheck, Stmt, ValueFmt, ValueId,
-    Var,
+    ArrayRef, BoundsCheck, Cond, LoopGuard, LowerArg, Op, OverflowCheck, Stmt, ToStringFmt,
+    ValueFmt, ValueId, Var,
 };
 use kava_vocab::{
     expect_prefix, BinOp, F64Op, Id, Rounding, ScalarType, Trap, FAILURE_STATUS, HEAP_BUDGET,
@@ -448,20 +448,21 @@ fn emit_stmts_with(
                     Op::ToString { fmt, value } => {
                         let vi = ctx.val_loc(*value);
                         match *fmt {
-                            ValueFmt::Scalar(ScalarType::F64) => {
+                            ToStringFmt::Scalar(ScalarType::F64) => {
                                 local_get(code, vi);
                                 code.push(0xbd); // i64.reinterpret_f64
                                 call(code, FN_F64_TO_STR);
                                 local_set(code, dst);
                             }
-                            ValueFmt::Scalar(ScalarType::Int(it)) => {
+                            ToStringFmt::Scalar(ScalarType::Int(it)) => {
                                 local_get(code, vi);
                                 i32_const(code, u32::from(it.is_signed()));
                                 call(code, FN_INT_TO_STR);
                                 local_set(code, dst);
                             }
-                            ValueFmt::Enum(idx) => {
-                                for (tag, name) in ctx.enum_tables[idx as usize].iter().enumerate() {
+                            ToStringFmt::Enum(idx) => {
+                                for (tag, name) in ctx.enum_tables[idx as usize].iter().enumerate()
+                                {
                                     let addr = ctx.data.push_length_prefixed(name);
                                     local_get(code, vi);
                                     i64_const(code, tag as i64);
@@ -472,9 +473,6 @@ fn emit_stmts_with(
                                     local_set(code, dst);
                                     code.push(0x0b);
                                 }
-                            }
-                            ValueFmt::String => {
-                                unreachable!("ToString cannot have ValueFmt::String");
                             }
                         }
                     }
@@ -789,7 +787,7 @@ fn emit_stmts_with(
                             code.push(0x45); // i32.eqz
                         }
                     }
-                    _ => {
+                    ValueFmt::Scalar(_) | ValueFmt::Enum(_) => {
                         let ty = fmt.scalar_type();
                         local_get(code, li);
                         local_get(code, ri);

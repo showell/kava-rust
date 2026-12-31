@@ -1,4 +1,6 @@
-use kava_lower::{ArrayRef, Cond, FuncId, LowerArg, LowerFunc, Op, ParamSlot, Stmt, ValueFmt, Var};
+use kava_lower::{
+    ArrayRef, Cond, FuncId, LowerArg, LowerFunc, Op, ParamSlot, Stmt, ToStringFmt, ValueFmt, Var,
+};
 use kava_vocab::{
     expect_prefix, f64_text, F64Op, Id, Relation, Rounding, ScalarType, Trap, BACKGROUND_PREFIX,
     DEPTH_LIMIT, HEAP_BUDGET, I64_MIN_F64, I64_UPPER_F64, LINE_PREFIX, STRING_HEADER_BYTES,
@@ -244,7 +246,7 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                     Op::ToString { fmt, value } => {
                         let bits = frame.values[value.index()];
                         match *fmt {
-                            ValueFmt::Enum(idx) => st
+                            ToStringFmt::Enum(idx) => st
                                 .enum_string_handles
                                 .get(idx as usize)
                                 .and_then(|t| usize::try_from(bits).ok().and_then(|i| t.get(i)))
@@ -252,18 +254,13 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                                 .ok_or_else(|| {
                                     Stop::Broken(format!("invalid enum value {idx}:{bits}"))
                                 })?,
-                            ValueFmt::Scalar(ty) => {
+                            ToStringFmt::Scalar(ty) => {
                                 let text = format_value(ty, bits);
                                 let cost = STRING_HEADER_BYTES + (text.len() as u64);
                                 charge_heap(st, cost).map_err(Stop::Trap)?;
                                 let handle = st.strings.len() as u64;
                                 st.strings.push(text);
                                 handle
-                            }
-                            ValueFmt::String => {
-                                return Err(Stop::Broken(
-                                    "ToString cannot have ValueFmt::String".to_owned(),
-                                ));
                             }
                         }
                     }
@@ -421,7 +418,9 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                         let eq = string_at(&st.strings, l)? == string_at(&st.strings, r)?;
                         if *rel == Relation::Equal { eq } else { !eq }
                     }
-                    _ => eval_relation(*rel, fmt.scalar_type(), l, r),
+                    ValueFmt::Scalar(_) | ValueFmt::Enum(_) => {
+                        eval_relation(*rel, fmt.scalar_type(), l, r)
+                    }
                 };
                 if !ok {
                     return Err(Stop::ExpectFailed(format!(

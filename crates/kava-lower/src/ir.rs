@@ -37,6 +37,23 @@ impl Id for ValueId {
     }
 }
 
+/// Narrowed formatting descriptor for `Op::ToString`: only a plain scalar or
+/// an enum tag (`u8`) can be converted to `string` (never an existing `string`).
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum ToStringFmt {
+    Scalar(ScalarType),
+    Enum(u32),
+}
+
+impl ToStringFmt {
+    pub fn scalar_type(self) -> ScalarType {
+        match self {
+            ToStringFmt::Scalar(ty) => ty,
+            ToStringFmt::Enum(_) => ScalarType::Int(IntegerType::U8),
+        }
+    }
+}
+
 /// Formatting/display descriptor for `Stmt::Print` and `Stmt::Expect`:
 /// a plain `ScalarType`, an enum tag (`u8`) whose variant display names live
 /// in `LowerProgram::enum_tables[idx]`, or an immutable `string` handle (`u64`).
@@ -73,7 +90,7 @@ pub enum Op {
     },
     StringLen(ValueId),
     ToString {
-        fmt: ValueFmt,
+        fmt: ToStringFmt,
         value: ValueId,
     },
     LoadVar(Var),
@@ -311,6 +328,18 @@ pub(crate) fn collect_mutations(
         Stmt::Def(_, Op::Call { .. }) | Stmt::CallVoid { .. } | Stmt::CallMulti { .. } => {
             *has_call = true;
         }
-        _ => {}
+        Stmt::Def(_, _)
+        | Stmt::InitArray { .. }
+        | Stmt::ArraySet { .. }
+        | Stmt::ArrayPush { .. }
+        | Stmt::IfElse { .. }
+        | Stmt::IfStmt { .. }
+        | Stmt::While { .. }
+        | Stmt::Expect { .. }
+        | Stmt::Return(_)
+        | Stmt::Print { .. }
+        | Stmt::Line { .. }
+        | Stmt::Background { .. }
+        | Stmt::Stroke { .. } => {}
     });
 }

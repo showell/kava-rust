@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
 
-use kava_lower::{ArrayGlobalId, ArrayRef, BoundsCheck, FuncId, GlobalId, OverflowCheck, ValueFmt};
+use kava_lower::{
+    ArrayGlobalId, ArrayRef, BoundsCheck, FuncId, GlobalId, OverflowCheck, ToStringFmt, ValueFmt,
+};
 use kava_vocab::{BinOp, F64Op, Id, IntegerType, PrimaryMap, Relation, Rounding, ScalarType};
 
 use crate::regs::{FrameLayout, FrameSlot, HoistReg};
@@ -31,7 +33,7 @@ pub(crate) enum Instr {
     ConstString { dst: FrameSlot, idx: u32 },
     StringConcat { dst: FrameSlot, lhs: FrameSlot, rhs: FrameSlot },
     StringLen { dst: FrameSlot, src: FrameSlot },
-    ToString { dst: FrameSlot, fmt: ValueFmt, src: FrameSlot },
+    ToString { dst: FrameSlot, fmt: ToStringFmt, src: FrameSlot },
     Copy { dst: FrameSlot, src: FrameSlot },
     LoadGlobal { dst: FrameSlot, id: GlobalId },
     StoreGlobal { id: GlobalId, src: FrameSlot },
@@ -234,7 +236,31 @@ impl Instr {
                 *dst = None;
                 true
             }
-            _ => false,
+            Instr::MovImm64 { .. }
+            | Instr::ConstString { .. }
+            | Instr::StringConcat { .. }
+            | Instr::StringLen { .. }
+            | Instr::ToString { .. }
+            | Instr::Copy { .. }
+            | Instr::LoadGlobal { .. }
+            | Instr::StoreGlobal { .. }
+            | Instr::Select { .. }
+            | Instr::F64Binary { .. }
+            | Instr::F64Negate { .. }
+            | Instr::Sqrt { .. }
+            | Instr::ToF64 { .. }
+            | Instr::InitArray { .. }
+            | Instr::HoistArray { .. }
+            | Instr::ArrayLen { .. }
+            | Instr::ArrayHandle { .. }
+            | Instr::ArraySet { .. }
+            | Instr::ArrayPush { .. }
+            | Instr::Expect { .. }
+            | Instr::CallMulti { .. }
+            | Instr::CallPrint { .. }
+            | Instr::Line { .. }
+            | Instr::Background { .. }
+            | Instr::Stroke { .. } => false,
         }
     }
 

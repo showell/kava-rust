@@ -69,26 +69,18 @@ pub(crate) fn emit_binary(
     li: u32,
     ri: u32,
 ) {
-    if overflow == OverflowCheck::Proven && matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul) {
+    let fast_opcode = match (overflow, op) {
+        (OverflowCheck::Proven, BinOp::Add) => Some(0x7c), // i64.add
+        (OverflowCheck::Proven, BinOp::Sub) => Some(0x7d), // i64.sub
+        (OverflowCheck::Proven, BinOp::Mul) => Some(0x7e), // i64.mul
+        (OverflowCheck::NonNegDiv, BinOp::Div) => Some(0x80), // i64.div_u (proven lhs >= 0, rhs > 0)
+        (OverflowCheck::NonNegDiv, BinOp::Rem) => Some(0x82), // i64.rem_u (proven lhs >= 0, rhs > 0)
+        (OverflowCheck::Checked | OverflowCheck::Proven | OverflowCheck::NonNegDiv, _) => None,
+    };
+    if let Some(opcode) = fast_opcode {
         local_get(code, li);
         local_get(code, ri);
-        code.push(match op {
-            BinOp::Add => 0x7c, // i64.add
-            BinOp::Sub => 0x7d, // i64.sub
-            BinOp::Mul => 0x7e, // i64.mul
-            BinOp::Div | BinOp::Rem => unreachable!(),
-        });
-        local_set(code, dst);
-        return;
-    }
-    if overflow == OverflowCheck::NonNegDiv && matches!(op, BinOp::Div | BinOp::Rem) {
-        local_get(code, li);
-        local_get(code, ri);
-        code.push(match op {
-            BinOp::Div => 0x80, // i64.div_u (proven lhs >= 0, rhs > 0)
-            BinOp::Rem => 0x82, // i64.rem_u (proven lhs >= 0, rhs > 0)
-            _ => unreachable!(),
-        });
+        code.push(opcode);
         local_set(code, dst);
         return;
     }

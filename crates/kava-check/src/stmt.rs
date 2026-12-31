@@ -5,7 +5,8 @@ use kava_parse as parse;
 use kava_vocab::{IntegerType, PrimaryMap, Relation, ScalarType};
 
 use crate::env::{
-    ensure_fresh_name, expr_pos, ArrayInfo, Builtin, ExprEnv, Frame, FuncSig, Mutability, VarInfo,
+    ensure_fresh_name, expr_pos, ArrayInfo, ExprBuiltin, ExprEnv, Frame, FuncSig, Mutability,
+    StmtBuiltin, VarInfo,
 };
 use crate::expr::{check_args, check_bool, check_pair, check_val, infer_value_type};
 use crate::ir::{
@@ -470,9 +471,9 @@ impl CheckCtx<'_> {
                     name_at,
                     args,
                 } => {
-                    if let Some(builtin) = Builtin::from_name(name) {
+                    if let Some(builtin) = StmtBuiltin::from_name(name) {
                         match builtin {
-                            Builtin::Line => {
+                            StmtBuiltin::Line => {
                                 if args.len() != 4 {
                                     return Err(Refusal::WrongArgumentCount {
                                         name: name.clone(),
@@ -489,7 +490,7 @@ impl CheckCtx<'_> {
                                 let y2 = check_val(&args[3], f64_ty, env)?;
                                 out.push(Stmt::Line { x1, y1, x2, y2 });
                             }
-                            Builtin::Background => {
+                            StmtBuiltin::Background => {
                                 if args.len() != 1 {
                                     return Err(Refusal::WrongArgumentCount {
                                         name: name.clone(),
@@ -501,7 +502,7 @@ impl CheckCtx<'_> {
                                 let color = check_val(&args[0], ValueType::String, self.env())?;
                                 out.push(Stmt::Background { color });
                             }
-                            Builtin::Stroke => {
+                            StmtBuiltin::Stroke => {
                                 if args.len() != 2 {
                                     return Err(Refusal::WrongArgumentCount {
                                         name: name.clone(),
@@ -516,21 +517,12 @@ impl CheckCtx<'_> {
                                     check_val(&args[1], ValueType::Scalar(ScalarType::F64), env)?;
                                 out.push(Stmt::Stroke { color, width });
                             }
-                            Builtin::Sqrt
-                            | Builtin::ToF64
-                            | Builtin::RoundToI64
-                            | Builtin::TruncateToI64
-                            | Builtin::Widen(_)
-                            | Builtin::ToString => {
-                                return Err(Refusal::NonVoidAsStatement {
-                                    name: name.clone(),
-                                    at: *name_at,
-                                });
-                            }
-                            Builtin::Print { .. } => {
-                                unreachable!("print/print_line statements parse as Stmt::Print")
-                            }
                         }
+                    } else if ExprBuiltin::from_name(name).is_some() {
+                        return Err(Refusal::NonVoidAsStatement {
+                            name: name.clone(),
+                            at: *name_at,
+                        });
                     } else {
                         let sig = self.funcs.get(name).ok_or_else(|| Refusal::UnknownFunction {
                             name: name.clone(),

@@ -182,13 +182,9 @@ impl Scope<'_> {
                         }
                         Op::StringLen(s) => self.check_val(*s, in_scope)?,
                         Op::ToString { fmt, value } => {
-                            if *fmt == ValueFmt::String {
-                                return Err(format!(
-                                    "{}: ToString cannot have ValueFmt::String",
-                                    self.ctx
-                                ));
+                            if let crate::ToStringFmt::Enum(idx) = *fmt {
+                                self.check_fmt(ValueFmt::Enum(idx))?;
                             }
-                            self.check_fmt(*fmt)?;
                             self.check_val(*value, in_scope)?;
                         }
                         Op::LoadVar(var) => self.check_var(*var)?,

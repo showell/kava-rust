@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use kava_lower::{
     ArrayGlobalId, ArrayParamId, ArrayRef, Cond, FuncId, LocalId, LowerArg, LowerFunc,
-    LowerProgram, Op, ParamSlot, Stmt, ValueFmt, ValueId, Var,
+    LowerProgram, Op, ParamSlot, Stmt, ToStringFmt, ValueFmt, ValueId, Var,
 };
 use kava_vocab::{BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType};
 
@@ -168,7 +168,7 @@ fn write_op(out: &mut Vec<u8>, op: &Op) {
         }
         Op::ToString { fmt, value } => {
             out.push(TAG_OP_TO_STRING);
-            write_value_fmt(out, *fmt);
+            write_to_string_fmt(out, *fmt);
             write_val(out, *value);
         }
         Op::LoadVar(var) => {
@@ -236,6 +236,13 @@ fn write_op(out: &mut Vec<u8>, op: &Op) {
             out.push(rounding.tag());
             write_val(out, *value);
         }
+    }
+}
+
+fn write_to_string_fmt(out: &mut Vec<u8>, fmt: ToStringFmt) {
+    match fmt {
+        ToStringFmt::Scalar(ty) => write_value_fmt(out, ValueFmt::Scalar(ty)),
+        ToStringFmt::Enum(idx) => write_value_fmt(out, ValueFmt::Enum(idx)),
     }
 }
 
@@ -649,10 +656,18 @@ impl<'a> Reader<'a> {
                 right: self.read_val(c)?,
             }),
             TAG_OP_STRING_LEN => Ok(Op::StringLen(self.read_val(c)?)),
-            TAG_OP_TO_STRING => Ok(Op::ToString {
-                fmt: self.read_value_fmt(c.enums)?,
-                value: self.read_val(c)?,
-            }),
+            TAG_OP_TO_STRING => {
+                let fmt_at = self.pos;
+                let fmt = match self.read_value_fmt(c.enums)? {
+                    ValueFmt::Scalar(ty) => ToStringFmt::Scalar(ty),
+                    ValueFmt::Enum(idx) => ToStringFmt::Enum(idx),
+                    ValueFmt::String => return Err(DecodeError { at_byte: fmt_at }),
+                };
+                Ok(Op::ToString {
+                    fmt,
+                    value: self.read_val(c)?,
+                })
+            }
             TAG_OP_LOAD_VAR => Ok(Op::LoadVar(self.read_var(c)?)),
             TAG_OP_BINARY => Ok(Op::Binary {
                 op: self.read_tag(BinOp::from_tag)?,

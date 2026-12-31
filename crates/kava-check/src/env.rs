@@ -182,55 +182,70 @@ pub(crate) fn expr_pos(expr: &parse::Expr) -> Position {
 }
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
-pub(crate) enum Builtin {
+pub(crate) enum ExprBuiltin {
     Sqrt,
     ToF64,
     RoundToI64,
     TruncateToI64,
     Widen(IntegerType),
     ToString,
-    Line,
-    Background,
-    Stroke,
-    Print { newline: bool },
 }
 
-impl Builtin {
+impl ExprBuiltin {
     pub(crate) fn from_name(name: &str) -> Option<Self> {
         match name {
-            "sqrt" => Some(Builtin::Sqrt),
-            "to_f64" => Some(Builtin::ToF64),
-            "round_to_i64" => Some(Builtin::RoundToI64),
-            "truncate_to_i64" => Some(Builtin::TruncateToI64),
-            "to_u32" => Some(Builtin::Widen(IntegerType::U32)),
-            "to_u64" => Some(Builtin::Widen(IntegerType::U64)),
-            "to_i32" => Some(Builtin::Widen(IntegerType::I32)),
-            "to_i64" => Some(Builtin::Widen(IntegerType::I64)),
-            "to_string" => Some(Builtin::ToString),
-            "line" => Some(Builtin::Line),
-            "background" => Some(Builtin::Background),
-            "stroke" => Some(Builtin::Stroke),
-            "print" => Some(Builtin::Print { newline: false }),
-            "print_line" => Some(Builtin::Print { newline: true }),
+            "sqrt" => Some(ExprBuiltin::Sqrt),
+            "to_f64" => Some(ExprBuiltin::ToF64),
+            "round_to_i64" => Some(ExprBuiltin::RoundToI64),
+            "truncate_to_i64" => Some(ExprBuiltin::TruncateToI64),
+            "to_u32" => Some(ExprBuiltin::Widen(IntegerType::U32)),
+            "to_u64" => Some(ExprBuiltin::Widen(IntegerType::U64)),
+            "to_i32" => Some(ExprBuiltin::Widen(IntegerType::I32)),
+            "to_i64" => Some(ExprBuiltin::Widen(IntegerType::I64)),
+            "to_string" => Some(ExprBuiltin::ToString),
             _ => None,
         }
     }
 
-    pub(crate) fn ret_ty(self) -> Option<ValueType> {
+    pub(crate) fn ret_ty(self) -> ValueType {
         match self {
-            Builtin::Sqrt | Builtin::ToF64 => Some(ValueType::Scalar(ScalarType::F64)),
-            Builtin::RoundToI64 | Builtin::TruncateToI64 => {
-                Some(ValueType::Scalar(ScalarType::Int(IntegerType::I64)))
+            ExprBuiltin::Sqrt | ExprBuiltin::ToF64 => ValueType::Scalar(ScalarType::F64),
+            ExprBuiltin::RoundToI64 | ExprBuiltin::TruncateToI64 => {
+                ValueType::Scalar(ScalarType::Int(IntegerType::I64))
             }
-            Builtin::Widen(to) => Some(ValueType::Scalar(ScalarType::Int(to))),
-            Builtin::ToString => Some(ValueType::String),
-            Builtin::Line | Builtin::Background | Builtin::Stroke | Builtin::Print { .. } => None,
+            ExprBuiltin::Widen(to) => ValueType::Scalar(ScalarType::Int(to)),
+            ExprBuiltin::ToString => ValueType::String,
         }
     }
 }
 
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub(crate) enum StmtBuiltin {
+    Line,
+    Background,
+    Stroke,
+}
+
+impl StmtBuiltin {
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "line" => Some(StmtBuiltin::Line),
+            "background" => Some(StmtBuiltin::Background),
+            "stroke" => Some(StmtBuiltin::Stroke),
+            _ => None,
+        }
+    }
+}
+
+pub(crate) fn is_print_builtin(name: &str) -> bool {
+    matches!(name, "print" | "print_line")
+}
+
 pub(crate) fn is_reserved_name(name: &str) -> bool {
-    Builtin::from_name(name).is_some() || crate::library::is_public_name(name)
+    ExprBuiltin::from_name(name).is_some()
+        || StmtBuiltin::from_name(name).is_some()
+        || is_print_builtin(name)
+        || crate::library::is_public_name(name)
 }
 
 pub(crate) fn ensure_fresh_name(

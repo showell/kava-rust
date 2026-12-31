@@ -172,7 +172,23 @@ fn clobbers_caller_saved(instr: &Instr) -> bool {
             }
             !crate::arith::is_fast_i64_div_rem(*op, *ty, *rhs, *overflow)
         }
-        _ => false,
+        Instr::MovImm64 { .. }
+        | Instr::ConstString { .. }
+        | Instr::StringLen { .. }
+        | Instr::Copy { .. }
+        | Instr::LoadGlobal { .. }
+        | Instr::StoreGlobal { .. }
+        | Instr::Select { .. }
+        | Instr::F64Binary { .. }
+        | Instr::F64Negate { .. }
+        | Instr::Sqrt { .. }
+        | Instr::ToF64 { .. }
+        | Instr::RoundToI64 { .. }
+        | Instr::HoistArray { .. }
+        | Instr::ArrayGet { .. }
+        | Instr::ArrayLen { .. }
+        | Instr::ArrayHandle { .. }
+        | Instr::ArraySet { .. } => false,
     }
 }
 

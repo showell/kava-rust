@@ -4,8 +4,8 @@ use kava_vocab::{Id, ScalarType, DEPTH_LIMIT};
 
 use crate::ir::visit_stmts;
 use crate::{
-    ArrayRef, Cond, LocalId, LoopFacts, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt,
-    ValueId, Var,
+    ArrayRef, Cond, FuncId, LocalId, LoopFacts, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot,
+    Stmt, ValueId, Var,
 };
 
 const MAX_CALLEE_STMTS: usize = 300;
@@ -17,14 +17,27 @@ fn stmt_count(stmts: &[Stmt]) -> usize {
     n
 }
 
-fn collect_calls(stmts: &[Stmt], out: &mut BTreeSet<usize>) {
+fn collect_calls(stmts: &[Stmt], out: &mut BTreeSet<FuncId>) {
     visit_stmts(stmts, &mut |s| match s {
         Stmt::Def(_, Op::Call { func, .. })
         | Stmt::CallVoid { func, .. }
         | Stmt::CallMulti { func, .. } => {
-            out.insert(func.index());
+            out.insert(*func);
         }
-        _ => {}
+        Stmt::Def(_, _)
+        | Stmt::InitArray { .. }
+        | Stmt::ArraySet { .. }
+        | Stmt::ArrayPush { .. }
+        | Stmt::IfElse { .. }
+        | Stmt::IfStmt { .. }
+        | Stmt::While { .. }
+        | Stmt::Expect { .. }
+        | Stmt::StoreVar(_, _)
+        | Stmt::Return(_)
+        | Stmt::Print { .. }
+        | Stmt::Line { .. }
+        | Stmt::Background { .. }
+        | Stmt::Stroke { .. } => {}
     });
 }
 
@@ -57,14 +70,14 @@ fn single_tail_return(func: &LowerFunc) -> Option<Vec<ValueId>> {
     }
 }
 
-fn reachable_from(start: usize, adj: &[BTreeSet<usize>]) -> Vec<bool> {
+fn reachable_from(start: FuncId, adj: &[BTreeSet<FuncId>]) -> Vec<bool> {
     let mut seen = vec![false; adj.len()];
-    let mut stack: Vec<usize> = adj[start].iter().copied().collect();
+    let mut stack: Vec<FuncId> = adj[start.index()].iter().copied().collect();
     while let Some(cur) = stack.pop() {
-        if !seen[cur] {
-            seen[cur] = true;
-            for &next in &adj[cur] {
-                if !seen[next] {
+        if !seen[cur.index()] {
+            seen[cur.index()] = true;
+            for &next in &adj[cur.index()] {
+                if !seen[next.index()] {
                     stack.push(next);
                 }
             }
@@ -329,19 +342,25 @@ impl Remap<'_> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+struct CallerCtx<'a> {
+    funcs: &'a [LowerFunc],
+    can_inline_callee: &'a [bool],
+    caller_id: FuncId,
+    local_types: Vec<ScalarType>,
+    value_types: Vec<ScalarType>,
+    size: usize,
+}
+
 fn try_inline_call(
     callee: &LowerFunc,
     args: &[LowerArg],
     ret_dsts: &[ValueId],
     array_handles: &BTreeMap<ValueId, ArrayRef>,
-    caller_local_types: &mut Vec<ScalarType>,
-    caller_value_types: &mut Vec<ScalarType>,
-    caller_size: &mut usize,
+    caller: &mut CallerCtx<'_>,
     out: &mut Vec<Stmt>,
 ) -> bool {
     let callee_size = stmt_count(&callee.body);
-    if callee_size > MAX_CALLEE_STMTS || *caller_size + callee_size > MAX_CALLER_STMTS {
+    if callee_size > MAX_CALLEE_STMTS || caller.size + callee_size > MAX_CALLER_STMTS {
         return false;
     }
     let Some(ret_vals) = single_tail_return(callee) else {
@@ -365,7 +384,8 @@ fn try_inline_call(
                 };
                 arr_map[aid.index()] = Some(arr_ref);
             }
-            _ => return false,
+            (ParamSlot::Scalar(_), LowerArg::ArrayHandle(_))
+            | (ParamSlot::Array(_), LowerArg::Scalar(_)) => return false,
         }
     }
     let arr_map: Vec<ArrayRef> = match arr_map.into_iter().collect::<Option<Vec<_>>>() {
@@ -375,32 +395,33 @@ fn try_inline_call(
 
     let mut local_map = Vec::with_capacity(callee.local_types.len());
     for &ty in &callee.local_types {
-        let id = LocalId::from_index(caller_local_types.len());
-        caller_local_types.push(ty);
+        let id = LocalId::from_index(caller.local_types.len());
+        caller.local_types.push(ty);
         local_map.push(id);
     }
 
     // Map the first return occurrence of each callee ValueId directly to its
     // caller destination; any duplicate ValueId in `ret_vals` (e.g. `Pair { a: x, b: x }`)
     // is copied through a fresh temp local to preserve SSA single-def.
-    let mut direct_alias: BTreeMap<usize, ValueId> = BTreeMap::new();
-    let mut dup_copies: Vec<(ValueId, usize)> = Vec::new();
+    let mut direct_alias: BTreeMap<ValueId, ValueId> = BTreeMap::new();
+    let mut dup_copies: Vec<(ValueId, ValueId)> = Vec::new();
     for (&ret_v, &dst) in ret_vals.iter().zip(ret_dsts.iter()) {
-        if direct_alias.contains_key(&ret_v.index()) {
-            dup_copies.push((dst, ret_v.index()));
+        if direct_alias.contains_key(&ret_v) {
+            dup_copies.push((dst, ret_v));
         } else {
-            direct_alias.insert(ret_v.index(), dst);
+            direct_alias.insert(ret_v, dst);
         }
     }
 
     let mut val_map = Vec::with_capacity(callee.value_types.len());
     for (idx, &ty) in callee.value_types.iter().enumerate() {
-        if let Some(&dst) = direct_alias.get(&idx) {
+        let vid = ValueId::from_index(idx);
+        if let Some(&dst) = direct_alias.get(&vid) {
             val_map.push(dst);
             continue;
         }
-        let id = ValueId::from_index(caller_value_types.len());
-        caller_value_types.push(ty);
+        let id = ValueId::from_index(caller.value_types.len());
+        caller.value_types.push(ty);
         val_map.push(id);
     }
 
@@ -419,14 +440,14 @@ fn try_inline_call(
     };
     remap.stmts(body_slice, out);
 
-    let mut dup_temps: BTreeMap<usize, LocalId> = BTreeMap::new();
+    let mut dup_temps: BTreeMap<ValueId, LocalId> = BTreeMap::new();
     let mut extra_stmts = 0usize;
-    for (dup_dst, orig_idx) in dup_copies {
-        let tmp = *dup_temps.entry(orig_idx).or_insert_with(|| {
-            let src_val = val_map[orig_idx];
-            let ty = callee.value_types[orig_idx];
-            let id = LocalId::from_index(caller_local_types.len());
-            caller_local_types.push(ty);
+    for (dup_dst, orig_val) in dup_copies {
+        let tmp = *dup_temps.entry(orig_val).or_insert_with(|| {
+            let src_val = val_map[orig_val.index()];
+            let ty = callee.value_types[orig_val.index()];
+            let id = LocalId::from_index(caller.local_types.len());
+            caller.local_types.push(ty);
             out.push(Stmt::StoreVar(Var::Local(id), src_val));
             extra_stmts += 1;
             id
@@ -435,20 +456,14 @@ fn try_inline_call(
         extra_stmts += 1;
     }
 
-    *caller_size += callee_size + extra_stmts;
+    caller.size += callee_size + extra_stmts;
     true
 }
 
-#[allow(clippy::too_many_arguments)]
 fn inline_stmts(
     stmts: Vec<Stmt>,
-    funcs: &[LowerFunc],
-    can_inline_callee: &[bool],
-    caller_idx: usize,
     array_handles: &mut BTreeMap<ValueId, ArrayRef>,
-    caller_local_types: &mut Vec<ScalarType>,
-    caller_value_types: &mut Vec<ScalarType>,
-    caller_size: &mut usize,
+    caller: &mut CallerCtx<'_>,
 ) -> Vec<Stmt> {
     let mut out = Vec::with_capacity(stmts.len());
     for stmt in stmts {
@@ -458,48 +473,42 @@ fn inline_stmts(
                 out.push(Stmt::Def(v, Op::ArrayHandle(r)));
             }
             Stmt::Def(dst, Op::Call { func, args })
-                if func.index() != caller_idx && can_inline_callee[func.index()] =>
+                if func != caller.caller_id && caller.can_inline_callee[func.index()] =>
             {
                 if !try_inline_call(
-                    &funcs[func.index()],
+                    &caller.funcs[func.index()],
                     &args,
                     &[dst],
                     array_handles,
-                    caller_local_types,
-                    caller_value_types,
-                    caller_size,
+                    caller,
                     &mut out,
                 ) {
                     out.push(Stmt::Def(dst, Op::Call { func, args }));
                 }
             }
             Stmt::CallVoid { func, args }
-                if func.index() != caller_idx && can_inline_callee[func.index()] =>
+                if func != caller.caller_id && caller.can_inline_callee[func.index()] =>
             {
                 if !try_inline_call(
-                    &funcs[func.index()],
+                    &caller.funcs[func.index()],
                     &args,
                     &[],
                     array_handles,
-                    caller_local_types,
-                    caller_value_types,
-                    caller_size,
+                    caller,
                     &mut out,
                 ) {
                     out.push(Stmt::CallVoid { func, args });
                 }
             }
             Stmt::CallMulti { dsts, func, args }
-                if func.index() != caller_idx && can_inline_callee[func.index()] =>
+                if func != caller.caller_id && caller.can_inline_callee[func.index()] =>
             {
                 if !try_inline_call(
-                    &funcs[func.index()],
+                    &caller.funcs[func.index()],
                     &args,
                     &dsts,
                     array_handles,
-                    caller_local_types,
-                    caller_value_types,
-                    caller_size,
+                    caller,
                     &mut out,
                 ) {
                     out.push(Stmt::CallMulti { dsts, func, args });
@@ -514,27 +523,9 @@ fn inline_stmts(
                 dst,
             } => {
                 let mut then_handles = array_handles.clone();
-                let ts = inline_stmts(
-                    then_stmts,
-                    funcs,
-                    can_inline_callee,
-                    caller_idx,
-                    &mut then_handles,
-                    caller_local_types,
-                    caller_value_types,
-                    caller_size,
-                );
+                let ts = inline_stmts(then_stmts, &mut then_handles, caller);
                 let mut else_handles = array_handles.clone();
-                let es = inline_stmts(
-                    else_stmts,
-                    funcs,
-                    can_inline_callee,
-                    caller_idx,
-                    &mut else_handles,
-                    caller_local_types,
-                    caller_value_types,
-                    caller_size,
-                );
+                let es = inline_stmts(else_stmts, &mut else_handles, caller);
                 out.push(Stmt::IfElse {
                     cond,
                     then_stmts: ts,
@@ -550,27 +541,9 @@ fn inline_stmts(
                 else_stmts,
             } => {
                 let mut then_handles = array_handles.clone();
-                let ts = inline_stmts(
-                    then_stmts,
-                    funcs,
-                    can_inline_callee,
-                    caller_idx,
-                    &mut then_handles,
-                    caller_local_types,
-                    caller_value_types,
-                    caller_size,
-                );
+                let ts = inline_stmts(then_stmts, &mut then_handles, caller);
                 let mut else_handles = array_handles.clone();
-                let es = inline_stmts(
-                    else_stmts,
-                    funcs,
-                    can_inline_callee,
-                    caller_idx,
-                    &mut else_handles,
-                    caller_local_types,
-                    caller_value_types,
-                    caller_size,
-                );
+                let es = inline_stmts(else_stmts, &mut else_handles, caller);
                 out.push(Stmt::IfStmt {
                     cond,
                     then_stmts: ts,
@@ -583,27 +556,9 @@ fn inline_stmts(
                 body,
                 facts,
             } => {
-                let cs = inline_stmts(
-                    cond_stmts,
-                    funcs,
-                    can_inline_callee,
-                    caller_idx,
-                    array_handles,
-                    caller_local_types,
-                    caller_value_types,
-                    caller_size,
-                );
+                let cs = inline_stmts(cond_stmts, array_handles, caller);
                 let mut body_handles = array_handles.clone();
-                let bs = inline_stmts(
-                    body,
-                    funcs,
-                    can_inline_callee,
-                    caller_idx,
-                    &mut body_handles,
-                    caller_local_types,
-                    caller_value_types,
-                    caller_size,
-                );
+                let bs = inline_stmts(body, &mut body_handles, caller);
                 out.push(Stmt::While {
                     cond_stmts: cs,
                     cond,
@@ -618,18 +573,18 @@ fn inline_stmts(
 }
 
 fn post_order(
-    u: usize,
-    adj: &[BTreeSet<usize>],
+    u: FuncId,
+    adj: &[BTreeSet<FuncId>],
     eligible: &[bool],
     visited: &mut [bool],
-    order: &mut Vec<usize>,
+    order: &mut Vec<FuncId>,
 ) {
-    if visited[u] {
+    if visited[u.index()] {
         return;
     }
-    visited[u] = true;
-    for &v in &adj[u] {
-        if eligible[v] {
+    visited[u.index()] = true;
+    for &v in &adj[u.index()] {
+        if eligible[v.index()] {
             post_order(v, adj, eligible, visited, order);
         }
     }
@@ -644,11 +599,13 @@ pub(crate) fn inline_small_funcs(program: &mut LowerProgram) {
     if n == 0 || n >= DEPTH_LIMIT as usize {
         return;
     }
-    let mut adj: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); n];
+    let mut adj: Vec<BTreeSet<FuncId>> = vec![BTreeSet::new(); n];
     for (i, func) in program.funcs.iter().enumerate() {
         collect_calls(&func.body, &mut adj[i]);
     }
-    let reach: Vec<Vec<bool>> = (0..n).map(|i| reachable_from(i, &adj)).collect();
+    let reach: Vec<Vec<bool>> = (0..n)
+        .map(|i| reachable_from(FuncId::from_index(i), &adj))
+        .collect();
     let in_cycle: Vec<bool> = (0..n).map(|i| reach[i][i]).collect();
     let can_reach_cycle: Vec<bool> = (0..n)
         .map(|i| in_cycle[i] || (0..n).any(|w| in_cycle[w] && reach[i][w]))
@@ -664,29 +621,37 @@ pub(crate) fn inline_small_funcs(program: &mut LowerProgram) {
     let mut order = Vec::with_capacity(n);
     for i in 0..n {
         if can_inline_into[i] {
-            post_order(i, &adj, &can_inline_into, &mut visited, &mut order);
+            post_order(
+                FuncId::from_index(i),
+                &adj,
+                &can_inline_into,
+                &mut visited,
+                &mut order,
+            );
         }
     }
 
-    for idx in order {
-        let mut local_types = program.funcs[idx].local_types.clone();
-        let mut value_types = program.funcs[idx].value_types.clone();
-        let mut size = stmt_count(&program.funcs[idx].body);
-        let body = std::mem::take(&mut program.funcs[idx].body);
+    for func_id in order {
+        let body = std::mem::take(&mut program.funcs[func_id.index()].body);
+        let mut caller = CallerCtx {
+            funcs: &program.funcs,
+            can_inline_callee: &can_inline_callee,
+            caller_id: func_id,
+            local_types: program.funcs[func_id.index()].local_types.clone(),
+            value_types: program.funcs[func_id.index()].value_types.clone(),
+            size: stmt_count(&body),
+        };
         let mut handles = BTreeMap::new();
-        let new_body = inline_stmts(
-            body,
-            &program.funcs,
-            &can_inline_callee,
-            idx,
-            &mut handles,
-            &mut local_types,
-            &mut value_types,
-            &mut size,
-        );
-        program.funcs[idx].local_types = local_types;
-        program.funcs[idx].value_types = value_types;
-        program.funcs[idx].body = new_body;
+        let new_body = inline_stmts(body, &mut handles, &mut caller);
+        let CallerCtx {
+            local_types,
+            value_types,
+            ..
+        } = caller;
+        let func = &mut program.funcs[func_id.index()];
+        func.local_types = local_types;
+        func.value_types = value_types;
+        func.body = new_body;
     }
 }
 

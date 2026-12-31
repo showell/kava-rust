@@ -3,9 +3,12 @@ use kava_parse as parse;
 use kava_vocab::{BinOp, IntegerType, Relation, Rounding, ScalarType};
 
 use crate::env::{
-    can_widen, expr_pos, f64_op_of, Builtin, ExprEnv, FuncSig, ParamType, VarInfo,
+    can_widen, expr_pos, f64_op_of, is_print_builtin, ExprBuiltin, ExprEnv, FuncSig, ParamType,
+    StmtBuiltin, VarInfo,
 };
-use crate::ir::{ArgExpr, ArrayExpr, BoolExpr, EnumId, RecordId, ScalarExpr, ValueType};
+use crate::ir::{
+    ArgExpr, ArrayExpr, BoolExpr, EnumId, RecordId, ScalarExpr, ToStringType, ValueType,
+};
 use crate::refusal::Refusal;
 
 enum ResolvedField {
@@ -159,14 +162,14 @@ pub(crate) fn infer_value_type(
             None => infer_value_type(else_expr, env),
         },
         parse::Expr::Call { name, name_at, .. } => {
-            if let Some(builtin) = Builtin::from_name(name) {
-                return builtin
-                    .ret_ty()
-                    .map(Some)
-                    .ok_or_else(|| Refusal::VoidAsValue {
-                        name: name.clone(),
-                        at: *name_at,
-                    });
+            if let Some(builtin) = ExprBuiltin::from_name(name) {
+                return Ok(Some(builtin.ret_ty()));
+            }
+            if StmtBuiltin::from_name(name).is_some() || is_print_builtin(name) {
+                return Err(Refusal::VoidAsValue {
+                    name: name.clone(),
+                    at: *name_at,
+                });
             }
             let sig = env.funcs.get(name).ok_or_else(|| Refusal::UnknownFunction {
                 name: name.clone(),
@@ -278,17 +281,14 @@ fn check_single_arg(name: &str, name_at: Position, args: &[parse::Expr]) -> Resu
 }
 
 fn check_builtin_call(
-    builtin: Builtin,
+    builtin: ExprBuiltin,
     name: &str,
     name_at: Position,
     args: &[parse::Expr],
     expected: ValueType,
     env: ExprEnv<'_>,
 ) -> Result<ScalarExpr, Refusal> {
-    let ret_val_ty = builtin.ret_ty().ok_or_else(|| Refusal::VoidAsValue {
-        name: name.to_owned(),
-        at: name_at,
-    })?;
+    let ret_val_ty = builtin.ret_ty();
     check_single_arg(name, name_at, args)?;
     if expected != ret_val_ty {
         return Err(Refusal::TypeMismatch {
@@ -298,12 +298,12 @@ fn check_builtin_call(
         });
     }
     match builtin {
-        Builtin::Sqrt => Ok(ScalarExpr::Sqrt(Box::new(check_val(
+        ExprBuiltin::Sqrt => Ok(ScalarExpr::Sqrt(Box::new(check_val(
             &args[0],
             ValueType::Scalar(ScalarType::F64),
             env,
         )?))),
-        Builtin::ToF64 => {
+        ExprBuiltin::ToF64 => {
             let arg_ty = infer_value_type(&args[0], env)?.ok_or_else(|| {
                 Refusal::UntypedLiteral {
                     at: expr_pos(&args[0]),
@@ -333,7 +333,7 @@ fn check_builtin_call(
                 )?),
             })
         }
-        Builtin::RoundToI64 | Builtin::TruncateToI64 => {
+        ExprBuiltin::RoundToI64 | ExprBuiltin::TruncateToI64 => {
             if let Some(arg_ty) = infer_value_type(&args[0], env)? {
                 if arg_ty != ValueType::Scalar(ScalarType::F64) {
                     return Err(Refusal::NoConversion {
@@ -343,7 +343,7 @@ fn check_builtin_call(
                     });
                 }
             }
-            let rounding = if builtin == Builtin::RoundToI64 {
+            let rounding = if builtin == ExprBuiltin::RoundToI64 {
                 Rounding::TiesToEven
             } else {
                 Rounding::TowardZero
@@ -357,7 +357,7 @@ fn check_builtin_call(
                 )?),
             })
         }
-        Builtin::Widen(to) => {
+        ExprBuiltin::Widen(to) => {
             let from_s = infer_value_type(&args[0], env)?.ok_or_else(|| {
                 Refusal::UntypedLiteral {
                     at: expr_pos(&args[0]),
@@ -382,13 +382,13 @@ fn check_builtin_call(
                 )?),
             })
         }
-        Builtin::ToString => {
+        ExprBuiltin::ToString => {
             let arg_ty = infer_value_type(&args[0], env)?.ok_or_else(|| {
                 Refusal::UntypedLiteral {
                     at: expr_pos(&args[0]),
                 }
             })?;
-            match arg_ty {
+            let to_str_ty = match arg_ty {
                 ValueType::String => {
                     return Err(Refusal::NoConversion {
                         from: "string".to_owned(),
@@ -402,15 +402,13 @@ fn check_builtin_call(
                         at: expr_pos(&args[0]),
                     });
                 }
-                ValueType::Scalar(_) | ValueType::Enum(_) => {}
-            }
+                ValueType::Scalar(s) => ToStringType::Scalar(s),
+                ValueType::Enum(id) => ToStringType::Enum(id),
+            };
             Ok(ScalarExpr::ToString {
-                ty: arg_ty,
-                value: Box::new(check_val(&args[0], arg_ty, env)?),
+                ty: to_str_ty,
+                value: Box::new(check_val(&args[0], to_str_ty.as_value_type(), env)?),
             })
-        }
-        Builtin::Line | Builtin::Background | Builtin::Stroke | Builtin::Print { .. } => {
-            unreachable!("handled by ret_ty check above")
         }
     }
 }
@@ -627,8 +625,14 @@ fn check_val_ctx(
             name_at,
             args,
         } => {
-            if let Some(builtin) = Builtin::from_name(name) {
+            if let Some(builtin) = ExprBuiltin::from_name(name) {
                 return check_builtin_call(builtin, name, *name_at, args, expected, env);
+            }
+            if StmtBuiltin::from_name(name).is_some() || is_print_builtin(name) {
+                return Err(Refusal::VoidAsValue {
+                    name: name.clone(),
+                    at: *name_at,
+                });
             }
             let sig = env.funcs.get(name).ok_or_else(|| Refusal::UnknownFunction {
                 name: name.clone(),

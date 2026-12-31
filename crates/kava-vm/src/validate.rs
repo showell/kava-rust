@@ -157,7 +157,7 @@ impl ValidateCtx<'_> {
                         }
                     }
                     Op::ToString { fmt, value } => {
-                        if self.val_ty(*v) != u64_ty || *fmt == ValueFmt::String {
+                        if self.val_ty(*v) != u64_ty {
                             return Err(self.err());
                         }
                         self.check_val(*value, fmt.scalar_type())?;
