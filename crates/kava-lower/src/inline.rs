@@ -117,12 +117,18 @@ impl Remap<'_> {
                 left: self.val(left),
                 right: self.val(right),
             },
+            Cond::StringEq { equal, left, right } => Cond::StringEq {
+                equal,
+                left: self.val(left),
+                right: self.val(right),
+            },
         }
     }
 
     fn op(&self, op: &Op) -> Op {
         match op {
             Op::ConstBits(b) => Op::ConstBits(*b),
+            Op::ConstString(idx) => Op::ConstString(*idx),
             Op::LoadVar(v) => Op::LoadVar(self.var(*v)),
             Op::Binary {
                 op,
@@ -295,6 +301,13 @@ impl Remap<'_> {
                     y1: self.val(*y1),
                     x2: self.val(*x2),
                     y2: self.val(*y2),
+                }),
+                Stmt::Background { color } => out.push(Stmt::Background {
+                    color: self.val(*color),
+                }),
+                Stmt::Stroke { color, width } => out.push(Stmt::Stroke {
+                    color: self.val(*color),
+                    width: self.val(*width),
                 }),
             }
         }
@@ -677,6 +690,7 @@ mod tests {
         };
         let mut prog = LowerProgram {
             enum_tables: vec![],
+            strings: vec![],
             global_types: vec![],
             array_count: 1,
             funcs: vec![f0, f1],
@@ -733,6 +747,7 @@ mod tests {
         };
         let mut prog = LowerProgram {
             enum_tables: vec![],
+            strings: vec![],
             global_types: vec![i64_ty],
             array_count: 0,
             funcs: vec![leaf, rec],

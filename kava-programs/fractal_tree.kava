@@ -1,21 +1,26 @@
 // A fractal tree, each branch two smaller ones
-const DEPTH: number = 9; // how many times the branches split
-const TRUNK_LENGTH: number = 95; // in pixels
-const SPREAD: number = 0.42; // how far each branch turns from its parent, in radians
-const SHRINK: number = 0.72; // each branch's length over its parent's
-const BARK_COLOR = "#6b4226"; // the trunk and the thick branches
-const LEAF_COLOR = "#3a7d44"; // the thin branches at the tips
-const BACKGROUND = "#eef4f8"; // the sky
+const DEPTH: i64 = 9;
+const TRUNK_LENGTH: f64 = 95.0;
+const SPREAD: f64 = 0.42;
+const SHRINK: f64 = 0.72;
+const BARK_COLOR: string = "#6b4226";
+const LEAF_COLOR: string = "#3a7d44";
+const BACKGROUND: string = "#eef4f8";
+const BARK_CUTOFF: i64 = 3;
+const START_X: f64 = 200.0;
+const START_Y: f64 = 390.0;
 
-function branch(x: number, y: number, angle: number, length: number, depth: number): void {
-  if (depth === 0) return;
-  const x2 = x + length * math_sin(angle);
-  const y2 = y - length * math_cos(angle);
-  stroke(depth > 3 ? BARK_COLOR : LEAF_COLOR, depth);
+function branch(x: f64, y: f64, angle: f64, length: f64, depth: i64): void {
+  if (depth == 0) {
+    return;
+  }
+  const x2: f64 = x + length * sin(angle);
+  const y2: f64 = y - length * cos(angle);
+  stroke(depth > BARK_CUTOFF ? BARK_COLOR : LEAF_COLOR, to_f64(depth));
   line(x, y, x2, y2);
   branch(x2, y2, angle - SPREAD, length * SHRINK, depth - 1);
   branch(x2, y2, angle + SPREAD, length * SHRINK, depth - 1);
 }
 
 background(BACKGROUND);
-branch(200, 390, 0, TRUNK_LENGTH, DEPTH);
+branch(START_X, START_Y, 0.0, TRUNK_LENGTH, DEPTH);

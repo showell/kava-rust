@@ -1,5 +1,7 @@
-use kava_lower::{Cond, FuncId, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, ValueId, Var};
-use kava_vocab::{Id, IntegerType, ScalarType};
+use kava_lower::{
+    Cond, FuncId, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, ValueFmt, ValueId, Var,
+};
+use kava_vocab::{Id, IntegerType, Relation, ScalarType};
 
 use crate::codec::DecodeError;
 
@@ -39,6 +41,7 @@ fn fits_scalar_bits(ty: ScalarType, bits: u64) -> bool {
 }
 
 struct ValidateCtx<'a> {
+    string_count: usize,
     global_types: &'a [ScalarType],
     local_types: &'a [ScalarType],
     value_types: &'a [ScalarType],
@@ -75,11 +78,19 @@ impl ValidateCtx<'_> {
     }
 
     fn check_cond(&self, cond: &Cond) -> Result<(), DecodeError> {
-        let Cond::Compare {
-            ty, left, right, ..
-        } = *cond;
-        self.check_val(left, ty)?;
-        self.check_val(right, ty)
+        match *cond {
+            Cond::Compare {
+                ty, left, right, ..
+            } => {
+                self.check_val(left, ty)?;
+                self.check_val(right, ty)
+            }
+            Cond::StringEq { left, right, .. } => {
+                let u64_ty = ScalarType::Int(IntegerType::U64);
+                self.check_val(left, u64_ty)?;
+                self.check_val(right, u64_ty)
+            }
+        }
     }
 
     fn check_call(
@@ -123,6 +134,11 @@ impl ValidateCtx<'_> {
                 Stmt::Def(v, op) => match op {
                     Op::ConstBits(bits) => {
                         if !fits_scalar_bits(self.val_ty(*v), *bits) {
+                            return Err(self.err());
+                        }
+                    }
+                    Op::ConstString(idx) => {
+                        if self.val_ty(*v) != u64_ty || (*idx as usize) >= self.string_count {
                             return Err(self.err());
                         }
                     }
@@ -238,8 +254,17 @@ impl ValidateCtx<'_> {
                     self.validate_stmts(body)?;
                 }
                 Stmt::Expect {
-                    fmt, left, right, ..
+                    rel,
+                    fmt,
+                    left,
+                    right,
+                    ..
                 } => {
+                    if *fmt == ValueFmt::String
+                        && !matches!(rel, Relation::Equal | Relation::NotEqual)
+                    {
+                        return Err(self.err());
+                    }
                     let ty = fmt.scalar_type();
                     self.check_val(*left, ty)?;
                     self.check_val(*right, ty)?;
@@ -259,6 +284,13 @@ impl ValidateCtx<'_> {
                         self.check_val(*v, ScalarType::F64)?;
                     }
                 }
+                Stmt::Background { color } => {
+                    self.check_val(*color, u64_ty)?;
+                }
+                Stmt::Stroke { color, width } => {
+                    self.check_val(*color, u64_ty)?;
+                    self.check_val(*width, ScalarType::F64)?;
+                }
             }
         }
         Ok(())
@@ -268,6 +300,7 @@ impl ValidateCtx<'_> {
 pub(crate) fn validate_program(program: &LowerProgram, at_byte: usize) -> Result<(), DecodeError> {
     for func in &program.funcs {
         let vctx = ValidateCtx {
+            string_count: program.strings.len(),
             global_types: &program.global_types,
             local_types: &func.local_types,
             value_types: &func.value_types,
@@ -278,6 +311,7 @@ pub(crate) fn validate_program(program: &LowerProgram, at_byte: usize) -> Result
         vctx.validate_stmts(&func.body)?;
     }
     let main_vctx = ValidateCtx {
+        string_count: program.strings.len(),
         global_types: &program.global_types,
         local_types: &[],
         value_types: &program.main_value_types,

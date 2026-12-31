@@ -36,8 +36,11 @@ pub enum Refusal {
     UnsignedNegation { ty: IntegerType, at: Position },
     RangeF64Bounds { at: Position },
     RangeEnumBounds { at: Position },
+    RangeStringBounds { at: Position },
     EnumOrderedCompare { enum_name: String, at: Position },
     EnumArithmetic { enum_name: String, at: Position },
+    StringOrderedCompare { at: Position },
+    StringArithmetic { at: Position },
     MatchNonEnum { at: Position },
     MatchWrongEnum { expected: String, found: String, at: Position },
     MatchDuplicateArm { enum_name: String, variant: String, at: Position },
@@ -188,12 +191,24 @@ impl Refusal {
                 "kava: refused: range bounds must be integers, not an enum (line {}, column {})\n",
                 at.line, at.column
             ),
+            Refusal::RangeStringBounds { at } => format!(
+                "kava: refused: range bounds must be integers, not string (line {}, column {})\n",
+                at.line, at.column
+            ),
             Refusal::EnumOrderedCompare { enum_name, at } => format!(
                 "kava: refused: enum `{enum_name}` only supports `==` and `!=` (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::EnumArithmetic { enum_name, at } => format!(
                 "kava: refused: arithmetic is not defined for enum `{enum_name}` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::StringOrderedCompare { at } => format!(
+                "kava: refused: string only supports `==` and `!=` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::StringArithmetic { at } => format!(
+                "kava: refused: arithmetic is not defined for string (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::MatchNonEnum { at } => format!(

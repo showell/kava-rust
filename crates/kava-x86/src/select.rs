@@ -68,17 +68,61 @@ impl CfgBuilder {
     }
 }
 
-pub(crate) fn select_cond(
-    cond: &Cond,
-    layout: FrameLayout,
-) -> (Relation, ScalarType, FrameSlot, FrameSlot) {
+#[derive(Copy, Clone)]
+pub(crate) enum SelectedCond {
+    Compare {
+        rel: Relation,
+        ty: ScalarType,
+        lhs: FrameSlot,
+        rhs: FrameSlot,
+    },
+    StringEq {
+        equal: bool,
+        lhs: FrameSlot,
+        rhs: FrameSlot,
+    },
+}
+
+impl SelectedCond {
+    pub(crate) fn into_term(self, then_block: BlockId, else_block: BlockId) -> Term {
+        match self {
+            SelectedCond::Compare { rel, ty, lhs, rhs } => Term::Branch {
+                rel,
+                ty,
+                lhs,
+                rhs: Rhs::Slot(rhs),
+                then_block,
+                else_block,
+            },
+            SelectedCond::StringEq { equal, lhs, rhs } => Term::BranchStringEq {
+                equal,
+                lhs,
+                rhs,
+                then_block,
+                else_block,
+            },
+        }
+    }
+}
+
+pub(crate) fn select_cond(cond: &Cond, layout: FrameLayout) -> SelectedCond {
     match cond {
         Cond::Compare {
             rel,
             ty,
             left,
             right,
-        } => (*rel, *ty, layout.value(*left), layout.value(*right)),
+        } => SelectedCond::Compare {
+            rel: *rel,
+            ty: *ty,
+            lhs: layout.value(*left),
+            rhs: layout.value(*right),
+        },
+        Cond::StringEq { equal, left, right } => SelectedCond::StringEq {
+            equal: *equal,
+            lhs: layout.value(*left),
+            rhs: layout.value(*right),
+        },
     }
 }
 
@@ -97,6 +141,7 @@ fn is_pure_select_arm(stmts: &[Stmt]) -> bool {
             Stmt::Def(
                 _,
                 Op::ConstBits(_)
+                    | Op::ConstString(_)
                     | Op::LoadVar(_)
                     | Op::ArrayHandle(_)
                     | Op::Binary {
@@ -128,6 +173,9 @@ pub(crate) fn select_stmts(
                 match op {
                     Op::ConstBits(bits) => {
                         b.push(Instr::MovImm64 { dst, bits: *bits });
+                    }
+                    Op::ConstString(idx) => {
+                        b.push(Instr::ConstString { dst, idx: *idx });
                     }
                     Op::LoadVar(Var::Global(g)) => {
                         index_vars.insert(*val, Var::Global(*g));
@@ -275,9 +323,15 @@ pub(crate) fn select_stmts(
                 else_result,
                 dst,
             } => {
-                let (rel, ty, lhs, rhs) = select_cond(cond, layout);
+                let scond = select_cond(cond, layout);
                 let dst_slot = layout.value(*dst);
-                if let ScalarType::Int(it) = ty {
+                if let SelectedCond::Compare {
+                    rel,
+                    ty: ScalarType::Int(it),
+                    lhs,
+                    rhs,
+                } = scond
+                {
                     if !b.f64_slots.contains(&dst_slot)
                         && is_pure_select_arm(then_stmts)
                         && is_pure_select_arm(else_stmts)
@@ -348,17 +402,7 @@ pub(crate) fn select_stmts(
                 let else_end = b.current();
 
                 let join_bb = b.new_block(fallthrough_term.clone());
-                b.set_block_term(
-                    cond_bb,
-                    Term::Branch {
-                        rel,
-                        ty,
-                        lhs,
-                        rhs: Rhs::Slot(rhs),
-                        then_block: then_bb,
-                        else_block: else_bb,
-                    },
-                );
+                b.set_block_term(cond_bb, scond.into_term(then_bb, else_bb));
                 b.set_block_term(then_end, Term::Jump(join_bb));
                 b.set_block_term(else_end, Term::Jump(join_bb));
                 b.switch_to(join_bb);
@@ -368,7 +412,7 @@ pub(crate) fn select_stmts(
                 then_stmts,
                 else_stmts,
             } => {
-                let (rel, ty, lhs, rhs) = select_cond(cond, layout);
+                let scond = select_cond(cond, layout);
                 let cond_bb = b.current();
                 let then_bb = b.new_block(fallthrough_term.clone());
                 b.switch_to(then_bb);
@@ -384,17 +428,7 @@ pub(crate) fn select_stmts(
                 let then_end = b.current();
                 if else_stmts.is_empty() {
                     let join_bb = b.new_block(fallthrough_term.clone());
-                    b.set_block_term(
-                        cond_bb,
-                        Term::Branch {
-                            rel,
-                            ty,
-                            lhs,
-                            rhs: Rhs::Slot(rhs),
-                            then_block: then_bb,
-                            else_block: join_bb,
-                        },
-                    );
+                    b.set_block_term(cond_bb, scond.into_term(then_bb, join_bb));
                     b.set_block_term(then_end, Term::Jump(join_bb));
                     b.switch_to(join_bb);
                 } else {
@@ -411,17 +445,7 @@ pub(crate) fn select_stmts(
                     );
                     let else_end = b.current();
                     let join_bb = b.new_block(fallthrough_term.clone());
-                    b.set_block_term(
-                        cond_bb,
-                        Term::Branch {
-                            rel,
-                            ty,
-                            lhs,
-                            rhs: Rhs::Slot(rhs),
-                            then_block: then_bb,
-                            else_block: else_bb,
-                        },
-                    );
+                    b.set_block_term(cond_bb, scond.into_term(then_bb, else_bb));
                     b.set_block_term(then_end, Term::Jump(join_bb));
                     b.set_block_term(else_end, Term::Jump(join_bb));
                     b.switch_to(join_bb);
@@ -509,6 +533,17 @@ pub(crate) fn select_stmts(
                     y2: layout.value(*y2),
                 });
             }
+            Stmt::Background { color } => {
+                b.push(Instr::Background {
+                    color: layout.value(*color),
+                });
+            }
+            Stmt::Stroke { color, width } => {
+                b.push(Instr::Stroke {
+                    color: layout.value(*color),
+                    width: layout.value(*width),
+                });
+            }
         }
     }
 }
@@ -592,6 +627,7 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
 
     Program {
         enum_tables: program.enum_tables.clone(),
+        strings: program.strings.clone(),
         global_count: program.global_count(),
         array_count: program.array_count,
         funcs,

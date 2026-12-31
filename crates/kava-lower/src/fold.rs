@@ -34,13 +34,22 @@ fn collect_written_globals(stmts: &[Stmt], out: &mut BTreeMap<GlobalId, usize>) 
     }
 }
 
-fn rewrite_const_loads(stmts: &mut [Stmt], consts: &BTreeMap<GlobalId, u64>) {
+#[derive(Copy, Clone, Eq, PartialEq)]
+enum ConstGlobal {
+    Bits(u64),
+    String(u32),
+}
+
+fn rewrite_const_loads(stmts: &mut [Stmt], consts: &BTreeMap<GlobalId, ConstGlobal>) {
     for stmt in stmts {
         match stmt {
             Stmt::Def(_, op) => {
                 if let Op::LoadVar(Var::Global(g)) = op {
-                    if let Some(&bits) = consts.get(g) {
-                        *op = Op::ConstBits(bits);
+                    if let Some(&val) = consts.get(g) {
+                        *op = match val {
+                            ConstGlobal::Bits(bits) => Op::ConstBits(bits),
+                            ConstGlobal::String(idx) => Op::ConstString(idx),
+                        };
                     }
                 }
             }
@@ -86,12 +95,15 @@ pub(crate) fn fold_const_globals(program: &mut LowerProgram) {
         }
     }
 
-    let mut defs: BTreeMap<ValueId, u64> = BTreeMap::new();
-    let mut consts: BTreeMap<GlobalId, u64> = BTreeMap::new();
+    let mut defs: BTreeMap<ValueId, ConstGlobal> = BTreeMap::new();
+    let mut consts: BTreeMap<GlobalId, ConstGlobal> = BTreeMap::new();
     for stmt in &program.stmts {
         match stmt {
             Stmt::Def(v, Op::ConstBits(bits)) => {
-                defs.insert(*v, *bits);
+                defs.insert(*v, ConstGlobal::Bits(*bits));
+            }
+            Stmt::Def(v, Op::ConstString(idx)) => {
+                defs.insert(*v, ConstGlobal::String(*idx));
             }
             Stmt::Def(_, Op::Call { .. })
             | Stmt::InitArray { .. }
@@ -102,8 +114,8 @@ pub(crate) fn fold_const_globals(program: &mut LowerProgram) {
             | Stmt::CallVoid { .. } => break,
             Stmt::StoreVar(Var::Global(g), v) => {
                 if !banned.contains(g) {
-                    if let Some(&bits) = defs.get(v) {
-                        consts.insert(*g, bits);
+                    if let Some(&val) = defs.get(v) {
+                        consts.insert(*g, val);
                     }
                 }
             }
@@ -301,16 +313,16 @@ fn fold_select_block(stmts: &mut [Stmt], value_types: &mut Vec<ScalarType>) {
             Stmt::StoreVar(var, val) => {
                 let stored_sel = const_selects.get(val).cloned();
                 const_selects.retain(|_, (c, _, _)| {
-                    let Cond::Compare { left, right, .. } = c;
-                    load_of.get(left) != Some(var) && load_of.get(right) != Some(var)
+                    let (left, right) = c.operands();
+                    load_of.get(&left) != Some(var) && load_of.get(&right) != Some(var)
                 });
                 var_selects.retain(|k, (c, _, _)| {
-                    let Cond::Compare { left, right, .. } = c;
-                    k != var && load_of.get(left) != Some(var) && load_of.get(right) != Some(var)
+                    let (left, right) = c.operands();
+                    k != var && load_of.get(&left) != Some(var) && load_of.get(&right) != Some(var)
                 });
                 if let Some(sel) = stored_sel {
-                    let Cond::Compare { left, right, .. } = &sel.0;
-                    if load_of.get(left) != Some(var) && load_of.get(right) != Some(var) {
+                    let (left, right) = sel.0.operands();
+                    if load_of.get(&left) != Some(var) && load_of.get(&right) != Some(var) {
                         var_selects.insert(*var, sel);
                     }
                 }
@@ -318,15 +330,15 @@ fn fold_select_block(stmts: &mut [Stmt], value_types: &mut Vec<ScalarType>) {
             }
             Stmt::Def(_, Op::Call { .. }) | Stmt::CallVoid { .. } => {
                 const_selects.retain(|_, (c, _, _)| {
-                    let Cond::Compare { left, right, .. } = c;
-                    !matches!(load_of.get(left), Some(Var::Global(_)))
-                        && !matches!(load_of.get(right), Some(Var::Global(_)))
+                    let (left, right) = c.operands();
+                    !matches!(load_of.get(&left), Some(Var::Global(_)))
+                        && !matches!(load_of.get(&right), Some(Var::Global(_)))
                 });
                 var_selects.retain(|k, (c, _, _)| {
-                    let Cond::Compare { left, right, .. } = c;
+                    let (left, right) = c.operands();
                     !matches!(k, Var::Global(_))
-                        && !matches!(load_of.get(left), Some(Var::Global(_)))
-                        && !matches!(load_of.get(right), Some(Var::Global(_)))
+                        && !matches!(load_of.get(&left), Some(Var::Global(_)))
+                        && !matches!(load_of.get(&right), Some(Var::Global(_)))
                 });
                 load_of.retain(|_, v| !matches!(v, Var::Global(_)));
             }
@@ -337,7 +349,9 @@ fn fold_select_block(stmts: &mut [Stmt], value_types: &mut Vec<ScalarType>) {
             | Stmt::Expect { .. }
             | Stmt::Return(_)
             | Stmt::Print { .. }
-            | Stmt::Line { .. } => {}
+            | Stmt::Line { .. }
+            | Stmt::Background { .. }
+            | Stmt::Stroke { .. } => {}
         }
     }
 }
@@ -365,6 +379,7 @@ mod tests {
         let u32_ty = ScalarType::Int(IntegerType::U32);
         let mut prog = LowerProgram {
             enum_tables: vec![],
+            strings: vec![],
             global_types: vec![u32_ty],
             array_count: 0,
             funcs: vec![crate::LowerFunc {
@@ -413,6 +428,7 @@ mod tests {
         };
         let mut prog = LowerProgram {
             enum_tables: vec![],
+            strings: vec![],
             global_types: vec![],
             array_count: 0,
             funcs: vec![],

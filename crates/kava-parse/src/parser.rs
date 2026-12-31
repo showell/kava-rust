@@ -57,6 +57,13 @@ impl<'a> Parser<'a> {
                 Ok(TypeName::Scalar(ty))
             }
             Some(Token {
+                kind: Kind::StringType,
+                ..
+            }) => {
+                self.pos += 1;
+                Ok(TypeName::String)
+            }
+            Some(Token {
                 kind: Kind::Name(name),
                 at,
             }) => {
@@ -187,6 +194,12 @@ impl<'a> Parser<'a> {
                     let at = tok.at;
                     self.pos += 1;
                     Ok(Expr::F64(f, at))
+                }
+                Kind::StringLiteral(s) => {
+                    let s = s.clone();
+                    let at = tok.at;
+                    self.pos += 1;
+                    Ok(Expr::String(s, at))
                 }
                 Kind::Punctuation(Punctuation::OpenParen) => {
                     self.pos += 1;

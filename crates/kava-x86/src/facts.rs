@@ -25,6 +25,11 @@ pub(crate) fn successors(term: &Term) -> Vec<BlockId> {
             else_block,
             ..
         }
+        | Term::BranchStringEq {
+            then_block,
+            else_block,
+            ..
+        }
         | Term::BranchArrayLenGe {
             then_block,
             else_block,
@@ -150,6 +155,8 @@ fn clobbers_caller_saved(instr: &Instr) -> bool {
         | Instr::ArrayPush { .. }
         | Instr::CallPrint { .. }
         | Instr::Line { .. }
+        | Instr::Background { .. }
+        | Instr::Stroke { .. }
         | Instr::Expect { .. }
         | Instr::InitArray { .. } => true,
         Instr::Binary {

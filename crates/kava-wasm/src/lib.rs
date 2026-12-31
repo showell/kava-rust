@@ -24,6 +24,7 @@ mod tests {
         assert_eq!(buf, vec![0x7f]);
         let prog = LowerProgram {
             enum_tables: vec![],
+            strings: vec![],
             global_types: vec![],
             array_count: 0,
             funcs: vec![],
@@ -52,6 +53,7 @@ mod tests {
         }
         let prog = LowerProgram {
             enum_tables: vec![],
+            strings: vec![],
             global_types: vec![],
             array_count: 2,
             funcs: vec![],

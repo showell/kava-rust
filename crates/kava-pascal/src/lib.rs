@@ -144,6 +144,12 @@ fn cond_text(cond: &Cond) -> String {
             temp_name(*left),
             temp_name(*right)
         ),
+        Cond::StringEq { equal, left, right } => format!(
+            "{}({}, {})",
+            if *equal { "Equal_string" } else { "Not_equal_string" },
+            temp_name(*left),
+            temp_name(*right)
+        ),
     }
 }
 
@@ -182,6 +188,7 @@ fn binary_text(op: BinOp, ty: IntegerType, left: ValueId, right: ValueId) -> Str
 fn op_text(op: &Op) -> String {
     match op {
         Op::ConstBits(b) => bits(*b),
+        Op::ConstString(idx) => bits(u64::from(*idx)),
         Op::LoadVar(v) => var_name(*v),
         Op::Binary {
             op,
@@ -359,15 +366,25 @@ fn emit_stmts(out: &mut String, indent: &str, stmts: &[Stmt], enum_tables: &[Vec
                 line,
                 column,
             } => {
-                let ty = fmt.scalar_type();
-                writeln!(
-                    out,
-                    "{indent}if not ({}({}, {})) then begin",
-                    relation_fn(*rel, ty),
-                    temp_name(*left),
-                    temp_name(*right)
-                )
-                .expect("write");
+                let cmp = match *fmt {
+                    ValueFmt::String => format!(
+                        "{}({}, {})",
+                        if *rel == Relation::Equal {
+                            "Equal_string"
+                        } else {
+                            "Not_equal_string"
+                        },
+                        temp_name(*left),
+                        temp_name(*right)
+                    ),
+                    _ => format!(
+                        "{}({}, {})",
+                        relation_fn(*rel, fmt.scalar_type()),
+                        temp_name(*left),
+                        temp_name(*right)
+                    ),
+                };
+                writeln!(out, "{indent}if not ({cmp}) then begin").expect("write");
                 writeln!(out, "{inner}Diagnostic_text({});", pascal_string(&expect_prefix(*line, *column))).expect("write");
                 match *fmt {
                     ValueFmt::Scalar(s) => {
@@ -380,6 +397,11 @@ fn emit_stmts(out: &mut String, indent: &str, stmts: &[Stmt], enum_tables: &[Vec
                         emit_enum_text(out, &inner, *left, idx, true, false, enum_tables);
                         writeln!(out, "{inner}Diagnostic_text({});", pascal_string(rel.expect_middle())).expect("write");
                         emit_enum_text(out, &inner, *right, idx, true, false, enum_tables);
+                    }
+                    ValueFmt::String => {
+                        writeln!(out, "{inner}Diagnostic_string({});", temp_name(*left)).expect("write");
+                        writeln!(out, "{inner}Diagnostic_text({});", pascal_string(rel.expect_middle())).expect("write");
+                        writeln!(out, "{inner}Diagnostic_string({});", temp_name(*right)).expect("write");
                     }
                 }
                 writeln!(out, "{inner}Diagnostic_text(#10);").expect("write");
@@ -415,6 +437,11 @@ fn emit_stmts(out: &mut String, indent: &str, stmts: &[Stmt], enum_tables: &[Vec
                 ValueFmt::Enum(idx) => {
                     emit_enum_text(out, indent, *value, idx, false, *newline, enum_tables);
                 }
+                ValueFmt::String => {
+                    let suffix = if *newline { "_newline" } else { "" };
+                    writeln!(out, "{indent}Print_string{suffix}({});", temp_name(*value))
+                        .expect("write");
+                }
             },
             Stmt::Line { x1, y1, x2, y2 } => {
                 writeln!(out, "{indent}Write('line ');").expect("write");
@@ -425,6 +452,18 @@ fn emit_stmts(out: &mut String, indent: &str, stmts: &[Stmt], enum_tables: &[Vec
                 writeln!(out, "{indent}Print_f64({});", temp_name(*x2)).expect("write");
                 writeln!(out, "{indent}Write(' ');").expect("write");
                 writeln!(out, "{indent}Print_f64_newline({});", temp_name(*y2)).expect("write");
+            }
+            Stmt::Background { color } => {
+                writeln!(out, "{indent}Draw_background({});", temp_name(*color)).expect("write");
+            }
+            Stmt::Stroke { color, width } => {
+                writeln!(
+                    out,
+                    "{indent}Draw_stroke({}, {});",
+                    temp_name(*color),
+                    temp_name(*width)
+                )
+                .expect("write");
             }
         }
     }
@@ -510,6 +549,12 @@ pub fn emit(program: &LowerProgram) -> String {
     writeln!(out, "begin").expect("write");
     writeln!(out, "  Size_array_table({}, {HEAP_BUDGET});", program.array_count).expect("write");
     writeln!(out, "  Size_f64_limbs({LIMBS_OF_ANY_F64});").expect("write");
+    if !program.strings.is_empty() {
+        writeln!(out, "  Size_string_table({});", program.strings.len()).expect("write");
+        for (idx, s) in program.strings.iter().enumerate() {
+            writeln!(out, "  Set_string_lit({idx}, {});", pascal_string(s)).expect("write");
+        }
+    }
     emit_stmts(&mut out, "  ", &program.stmts, &program.enum_tables);
     writeln!(out, "end.").expect("write");
     out
@@ -523,6 +568,7 @@ mod tests {
     fn emits_pascal_program_header() {
         let program = LowerProgram {
             enum_tables: vec![],
+            strings: vec![],
             global_types: vec![],
             array_count: 0,
             funcs: vec![],

@@ -1,0 +1,3 @@
+for (const x of range("a", "b")) {
+  print_line(x);
+}

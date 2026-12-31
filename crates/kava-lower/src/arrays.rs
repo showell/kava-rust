@@ -171,9 +171,12 @@ fn resolve(aliases: &BTreeMap<ValueId, ValueId>, mut v: ValueId) -> ValueId {
 }
 
 fn rewrite_cond(cond: &mut Cond, aliases: &BTreeMap<ValueId, ValueId>) {
-    let Cond::Compare { left, right, .. } = cond;
-    *left = resolve(aliases, *left);
-    *right = resolve(aliases, *right);
+    match cond {
+        Cond::Compare { left, right, .. } | Cond::StringEq { left, right, .. } => {
+            *left = resolve(aliases, *left);
+            *right = resolve(aliases, *right);
+        }
+    }
 }
 
 fn rewrite_args(args: &mut [LowerArg], aliases: &BTreeMap<ValueId, ValueId>) {
@@ -272,6 +275,9 @@ fn simplify_block(
                 Op::ConstBits(bits) => {
                     consts.insert(v, bits);
                     out.push(Stmt::Def(v, Op::ConstBits(bits)));
+                }
+                Op::ConstString(idx) => {
+                    out.push(Stmt::Def(v, Op::ConstString(idx)));
                 }
                 Op::LoadVar(var) => {
                     if let Some(&src) = var_vals.get(&var) {
@@ -610,6 +616,13 @@ fn simplify_block(
                 x2: resolve(aliases, x2),
                 y2: resolve(aliases, y2),
             }),
+            Stmt::Background { color } => out.push(Stmt::Background {
+                color: resolve(aliases, color),
+            }),
+            Stmt::Stroke { color, width } => out.push(Stmt::Stroke {
+                color: resolve(aliases, color),
+                width: resolve(aliases, width),
+            }),
         }
     }
     out
@@ -817,6 +830,7 @@ mod tests {
         let m0 = ValueId::from_index(0);
         let mut prog = LowerProgram {
             enum_tables: vec![],
+            strings: vec![],
             global_types: vec![],
             array_count: 1,
             funcs: vec![f0],

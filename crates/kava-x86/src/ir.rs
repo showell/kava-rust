@@ -28,6 +28,7 @@ pub(crate) enum Rhs {
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub(crate) enum Instr {
     MovImm64 { dst: FrameSlot, bits: u64 },
+    ConstString { dst: FrameSlot, idx: u32 },
     Copy { dst: FrameSlot, src: FrameSlot },
     LoadGlobal { dst: FrameSlot, id: GlobalId },
     StoreGlobal { id: GlobalId, src: FrameSlot },
@@ -116,12 +117,20 @@ pub(crate) enum Instr {
         x2: FrameSlot,
         y2: FrameSlot,
     },
+    Background {
+        color: FrameSlot,
+    },
+    Stroke {
+        color: FrameSlot,
+        width: FrameSlot,
+    },
 }
 
 impl Instr {
     pub(crate) fn dst(&self) -> Option<FrameSlot> {
         match self {
             Instr::MovImm64 { dst, .. }
+            | Instr::ConstString { dst, .. }
             | Instr::Copy { dst, .. }
             | Instr::LoadGlobal { dst, .. }
             | Instr::Select { dst, .. }
@@ -142,13 +151,16 @@ impl Instr {
             | Instr::ArrayPush { .. }
             | Instr::Expect { .. }
             | Instr::CallPrint { .. }
-            | Instr::Line { .. } => None,
+            | Instr::Line { .. }
+            | Instr::Background { .. }
+            | Instr::Stroke { .. } => None,
         }
     }
 
     pub(crate) fn set_dst(&mut self, new_dst: FrameSlot) -> bool {
         match self {
             Instr::MovImm64 { dst, .. }
+            | Instr::ConstString { dst, .. }
             | Instr::Copy { dst, .. }
             | Instr::LoadGlobal { dst, .. }
             | Instr::Select { dst, .. }
@@ -175,7 +187,9 @@ impl Instr {
             | Instr::ArrayPush { .. }
             | Instr::Expect { .. }
             | Instr::CallPrint { .. }
-            | Instr::Line { .. } => false,
+            | Instr::Line { .. }
+            | Instr::Background { .. }
+            | Instr::Stroke { .. } => false,
         }
     }
 
@@ -198,6 +212,7 @@ impl Instr {
         matches!(
             self,
             Instr::MovImm64 { .. }
+                | Instr::ConstString { .. }
                 | Instr::Copy { .. }
                 | Instr::LoadGlobal { .. }
                 | Instr::Select { .. }
@@ -222,6 +237,7 @@ impl Instr {
     pub(crate) fn visit_uses(&self, mut f: impl FnMut(FrameSlot)) {
         match self {
             Instr::MovImm64 { .. }
+            | Instr::ConstString { .. }
             | Instr::LoadGlobal { .. }
             | Instr::ArrayLen { .. }
             | Instr::ArrayHandle { .. }
@@ -282,6 +298,11 @@ impl Instr {
                 f(*x2);
                 f(*y2);
             }
+            Instr::Background { color } => f(*color),
+            Instr::Stroke { color, width } => {
+                f(*color);
+                f(*width);
+            }
         }
     }
 
@@ -293,6 +314,7 @@ impl Instr {
     ) {
         match self {
             Instr::MovImm64 { .. }
+            | Instr::ConstString { .. }
             | Instr::LoadGlobal { .. }
             | Instr::ArrayLen { .. }
             | Instr::ArrayHandle { .. }
@@ -345,6 +367,11 @@ impl Instr {
                 on_slot(x2);
                 on_slot(y2);
             }
+            Instr::Background { color } => on_slot(color),
+            Instr::Stroke { color, width } => {
+                on_slot(color);
+                on_slot(width);
+            }
         }
     }
 }
@@ -357,6 +384,13 @@ pub(crate) enum Term {
         ty: ScalarType,
         lhs: FrameSlot,
         rhs: Rhs,
+        then_block: BlockId,
+        else_block: BlockId,
+    },
+    BranchStringEq {
+        equal: bool,
+        lhs: FrameSlot,
+        rhs: FrameSlot,
         then_block: BlockId,
         else_block: BlockId,
     },
@@ -390,6 +424,10 @@ impl Term {
                     f(r);
                 }
             }
+            Term::BranchStringEq { lhs, rhs, .. } => {
+                f(*lhs);
+                f(*rhs);
+            }
             Term::Return(Some(s)) => f(*s),
         }
     }
@@ -408,6 +446,10 @@ impl Term {
             Term::Branch { ty, lhs, rhs, .. } => {
                 on_slot(lhs);
                 on_rhs(rhs, !ty.is_f64());
+            }
+            Term::BranchStringEq { lhs, rhs, .. } => {
+                on_slot(lhs);
+                on_slot(rhs);
             }
             Term::Return(Some(s)) => on_slot(s),
         }
@@ -432,6 +474,7 @@ pub(crate) struct Func {
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub(crate) struct Program {
     pub(crate) enum_tables: Vec<Vec<String>>,
+    pub(crate) strings: Vec<String>,
     pub(crate) global_count: usize,
     pub(crate) array_count: usize,
     pub(crate) funcs: Vec<Func>,

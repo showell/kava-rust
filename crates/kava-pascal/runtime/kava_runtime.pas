@@ -7,6 +7,7 @@ procedure Diagnostic_text(const text: AnsiString);
 procedure Diagnostic_signed(value: Int64);
 procedure Diagnostic_unsigned(value: Int64);
 procedure Diagnostic_f64(value: Int64);
+procedure Diagnostic_string(id: Int64);
 procedure Diagnostic_end(status: LongInt);
 procedure Enter_call(limit: Int64; const text: AnsiString; status: LongInt);
 procedure Leave_call;
@@ -29,7 +30,13 @@ procedure Print_unsigned(value: Int64);
 procedure Print_unsigned_newline(value: Int64);
 procedure Print_f64(value: Int64);
 procedure Print_f64_newline(value: Int64);
+procedure Print_string(id: Int64);
+procedure Print_string_newline(id: Int64);
+procedure Draw_background(color: Int64);
+procedure Draw_stroke(color, width: Int64);
 procedure Size_array_table(count, budget: Int64);
+procedure Size_string_table(count: Int64);
+procedure Set_string_lit(idx: Int64; const text: AnsiString);
 procedure Size_f64_limbs(count: Int64);
 procedure Make_array(reference, elem_size: Int64; const items: array of Int64; const text: AnsiString; status: LongInt);
 function Index(reference, at: Int64; const text: AnsiString; status: LongInt): Int64;
@@ -62,6 +69,8 @@ function Greater_f64(a, b: Int64): Boolean;
 function Greater_equal_f64(a, b: Int64): Boolean;
 function Equal_f64(a, b: Int64): Boolean;
 function Not_equal_f64(a, b: Int64): Boolean;
+function Equal_string(a, b: Int64): Boolean;
+function Not_equal_string(a, b: Int64): Boolean;
 
 implementation
 
@@ -75,6 +84,7 @@ type
 var
   depth: Int64;
   arrays: array of Elements;
+  strings: array of AnsiString;
   limbs: array of LongInt;
   growing: Boolean;
   growing_text: AnsiString;
@@ -257,6 +267,42 @@ begin
   SetLength(arrays, count);
   heap_used := 0;
   heap_budget := budget;
+end;
+
+procedure Size_string_table(count: Int64);
+begin
+  SetLength(strings, count);
+end;
+
+procedure Set_string_lit(idx: Int64; const text: AnsiString);
+begin
+  strings[idx] := text;
+end;
+
+procedure Print_string(id: Int64);
+begin
+  Write(Output, strings[id]);
+end;
+
+procedure Print_string_newline(id: Int64);
+begin
+  WriteLn(Output, strings[id]);
+end;
+
+procedure Diagnostic_string(id: Int64);
+begin
+  Flush(Output);
+  Write(StdErr, strings[id]);
+end;
+
+function Equal_string(a, b: Int64): Boolean;
+begin
+  Result := strings[a] = strings[b];
+end;
+
+function Not_equal_string(a, b: Int64): Boolean;
+begin
+  Result := strings[a] <> strings[b];
 end;
 
 procedure Size_f64_limbs(count: Int64);
@@ -584,6 +630,17 @@ procedure Diagnostic_f64(value: Int64);
 begin
   Flush(Output);
   Write(StdErr, F64_text(value));
+end;
+
+procedure Draw_background(color: Int64);
+begin
+  WriteLn(Output, 'background ', strings[color]);
+end;
+
+procedure Draw_stroke(color, width: Int64);
+begin
+  Write(Output, 'stroke ', F64_text(width), ' ');
+  WriteLn(Output, strings[color]);
 end;
 
 initialization

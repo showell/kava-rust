@@ -1,0 +1,2 @@
+const s: string = "hello";
+expect s == "world";

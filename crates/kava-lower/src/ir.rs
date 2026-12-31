@@ -38,12 +38,13 @@ impl Id for ValueId {
 }
 
 /// Formatting/display descriptor for `Stmt::Print` and `Stmt::Expect`:
-/// either a plain `ScalarType` or an enum tag (`u8`) whose variant display
-/// names live in `LowerProgram::enum_tables[idx]`.
+/// a plain `ScalarType`, an enum tag (`u8`) whose variant display names live
+/// in `LowerProgram::enum_tables[idx]`, or an immutable `string` handle (`u64`).
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum ValueFmt {
     Scalar(ScalarType),
     Enum(u32),
+    String,
 }
 
 impl ValueFmt {
@@ -51,6 +52,7 @@ impl ValueFmt {
         match self {
             ValueFmt::Scalar(ty) => ty,
             ValueFmt::Enum(_) => ScalarType::Int(IntegerType::U8),
+            ValueFmt::String => ScalarType::Int(IntegerType::U64),
         }
     }
 }
@@ -64,6 +66,7 @@ pub enum LowerArg {
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum Op {
     ConstBits(u64),
+    ConstString(u32),
     LoadVar(Var),
     Binary {
         op: BinOp,
@@ -109,6 +112,19 @@ pub enum Cond {
         left: ValueId,
         right: ValueId,
     },
+    StringEq {
+        equal: bool,
+        left: ValueId,
+        right: ValueId,
+    },
+}
+
+impl Cond {
+    pub fn operands(&self) -> (ValueId, ValueId) {
+        match *self {
+            Cond::Compare { left, right, .. } | Cond::StringEq { left, right, .. } => (left, right),
+        }
+    }
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -175,6 +191,13 @@ pub enum Stmt {
         x2: ValueId,
         y2: ValueId,
     },
+    Background {
+        color: ValueId,
+    },
+    Stroke {
+        color: ValueId,
+        width: ValueId,
+    },
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -200,6 +223,7 @@ impl LowerFunc {
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct LowerProgram {
     pub enum_tables: Vec<Vec<String>>,
+    pub strings: Vec<String>,
     pub global_types: Vec<ScalarType>,
     pub array_count: usize,
     pub funcs: Vec<LowerFunc>,
@@ -251,7 +275,9 @@ pub(crate) fn visit_stmts(stmts: &[Stmt], f: &mut impl FnMut(&Stmt)) {
             | Stmt::Return(_)
             | Stmt::CallVoid { .. }
             | Stmt::Print { .. }
-            | Stmt::Line { .. } => {}
+            | Stmt::Line { .. }
+            | Stmt::Background { .. }
+            | Stmt::Stroke { .. } => {}
         }
     }
 }

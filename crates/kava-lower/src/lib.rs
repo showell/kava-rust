@@ -15,15 +15,36 @@ pub use ir::{
 pub use kava_check::{
     ArrayGlobalId, ArrayParamId, ArrayRef, FuncId, GlobalId, LocalId, ParamSlot, Var,
 };
+use std::collections::BTreeMap;
+
 use kava_check::{
     ArgExpr, ArrayExpr, BoolExpr, CheckedProgram, ScalarExpr, Stmt as CheckedStmt, ValueType,
 };
 use kava_vocab::{BinOp, Id, IntegerType, PrimaryMap, Relation, ScalarType};
 
+#[derive(Default)]
+struct StringPool {
+    strings: Vec<String>,
+    intern: BTreeMap<String, u32>,
+}
+
+impl StringPool {
+    fn intern(&mut self, s: &str) -> u32 {
+        if let Some(&id) = self.intern.get(s) {
+            return id;
+        }
+        let id = u32::try_from(self.strings.len()).expect("string count fits u32");
+        self.strings.push(s.to_owned());
+        self.intern.insert(s.to_owned(), id);
+        id
+    }
+}
+
 fn lower_value_type(ty: ValueType) -> ScalarType {
     match ty {
         ValueType::Scalar(s) => s,
         ValueType::Enum(_) => ScalarType::Int(IntegerType::U8),
+        ValueType::String => ScalarType::Int(IntegerType::U64),
     }
 }
 
@@ -31,6 +52,7 @@ fn lower_value_fmt(ty: ValueType) -> ValueFmt {
     match ty {
         ValueType::Scalar(s) => ValueFmt::Scalar(s),
         ValueType::Enum(id) => ValueFmt::Enum(u32::try_from(id.index()).expect("enum id fits u32")),
+        ValueType::String => ValueFmt::String,
     }
 }
 
@@ -58,13 +80,14 @@ impl VarFrame<'_> {
 
 fn lower_bool_val(
     cond: &BoolExpr,
+    strings: &mut StringPool,
     values: &mut PrimaryMap<ValueId, ScalarType>,
     out: &mut Vec<Stmt>,
 ) -> ValueId {
     let u8_ty = ScalarType::Int(IntegerType::U8);
     match cond {
         BoolExpr::Compare { .. } => {
-            let c = lower_cond(cond, values, out);
+            let c = lower_cond(cond, strings, values, out);
             let one = values.push(u8_ty);
             let zero = values.push(u8_ty);
             let dst = values.push(u8_ty);
@@ -79,7 +102,7 @@ fn lower_bool_val(
             dst
         }
         BoolExpr::Not(inner) => {
-            let c = lower_cond(inner, values, out);
+            let c = lower_cond(inner, strings, values, out);
             let zero = values.push(u8_ty);
             let one = values.push(u8_ty);
             let dst = values.push(u8_ty);
@@ -94,9 +117,9 @@ fn lower_bool_val(
             dst
         }
         BoolExpr::And(lhs, rhs) => {
-            let c = lower_cond(lhs, values, out);
+            let c = lower_cond(lhs, strings, values, out);
             let mut then_stmts = Vec::new();
-            let then_result = lower_bool_val(rhs, values, &mut then_stmts);
+            let then_result = lower_bool_val(rhs, strings, values, &mut then_stmts);
             let zero = values.push(u8_ty);
             let dst = values.push(u8_ty);
             out.push(Stmt::IfElse {
@@ -110,10 +133,10 @@ fn lower_bool_val(
             dst
         }
         BoolExpr::Or(lhs, rhs) => {
-            let c = lower_cond(lhs, values, out);
+            let c = lower_cond(lhs, strings, values, out);
             let one = values.push(u8_ty);
             let mut else_stmts = Vec::new();
-            let else_result = lower_bool_val(rhs, values, &mut else_stmts);
+            let else_result = lower_bool_val(rhs, strings, values, &mut else_stmts);
             let dst = values.push(u8_ty);
             out.push(Stmt::IfElse {
                 cond: c,
@@ -130,10 +153,21 @@ fn lower_bool_val(
 
 fn lower_cond(
     cond: &BoolExpr,
+    strings: &mut StringPool,
     values: &mut PrimaryMap<ValueId, ScalarType>,
     out: &mut Vec<Stmt>,
 ) -> Cond {
     match cond {
+        BoolExpr::Compare {
+            rel,
+            ty: ValueType::String,
+            left,
+            right,
+        } => Cond::StringEq {
+            equal: *rel == Relation::Equal,
+            left: lower_val(left, strings, values, out),
+            right: lower_val(right, strings, values, out),
+        },
         BoolExpr::Compare {
             rel,
             ty,
@@ -142,10 +176,20 @@ fn lower_cond(
         } => Cond::Compare {
             rel: *rel,
             ty: lower_value_type(*ty),
-            left: lower_val(left, values, out),
-            right: lower_val(right, values, out),
+            left: lower_val(left, strings, values, out),
+            right: lower_val(right, strings, values, out),
         },
         BoolExpr::Not(inner) => match inner.as_ref() {
+            BoolExpr::Compare {
+                rel,
+                ty: ValueType::String,
+                left,
+                right,
+            } => Cond::StringEq {
+                equal: *rel == Relation::NotEqual,
+                left: lower_val(left, strings, values, out),
+                right: lower_val(right, strings, values, out),
+            },
             BoolExpr::Compare {
                 rel,
                 ty,
@@ -154,12 +198,12 @@ fn lower_cond(
             } if !lower_value_type(*ty).is_f64() => Cond::Compare {
                 rel: rel.invert(),
                 ty: lower_value_type(*ty),
-                left: lower_val(left, values, out),
-                right: lower_val(right, values, out),
+                left: lower_val(left, strings, values, out),
+                right: lower_val(right, strings, values, out),
             },
             _ => {
                 let u8_ty = ScalarType::Int(IntegerType::U8);
-                let val = lower_bool_val(inner, values, out);
+                let val = lower_bool_val(inner, strings, values, out);
                 let zero = values.push(u8_ty);
                 out.push(Stmt::Def(zero, Op::ConstBits(0)));
                 Cond::Compare {
@@ -172,7 +216,7 @@ fn lower_cond(
         },
         BoolExpr::And(_, _) | BoolExpr::Or(_, _) => {
             let u8_ty = ScalarType::Int(IntegerType::U8);
-            let val = lower_bool_val(cond, values, out);
+            let val = lower_bool_val(cond, strings, values, out);
             let zero = values.push(u8_ty);
             out.push(Stmt::Def(zero, Op::ConstBits(0)));
             Cond::Compare {
@@ -187,6 +231,7 @@ fn lower_cond(
 
 fn lower_array_expr(
     expr: &ArrayExpr,
+    strings: &mut StringPool,
     values: &mut PrimaryMap<ValueId, ScalarType>,
     out: &mut Vec<Stmt>,
 ) -> ValueId {
@@ -202,11 +247,11 @@ fn lower_array_expr(
             then_arr,
             else_arr,
         } => {
-            let lowered_cond = lower_cond(cond, values, out);
+            let lowered_cond = lower_cond(cond, strings, values, out);
             let mut then_stmts = Vec::new();
-            let then_result = lower_array_expr(then_arr, values, &mut then_stmts);
+            let then_result = lower_array_expr(then_arr, strings, values, &mut then_stmts);
             let mut else_stmts = Vec::new();
-            let else_result = lower_array_expr(else_arr, values, &mut else_stmts);
+            let else_result = lower_array_expr(else_arr, strings, values, &mut else_stmts);
             let dst = values.push(ptr_ty);
             out.push(Stmt::IfElse {
                 cond: lowered_cond,
@@ -223,14 +268,15 @@ fn lower_array_expr(
 
 fn lower_args(
     args: &[ArgExpr],
+    strings: &mut StringPool,
     values: &mut PrimaryMap<ValueId, ScalarType>,
     out: &mut Vec<Stmt>,
 ) -> Vec<LowerArg> {
     args.iter()
         .map(|arg| match arg {
-            ArgExpr::Scalar(expr) => LowerArg::Scalar(lower_val(expr, values, out)),
+            ArgExpr::Scalar(expr) => LowerArg::Scalar(lower_val(expr, strings, values, out)),
             ArgExpr::Array(arr_expr) => {
-                LowerArg::ArrayHandle(lower_array_expr(arr_expr, values, out))
+                LowerArg::ArrayHandle(lower_array_expr(arr_expr, strings, values, out))
             }
         })
         .collect()
@@ -238,6 +284,7 @@ fn lower_args(
 
 fn lower_val(
     expr: &ScalarExpr,
+    strings: &mut StringPool,
     values: &mut PrimaryMap<ValueId, ScalarType>,
     out: &mut Vec<Stmt>,
 ) -> ValueId {
@@ -252,6 +299,12 @@ fn lower_val(
             out.push(Stmt::Def(id, Op::ConstBits(u64::from(*tag))));
             id
         }
+        ScalarExpr::StringLiteral(s) => {
+            let idx = strings.intern(s);
+            let id = values.push(ScalarType::Int(IntegerType::U64));
+            out.push(Stmt::Def(id, Op::ConstString(idx)));
+            id
+        }
         ScalarExpr::Var { var, ty } => {
             let id = values.push(lower_value_type(*ty));
             out.push(Stmt::Def(id, Op::LoadVar(*var)));
@@ -263,8 +316,8 @@ fn lower_val(
             left,
             right,
         } => {
-            let l = lower_val(left, values, out);
-            let r = lower_val(right, values, out);
+            let l = lower_val(left, strings, values, out);
+            let r = lower_val(right, strings, values, out);
             let id = values.push(ScalarType::Int(*ty));
             out.push(Stmt::Def(
                 id,
@@ -279,8 +332,8 @@ fn lower_val(
             id
         }
         ScalarExpr::F64Binary { op, left, right } => {
-            let l = lower_val(left, values, out);
-            let r = lower_val(right, values, out);
+            let l = lower_val(left, strings, values, out);
+            let r = lower_val(right, strings, values, out);
             let id = values.push(ScalarType::F64);
             out.push(Stmt::Def(
                 id,
@@ -293,19 +346,19 @@ fn lower_val(
             id
         }
         ScalarExpr::F64Negate(inner) => {
-            let v = lower_val(inner, values, out);
+            let v = lower_val(inner, strings, values, out);
             let id = values.push(ScalarType::F64);
             out.push(Stmt::Def(id, Op::F64Negate(v)));
             id
         }
         ScalarExpr::Sqrt(inner) => {
-            let v = lower_val(inner, values, out);
+            let v = lower_val(inner, strings, values, out);
             let id = values.push(ScalarType::F64);
             out.push(Stmt::Def(id, Op::Sqrt(v)));
             id
         }
         ScalarExpr::ToF64 { from, value } => {
-            let v = lower_val(value, values, out);
+            let v = lower_val(value, strings, values, out);
             let id = values.push(ScalarType::F64);
             out.push(Stmt::Def(
                 id,
@@ -317,7 +370,7 @@ fn lower_val(
             id
         }
         ScalarExpr::RoundToI64 { rounding, value } => {
-            let v = lower_val(value, values, out);
+            let v = lower_val(value, strings, values, out);
             let id = values.push(ScalarType::Int(IntegerType::I64));
             out.push(Stmt::Def(
                 id,
@@ -328,14 +381,14 @@ fn lower_val(
             ));
             id
         }
-        ScalarExpr::Widen { to: _, value } => lower_val(value, values, out),
+        ScalarExpr::Widen { to: _, value } => lower_val(value, strings, values, out),
         ScalarExpr::ArrayGet {
             array,
             elem_ty,
             index,
         } => {
             let elem_ty = lower_value_type(*elem_ty);
-            let idx = lower_val(index, values, out);
+            let idx = lower_val(index, strings, values, out);
             let id = values.push(elem_ty);
             out.push(Stmt::Def(
                 id,
@@ -359,11 +412,11 @@ fn lower_val(
             then_expr,
             else_expr,
         } => {
-            let lowered_cond = lower_cond(cond, values, out);
+            let lowered_cond = lower_cond(cond, strings, values, out);
             let mut then_stmts = Vec::new();
-            let then_result = lower_val(then_expr, values, &mut then_stmts);
+            let then_result = lower_val(then_expr, strings, values, &mut then_stmts);
             let mut else_stmts = Vec::new();
-            let else_result = lower_val(else_expr, values, &mut else_stmts);
+            let else_result = lower_val(else_expr, strings, values, &mut else_stmts);
             let dst = values.push(lower_value_type(*ty));
             out.push(Stmt::IfElse {
                 cond: lowered_cond,
@@ -376,7 +429,7 @@ fn lower_val(
             dst
         }
         ScalarExpr::Call { func, ty, args } => {
-            let lowered_args = lower_args(args, values, out);
+            let lowered_args = lower_args(args, strings, values, out);
             let id = values.push(lower_value_type(*ty));
             out.push(Stmt::Def(
                 id,
@@ -392,6 +445,7 @@ fn lower_val(
 
 fn lower_stmts(
     stmts_in: &[CheckedStmt],
+    strings: &mut StringPool,
     frame: &mut VarFrame<'_>,
     values: &mut PrimaryMap<ValueId, ScalarType>,
     out: &mut Vec<Stmt>,
@@ -399,7 +453,7 @@ fn lower_stmts(
     for stmt in stmts_in {
         match stmt {
             CheckedStmt::Bind(var, expr) | CheckedStmt::Assign(var, expr) => {
-                let value = lower_val(expr, values, out);
+                let value = lower_val(expr, strings, values, out);
                 out.push(Stmt::StoreVar(*var, value));
             }
             CheckedStmt::InitArray {
@@ -409,7 +463,7 @@ fn lower_stmts(
             } => {
                 let elems: Vec<ValueId> = elements
                     .iter()
-                    .map(|e| lower_val(e, values, out))
+                    .map(|e| lower_val(e, strings, values, out))
                     .collect();
                 out.push(Stmt::InitArray {
                     id: *id,
@@ -423,8 +477,8 @@ fn lower_stmts(
                 index,
                 value,
             } => {
-                let idx = lower_val(index, values, out);
-                let val = lower_val(value, values, out);
+                let idx = lower_val(index, strings, values, out);
+                let val = lower_val(value, strings, values, out);
                 out.push(Stmt::ArraySet {
                     array: *array,
                     elem_ty: lower_value_type(*elem_ty),
@@ -438,7 +492,7 @@ fn lower_stmts(
                 elem_ty,
                 value,
             } => {
-                let val = lower_val(value, values, out);
+                let val = lower_val(value, strings, values, out);
                 out.push(Stmt::ArrayPush {
                     array: *array,
                     elem_ty: lower_value_type(*elem_ty),
@@ -447,9 +501,9 @@ fn lower_stmts(
             }
             CheckedStmt::While { cond, body } => {
                 let mut cond_stmts = Vec::new();
-                let lowered_cond = lower_cond(cond, values, &mut cond_stmts);
+                let lowered_cond = lower_cond(cond, strings, values, &mut cond_stmts);
                 let mut lowered_body = Vec::new();
-                lower_stmts(body, frame, values, &mut lowered_body);
+                lower_stmts(body, strings, frame, values, &mut lowered_body);
                 out.push(Stmt::While {
                     cond_stmts,
                     cond: lowered_cond,
@@ -466,9 +520,9 @@ fn lower_stmts(
             } => {
                 let scalar_ty = ScalarType::Int(*ty);
                 let end = frame.mint(scalar_ty);
-                let lo_val = lower_val(lo, values, out);
+                let lo_val = lower_val(lo, strings, values, out);
                 out.push(Stmt::StoreVar(*index, lo_val));
-                let hi_val = lower_val(hi, values, out);
+                let hi_val = lower_val(hi, strings, values, out);
                 out.push(Stmt::StoreVar(end, hi_val));
 
                 let mut cond_stmts = Vec::new();
@@ -484,7 +538,7 @@ fn lower_stmts(
                 };
 
                 let mut lowered_body = Vec::new();
-                lower_stmts(body, frame, values, &mut lowered_body);
+                lower_stmts(body, strings, frame, values, &mut lowered_body);
                 let cur_step = values.push(scalar_ty);
                 lowered_body.push(Stmt::Def(cur_step, Op::LoadVar(*index)));
                 let one_step = values.push(scalar_ty);
@@ -515,11 +569,11 @@ fn lower_stmts(
                 then_body,
                 else_body,
             } => {
-                let lowered_cond = lower_cond(cond, values, out);
+                let lowered_cond = lower_cond(cond, strings, values, out);
                 let mut then_stmts = Vec::new();
-                lower_stmts(then_body, frame, values, &mut then_stmts);
+                lower_stmts(then_body, strings, frame, values, &mut then_stmts);
                 let mut else_stmts = Vec::new();
-                lower_stmts(else_body, frame, values, &mut else_stmts);
+                lower_stmts(else_body, strings, frame, values, &mut else_stmts);
                 out.push(Stmt::IfStmt {
                     cond: lowered_cond,
                     then_stmts,
@@ -531,12 +585,12 @@ fn lower_stmts(
                 scrutinee,
                 arms,
             } => {
-                let scrut_val = lower_val(scrutinee, values, out);
+                let scrut_val = lower_val(scrutinee, strings, values, out);
                 let u8_ty = ScalarType::Int(IntegerType::U8);
                 let mut lowered_arms: Vec<Vec<Stmt>> = Vec::with_capacity(arms.len());
                 for arm in arms {
                     let mut body = Vec::new();
-                    lower_stmts(arm, frame, values, &mut body);
+                    lower_stmts(arm, strings, frame, values, &mut body);
                     lowered_arms.push(body);
                 }
                 if lowered_arms.len() == 1 {
@@ -569,8 +623,8 @@ fn lower_stmts(
                 line,
                 column,
             } => {
-                let l = lower_val(left, values, out);
-                let r = lower_val(right, values, out);
+                let l = lower_val(left, strings, values, out);
+                let r = lower_val(right, strings, values, out);
                 out.push(Stmt::Expect {
                     rel: *rel,
                     fmt: lower_value_fmt(*ty),
@@ -581,11 +635,11 @@ fn lower_stmts(
                 });
             }
             CheckedStmt::Return(expr) => {
-                let val = expr.as_ref().map(|e| lower_val(e, values, out));
+                let val = expr.as_ref().map(|e| lower_val(e, strings, values, out));
                 out.push(Stmt::Return(val));
             }
             CheckedStmt::CallVoid { func, args } => {
-                let lowered_args = lower_args(args, values, out);
+                let lowered_args = lower_args(args, strings, values, out);
                 out.push(Stmt::CallVoid {
                     func: *func,
                     args: lowered_args,
@@ -593,7 +647,7 @@ fn lower_stmts(
             }
             CheckedStmt::Print { value, newline } => {
                 let fmt = lower_value_fmt(value.ty());
-                let lowered_val = lower_val(value, values, out);
+                let lowered_val = lower_val(value, strings, values, out);
                 out.push(Stmt::Print {
                     fmt,
                     value: lowered_val,
@@ -601,11 +655,20 @@ fn lower_stmts(
                 });
             }
             CheckedStmt::Line { x1, y1, x2, y2 } => {
-                let x1 = lower_val(x1, values, out);
-                let y1 = lower_val(y1, values, out);
-                let x2 = lower_val(x2, values, out);
-                let y2 = lower_val(y2, values, out);
+                let x1 = lower_val(x1, strings, values, out);
+                let y1 = lower_val(y1, strings, values, out);
+                let x2 = lower_val(x2, strings, values, out);
+                let y2 = lower_val(y2, strings, values, out);
                 out.push(Stmt::Line { x1, y1, x2, y2 });
+            }
+            CheckedStmt::Background { color } => {
+                let color = lower_val(color, strings, values, out);
+                out.push(Stmt::Background { color });
+            }
+            CheckedStmt::Stroke { color, width } => {
+                let color = lower_val(color, strings, values, out);
+                let width = lower_val(width, strings, values, out);
+                out.push(Stmt::Stroke { color, width });
             }
         }
     }
@@ -622,6 +685,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
                 .collect()
         })
         .collect();
+    let mut strings = StringPool::default();
     let mut funcs = Vec::with_capacity(program.funcs.len());
     for func in &program.funcs {
         let mut local_types: Vec<ScalarType> =
@@ -630,6 +694,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
         let mut body = Vec::new();
         lower_stmts(
             &func.body,
+            &mut strings,
             &mut VarFrame::Local(&mut local_types),
             &mut values,
             &mut body,
@@ -654,6 +719,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
     let mut stmts = Vec::new();
     lower_stmts(
         &program.stmts,
+        &mut strings,
         &mut VarFrame::Global(&mut global_types),
         &mut main_values,
         &mut stmts,
@@ -661,6 +727,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
 
     let mut lowered = LowerProgram {
         enum_tables,
+        strings: strings.strings,
         global_types,
         array_count: program.array_count,
         funcs,

@@ -9,10 +9,14 @@ use kava_vocab::{BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType};
 use crate::validate::validate_program;
 
 const MAGIC: &[u8; 4] = b"KRVM";
-const VERSION: u8 = 13;
+const VERSION: u8 = 14;
 
 const TAG_FMT_SCALAR: u8 = 1;
 const TAG_FMT_ENUM: u8 = 2;
+const TAG_FMT_STRING: u8 = 3;
+
+const TAG_COND_COMPARE: u8 = 1;
+const TAG_COND_STRING_EQ: u8 = 2;
 
 const TAG_VAR_GLOBAL: u8 = 1;
 const TAG_VAR_LOCAL: u8 = 2;
@@ -35,6 +39,7 @@ const TAG_OP_SQRT: u8 = 9;
 const TAG_OP_TO_F64: u8 = 10;
 const TAG_OP_ARRAY_HANDLE: u8 = 11;
 const TAG_OP_ROUND_TO_I64: u8 = 12;
+const TAG_OP_CONST_STRING: u8 = 13;
 
 const TAG_STMT_DEF: u8 = 1;
 const TAG_STMT_INIT_ARRAY: u8 = 2;
@@ -49,6 +54,8 @@ const TAG_STMT_RETURN: u8 = 10;
 const TAG_STMT_CALL_VOID: u8 = 11;
 const TAG_STMT_PRINT: u8 = 12;
 const TAG_STMT_LINE: u8 = 13;
+const TAG_STMT_BACKGROUND: u8 = 14;
+const TAG_STMT_STROKE: u8 = 15;
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub struct DecodeError {
@@ -121,8 +128,15 @@ fn write_cond(out: &mut Vec<u8>, cond: &Cond) {
             left,
             right,
         } => {
+            out.push(TAG_COND_COMPARE);
             out.push(rel.tag());
             out.push(ty.tag());
+            write_val(out, *left);
+            write_val(out, *right);
+        }
+        Cond::StringEq { equal, left, right } => {
+            out.push(TAG_COND_STRING_EQ);
+            out.push(u8::from(*equal));
             write_val(out, *left);
             write_val(out, *right);
         }
@@ -134,6 +148,10 @@ fn write_op(out: &mut Vec<u8>, op: &Op) {
         Op::ConstBits(bits) => {
             out.push(TAG_OP_CONST);
             write_u64(out, *bits);
+        }
+        Op::ConstString(idx) => {
+            out.push(TAG_OP_CONST_STRING);
+            write_u32(out, *idx);
         }
         Op::LoadVar(var) => {
             out.push(TAG_OP_LOAD_VAR);
@@ -212,6 +230,9 @@ fn write_value_fmt(out: &mut Vec<u8>, fmt: ValueFmt) {
         ValueFmt::Enum(idx) => {
             out.push(TAG_FMT_ENUM);
             write_u32(out, idx);
+        }
+        ValueFmt::String => {
+            out.push(TAG_FMT_STRING);
         }
     }
 }
@@ -351,6 +372,15 @@ fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
                 write_val(out, *x2);
                 write_val(out, *y2);
             }
+            Stmt::Background { color } => {
+                out.push(TAG_STMT_BACKGROUND);
+                write_val(out, *color);
+            }
+            Stmt::Stroke { color, width } => {
+                out.push(TAG_STMT_STROKE);
+                write_val(out, *color);
+                write_val(out, *width);
+            }
         }
     }
 }
@@ -373,6 +403,11 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
             write_usize(&mut out, name.len());
             out.extend_from_slice(name.as_bytes());
         }
+    }
+    write_usize(&mut out, program.strings.len());
+    for s in &program.strings {
+        write_usize(&mut out, s.len());
+        out.extend_from_slice(s.as_bytes());
     }
     write_scalar_types(&mut out, &program.global_types);
     write_usize(&mut out, program.array_count);
@@ -405,6 +440,7 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
 #[derive(Copy, Clone)]
 struct Counts {
     enums: usize,
+    strings: usize,
     globals: usize,
     arrays: usize,
     funcs: usize,
@@ -440,6 +476,7 @@ impl<'a> Reader<'a> {
                 let idx = self.read_index(enum_count)?;
                 Ok(ValueFmt::Enum(u32::try_from(idx).expect("enum idx fits u32")))
             }
+            TAG_FMT_STRING => Ok(ValueFmt::String),
             _ => Err(DecodeError { at_byte: at }),
         }
     }
@@ -551,22 +588,38 @@ impl<'a> Reader<'a> {
     }
 
     fn read_cond(&mut self, c: Counts) -> Result<Cond, DecodeError> {
-        let rel = self.read_tag(Relation::from_tag)?;
-        let ty = self.read_tag(ScalarType::from_tag)?;
-        let left = self.read_val(c)?;
-        let right = self.read_val(c)?;
-        Ok(Cond::Compare {
-            rel,
-            ty,
-            left,
-            right,
-        })
+        let at = self.pos;
+        match self.byte()? {
+            TAG_COND_COMPARE => {
+                let rel = self.read_tag(Relation::from_tag)?;
+                let ty = self.read_tag(ScalarType::from_tag)?;
+                let left = self.read_val(c)?;
+                let right = self.read_val(c)?;
+                Ok(Cond::Compare {
+                    rel,
+                    ty,
+                    left,
+                    right,
+                })
+            }
+            TAG_COND_STRING_EQ => {
+                let equal = self.read_bool()?;
+                let left = self.read_val(c)?;
+                let right = self.read_val(c)?;
+                Ok(Cond::StringEq { equal, left, right })
+            }
+            _ => Err(DecodeError { at_byte: at }),
+        }
     }
 
     fn read_op(&mut self, c: Counts) -> Result<Op, DecodeError> {
         let tag_at = self.pos;
         match self.byte()? {
             TAG_OP_CONST => Ok(Op::ConstBits(self.u64()?)),
+            TAG_OP_CONST_STRING => {
+                let idx = self.read_index(c.strings)?;
+                Ok(Op::ConstString(u32::try_from(idx).expect("string idx fits u32")))
+            }
             TAG_OP_LOAD_VAR => Ok(Op::LoadVar(self.read_var(c)?)),
             TAG_OP_BINARY => Ok(Op::Binary {
                 op: self.read_tag(BinOp::from_tag)?,
@@ -697,6 +750,13 @@ impl<'a> Reader<'a> {
                     x2: self.read_val(c)?,
                     y2: self.read_val(c)?,
                 },
+                TAG_STMT_BACKGROUND => Stmt::Background {
+                    color: self.read_val(c)?,
+                },
+                TAG_STMT_STROKE => Stmt::Stroke {
+                    color: self.read_val(c)?,
+                    width: self.read_val(c)?,
+                },
                 _ => return Err(DecodeError { at_byte: tag_at }),
             };
             out.push(stmt);
@@ -743,6 +803,20 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
             variants.push(name);
         }
         enum_tables.push(variants);
+    }
+    let s_at = reader.pos;
+    let string_count = reader.read_count(4)?;
+    if string_count > MAX_SLOTS {
+        return Err(DecodeError { at_byte: s_at });
+    }
+    let mut strings = Vec::with_capacity(string_count);
+    for _ in 0..string_count {
+        let lit_at = reader.pos;
+        let slen = reader.read_count(1)?;
+        let slice = reader.slice(slen)?;
+        let text =
+            String::from_utf8(slice.to_vec()).map_err(|_| DecodeError { at_byte: lit_at })?;
+        strings.push(text);
     }
     let global_types = reader.read_scalar_types(MAX_SLOTS)?;
     let globals = global_types.len();
@@ -807,6 +881,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
         }
         let c = Counts {
             enums: enum_count,
+            strings: string_count,
             globals,
             arrays,
             funcs: func_count,
@@ -828,6 +903,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
     let main_values = main_value_types.len();
     let main_c = Counts {
         enums: enum_count,
+        strings: string_count,
         globals,
         arrays,
         funcs: func_count,
@@ -843,6 +919,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
     }
     let program = LowerProgram {
         enum_tables,
+        strings,
         global_types,
         array_count: arrays,
         funcs,

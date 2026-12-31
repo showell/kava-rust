@@ -4,6 +4,7 @@ use kava_vocab::{BinOp, Relation, ScalarType};
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum TypeName {
     Scalar(ScalarType),
+    String,
     Named(String, Position),
 }
 
@@ -23,6 +24,7 @@ pub enum ReturnType {
 pub enum Expr {
     Integer(Magnitude, Position),
     F64(F64Literal, Position),
+    String(String, Position),
     Negate(Box<Expr>, Position),
     Name(String, Position),
     Binary {

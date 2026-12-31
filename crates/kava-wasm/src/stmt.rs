@@ -16,8 +16,8 @@ use crate::leb::{
 };
 use crate::routines::{
     emit_elem_load, emit_elem_store, emit_trap_call, fn_print, i32_load, ARRAY_HEADERS_BASE,
-    ARRAY_HEADER_BYTES, FN_ALLOC_BYTES, FN_ARRAY_PUSH, FN_PROC_EXIT, FN_USER_BASE, FN_WRITE_BYTES,
-    GLOBAL_DEPTH, GLOBAL_HEAP_USED, GLOBAL_USER_BASE,
+    ARRAY_HEADER_BYTES, FN_ALLOC_BYTES, FN_ARRAY_PUSH, FN_PRINT_STR, FN_PROC_EXIT, FN_STR_EQ,
+    FN_USER_BASE, FN_WRITE_BYTES, GLOBAL_DEPTH, GLOBAL_HEAP_USED, GLOBAL_USER_BASE,
 };
 
 pub(crate) struct DataPool {
@@ -47,6 +47,15 @@ impl DataPool {
         (addr, len)
     }
 
+    pub(crate) fn push_aligned_8(&mut self, data: &[u8]) -> u32 {
+        let cur = self.base_addr + u32::try_from(self.bytes.len()).expect("data fits u32");
+        let pad = (8 - (cur % 8)) % 8;
+        self.bytes.resize(self.bytes.len() + pad as usize, 0);
+        let addr = self.base_addr + u32::try_from(self.bytes.len()).expect("data fits u32");
+        self.bytes.extend_from_slice(data);
+        addr
+    }
+
     pub(crate) fn end_addr(&self) -> u32 {
         let len = u32::try_from(self.bytes.len()).expect("data fits u32");
         self.base_addr.checked_add(len).expect("data fits u32")
@@ -72,9 +81,12 @@ pub(crate) struct EmitCtx<'a> {
     pub(crate) index_vars: BTreeMap<ValueId, Var>,
     pub(crate) data: &'a mut DataPool,
     pub(crate) enum_tables: &'a [Vec<String>],
+    pub(crate) string_addrs: &'a [u32],
     pub(crate) expect_mids: [(u32, u32); 6],
     pub(crate) newline: (u32, u32),
     pub(crate) line_prefix: (u32, u32),
+    pub(crate) background_prefix: (u32, u32),
+    pub(crate) stroke_prefix: (u32, u32),
     pub(crate) space: (u32, u32),
 }
 
@@ -124,6 +136,12 @@ fn emit_print_value(
                 code.push(0x0b);
             }
         }
+        ValueFmt::String => {
+            local_get(code, val_loc);
+            i32_const(code, fd);
+            i32_const(code, u32::from(newline));
+            call(code, FN_PRINT_STR);
+        }
     }
 }
 
@@ -134,6 +152,7 @@ fn is_pure_select_arm(stmts: &[Stmt]) -> bool {
             Stmt::Def(
                 _,
                 Op::ConstBits(_)
+                    | Op::ConstString(_)
                     | Op::LoadVar(_)
                     | Op::ArrayHandle(_)
                     | Op::F64Binary { .. }
@@ -288,6 +307,14 @@ fn emit_cond(code: &mut Vec<u8>, cond: &Cond, ctx: &EmitCtx<'_>) {
             local_get(code, ctx.val_loc(*right));
             code.push(compare_opcode(*rel, *ty));
         }
+        Cond::StringEq { equal, left, right } => {
+            local_get(code, ctx.val_loc(*left));
+            local_get(code, ctx.val_loc(*right));
+            call(code, FN_STR_EQ);
+            if !*equal {
+                code.push(0x45); // i32.eqz
+            }
+        }
     }
 }
 
@@ -383,6 +410,10 @@ fn emit_stmts_with(
                         } else {
                             i64_const(code, *bits as i64);
                         }
+                        local_set(code, dst);
+                    }
+                    Op::ConstString(idx) => {
+                        i64_const(code, i64::from(ctx.string_addrs[*idx as usize]));
                         local_set(code, dst);
                     }
                     Op::LoadVar(Var::Global(g)) => {
@@ -685,12 +716,24 @@ fn emit_stmts_with(
                 line,
                 column,
             } => {
-                let ty = fmt.scalar_type();
                 let li = ctx.val_loc(*left);
                 let ri = ctx.val_loc(*right);
-                local_get(code, li);
-                local_get(code, ri);
-                code.push(compare_opcode(*rel, ty));
+                match *fmt {
+                    ValueFmt::String => {
+                        local_get(code, li);
+                        local_get(code, ri);
+                        call(code, FN_STR_EQ);
+                        if *rel == kava_vocab::Relation::NotEqual {
+                            code.push(0x45); // i32.eqz
+                        }
+                    }
+                    _ => {
+                        let ty = fmt.scalar_type();
+                        local_get(code, li);
+                        local_get(code, ri);
+                        code.push(compare_opcode(*rel, ty));
+                    }
+                }
                 code.push(0x45);
                 code.push(0x04);
                 code.push(VOID);
@@ -776,6 +819,38 @@ fn emit_stmts_with(
                         call(code, FN_WRITE_BYTES);
                     }
                 }
+            }
+            Stmt::Background { color } => {
+                let (baddr, blen) = ctx.background_prefix;
+                i32_const(code, baddr);
+                i32_const(code, blen);
+                i32_const(code, 1);
+                call(code, FN_WRITE_BYTES);
+                local_get(code, ctx.val_loc(*color));
+                i32_const(code, 1);
+                i32_const(code, 1);
+                call(code, FN_PRINT_STR);
+            }
+            Stmt::Stroke { color, width } => {
+                let (staddr, stlen) = ctx.stroke_prefix;
+                let (saddr, slen) = ctx.space;
+                i32_const(code, staddr);
+                i32_const(code, stlen);
+                i32_const(code, 1);
+                call(code, FN_WRITE_BYTES);
+                local_get(code, ctx.val_loc(*width));
+                code.push(0xbd); // i64.reinterpret_f64
+                i32_const(code, 1);
+                i32_const(code, 0);
+                call(code, fn_print(ScalarType::F64));
+                i32_const(code, saddr);
+                i32_const(code, slen);
+                i32_const(code, 1);
+                call(code, FN_WRITE_BYTES);
+                local_get(code, ctx.val_loc(*color));
+                i32_const(code, 1);
+                i32_const(code, 1);
+                call(code, FN_PRINT_STR);
             }
         }
     }

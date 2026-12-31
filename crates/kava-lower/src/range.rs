@@ -596,6 +596,7 @@ mod tests {
         };
         let mut prog = LowerProgram {
             enum_tables: vec![],
+            strings: vec![],
             global_types: vec![],
             array_count: 1,
             funcs: vec![f],
@@ -737,6 +738,7 @@ mod tests {
         };
         let mut prog = LowerProgram {
             enum_tables: vec![],
+            strings: vec![],
             global_types: vec![],
             array_count: 1,
             funcs: vec![f],

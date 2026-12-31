@@ -1,0 +1,2 @@
+const s: string = "bad\qescape";
+print_line(s);

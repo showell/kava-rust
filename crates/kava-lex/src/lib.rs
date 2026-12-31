@@ -147,11 +147,30 @@ pub enum Kind {
     Not,
     Expect,
     Void,
+    StringType,
     Type(ScalarType),
     Name(String),
     Integer(Magnitude),
     F64(F64Literal),
+    StringLiteral(String),
     Punctuation(Punctuation),
+}
+
+fn format_string_literal(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
+            _ => out.push(ch),
+        }
+    }
+    out.push('"');
+    out
 }
 
 impl Kind {
@@ -173,10 +192,12 @@ impl Kind {
             Kind::Not => "not".to_owned(),
             Kind::Expect => "expect".to_owned(),
             Kind::Void => "void".to_owned(),
+            Kind::StringType => "string".to_owned(),
             Kind::Type(w) => w.as_str().to_owned(),
             Kind::Name(s) => s.clone(),
             Kind::Integer(n) => n.to_string(),
             Kind::F64(f) => f.spelling().to_owned(),
+            Kind::StringLiteral(s) => format_string_literal(s),
             Kind::Punctuation(p) => p.as_str().to_owned(),
         }
     }
@@ -200,6 +221,9 @@ pub enum Refusal {
     IntegerTooLarge(Position),
     LeadingZero(Position),
     F64TooLarge(Position),
+    UnterminatedString(Position),
+    UnknownEscape(u8, Position),
+    InvalidUtf8(Position),
 }
 
 fn ocaml_char_escaped(b: u8) -> String {
@@ -242,6 +266,12 @@ impl Refusal {
             Refusal::F64TooLarge(at) => {
                 refused_at("this f64 literal is past the largest f64", at)
             }
+            Refusal::UnterminatedString(at) => refused_at("unterminated string literal", at),
+            Refusal::UnknownEscape(b, at) => refused_at(
+                &format!("unknown escape sequence `\\{}` in string literal", ocaml_char_escaped(b)),
+                at,
+            ),
+            Refusal::InvalidUtf8(at) => refused_at("string literal is not valid UTF-8", at),
         }
     }
 }
@@ -290,6 +320,7 @@ fn word(spelling: &[u8]) -> Kind {
         b"not" => Kind::Not,
         b"expect" => Kind::Expect,
         b"void" => Kind::Void,
+        b"string" => Kind::StringType,
         b"u8" => Kind::Type(ScalarType::Int(IntegerType::U8)),
         b"u32" => Kind::Type(ScalarType::Int(IntegerType::U32)),
         b"u64" => Kind::Type(ScalarType::Int(IntegerType::U64)),
@@ -464,6 +495,59 @@ pub fn run(source: &[u8]) -> Result<Tokens, Refusal> {
                 tokens.push(Token { kind: Kind::Punctuation(Punctuation::Dot), at });
                 i += 1;
                 column += 1;
+            }
+            (b'"', _) => {
+                let mut bytes = Vec::new();
+                let mut j = i + 1;
+                let mut col = column + 1;
+                loop {
+                    let Some(&c) = source.get(j) else {
+                        return Err(Refusal::UnterminatedString(at));
+                    };
+                    match c {
+                        b'"' => {
+                            j += 1;
+                            col += 1;
+                            break;
+                        }
+                        b'\n' | b'\r' => return Err(Refusal::UnterminatedString(at)),
+                        b'\\' => {
+                            let esc_at = Position { line, column: col };
+                            let Some(&esc) = source.get(j + 1) else {
+                                return Err(Refusal::UnterminatedString(at));
+                            };
+                            let decoded = match esc {
+                                b'\\' => b'\\',
+                                b'"' => b'"',
+                                b'n' => b'\n',
+                                b't' => b'\t',
+                                b'r' => b'\r',
+                                _ => return Err(Refusal::UnknownEscape(esc, esc_at)),
+                            };
+                            bytes.push(decoded);
+                            j += 2;
+                            col += 2;
+                        }
+                        c if c < 0x20 => {
+                            return Err(Refusal::UnexpectedCharacter(
+                                c,
+                                Position { line, column: col },
+                            ));
+                        }
+                        _ => {
+                            bytes.push(c);
+                            j += 1;
+                            col += 1;
+                        }
+                    }
+                }
+                let s = String::from_utf8(bytes).map_err(|_| Refusal::InvalidUtf8(at))?;
+                tokens.push(Token {
+                    kind: Kind::StringLiteral(s),
+                    at,
+                });
+                i = j;
+                column = col;
             }
             (c, _) if is_digit(c) => {
                 let stop = scan(source, i, is_digit);

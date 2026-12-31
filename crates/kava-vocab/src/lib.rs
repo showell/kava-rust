@@ -70,8 +70,10 @@ pub const HEAP_BUDGET: u64 = 64 * 1024 * 1024;
 pub const I64_MIN_F64: f64 = -9_223_372_036_854_775_808.0;
 pub const I64_UPPER_F64: f64 = 9_223_372_036_854_775_808.0;
 
-/// Prefix emitted by `line(x1, y1, x2, y2)` across every backend.
+/// Prefixes emitted by canvas drawing builtins across every backend.
 pub const LINE_PREFIX: &str = "line ";
+pub const BACKGROUND_PREFIX: &str = "background ";
+pub const STROKE_PREFIX: &str = "stroke ";
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum IntegerType {

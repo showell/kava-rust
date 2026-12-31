@@ -72,6 +72,7 @@ pub(crate) fn infer_value_type(
         | parse::Expr::And { at, .. }
         | parse::Expr::Or { at, .. } => Err(Refusal::ExpectedScalar { at: *at }),
         parse::Expr::F64(_, _) => Ok(Some(ValueType::Scalar(ScalarType::F64))),
+        parse::Expr::String(_, _) => Ok(Some(ValueType::String)),
         parse::Expr::Negate(inner, _) => infer_value_type(inner, env),
         parse::Expr::Name(name, at) => Ok(Some(resolve_name(name, *at, env)?.ty)),
         parse::Expr::Binary { left, right, .. } => match infer_value_type(left, env)? {
@@ -238,7 +239,7 @@ fn check_builtin_call(
                         at: expr_pos(&args[0]),
                     });
                 }
-                ValueType::Enum(_) => {
+                ValueType::Enum(_) | ValueType::String => {
                     return Err(Refusal::NoConversion {
                         from: env.type_name(arg_ty),
                         to: ScalarType::F64.as_str().to_owned(),
@@ -304,7 +305,9 @@ fn check_builtin_call(
                 )?),
             })
         }
-        Builtin::Line | Builtin::Print { .. } => unreachable!("handled by ret_ty check above"),
+        Builtin::Line | Builtin::Background | Builtin::Stroke | Builtin::Print { .. } => {
+            unreachable!("handled by ret_ty check above")
+        }
     }
 }
 
@@ -338,7 +341,7 @@ fn check_val_ctx(
     match expr {
         parse::Expr::Integer(mag, at) => match expected {
             ValueType::Scalar(ScalarType::F64) => Err(Refusal::IntegerLiteralWhereF64 { at: *at }),
-            ValueType::Enum(_) => Err(Refusal::TypeMismatch {
+            ValueType::Enum(_) | ValueType::String => Err(Refusal::TypeMismatch {
                 expected: env.type_name(expected),
                 found: "integer".to_owned(),
                 at: *at,
@@ -368,9 +371,17 @@ fn check_val_ctx(
                 })
             }
             ValueType::Scalar(ScalarType::Int(_)) => Err(Refusal::F64WhereInteger { at: *at }),
-            ValueType::Enum(_) => Err(Refusal::TypeMismatch {
+            ValueType::Enum(_) | ValueType::String => Err(Refusal::TypeMismatch {
                 expected: env.type_name(expected),
                 found: "f64".to_owned(),
+                at: *at,
+            }),
+        },
+        parse::Expr::String(s, at) => match expected {
+            ValueType::String => Ok(ScalarExpr::StringLiteral(s.clone())),
+            _ => Err(Refusal::TypeMismatch {
+                expected: env.type_name(expected),
+                found: "string".to_owned(),
                 at: *at,
             }),
         },
@@ -379,6 +390,7 @@ fn check_val_ctx(
                 enum_name: env.enum_defs.get(id).name.clone(),
                 at: *at,
             }),
+            ValueType::String => Err(Refusal::StringArithmetic { at: *at }),
             ValueType::Scalar(ScalarType::F64) => {
                 if let parse::Expr::F64(lit, lit_at) = inner.as_ref() {
                     if in_op && !is_small_f64(lit.bits()) {
@@ -450,6 +462,7 @@ fn check_val_ctx(
                 enum_name: env.enum_defs.get(id).name.clone(),
                 at: *at,
             }),
+            ValueType::String => Err(Refusal::StringArithmetic { at: *at }),
             ValueType::Scalar(ScalarType::F64) => Ok(ScalarExpr::F64Binary {
                 op: f64_op_of(*op, *at)?,
                 left: Box::new(check_val_ctx(left, expected, env, true)?),
@@ -604,13 +617,17 @@ pub(crate) fn check_bool(
             at: cmp_at,
         } => {
             let (ty, cl, cr) = check_pair(left, right, env)?;
-            if let ValueType::Enum(id) = ty {
-                if !matches!(rel, Relation::Equal | Relation::NotEqual) {
+            match ty {
+                ValueType::Enum(id) if !matches!(rel, Relation::Equal | Relation::NotEqual) => {
                     return Err(Refusal::EnumOrderedCompare {
                         enum_name: env.enum_defs.get(id).name.clone(),
                         at: *cmp_at,
                     });
                 }
+                ValueType::String if !matches!(rel, Relation::Equal | Relation::NotEqual) => {
+                    return Err(Refusal::StringOrderedCompare { at: *cmp_at });
+                }
+                _ => {}
             }
             Ok(BoolExpr::Compare {
                 rel: *rel,

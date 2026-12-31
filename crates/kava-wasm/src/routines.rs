@@ -83,7 +83,9 @@ pub(crate) const GLOBAL_USER_BASE: u32 = 3;
 //   15: alloc_bytes(bytes: i32) -> i32
 //   16: array_push(hdr: i32, elem_size: i32, val: i64) -> ()
 //   17: print_f64(bits, fd, nl)
-//   18..: user functions
+//   18: print_str(ptr, fd, nl)
+//   19: str_eq(a, b) -> i32
+//   20..: user functions
 pub(crate) const FN_FD_WRITE: u32 = 0;
 pub(crate) const FN_PROC_EXIT: u32 = 1;
 pub(crate) const FN_TRAP_BASE: u32 = 2;
@@ -93,7 +95,9 @@ pub(crate) const FN_PRINT_UNSIGNED: u32 = FN_WRITE_BYTES + 2;
 pub(crate) const FN_ALLOC_BYTES: u32 = FN_WRITE_BYTES + 3;
 pub(crate) const FN_ARRAY_PUSH: u32 = FN_WRITE_BYTES + 4;
 pub(crate) const FN_PRINT_F64: u32 = FN_WRITE_BYTES + 5;
-pub(crate) const FN_USER_BASE: u32 = FN_WRITE_BYTES + 6;
+pub(crate) const FN_PRINT_STR: u32 = FN_WRITE_BYTES + 6;
+pub(crate) const FN_STR_EQ: u32 = FN_WRITE_BYTES + 7;
+pub(crate) const FN_USER_BASE: u32 = FN_WRITE_BYTES + 8;
 
 pub(crate) fn fn_trap(trap: Trap) -> u32 {
     FN_TRAP_BASE + u32::try_from(trap.index()).expect("trap index fits u32")
@@ -464,4 +468,142 @@ pub(crate) fn build_print_fn(signed: bool) -> Vec<u8> {
     call(&mut code, FN_WRITE_BYTES);
 
     encode_func_body(&[(2, VAL_I32), (1, VAL_I64)], &code)
+}
+
+/// Prints a length-prefixed UTF-8 string `[len: u64][bytes...]` pointed to by
+/// `param 0 (i64)` to `param 1 (fd: i32)`, with optional `\n` if `param 2 != 0`.
+pub(crate) fn build_print_str() -> Vec<u8> {
+    const PTR: u32 = 0;
+    const FD: u32 = 1;
+    const NL: u32 = 2;
+    const P32: u32 = 3;
+    const LEN: u32 = 4;
+
+    let mut code = Vec::new();
+    local_get(&mut code, PTR);
+    code.push(0xa7); // i32.wrap_i64
+    local_set(&mut code, P32);
+
+    local_get(&mut code, P32);
+    code.push(0x29); // i64.load align=3 offset=0
+    leb_u32(&mut code, 3);
+    leb_u32(&mut code, 0);
+    code.push(0xa7); // i32.wrap_i64
+    local_set(&mut code, LEN);
+
+    local_get(&mut code, LEN);
+    code.push(0x04); // if len != 0
+    code.push(VOID);
+    local_get(&mut code, P32);
+    i32_const(&mut code, 8);
+    code.push(0x6a); // i32.add
+    local_get(&mut code, LEN);
+    local_get(&mut code, FD);
+    call(&mut code, FN_WRITE_BYTES);
+    code.push(0x0b);
+
+    local_get(&mut code, NL);
+    code.push(0x04); // if nl != 0
+    code.push(VOID);
+    i32_const(&mut code, LIT_NL);
+    i32_const(&mut code, 1);
+    local_get(&mut code, FD);
+    call(&mut code, FN_WRITE_BYTES);
+    code.push(0x0b);
+
+    encode_func_body(&[(2, VAL_I32)], &code)
+}
+
+/// Byte-wise equality of two length-prefixed strings `[len: u64][bytes...]`.
+/// Returns `1` if equal, `0` otherwise.
+pub(crate) fn build_str_eq() -> Vec<u8> {
+    const A: u32 = 0;
+    const B: u32 = 1;
+    const PA: u32 = 2;
+    const PB: u32 = 3;
+    const LEN: u32 = 4;
+    const IDX: u32 = 5;
+
+    let mut code = Vec::new();
+    // Fast path: identical pointers.
+    local_get(&mut code, A);
+    local_get(&mut code, B);
+    code.push(0x51); // i64.eq
+    code.push(0x04);
+    code.push(VOID);
+    i32_const(&mut code, 1);
+    code.push(0x0f); // return
+    code.push(0x0b);
+
+    local_get(&mut code, A);
+    code.push(0xa7);
+    local_set(&mut code, PA);
+    local_get(&mut code, B);
+    code.push(0xa7);
+    local_set(&mut code, PB);
+
+    // Compare lengths.
+    local_get(&mut code, PA);
+    code.push(0x29);
+    leb_u32(&mut code, 3);
+    leb_u32(&mut code, 0);
+    code.push(0xa7);
+    local_set(&mut code, LEN);
+
+    local_get(&mut code, LEN);
+    local_get(&mut code, PB);
+    code.push(0x29);
+    leb_u32(&mut code, 3);
+    leb_u32(&mut code, 0);
+    code.push(0xa7);
+    code.push(0x47); // i32.ne
+    code.push(0x04);
+    code.push(VOID);
+    i32_const(&mut code, 0);
+    code.push(0x0f);
+    code.push(0x0b);
+
+    // Compare bytes [0..len).
+    i32_const(&mut code, 0);
+    local_set(&mut code, IDX);
+    code.push(0x02); // block
+    code.push(VOID);
+    code.push(0x03); // loop
+    code.push(VOID);
+    local_get(&mut code, IDX);
+    local_get(&mut code, LEN);
+    code.push(0x4f); // i32.ge_u
+    code.push(0x0d); // br_if 1
+    leb_u32(&mut code, 1);
+
+    local_get(&mut code, PA);
+    local_get(&mut code, IDX);
+    code.push(0x6a);
+    code.push(0x2d); // i32.load8_u align=0 offset=8
+    leb_u32(&mut code, 0);
+    leb_u32(&mut code, 8);
+    local_get(&mut code, PB);
+    local_get(&mut code, IDX);
+    code.push(0x6a);
+    code.push(0x2d); // i32.load8_u align=0 offset=8
+    leb_u32(&mut code, 0);
+    leb_u32(&mut code, 8);
+    code.push(0x47); // i32.ne
+    code.push(0x04);
+    code.push(VOID);
+    i32_const(&mut code, 0);
+    code.push(0x0f);
+    code.push(0x0b);
+
+    local_get(&mut code, IDX);
+    i32_const(&mut code, 1);
+    code.push(0x6a);
+    local_set(&mut code, IDX);
+    code.push(0x0c); // br 0
+    leb_u32(&mut code, 0);
+    code.push(0x0b); // end loop
+    code.push(0x0b); // end block
+
+    i32_const(&mut code, 1);
+    encode_func_body(&[(4, VAL_I32)], &code)
 }

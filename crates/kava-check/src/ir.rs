@@ -88,6 +88,7 @@ pub struct EnumDef {
 pub enum ValueType {
     Scalar(ScalarType),
     Enum(EnumId),
+    String,
 }
 
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Debug)]
@@ -122,6 +123,7 @@ pub enum ArgExpr {
 pub enum ScalarExpr {
     Literal { ty: ScalarType, bits: u64 },
     EnumVariant { enum_id: EnumId, tag: u8 },
+    StringLiteral(String),
     Var { var: Var, ty: ValueType },
     Binary {
         op: BinOp,
@@ -174,6 +176,7 @@ impl ScalarExpr {
         match self {
             ScalarExpr::Literal { ty, .. } => ValueType::Scalar(*ty),
             ScalarExpr::EnumVariant { enum_id, .. } => ValueType::Enum(*enum_id),
+            ScalarExpr::StringLiteral(_) => ValueType::String,
             ScalarExpr::Var { ty, .. }
             | ScalarExpr::If { ty, .. }
             | ScalarExpr::Call { ty, .. } => *ty,
@@ -283,6 +286,13 @@ pub enum Stmt {
         y1: ScalarExpr,
         x2: ScalarExpr,
         y2: ScalarExpr,
+    },
+    Background {
+        color: ScalarExpr,
+    },
+    Stroke {
+        color: ScalarExpr,
+        width: ScalarExpr,
     },
 }
 

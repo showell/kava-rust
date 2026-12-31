@@ -30,7 +30,9 @@ pub(crate) fn always_returns(stmts: &[Stmt]) -> bool {
         | Stmt::Expect { .. }
         | Stmt::CallVoid { .. }
         | Stmt::Print { .. }
-        | Stmt::Line { .. } => false,
+        | Stmt::Line { .. }
+        | Stmt::Background { .. }
+        | Stmt::Stroke { .. } => false,
     })
 }
 
@@ -308,6 +310,9 @@ impl CheckCtx<'_> {
                         ValueType::Enum(_) => {
                             return Err(Refusal::RangeEnumBounds { at: expr_pos(lo) });
                         }
+                        ValueType::String => {
+                            return Err(Refusal::RangeStringBounds { at: expr_pos(lo) });
+                        }
                     };
                     let cur = self.frame.mint(val_ty);
                     let loop_var = (
@@ -402,13 +407,21 @@ impl CheckCtx<'_> {
                     at,
                 } => {
                     let (ty, cl, cr) = check_pair(left, right, self.env())?;
-                    if let ValueType::Enum(id) = ty {
-                        if !matches!(rel, Relation::Equal | Relation::NotEqual) {
+                    match ty {
+                        ValueType::Enum(id)
+                            if !matches!(rel, Relation::Equal | Relation::NotEqual) =>
+                        {
                             return Err(Refusal::EnumOrderedCompare {
                                 enum_name: self.enum_defs.get(id).name.clone(),
                                 at: *at,
                             });
                         }
+                        ValueType::String
+                            if !matches!(rel, Relation::Equal | Relation::NotEqual) =>
+                        {
+                            return Err(Refusal::StringOrderedCompare { at: *at });
+                        }
+                        _ => {}
                     }
                     out.push(Stmt::Expect {
                         rel: *rel,
@@ -451,6 +464,33 @@ impl CheckCtx<'_> {
                                 let x2 = check_val(&args[2], f64_ty, env)?;
                                 let y2 = check_val(&args[3], f64_ty, env)?;
                                 out.push(Stmt::Line { x1, y1, x2, y2 });
+                            }
+                            Builtin::Background => {
+                                if args.len() != 1 {
+                                    return Err(Refusal::WrongArgumentCount {
+                                        name: name.clone(),
+                                        expected: 1,
+                                        found: args.len(),
+                                        at: *name_at,
+                                    });
+                                }
+                                let color = check_val(&args[0], ValueType::String, self.env())?;
+                                out.push(Stmt::Background { color });
+                            }
+                            Builtin::Stroke => {
+                                if args.len() != 2 {
+                                    return Err(Refusal::WrongArgumentCount {
+                                        name: name.clone(),
+                                        expected: 2,
+                                        found: args.len(),
+                                        at: *name_at,
+                                    });
+                                }
+                                let env = self.env();
+                                let color = check_val(&args[0], ValueType::String, env)?;
+                                let width =
+                                    check_val(&args[1], ValueType::Scalar(ScalarType::F64), env)?;
+                                out.push(Stmt::Stroke { color, width });
                             }
                             Builtin::Sqrt
                             | Builtin::ToF64

@@ -84,12 +84,14 @@ impl ExprEnv<'_> {
         match ty {
             ValueType::Scalar(s) => s.as_str().to_owned(),
             ValueType::Enum(id) => self.enum_defs.get(id).name.clone(),
+            ValueType::String => "string".to_owned(),
         }
     }
 
     pub(crate) fn resolve_type(&self, ty: &parse::TypeName) -> Result<ValueType, Refusal> {
         match ty {
             parse::TypeName::Scalar(s) => Ok(ValueType::Scalar(*s)),
+            parse::TypeName::String => Ok(ValueType::String),
             parse::TypeName::Named(name, at) => self
                 .enums
                 .get(name)
@@ -136,6 +138,7 @@ pub(crate) fn expr_pos(expr: &parse::Expr) -> Position {
     match expr {
         parse::Expr::Integer(_, at)
         | parse::Expr::F64(_, at)
+        | parse::Expr::String(_, at)
         | parse::Expr::Negate(_, at)
         | parse::Expr::Name(_, at)
         | parse::Expr::Binary { at, .. }
@@ -158,6 +161,8 @@ pub(crate) enum Builtin {
     TruncateToI64,
     Widen(IntegerType),
     Line,
+    Background,
+    Stroke,
     Print { newline: bool },
 }
 
@@ -173,6 +178,8 @@ impl Builtin {
             "to_i32" => Some(Builtin::Widen(IntegerType::I32)),
             "to_i64" => Some(Builtin::Widen(IntegerType::I64)),
             "line" => Some(Builtin::Line),
+            "background" => Some(Builtin::Background),
+            "stroke" => Some(Builtin::Stroke),
             "print" => Some(Builtin::Print { newline: false }),
             "print_line" => Some(Builtin::Print { newline: true }),
             _ => None,
@@ -184,7 +191,7 @@ impl Builtin {
             Builtin::Sqrt | Builtin::ToF64 => Some(ScalarType::F64),
             Builtin::RoundToI64 | Builtin::TruncateToI64 => Some(ScalarType::Int(IntegerType::I64)),
             Builtin::Widen(to) => Some(ScalarType::Int(to)),
-            Builtin::Line | Builtin::Print { .. } => None,
+            Builtin::Line | Builtin::Background | Builtin::Stroke | Builtin::Print { .. } => None,
         }
     }
 }

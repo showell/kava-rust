@@ -1,0 +1,41 @@
+// Static immutable strings, string[], comparisons, and canvas builtins.
+const GREET: string = "hello";
+const EMPTY: string = "";
+const ESCAPED: string = "a\tb\"c\\d";
+const UTF8: string = "café";
+
+function pick(flag: i64, a: string, b: string): string {
+  return flag == 1 ? a : b;
+}
+
+function showAll(xs: string[]): void {
+  for (const i of range(0, xs.length)) {
+    print_line(xs[i]);
+  }
+}
+
+print(GREET);
+print(" ");
+print_line("world");
+print_line(EMPTY);
+print_line(ESCAPED);
+print_line(UTF8);
+
+let cur: string = GREET;
+expect cur == "hello";
+expect cur != "world";
+expect EMPTY == "";
+expect EMPTY != "x";
+cur = pick(0, "one", "two");
+expect cur == "two";
+if (cur == "two" and not (cur == "one")) {
+  print_line(cur);
+}
+
+const palette: string[] = ["#6b4226", "#3a7d44"];
+palette.push("hsl(120, 70%, 45%)");
+palette[0] = "white";
+showAll(palette);
+
+background(palette[0]);
+stroke(palette[2], 2.0);

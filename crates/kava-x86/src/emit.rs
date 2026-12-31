@@ -2,12 +2,12 @@ use std::collections::BTreeMap;
 
 use kava_lower::ValueFmt;
 use kava_vocab::{
-    expect_prefix, BinOp, Id, IntegerType, PrimaryMap, ScalarType, Trap, FAILURE_STATUS,
-    HEAP_BUDGET, LINE_PREFIX,
+    expect_prefix, BinOp, Id, IntegerType, PrimaryMap, Relation, ScalarType, Trap,
+    BACKGROUND_PREFIX, FAILURE_STATUS, HEAP_BUDGET, LINE_PREFIX, STROKE_PREFIX,
 };
 
 use crate::arith::{
-    emit_binary, emit_branch_if_false, emit_load_rax, emit_select, emit_store_rax,
+    emit_binary, emit_branch_if_false, emit_load_rax, emit_load_rcx, emit_select, emit_store_rax,
     try_emit_direct_add_sub, try_emit_direct_select,
 };
 use crate::arrays;
@@ -104,33 +104,30 @@ impl DataBlobs {
 
 pub(crate) struct EmitCtx<'a> {
     pub(crate) enum_tables: &'a [Vec<String>],
+    pub(crate) strings: &'a [String],
     pub(crate) global_count: usize,
     pub(crate) func_labels: &'a [usize],
     pub(crate) print_signed: usize,
     pub(crate) print_unsigned: usize,
     pub(crate) print_f64: usize,
+    pub(crate) print_str: usize,
+    pub(crate) str_eq: usize,
     pub(crate) alloc_label: usize,
     pub(crate) push_label: usize,
     pub(crate) trap_labels: &'a [usize],
     pub(crate) data_blobs: DataBlobs,
 }
 
-fn emit_print_value(
+fn emit_print_rax(
     buf: &mut CodeBuf,
     fmt: ValueFmt,
-    slot: FrameSlot,
     fd: u32,
     newline: bool,
-    alloc: &RegAlloc,
-    st: &BlockState,
     ctx: &mut EmitCtx<'_>,
 ) {
     match fmt {
         ValueFmt::Scalar(ty) => {
             let print_fn = print_label_for(ty, ctx);
-            if st.rax_if_holds(slot).is_none() {
-                emit_load_rax(buf, slot, alloc);
-            }
             buf.emit_bytes(&[0xbf]);
             buf.emit_u32(fd);
             buf.emit_bytes(&[0x41, 0xb9]);
@@ -139,9 +136,6 @@ fn emit_print_value(
         }
         ValueFmt::Enum(idx) => {
             let done = buf.new_label();
-            if st.rax_if_holds(slot).is_none() {
-                emit_load_rax(buf, slot, alloc);
-            }
             for (tag, name) in ctx.enum_tables[idx as usize].iter().enumerate() {
                 let next = buf.new_label();
                 buf.emit_bytes(&[0x48, 0x3d]); // cmp rax, imm32
@@ -157,7 +151,30 @@ fn emit_print_value(
             }
             buf.bind_label(done);
         }
+        ValueFmt::String => {
+            buf.emit_bytes(&[0xbf]);
+            buf.emit_u32(fd);
+            buf.emit_bytes(&[0x41, 0xb9]);
+            buf.emit_u32(u32::from(newline));
+            buf.call(ctx.print_str);
+        }
     }
+}
+
+fn emit_print_value(
+    buf: &mut CodeBuf,
+    fmt: ValueFmt,
+    slot: FrameSlot,
+    fd: u32,
+    newline: bool,
+    alloc: &RegAlloc,
+    st: &BlockState,
+    ctx: &mut EmitCtx<'_>,
+) {
+    if st.rax_if_holds(slot).is_none() {
+        emit_load_rax(buf, slot, alloc);
+    }
+    emit_print_rax(buf, fmt, fd, newline, ctx);
 }
 
 fn print_label_for(ty: ScalarType, ctx: &EmitCtx<'_>) -> usize {
@@ -207,6 +224,17 @@ fn emit_instrs(
                     }
                 }
                 buf.mov_ri64(Gpr::Rax, *bits);
+                emit_store_rax(buf, *dst, alloc);
+                st.set_rax(*dst);
+                st.kill_flags_for(*dst);
+            }
+            Instr::ConstString { dst, idx } => {
+                let s = &ctx.strings[*idx as usize];
+                let mut blob = Vec::with_capacity(8 + s.len());
+                blob.extend_from_slice(&(s.len() as u64).to_le_bytes());
+                blob.extend_from_slice(s.as_bytes());
+                let label = ctx.data_blobs.intern(buf, &blob);
+                buf.emit_rel32(&[0x48, 0x8d, 0x05], label); // lea rax, [rip + label]
                 emit_store_rax(buf, *dst, alloc);
                 st.set_rax(*dst);
                 st.kill_flags_for(*dst);
@@ -675,26 +703,47 @@ fn emit_instrs(
             } => {
                 let fail_label = buf.new_label();
                 let ok_label = buf.new_label();
-                let ty = fmt.scalar_type();
-                emit_branch_if_false(
-                    buf,
-                    *rel,
-                    ty,
-                    *lhs,
-                    Rhs::Slot(*rhs),
-                    alloc,
-                    st.rax_if_holds(*lhs),
-                    fail_label,
-                );
+                match *fmt {
+                    ValueFmt::String => {
+                        if st.rax_if_holds(*lhs).is_none() {
+                            emit_load_rax(buf, *lhs, alloc);
+                        }
+                        emit_load_rcx(buf, *rhs, alloc);
+                        buf.call(ctx.str_eq);
+                        buf.emit_bytes(&[0x84, 0xc0]); // test al, al
+                        let fail_cc = if *rel == Relation::Equal { Cc::E } else { Cc::Ne };
+                        buf.jcc(fail_cc, fail_label);
+                    }
+                    _ => {
+                        let ty = fmt.scalar_type();
+                        emit_branch_if_false(
+                            buf,
+                            *rel,
+                            ty,
+                            *lhs,
+                            Rhs::Slot(*rhs),
+                            alloc,
+                            st.rax_if_holds(*lhs),
+                            fail_label,
+                        );
+                    }
+                }
                 buf.jmp(ok_label);
                 buf.bind_label(fail_label);
 
+                // Save `lhs` and `rhs` on the stack before `emit_write_literal` /
+                // `print` clobber caller-saved home registers (`r8`, `rsi`).
+                emit_load_rax(buf, *rhs, alloc);
+                buf.push_r(Gpr::Rax);
+                emit_load_rax(buf, *lhs, alloc);
+                buf.push_r(Gpr::Rax);
                 let prefix = expect_prefix(*line, *column);
                 emit_write_literal(buf, 2, prefix.as_bytes(), &mut ctx.data_blobs);
-                let empty_st = BlockState::default();
-                emit_print_value(buf, *fmt, *lhs, 2, false, alloc, &empty_st, ctx);
+                buf.pop_r(Gpr::Rax);
+                emit_print_rax(buf, *fmt, 2, false, ctx);
                 emit_write_literal(buf, 2, rel.expect_middle().as_bytes(), &mut ctx.data_blobs);
-                emit_print_value(buf, *fmt, *rhs, 2, false, alloc, &empty_st, ctx);
+                buf.pop_r(Gpr::Rax);
+                emit_print_rax(buf, *fmt, 2, false, ctx);
                 emit_write_literal(buf, 2, b"\n", &mut ctx.data_blobs);
                 buf.emit_bytes(&[0xb8]);
                 buf.emit_u32(60);
@@ -751,6 +800,41 @@ fn emit_instrs(
                         emit_write_literal(buf, 1, b" ", &mut ctx.data_blobs);
                     }
                 }
+                st.clobber_all();
+            }
+            Instr::Background { color } => {
+                // Save `color` before `emit_write_literal` clobbers `rsi`.
+                emit_load_rax(buf, *color, alloc);
+                buf.push_r(Gpr::Rax);
+                emit_write_literal(buf, 1, BACKGROUND_PREFIX.as_bytes(), &mut ctx.data_blobs);
+                buf.pop_r(Gpr::Rax);
+                buf.emit_bytes(&[0xbf]);
+                buf.emit_u32(1);
+                buf.emit_bytes(&[0x41, 0xb9]);
+                buf.emit_u32(1);
+                buf.call(ctx.print_str);
+                st.clobber_all();
+            }
+            Instr::Stroke { color, width } => {
+                // Save `color` before `emit_write_literal` / `print_f64` clobber `r8`/`rsi`.
+                emit_load_rax(buf, *color, alloc);
+                buf.push_r(Gpr::Rax);
+                emit_load_rax(buf, *width, alloc);
+                buf.push_r(Gpr::Rax);
+                emit_write_literal(buf, 1, STROKE_PREFIX.as_bytes(), &mut ctx.data_blobs);
+                buf.pop_r(Gpr::Rax);
+                buf.emit_bytes(&[0xbf]);
+                buf.emit_u32(1);
+                buf.emit_bytes(&[0x41, 0xb9]);
+                buf.emit_u32(0);
+                buf.call(ctx.print_f64);
+                emit_write_literal(buf, 1, b" ", &mut ctx.data_blobs);
+                buf.pop_r(Gpr::Rax);
+                buf.emit_bytes(&[0xbf]);
+                buf.emit_u32(1);
+                buf.emit_bytes(&[0x41, 0xb9]);
+                buf.emit_u32(1);
+                buf.call(ctx.print_str);
                 st.clobber_all();
             }
         }
@@ -811,6 +895,25 @@ pub(crate) fn emit_blocks(
                     st.rax_if_holds(*lhs),
                     labels[else_block.index()],
                 );
+                if next != Some(*then_block) {
+                    buf.jmp(labels[then_block.index()]);
+                }
+            }
+            Term::BranchStringEq {
+                equal,
+                lhs,
+                rhs,
+                then_block,
+                else_block,
+            } => {
+                if st.rax_if_holds(*lhs).is_none() {
+                    emit_load_rax(buf, *lhs, alloc);
+                }
+                emit_load_rcx(buf, *rhs, alloc);
+                buf.call(ctx.str_eq);
+                buf.emit_bytes(&[0x84, 0xc0]); // test al, al
+                let false_cc = if *equal { Cc::E } else { Cc::Ne };
+                buf.jcc(false_cc, labels[else_block.index()]);
                 if next != Some(*then_block) {
                     buf.jmp(labels[then_block.index()]);
                 }

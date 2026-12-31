@@ -33,6 +33,7 @@ mod tests {
     fn emits_elf64_header() {
         let program = LowerProgram {
             enum_tables: vec![],
+            strings: vec![],
             global_types: vec![],
             array_count: 0,
             funcs: vec![],

@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 
 use kava_lower::{ArrayRef, LowerFunc, LowerProgram, ParamSlot, Stmt};
-use kava_vocab::{Id, Relation, ScalarType, Trap, DEPTH_LIMIT, LINE_PREFIX};
+use kava_vocab::{
+    Id, Relation, ScalarType, Trap, BACKGROUND_PREFIX, DEPTH_LIMIT, LINE_PREFIX, STROKE_PREFIX,
+};
 
 use crate::f64_print::build_print_f64;
 use crate::leb::{
@@ -10,9 +12,10 @@ use crate::leb::{
     SEC_MEMORY, SEC_TYPE, VAL_F64, VAL_I32, VAL_I64, VOID, WASM_MAGIC,
 };
 use crate::routines::{
-    build_alloc_bytes, build_array_push, build_print_fn, build_trap_fn, build_write_bytes,
-    emit_trap_call, fn_trap, trap_msg_addr, ARRAY_HEADERS_BASE, ARRAY_HEADER_BYTES,
-    F64_STATIC_LITERALS, FN_TRAP_BASE, FN_USER_BASE, GLOBAL_DEPTH, GLOBAL_USER_BASE,
+    build_alloc_bytes, build_array_push, build_print_fn, build_print_str, build_str_eq,
+    build_trap_fn, build_write_bytes, emit_trap_call, fn_trap, trap_msg_addr, ARRAY_HEADERS_BASE,
+    ARRAY_HEADER_BYTES, F64_STATIC_LITERALS, FN_TRAP_BASE, FN_USER_BASE, GLOBAL_DEPTH,
+    GLOBAL_USER_BASE,
 };
 use crate::stmt::{alloc_hoist_slots, emit_stmts, DataPool, EmitCtx};
 
@@ -43,6 +46,8 @@ struct SharedStrings {
     expect_mids: [(u32, u32); 6],
     newline: (u32, u32),
     line_prefix: (u32, u32),
+    background_prefix: (u32, u32),
+    stroke_prefix: (u32, u32),
     space: (u32, u32),
 }
 
@@ -141,6 +146,7 @@ impl LocalLayout {
         val_types: &'a [ScalarType],
         data: &'a mut DataPool,
         enum_tables: &'a [Vec<String>],
+        string_addrs: &'a [u32],
         strings: SharedStrings,
     ) -> (EmitCtx<'a>, Vec<(u32, u8)>) {
         let ctx = EmitCtx {
@@ -154,9 +160,12 @@ impl LocalLayout {
             index_vars: BTreeMap::new(),
             data,
             enum_tables,
+            string_addrs,
             expect_mids: strings.expect_mids,
             newline: strings.newline,
             line_prefix: strings.line_prefix,
+            background_prefix: strings.background_prefix,
+            stroke_prefix: strings.stroke_prefix,
             space: strings.space,
         };
         (ctx, self.groups)
@@ -167,6 +176,7 @@ fn build_user_func(
     func: &LowerFunc,
     data: &mut DataPool,
     enum_tables: &[Vec<String>],
+    string_addrs: &[u32],
     strings: SharedStrings,
 ) -> Vec<u8> {
     let layout = LocalLayout::allocate(
@@ -176,7 +186,8 @@ fn build_user_func(
         &func.value_types,
         &func.body,
     );
-    let (mut ctx, groups) = layout.into_ctx(&func.value_types, data, enum_tables, strings);
+    let (mut ctx, groups) =
+        layout.into_ctx(&func.value_types, data, enum_tables, string_addrs, strings);
 
     let mut code = Vec::new();
     global_get(&mut code, GLOBAL_DEPTH);
@@ -205,10 +216,20 @@ fn build_user_func(
     encode_func_body(&groups, &code)
 }
 
-fn build_start(program: &LowerProgram, data: &mut DataPool, strings: SharedStrings) -> Vec<u8> {
+fn build_start(
+    program: &LowerProgram,
+    data: &mut DataPool,
+    string_addrs: &[u32],
+    strings: SharedStrings,
+) -> Vec<u8> {
     let layout = LocalLayout::allocate(&[], &[], 0, &program.main_value_types, &program.stmts);
-    let (mut ctx, groups) =
-        layout.into_ctx(&program.main_value_types, data, &program.enum_tables, strings);
+    let (mut ctx, groups) = layout.into_ctx(
+        &program.main_value_types,
+        data,
+        &program.enum_tables,
+        string_addrs,
+        strings,
+    );
     let mut code = Vec::new();
     emit_stmts(&mut code, &program.stmts, &mut ctx);
     encode_func_body(&groups, &code)
@@ -231,8 +252,20 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
         expect_mids: Relation::ALL.map(|rel| data_pool.push(rel.expect_middle().as_bytes())),
         newline: data_pool.push(b"\n"),
         line_prefix: data_pool.push(LINE_PREFIX.as_bytes()),
+        background_prefix: data_pool.push(BACKGROUND_PREFIX.as_bytes()),
+        stroke_prefix: data_pool.push(STROKE_PREFIX.as_bytes()),
         space: data_pool.push(b" "),
     };
+    let string_addrs: Vec<u32> = program
+        .strings
+        .iter()
+        .map(|s| {
+            let mut buf = Vec::with_capacity(8 + s.len());
+            buf.extend_from_slice(&(s.len() as u64).to_le_bytes());
+            buf.extend_from_slice(s.as_bytes());
+            data_pool.push_aligned_8(&buf)
+        })
+        .collect();
 
     // Fixed types:
     //   0: fd_write    (i32,i32,i32,i32)->i32
@@ -242,7 +275,8 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     //   4: print       (i64,i32,i32)->()
     //   5: alloc_bytes (i32)->i32
     //   6: array_push  (i32,i32,i64)->()
-    const FIRST_USER_TYPE: u32 = 7;
+    //   7: str_eq      (i64,i64)->i32
+    const FIRST_USER_TYPE: u32 = 8;
     let mut sigs: Vec<(Vec<u8>, Option<u8>)> = Vec::new();
     let mut user_type_indices: Vec<u32> = Vec::with_capacity(program.funcs.len());
     for func in &program.funcs {
@@ -269,6 +303,7 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     types.extend_from_slice(&[0x60, 3, VAL_I64, VAL_I32, VAL_I32, 0]);
     types.extend_from_slice(&[0x60, 1, VAL_I32, 1, VAL_I32]);
     types.extend_from_slice(&[0x60, 3, VAL_I32, VAL_I32, VAL_I64, 0]);
+    types.extend_from_slice(&[0x60, 2, VAL_I64, VAL_I64, 1, VAL_I32]);
     for (param_tys, ret_ty) in &sigs {
         types.push(0x60);
         leb_u32(
@@ -295,7 +330,7 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     imports.extend_from_slice(&[0x00, 1]);
     write_section(&mut out, SEC_IMPORT, &imports);
 
-    let defined_count = Trap::ALL.len() + 6 + program.funcs.len() + 1;
+    let defined_count = Trap::ALL.len() + 8 + program.funcs.len() + 1;
     let mut funcs = Vec::new();
     leb_u32(
         &mut funcs,
@@ -310,6 +345,8 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     funcs.push(5); // alloc_bytes
     funcs.push(6); // array_push
     funcs.push(4); // print_f64
+    funcs.push(4); // print_str
+    funcs.push(7); // str_eq
     for &tidx in &user_type_indices {
         leb_u32(&mut funcs, tidx);
     }
@@ -332,15 +369,18 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     code.extend_from_slice(&build_alloc_bytes());
     code.extend_from_slice(&build_array_push());
     code.extend_from_slice(&build_print_f64());
+    code.extend_from_slice(&build_print_str());
+    code.extend_from_slice(&build_str_eq());
     for func in &program.funcs {
         code.extend_from_slice(&build_user_func(
             func,
             &mut data_pool,
             &program.enum_tables,
+            &string_addrs,
             strings,
         ));
     }
-    code.extend_from_slice(&build_start(program, &mut data_pool, strings));
+    code.extend_from_slice(&build_start(program, &mut data_pool, &string_addrs, strings));
 
     let heap_start = (data_pool.end_addr().checked_add(7).expect("heap fits u32")) & !7;
     let initial_pages = heap_start.div_ceil(65536).max(1);

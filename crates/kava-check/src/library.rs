@@ -21,7 +21,7 @@ fn mangle_private(name: &str) -> String {
 
 fn rewrite_expr_names(expr: &mut parse::Expr, private_names: &BTreeSet<String>) {
     match expr {
-        parse::Expr::Integer(_, _) | parse::Expr::F64(_, _) => {}
+        parse::Expr::Integer(_, _) | parse::Expr::F64(_, _) | parse::Expr::String(_, _) => {}
         parse::Expr::Negate(inner, _) | parse::Expr::Not(inner, _) => {
             rewrite_expr_names(inner, private_names)
         }
@@ -162,7 +162,7 @@ fn rewrite_stmt_names(stmt: &mut parse::Stmt, private_names: &BTreeSet<String>) 
 
 fn collect_expr_refs(expr: &parse::Expr, vars: &mut BTreeSet<String>, calls: &mut BTreeSet<String>) {
     match expr {
-        parse::Expr::Integer(_, _) | parse::Expr::F64(_, _) => {}
+        parse::Expr::Integer(_, _) | parse::Expr::F64(_, _) | parse::Expr::String(_, _) => {}
         parse::Expr::Negate(inner, _) | parse::Expr::Not(inner, _) => {
             collect_expr_refs(inner, vars, calls)
         }

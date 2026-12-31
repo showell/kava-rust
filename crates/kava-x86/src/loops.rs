@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use kava_lower::{ArrayRef, Cond, LoopArrayUse, LoopFacts, LoopGuard, Stmt, ValueId, Var};
 
-use crate::ir::{BlockId, Instr, Rhs, Term};
+use crate::ir::{BlockId, Instr, Term};
 use crate::regs::HoistReg;
 use crate::select::{select_cond, select_stmts, CfgBuilder};
 
@@ -145,7 +145,7 @@ fn emit_single_loop(
         fallthrough_term.clone(),
     );
     let cond_end = b.current();
-    let (rel, ty, lhs, rhs) = select_cond(cond, layout);
+    let scond = select_cond(cond, layout);
 
     let body_bb = b.new_block(fallthrough_term.clone());
     b.switch_to(body_bb);
@@ -161,20 +161,16 @@ fn emit_single_loop(
     b.set_term(Term::Jump(cond_bb));
 
     // Caller fills in `else_block = after_bb` once `after_bb` is allocated.
-    let cond_branch = Term::Branch {
-        rel,
-        ty,
-        lhs,
-        rhs: Rhs::Slot(rhs),
-        then_block: body_bb,
-        else_block: cond_bb, // placeholder overwritten immediately by caller
-    };
+    let cond_branch = scond.into_term(body_bb, cond_bb);
     (cond_bb, cond_end, cond_branch)
 }
 
 fn patch_branch_else(b: &mut CfgBuilder, block: BlockId, mut branch: Term, after_bb: BlockId) {
-    if let Term::Branch { else_block, .. } = &mut branch {
-        *else_block = after_bb;
+    match &mut branch {
+        Term::Branch { else_block, .. } | Term::BranchStringEq { else_block, .. } => {
+            *else_block = after_bb;
+        }
+        _ => {}
     }
     b.set_block_term(block, branch);
 }
@@ -343,6 +339,7 @@ mod tests {
 
         let prog = LowerProgram {
             enum_tables: vec![],
+            strings: vec![],
             global_types: vec![],
             array_count: 3,
             funcs: vec![LowerFunc {

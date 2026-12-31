@@ -142,6 +142,7 @@ fn summarize_loop(cond_stmts: &[Stmt], body: &[Stmt]) -> Option<(Vec<LoopArrayUs
                 pure_body = false;
             }
             Op::ConstBits(_)
+            | Op::ConstString(_)
             | Op::LoadVar(_)
             | Op::Binary { .. }
             | Op::F64Binary { .. }
@@ -161,7 +162,11 @@ fn summarize_loop(cond_stmts: &[Stmt], body: &[Stmt]) -> Option<(Vec<LoopArrayUs
             can_grow = true;
             pure_body = false;
         }
-        Stmt::Expect { .. } | Stmt::Print { .. } | Stmt::Line { .. } => {
+        Stmt::Expect { .. }
+        | Stmt::Print { .. }
+        | Stmt::Line { .. }
+        | Stmt::Background { .. }
+        | Stmt::Stroke { .. } => {
             pure_body = false;
         }
         Stmt::IfElse { .. }
@@ -429,7 +434,8 @@ fn analyze_stmts(stmts: &mut [Stmt], value_types: &[ScalarType], state: &mut Bou
                 Op::Call { .. } => {
                     state.invalidate_globals();
                 }
-                Op::Binary { .. }
+                Op::ConstString(_)
+                | Op::Binary { .. }
                 | Op::F64Binary { .. }
                 | Op::F64Negate(_)
                 | Op::Sqrt(_)
@@ -521,7 +527,9 @@ fn analyze_stmts(stmts: &mut [Stmt], value_types: &[ScalarType], state: &mut Bou
             | Stmt::Expect { .. }
             | Stmt::Return(_)
             | Stmt::Print { .. }
-            | Stmt::Line { .. } => {}
+            | Stmt::Line { .. }
+            | Stmt::Background { .. }
+            | Stmt::Stroke { .. } => {}
         }
     }
 }
