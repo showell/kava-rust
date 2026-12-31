@@ -409,7 +409,7 @@ impl<'a, W: Write> FlatWriter<'a, W> {
     }
 
     fn emit_fn_sig(&mut self, sig: &ast::FnSig, parent_id: usize) {
-        let param_count = sig.decl.inputs.len();
+        let param_count = sig.decl.inputs.iter().filter(|p| !p.is_self()).count();
         self.emit_attr(parent_id, "params", &param_count.to_string());
         for param in &sig.decl.inputs {
             self.with_node("Param", param.span, Some("param"), |w, pid| {
@@ -684,7 +684,6 @@ fn main() {
                 let _ = out.flush();
                 eprintln!("{msg}");
                 had_err = true;
-                break;
             }
         }
     });

@@ -56,30 +56,13 @@ end
 
 function base_type_name(ty_str)
   local s = trim(ty_str)
-  -- Strip leading `&`, `mut `, `dyn `
-  local m = re_find(s, "([A-Za-z_][A-Za-z0-9_]*)(?:<|$)")
-  -- Prefer the last path segment before `<`
   local lt = find(s, "<")
   local head = lt ~= nil and sub(s, 1, lt - 1) or s
   local segs = split(head, "::")
   local last = trim(segs[#segs])
   local id = re_find(last, "([A-Za-z_][A-Za-z0-9_]*)$")
   if id ~= nil then return id.group end
-  if m ~= nil then return m.group end
   return s
-end
-
-function is_test_item(n)
-  local attrs = get(n, "attrs", "")
-  if attrs == "" then return false end
-  if find(attrs, "cfg(test)") ~= nil then return true end
-  if n.kind == "ItemFn" or n.kind == "AssocFn" then
-    for part in split(attrs, ";") do
-      local t = trim(part)
-      if t == "test" or ends_with(t, "::test") then return true end
-    end
-  end
-  return false
 end
 
 function add_use(raw, seen, u)
@@ -206,8 +189,8 @@ function extract_decls(nodes, impl_filter, flat_mode)
                   kind = an.kind,
                   first = an.line,
                   last = an.end_line,
-                  raw_uses = collect_raw_uses(nodes, aid, sty, "flat"),
-                  impl_ty = sty,
+                  raw_uses = collect_raw_uses(nodes, aid, prefix, "flat"),
+                  impl_ty = prefix,
                 })
               end
             end
@@ -344,7 +327,9 @@ function analyze_file(path, opts)
     local best = 0
     for k = 1, #gaps do
       if not has_key(taken, tostring(k)) then
-        if best == 0 or gaps[k].n < gaps[best].n then best = k end
+        if best == 0 or gaps[k].n < gaps[best].n or (gaps[k].n == gaps[best].n and min(gaps[k].left, gaps[k].right) > min(gaps[best].left, gaps[best].right)) then
+          best = k
+        end
       end
     end
     taken[tostring(best)] = true

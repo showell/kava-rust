@@ -18,12 +18,15 @@
 -- - `ir_wildcard`: `_ =>` wildcard arm inside a `match` whose sibling arms name
 --   qualified `Enum::Variant` paths (risks silently swallowing newly added IR variants).
 -- - `raw_int_table`: `BTreeMap`/`BTreeSet`/`HashMap`/`HashSet` keyed by a raw
---   integer (`usize`/`u32`/`u64`/`i64`/`i32`/`isize`) where a typed ID may belong.
+--   integer (`usize`/`u32`/`u64`/`i64`/`i32`/`isize`/`u8`/`u16`/`i8`/`i16`)
+--   or tuple containing one, where a typed ID may belong.
+-- - `unit_primary_map`: `PrimaryMap<Id, ()>` counter masquerading as a table
+--   (often drops real metadata that downstream passes must rediscover).
 -- - `id_escape`: `.index()` call whose parent is not dense indexing (`slice[id.index()]`),
 --   integer conversion (`try_from`), or formatting/assertions.
 -- - `partial_unwrap`: `.unwrap()` or `.expect()` whose receiver is not infallible
 --   `write!`/`writeln!` or `try_from`.
--- - `param_bloat`: function/method with >= 7 parameters or `#[allow(clippy::too_many_arguments)]`.
+-- - `param_bloat`: function/method with >= 7 non-self parameters or `#[allow(clippy::too_many_arguments)]`.
 --
 -- budget: steps=200000000 arena_bytes=536870912 output_bytes=2000000
 
@@ -37,11 +40,25 @@ const GROUP = arg("group", "") == "1"
 use("cookbook:findings.shale")
 use("./rust_parsed.shale")
 
-const KINDS = {"guard_arm", "ir_wildcard", "raw_int_table", "id_escape", "partial_unwrap", "param_bloat"}
+const KINDS = {"guard_arm", "ir_wildcard", "raw_int_table", "unit_primary_map", "id_escape", "partial_unwrap", "param_bloat"}
 const GUARD_MACROS = {unreachable = true, panic = true, todo = true, unimplemented = true}
 const MAP_TYPES = {BTreeMap = true, BTreeSet = true, HashMap = true, HashSet = true}
-const RAW_INT_TYPES = {usize = true, isize = true, u32 = true, u64 = true, i32 = true, i64 = true}
+const RAW_INT_TYPES = {usize = true, isize = true, u8 = true, u16 = true, u32 = true, u64 = true, i8 = true, i16 = true, i32 = true, i64 = true}
 const SAFE_UNWRAP_MACROS = {write = true, writeln = true}
+
+function is_raw_int_key(nodes, id)
+  local kn = nodes[id]
+  if kn.kind == "TyPath" then
+    local parts = split(get(kn, "path", ""), "::")
+    return has_key(RAW_INT_TYPES, parts[#parts])
+  end
+  if kn.kind == "TyTuple" then
+    for k in kn.kids do
+      if is_raw_int_key(nodes, k) then return true end
+    end
+  end
+  return false
+end
 
 function tail_node(nodes, i)
   local cur = i
@@ -174,16 +191,23 @@ function signs_of_file(f)
         local last = parts[#parts]
         if has_key(MAP_TYPES, last) then
           local targs = kids_in(nodes, i, "type_arg")
-          if #targs >= 1 and nodes[targs[1]].kind == "TyPath" then
-            local key_ty = get(nodes[targs[1]], "path", "")
-            if has_key(RAW_INT_TYPES, key_ty) then
-              push(found, {
-                line = n.line,
-                kind = "raw_int_table",
-                where = enclosing_item(nodes, i),
-                text = cut(source_of(source_lines, n), 60),
-              })
-            end
+          if #targs >= 1 and is_raw_int_key(nodes, targs[1]) then
+            push(found, {
+              line = n.line,
+              kind = "raw_int_table",
+              where = enclosing_item(nodes, i),
+              text = cut(source_of(source_lines, n), 60),
+            })
+          end
+        elseif last == "PrimaryMap" then
+          local targs = kids_in(nodes, i, "type_arg")
+          if #targs >= 2 and nodes[targs[2]].kind == "TyTuple" and #nodes[targs[2]].kids == 0 then
+            push(found, {
+              line = n.line,
+              kind = "unit_primary_map",
+              where = enclosing_item(nodes, i),
+              text = cut(source_of(source_lines, n), 60),
+            })
           end
         end
       elseif n.kind == "ExprMethodCall" then

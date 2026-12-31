@@ -163,9 +163,18 @@ function source_of(source_lines, n)
   return join(parts, " ")
 end
 
-function has_attr_marker(attrs, needle)
+-- True when item node `n` is a `#[cfg(test)]` module/item or `#[test]` function.
+function is_test_item(n)
+  local attrs = get(n, "attrs", "")
   if attrs == "" then return false end
-  return find(attrs, needle) ~= nil
+  for part in split(attrs, ";") do
+    local t = trim(part)
+    if t == "cfg(test)" then return true end
+    if (n.kind == "ItemFn" or n.kind == "AssocFn") and (t == "test" or ends_with(t, "::test")) then
+      return true
+    end
+  end
+  return false
 end
 
 -- True when node `i` sits inside a `#[cfg(test)]` module or `#[test]` function.
@@ -173,12 +182,7 @@ function in_test_code(nodes, i)
   local p = i
   while p > 0 do
     local n = nodes[p]
-    local attrs = get(n, "attrs", "")
-    if has_attr_marker(attrs, "cfg(test)") or has_attr_marker(attrs, "test") then
-      if n.kind == "ItemMod" or n.kind == "ItemFn" or n.kind == "AssocFn" then
-        return true
-      end
-    end
+    if is_test_item(n) then return true end
     p = n.parent
   end
   return false
