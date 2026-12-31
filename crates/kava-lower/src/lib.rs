@@ -4,8 +4,9 @@ mod arrays;
 mod facts;
 mod fold;
 mod inline;
+mod range;
 
-pub use facts::{LoopArrayUse, LoopBoundGuard, LoopFacts};
+pub use facts::{LoopArrayUse, LoopBoundGuard, LoopConstGuard, LoopFacts};
 pub use kava_check::{
     ArrayGlobalId, ArrayParamId, ArrayRef, BoundsCheck, FuncId, GlobalId, LocalId, OverflowCheck,
     ParamSlot, Var,
@@ -573,6 +574,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
     inline::inline_small_funcs(&mut lowered);
     arrays::optimize_fixed_arrays(&mut lowered);
     facts::refresh_loop_facts(&mut lowered);
+    range::prove_ranges(&mut lowered);
     fold::fold_select_arith(&mut lowered);
     lowered
 }

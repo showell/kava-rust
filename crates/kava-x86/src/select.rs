@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use kava_lower::{
-    ArrayRef, BoundsCheck, Cond, IntValue, LocalId, LoopBoundGuard, LowerArg, LowerProgram, Op,
-    OverflowCheck, ParamSlot, Stmt, Var,
+    ArrayRef, BoundsCheck, Cond, IntValue, LocalId, LoopBoundGuard, LoopConstGuard, LowerArg,
+    LowerProgram, Op, OverflowCheck, ParamSlot, Stmt, Var,
 };
 use kava_vocab::{BinOp, Id, IntegerType, PrimaryMap, Relation, ScalarType};
 
@@ -127,20 +127,34 @@ fn is_pure_select_arm(stmts: &[Stmt]) -> bool {
     })
 }
 
+#[derive(Copy, Clone)]
+enum LoopGuard<'a> {
+    ArrayLen(&'a LoopBoundGuard),
+    ConstLens(&'a [LoopConstGuard]),
+}
+
 fn effective_bounds(
     array: ArrayRef,
     index: IntValue,
     bounds: BoundsCheck,
-    guard: Option<&LoopBoundGuard>,
+    guard: Option<LoopGuard<'_>>,
     index_vars: &BTreeMap<IntValue, Var>,
 ) -> BoundsCheck {
     if bounds == BoundsCheck::Proven {
         return BoundsCheck::Proven;
     }
-    if let Some(g) = guard {
-        if index_vars.get(&index) == Some(&g.index) && g.guarded_arrays.contains(&array) {
-            return BoundsCheck::Proven;
+    match guard {
+        Some(LoopGuard::ArrayLen(g)) => {
+            if index_vars.get(&index) == Some(&g.index) && g.guarded_arrays.contains(&array) {
+                return BoundsCheck::Proven;
+            }
         }
+        Some(LoopGuard::ConstLens(gs)) => {
+            if gs.iter().any(|g| g.array == array) {
+                return BoundsCheck::Proven;
+            }
+        }
+        None => {}
     }
     BoundsCheck::Checked
 }
@@ -151,7 +165,7 @@ fn select_stmts(
     b: &mut CfgBuilder,
     hoist: &mut HoistState,
     index_vars: &mut BTreeMap<IntValue, Var>,
-    guard: Option<&LoopBoundGuard>,
+    guard: Option<LoopGuard<'_>>,
     allow_versioning: bool,
     fallthrough_term: Term,
 ) {
@@ -468,6 +482,168 @@ fn select_stmts(
                 body,
                 facts,
             } => {
+                if allow_versioning && facts.bound_guard.is_none() && !facts.const_guards.is_empty()
+                {
+                    let fast_pre_bb = b.new_block(fallthrough_term.clone());
+                    let fast_cond_bb = b.new_block(fallthrough_term.clone());
+                    let fast_body_bb = b.new_block(fallthrough_term.clone());
+                    let slow_cond_bb = b.new_block(fallthrough_term.clone());
+                    let slow_body_bb = b.new_block(fallthrough_term.clone());
+                    let after_bb = b.new_block(fallthrough_term.clone());
+
+                    for (idx, cg) in facts.const_guards.iter().enumerate() {
+                        let next_check = if idx + 1 < facts.const_guards.len() {
+                            b.new_block(fallthrough_term.clone())
+                        } else {
+                            fast_pre_bb
+                        };
+                        b.set_term(Term::BranchArrayLenGeImm {
+                            array: cg.array,
+                            min_len: cg.min_len,
+                            then_block: next_check,
+                            else_block: slow_cond_bb,
+                        });
+                        if next_check != fast_pre_bb {
+                            b.switch_to(next_check);
+                        }
+                    }
+
+                    b.switch_to(fast_pre_bb);
+                    let mut fast_saved: Vec<(
+                        ArrayRef,
+                        Option<(HoistReg, Option<HoistReg>)>,
+                        Vec<HoistReg>,
+                    )> = Vec::new();
+                    if facts.pure_body {
+                        for u in &facts.stable_arrays {
+                            let guarded = facts.const_guards.iter().any(|g| g.array == u.array);
+                            let needs_len = u.needs_len && !guarded;
+                            let prev = hoist.active.get(&u.array).copied();
+                            let already_ok =
+                                matches!(prev, Some((_, len)) if !needs_len || len.is_some());
+                            if already_ok {
+                                continue;
+                            }
+                            let mut claimed = Vec::new();
+                            let (ptr_reg, load_ptr) = match prev {
+                                Some((p, _)) => (p, None),
+                                None => match hoist.alloc_reg() {
+                                    Some(p) => {
+                                        claimed.push(p);
+                                        (p, Some(p))
+                                    }
+                                    None => break,
+                                },
+                            };
+                            let (len_reg, load_len) = if needs_len {
+                                match prev.and_then(|(_, l)| l) {
+                                    Some(l) => (Some(l), None),
+                                    None => match hoist.alloc_reg() {
+                                        Some(l) => {
+                                            claimed.push(l);
+                                            (Some(l), Some(l))
+                                        }
+                                        None => (None, None),
+                                    },
+                                }
+                            } else {
+                                (prev.and_then(|(_, l)| l), None)
+                            };
+                            if load_ptr.is_some() || load_len.is_some() {
+                                b.push(Instr::HoistArray {
+                                    array: u.array,
+                                    ptr_reg: load_ptr,
+                                    len_reg: load_len,
+                                });
+                                fast_saved.push((u.array, prev, claimed));
+                                hoist.active.insert(u.array, (ptr_reg, len_reg));
+                            }
+                        }
+                    }
+                    b.set_term(Term::Jump(fast_cond_bb));
+
+                    let const_guard = Some(LoopGuard::ConstLens(&facts.const_guards));
+                    b.switch_to(fast_cond_bb);
+                    select_stmts(
+                        cond_stmts,
+                        b,
+                        hoist,
+                        index_vars,
+                        const_guard,
+                        false,
+                        fallthrough_term.clone(),
+                    );
+                    let (rel, ty, lhs, rhs) = select_cond(cond, layout);
+                    b.set_term(Term::Branch {
+                        rel,
+                        ty,
+                        lhs,
+                        rhs: Rhs::Slot(rhs),
+                        then_block: fast_body_bb,
+                        else_block: after_bb,
+                    });
+
+                    b.switch_to(fast_body_bb);
+                    select_stmts(
+                        body,
+                        b,
+                        hoist,
+                        index_vars,
+                        const_guard,
+                        false,
+                        fallthrough_term.clone(),
+                    );
+                    b.set_term(Term::Jump(fast_cond_bb));
+
+                    for (arr, prev, claimed) in fast_saved.into_iter().rev() {
+                        for r in claimed {
+                            hoist.free_reg(r);
+                        }
+                        match prev {
+                            Some(p) => {
+                                hoist.active.insert(arr, p);
+                            }
+                            None => {
+                                hoist.active.remove(&arr);
+                            }
+                        }
+                    }
+
+                    b.switch_to(slow_cond_bb);
+                    select_stmts(
+                        cond_stmts,
+                        b,
+                        hoist,
+                        index_vars,
+                        guard,
+                        false,
+                        fallthrough_term.clone(),
+                    );
+                    let (rel, ty, lhs, rhs) = select_cond(cond, layout);
+                    b.set_term(Term::Branch {
+                        rel,
+                        ty,
+                        lhs,
+                        rhs: Rhs::Slot(rhs),
+                        then_block: slow_body_bb,
+                        else_block: after_bb,
+                    });
+
+                    b.switch_to(slow_body_bb);
+                    select_stmts(
+                        body,
+                        b,
+                        hoist,
+                        index_vars,
+                        guard,
+                        false,
+                        fallthrough_term.clone(),
+                    );
+                    b.set_term(Term::Jump(slow_cond_bb));
+
+                    b.switch_to(after_bb);
+                    continue;
+                }
                 let mut saved: Vec<(ArrayRef, Option<(HoistReg, Option<HoistReg>)>, Vec<HoistReg>)> =
                     Vec::new();
                 if facts.pure_body {
@@ -548,7 +724,7 @@ fn select_stmts(
                             b,
                             hoist,
                             index_vars,
-                            Some(bg),
+                            Some(LoopGuard::ArrayLen(bg)),
                             false,
                             fallthrough_term.clone(),
                         );
@@ -568,7 +744,7 @@ fn select_stmts(
                             b,
                             hoist,
                             index_vars,
-                            Some(bg),
+                            Some(LoopGuard::ArrayLen(bg)),
                             false,
                             fallthrough_term.clone(),
                         );

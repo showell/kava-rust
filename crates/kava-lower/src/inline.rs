@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use kava_vocab::{Id, ScalarType, DEPTH_LIMIT};
 
 use crate::{
-    ArrayRef, Cond, IntValue, LocalId, LoopArrayUse, LoopBoundGuard, LoopFacts, LowerArg,
-    LowerFunc, LowerProgram, Op, ParamSlot, Stmt, Var,
+    ArrayRef, Cond, IntValue, LocalId, LoopArrayUse, LoopBoundGuard, LoopConstGuard, LoopFacts,
+    LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, Var,
 };
 
 const MAX_CALLEE_STMTS: usize = 300;
@@ -239,6 +239,14 @@ impl Remap<'_> {
                 limit: self.arr(g.limit),
                 guarded_arrays: g.guarded_arrays.iter().map(|&a| self.arr(a)).collect(),
             }),
+            const_guards: facts
+                .const_guards
+                .iter()
+                .map(|g| LoopConstGuard {
+                    array: self.arr(g.array),
+                    min_len: g.min_len,
+                })
+                .collect(),
         }
     }
 

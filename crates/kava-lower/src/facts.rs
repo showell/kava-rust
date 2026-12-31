@@ -23,6 +23,14 @@ pub struct LoopBoundGuard {
     pub guarded_arrays: Vec<ArrayRef>,
 }
 
+/// Declares that if `array.length >= min_len` at loop entry, every `Checked`
+/// access to `array` inside the loop has a proven in-bounds index `[0, min_len)`.
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub struct LoopConstGuard {
+    pub array: ArrayRef,
+    pub min_len: u64,
+}
+
 /// Shared declarative facts about a `Stmt::While`, computed once in
 /// `kava-lower` and consumed by any backend that wants to optimize loops.
 #[derive(Clone, Eq, PartialEq, Debug, Default)]
@@ -36,6 +44,9 @@ pub struct LoopFacts {
     /// Optional preheader length guard allowing a fast clone without bounds
     /// checks on sibling arrays indexed by the range loop variable.
     pub bound_guard: Option<LoopBoundGuard>,
+    /// Optional preheader constant-length guards allowing a fast clone without
+    /// bounds checks on arrays whose indices are proven in `[0, min_len)`.
+    pub const_guards: Vec<LoopConstGuard>,
 }
 
 impl LoopFacts {
@@ -221,6 +232,7 @@ pub(crate) fn analyze_loop(
         stable_arrays,
         pure_body,
         bound_guard,
+        const_guards: Vec::new(),
     }
 }
 

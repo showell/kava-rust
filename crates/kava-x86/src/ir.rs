@@ -130,6 +130,12 @@ pub(crate) enum Term {
         then_block: BlockId,
         else_block: BlockId,
     },
+    BranchArrayLenGeImm {
+        array: ArrayRef,
+        min_len: u64,
+        then_block: BlockId,
+        else_block: BlockId,
+    },
     Return(Option<FrameSlot>),
     Exit,
 }

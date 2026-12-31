@@ -760,6 +760,23 @@ fn emit_blocks(
                     buf.emit_rel32(&[0xe9], labels[then_block.index()]);
                 }
             }
+            Term::BranchArrayLenGeImm {
+                array,
+                min_len,
+                then_block,
+                else_block,
+            } => {
+                let arr_base = arr_base_slot.offset_bytes();
+                arrays::emit_load_header_rbx(buf, *array, ctx.global_count, arr_base);
+                buf.emit_bytes(&[0x48, 0x8b, 0x43, 0x08]); // mov rax, [rbx + 8] (array.len)
+                buf.emit_bytes(&[0x48, 0xb9]); // mov rcx, min_len
+                buf.emit_i64(*min_len as i64);
+                buf.emit_bytes(&[0x48, 0x39, 0xc8]); // cmp rax, rcx
+                buf.emit_rel32(&[0x0f, 0x82], labels[else_block.index()]); // jb else_block
+                if next != Some(*then_block) {
+                    buf.emit_rel32(&[0xe9], labels[then_block.index()]);
+                }
+            }
             Term::Return(slot) => {
                 if let Some(s) = slot {
                     if !rax_holds.contains(s) {

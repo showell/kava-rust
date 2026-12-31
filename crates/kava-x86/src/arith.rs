@@ -158,6 +158,27 @@ pub(crate) fn try_emit_direct_add_sub(
     alloc: &RegAlloc,
     trap_labels: &[usize],
 ) -> bool {
+    if op == BinOp::Mul && ty == IntegerType::I64 {
+        let (Some(dst_reg), Some(lhs_reg), Rhs::Imm32(v)) =
+            (alloc.home_of(dst), alloc.home_of(lhs), rhs)
+        else {
+            return false;
+        };
+        let pair_start = buf.pos();
+        let prefix = rex(true, dst_reg.is_ext(), false, lhs_reg.is_ext());
+        let modrm = 0xc0 | (dst_reg.low_bits() << 3) | lhs_reg.low_bits();
+        if (-128..=127).contains(&v) {
+            buf.emit_bytes(&[prefix, 0x6b, modrm, v as u8]); // imul dst, lhs, imm8
+        } else {
+            buf.emit_bytes(&[prefix, 0x69, modrm]); // imul dst, lhs, imm32
+            buf.emit_bytes(&v.to_le_bytes());
+        }
+        if overflow_check == OverflowCheck::Checked {
+            let ov_label = trap_labels[Trap::Overflow(ty).index()];
+            buf.emit_jcc_within_32b(pair_start, &[0x0f, 0x80], ov_label);
+        }
+        return true;
+    }
     if !matches!((op, ty), (BinOp::Add | BinOp::Sub, IntegerType::U32 | IntegerType::I64)) {
         return false;
     }
@@ -285,6 +306,71 @@ pub(crate) fn emit_binary(
             }
             return;
         }
+        if ty == IntegerType::I64 && op == BinOp::Mul {
+            if (-128..=127).contains(&v) {
+                buf.emit_bytes(&[0x48, 0x6b, 0xc0, v as u8]); // imul rax, rax, imm8
+            } else {
+                buf.emit_bytes(&[0x48, 0x69, 0xc0]); // imul rax, rax, imm32
+                buf.emit_bytes(&v.to_le_bytes());
+            }
+            if check_ov {
+                buf.emit_rel32(&[0x0f, 0x80], overflow);
+            }
+            return;
+        }
+        if ty == IntegerType::I64 && matches!(op, BinOp::Div | BinOp::Rem) && !check_ov && v > 0 {
+            let d = v as u64;
+            if d == 1 {
+                if op == BinOp::Rem {
+                    buf.emit_bytes(&[0x31, 0xc0]); // xor eax, eax
+                }
+                return;
+            }
+            if d.is_power_of_two() {
+                if op == BinOp::Div {
+                    let k = d.trailing_zeros() as u8;
+                    buf.emit_bytes(&[0x48, 0xc1, 0xe8, k]); // shr rax, k
+                } else {
+                    let mask = (d - 1) as i32;
+                    if mask <= 127 {
+                        buf.emit_bytes(&[0x48, 0x83, 0xe0, mask as u8]); // and rax, imm8
+                    } else {
+                        buf.emit_bytes(&[0x48, 0x25]); // and rax, imm32
+                        buf.emit_bytes(&mask.to_le_bytes());
+                    }
+                }
+                return;
+            }
+            // Non-negative 63-bit dividend (`0 <= rax <= i64::MAX`) divided by `d >= 3`:
+            // `l = ceil(log2(d))`, `shift = l - 1`, `m = ceil(2^(64 + shift) / d)`.
+            // Exact for all `0 <= x < 2^63` because `x * (m*d - 2^(64+shift)) < 2^63 * d <= 2^(64+shift)`.
+            let l = 64 - (d - 1).leading_zeros();
+            let shift = (l - 1) as u8;
+            let m = (((1u128 << (64 + u32::from(shift))) + u128::from(d) - 1) / u128::from(d))
+                as u64;
+            if op == BinOp::Rem {
+                buf.emit_bytes(&[0x48, 0x89, 0xc7]); // mov rdi, rax
+            }
+            buf.emit_bytes(&[0x48, 0xb9]); // mov rcx, m
+            buf.emit_i64(m as i64);
+            buf.emit_bytes(&[0x48, 0xf7, 0xe1]); // mul rcx -> rdx = high64(rax * m)
+            if shift > 0 {
+                buf.emit_bytes(&[0x48, 0xc1, 0xea, shift]); // shr rdx, shift -> q
+            }
+            if op == BinOp::Div {
+                buf.emit_bytes(&[0x48, 0x89, 0xd0]); // mov rax, rdx
+            } else {
+                if v <= 127 {
+                    buf.emit_bytes(&[0x48, 0x6b, 0xd2, v as u8]); // imul rdx, rdx, imm8
+                } else {
+                    buf.emit_bytes(&[0x48, 0x69, 0xd2]); // imul rdx, rdx, imm32
+                    buf.emit_bytes(&v.to_le_bytes());
+                }
+                buf.emit_bytes(&[0x48, 0x29, 0xd7]); // sub rdi, rdx
+                buf.emit_bytes(&[0x48, 0x89, 0xf8]); // mov rax, rdi
+            }
+            return;
+        }
     }
     emit_load_rcx_rhs(buf, rhs, alloc);
 
@@ -323,26 +409,32 @@ pub(crate) fn emit_binary(
         }
         (BinOp::Add, true) => {
             buf.emit_bytes(&[0x48, 0x01, 0xc8]);
-            if ty == IntegerType::I64 {
-                buf.emit_rel32(&[0x0f, 0x80], overflow);
-            } else {
-                emit_narrow_bounds_check(buf, ty, overflow);
+            if check_ov {
+                if ty == IntegerType::I64 {
+                    buf.emit_rel32(&[0x0f, 0x80], overflow);
+                } else {
+                    emit_narrow_bounds_check(buf, ty, overflow);
+                }
             }
         }
         (BinOp::Sub, true) => {
             buf.emit_bytes(&[0x48, 0x29, 0xc8]);
-            if ty == IntegerType::I64 {
-                buf.emit_rel32(&[0x0f, 0x80], overflow);
-            } else {
-                emit_narrow_bounds_check(buf, ty, overflow);
+            if check_ov {
+                if ty == IntegerType::I64 {
+                    buf.emit_rel32(&[0x0f, 0x80], overflow);
+                } else {
+                    emit_narrow_bounds_check(buf, ty, overflow);
+                }
             }
         }
         (BinOp::Mul, true) => {
             buf.emit_bytes(&[0x48, 0x0f, 0xaf, 0xc1]);
-            if ty == IntegerType::I64 {
-                buf.emit_rel32(&[0x0f, 0x80], overflow);
-            } else {
-                emit_narrow_bounds_check(buf, ty, overflow);
+            if check_ov {
+                if ty == IntegerType::I64 {
+                    buf.emit_rel32(&[0x0f, 0x80], overflow);
+                } else {
+                    emit_narrow_bounds_check(buf, ty, overflow);
+                }
             }
         }
         (BinOp::Add, false) => {

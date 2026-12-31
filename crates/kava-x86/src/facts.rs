@@ -29,6 +29,11 @@ pub(crate) fn successors(term: &Term) -> Vec<BlockId> {
             then_block,
             else_block,
             ..
+        }
+        | Term::BranchArrayLenGeImm {
+            then_block,
+            else_block,
+            ..
         } => vec![*then_block, *else_block],
         Term::Return(_) | Term::Exit => Vec::new(),
     }
@@ -102,7 +107,10 @@ pub(crate) fn visit_instr_slots(instr: &Instr, mut f: impl FnMut(FrameSlot, bool
 /// Calls `on_use(slot)` for every frame slot read by a block terminator.
 pub(crate) fn visit_term_uses(term: &Term, mut on_use: impl FnMut(FrameSlot)) {
     match term {
-        Term::Jump(_) | Term::Exit | Term::BranchArrayLenGe { .. } => {}
+        Term::Jump(_)
+        | Term::Exit
+        | Term::BranchArrayLenGe { .. }
+        | Term::BranchArrayLenGeImm { .. } => {}
         Term::Branch { lhs, rhs, .. } => {
             on_use(*lhs);
             if let Rhs::Slot(r) = *rhs {
@@ -213,8 +221,20 @@ fn clobbers_caller_saved(instr: &Instr) -> bool {
         | Instr::Line { .. }
         | Instr::Expect { .. }
         | Instr::InitArray { .. } => true,
-        Instr::Binary { op, ty, .. } => {
-            ty.is_signed() && matches!(op, BinOp::Div | BinOp::Rem)
+        Instr::Binary {
+            op,
+            ty,
+            rhs,
+            overflow,
+            ..
+        } => {
+            if !ty.is_signed() || !matches!(op, BinOp::Div | BinOp::Rem) {
+                return false;
+            }
+            // Fast strength-reduced I64 div/rem by positive Imm32 never touches r8/rsi.
+            !(*ty == kava_vocab::IntegerType::I64
+                && *overflow == kava_lower::OverflowCheck::Proven
+                && matches!(rhs, Rhs::Imm32(v) if *v > 0))
         }
         _ => false,
     }
