@@ -1,11 +1,13 @@
 #![deny(dead_code, unused, unreachable_patterns)]
 
+mod builtins;
 mod check;
 mod env;
 mod expr;
 mod ir;
 mod library;
 mod refusal;
+mod resolve;
 mod stmt;
 
 pub use ir::{

@@ -1,4 +1,5 @@
 use super::*;
+use kava_check::{ArgExpr, ArrayExpr, ScalarExpr};
 use kava_vocab::Id;
 
 #[test]
