@@ -599,6 +599,11 @@ pub(crate) fn select_stmts(stmts: &[Stmt], ctx: &mut SelectCtx<'_>, scope: Selec
             Stmt::Polygon { xs, ys } => {
                 ctx.b.push(Instr::Polygon { xs: *xs, ys: *ys });
             }
+            Stmt::Frame { ms } => {
+                ctx.b.push(Instr::Frame {
+                    ms: layout.value(*ms),
+                });
+            }
         }
     }
 }

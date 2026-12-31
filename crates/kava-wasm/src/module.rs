@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use kava_lower::{ArrayRef, LowerFunc, LowerProgram, ParamSlot, Stmt};
 use kava_vocab::{
     Id, Relation, ScalarType, Trap, BACKGROUND_PREFIX, CIRCLE_PREFIX, DEPTH_LIMIT, FILL_PREFIX,
-    LINE_PREFIX, STROKE_PREFIX,
+    FRAME_PREFIX, LINE_PREFIX, STROKE_PREFIX,
 };
 
 use crate::f64_print::{build_f64_to_str, build_format_f64, build_print_f64};
@@ -54,6 +54,7 @@ struct SharedStrings {
     stroke_prefix: (u32, u32),
     fill_prefix: (u32, u32),
     circle_prefix: (u32, u32),
+    frame_prefix: (u32, u32),
     space: (u32, u32),
 }
 
@@ -174,6 +175,7 @@ impl LocalLayout {
             stroke_prefix: strings.stroke_prefix,
             fill_prefix: strings.fill_prefix,
             circle_prefix: strings.circle_prefix,
+            frame_prefix: strings.frame_prefix,
             space: strings.space,
         };
         (ctx, self.groups)
@@ -264,6 +266,7 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
         stroke_prefix: data_pool.push(STROKE_PREFIX.as_bytes()),
         fill_prefix: data_pool.push(FILL_PREFIX.as_bytes()),
         circle_prefix: data_pool.push(CIRCLE_PREFIX.as_bytes()),
+        frame_prefix: data_pool.push(FRAME_PREFIX.as_bytes()),
         space: data_pool.push(b" "),
     };
     let string_addrs: Vec<u32> = program

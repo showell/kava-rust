@@ -10,8 +10,15 @@ function parseNumber(word) {
   return Number.isNaN(n) ? null : n;
 }
 
+function clampDurationMs(ms) {
+  if (!Number.isFinite(ms) || ms <= 0) return 50;
+  return Math.max(16, Math.min(5000, ms));
+}
+
 export function parseOutput(text) {
   const commands = [];
+  const frames = [];
+  let current = [];
   const consoleLines = [];
   let start = 0;
 
@@ -21,8 +28,23 @@ export function parseOutput(text) {
     const rawLine = hasNl ? text.slice(start, nl) : text.slice(start);
     start = hasNl ? nl + 1 : text.length;
 
+    if (rawLine.startsWith("frame ")) {
+      const ms = parseNumber(rawLine.slice("frame ".length));
+      if (ms !== null) {
+        const cmd = { kind: "frame", ms };
+        commands.push(cmd);
+        if (current.length > 0) {
+          frames.push({ commands: current, durationMs: clampDurationMs(ms) });
+          current = [];
+        }
+        continue;
+      }
+    }
+
     if (rawLine.startsWith("background ")) {
-      commands.push({ kind: "background", color: rawLine.slice("background ".length) });
+      const cmd = { kind: "background", color: rawLine.slice("background ".length) };
+      commands.push(cmd);
+      current.push(cmd);
       continue;
     }
 
@@ -32,14 +54,18 @@ export function parseOutput(text) {
       if (sp > 0) {
         const width = parseNumber(rest.slice(0, sp));
         if (width !== null) {
-          commands.push({ kind: "stroke", width, color: rest.slice(sp + 1) });
+          const cmd = { kind: "stroke", width, color: rest.slice(sp + 1) };
+          commands.push(cmd);
+          current.push(cmd);
           continue;
         }
       }
     }
 
     if (rawLine.startsWith("fill ")) {
-      commands.push({ kind: "fill", color: rawLine.slice("fill ".length) });
+      const cmd = { kind: "fill", color: rawLine.slice("fill ".length) };
+      commands.push(cmd);
+      current.push(cmd);
       continue;
     }
 
@@ -48,12 +74,14 @@ export function parseOutput(text) {
       if (parts.length === 3) {
         const vals = parts.map(parseNumber);
         if (vals.every((c) => c !== null)) {
-          commands.push({
+          const cmd = {
             kind: "circle",
             cx: vals[0],
             cy: vals[1],
             r: vals[2],
-          });
+          };
+          commands.push(cmd);
+          current.push(cmd);
           continue;
         }
       }
@@ -64,10 +92,12 @@ export function parseOutput(text) {
       if (parts.length >= 6 && parts.length % 2 === 0) {
         const vals = parts.map(parseNumber);
         if (vals.every((c) => c !== null)) {
-          commands.push({
+          const cmd = {
             kind: "polygon",
             coords: vals,
-          });
+          };
+          commands.push(cmd);
+          current.push(cmd);
           continue;
         }
       }
@@ -78,13 +108,15 @@ export function parseOutput(text) {
       if (parts.length === 4) {
         const coords = parts.map(parseNumber);
         if (coords.every((c) => c !== null)) {
-          commands.push({
+          const cmd = {
             kind: "line",
             x1: coords[0],
             y1: coords[1],
             x2: coords[2],
             y2: coords[3],
-          });
+          };
+          commands.push(cmd);
+          current.push(cmd);
           continue;
         }
       }
@@ -93,10 +125,15 @@ export function parseOutput(text) {
     consoleLines.push(hasNl ? rawLine + "\n" : rawLine);
   }
 
+  if (current.length > 0) {
+    frames.push({ commands: current, durationMs: 0 });
+  }
+
   return {
     commands,
+    frames,
     consoleText: consoleLines.join(""),
-    drew: commands.length > 0,
+    drew: frames.length > 0,
   };
 }
 

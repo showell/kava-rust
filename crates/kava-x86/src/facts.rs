@@ -305,6 +305,7 @@ fn clobbers_caller_saved(instr: &Instr) -> bool {
         | Instr::Fill { .. }
         | Instr::Circle { .. }
         | Instr::Polygon { .. }
+        | Instr::Frame { .. }
         | Instr::Expect { .. }
         | Instr::InitArray { .. } => true,
         Instr::Binary {
@@ -439,7 +440,8 @@ pub(crate) fn collect_facts(
                 | Instr::Stroke { .. }
                 | Instr::Fill { .. }
                 | Instr::Circle { .. }
-                | Instr::Polygon { .. } => {}
+                | Instr::Polygon { .. }
+                | Instr::Frame { .. } => {}
             }
             visit_instr_slots(instr, |s, _is_def| {
                 let e = &mut slot_scores[s.slot_index()];

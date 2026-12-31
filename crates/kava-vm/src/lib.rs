@@ -365,6 +365,23 @@ mod tests {
             ],
         };
         assert!(codec::decode(&emit(&bad_fill_ty)).is_err());
+
+        // 9. v19 validator rejects non-f64 ms in Stmt::Frame.
+        let bad_frame_ty = LowerProgram {
+            enum_tables: vec![],
+            strings: vec![],
+            global_types: vec![],
+            array_count: 0,
+            funcs: vec![],
+            main_value_types: vec![ScalarType::Int(IntegerType::I64)],
+            stmts: vec![
+                Stmt::Def(ValueId::from_index(0), Op::ConstBits(40)),
+                Stmt::Frame {
+                    ms: ValueId::from_index(0),
+                },
+            ],
+        };
+        assert!(codec::decode(&emit(&bad_frame_ty)).is_err());
     }
 
     #[test]

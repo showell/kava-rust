@@ -44,7 +44,8 @@ fn collect_calls(stmts: &[Stmt], out: &mut BTreeSet<FuncId>) {
         | Stmt::Stroke { .. }
         | Stmt::Fill { .. }
         | Stmt::Circle { .. }
-        | Stmt::Polygon { .. } => {}
+        | Stmt::Polygon { .. }
+        | Stmt::Frame { .. } => {}
     });
 }
 
@@ -81,7 +82,8 @@ fn always_returns_in_block(stmts: &[Stmt]) -> bool {
             | Stmt::Stroke { .. }
             | Stmt::Fill { .. }
             | Stmt::Circle { .. }
-            | Stmt::Polygon { .. } => {}
+            | Stmt::Polygon { .. }
+            | Stmt::Frame { .. } => {}
         }
     }
     false
@@ -163,7 +165,8 @@ fn can_inline_branch_returns(stmts: &[Stmt], expected_ret_len: usize) -> bool {
             | Stmt::Stroke { .. }
             | Stmt::Fill { .. }
             | Stmt::Circle { .. }
-            | Stmt::Polygon { .. } => {}
+            | Stmt::Polygon { .. }
+            | Stmt::Frame { .. } => {}
         }
     }
     false

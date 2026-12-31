@@ -1,0 +1,21 @@
+// Verifies multi-frame canvas animation wire protocol (`frame <ms>\n`)
+// and live f64 preservation across `show_frame()` calls on all 4 backends.
+
+const FRAMES: i64 = 3;
+const STEP_X: f64 = 40.0;
+const BASE_X: f64 = 80.0;
+const BASE_Y: f64 = 200.0;
+const RADIUS: f64 = 24.0;
+const FRAME_MS: f64 = 50.0;
+
+let total_x: f64 = 0.0;
+for (const i of range(0, FRAMES)) {
+  const cx: f64 = BASE_X + to_f64(i) * STEP_X;
+  background("#0f172a");
+  fill("#38bdf8");
+  circle(cx, BASE_Y, RADIUS);
+  show_frame(FRAME_MS);
+  total_x = total_x + cx;
+}
+
+expect total_x == 360.0;

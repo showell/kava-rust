@@ -15,9 +15,9 @@ use crate::codec::{
     TAG_OP_TO_STRING, TAG_STMT_ARRAY_CLEAR, TAG_STMT_ARRAY_POP, TAG_STMT_ARRAY_PUSH,
     TAG_STMT_ARRAY_SET, TAG_STMT_BACKGROUND, TAG_STMT_BREAK, TAG_STMT_CALL_MULTI,
     TAG_STMT_CALL_VOID, TAG_STMT_CIRCLE, TAG_STMT_CONTINUE, TAG_STMT_DEF, TAG_STMT_EXPECT,
-    TAG_STMT_FILL, TAG_STMT_IF_ELSE, TAG_STMT_IF_STMT, TAG_STMT_INIT_ARRAY, TAG_STMT_LINE,
-    TAG_STMT_POLYGON, TAG_STMT_PRINT, TAG_STMT_RETURN, TAG_STMT_STORE_VAR, TAG_STMT_STROKE,
-    TAG_STMT_WHILE, TAG_VAR_GLOBAL, TAG_VAR_LOCAL, VERSION,
+    TAG_STMT_FILL, TAG_STMT_FRAME, TAG_STMT_IF_ELSE, TAG_STMT_IF_STMT, TAG_STMT_INIT_ARRAY,
+    TAG_STMT_LINE, TAG_STMT_POLYGON, TAG_STMT_PRINT, TAG_STMT_RETURN, TAG_STMT_STORE_VAR,
+    TAG_STMT_STROKE, TAG_STMT_WHILE, TAG_VAR_GLOBAL, TAG_VAR_LOCAL, VERSION,
 };
 use crate::validate::validate_program;
 
@@ -394,6 +394,9 @@ impl<'a> Reader<'a> {
                 TAG_STMT_POLYGON => Stmt::Polygon {
                     xs: self.read_array_ref(c)?,
                     ys: self.read_array_ref(c)?,
+                },
+                TAG_STMT_FRAME => Stmt::Frame {
+                    ms: self.read_val(c)?,
                 },
                 _ => return Err(DecodeError { at_byte: tag_at }),
             };

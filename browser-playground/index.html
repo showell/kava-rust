@@ -21,6 +21,8 @@
   canvas { border: 1px solid #ccc; align-self: flex-start; margin: 0 0 8px; background: white; }
   .pane { display: flex; flex-direction: column; min-height: 0; }
   .pane[hidden] { display: none; }
+  .anim-bar { display: flex; gap: 8px; align-items: center; margin: 0 0 6px; font-size: 0.85rem; color: #555; }
+  .anim-bar[hidden] { display: none; }
   #console { flex: 1 1 auto; }
   dialog#pascal { width: 48vw; height: 90vh; max-width: none; max-height: none; margin: 5vh 1vw 5vh auto; padding: 0; border: 1px solid #999; }
   dialog#pascal[open] { display: flex; flex-direction: column; }
@@ -53,6 +55,10 @@
     <div class="col">
       <div class="pane" id="drawing" hidden>
         <p class="label">Canvas</p>
+        <div class="anim-bar" id="anim-controls" hidden>
+          <button id="anim-toggle" type="button">Pause</button>
+          <span id="anim-status"></span>
+        </div>
         <canvas id="canvas" width="400" height="400"></canvas>
       </div>
       <div class="pane" id="console" hidden>

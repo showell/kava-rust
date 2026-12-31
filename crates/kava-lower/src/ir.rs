@@ -252,6 +252,9 @@ pub enum Stmt {
         xs: ArrayRef,
         ys: ArrayRef,
     },
+    Frame {
+        ms: ValueId,
+    },
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -339,7 +342,8 @@ pub fn visit_stmts(stmts: &[Stmt], f: &mut impl FnMut(&Stmt)) {
             | Stmt::Stroke { .. }
             | Stmt::Fill { .. }
             | Stmt::Circle { .. }
-            | Stmt::Polygon { .. } => {}
+            | Stmt::Polygon { .. }
+            | Stmt::Frame { .. } => {}
         }
     }
 }
@@ -377,6 +381,7 @@ pub(crate) fn collect_mutations(
         | Stmt::Stroke { .. }
         | Stmt::Fill { .. }
         | Stmt::Circle { .. }
-        | Stmt::Polygon { .. } => {}
+        | Stmt::Polygon { .. }
+        | Stmt::Frame { .. } => {}
     });
 }

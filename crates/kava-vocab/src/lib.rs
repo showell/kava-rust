@@ -81,6 +81,7 @@ pub const STROKE_PREFIX: &str = "stroke ";
 pub const FILL_PREFIX: &str = "fill ";
 pub const CIRCLE_PREFIX: &str = "circle ";
 pub const POLYGON_PREFIX: &str = "polygon";
+pub const FRAME_PREFIX: &str = "frame ";
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum IntegerType {

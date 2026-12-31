@@ -3,8 +3,8 @@ use kava_lower::{
 };
 use kava_vocab::{
     expect_prefix, f64_text, F64Op, Id, Relation, Rounding, ScalarType, Trap, BACKGROUND_PREFIX,
-    CIRCLE_PREFIX, DEPTH_LIMIT, FILL_PREFIX, HEAP_BUDGET, I64_MIN_F64, I64_UPPER_F64, LINE_PREFIX,
-    POLYGON_PREFIX, STRING_HEADER_BYTES, STROKE_PREFIX,
+    CIRCLE_PREFIX, DEPTH_LIMIT, FILL_PREFIX, FRAME_PREFIX, HEAP_BUDGET, I64_MIN_F64, I64_UPPER_F64,
+    LINE_PREFIX, POLYGON_PREFIX, STRING_HEADER_BYTES, STROKE_PREFIX,
 };
 
 use crate::codec::{decode, DecodeError};
@@ -542,6 +542,10 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                     line.push('\n');
                     (st.emit)(&line);
                 }
+            }
+            Stmt::Frame { ms } => {
+                let ms = format_value(ScalarType::F64, frame.values[ms.index()]);
+                (st.emit)(&format!("{FRAME_PREFIX}{ms}\n"));
             }
         }
     }

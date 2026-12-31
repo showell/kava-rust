@@ -7,7 +7,7 @@ use kava_vocab::{Id, ScalarType};
 pub(crate) use crate::decode::decode;
 
 pub(crate) const MAGIC: &[u8; 4] = b"KRVM";
-pub(crate) const VERSION: u8 = 18;
+pub(crate) const VERSION: u8 = 19;
 
 pub(crate) const TAG_FMT_SCALAR: u8 = 1;
 pub(crate) const TAG_FMT_ENUM: u8 = 2;
@@ -65,6 +65,7 @@ pub(crate) const TAG_STMT_CONTINUE: u8 = 20;
 pub(crate) const TAG_STMT_FILL: u8 = 21;
 pub(crate) const TAG_STMT_CIRCLE: u8 = 22;
 pub(crate) const TAG_STMT_POLYGON: u8 = 23;
+pub(crate) const TAG_STMT_FRAME: u8 = 24;
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub struct DecodeError {
@@ -447,6 +448,10 @@ fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
                 out.push(TAG_STMT_POLYGON);
                 write_array_ref(out, *xs);
                 write_array_ref(out, *ys);
+            }
+            Stmt::Frame { ms } => {
+                out.push(TAG_STMT_FRAME);
+                write_val(out, *ms);
             }
         }
     }

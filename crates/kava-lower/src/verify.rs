@@ -417,6 +417,7 @@ impl Scope<'_> {
                     self.check_array(*xs)?;
                     self.check_array(*ys)?;
                 }
+                Stmt::Frame { ms } => self.check_val(*ms, in_scope)?,
             }
         }
         Ok(())

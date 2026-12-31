@@ -44,7 +44,8 @@ pub(crate) fn always_returns(stmts: &[Stmt]) -> bool {
         | Stmt::Stroke { .. }
         | Stmt::Fill { .. }
         | Stmt::Circle { .. }
-        | Stmt::Polygon { .. } => false,
+        | Stmt::Polygon { .. }
+        | Stmt::Frame { .. } => false,
     })
 }
 
@@ -88,7 +89,8 @@ fn block_exit_kind(stmts: &[Stmt]) -> Option<ExitKind> {
             | Stmt::Stroke { .. }
             | Stmt::Fill { .. }
             | Stmt::Circle { .. }
-            | Stmt::Polygon { .. } => None,
+            | Stmt::Polygon { .. }
+            | Stmt::Frame { .. } => None,
         };
         if exit.is_some() {
             return exit;
@@ -706,6 +708,22 @@ impl CheckCtx<'_> {
                                 let xs = check_f64_arr(&args[0])?;
                                 let ys = check_f64_arr(&args[1])?;
                                 out.push(Stmt::Polygon { xs, ys });
+                            }
+                            StmtBuiltin::Frame => {
+                                if args.len() != 1 {
+                                    return Err(Refusal::WrongArgumentCount {
+                                        name: name.clone(),
+                                        expected: 1,
+                                        found: args.len(),
+                                        at: *name_at,
+                                    });
+                                }
+                                let ms = check_val(
+                                    &args[0],
+                                    ValueType::Scalar(ScalarType::F64),
+                                    self.env(),
+                                )?;
+                                out.push(Stmt::Frame { ms });
                             }
                         }
                     } else if ExprBuiltin::from_name(name).is_some() {

@@ -179,7 +179,8 @@ fn summarize_loop(cond_stmts: &[Stmt], body: &[Stmt]) -> Option<(Vec<LoopArrayUs
         | Stmt::Stroke { .. }
         | Stmt::Fill { .. }
         | Stmt::Circle { .. }
-        | Stmt::Polygon { .. } => {
+        | Stmt::Polygon { .. }
+        | Stmt::Frame { .. } => {
             pure_body = false;
         }
         Stmt::IfElse { .. }
@@ -254,7 +255,8 @@ fn scan_guarded_arrays(
         | Stmt::Stroke { .. }
         | Stmt::Fill { .. }
         | Stmt::Circle { .. }
-        | Stmt::Polygon { .. } => {}
+        | Stmt::Polygon { .. }
+        | Stmt::Frame { .. } => {}
     });
 }
 
@@ -357,7 +359,8 @@ fn can_shrink_arrays(stmts: &[Stmt]) -> bool {
         | Stmt::Stroke { .. }
         | Stmt::Fill { .. }
         | Stmt::Circle { .. }
-        | Stmt::Polygon { .. } => {}
+        | Stmt::Polygon { .. }
+        | Stmt::Frame { .. } => {}
     });
     shrinks
 }
@@ -389,7 +392,8 @@ fn invalidate_reinit_arrays(stmts: &[Stmt], state: &mut BoundsState) {
         | Stmt::Stroke { .. }
         | Stmt::Fill { .. }
         | Stmt::Circle { .. }
-        | Stmt::Polygon { .. } => {}
+        | Stmt::Polygon { .. }
+        | Stmt::Frame { .. } => {}
     });
 }
 
@@ -659,7 +663,8 @@ fn analyze_stmts(stmts: &mut [Stmt], value_types: &[ScalarType], state: &mut Bou
             | Stmt::Stroke { .. }
             | Stmt::Fill { .. }
             | Stmt::Circle { .. }
-            | Stmt::Polygon { .. } => {}
+            | Stmt::Polygon { .. }
+            | Stmt::Frame { .. } => {}
         }
     }
 }

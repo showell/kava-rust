@@ -228,6 +228,7 @@ pub(crate) enum StmtBuiltin {
     Fill,
     Circle,
     Polygon,
+    Frame,
 }
 
 impl StmtBuiltin {
@@ -239,6 +240,7 @@ impl StmtBuiltin {
             "fill" => Some(StmtBuiltin::Fill),
             "circle" => Some(StmtBuiltin::Circle),
             "polygon" => Some(StmtBuiltin::Polygon),
+            "show_frame" => Some(StmtBuiltin::Frame),
             _ => None,
         }
     }

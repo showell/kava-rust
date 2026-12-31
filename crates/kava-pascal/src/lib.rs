@@ -616,6 +616,10 @@ fn emit_stmts(
                 )
                 .expect("write");
             }
+            Stmt::Frame { ms } => {
+                writeln!(out, "{indent}Write('frame ');").expect("write");
+                writeln!(out, "{indent}Print_f64_newline({});", temp_name(*ms)).expect("write");
+            }
         }
     }
 }

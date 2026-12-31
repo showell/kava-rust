@@ -291,6 +291,7 @@ impl Remap<'_> {
                     xs: self.arr(*xs),
                     ys: self.arr(*ys),
                 }),
+                Stmt::Frame { ms } => out.push(Stmt::Frame { ms: self.val(*ms) }),
             }
         }
     }
@@ -375,7 +376,8 @@ impl Remap<'_> {
                 | Stmt::Stroke { .. }
                 | Stmt::Fill { .. }
                 | Stmt::Circle { .. }
-                | Stmt::Polygon { .. } => self.stmts(std::slice::from_ref(s), out),
+                | Stmt::Polygon { .. }
+                | Stmt::Frame { .. } => self.stmts(std::slice::from_ref(s), out),
             }
         }
     }

@@ -155,6 +155,9 @@ pub(crate) enum Instr {
         xs: ArrayRef,
         ys: ArrayRef,
     },
+    Frame {
+        ms: FrameSlot,
+    },
 }
 
 impl Instr {
@@ -193,7 +196,8 @@ impl Instr {
             | Instr::Stroke { .. }
             | Instr::Fill { .. }
             | Instr::Circle { .. }
-            | Instr::Polygon { .. } => None,
+            | Instr::Polygon { .. }
+            | Instr::Frame { .. } => None,
         }
     }
 
@@ -238,7 +242,8 @@ impl Instr {
             | Instr::Stroke { .. }
             | Instr::Fill { .. }
             | Instr::Circle { .. }
-            | Instr::Polygon { .. } => false,
+            | Instr::Polygon { .. }
+            | Instr::Frame { .. } => false,
         }
     }
 
@@ -291,7 +296,8 @@ impl Instr {
             | Instr::Stroke { .. }
             | Instr::Fill { .. }
             | Instr::Circle { .. }
-            | Instr::Polygon { .. } => false,
+            | Instr::Polygon { .. }
+            | Instr::Frame { .. } => false,
         }
     }
 
@@ -399,6 +405,7 @@ impl Instr {
                 f(*y2);
             }
             Instr::Background { color } | Instr::Fill { color } => f(*color),
+            Instr::Frame { ms } => f(*ms),
             Instr::Stroke { color, width } => {
                 f(*color);
                 f(*width);
@@ -483,6 +490,7 @@ impl Instr {
                 on_slot(y2);
             }
             Instr::Background { color } | Instr::Fill { color } => on_slot(color),
+            Instr::Frame { ms } => on_slot(ms),
             Instr::Stroke { color, width } => {
                 on_slot(color);
                 on_slot(width);

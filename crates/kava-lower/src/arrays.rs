@@ -108,7 +108,8 @@ fn collect_escaping_handles_in_stmts(
             | Stmt::Stroke { .. }
             | Stmt::Fill { .. }
             | Stmt::Circle { .. }
-            | Stmt::Polygon { .. } => {}
+            | Stmt::Polygon { .. }
+            | Stmt::Frame { .. } => {}
         }
     }
 }
@@ -175,7 +176,8 @@ fn analyze_global_arrays(
             | Stmt::Stroke { .. }
             | Stmt::Fill { .. }
             | Stmt::Circle { .. }
-            | Stmt::Polygon { .. } => {}
+            | Stmt::Polygon { .. }
+            | Stmt::Frame { .. } => {}
         }
     }
     for func in &program.funcs {
@@ -272,7 +274,8 @@ fn collect_mutations(stmts: &[Stmt], out: &mut Mutations) {
         | Stmt::Stroke { .. }
         | Stmt::Fill { .. }
         | Stmt::Circle { .. }
-        | Stmt::Polygon { .. } => {}
+        | Stmt::Polygon { .. }
+        | Stmt::Frame { .. } => {}
     });
 }
 
@@ -710,6 +713,9 @@ impl BlockSimplifier<'_> {
                     r: resolve(self.aliases, r),
                 }),
                 Stmt::Polygon { xs, ys } => out.push(Stmt::Polygon { xs, ys }),
+                Stmt::Frame { ms } => out.push(Stmt::Frame {
+                    ms: resolve(self.aliases, ms),
+                }),
             }
         }
         out
@@ -785,7 +791,8 @@ fn drop_write_only_sets(stmts: &mut Vec<Stmt>, readable: &BTreeSet<ArrayGlobalId
         | Stmt::Stroke { .. }
         | Stmt::Fill { .. }
         | Stmt::Circle { .. }
-        | Stmt::Polygon { .. } => true,
+        | Stmt::Polygon { .. }
+        | Stmt::Frame { .. } => true,
     });
 }
 

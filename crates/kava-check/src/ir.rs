@@ -413,6 +413,9 @@ pub enum Stmt {
         xs: ArrayRef,
         ys: ArrayRef,
     },
+    Frame {
+        ms: ScalarExpr,
+    },
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]

@@ -383,6 +383,9 @@ impl ValidateCtx<'_> {
                     self.check_array_elem_ty(*xs, ScalarType::F64)?;
                     self.check_array_elem_ty(*ys, ScalarType::F64)?;
                 }
+                Stmt::Frame { ms } => {
+                    self.check_val(*ms, ScalarType::F64)?;
+                }
             }
         }
         Ok(())

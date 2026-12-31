@@ -975,6 +975,10 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
                 let ys = ctx.tables.array_slots(*ys)[0];
                 out.push(Stmt::Polygon { xs, ys });
             }
+            CheckedStmt::Frame { ms } => {
+                let ms = lower_val(ms, ctx, out);
+                out.push(Stmt::Frame { ms });
+            }
         }
     }
 }

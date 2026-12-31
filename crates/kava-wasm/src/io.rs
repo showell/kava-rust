@@ -215,3 +215,16 @@ pub(crate) fn emit_draw_polygon(
     push_header_addr(code, ys, ctx);
     call(code, FN_DRAW_POLYGON);
 }
+
+pub(crate) fn emit_draw_frame(code: &mut Vec<u8>, ms: ValueId, ctx: &EmitCtx<'_>) {
+    let (faddr, flen) = ctx.frame_prefix;
+    i32_const(code, faddr);
+    i32_const(code, flen);
+    i32_const(code, 1);
+    call(code, FN_WRITE_BYTES);
+    local_get(code, ctx.val_loc(ms));
+    code.push(0xbd); // i64.reinterpret_f64
+    i32_const(code, 1);
+    i32_const(code, 1);
+    call(code, fn_print(ScalarType::F64));
+}

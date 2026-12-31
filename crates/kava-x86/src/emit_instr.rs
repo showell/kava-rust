@@ -1,7 +1,7 @@
 use kava_lower::{ArrayRef, FuncId, ToStringFmt, ValueFmt};
 use kava_vocab::{
     expect_prefix, BinOp, Id, IntegerType, Relation, ScalarType, Trap, BACKGROUND_PREFIX,
-    CIRCLE_PREFIX, FAILURE_STATUS, FILL_PREFIX, LINE_PREFIX, STROKE_PREFIX,
+    CIRCLE_PREFIX, FAILURE_STATUS, FILL_PREFIX, FRAME_PREFIX, LINE_PREFIX, STROKE_PREFIX,
 };
 
 use crate::arith::{
@@ -379,6 +379,25 @@ impl BlockEmitter<'_, '_> {
         self.st.clobber_all();
     }
 
+    fn emit_draw_frame(&mut self, ms: FrameSlot) {
+        // Save `ms` before `emit_write_literal` clobbers caller-saved registers.
+        emit_load_rax(self.buf, ms, self.alloc);
+        self.buf.push_r(Gpr::Rax);
+        emit_write_literal(
+            self.buf,
+            1,
+            FRAME_PREFIX.as_bytes(),
+            &mut self.ctx.data_blobs,
+        );
+        self.buf.pop_r(Gpr::Rax);
+        self.buf.emit_bytes(&[0xbf]);
+        self.buf.emit_u32(1);
+        self.buf.emit_bytes(&[0x41, 0xb9]);
+        self.buf.emit_u32(1);
+        self.buf.call(self.ctx.print_f64);
+        self.st.clobber_all();
+    }
+
     fn emit_one(&mut self, instr: &Instr) {
         let arr_base = self.arr_frame.arr_base_slot;
         match instr {
@@ -630,6 +649,7 @@ impl BlockEmitter<'_, '_> {
             Instr::Fill { color } => self.emit_draw_fill(*color),
             Instr::Circle { cx, cy, r } => self.emit_draw_circle([*cx, *cy, *r]),
             Instr::Polygon { xs, ys } => self.emit_draw_polygon(*xs, *ys),
+            Instr::Frame { ms } => self.emit_draw_frame(*ms),
         }
     }
 }

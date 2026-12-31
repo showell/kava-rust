@@ -52,6 +52,17 @@ for (const prog of PROGRAMS) {
   if (parsed.drew) {
     drawnPrograms += 1;
     totalCommands += parsed.commands.length;
+    if (parsed.frames.length === 0) {
+      throw new Error(`${prog.name}: drew=true with 0 frames`);
+    }
+    for (const f of parsed.frames) {
+      if (f.commands.length === 0) {
+        throw new Error(`${prog.name}: empty frame emitted`);
+      }
+    }
+    if (prog.name === "xmas_robot_walk_animation" && parsed.frames.length !== 16) {
+      throw new Error(`${prog.name}: expected 16 frames, got ${parsed.frames.length}`);
+    }
     for (const cmd of parsed.commands) {
       if (cmd.kind === "stroke" && !Number.isFinite(cmd.width)) {
         throw new Error(`${prog.name}: non-finite stroke width`);
@@ -73,6 +84,9 @@ for (const prog of PROGRAMS) {
       }
       if (cmd.kind === "polygon" && !cmd.coords.every(Number.isFinite)) {
         throw new Error(`${prog.name}: non-finite polygon coordinate`);
+      }
+      if (cmd.kind === "frame" && (!Number.isFinite(cmd.ms) || cmd.ms <= 0)) {
+        throw new Error(`${prog.name}: invalid frame duration ${cmd.ms}`);
       }
     }
   }
@@ -102,6 +116,25 @@ for (const trapName of ["string_expect_fail", "trap_string_out_of_memory"]) {
   const wasm = await kava.runWasm(src);
   assertEq(`${trapName} (wasm status)`, String(wasm.status), "1");
   assertEq(`${trapName} (wasm out)`, wasm.text, want);
+}
+
+// Verify canvas_protocol.mjs frame-splitting & whitespace edge cases.
+{
+  const leadingOnly = parseOutput("frame 50\n");
+  assertEq("leading-only frame drew", String(leadingOnly.drew), "false");
+  assertEq("leading-only frame count", String(leadingOnly.frames.length), "0");
+
+  const multi = parseOutput(
+    "frame 50\nbackground #fff\nframe -5\ncircle 1 2 3\nframe 99999\nline 0 0 1 1\n"
+  );
+  assertEq("multi frame count", String(multi.frames.length), "3");
+  assertEq("clamped negative duration", String(multi.frames[0].durationMs), "50");
+  assertEq("clamped huge duration", String(multi.frames[1].durationMs), "5000");
+  assertEq("trailing frame duration", String(multi.frames[2].durationMs), "0");
+
+  const stray = parseOutput("frame  50\npolygon      \ncircle  1 2\n");
+  assertEq("stray whitespace drew", String(stray.drew), "false");
+  assertEq("stray whitespace console", stray.consoleText, "frame  50\npolygon      \ncircle  1 2\n");
 }
 
 console.log(
