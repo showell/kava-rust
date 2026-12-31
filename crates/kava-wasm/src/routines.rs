@@ -9,7 +9,6 @@ pub(crate) const TRAP_STRIDE: u32 = 64;
 pub(crate) const IOVEC_ADDR: u32 = 704;
 pub(crate) const NWRITTEN_ADDR: u32 = 712;
 const DIGIT_BUF_END: u32 = 768; // [736..768)
-pub(crate) const EXTRA_DATA_BASE: u32 = 768;
 pub(crate) const ARRAY_HEADERS_BASE: u32 = 65536;
 pub(crate) const ARRAY_HEADER_BYTES: u32 = 12; // [ptr: i32, len: i32, cap: i32]
 
@@ -17,7 +16,7 @@ pub(crate) const ARRAY_HEADER_BYTES: u32 = 12; // [ptr: i32, len: i32, cap: i32]
 //   0: depth (i32)
 //   1: heap bump pointer (i32)
 //   2: logical heap bytes used (i32)
-//   3..: user globals (i64)
+//   3..: user globals (i64 or f64 by ScalarType)
 pub(crate) const GLOBAL_DEPTH: u32 = 0;
 pub(crate) const GLOBAL_HEAP: u32 = 1;
 pub(crate) const GLOBAL_HEAP_USED: u32 = 2;
@@ -26,14 +25,14 @@ pub(crate) const GLOBAL_USER_BASE: u32 = 3;
 // Function indices:
 //   0: import fd_write
 //   1: import proc_exit
-//   2..11: trap_fn(Trap::ALL[0..9])
-//   11: write_bytes(ptr, len, fd)
-//   12: print_signed(val, fd, nl)
-//   13: print_unsigned(val, fd, nl)
-//   14: alloc_bytes(bytes: i32) -> i32
-//   15: array_push(hdr: i32, elem_size: i32, val: i64) -> ()
-//   16: print_f64(bits, fd, nl)
-//   17..: user functions
+//   2..12: trap_fn(Trap::ALL[0..10])
+//   12: write_bytes(ptr, len, fd)
+//   13: print_signed(val, fd, nl)
+//   14: print_unsigned(val, fd, nl)
+//   15: alloc_bytes(bytes: i32) -> i32
+//   16: array_push(hdr: i32, elem_size: i32, val: i64) -> ()
+//   17: print_f64(bits, fd, nl)
+//   18..: user functions
 pub(crate) const FN_FD_WRITE: u32 = 0;
 pub(crate) const FN_PROC_EXIT: u32 = 1;
 pub(crate) const FN_TRAP_BASE: u32 = 2;

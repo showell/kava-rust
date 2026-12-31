@@ -35,11 +35,11 @@ impl DataPool {
         let len = u32::try_from(bytes.len()).expect("data fits u32");
         self.segments.push((addr, bytes.to_vec()));
         self.next_addr = self.next_addr.checked_add(len).expect("data fits u32");
-        debug_assert!(
-            self.next_addr <= ARRAY_HEADERS_BASE,
-            "static data overflowed header region"
-        );
         (addr, len)
+    }
+
+    pub(crate) fn end_addr(&self) -> u32 {
+        self.next_addr
     }
 }
 
@@ -55,6 +55,8 @@ pub(crate) struct EmitCtx<'a> {
     pub(crate) data: &'a mut DataPool,
     pub(crate) expect_mids: [(u32, u32); 6],
     pub(crate) newline: (u32, u32),
+    pub(crate) line_prefix: (u32, u32),
+    pub(crate) space: (u32, u32),
 }
 
 impl EmitCtx<'_> {
@@ -748,8 +750,8 @@ fn emit_stmts_with(
                 call(code, fn_print(*ty));
             }
             Stmt::Line { x1, y1, x2, y2 } => {
-                let (laddr, llen) = ctx.data.push(b"line ");
-                let (saddr, slen) = ctx.data.push(b" ");
+                let (laddr, llen) = ctx.line_prefix;
+                let (saddr, slen) = ctx.space;
                 i32_const(code, laddr);
                 i32_const(code, llen);
                 i32_const(code, 1);

@@ -81,7 +81,7 @@ pub(crate) fn eval_binary(op: BinOp, ty: IntegerType, l: u64, r: u64) -> Result<
                 if ri == 0 {
                     return Err(Trap::DivisionByZero);
                 }
-                if li == min_v && ri == -1 {
+                if (li == min_v || li == i64::MIN) && ri == -1 {
                     return Err(Trap::Overflow(ty));
                 }
                 li / ri
@@ -201,7 +201,11 @@ fn eval_call(
                 callee_locals[id.index()] = caller.values[v.index()];
             }
             (ParamSlot::Array(id), LowerArg::ArrayHandle(v)) => {
-                callee_arrays[id.index()] = caller.values[v.index()] as usize;
+                let handle = usize::try_from(caller.values[v.index()])
+                    .ok()
+                    .filter(|&h| h < st.arrays.len())
+                    .ok_or(Stop::Trap(Trap::IndexOutOfBounds))?;
+                callee_arrays[id.index()] = handle;
             }
             _ => unreachable!("lower guarantees matching param/arg kinds"),
         }
@@ -274,17 +278,19 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                     } => {
                         let idx = frame.values[index.index()] as i64;
                         let arr = &st.arrays[resolve_array(*array, frame.array_params)];
-                        if idx < 0 || (idx as usize) >= arr.len() {
+                        let Ok(i) = usize::try_from(idx) else {
+                            return Err(Stop::Trap(Trap::IndexOutOfBounds));
+                        };
+                        if i >= arr.len() {
                             return Err(Stop::Trap(Trap::IndexOutOfBounds));
                         }
-                        arr[idx as usize]
+                        arr[i]
                     }
                     Op::ArrayLen(array) => {
                         st.arrays[resolve_array(*array, frame.array_params)].len() as u64
                     }
                     Op::ArrayHandle(array) => resolve_array(*array, frame.array_params) as u64,
-                    Op::Call { func, args } => eval_call(st, *func, args, frame)?
-                        .expect("value call returned a value"),
+                    Op::Call { func, args } => eval_call(st, *func, args, frame)?.unwrap_or(0),
                 };
                 frame.values[val.index()] = result;
             }
@@ -307,10 +313,13 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                 let idx = frame.values[index.index()] as i64;
                 let val = frame.values[value.index()];
                 let arr = &mut st.arrays[resolve_array(*array, frame.array_params)];
-                if idx < 0 || (idx as usize) >= arr.len() {
+                let Ok(i) = usize::try_from(idx) else {
+                    return Err(Stop::Trap(Trap::IndexOutOfBounds));
+                };
+                if i >= arr.len() {
                     return Err(Stop::Trap(Trap::IndexOutOfBounds));
                 }
-                arr[idx as usize] = val;
+                arr[i] = val;
             }
             Stmt::ArrayPush {
                 array,

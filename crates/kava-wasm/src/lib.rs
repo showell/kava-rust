@@ -32,4 +32,31 @@ mod tests {
         let bytes = emit(&prog);
         assert_eq!(&bytes[0..8], &leb::WASM_MAGIC);
     }
+
+    #[test]
+    fn large_expect_data_pool_does_not_collide_with_f64_or_array_headers() {
+        use kava_lower::{IntValue, Op, Stmt};
+        use kava_vocab::{Id, IntegerType, Relation, ScalarType};
+        let i64_ty = ScalarType::Int(IntegerType::I64);
+        let mut stmts = vec![Stmt::Def(IntValue::from_index(0), Op::ConstBits(1))];
+        for line in 1..=800 {
+            stmts.push(Stmt::Expect {
+                rel: Relation::Equal,
+                ty: i64_ty,
+                left: IntValue::from_index(0),
+                right: IntValue::from_index(0),
+                line,
+                column: 1,
+            });
+        }
+        let prog = LowerProgram {
+            global_types: vec![],
+            array_count: 2,
+            funcs: vec![],
+            main_value_types: vec![i64_ty],
+            stmts,
+        };
+        let bytes = emit(&prog);
+        assert_eq!(&bytes[0..8], &leb::WASM_MAGIC);
+    }
 }

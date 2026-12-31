@@ -11,8 +11,8 @@ use crate::leb::{
 };
 use crate::routines::{
     build_alloc_bytes, build_array_push, build_print_fn, build_trap_fn, build_write_bytes, fn_trap,
-    trap_msg_addr, ARRAY_HEADERS_BASE, ARRAY_HEADER_BYTES, EXTRA_DATA_BASE, FN_TRAP_BASE,
-    FN_USER_BASE, GLOBAL_DEPTH, GLOBAL_USER_BASE,
+    trap_msg_addr, ARRAY_HEADERS_BASE, ARRAY_HEADER_BYTES, FN_TRAP_BASE, FN_USER_BASE,
+    GLOBAL_DEPTH, GLOBAL_USER_BASE,
 };
 use crate::stmt::{alloc_hoist_slots, emit_stmts, DataPool, EmitCtx};
 
@@ -81,6 +81,8 @@ fn build_user_func(
     data: &mut DataPool,
     expect_mids: [(u32, u32); 6],
     newline: (u32, u32),
+    line_prefix: (u32, u32),
+    space: (u32, u32),
 ) -> Vec<u8> {
     let mut local_var_locals = vec![0u32; func.local_count()];
     let mut array_param_locals = vec![0u32; func.array_param_count];
@@ -146,6 +148,8 @@ fn build_user_func(
         data,
         expect_mids,
         newline,
+        line_prefix,
+        space,
     };
 
     let mut code = Vec::new();
@@ -190,6 +194,8 @@ fn build_start(
     data: &mut DataPool,
     expect_mids: [(u32, u32); 6],
     newline: (u32, u32),
+    line_prefix: (u32, u32),
+    space: (u32, u32),
 ) -> Vec<u8> {
     let mut next_local = 0u32;
     let mut val_locals = vec![0u32; program.main_value_count()];
@@ -227,6 +233,8 @@ fn build_start(
         data,
         expect_mids,
         newline,
+        line_prefix,
+        space,
     };
     let mut code = Vec::new();
     emit_stmts(&mut code, &program.stmts, &mut ctx);
@@ -245,11 +253,13 @@ fn build_start(
 
 pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     let mut out = Vec::from(WASM_MAGIC);
-    let mut data_pool = DataPool::new(EXTRA_DATA_BASE);
+    let data_base = ARRAY_HEADERS_BASE
+        + u32::try_from(program.array_count).expect("arrays fit u32") * ARRAY_HEADER_BYTES;
+    let mut data_pool = DataPool::new(data_base);
     let expect_mids = Relation::ALL.map(|rel| data_pool.push(rel.expect_middle().as_bytes()));
     let newline = data_pool.push(b"\n");
-    let heap_start = ARRAY_HEADERS_BASE
-        + u32::try_from(program.array_count).expect("arrays fit u32") * ARRAY_HEADER_BYTES;
+    let line_prefix = data_pool.push(b"line ");
+    let space = data_pool.push(b" ");
 
     // Fixed types:
     //   0: fd_write    (i32,i32,i32,i32)->i32
@@ -333,6 +343,42 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     funcs.push(2); // _start
     write_section(&mut out, SEC_FUNCTION, &funcs);
 
+    // Build code first so `data_pool` finishes growing before sizing `heap_start`.
+    let mut code = Vec::new();
+    leb_u32(
+        &mut code,
+        u32::try_from(defined_count).expect("func count fits u32"),
+    );
+    for trap in Trap::ALL {
+        debug_assert_eq!(fn_trap(trap), FN_TRAP_BASE + trap.index() as u32);
+        code.extend_from_slice(&build_trap_fn(trap));
+    }
+    code.extend_from_slice(&build_write_bytes());
+    code.extend_from_slice(&build_print_fn(true));
+    code.extend_from_slice(&build_print_fn(false));
+    code.extend_from_slice(&build_alloc_bytes());
+    code.extend_from_slice(&build_array_push());
+    code.extend_from_slice(&build_print_f64());
+    for func in &program.funcs {
+        code.extend_from_slice(&build_user_func(
+            func,
+            &mut data_pool,
+            expect_mids,
+            newline,
+            line_prefix,
+            space,
+        ));
+    }
+    code.extend_from_slice(&build_start(
+        program,
+        &mut data_pool,
+        expect_mids,
+        newline,
+        line_prefix,
+        space,
+    ));
+
+    let heap_start = (data_pool.end_addr().checked_add(7).expect("heap fits u32")) & !7;
     let initial_pages = heap_start.div_ceil(65536).max(1);
     let mut mem = Vec::new();
     leb_u32(&mut mem, 1);
@@ -382,25 +428,6 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     leb_u32(&mut exports, start_idx);
     write_section(&mut out, SEC_EXPORT, &exports);
 
-    let mut code = Vec::new();
-    leb_u32(
-        &mut code,
-        u32::try_from(defined_count).expect("func count fits u32"),
-    );
-    for trap in Trap::ALL {
-        debug_assert_eq!(fn_trap(trap), FN_TRAP_BASE + trap.index() as u32);
-        code.extend_from_slice(&build_trap_fn(trap));
-    }
-    code.extend_from_slice(&build_write_bytes());
-    code.extend_from_slice(&build_print_fn(true));
-    code.extend_from_slice(&build_print_fn(false));
-    code.extend_from_slice(&build_alloc_bytes());
-    code.extend_from_slice(&build_array_push());
-    code.extend_from_slice(&build_print_f64());
-    for func in &program.funcs {
-        code.extend_from_slice(&build_user_func(func, &mut data_pool, expect_mids, newline));
-    }
-    code.extend_from_slice(&build_start(program, &mut data_pool, expect_mids, newline));
     write_section(&mut out, SEC_CODE, &code);
 
     let total_segs = Trap::ALL.len() + F64_STATIC_LITERALS.len() + data_pool.segments.len();

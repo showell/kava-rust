@@ -484,8 +484,18 @@ impl<'a> Reader<'a> {
         }
     }
 
+    fn read_count(&mut self, min_elem_bytes: usize) -> Result<usize, DecodeError> {
+        let at = self.pos;
+        let n = self.u32()? as usize;
+        let rem = self.bytes.len().saturating_sub(self.pos);
+        if n > rem / min_elem_bytes {
+            return Err(DecodeError { at_byte: at });
+        }
+        Ok(n)
+    }
+
     fn read_args(&mut self, c: Counts) -> Result<Vec<LowerArg>, DecodeError> {
-        let argc = self.u32()? as usize;
+        let argc = self.read_count(5)?;
         let mut args = Vec::with_capacity(argc);
         for _ in 0..argc {
             let tag_at = self.pos;
@@ -561,8 +571,12 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn read_stmts(&mut self, c: Counts) -> Result<Vec<Stmt>, DecodeError> {
-        let count = self.u32()? as usize;
+    fn read_stmts(&mut self, c: Counts, depth: usize) -> Result<Vec<Stmt>, DecodeError> {
+        const MAX_NESTING: usize = 256;
+        if depth > MAX_NESTING {
+            return Err(DecodeError { at_byte: self.pos });
+        }
+        let count = self.read_count(1)?;
         let mut out = Vec::with_capacity(count);
         for _ in 0..count {
             let tag_at = self.pos;
@@ -575,7 +589,7 @@ impl<'a> Reader<'a> {
                         return Err(DecodeError { at_byte: id_at });
                     }
                     let elem_ty = self.scalar_type()?;
-                    let len = self.u32()? as usize;
+                    let len = self.read_count(4)?;
                     let mut elements = Vec::with_capacity(len);
                     for _ in 0..len {
                         elements.push(self.read_val(c)?);
@@ -600,21 +614,21 @@ impl<'a> Reader<'a> {
                 },
                 TAG_STMT_IF_ELSE => Stmt::IfElse {
                     cond: self.read_cond(c)?,
-                    then_stmts: self.read_stmts(c)?,
+                    then_stmts: self.read_stmts(c, depth + 1)?,
                     then_result: self.read_val(c)?,
-                    else_stmts: self.read_stmts(c)?,
+                    else_stmts: self.read_stmts(c, depth + 1)?,
                     else_result: self.read_val(c)?,
                     dst: self.read_val(c)?,
                 },
                 TAG_STMT_IF_STMT => Stmt::IfStmt {
                     cond: self.read_cond(c)?,
-                    then_stmts: self.read_stmts(c)?,
-                    else_stmts: self.read_stmts(c)?,
+                    then_stmts: self.read_stmts(c, depth + 1)?,
+                    else_stmts: self.read_stmts(c, depth + 1)?,
                 },
                 TAG_STMT_WHILE => Stmt::While {
-                    cond_stmts: self.read_stmts(c)?,
+                    cond_stmts: self.read_stmts(c, depth + 1)?,
                     cond: self.read_cond(c)?,
-                    body: self.read_stmts(c)?,
+                    body: self.read_stmts(c, depth + 1)?,
                     facts: kava_lower::LoopFacts::empty(),
                 },
                 TAG_STMT_EXPECT => Stmt::Expect {
@@ -673,7 +687,59 @@ impl<'a> Reader<'a> {
     }
 }
 
+fn validate_calls_in_stmts(
+    stmts: &[Stmt],
+    funcs: &[LowerFunc],
+    at_byte: usize,
+) -> Result<(), DecodeError> {
+    let check_call = |func: FuncId, args: &[LowerArg], need_value: bool| -> Result<(), DecodeError> {
+        let f = &funcs[func.index()];
+        if (need_value && !f.returns_value) || args.len() != f.params.len() {
+            return Err(DecodeError { at_byte });
+        }
+        for (slot, arg) in f.params.iter().zip(args) {
+            let ok = matches!(
+                (slot, arg),
+                (ParamSlot::Scalar(_), LowerArg::Scalar(_))
+                    | (ParamSlot::Array(_), LowerArg::ArrayHandle(_))
+            );
+            if !ok {
+                return Err(DecodeError { at_byte });
+            }
+        }
+        Ok(())
+    };
+    for s in stmts {
+        match s {
+            Stmt::Def(_, Op::Call { func, args }) => check_call(*func, args, true)?,
+            Stmt::CallVoid { func, args } => check_call(*func, args, false)?,
+            Stmt::IfElse {
+                then_stmts,
+                else_stmts,
+                ..
+            }
+            | Stmt::IfStmt {
+                then_stmts,
+                else_stmts,
+                ..
+            } => {
+                validate_calls_in_stmts(then_stmts, funcs, at_byte)?;
+                validate_calls_in_stmts(else_stmts, funcs, at_byte)?;
+            }
+            Stmt::While {
+                cond_stmts, body, ..
+            } => {
+                validate_calls_in_stmts(cond_stmts, funcs, at_byte)?;
+                validate_calls_in_stmts(body, funcs, at_byte)?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
+    const MAX_SLOTS: usize = 1_000_000;
     if bytes.len() < 4 || &bytes[0..4] != MAGIC {
         return Err(DecodeError { at_byte: 0 });
     }
@@ -681,22 +747,35 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
     if reader.byte()? != VERSION {
         return Err(DecodeError { at_byte: 4 });
     }
+    let g_at = reader.pos;
     let globals = reader.u32()? as usize;
+    if globals > MAX_SLOTS {
+        return Err(DecodeError { at_byte: g_at });
+    }
+    let a_at = reader.pos;
     let arrays = reader.u32()? as usize;
-    let func_count = reader.u32()? as usize;
+    if arrays > MAX_SLOTS {
+        return Err(DecodeError { at_byte: a_at });
+    }
+    let func_count = reader.read_count(21)?;
     let mut funcs = Vec::with_capacity(func_count);
     for _ in 0..func_count {
+        let l_at = reader.pos;
         let locals = reader.u32()? as usize;
         let array_params = reader.u32()? as usize;
         let values = reader.u32()? as usize;
+        if locals > MAX_SLOTS || array_params > MAX_SLOTS || values > MAX_SLOTS {
+            return Err(DecodeError { at_byte: l_at });
+        }
         let ret_at = reader.pos;
         let returns_value = match reader.byte()? {
             0 => false,
             1 => true,
             _ => return Err(DecodeError { at_byte: ret_at }),
         };
-        let param_count = reader.u32()? as usize;
+        let param_count = reader.read_count(5)?;
         let mut params = Vec::with_capacity(param_count);
+        let mut bound_arrays = vec![false; array_params];
         for _ in 0..param_count {
             let tag_at = reader.pos;
             match reader.byte()? {
@@ -714,10 +793,14 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
                     if idx >= array_params {
                         return Err(DecodeError { at_byte: at });
                     }
+                    bound_arrays[idx] = true;
                     params.push(ParamSlot::Array(ArrayParamId::from_index(idx)));
                 }
                 _ => return Err(DecodeError { at_byte: tag_at }),
             }
+        }
+        if bound_arrays.iter().any(|&b| !b) {
+            return Err(DecodeError { at_byte: l_at });
         }
         let c = Counts {
             globals,
@@ -727,7 +810,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
             array_params,
             values,
         };
-        let body = reader.read_stmts(c)?;
+        let body = reader.read_stmts(c, 0)?;
         let default_ty = ScalarType::Int(IntegerType::I64);
         funcs.push(LowerFunc {
             params,
@@ -738,7 +821,11 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
             body,
         });
     }
+    let mv_at = reader.pos;
     let main_values = reader.u32()? as usize;
+    if main_values > MAX_SLOTS {
+        return Err(DecodeError { at_byte: mv_at });
+    }
     let main_c = Counts {
         globals,
         arrays,
@@ -747,10 +834,14 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
         array_params: 0,
         values: main_values,
     };
-    let stmts = reader.read_stmts(main_c)?;
+    let stmts = reader.read_stmts(main_c, 0)?;
     if reader.pos != bytes.len() {
         return Err(DecodeError { at_byte: reader.pos });
     }
+    for func in &funcs {
+        validate_calls_in_stmts(&func.body, &funcs, bytes.len())?;
+    }
+    validate_calls_in_stmts(&stmts, &funcs, bytes.len())?;
     let default_ty = ScalarType::Int(IntegerType::I64);
     Ok(LowerProgram {
         global_types: vec![default_ty; globals],
