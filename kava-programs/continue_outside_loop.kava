@@ -1,0 +1,4 @@
+function f(): void {
+  continue;
+}
+f();

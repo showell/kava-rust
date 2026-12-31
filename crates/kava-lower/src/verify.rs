@@ -10,6 +10,7 @@ struct Scope<'a> {
     ret_tys: Option<&'a [kava_vocab::ScalarType]>,
     value_types: &'a [kava_vocab::ScalarType],
     defined_ever: Vec<bool>,
+    in_loop: bool,
 }
 
 impl Scope<'_> {
@@ -263,12 +264,15 @@ impl Scope<'_> {
                     dst,
                 } => {
                     self.check_cond(cond, in_scope)?;
+                    let prev_loop = self.in_loop;
+                    self.in_loop = false;
                     let mut then_scope = in_scope.to_vec();
                     self.check_stmts(then_stmts, &mut then_scope)?;
                     self.check_val(*then_result, &then_scope)?;
                     let mut else_scope = in_scope.to_vec();
                     self.check_stmts(else_stmts, &mut else_scope)?;
                     self.check_val(*else_result, &else_scope)?;
+                    self.in_loop = prev_loop;
                     self.define_val(*dst, in_scope)?;
                 }
                 Stmt::IfStmt {
@@ -289,11 +293,15 @@ impl Scope<'_> {
                     ..
                 } => {
                     // `cond_stmts` runs on every iteration before `cond` and dominates `body`.
+                    let prev_loop = self.in_loop;
+                    self.in_loop = false;
                     let mut cond_scope = in_scope.to_vec();
                     self.check_stmts(cond_stmts, &mut cond_scope)?;
                     self.check_cond(cond, &cond_scope)?;
                     let mut body_scope = cond_scope;
+                    self.in_loop = true;
                     self.check_stmts(body, &mut body_scope)?;
+                    self.in_loop = prev_loop;
                 }
                 Stmt::Expect {
                     fmt, left, right, ..
@@ -332,6 +340,16 @@ impl Scope<'_> {
                         }
                     }
                 },
+                Stmt::Break => {
+                    if !self.in_loop {
+                        return Err(format!("{}: Break outside loop", self.ctx));
+                    }
+                }
+                Stmt::Continue => {
+                    if !self.in_loop {
+                        return Err(format!("{}: Continue outside loop", self.ctx));
+                    }
+                }
                 Stmt::CallVoid { func, args } => {
                     let callee = self.check_call_args(*func, args, in_scope)?;
                     if !callee.ret_tys.is_empty() {
@@ -410,6 +428,7 @@ pub fn verify(program: &LowerProgram) -> Result<(), String> {
             ret_tys: Some(&func.ret_tys),
             value_types: &func.value_types,
             defined_ever: vec![false; func.value_count()],
+            in_loop: false,
         };
         let mut in_scope = vec![false; func.value_count()];
         scope.check_stmts(&func.body, &mut in_scope)?;
@@ -422,6 +441,7 @@ pub fn verify(program: &LowerProgram) -> Result<(), String> {
         ret_tys: None,
         value_types: &program.main_value_types,
         defined_ever: vec![false; program.main_value_count()],
+        in_loop: false,
     };
     let mut in_scope = vec![false; program.main_value_count()];
     main_scope.check_stmts(&program.stmts, &mut in_scope)

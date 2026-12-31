@@ -36,6 +36,8 @@ fn collect_calls(stmts: &[Stmt], out: &mut BTreeSet<FuncId>) {
         | Stmt::Expect { .. }
         | Stmt::StoreVar(_, _)
         | Stmt::Return(_)
+        | Stmt::Break
+        | Stmt::Continue
         | Stmt::Print { .. }
         | Stmt::Line { .. }
         | Stmt::Background { .. }
@@ -76,6 +78,8 @@ fn always_returns_in_block(stmts: &[Stmt]) -> bool {
             | Stmt::While { .. }
             | Stmt::Expect { .. }
             | Stmt::StoreVar(_, _)
+            | Stmt::Break
+            | Stmt::Continue
             | Stmt::CallVoid { .. }
             | Stmt::CallMulti { .. }
             | Stmt::Print { .. }
@@ -153,6 +157,8 @@ fn can_inline_branch_returns(stmts: &[Stmt], expected_ret_len: usize) -> bool {
             | Stmt::ArrayClear { .. }
             | Stmt::Expect { .. }
             | Stmt::StoreVar(_, _)
+            | Stmt::Break
+            | Stmt::Continue
             | Stmt::CallVoid { .. }
             | Stmt::CallMulti { .. }
             | Stmt::Print { .. }
@@ -432,6 +438,8 @@ impl Remap<'_> {
                 }),
                 Stmt::StoreVar(var, v) => out.push(Stmt::StoreVar(self.var(*var), self.val(*v))),
                 Stmt::Return(_) => {}
+                Stmt::Break => out.push(Stmt::Break),
+                Stmt::Continue => out.push(Stmt::Continue),
                 Stmt::CallVoid { func, args } => out.push(Stmt::CallVoid {
                     func: *func,
                     args: args.iter().map(|a| self.arg(a)).collect(),
@@ -537,6 +545,8 @@ impl Remap<'_> {
                 | Stmt::While { .. }
                 | Stmt::Expect { .. }
                 | Stmt::StoreVar(_, _)
+                | Stmt::Break
+                | Stmt::Continue
                 | Stmt::CallVoid { .. }
                 | Stmt::CallMulti { .. }
                 | Stmt::Print { .. }

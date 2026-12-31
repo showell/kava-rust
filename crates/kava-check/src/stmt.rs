@@ -32,6 +32,35 @@ pub(crate) fn always_returns(stmts: &[Stmt]) -> bool {
         | Stmt::ArrayClear { .. }
         | Stmt::While { .. }
         | Stmt::ForRange { .. }
+        | Stmt::Break
+        | Stmt::Continue
+        | Stmt::Expect { .. }
+        | Stmt::CallVoid { .. }
+        | Stmt::Print { .. }
+        | Stmt::Line { .. }
+        | Stmt::Background { .. }
+        | Stmt::Stroke { .. } => false,
+    })
+}
+
+fn always_exits_block(stmts: &[Stmt]) -> bool {
+    stmts.iter().any(|stmt| match stmt {
+        Stmt::Return(_) | Stmt::Break | Stmt::Continue => true,
+        Stmt::If {
+            then_body,
+            else_body,
+            ..
+        } => always_exits_block(then_body) && always_exits_block(else_body),
+        Stmt::Match { arms, .. } => !arms.is_empty() && arms.iter().all(|a| always_exits_block(a)),
+        Stmt::Bind(..)
+        | Stmt::Assign(..)
+        | Stmt::InitArray { .. }
+        | Stmt::ArraySet { .. }
+        | Stmt::ArrayPush { .. }
+        | Stmt::ArrayPop { .. }
+        | Stmt::ArrayClear { .. }
+        | Stmt::While { .. }
+        | Stmt::ForRange { .. }
         | Stmt::Expect { .. }
         | Stmt::CallVoid { .. }
         | Stmt::Print { .. }
@@ -82,7 +111,9 @@ fn stmt_pos(stmt: &parse::Stmt) -> Position {
         parse::Stmt::While { cond_at, .. } | parse::Stmt::If { cond_at, .. } => *cond_at,
         parse::Stmt::Match { at, .. }
         | parse::Stmt::Expect { at, .. }
-        | parse::Stmt::Return { at, .. } => *at,
+        | parse::Stmt::Return { at, .. }
+        | parse::Stmt::Break { at }
+        | parse::Stmt::Continue { at } => *at,
         parse::Stmt::Print { value, .. } => expr_pos(value),
     }
 }
@@ -478,6 +509,18 @@ impl CheckCtx<'_> {
                         out.push(Stmt::Return(Some(check_val(expr, ret_ty, self.env())?)));
                     }
                 },
+                parse::Stmt::Break { at } => {
+                    if !self.in_loop {
+                        return Err(Refusal::BreakOutsideLoop { at: *at });
+                    }
+                    out.push(Stmt::Break);
+                }
+                parse::Stmt::Continue { at } => {
+                    if !self.in_loop {
+                        return Err(Refusal::ContinueOutsideLoop { at: *at });
+                    }
+                    out.push(Stmt::Continue);
+                }
                 parse::Stmt::CallStmt {
                     name,
                     name_at,
@@ -572,7 +615,7 @@ impl CheckCtx<'_> {
                     });
                 }
             }
-            if always_returns(&out[start_len..]) {
+            if always_exits_block(&out[start_len..]) {
                 terminated = true;
             }
         }

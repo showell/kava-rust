@@ -121,7 +121,7 @@ fn emit_single_loop(
     body: &[Stmt],
     ctx: &mut SelectCtx<'_>,
     scope: SelectScope<'_>,
-) -> (BlockId, BlockId, Term) {
+) -> (BlockId, BlockId, Term, Vec<BlockId>) {
     let layout = ctx.b.layout();
     let cond_bb = ctx.b.new_block(scope.fallthrough_term.clone());
     ctx.b.switch_to(cond_bb);
@@ -143,12 +143,20 @@ fn emit_single_loop(
 
     let body_bb = ctx.b.new_block(scope.fallthrough_term.clone());
     ctx.b.switch_to(body_bb);
+    ctx.loop_stack.push((cond_bb, Vec::new()));
     select_stmts(body, ctx, scope);
+    let (_, break_blocks) = ctx.loop_stack.pop().expect("balanced loop_stack");
     ctx.b.set_term(Term::Jump(cond_bb));
 
     // Caller fills in `else_block = after_bb` once `after_bb` is allocated.
     let cond_branch = scond.into_term(body_bb, cond_bb);
-    (cond_bb, cond_end, cond_branch)
+    (cond_bb, cond_end, cond_branch, break_blocks)
+}
+
+fn patch_breaks(b: &mut CfgBuilder, break_blocks: &[BlockId], after_bb: BlockId) {
+    for &bb in break_blocks {
+        b.set_block_term(bb, Term::Jump(after_bb));
+    }
 }
 
 fn patch_branch_else(b: &mut CfgBuilder, block: BlockId, mut branch: Term, after_bb: BlockId) {
@@ -218,7 +226,7 @@ pub(crate) fn select_while(
                 allow_versioning: false,
                 fallthrough_term: scope.fallthrough_term,
             };
-            let (fast_cond_bb, fast_cond_end, fast_branch) =
+            let (fast_cond_bb, fast_cond_end, fast_branch, fast_breaks) =
                 emit_single_loop(cond_stmts, cond, body, ctx, fast_scope);
             if let Some(pre_bb) = fast_entry_bb {
                 ctx.b.set_block_term(pre_bb, Term::Jump(fast_cond_bb));
@@ -230,7 +238,7 @@ pub(crate) fn select_while(
                 allow_versioning: false,
                 ..scope
             };
-            let (slow_cond_bb, slow_cond_end, slow_branch) =
+            let (slow_cond_bb, slow_cond_end, slow_branch, slow_breaks) =
                 emit_single_loop(cond_stmts, cond, body, ctx, slow_scope);
             restore_hoist(ctx.hoist, shared_saved);
 
@@ -238,6 +246,8 @@ pub(crate) fn select_while(
             let after_bb = ctx.b.new_block(scope.fallthrough_term.clone());
             patch_branch_else(ctx.b, fast_cond_end, fast_branch, after_bb);
             patch_branch_else(ctx.b, slow_cond_end, slow_branch, after_bb);
+            patch_breaks(ctx.b, &fast_breaks, after_bb);
+            patch_breaks(ctx.b, &slow_breaks, after_bb);
 
             let fast_target = fast_entry_bb.unwrap_or(fast_cond_bb);
             for (idx, &chk_bb) in check_bbs.iter().enumerate() {
@@ -274,12 +284,14 @@ pub(crate) fn select_while(
         Vec::new()
     };
     let pre_bb = ctx.b.current();
-    let (cond_bb, cond_end, cond_branch) = emit_single_loop(cond_stmts, cond, body, ctx, scope);
+    let (cond_bb, cond_end, cond_branch, breaks) =
+        emit_single_loop(cond_stmts, cond, body, ctx, scope);
     ctx.b.set_block_term(pre_bb, Term::Jump(cond_bb));
     restore_hoist(ctx.hoist, saved);
 
     let after_bb = ctx.b.new_block(scope.fallthrough_term.clone());
     patch_branch_else(ctx.b, cond_end, cond_branch, after_bb);
+    patch_breaks(ctx.b, &breaks, after_bb);
     ctx.b.switch_to(after_bb);
 }
 

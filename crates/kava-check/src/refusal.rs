@@ -68,6 +68,8 @@ pub enum Refusal {
     MissingReturnValue { at: Position },
     MissingReturn { name: String, at: Position },
     ReturnAtTopLevel { at: Position },
+    BreakOutsideLoop { at: Position },
+    ContinueOutsideLoop { at: Position },
     ArrayOutsideTopLevel { at: Position },
 }
 
@@ -332,6 +334,14 @@ impl Refusal {
             ),
             Refusal::ReturnAtTopLevel { at } => format!(
                 "kava: refused: `return` is only valid inside a function (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::BreakOutsideLoop { at } => format!(
+                "kava: refused: `break` is only valid inside a loop (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ContinueOutsideLoop { at } => format!(
+                "kava: refused: `continue` is only valid inside a loop (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::ArrayOutsideTopLevel { at } => format!(

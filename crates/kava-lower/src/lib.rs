@@ -240,6 +240,28 @@ pub(crate) struct LowerCtx<'a, 'b> {
     pub(crate) strings: &'b mut StringPool,
     pub(crate) frame: VarFrame<'b>,
     pub(crate) values: &'b mut PrimaryMap<ValueId, ScalarType>,
+    pub(crate) for_step: Option<(Var, IntegerType)>,
+}
+
+fn emit_for_step(idx_var: Var, ty: IntegerType, ctx: &mut LowerCtx<'_, '_>, out: &mut Vec<Stmt>) {
+    let scalar_ty = ScalarType::Int(ty);
+    let cur_step = ctx.values.push(scalar_ty);
+    out.push(Stmt::Def(cur_step, Op::LoadVar(idx_var)));
+    let one_step = ctx.values.push(scalar_ty);
+    out.push(Stmt::Def(one_step, Op::ConstBits(1)));
+    let next_step = ctx.values.push(scalar_ty);
+    out.push(Stmt::Def(
+        next_step,
+        Op::Binary {
+            op: BinOp::Add,
+            ty,
+            left: cur_step,
+            right: one_step,
+            // Guard `index < end` guarantees `index + 1 <= end <= ty::MAX`.
+            overflow: OverflowCheck::Proven,
+        },
+    ));
+    out.push(Stmt::StoreVar(idx_var, next_step));
 }
 
 fn lower_array_expr(
@@ -744,7 +766,9 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
                 let mut cond_stmts = Vec::new();
                 let lowered_cond = lower_cond(cond, ctx, &mut cond_stmts);
                 let mut lowered_body = Vec::new();
+                let prev_step = ctx.for_step.take();
                 lower_stmts(body, ctx, &mut lowered_body);
+                ctx.for_step = prev_step;
                 out.push(Stmt::While {
                     cond_stmts,
                     cond: lowered_cond,
@@ -780,24 +804,10 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
                 };
 
                 let mut lowered_body = Vec::new();
+                let prev_step = ctx.for_step.replace((idx_var, *ty));
                 lower_stmts(body, ctx, &mut lowered_body);
-                let cur_step = ctx.values.push(scalar_ty);
-                lowered_body.push(Stmt::Def(cur_step, Op::LoadVar(idx_var)));
-                let one_step = ctx.values.push(scalar_ty);
-                lowered_body.push(Stmt::Def(one_step, Op::ConstBits(1)));
-                let next_step = ctx.values.push(scalar_ty);
-                lowered_body.push(Stmt::Def(
-                    next_step,
-                    Op::Binary {
-                        op: BinOp::Add,
-                        ty: *ty,
-                        left: cur_step,
-                        right: one_step,
-                        // Guard `index < end` guarantees `index + 1 <= end <= ty::MAX`.
-                        overflow: OverflowCheck::Proven,
-                    },
-                ));
-                lowered_body.push(Stmt::StoreVar(idx_var, next_step));
+                ctx.for_step = prev_step;
+                emit_for_step(idx_var, *ty, ctx, &mut lowered_body);
 
                 out.push(Stmt::While {
                     cond_stmts,
@@ -879,6 +889,13 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
                     None => Vec::new(),
                 };
                 out.push(Stmt::Return(vals));
+            }
+            CheckedStmt::Break => out.push(Stmt::Break),
+            CheckedStmt::Continue => {
+                if let Some((idx_var, ty)) = ctx.for_step {
+                    emit_for_step(idx_var, ty, ctx, out);
+                }
+                out.push(Stmt::Continue);
             }
             CheckedStmt::CallVoid { func, args } => {
                 let lowered_args = lower_args(args, ctx, out);
@@ -1016,6 +1033,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
                 strings: &mut strings,
                 frame: VarFrame::Local(&mut local_types),
                 values: &mut values,
+                for_step: None,
             };
             lower_stmts(&func.body, &mut ctx, &mut body);
         }
@@ -1044,6 +1062,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
             strings: &mut strings,
             frame: VarFrame::Global(&mut global_types),
             values: &mut main_values,
+            for_step: None,
         };
         lower_stmts(&program.stmts, &mut ctx, &mut stmts);
     }

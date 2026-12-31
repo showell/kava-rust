@@ -100,6 +100,8 @@ fn collect_escaping_handles_in_stmts(
             }
             | Stmt::Expect { .. }
             | Stmt::Return(_)
+            | Stmt::Break
+            | Stmt::Continue
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::Background { .. }
@@ -159,6 +161,8 @@ fn analyze_global_arrays(
             | Stmt::Expect { .. }
             | Stmt::StoreVar(_, _)
             | Stmt::Return(_)
+            | Stmt::Break
+            | Stmt::Continue
             | Stmt::CallVoid { .. }
             | Stmt::CallMulti { .. }
             | Stmt::Print { .. }
@@ -253,6 +257,8 @@ fn collect_mutations(stmts: &[Stmt], out: &mut Mutations) {
         | Stmt::While { .. }
         | Stmt::Expect { .. }
         | Stmt::Return(_)
+        | Stmt::Break
+        | Stmt::Continue
         | Stmt::Print { .. }
         | Stmt::Line { .. }
         | Stmt::Background { .. }
@@ -642,6 +648,11 @@ impl BlockSimplifier<'_> {
                 Stmt::Return(vals) => out.push(Stmt::Return(
                     vals.into_iter().map(|v| resolve(self.aliases, v)).collect(),
                 )),
+                Stmt::Break | Stmt::Continue => {
+                    var_vals.clear();
+                    known_elems.clear();
+                    out.push(stmt);
+                }
                 Stmt::CallVoid { func, mut args } => {
                     rewrite_args(&mut args, self.aliases);
                     var_vals.retain(|var, _| matches!(var, Var::Local(_)));
@@ -738,6 +749,8 @@ fn drop_write_only_sets(stmts: &mut Vec<Stmt>, readable: &BTreeSet<ArrayGlobalId
         | Stmt::Expect { .. }
         | Stmt::StoreVar(_, _)
         | Stmt::Return(_)
+        | Stmt::Break
+        | Stmt::Continue
         | Stmt::CallVoid { .. }
         | Stmt::CallMulti { .. }
         | Stmt::Print { .. }

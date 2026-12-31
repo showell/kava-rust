@@ -211,6 +211,12 @@ pub enum Stmt {
         value: Option<Expr>,
         at: Position,
     },
+    Break {
+        at: Position,
+    },
+    Continue {
+        at: Position,
+    },
     CallStmt {
         name: String,
         name_at: Position,

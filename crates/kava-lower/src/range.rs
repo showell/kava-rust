@@ -468,6 +468,8 @@ fn analyze_stmts(
             | Stmt::ArrayClear { .. }
             | Stmt::Expect { .. }
             | Stmt::Return(_)
+            | Stmt::Break
+            | Stmt::Continue
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::Background { .. }

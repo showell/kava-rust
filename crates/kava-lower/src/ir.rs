@@ -211,6 +211,8 @@ pub enum Stmt {
     },
     StoreVar(Var, ValueId),
     Return(Vec<ValueId>),
+    Break,
+    Continue,
     CallVoid {
         func: FuncId,
         args: Vec<LowerArg>,
@@ -315,6 +317,8 @@ pub fn visit_stmts(stmts: &[Stmt], f: &mut impl FnMut(&Stmt)) {
             | Stmt::Expect { .. }
             | Stmt::StoreVar(_, _)
             | Stmt::Return(_)
+            | Stmt::Break
+            | Stmt::Continue
             | Stmt::CallVoid { .. }
             | Stmt::CallMulti { .. }
             | Stmt::Print { .. }
@@ -350,6 +354,8 @@ pub(crate) fn collect_mutations(
         | Stmt::While { .. }
         | Stmt::Expect { .. }
         | Stmt::Return(_)
+        | Stmt::Break
+        | Stmt::Continue
         | Stmt::Print { .. }
         | Stmt::Line { .. }
         | Stmt::Background { .. }

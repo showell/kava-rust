@@ -356,6 +356,8 @@ pub enum Stmt {
         column: usize,
     },
     Return(Option<ScalarExpr>),
+    Break,
+    Continue,
     CallVoid {
         func: FuncId,
         args: Vec<ArgExpr>,

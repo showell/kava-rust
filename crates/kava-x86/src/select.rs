@@ -170,6 +170,7 @@ pub(crate) struct SelectCtx<'a> {
     pub(crate) b: &'a mut CfgBuilder,
     pub(crate) hoist: &'a mut HoistState,
     pub(crate) index_vars: &'a mut BTreeMap<ValueId, Var>,
+    pub(crate) loop_stack: &'a mut Vec<(BlockId, Vec<BlockId>)>,
 }
 
 #[derive(Copy, Clone)]
@@ -517,6 +518,28 @@ pub(crate) fn select_stmts(stmts: &[Stmt], ctx: &mut SelectCtx<'_>, scope: Selec
                 let dead = ctx.b.new_block(scope.fallthrough_term.clone());
                 ctx.b.switch_to(dead);
             }
+            Stmt::Break => {
+                let cur = ctx.b.current();
+                ctx.loop_stack
+                    .last_mut()
+                    .expect("Break verified inside loop")
+                    .1
+                    .push(cur);
+                // Placeholder overwritten with `Term::Jump(after_bb)` once `after_bb` is allocated.
+                ctx.b.set_term(Term::Exit);
+                let dead = ctx.b.new_block(scope.fallthrough_term.clone());
+                ctx.b.switch_to(dead);
+            }
+            Stmt::Continue => {
+                let cond_bb = ctx
+                    .loop_stack
+                    .last()
+                    .expect("Continue verified inside loop")
+                    .0;
+                ctx.b.set_term(Term::Jump(cond_bb));
+                let dead = ctx.b.new_block(scope.fallthrough_term.clone());
+                ctx.b.switch_to(dead);
+            }
             Stmt::CallVoid { func, args } => {
                 ctx.b.push(Instr::Call {
                     dst: None,
@@ -601,6 +624,7 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
         let mut builder = CfgBuilder::new(layout, f64_slots.clone(), Term::Return(None));
         let mut hoist = HoistState::new();
         let mut index_vars = BTreeMap::new();
+        let mut loop_stack = Vec::new();
         let fallthrough = Term::Return(None);
         select_stmts(
             &func.body,
@@ -608,6 +632,7 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
                 b: &mut builder,
                 hoist: &mut hoist,
                 index_vars: &mut index_vars,
+                loop_stack: &mut loop_stack,
             },
             SelectScope {
                 guard: None,
@@ -639,6 +664,7 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
     let mut main_builder = CfgBuilder::new(main_layout, main_f64_slots, Term::Exit);
     let mut main_hoist = HoistState::new();
     let mut main_index_vars = BTreeMap::new();
+    let mut main_loop_stack = Vec::new();
     let main_fallthrough = Term::Exit;
     select_stmts(
         &program.stmts,
@@ -646,6 +672,7 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
             b: &mut main_builder,
             hoist: &mut main_hoist,
             index_vars: &mut main_index_vars,
+            loop_stack: &mut main_loop_stack,
         },
         SelectScope {
             guard: None,

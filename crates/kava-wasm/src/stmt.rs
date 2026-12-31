@@ -320,6 +320,18 @@ fn emit_cond(code: &mut Vec<u8>, cond: &Cond, ctx: &EmitCtx<'_>) {
 struct LoopScope<'a> {
     guard: Option<&'a LoopGuard>,
     allow_versioning: bool,
+    /// `(break_depth, continue_depth)` relative to the current Wasm structured
+    /// control-flow nesting inside the innermost `Stmt::While` body.
+    loop_depth: Option<(u32, u32)>,
+}
+
+impl LoopScope<'_> {
+    fn enter_block(self) -> Self {
+        Self {
+            loop_depth: self.loop_depth.map(|(b, c)| (b + 1, c + 1)),
+            ..self
+        }
+    }
 }
 
 struct WhileParts<'a> {
@@ -385,6 +397,7 @@ fn emit_while_loop(
         LoopScope {
             guard: cond_guard,
             allow_versioning,
+            loop_depth: None,
         },
         ctx,
     );
@@ -392,7 +405,16 @@ fn emit_while_loop(
     code.push(0x45);
     code.push(0x0d);
     leb_u32(code, 1);
-    emit_stmts_with(code, body, scope, ctx);
+    emit_stmts_with(
+        code,
+        body,
+        LoopScope {
+            guard,
+            allow_versioning,
+            loop_depth: Some((1, 0)),
+        },
+        ctx,
+    );
     code.push(0x0c);
     leb_u32(code, 0);
     code.push(0x0b);
@@ -417,6 +439,7 @@ pub(crate) fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'
         LoopScope {
             guard: None,
             allow_versioning: true,
+            loop_depth: None,
         },
         ctx,
     );
@@ -713,6 +736,7 @@ fn emit_while_stmt(
                 LoopScope {
                     guard: Some(loop_guard),
                     allow_versioning: false,
+                    loop_depth: None,
                 },
                 ctx,
             );
@@ -723,6 +747,7 @@ fn emit_while_stmt(
                 LoopScope {
                     guard: scope.guard,
                     allow_versioning: false,
+                    loop_depth: None,
                 },
                 ctx,
             );
@@ -921,14 +946,15 @@ fn emit_stmts_with(
                     code.push(0x1b); // select
                     local_set(code, dst_local);
                 } else {
+                    let inner = scope.enter_block();
                     emit_cond(code, cond, ctx);
                     code.push(0x04);
                     code.push(VOID);
-                    emit_stmts_with(code, then_stmts, scope, ctx);
+                    emit_stmts_with(code, then_stmts, inner, ctx);
                     local_get(code, ctx.val_loc(*then_result));
                     local_set(code, dst_local);
                     code.push(0x05);
-                    emit_stmts_with(code, else_stmts, scope, ctx);
+                    emit_stmts_with(code, else_stmts, inner, ctx);
                     local_get(code, ctx.val_loc(*else_result));
                     local_set(code, dst_local);
                     code.push(0x0b);
@@ -939,12 +965,13 @@ fn emit_stmts_with(
                 then_stmts,
                 else_stmts,
             } => {
+                let inner = scope.enter_block();
                 emit_cond(code, cond, ctx);
                 code.push(0x04);
                 code.push(VOID);
-                emit_stmts_with(code, then_stmts, scope, ctx);
+                emit_stmts_with(code, then_stmts, inner, ctx);
                 code.push(0x05);
-                emit_stmts_with(code, else_stmts, scope, ctx);
+                emit_stmts_with(code, else_stmts, inner, ctx);
                 code.push(0x0b);
             }
             Stmt::While {
@@ -1004,6 +1031,16 @@ fn emit_stmts_with(
                     local_get(code, ctx.val_loc(*v));
                 }
                 code.push(0x0f);
+            }
+            Stmt::Break => {
+                let (br_depth, _) = scope.loop_depth.expect("Break verified inside loop");
+                code.push(0x0c); // br
+                leb_u32(code, br_depth);
+            }
+            Stmt::Continue => {
+                let (_, cont_depth) = scope.loop_depth.expect("Continue verified inside loop");
+                code.push(0x0c); // br
+                leb_u32(code, cont_depth);
             }
             Stmt::CallVoid { func, args } => {
                 emit_args(code, args, ctx);

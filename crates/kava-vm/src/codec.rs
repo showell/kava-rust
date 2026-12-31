@@ -62,6 +62,8 @@ const TAG_STMT_STROKE: u8 = 15;
 const TAG_STMT_CALL_MULTI: u8 = 16;
 const TAG_STMT_ARRAY_POP: u8 = 17;
 const TAG_STMT_ARRAY_CLEAR: u8 = 18;
+const TAG_STMT_BREAK: u8 = 19;
+const TAG_STMT_CONTINUE: u8 = 20;
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub struct DecodeError {
@@ -388,6 +390,8 @@ fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
                     write_val(out, *v);
                 }
             }
+            Stmt::Break => out.push(TAG_STMT_BREAK),
+            Stmt::Continue => out.push(TAG_STMT_CONTINUE),
             Stmt::CallVoid { func, args } => {
                 out.push(TAG_STMT_CALL_VOID);
                 write_usize(out, func.index());
@@ -805,6 +809,8 @@ impl<'a> Reader<'a> {
                     }
                     Stmt::Return(vals)
                 }
+                TAG_STMT_BREAK => Stmt::Break,
+                TAG_STMT_CONTINUE => Stmt::Continue,
                 TAG_STMT_CALL_VOID => Stmt::CallVoid {
                     func: FuncId::from_index(self.read_index(c.funcs)?),
                     args: self.read_args(c)?,

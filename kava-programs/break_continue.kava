@@ -1,0 +1,102 @@
+record Item { key: i64, val: i64 }
+enum Action { Skip, Stop, Keep }
+
+const items: Item[] = [
+  Item { key: 1, val: 10 },
+  Item { key: 2, val: 20 },
+  Item { key: 3, val: 30 },
+  Item { key: 4, val: 40 },
+  Item { key: 5, val: 50 }
+];
+
+const LIMIT: i64 = 10;
+const THREE: i64 = 3;
+const FOUR: i64 = 4;
+const SEVEN: i64 = 7;
+
+function classify(k: i64): Action {
+  if (k == 2) {
+    return Action.Skip;
+  }
+  if (k == FOUR) {
+    return Action.Stop;
+  }
+  return Action.Keep;
+}
+
+function scan_items(xs: Item[]): i64 {
+  let acc: i64 = 0;
+  for (const i of range(0, xs.length)) {
+    const act: Action = classify(xs[i].key);
+    match (act) {
+      Action.Skip => { continue; }
+      Action.Stop => { break; }
+      Action.Keep => { acc = acc + xs[i].val; }
+    }
+  }
+  return acc;
+}
+
+// 1. while loop with continue and break.
+let w: i64 = 0;
+let wsum: i64 = 0;
+while (w < LIMIT) {
+  w = w + 1;
+  if (w % 2 == 0) {
+    continue;
+  }
+  if (w > SEVEN) {
+    break;
+  }
+  wsum = wsum + w;
+}
+print_line(wsum);
+
+// 2. for-range loop with continue (must advance i!) and break.
+let fsum: i64 = 0;
+for (const i of range(0, LIMIT)) {
+  if (i == 2 or i == FOUR) {
+    continue;
+  }
+  if (i == SEVEN) {
+    break;
+  }
+  fsum = fsum + i;
+}
+print_line(fsum);
+
+// 3. Nested for-in-for: inner break/continue do not exit outer loop.
+let nested: i64 = 0;
+for (const i of range(0, FOUR)) {
+  if (i == 1) {
+    continue;
+  }
+  for (const j of range(0, FOUR)) {
+    if (j == 1) {
+      continue;
+    }
+    if (j == THREE) {
+      break;
+    }
+    nested = nested + i * LIMIT + j;
+  }
+}
+print_line(nested);
+
+// 4. while nested inside for: inner while continue must NOT step outer for index!
+let mixed: i64 = 0;
+let k: i64 = 0;
+for (const i of range(0, THREE)) {
+  k = 0;
+  while (k < FOUR) {
+    k = k + 1;
+    if (k == 2) {
+      continue;
+    }
+    mixed = mixed + i * LIMIT + k;
+  }
+}
+print_line(mixed);
+
+// 5. Function + match + Record[] with break/continue.
+print_line(scan_items(items));

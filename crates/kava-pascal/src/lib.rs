@@ -527,6 +527,12 @@ fn emit_stmts(
                     writeln!(out, "{indent}Exit;").expect("write");
                 }
             }
+            Stmt::Break => {
+                writeln!(out, "{indent}Break;").expect("write");
+            }
+            Stmt::Continue => {
+                writeln!(out, "{indent}Continue;").expect("write");
+            }
             Stmt::CallVoid { func, args } => {
                 let rendered: Vec<String> = args.iter().map(arg_text).collect();
                 writeln!(out, "{indent}{}({});", func_name(func.index()), rendered.join(", ")).expect("write");

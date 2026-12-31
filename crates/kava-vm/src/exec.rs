@@ -22,6 +22,8 @@ enum Stop {
     ExpectFailed(String),
     Broken(String),
     Returned(Vec<u64>),
+    Break,
+    Continue,
 }
 
 struct State<'a> {
@@ -422,7 +424,11 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                 if !eval_cond(cond, frame, &st.strings)? {
                     break;
                 }
-                exec_stmts(st, body, frame)?;
+                match exec_stmts(st, body, frame) {
+                    Ok(()) | Err(Stop::Continue) => {}
+                    Err(Stop::Break) => break,
+                    Err(other) => return Err(other),
+                }
             },
             Stmt::Expect {
                 rel,
@@ -464,6 +470,8 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                     vals.iter().map(|v| frame.values[v.index()]).collect(),
                 ));
             }
+            Stmt::Break => return Err(Stop::Break),
+            Stmt::Continue => return Err(Stop::Continue),
             Stmt::CallVoid { func, args } => {
                 let _ = eval_call(st, *func, args, frame)?;
             }
@@ -545,5 +553,8 @@ pub(crate) fn execute(bytes: &[u8], emit: &mut dyn FnMut(&str)) -> Result<Outcom
         Err(Stop::Trap(trap)) => Ok(Outcome::Trapped(trap)),
         Err(Stop::ExpectFailed(msg)) => Ok(Outcome::Failed(msg)),
         Err(Stop::Broken(msg)) => Ok(Outcome::Broken(msg)),
+        Err(Stop::Break | Stop::Continue) => {
+            Ok(Outcome::Broken("break/continue escaped loop".to_owned()))
+        }
     }
 }

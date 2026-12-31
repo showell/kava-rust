@@ -891,6 +891,18 @@ impl<'a> Parser<'a> {
                 self.expect_punct(Punctuation::Semicolon, "`;`")?;
                 Ok(Stmt::Return { value, at })
             }
+            Some(tok) if tok.kind == Kind::Break => {
+                let at = tok.at;
+                self.pos += 1;
+                self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                Ok(Stmt::Break { at })
+            }
+            Some(tok) if tok.kind == Kind::Continue => {
+                let at = tok.at;
+                self.pos += 1;
+                self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                Ok(Stmt::Continue { at })
+            }
             Some(tok) if tok.kind == Kind::If => self.parse_if(),
             Some(tok) if tok.kind == Kind::Match => self.parse_match(),
             Some(tok) if tok.kind == Kind::While => {

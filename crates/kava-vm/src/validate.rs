@@ -336,6 +336,7 @@ impl ValidateCtx<'_> {
                     }
                     _ => return Err(self.err()),
                 },
+                Stmt::Break | Stmt::Continue => {}
                 Stmt::CallVoid { func, args } => self.check_call(*func, args, &[])?,
                 Stmt::CallMulti { dsts, func, args } => {
                     if dsts.len() < 2 {

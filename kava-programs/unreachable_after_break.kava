@@ -1,0 +1,5 @@
+const N: i64 = 2;
+for (const i of range(0, N)) {
+  break;
+  print_line(i);
+}
