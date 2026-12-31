@@ -1,35 +1,25 @@
-use std::collections::BTreeMap;
-
 use kava_lex::Position;
 use kava_parse as parse;
 use kava_vocab::{BinOp, IntegerType, Rounding, ScalarType};
 
-use crate::env::{
-    can_widen, expr_pos, f64_op_of, lookup_array, widen_target, ArrayInfo, FuncSig, ParamType,
-    VarInfo,
-};
+use crate::env::{can_widen, expr_pos, f64_op_of, widen_target, ExprEnv, FuncSig, ParamType};
 use crate::ir::{ArgExpr, ArrayExpr, BoolExpr, ScalarExpr};
 use crate::refusal::Refusal;
 
-pub(crate) fn infer_scalar_type(
-    expr: &parse::Expr,
-    funcs: &BTreeMap<String, FuncSig>,
-    vars: &BTreeMap<String, VarInfo>,
-    arrays: &BTreeMap<String, ArrayInfo>,
-) -> Option<ScalarType> {
+pub(crate) fn infer_scalar_type(expr: &parse::Expr, env: ExprEnv<'_>) -> Option<ScalarType> {
     match expr {
         parse::Expr::Integer(_, _) | parse::Expr::Compare { .. } => None,
         parse::Expr::F64(_, _) => Some(ScalarType::F64),
-        parse::Expr::Negate(inner, _) => infer_scalar_type(inner, funcs, vars, arrays),
-        parse::Expr::Name(name, _) => vars.get(name).map(|v| v.ty),
-        parse::Expr::Binary { left, right, .. } => infer_scalar_type(left, funcs, vars, arrays)
-            .or_else(|| infer_scalar_type(right, funcs, vars, arrays)),
+        parse::Expr::Negate(inner, _) => infer_scalar_type(inner, env),
+        parse::Expr::Name(name, _) => env.vars.get(name).map(|v| v.ty),
+        parse::Expr::Binary { left, right, .. } => {
+            infer_scalar_type(left, env).or_else(|| infer_scalar_type(right, env))
+        }
         parse::Expr::Ternary {
             then_expr,
             else_expr,
             ..
-        } => infer_scalar_type(then_expr, funcs, vars, arrays)
-            .or_else(|| infer_scalar_type(else_expr, funcs, vars, arrays)),
+        } => infer_scalar_type(then_expr, env).or_else(|| infer_scalar_type(else_expr, env)),
         parse::Expr::Call { name, .. } if name == "sqrt" || name == "to_f64" => {
             Some(ScalarType::F64)
         }
@@ -39,8 +29,8 @@ pub(crate) fn infer_scalar_type(
         parse::Expr::Call { name, .. } if widen_target(name).is_some() => {
             widen_target(name).map(ScalarType::Int)
         }
-        parse::Expr::Call { name, .. } => funcs.get(name).and_then(|f| f.ret_ty),
-        parse::Expr::Index { array, .. } => arrays.get(array).map(|a| a.elem_ty),
+        parse::Expr::Call { name, .. } => env.funcs.get(name).and_then(|f| f.ret_ty),
+        parse::Expr::Index { array, .. } => env.arrays.get(array).map(|a| a.elem_ty),
         parse::Expr::Length { .. } => Some(ScalarType::Int(IntegerType::I64)),
     }
 }
@@ -48,13 +38,11 @@ pub(crate) fn infer_scalar_type(
 fn check_array_expr(
     expr: &parse::Expr,
     expected_elem: ScalarType,
-    funcs: &BTreeMap<String, FuncSig>,
-    vars: &BTreeMap<String, VarInfo>,
-    arrays: &BTreeMap<String, ArrayInfo>,
+    env: ExprEnv<'_>,
 ) -> Result<ArrayExpr, Refusal> {
     match expr {
         parse::Expr::Name(aname, at) => {
-            let info = lookup_array(aname, *at, arrays)?;
+            let info = env.lookup_array(aname, *at)?;
             if info.elem_ty != expected_elem {
                 return Err(Refusal::ArrayElemMismatch {
                     expected: expected_elem,
@@ -70,21 +58,9 @@ fn check_array_expr(
             else_expr,
             at,
         } => Ok(ArrayExpr::If {
-            cond: check_bool(cond, funcs, vars, arrays, *at)?,
-            then_arr: Box::new(check_array_expr(
-                then_expr,
-                expected_elem,
-                funcs,
-                vars,
-                arrays,
-            )?),
-            else_arr: Box::new(check_array_expr(
-                else_expr,
-                expected_elem,
-                funcs,
-                vars,
-                arrays,
-            )?),
+            cond: check_bool(cond, env, *at)?,
+            then_arr: Box::new(check_array_expr(then_expr, expected_elem, env)?),
+            else_arr: Box::new(check_array_expr(else_expr, expected_elem, env)?),
         }),
         _ => Err(Refusal::ExpectedArray {
             name: "<expr>".to_owned(),
@@ -98,9 +74,7 @@ pub(crate) fn check_args(
     name_at: Position,
     sig: &FuncSig,
     args: &[parse::Expr],
-    funcs: &BTreeMap<String, FuncSig>,
-    vars: &BTreeMap<String, VarInfo>,
-    arrays: &BTreeMap<String, ArrayInfo>,
+    env: ExprEnv<'_>,
 ) -> Result<Vec<ArgExpr>, Refusal> {
     if args.len() != sig.params.len() {
         return Err(Refusal::WrongArgumentCount {
@@ -114,12 +88,10 @@ pub(crate) fn check_args(
     for (arg, &param_ty) in args.iter().zip(&sig.params) {
         match param_ty {
             ParamType::Scalar(ty) => {
-                checked.push(ArgExpr::Scalar(check_val(arg, ty, funcs, vars, arrays)?));
+                checked.push(ArgExpr::Scalar(check_val(arg, ty, env)?));
             }
             ParamType::Array(elem_ty) => {
-                checked.push(ArgExpr::Array(check_array_expr(
-                    arg, elem_ty, funcs, vars, arrays,
-                )?));
+                checked.push(ArgExpr::Array(check_array_expr(arg, elem_ty, env)?));
             }
         }
     }
@@ -143,9 +115,7 @@ fn check_builtin_call(
     name_at: Position,
     args: &[parse::Expr],
     expected: ScalarType,
-    funcs: &BTreeMap<String, FuncSig>,
-    vars: &BTreeMap<String, VarInfo>,
-    arrays: &BTreeMap<String, ArrayInfo>,
+    env: ExprEnv<'_>,
 ) -> Option<Result<ScalarExpr, Refusal>> {
     if name == "sqrt" {
         return Some((|| {
@@ -160,9 +130,7 @@ fn check_builtin_call(
             Ok(ScalarExpr::Sqrt(Box::new(check_val(
                 &args[0],
                 ScalarType::F64,
-                funcs,
-                vars,
-                arrays,
+                env,
             )?)))
         })());
     }
@@ -176,7 +144,7 @@ fn check_builtin_call(
                     at: name_at,
                 });
             }
-            let arg_ty = infer_scalar_type(&args[0], funcs, vars, arrays)
+            let arg_ty = infer_scalar_type(&args[0], env)
                 .unwrap_or(ScalarType::Int(IntegerType::I64));
             let from = match arg_ty {
                 ScalarType::Int(ty) => ty,
@@ -188,13 +156,7 @@ fn check_builtin_call(
             };
             Ok(ScalarExpr::ToF64 {
                 from,
-                value: Box::new(check_val(
-                    &args[0],
-                    ScalarType::Int(from),
-                    funcs,
-                    vars,
-                    arrays,
-                )?),
+                value: Box::new(check_val(&args[0], ScalarType::Int(from), env)?),
             })
         })());
     }
@@ -209,7 +171,7 @@ fn check_builtin_call(
                     at: name_at,
                 });
             }
-            let arg_ty = infer_scalar_type(&args[0], funcs, vars, arrays).unwrap_or(ScalarType::F64);
+            let arg_ty = infer_scalar_type(&args[0], env).unwrap_or(ScalarType::F64);
             if arg_ty != ScalarType::F64 {
                 return Err(Refusal::NoConversion {
                     from: arg_ty,
@@ -224,7 +186,7 @@ fn check_builtin_call(
             };
             Ok(ScalarExpr::RoundToI64 {
                 rounding,
-                value: Box::new(check_val(&args[0], ScalarType::F64, funcs, vars, arrays)?),
+                value: Box::new(check_val(&args[0], ScalarType::F64, env)?),
             })
         })());
     }
@@ -239,8 +201,8 @@ fn check_builtin_call(
                     at: name_at,
                 });
             }
-            let from_s = infer_scalar_type(&args[0], funcs, vars, arrays)
-                .ok_or_else(|| Refusal::ExpectedInt {
+            let from_s =
+                infer_scalar_type(&args[0], env).ok_or_else(|| Refusal::ExpectedInt {
                     at: expr_pos(&args[0]),
                 })?;
             let from = match from_s {
@@ -255,13 +217,7 @@ fn check_builtin_call(
             };
             Ok(ScalarExpr::Widen {
                 to,
-                value: Box::new(check_val(
-                    &args[0],
-                    ScalarType::Int(from),
-                    funcs,
-                    vars,
-                    arrays,
-                )?),
+                value: Box::new(check_val(&args[0], ScalarType::Int(from), env)?),
             })
         })());
     }
@@ -284,19 +240,15 @@ fn is_small_f64(bits: u64) -> bool {
 pub(crate) fn check_val(
     expr: &parse::Expr,
     expected: ScalarType,
-    funcs: &BTreeMap<String, FuncSig>,
-    vars: &BTreeMap<String, VarInfo>,
-    arrays: &BTreeMap<String, ArrayInfo>,
+    env: ExprEnv<'_>,
 ) -> Result<ScalarExpr, Refusal> {
-    check_val_ctx(expr, expected, funcs, vars, arrays, false)
+    check_val_ctx(expr, expected, env, false)
 }
 
 fn check_val_ctx(
     expr: &parse::Expr,
     expected: ScalarType,
-    funcs: &BTreeMap<String, FuncSig>,
-    vars: &BTreeMap<String, VarInfo>,
-    arrays: &BTreeMap<String, ArrayInfo>,
+    env: ExprEnv<'_>,
     in_op: bool,
 ) -> Result<ScalarExpr, Refusal> {
     match expr {
@@ -339,9 +291,7 @@ fn check_val_ctx(
                     Ok(ScalarExpr::F64Negate(Box::new(check_val_ctx(
                         inner,
                         ScalarType::F64,
-                        funcs,
-                        vars,
-                        arrays,
+                        env,
                         in_op,
                     )?)))
                 }
@@ -370,15 +320,13 @@ fn check_val_ctx(
                             ty: expected,
                             bits: 0,
                         }),
-                        right: Box::new(check_val_ctx(
-                            inner, expected, funcs, vars, arrays, in_op,
-                        )?),
+                        right: Box::new(check_val_ctx(inner, expected, env, in_op)?),
                     })
                 }
             }
         },
         parse::Expr::Name(name, at) => {
-            if let Some(info) = vars.get(name).copied() {
+            if let Some(info) = env.vars.get(name).copied() {
                 if info.ty != expected {
                     return Err(Refusal::TypeMismatch {
                         expected,
@@ -390,7 +338,7 @@ fn check_val_ctx(
                     var: info.var,
                     ty: info.ty,
                 })
-            } else if arrays.contains_key(name) {
+            } else if env.arrays.contains_key(name) {
                 Err(Refusal::ArrayWhereInt {
                     name: name.clone(),
                     at: *at,
@@ -410,27 +358,24 @@ fn check_val_ctx(
         } => match expected {
             ScalarType::F64 => Ok(ScalarExpr::F64Binary {
                 op: f64_op_of(*op, *at)?,
-                left: Box::new(check_val_ctx(left, expected, funcs, vars, arrays, true)?),
-                right: Box::new(check_val_ctx(right, expected, funcs, vars, arrays, true)?),
+                left: Box::new(check_val_ctx(left, expected, env, true)?),
+                right: Box::new(check_val_ctx(right, expected, env, true)?),
             }),
             ScalarType::Int(ty) => {
-                if matches!(op, BinOp::Div | BinOp::Rem)
-                    && is_zero_int_literal(right)
-                {
+                if matches!(op, BinOp::Div | BinOp::Rem) && is_zero_int_literal(right) {
                     return Err(Refusal::ZeroDivisor {
                         at: expr_pos(right),
                     });
                 }
-                if infer_scalar_type(left, funcs, vars, arrays).is_none()
-                    && infer_scalar_type(right, funcs, vars, arrays).is_none()
+                if infer_scalar_type(left, env).is_none() && infer_scalar_type(right, env).is_none()
                 {
                     return Err(Refusal::UntypedLiteral { at: expr_pos(left) });
                 }
                 Ok(ScalarExpr::Binary {
                     op: *op,
                     ty,
-                    left: Box::new(check_val_ctx(left, expected, funcs, vars, arrays, true)?),
-                    right: Box::new(check_val_ctx(right, expected, funcs, vars, arrays, true)?),
+                    left: Box::new(check_val_ctx(left, expected, env, true)?),
+                    right: Box::new(check_val_ctx(right, expected, env, true)?),
                 })
             }
         },
@@ -442,30 +387,22 @@ fn check_val_ctx(
             at,
         } => Ok(ScalarExpr::If {
             ty: expected,
-            cond: check_bool(cond, funcs, vars, arrays, *at)?,
-            then_expr: Box::new(check_val_ctx(
-                then_expr, expected, funcs, vars, arrays, in_op,
-            )?),
-            else_expr: Box::new(check_val_ctx(
-                else_expr, expected, funcs, vars, arrays, in_op,
-            )?),
+            cond: check_bool(cond, env, *at)?,
+            then_expr: Box::new(check_val_ctx(then_expr, expected, env, in_op)?),
+            else_expr: Box::new(check_val_ctx(else_expr, expected, env, in_op)?),
         }),
         parse::Expr::Call {
             name,
             name_at,
             args,
         } => {
-            if let Some(res) =
-                check_builtin_call(name, *name_at, args, expected, funcs, vars, arrays)
-            {
+            if let Some(res) = check_builtin_call(name, *name_at, args, expected, env) {
                 return res;
             }
-            let sig = funcs
-                .get(name)
-                .ok_or_else(|| Refusal::UnknownFunction {
-                    name: name.clone(),
-                    at: *name_at,
-                })?;
+            let sig = env.funcs.get(name).ok_or_else(|| Refusal::UnknownFunction {
+                name: name.clone(),
+                at: *name_at,
+            })?;
             let ret_ty = sig.ret_ty.ok_or_else(|| Refusal::VoidAsValue {
                 name: name.clone(),
                 at: *name_at,
@@ -477,7 +414,7 @@ fn check_val_ctx(
                     at: *name_at,
                 });
             }
-            let checked_args = check_args(name, *name_at, sig, args, funcs, vars, arrays)?;
+            let checked_args = check_args(name, *name_at, sig, args, env)?;
             Ok(ScalarExpr::Call {
                 func: sig.id,
                 ty: ret_ty,
@@ -490,7 +427,7 @@ fn check_val_ctx(
             index,
             at,
         } => {
-            let info = lookup_array(array, *array_at, arrays)?;
+            let info = env.lookup_array(array, *array_at)?;
             if info.elem_ty != expected {
                 return Err(Refusal::TypeMismatch {
                     expected,
@@ -498,13 +435,7 @@ fn check_val_ctx(
                     at: *at,
                 });
             }
-            let idx = check_val(
-                index,
-                ScalarType::Int(IntegerType::I64),
-                funcs,
-                vars,
-                arrays,
-            )?;
+            let idx = check_val(index, ScalarType::Int(IntegerType::I64), env)?;
             Ok(ScalarExpr::ArrayGet {
                 array: info.reference,
                 elem_ty: info.elem_ty,
@@ -516,7 +447,7 @@ fn check_val_ctx(
             array_at,
             at,
         } => {
-            let info = lookup_array(array, *array_at, arrays)?;
+            let info = env.lookup_array(array, *array_at)?;
             let i64_ty = ScalarType::Int(IntegerType::I64);
             if expected != i64_ty {
                 return Err(Refusal::TypeMismatch {
@@ -535,25 +466,17 @@ fn check_val_ctx(
 pub(crate) fn check_pair(
     left: &parse::Expr,
     right: &parse::Expr,
-    funcs: &BTreeMap<String, FuncSig>,
-    vars: &BTreeMap<String, VarInfo>,
-    arrays: &BTreeMap<String, ArrayInfo>,
+    env: ExprEnv<'_>,
 ) -> Result<(ScalarType, ScalarExpr, ScalarExpr), Refusal> {
-    let ty = infer_scalar_type(left, funcs, vars, arrays)
-        .or_else(|| infer_scalar_type(right, funcs, vars, arrays))
+    let ty = infer_scalar_type(left, env)
+        .or_else(|| infer_scalar_type(right, env))
         .ok_or_else(|| Refusal::UntypedLiteral { at: expr_pos(left) })?;
-    Ok((
-        ty,
-        check_val(left, ty, funcs, vars, arrays)?,
-        check_val(right, ty, funcs, vars, arrays)?,
-    ))
+    Ok((ty, check_val(left, ty, env)?, check_val(right, ty, env)?))
 }
 
 pub(crate) fn check_bool(
     expr: &parse::Expr,
-    funcs: &BTreeMap<String, FuncSig>,
-    vars: &BTreeMap<String, VarInfo>,
-    arrays: &BTreeMap<String, ArrayInfo>,
+    env: ExprEnv<'_>,
     at: Position,
 ) -> Result<BoolExpr, Refusal> {
     match expr {
@@ -563,7 +486,7 @@ pub(crate) fn check_bool(
             right,
             at: _,
         } => {
-            let (ty, cl, cr) = check_pair(left, right, funcs, vars, arrays)?;
+            let (ty, cl, cr) = check_pair(left, right, env)?;
             Ok(BoolExpr::Compare {
                 rel: *rel,
                 ty,

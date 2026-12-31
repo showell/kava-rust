@@ -5,7 +5,7 @@ use kava_parse as parse;
 use kava_vocab::{IntegerType, PrimaryMap, ScalarType};
 
 use crate::env::{
-    ensure_fresh_name, expr_pos, lookup_array, ArrayInfo, Frame, FuncSig, Mutability, VarInfo,
+    ensure_fresh_name, expr_pos, ArrayInfo, ExprEnv, Frame, FuncSig, Mutability, VarInfo,
 };
 use crate::expr::{check_args, check_bool, check_pair, check_val, infer_scalar_type};
 use crate::ir::{ArrayGlobalId, ArrayRef, Stmt, Var};
@@ -74,382 +74,340 @@ fn stmt_pos(stmt: &parse::Stmt) -> Position {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn bind_var(
-    name: &str,
-    name_at: Position,
-    ty: ScalarType,
-    value: &parse::Expr,
-    mutability: Mutability,
-    funcs: &BTreeMap<String, FuncSig>,
-    frame: &mut Frame<'_>,
-    vars: &mut BTreeMap<String, VarInfo>,
-    arrays: &BTreeMap<String, ArrayInfo>,
-    allow_lib_public: bool,
-    tracker: &mut LetTracker,
-) -> Result<Stmt, Refusal> {
-    ensure_fresh_name(name, name_at, vars, arrays, funcs, allow_lib_public)?;
-    let checked = check_val(value, ty, funcs, vars, arrays)?;
-    let var = frame.mint(ty);
-    if mutability == Mutability::Let {
-        tracker.lets.push((name.to_owned(), name_at, var));
-    }
-    vars.insert(
-        name.to_owned(),
-        VarInfo {
-            var,
-            ty,
-            mutability,
-        },
-    );
-    Ok(Stmt::Bind(var, checked))
+pub(crate) struct CheckCtx<'a> {
+    pub(crate) funcs: &'a BTreeMap<String, FuncSig>,
+    pub(crate) frame: Frame<'a>,
+    pub(crate) vars: &'a mut BTreeMap<String, VarInfo>,
+    pub(crate) array_table: &'a mut PrimaryMap<ArrayGlobalId, ()>,
+    pub(crate) arrays: &'a mut BTreeMap<String, ArrayInfo>,
+    pub(crate) in_func: Option<Option<ScalarType>>,
+    pub(crate) in_loop: bool,
+    pub(crate) allow_lib_public: bool,
+    pub(crate) tracker: &'a mut LetTracker,
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn check_stmts(
-    stmts_in: &[parse::Stmt],
-    funcs: &BTreeMap<String, FuncSig>,
-    frame: &mut Frame<'_>,
-    vars: &mut BTreeMap<String, VarInfo>,
-    array_table: &mut PrimaryMap<ArrayGlobalId, ()>,
-    arrays: &mut BTreeMap<String, ArrayInfo>,
-    in_func: Option<Option<ScalarType>>,
-    in_loop: bool,
-    allow_lib_public: bool,
-    tracker: &mut LetTracker,
-) -> Result<Vec<Stmt>, Refusal> {
-    let mut out = Vec::with_capacity(stmts_in.len());
-    let mut terminated = false;
-    for stmt in stmts_in {
-        if terminated {
-            return Err(Refusal::UnreachableCode { at: stmt_pos(stmt) });
+impl CheckCtx<'_> {
+    fn env(&self) -> ExprEnv<'_> {
+        ExprEnv {
+            funcs: self.funcs,
+            vars: self.vars,
+            arrays: self.arrays,
         }
-        let start_len = out.len();
-        match stmt {
-            parse::Stmt::Const {
-                name,
-                name_at,
+    }
+
+    fn ensure_fresh(&self, name: &str, at: Position) -> Result<(), Refusal> {
+        ensure_fresh_name(
+            name,
+            at,
+            self.vars,
+            self.arrays,
+            self.funcs,
+            self.allow_lib_public,
+        )
+    }
+
+    fn bind_var(
+        &mut self,
+        name: &str,
+        name_at: Position,
+        ty: ScalarType,
+        value: &parse::Expr,
+        mutability: Mutability,
+    ) -> Result<Stmt, Refusal> {
+        self.ensure_fresh(name, name_at)?;
+        let checked = check_val(value, ty, self.env())?;
+        let var = self.frame.mint(ty);
+        if mutability == Mutability::Let {
+            self.tracker.lets.push((name.to_owned(), name_at, var));
+        }
+        self.vars.insert(
+            name.to_owned(),
+            VarInfo {
+                var,
                 ty,
-                value,
-            } => {
-                out.push(bind_var(
-                    name,
-                    *name_at,
-                    *ty,
-                    value,
-                    Mutability::Const,
-                    funcs,
-                    frame,
-                    vars,
-                    arrays,
-                    allow_lib_public,
-                    tracker,
-                )?);
-            }
-            parse::Stmt::ConstArray {
-                name,
-                name_at,
-                elem_ty,
-                elements,
-            } => {
-                if in_func.is_some() || in_loop {
-                    return Err(Refusal::ArrayOutsideTopLevel { at: *name_at });
-                }
-                ensure_fresh_name(name, *name_at, vars, arrays, funcs, allow_lib_public)?;
-                let ty = *elem_ty;
-                let mut checked_elems = Vec::with_capacity(elements.len());
-                for e in elements {
-                    checked_elems.push(check_val(e, ty, funcs, vars, arrays)?);
-                }
-                let id = array_table.push(());
-                arrays.insert(
-                    name.clone(),
-                    ArrayInfo {
-                        reference: ArrayRef::Global(id),
-                        elem_ty: ty,
-                    },
-                );
-                out.push(Stmt::InitArray {
-                    id,
-                    elem_ty: ty,
-                    elements: checked_elems,
-                });
-            }
-            parse::Stmt::Let {
-                name,
-                name_at,
-                ty,
-                value,
-            } => {
-                out.push(bind_var(
-                    name,
-                    *name_at,
-                    *ty,
-                    value,
-                    Mutability::Let,
-                    funcs,
-                    frame,
-                    vars,
-                    arrays,
-                    allow_lib_public,
-                    tracker,
-                )?);
-            }
-            parse::Stmt::Assign {
-                name,
-                name_at,
-                value,
-            } => {
-                let info = vars.get(name).copied().ok_or_else(|| Refusal::UnknownName {
-                    name: name.clone(),
-                    at: *name_at,
-                })?;
-                if info.mutability == Mutability::Const {
-                    return Err(Refusal::AssignToConst {
-                        name: name.clone(),
-                        at: *name_at,
-                    });
-                }
-                tracker.assigned.insert(info.var);
-                out.push(Stmt::Assign(
-                    info.var,
-                    check_val(value, info.ty, funcs, vars, arrays)?,
-                ));
-            }
-            parse::Stmt::StoreIndex {
-                array,
-                array_at,
-                index,
-                value,
-                at: _,
-            } => {
-                let info = lookup_array(array, *array_at, arrays)?;
-                let idx = check_val(
-                    index,
-                    ScalarType::Int(IntegerType::I64),
-                    funcs,
-                    vars,
-                    arrays,
-                )?;
-                let val = check_val(value, info.elem_ty, funcs, vars, arrays)?;
-                out.push(Stmt::ArraySet {
-                    array: info.reference,
-                    elem_ty: info.elem_ty,
-                    index: idx,
-                    value: val,
-                });
-            }
-            parse::Stmt::Push {
-                array,
-                array_at,
-                value,
-                at: _,
-            } => {
-                let info = lookup_array(array, *array_at, arrays)?;
-                let val = check_val(value, info.elem_ty, funcs, vars, arrays)?;
-                out.push(Stmt::ArrayPush {
-                    array: info.reference,
-                    elem_ty: info.elem_ty,
-                    value: val,
-                });
-            }
-            parse::Stmt::While {
-                cond,
-                cond_at,
-                body,
-            } => {
-                let checked_cond = check_bool(cond, funcs, vars, arrays, *cond_at)?;
-                let mut inner_vars = vars.clone();
-                let mut inner_arrays = arrays.clone();
-                let checked_body = check_stmts(
-                    body,
-                    funcs,
-                    frame,
-                    &mut inner_vars,
-                    array_table,
-                    &mut inner_arrays,
-                    in_func,
-                    true,
-                    allow_lib_public,
-                    tracker,
-                )?;
-                out.push(Stmt::While {
-                    cond: checked_cond,
-                    body: checked_body,
-                });
-            }
-            parse::Stmt::ForRange {
-                name,
-                name_at,
-                lo,
-                hi,
-                body,
-            } => {
-                ensure_fresh_name(name, *name_at, vars, arrays, funcs, allow_lib_public)?;
-                let (scalar_ty, checked_lo, checked_hi) = check_pair(lo, hi, funcs, vars, arrays)?;
-                let ty = match scalar_ty {
-                    ScalarType::Int(t) => t,
-                    ScalarType::F64 => return Err(Refusal::RangeF64Bounds { at: expr_pos(lo) }),
-                };
-                let cur = frame.mint(scalar_ty);
-                let end = frame.mint(scalar_ty);
-                let mut inner_vars = vars.clone();
-                inner_vars.insert(
-                    name.clone(),
-                    VarInfo {
-                        var: cur,
-                        ty: scalar_ty,
-                        mutability: Mutability::Const,
-                    },
-                );
-                let mut inner_arrays = arrays.clone();
-                let checked_body = check_stmts(
-                    body,
-                    funcs,
-                    frame,
-                    &mut inner_vars,
-                    array_table,
-                    &mut inner_arrays,
-                    in_func,
-                    true,
-                    allow_lib_public,
-                    tracker,
-                )?;
-                out.push(Stmt::ForRange {
-                    index: cur,
-                    end,
-                    ty,
-                    lo: checked_lo,
-                    hi: checked_hi,
-                    body: checked_body,
-                });
-            }
-            parse::Stmt::If {
-                cond,
-                cond_at,
-                then_body,
-                else_body,
-            } => {
-                let checked_cond = check_bool(cond, funcs, vars, arrays, *cond_at)?;
-                let mut then_vars = vars.clone();
-                let mut then_arrays = arrays.clone();
-                let checked_then = check_stmts(
-                    then_body,
-                    funcs,
-                    frame,
-                    &mut then_vars,
-                    array_table,
-                    &mut then_arrays,
-                    in_func,
-                    in_loop,
-                    allow_lib_public,
-                    tracker,
-                )?;
-                let mut else_vars = vars.clone();
-                let mut else_arrays = arrays.clone();
-                let checked_else = check_stmts(
-                    else_body,
-                    funcs,
-                    frame,
-                    &mut else_vars,
-                    array_table,
-                    &mut else_arrays,
-                    in_func,
-                    in_loop,
-                    allow_lib_public,
-                    tracker,
-                )?;
-                out.push(Stmt::If {
-                    cond: checked_cond,
-                    then_body: checked_then,
-                    else_body: checked_else,
-                });
-            }
-            parse::Stmt::Expect {
-                rel,
-                left,
-                right,
-                at,
-            } => {
-                let (ty, cl, cr) = check_pair(left, right, funcs, vars, arrays)?;
-                out.push(Stmt::Expect {
-                    rel: *rel,
-                    ty,
-                    left: cl,
-                    right: cr,
-                    line: at.line,
-                    column: at.column,
-                });
-            }
-            parse::Stmt::Return { value, at } => match (in_func, value) {
-                (None, _) => return Err(Refusal::ReturnAtTopLevel { at: *at }),
-                (Some(None), None) => out.push(Stmt::Return(None)),
-                (Some(None), Some(_)) => return Err(Refusal::ReturnValueInVoid { at: *at }),
-                (Some(Some(_)), None) => return Err(Refusal::MissingReturnValue { at: *at }),
-                (Some(Some(ret_ty)), Some(expr)) => {
-                    out.push(Stmt::Return(Some(check_val(
-                        expr, ret_ty, funcs, vars, arrays,
-                    )?)));
-                }
+                mutability,
             },
-            parse::Stmt::CallStmt {
-                name,
-                name_at,
-                args,
-            } if name == "line" => {
-                if args.len() != 4 {
-                    return Err(Refusal::WrongArgumentCount {
-                        name: name.clone(),
-                        expected: 4,
-                        found: args.len(),
-                        at: *name_at,
+        );
+        Ok(Stmt::Bind(var, checked))
+    }
+
+    fn check_child_block(
+        &mut self,
+        stmts: &[parse::Stmt],
+        in_loop: bool,
+        extra_var: Option<(String, VarInfo)>,
+    ) -> Result<Vec<Stmt>, Refusal> {
+        let mut child_vars = self.vars.clone();
+        if let Some((name, info)) = extra_var {
+            child_vars.insert(name, info);
+        }
+        let mut child_arrays = self.arrays.clone();
+        let mut child = CheckCtx {
+            funcs: self.funcs,
+            frame: self.frame.reborrow(),
+            vars: &mut child_vars,
+            array_table: self.array_table,
+            arrays: &mut child_arrays,
+            in_func: self.in_func,
+            in_loop: self.in_loop || in_loop,
+            allow_lib_public: self.allow_lib_public,
+            tracker: self.tracker,
+        };
+        child.check_stmts(stmts)
+    }
+
+    pub(crate) fn check_stmts(&mut self, stmts_in: &[parse::Stmt]) -> Result<Vec<Stmt>, Refusal> {
+        let mut out = Vec::with_capacity(stmts_in.len());
+        let mut terminated = false;
+        for stmt in stmts_in {
+            if terminated {
+                return Err(Refusal::UnreachableCode { at: stmt_pos(stmt) });
+            }
+            let start_len = out.len();
+            match stmt {
+                parse::Stmt::Const {
+                    name,
+                    name_at,
+                    ty,
+                    value,
+                } => {
+                    out.push(self.bind_var(name, *name_at, *ty, value, Mutability::Const)?);
+                }
+                parse::Stmt::ConstArray {
+                    name,
+                    name_at,
+                    elem_ty,
+                    elements,
+                } => {
+                    if self.in_func.is_some() || self.in_loop {
+                        return Err(Refusal::ArrayOutsideTopLevel { at: *name_at });
+                    }
+                    self.ensure_fresh(name, *name_at)?;
+                    let ty = *elem_ty;
+                    let mut checked_elems = Vec::with_capacity(elements.len());
+                    for e in elements {
+                        checked_elems.push(check_val(e, ty, self.env())?);
+                    }
+                    let id = self.array_table.push(());
+                    self.arrays.insert(
+                        name.clone(),
+                        ArrayInfo {
+                            reference: ArrayRef::Global(id),
+                            elem_ty: ty,
+                        },
+                    );
+                    out.push(Stmt::InitArray {
+                        id,
+                        elem_ty: ty,
+                        elements: checked_elems,
                     });
                 }
-                let f64_ty = ScalarType::F64;
-                let x1 = check_val(&args[0], f64_ty, funcs, vars, arrays)?;
-                let y1 = check_val(&args[1], f64_ty, funcs, vars, arrays)?;
-                let x2 = check_val(&args[2], f64_ty, funcs, vars, arrays)?;
-                let y2 = check_val(&args[3], f64_ty, funcs, vars, arrays)?;
-                out.push(Stmt::Line { x1, y1, x2, y2 });
-            }
-            parse::Stmt::CallStmt {
-                name,
-                name_at,
-                args,
-            } => {
-                let sig = funcs
-                    .get(name)
-                    .ok_or_else(|| Refusal::UnknownFunction {
+                parse::Stmt::Let {
+                    name,
+                    name_at,
+                    ty,
+                    value,
+                } => {
+                    out.push(self.bind_var(name, *name_at, *ty, value, Mutability::Let)?);
+                }
+                parse::Stmt::Assign {
+                    name,
+                    name_at,
+                    value,
+                } => {
+                    let info = self.vars.get(name).copied().ok_or_else(|| {
+                        Refusal::UnknownName {
+                            name: name.clone(),
+                            at: *name_at,
+                        }
+                    })?;
+                    if info.mutability == Mutability::Const {
+                        return Err(Refusal::AssignToConst {
+                            name: name.clone(),
+                            at: *name_at,
+                        });
+                    }
+                    self.tracker.assigned.insert(info.var);
+                    let checked = check_val(value, info.ty, self.env())?;
+                    out.push(Stmt::Assign(info.var, checked));
+                }
+                parse::Stmt::StoreIndex {
+                    array,
+                    array_at,
+                    index,
+                    value,
+                    at: _,
+                } => {
+                    let env = self.env();
+                    let info = env.lookup_array(array, *array_at)?;
+                    let idx = check_val(index, ScalarType::Int(IntegerType::I64), env)?;
+                    let val = check_val(value, info.elem_ty, env)?;
+                    out.push(Stmt::ArraySet {
+                        array: info.reference,
+                        elem_ty: info.elem_ty,
+                        index: idx,
+                        value: val,
+                    });
+                }
+                parse::Stmt::Push {
+                    array,
+                    array_at,
+                    value,
+                    at: _,
+                } => {
+                    let env = self.env();
+                    let info = env.lookup_array(array, *array_at)?;
+                    let val = check_val(value, info.elem_ty, env)?;
+                    out.push(Stmt::ArrayPush {
+                        array: info.reference,
+                        elem_ty: info.elem_ty,
+                        value: val,
+                    });
+                }
+                parse::Stmt::While {
+                    cond,
+                    cond_at,
+                    body,
+                } => {
+                    let checked_cond = check_bool(cond, self.env(), *cond_at)?;
+                    let checked_body = self.check_child_block(body, true, None)?;
+                    out.push(Stmt::While {
+                        cond: checked_cond,
+                        body: checked_body,
+                    });
+                }
+                parse::Stmt::ForRange {
+                    name,
+                    name_at,
+                    lo,
+                    hi,
+                    body,
+                } => {
+                    self.ensure_fresh(name, *name_at)?;
+                    let (scalar_ty, checked_lo, checked_hi) = check_pair(lo, hi, self.env())?;
+                    let ty = match scalar_ty {
+                        ScalarType::Int(t) => t,
+                        ScalarType::F64 => {
+                            return Err(Refusal::RangeF64Bounds { at: expr_pos(lo) });
+                        }
+                    };
+                    let cur = self.frame.mint(scalar_ty);
+                    let end = self.frame.mint(scalar_ty);
+                    let loop_var = (
+                        name.clone(),
+                        VarInfo {
+                            var: cur,
+                            ty: scalar_ty,
+                            mutability: Mutability::Const,
+                        },
+                    );
+                    let checked_body = self.check_child_block(body, true, Some(loop_var))?;
+                    out.push(Stmt::ForRange {
+                        index: cur,
+                        end,
+                        ty,
+                        lo: checked_lo,
+                        hi: checked_hi,
+                        body: checked_body,
+                    });
+                }
+                parse::Stmt::If {
+                    cond,
+                    cond_at,
+                    then_body,
+                    else_body,
+                } => {
+                    let checked_cond = check_bool(cond, self.env(), *cond_at)?;
+                    let checked_then = self.check_child_block(then_body, false, None)?;
+                    let checked_else = self.check_child_block(else_body, false, None)?;
+                    out.push(Stmt::If {
+                        cond: checked_cond,
+                        then_body: checked_then,
+                        else_body: checked_else,
+                    });
+                }
+                parse::Stmt::Expect {
+                    rel,
+                    left,
+                    right,
+                    at,
+                } => {
+                    let (ty, cl, cr) = check_pair(left, right, self.env())?;
+                    out.push(Stmt::Expect {
+                        rel: *rel,
+                        ty,
+                        left: cl,
+                        right: cr,
+                        line: at.line,
+                        column: at.column,
+                    });
+                }
+                parse::Stmt::Return { value, at } => match (self.in_func, value) {
+                    (None, _) => return Err(Refusal::ReturnAtTopLevel { at: *at }),
+                    (Some(None), None) => out.push(Stmt::Return(None)),
+                    (Some(None), Some(_)) => return Err(Refusal::ReturnValueInVoid { at: *at }),
+                    (Some(Some(_)), None) => return Err(Refusal::MissingReturnValue { at: *at }),
+                    (Some(Some(ret_ty)), Some(expr)) => {
+                        out.push(Stmt::Return(Some(check_val(expr, ret_ty, self.env())?)));
+                    }
+                },
+                parse::Stmt::CallStmt {
+                    name,
+                    name_at,
+                    args,
+                } if name == "line" => {
+                    if args.len() != 4 {
+                        return Err(Refusal::WrongArgumentCount {
+                            name: name.clone(),
+                            expected: 4,
+                            found: args.len(),
+                            at: *name_at,
+                        });
+                    }
+                    let env = self.env();
+                    let f64_ty = ScalarType::F64;
+                    let x1 = check_val(&args[0], f64_ty, env)?;
+                    let y1 = check_val(&args[1], f64_ty, env)?;
+                    let x2 = check_val(&args[2], f64_ty, env)?;
+                    let y2 = check_val(&args[3], f64_ty, env)?;
+                    out.push(Stmt::Line { x1, y1, x2, y2 });
+                }
+                parse::Stmt::CallStmt {
+                    name,
+                    name_at,
+                    args,
+                } => {
+                    let sig = self.funcs.get(name).ok_or_else(|| Refusal::UnknownFunction {
                         name: name.clone(),
                         at: *name_at,
                     })?;
-                if sig.ret_ty.is_some() {
-                    return Err(Refusal::NonVoidAsStatement {
-                        name: name.clone(),
-                        at: *name_at,
+                    if sig.ret_ty.is_some() {
+                        return Err(Refusal::NonVoidAsStatement {
+                            name: name.clone(),
+                            at: *name_at,
+                        });
+                    }
+                    let checked_args = check_args(name, *name_at, sig, args, self.env())?;
+                    out.push(Stmt::CallVoid {
+                        func: sig.id,
+                        args: checked_args,
                     });
                 }
-                let checked_args = check_args(name, *name_at, sig, args, funcs, vars, arrays)?;
-                out.push(Stmt::CallVoid {
-                    func: sig.id,
-                    args: checked_args,
-                });
-            }
-            parse::Stmt::Print { value, newline } => {
-                let ty = infer_scalar_type(value, funcs, vars, arrays).ok_or_else(|| {
-                    Refusal::ExpectedInt {
+                parse::Stmt::Print { value, newline } => {
+                    let env = self.env();
+                    let ty = infer_scalar_type(value, env).ok_or_else(|| Refusal::ExpectedInt {
                         at: expr_pos(value),
-                    }
-                })?;
-                out.push(Stmt::Print {
-                    value: check_val(value, ty, funcs, vars, arrays)?,
-                    newline: *newline,
-                });
+                    })?;
+                    out.push(Stmt::Print {
+                        value: check_val(value, ty, env)?,
+                        newline: *newline,
+                    });
+                }
+            }
+            if always_returns(&out[start_len..]) {
+                terminated = true;
             }
         }
-        if always_returns(&out[start_len..]) {
-            terminated = true;
-        }
+        Ok(out)
     }
-    Ok(out)
 }

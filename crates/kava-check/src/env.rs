@@ -45,11 +45,37 @@ pub(crate) enum Frame<'a> {
 }
 
 impl Frame<'_> {
+    pub(crate) fn reborrow(&mut self) -> Frame<'_> {
+        match self {
+            Frame::Global(t) => Frame::Global(t),
+            Frame::Local(t) => Frame::Local(t),
+        }
+    }
+
     pub(crate) fn mint(&mut self, ty: ScalarType) -> Var {
         match self {
             Frame::Global(t) => Var::Global(t.push(ty)),
             Frame::Local(t) => Var::Local(t.push(ty)),
         }
+    }
+}
+
+#[derive(Copy, Clone)]
+pub(crate) struct ExprEnv<'a> {
+    pub(crate) funcs: &'a BTreeMap<String, FuncSig>,
+    pub(crate) vars: &'a BTreeMap<String, VarInfo>,
+    pub(crate) arrays: &'a BTreeMap<String, ArrayInfo>,
+}
+
+impl ExprEnv<'_> {
+    pub(crate) fn lookup_array(&self, name: &str, at: Position) -> Result<ArrayInfo, Refusal> {
+        self.arrays
+            .get(name)
+            .copied()
+            .ok_or_else(|| Refusal::ExpectedArray {
+                name: name.to_owned(),
+                at,
+            })
     }
 }
 
@@ -76,17 +102,6 @@ pub(crate) fn expr_pos(expr: &parse::Expr) -> Position {
         | parse::Expr::Index { at, .. }
         | parse::Expr::Length { at, .. } => *at,
     }
-}
-
-pub(crate) fn lookup_array(
-    name: &str,
-    at: Position,
-    arrays: &BTreeMap<String, ArrayInfo>,
-) -> Result<ArrayInfo, Refusal> {
-    arrays.get(name).copied().ok_or_else(|| Refusal::ExpectedArray {
-        name: name.to_owned(),
-        at,
-    })
 }
 
 pub(crate) fn is_reserved_name(name: &str) -> bool {

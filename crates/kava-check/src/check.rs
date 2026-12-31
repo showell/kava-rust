@@ -11,7 +11,7 @@ use crate::ir::{
     ParamSlot, Var,
 };
 use crate::refusal::Refusal;
-use crate::stmt::{always_returns, check_stmts, LetTracker};
+use crate::stmt::{always_returns, CheckCtx, LetTracker};
 
 pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
     if program.items.is_empty() {
@@ -41,19 +41,18 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
         let is_lib = item_idx < lib_count;
         match item {
             parse::TopItem::Stmt(stmt) => {
-                let mut global_frame = Frame::Global(&mut global_table);
-                let mut one = check_stmts(
-                    std::slice::from_ref(stmt),
-                    &func_names,
-                    &mut global_frame,
-                    &mut global_vars,
-                    &mut array_table,
-                    &mut global_arrays,
-                    None,
-                    false,
-                    is_lib,
-                    &mut global_tracker,
-                )?;
+                let mut ctx = CheckCtx {
+                    funcs: &func_names,
+                    frame: Frame::Global(&mut global_table),
+                    vars: &mut global_vars,
+                    array_table: &mut array_table,
+                    arrays: &mut global_arrays,
+                    in_func: None,
+                    in_loop: false,
+                    allow_lib_public: is_lib,
+                    tracker: &mut global_tracker,
+                };
+                let mut one = ctx.check_stmts(std::slice::from_ref(stmt))?;
                 stmts.append(&mut one);
             }
             parse::TopItem::Func(f) => {
@@ -132,20 +131,19 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                         }
                     }
                 }
-                let mut frame = Frame::Local(&mut locals);
                 let mut func_tracker = LetTracker::new();
-                let body = check_stmts(
-                    &f.body,
-                    &func_names,
-                    &mut frame,
-                    &mut local_vars,
-                    &mut array_table,
-                    &mut func_arrays,
-                    Some(ret_ty),
-                    false,
-                    is_lib,
-                    &mut func_tracker,
-                )?;
+                let mut ctx = CheckCtx {
+                    funcs: &func_names,
+                    frame: Frame::Local(&mut locals),
+                    vars: &mut local_vars,
+                    array_table: &mut array_table,
+                    arrays: &mut func_arrays,
+                    in_func: Some(ret_ty),
+                    in_loop: false,
+                    allow_lib_public: is_lib,
+                    tracker: &mut func_tracker,
+                };
+                let body = ctx.check_stmts(&f.body)?;
                 if ret_ty.is_some() && !always_returns(&body) {
                     return Err(Refusal::MissingReturn {
                         name: f.name.clone(),
