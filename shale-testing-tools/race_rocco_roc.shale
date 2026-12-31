@@ -1,8 +1,8 @@
 -- race_rocco_roc.shale: manual rocco race comparing kava-rust x86 against Roc
 -- (and OCaml kava x86 when its built binary is present).
 --
--- Keeps gate.shale standalone: only this manual script reads ../kava for
--- rocco.roc and the optional kava.exe.
+-- Keeps gate.shale standalone: uses kava-rust's own fair capability-equivalent
+-- Roc twin (only the optional OCaml kava.exe comparison reads ../kava).
 --
 --   cd ~/showell_repos/kava-rust && shale shale-testing-tools/race_rocco_roc.shale
 --   ... rounds=60000 runs=3 cg_rounds=1000 ocaml=1 settle=1
@@ -13,7 +13,7 @@ const KAVA_RUST_BIN = "target/debug/kava-rust"
 const OCAML_KAVA_BIN = "repos:kava/_build/default/command_line_tools/kava.exe"
 const ROCCO_SOURCE = "kava-programs/rocco.kava"
 const ROCCO_ROUNDS_LINE = "const ROUNDS: i64 = 40;"
-const ROC_SOURCE = "repos:kava/kava_programs/benchmarks/rocco.roc"
+const ROC_SOURCE = "roc-benchmark-twins/rocco.roc"
 const ROC_BIN = "tools:roc-0.1.0_RC1/roc"
 const FULL_ROUNDS = 60000
 const FULL_CHECKSUM = "-42564921633626"
@@ -91,7 +91,7 @@ function build_contestants(dir, rounds, include_ocaml, roc_out)
     must(run({real(OCAML_KAVA_BIN), "x86", real(src), oc_out}, {timeout_ms = 60000, tail = 20, want = "race: compile rocco with OCaml kava"}))
     push(cs, {name = "kava-ocaml-x86", argv = {oc_out}, want = "race: OCaml kava x86 rocco"})
   end
-  push(cs, {name = "roc", argv = {roc_out, "" .. rounds, "63", "1000"}, want = "race: Roc rocco"})
+  push(cs, {name = "roc", argv = {roc_out, "" .. rounds}, want = "race: Roc rocco"})
   return cs
 end
 
@@ -129,7 +129,7 @@ must(run({real(ROC_BIN), "build", "--opt=speed", "--output=" .. roc_out, real(RO
 local cs = build_contestants(work, rounds, include_ocaml, roc_out)
 local wanted = FULL_CHECKSUM
 if rounds ~= FULL_ROUNDS then
-  local r = must(run({roc_out, "" .. rounds, "63", "1000"}, {timeout_ms = TIMEOUT_MS, whole = 10000, want = "race: Roc checksum oracle"}))
+  local r = must(run({roc_out, "" .. rounds}, {timeout_ms = TIMEOUT_MS, whole = 10000, want = "race: Roc checksum oracle"}))
   wanted = first_line(r.out)
 end
 print("=== rocco race: " .. rounds .. " rounds, checksum " .. wanted .. ", " .. runs .. " interleaved run(s) ===")

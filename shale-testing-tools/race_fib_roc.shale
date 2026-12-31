@@ -1,8 +1,8 @@
 -- race_fib_roc.shale: manual fib race comparing kava-rust x86 against Roc
 -- (and OCaml kava x86 when its built binary is present).
 --
--- Keeps gate.shale standalone: only this manual script reads ../kava for
--- fibonacci_bignum.roc, verify_fibonacci.js, and the optional kava.exe.
+-- Keeps gate.shale standalone: uses kava-rust's own fair Roc twin and JS
+-- oracle (only the optional OCaml kava.exe comparison reads ../kava).
 --
 --   cd ~/showell_repos/kava-rust && shale shale-testing-tools/race_fib_roc.shale
 --   ... n=740000 rounds=1 aa_n=0 cg_n=0
@@ -20,9 +20,9 @@ const KAVA_RUST_BIN = "target/debug/kava-rust"
 const OCAML_KAVA_BIN = "repos:kava/_build/default/command_line_tools/kava.exe"
 const FIB_SOURCE = "kava-programs/fibonacci_bignum.kava"
 const FIB_STEPS = "steps(lo, hi, 999);"
-const ROC_SOURCE = "repos:kava/kava_programs/benchmarks/fibonacci_bignum.roc"
+const ROC_SOURCE = "roc-benchmark-twins/fibonacci_bignum.roc"
 const ROC_BIN = "tools:roc-0.1.0_RC1/roc"
-const ORACLE_JS = "repos:kava/benchmark_tools/verify_fibonacci.js"
+const ORACLE_JS = "shale-testing-tools/verify_fibonacci.js"
 const TIMEOUT_MS = 600000
 const SETTLE_PERCENT = 10
 const SETTLE_MEDIANS = 4

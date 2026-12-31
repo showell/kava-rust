@@ -9,7 +9,7 @@
 const KAVA_RUST_BIN = "target/debug/kava-rust"
 const OCAML_KAVA_BIN = "repos:kava/_build/default/command_line_tools/kava.exe"
 const ROC_BIN = "tools:roc-0.1.0_RC1/roc"
-const NODE_HOST = "repos:kava/benchmark_tools/wasm_under_node.mjs"
+const NODE_HOST = "shale-testing-tools/wasm_under_node.mjs"
 const TIMEOUT_MS = 600000
 
 function first_line(text)
@@ -78,7 +78,7 @@ if only == "all" or only == "fib_wasm" then
   create(src, replace_once("fibonacci_bignum.kava", read("kava-programs/fibonacci_bignum.kava"), "steps(lo, hi, 999);", "steps(lo, hi, 299999);"))
   local kr_wasm = real(work) .. "/fib_kr.wasm"
   must(run({real(KAVA_RUST_BIN), "wasm", real(src), kr_wasm}, {timeout_ms = 60000, tail = 20, want = "bench: compile fib wasm"}))
-  local want = first_line(must(run({"node", real("repos:kava/benchmark_tools/verify_fibonacci.js"), "300000"}, {timeout_ms = 60000, whole = 4000000, want = "bench: fib oracle"})).out)
+  local want = first_line(must(run({"node", real("shale-testing-tools/verify_fibonacci.js"), "300000"}, {timeout_ms = 60000, whole = 4000000, want = "bench: fib oracle"})).out)
   wasm_run_both("kava-rust-wasm", kr_wasm, runs, want)
   if exists(OCAML_KAVA_BIN) then
     local oc_wasm = real(work) .. "/fib_oc.wasm"
@@ -97,8 +97,8 @@ if only == "all" or only == "cross" then
   must(run({real(KAVA_RUST_BIN), "x86", real(src), kr_x86}, {timeout_ms = 60000, tail = 20, want = "bench: compile cross x86"}))
   must(run({real(KAVA_RUST_BIN), "wasm", real(src), kr_wasm}, {timeout_ms = 60000, tail = 20, want = "bench: compile cross wasm"}))
   local roc_bin = real(work) .. "/cross_roc"
-  must(run({real(ROC_BIN), "build", "--opt=speed", "--output=" .. roc_bin, real("repos:kava/kava_programs/benchmarks/cross_scratch_arrays.roc")}, {timeout_ms = TIMEOUT_MS, tail = 40, want = "bench: build cross roc"}))
-  local want = first_line(must(run({roc_bin, "600000", "1000"}, {timeout_ms = TIMEOUT_MS, whole = 10000, want = "bench: cross roc oracle"})).out)
+  must(run({real(ROC_BIN), "build", "--opt=speed", "--output=" .. roc_bin, real("roc-benchmark-twins/cross_scratch_arrays.roc")}, {timeout_ms = TIMEOUT_MS, tail = 40, want = "bench: build cross roc"}))
+  local want = first_line(must(run({roc_bin, "600000"}, {timeout_ms = TIMEOUT_MS, whole = 10000, want = "bench: cross roc oracle"})).out)
   print("  checksum=" .. want)
   time_runs("kava-rust-x86", {kr_x86}, runs, want)
   wasm_run_both("kava-rust-wasm", kr_wasm, runs, want)
@@ -110,7 +110,7 @@ if only == "all" or only == "cross" then
     time_runs("kava-ocaml-x86", {oc_x86}, runs, want)
     wasm_run_both("kava-ocaml-wasm", oc_wasm, runs, want)
   end
-  time_runs("roc", {roc_bin, "600000", "1000"}, runs, want)
+  time_runs("roc", {roc_bin, "600000"}, runs, want)
 end
 
 -- 4. range_loop_two_arrays (300,000 sweeps) on x86 + wasm

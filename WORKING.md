@@ -42,7 +42,7 @@ built column or measured benchmark forces it.
 
 **Clear, descriptive directory names.** Name folders specifically for
 what they hold (`kava-programs/`, `expected-pascal/`,
-`shale-testing-tools/`).
+`roc-benchmark-twins/`, `shale-testing-tools/`).
 
 ## 3. Architecture and Rust rules
 
@@ -112,15 +112,17 @@ Current measured timings (`63a85f8`, 2-core box, **435 programs / 1,581 runs / 7
 - `shale shale-testing-tools/bench_fib.shale [k=10000]` — timing
   harness for `fibonacci_bignum`.
 - `shale shale-testing-tools/race_fib_roc.shale` — manual interleaved
-  CPU-1 race + Callgrind `Ir`/`Bc`/`Bcm` comparison against Roc
-  (`--opt=speed`) and OCaml `kava` x86 (reads `../kava`; `gate.shale`
-  stays standalone).
+  CPU-1 race + Callgrind `Ir`/`Bc`/`Bcm` comparison against `kava-rust`'s
+  own fair Roc twin (`roc-benchmark-twins/fibonacci_bignum.roc`, `--opt=speed`)
+  and optional OCaml `kava` x86.
 - `shale shale-testing-tools/race_rocco_roc.shale` — manual interleaved
   CPU-1 `rocco` race (60,000 rounds, checksum `-42564921633626`) +
-  Callgrind comparison against OCaml `kava` x86 and `rocco.roc`.
+  Callgrind comparison against `roc-benchmark-twins/rocco.roc` (fair
+  capability-equivalent twin) and optional OCaml `kava` x86.
 - `shale shale-testing-tools/race_wasm_and_micro.shale` — Wasm (`wasmtime`
-  and V8) + micro-benchmark (`cross_scratch_arrays`, `range_loop_two_arrays`)
-  comparison against OCaml `kava` and Roc.
+  and V8 via `shale-testing-tools/wasm_under_node.mjs`) + micro-benchmark
+  (`cross_scratch_arrays`, `range_loop_two_arrays`) comparison against
+  `roc-benchmark-twins/cross_scratch_arrays.roc` and optional OCaml `kava`.
 
 Phase 4–5 `bench_fib.shale` progression at `F(50,000)` (1,493 limbs):
 
