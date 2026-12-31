@@ -214,6 +214,56 @@ mod tests {
     }
 
     #[test]
+    fn fails_broken_on_out_of_range_enum_tag_and_string_handle() {
+        use kava_lower::{LowerProgram, Op, Stmt, ValueFmt, ValueId};
+        use kava_vocab::{Id, ScalarType};
+
+        let bad_enum_print = LowerProgram {
+            enum_tables: vec![vec!["E.A".to_owned(), "E.B".to_owned()]],
+            strings: vec![],
+            global_types: vec![],
+            array_count: 0,
+            funcs: vec![],
+            main_value_types: vec![ScalarType::Int(IntegerType::U8)],
+            stmts: vec![
+                Stmt::Def(ValueId::from_index(0), Op::ConstBits(5)),
+                Stmt::Print {
+                    fmt: ValueFmt::Enum(0),
+                    value: ValueId::from_index(0),
+                    newline: true,
+                },
+            ],
+        };
+        let bytes = emit(&bad_enum_print);
+        assert!(matches!(
+            execute(&bytes, &mut |_| {}),
+            Ok(Outcome::Broken(_))
+        ));
+
+        let bad_str_print = LowerProgram {
+            enum_tables: vec![],
+            strings: vec!["only".to_owned()],
+            global_types: vec![],
+            array_count: 0,
+            funcs: vec![],
+            main_value_types: vec![ScalarType::Int(IntegerType::U64)],
+            stmts: vec![
+                Stmt::Def(ValueId::from_index(0), Op::ConstBits(99)),
+                Stmt::Print {
+                    fmt: ValueFmt::String,
+                    value: ValueId::from_index(0),
+                    newline: true,
+                },
+            ],
+        };
+        let bytes = emit(&bad_str_print);
+        assert!(matches!(
+            execute(&bytes, &mut |_| {}),
+            Ok(Outcome::Broken(_))
+        ));
+    }
+
+    #[test]
     fn handles_signed_least_rem_and_div_by_zero() {
         assert_eq!(
             IntegerType::I64.eval_binary(BinOp::Rem, i64::MIN as u64, (-1i64) as u64),

@@ -120,6 +120,10 @@ fn main() {
                     let _ = io::stderr().write_all(msg.as_bytes());
                     process::exit(REFUSED_STATUS);
                 }
+                Ok(kava_vm::Outcome::Broken(msg)) => {
+                    let _ = writeln!(io::stderr(), "kava-rust: {path}: {msg}");
+                    process::exit(UNDECODABLE_STATUS);
+                }
             }
         }
         _ => usage(),

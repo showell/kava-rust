@@ -10,13 +10,10 @@ use kava_vocab::{
     FAILURE_STATUS, HEAP_BUDGET, LIMBS_OF_ANY_F64, Trap,
 };
 
-fn pascal_string(s: &str) -> String {
-    if s.is_empty() {
-        return "''".to_owned();
-    }
-    let mut out = String::with_capacity(s.len() + 8);
+fn pascal_string_chunk(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() + 8);
     let mut quoted = false;
-    for b in s.bytes() {
+    for &b in bytes {
         if (32..127).contains(&b) {
             if !quoted {
                 out.push('\'');
@@ -39,6 +36,23 @@ fn pascal_string(s: &str) -> String {
         out.push('\'');
     }
     out
+}
+
+fn pascal_string(s: &str) -> String {
+    if s.is_empty() {
+        return "''".to_owned();
+    }
+    // Free Pascal caps individual string literal tokens at 255 characters.
+    const MAX_CHUNK: usize = 200;
+    let bytes = s.as_bytes();
+    if bytes.len() <= MAX_CHUNK {
+        return pascal_string_chunk(bytes);
+    }
+    bytes
+        .chunks(MAX_CHUNK)
+        .map(pascal_string_chunk)
+        .collect::<Vec<_>>()
+        .join(" + ")
 }
 
 fn bits(v: u64) -> String {
@@ -592,5 +606,8 @@ mod tests {
     fn escapes_pascal_strings_and_newlines() {
         assert_eq!(pascal_string("it's\n"), "'it''s'#10");
         assert_eq!(pascal_string(""), "''");
+        let long = "a".repeat(260);
+        let emitted = pascal_string(&long);
+        assert!(emitted.contains(" + "), "long literal must split for FPC: {emitted}");
     }
 }

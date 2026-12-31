@@ -275,6 +275,13 @@ impl BoundsState {
             .retain(|v, _| !matches!(v, Var::Global(_)));
     }
 
+    fn invalidate_array(&mut self, array: ArrayRef) {
+        self.len_vals.retain(|_, a| *a != array);
+        self.len_vars.retain(|_, a| *a != array);
+        self.proven_index_vals.retain(|_, a| *a != array);
+        self.proven_index_vars.retain(|_, a| *a != array);
+    }
+
     fn invalidate_mutated(&mut self, mutated: &BTreeSet<Var>, has_call: bool) {
         for v in mutated {
             self.nonneg_vars.remove(v);
@@ -285,6 +292,14 @@ impl BoundsState {
             self.invalidate_globals();
         }
     }
+}
+
+fn invalidate_reinit_arrays(stmts: &[Stmt], state: &mut BoundsState) {
+    visit_stmts(stmts, &mut |stmt| {
+        if let Stmt::InitArray { id, .. } = stmt {
+            state.invalidate_array(ArrayRef::Global(*id));
+        }
+    });
 }
 
 /// Detects an `i64` range loop `cur < limit.length` (via `end = limit.length`
@@ -494,6 +509,8 @@ fn analyze_stmts(stmts: &mut [Stmt], value_types: &[ScalarType], state: &mut Bou
                 collect_mutations(then_stmts, &mut mutated, &mut has_call);
                 collect_mutations(else_stmts, &mut mutated, &mut has_call);
                 state.invalidate_mutated(&mutated, has_call);
+                invalidate_reinit_arrays(then_stmts, state);
+                invalidate_reinit_arrays(else_stmts, state);
             }
             Stmt::While {
                 cond_stmts,
@@ -511,6 +528,8 @@ fn analyze_stmts(stmts: &mut [Stmt], value_types: &[ScalarType], state: &mut Bou
 
                 let mut inner = state.clone();
                 inner.invalidate_mutated(&mutated, has_call);
+                invalidate_reinit_arrays(cond_stmts, &mut inner);
+                invalidate_reinit_arrays(body, &mut inner);
                 analyze_stmts(cond_stmts, value_types, &mut inner.clone());
 
                 if let Some(rb) = rb {
@@ -521,9 +540,13 @@ fn analyze_stmts(stmts: &mut [Stmt], value_types: &[ScalarType], state: &mut Bou
 
                 *facts = analyze_loop(cond_stmts, body, rb);
                 state.invalidate_mutated(&mutated, has_call);
+                invalidate_reinit_arrays(cond_stmts, state);
+                invalidate_reinit_arrays(body, state);
             }
-            Stmt::InitArray { .. }
-            | Stmt::ArrayPush { .. }
+            Stmt::InitArray { id, .. } => {
+                state.invalidate_array(ArrayRef::Global(*id));
+            }
+            Stmt::ArrayPush { .. }
             | Stmt::Expect { .. }
             | Stmt::Return(_)
             | Stmt::Print { .. }

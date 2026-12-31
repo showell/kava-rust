@@ -6,12 +6,14 @@ mod fold;
 mod inline;
 mod ir;
 mod range;
+mod verify;
 
 pub use facts::{LoopArrayUse, LoopBoundGuard, LoopConstGuard, LoopFacts, LoopGuard};
 pub use ir::{
     BoundsCheck, Cond, LowerArg, LowerFunc, LowerProgram, Op, OverflowCheck, Stmt, ValueFmt,
     ValueId,
 };
+pub use verify::verify;
 pub use kava_check::{
     ArrayGlobalId, ArrayParamId, ArrayRef, FuncId, GlobalId, LocalId, ParamSlot, Var,
 };
@@ -740,6 +742,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
     facts::analyze_program(&mut lowered);
     range::prove_ranges(&mut lowered);
     fold::fold_select_arith(&mut lowered);
+    verify::verify(&lowered).unwrap_or_else(|e| panic!("kava-lower IR verification failed: {e}"));
     lowered
 }
 

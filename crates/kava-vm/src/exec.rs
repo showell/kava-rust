@@ -11,11 +11,13 @@ pub enum Outcome {
     Finished,
     Trapped(Trap),
     Failed(String),
+    Broken(String),
 }
 
 enum Stop {
     Trap(Trap),
     ExpectFailed(String),
+    Broken(String),
     Returned(Option<u64>),
 }
 
@@ -49,23 +51,28 @@ fn format_line(values: &[u64], x1: kava_lower::ValueId, y1: kava_lower::ValueId,
     format!("{LINE_PREFIX}{} {} {} {}\n", f(x1), f(y1), f(x2), f(y2))
 }
 
-fn string_at(strings: &[String], handle: u64) -> &str {
+fn string_at(strings: &[String], handle: u64) -> Result<&str, Stop> {
     usize::try_from(handle)
         .ok()
         .and_then(|i| strings.get(i))
         .map(String::as_str)
-        .unwrap_or("")
+        .ok_or_else(|| Stop::Broken(format!("invalid string handle {handle}")))
 }
 
-fn format_fmt(fmt: ValueFmt, bits: u64, enum_tables: &[Vec<String>], strings: &[String]) -> String {
+fn format_fmt(
+    fmt: ValueFmt,
+    bits: u64,
+    enum_tables: &[Vec<String>],
+    strings: &[String],
+) -> Result<String, Stop> {
     match fmt {
-        ValueFmt::Scalar(ty) => format_value(ty, bits),
+        ValueFmt::Scalar(ty) => Ok(format_value(ty, bits)),
         ValueFmt::Enum(idx) => enum_tables
             .get(idx as usize)
             .and_then(|t| usize::try_from(bits).ok().and_then(|i| t.get(i)))
             .cloned()
-            .unwrap_or_else(|| format!("<enum {idx}:{bits}>")),
-        ValueFmt::String => string_at(strings, bits).to_owned(),
+            .ok_or_else(|| Stop::Broken(format!("invalid enum value {idx}:{bits}"))),
+        ValueFmt::String => Ok(string_at(strings, bits)?.to_owned()),
     }
 }
 
@@ -133,18 +140,23 @@ fn resolve_array(r: ArrayRef, array_params: &[usize]) -> usize {
     }
 }
 
-fn eval_cond(cond: &Cond, frame: &Frame<'_>, strings: &[String]) -> bool {
+fn eval_cond(cond: &Cond, frame: &Frame<'_>, strings: &[String]) -> Result<bool, Stop> {
     match cond {
         Cond::Compare {
             rel,
             ty,
             left,
             right,
-        } => eval_relation(*rel, *ty, frame.values[left.index()], frame.values[right.index()]),
+        } => Ok(eval_relation(
+            *rel,
+            *ty,
+            frame.values[left.index()],
+            frame.values[right.index()],
+        )),
         Cond::StringEq { equal, left, right } => {
-            let ls = string_at(strings, frame.values[left.index()]);
-            let rs = string_at(strings, frame.values[right.index()]);
-            (ls == rs) == *equal
+            let ls = string_at(strings, frame.values[left.index()])?;
+            let rs = string_at(strings, frame.values[right.index()])?;
+            Ok((ls == rs) == *equal)
         }
     }
 }
@@ -303,7 +315,7 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                 else_result,
                 dst,
             } => {
-                if eval_cond(cond, frame, st.strings) {
+                if eval_cond(cond, frame, st.strings)? {
                     exec_stmts(st, then_stmts, frame)?;
                     frame.values[dst.index()] = frame.values[then_result.index()];
                 } else {
@@ -316,7 +328,7 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                 then_stmts,
                 else_stmts,
             } => {
-                if eval_cond(cond, frame, st.strings) {
+                if eval_cond(cond, frame, st.strings)? {
                     exec_stmts(st, then_stmts, frame)?;
                 } else {
                     exec_stmts(st, else_stmts, frame)?;
@@ -329,7 +341,7 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                 facts: _,
             } => loop {
                 exec_stmts(st, cond_stmts, frame)?;
-                if !eval_cond(cond, frame, st.strings) {
+                if !eval_cond(cond, frame, st.strings)? {
                     break;
                 }
                 exec_stmts(st, body, frame)?;
@@ -346,7 +358,7 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                 let r = frame.values[right.index()];
                 let ok = match *fmt {
                     ValueFmt::String => {
-                        let eq = string_at(st.strings, l) == string_at(st.strings, r);
+                        let eq = string_at(st.strings, l)? == string_at(st.strings, r)?;
                         if *rel == Relation::Equal { eq } else { !eq }
                     }
                     _ => eval_relation(*rel, fmt.scalar_type(), l, r),
@@ -355,9 +367,9 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                     return Err(Stop::ExpectFailed(format!(
                         "{}{}{}{}\n",
                         expect_prefix(*line, *column),
-                        format_fmt(*fmt, l, st.enum_tables, st.strings),
+                        format_fmt(*fmt, l, st.enum_tables, st.strings)?,
                         rel.expect_middle(),
-                        format_fmt(*fmt, r, st.enum_tables, st.strings)
+                        format_fmt(*fmt, r, st.enum_tables, st.strings)?
                     )));
                 }
             }
@@ -378,7 +390,8 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                 value,
                 newline,
             } => {
-                let text = format_fmt(*fmt, frame.values[value.index()], st.enum_tables, st.strings);
+                let text =
+                    format_fmt(*fmt, frame.values[value.index()], st.enum_tables, st.strings)?;
                 if *newline {
                     (st.emit)(&format!("{text}\n"));
                 } else {
@@ -389,12 +402,12 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                 (st.emit)(&format_line(frame.values, *x1, *y1, *x2, *y2));
             }
             Stmt::Background { color } => {
-                let c = string_at(st.strings, frame.values[color.index()]);
+                let c = string_at(st.strings, frame.values[color.index()])?;
                 (st.emit)(&format!("{BACKGROUND_PREFIX}{c}\n"));
             }
             Stmt::Stroke { color, width } => {
                 let w = format_value(ScalarType::F64, frame.values[width.index()]);
-                let c = string_at(st.strings, frame.values[color.index()]);
+                let c = string_at(st.strings, frame.values[color.index()])?;
                 (st.emit)(&format!("{STROKE_PREFIX}{w} {c}\n"));
             }
         }
@@ -424,5 +437,6 @@ pub(crate) fn execute(bytes: &[u8], emit: &mut dyn FnMut(&str)) -> Result<Outcom
         Ok(()) | Err(Stop::Returned(_)) => Ok(Outcome::Finished),
         Err(Stop::Trap(trap)) => Ok(Outcome::Trapped(trap)),
         Err(Stop::ExpectFailed(msg)) => Ok(Outcome::Failed(msg)),
+        Err(Stop::Broken(msg)) => Ok(Outcome::Broken(msg)),
     }
 }
