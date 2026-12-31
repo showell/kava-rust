@@ -76,35 +76,39 @@ pub(crate) fn visit_term_uses(term: &Term, on_use: impl FnMut(FrameSlot)) {
 
 /// Identifies blocks inside natural back-edge loops (where an edge targets a
 /// block with index <= source index) so hot loop slots dominate scoring.
+/// Multiple back-edges targeting the same loop header (e.g. `continue`) belong
+/// to one loop and multiply weights by 10 once per header, not once per edge.
 fn compute_loop_weights(blocks: &PrimaryMap<BlockId, Block>) -> Vec<u64> {
     let n = blocks.len();
     let mut weights = vec![1u64; n];
     let mut preds: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut latches_by_header: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for (id, block) in blocks.iter() {
         for succ in successors(&block.term) {
             preds[succ.index()].push(id.index());
+            if succ.index() <= id.index() {
+                latches_by_header
+                    .entry(succ.index())
+                    .or_default()
+                    .push(id.index());
+            }
         }
     }
-    for (id, block) in blocks.iter() {
-        for succ in successors(&block.term) {
-            if succ.index() <= id.index() {
-                let header = succ.index();
-                let mut seen = BTreeSet::new();
-                let mut stack = vec![id.index()];
-                seen.insert(header);
-                while let Some(cur) = stack.pop() {
-                    if seen.insert(cur) {
-                        for &p in &preds[cur] {
-                            if !seen.contains(&p) {
-                                stack.push(p);
-                            }
-                        }
+    for (header, latches) in latches_by_header {
+        let mut seen = BTreeSet::new();
+        let mut stack = latches;
+        seen.insert(header);
+        while let Some(cur) = stack.pop() {
+            if seen.insert(cur) {
+                for &p in &preds[cur] {
+                    if !seen.contains(&p) {
+                        stack.push(p);
                     }
                 }
-                for b in seen {
-                    weights[b] = weights[b].saturating_mul(10);
-                }
             }
+        }
+        for b in seen {
+            weights[b] = weights[b].saturating_mul(10);
         }
     }
     weights
@@ -309,11 +313,13 @@ pub(crate) fn collect_facts(
                 | Instr::Stroke { .. } => {}
             }
             visit_instr_slots(instr, |s, _is_def| {
-                *slot_scores.entry(s).or_insert(0) += w;
+                let e = slot_scores.entry(s).or_insert(0);
+                *e = e.saturating_add(w);
             });
         }
         visit_term_uses(&block.term, |s| {
-            *slot_scores.entry(s).or_insert(0) += w;
+            let e = slot_scores.entry(s).or_insert(0);
+            *e = e.saturating_add(w);
         });
 
         let mut live = live_out[id.index()].clone();
@@ -493,5 +499,38 @@ mod tests {
         assert!(facts.live_across_call.contains(&keep));
         assert!(!facts.live_across_call.contains(&d0));
         assert!(!facts.live_across_call.contains(&d1));
+    }
+
+    #[test]
+    fn groups_multiple_continue_back_edges_per_header_without_overflow() {
+        let s0 = FrameSlot::from_index(0);
+        let mut blocks = PrimaryMap::new();
+        let header = blocks.push(Block {
+            instrs: vec![Instr::Copy { dst: s0, src: s0 }],
+            term: Term::Jump(BlockId::from_index(1)),
+        });
+        // 25 continue-style back-edges to the same header must weight it 10x once,
+        // never 10^25 (which would saturate u64::MAX and overflow slot_scores).
+        for i in 1..=25 {
+            blocks.push(Block {
+                instrs: vec![Instr::Copy { dst: s0, src: s0 }],
+                term: Term::Branch {
+                    rel: Relation::Equal,
+                    ty: kava_vocab::ScalarType::Int(kava_vocab::IntegerType::I64),
+                    lhs: s0,
+                    rhs: Rhs::Imm32(i),
+                    then_block: header,
+                    else_block: BlockId::from_index((i + 1) as usize),
+                },
+            });
+        }
+        blocks.push(Block {
+            instrs: vec![],
+            term: Term::Return(Some(s0)),
+        });
+        let weights = compute_loop_weights(&blocks);
+        assert_eq!(weights[header.index()], 10);
+        let facts = collect_facts(&blocks, &[]);
+        assert!(facts.slot_scores[&s0] < 10_000);
     }
 }

@@ -100,3 +100,8 @@ print_line(mixed);
 
 // 5. Function + match + Record[] with break/continue.
 print_line(scan_items(items));
+
+// 6. Regression for 1-byte final Stmt::Break block at end of .kvm bytecode stream.
+while (LIMIT == LIMIT) {
+  break;
+}

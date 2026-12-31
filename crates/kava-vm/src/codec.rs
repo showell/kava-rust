@@ -732,7 +732,8 @@ impl<'a> Reader<'a> {
         if depth > MAX_NESTING {
             return Err(DecodeError { at_byte: self.pos });
         }
-        let count = self.read_count(2)?;
+        // `Stmt::Break` and `Stmt::Continue` encode as a single tag byte.
+        let count = self.read_count(1)?;
         let mut out = Vec::with_capacity(count);
         for _ in 0..count {
             let tag_at = self.pos;

@@ -278,6 +278,8 @@ var
   t118: Int64;
   t119: Int64;
   t120: Int64;
+  t121: Int64;
+  t122: Int64;
 begin
   Size_array_table(2, 67108864);
   Size_f64_limbs(200);
@@ -478,4 +480,10 @@ begin
   t119 := Int64($0000000000000001);
   t120 := f1(t118, t119);
   Print_signed_newline(t120);
+  while True do begin
+    t121 := g0;
+    t122 := g0;
+    if not (Equal_integer(t121, t122)) then Break;
+    Break;
+  end;
 end.

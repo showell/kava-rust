@@ -90,7 +90,9 @@ pub(crate) const GLOBAL_USER_BASE: u32 = 3;
 //   22: str_concat(a, b) -> i64
 //   23: int_to_str(val, signed) -> i64
 //   24: f64_to_str(bits) -> i64
-//   25..: user functions
+//   25: array_pop(hdr, elem_size, check_empty) -> ()
+//   26: array_clear(hdr, elem_size) -> ()
+//   27..: user functions
 pub(crate) const FN_FD_WRITE: u32 = 0;
 pub(crate) const FN_PROC_EXIT: u32 = 1;
 pub(crate) const FN_TRAP_BASE: u32 = 2;
