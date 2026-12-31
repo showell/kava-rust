@@ -1,8 +1,8 @@
 use kava_lower::OverflowCheck;
 use kava_vocab::{BinOp, IntegerType, Relation, ScalarType, Trap};
 
-use crate::leb::{call, i64_const, local_get, local_set, VAL_I64, VOID};
-use crate::routines::fn_trap;
+use crate::leb::{i64_const, local_get, local_set, VAL_I64, VOID};
+use crate::routines::emit_trap_call;
 
 pub(crate) fn compare_opcode(rel: Relation, ty: ScalarType) -> u8 {
     match ty {
@@ -40,7 +40,7 @@ fn emit_bounds_check_narrow(code: &mut Vec<u8>, ty: IntegerType, dst: u32) {
             code.push(0x56); // i64.gt_u
             code.push(0x04);
             code.push(VOID);
-            call(code, fn_trap(Trap::Overflow(ty)));
+            emit_trap_call(code, Trap::Overflow(ty));
             code.push(0x0b);
         }
         IntegerType::I32 => {
@@ -53,7 +53,7 @@ fn emit_bounds_check_narrow(code: &mut Vec<u8>, ty: IntegerType, dst: u32) {
             code.push(0x72); // i32.or
             code.push(0x04);
             code.push(VOID);
-            call(code, fn_trap(Trap::Overflow(ty)));
+            emit_trap_call(code, Trap::Overflow(ty));
             code.push(0x0b);
         }
         IntegerType::U64 | IntegerType::I64 => {}
@@ -111,7 +111,7 @@ pub(crate) fn emit_binary(
                 code.push(0x53);
                 code.push(0x04);
                 code.push(VOID);
-                call(code, fn_trap(Trap::Overflow(ty)));
+                emit_trap_call(code, Trap::Overflow(ty));
                 code.push(0x0b);
             } else {
                 emit_bounds_check_narrow(code, ty, dst);
@@ -134,7 +134,7 @@ pub(crate) fn emit_binary(
                 code.push(0x53);
                 code.push(0x04);
                 code.push(VOID);
-                call(code, fn_trap(Trap::Overflow(ty)));
+                emit_trap_call(code, Trap::Overflow(ty));
                 code.push(0x0b);
             } else {
                 emit_bounds_check_narrow(code, ty, dst);
@@ -160,7 +160,7 @@ pub(crate) fn emit_binary(
                 code.push(0x71);
                 code.push(0x04);
                 code.push(VOID);
-                call(code, fn_trap(Trap::Overflow(ty)));
+                emit_trap_call(code, Trap::Overflow(ty));
                 code.push(0x0b);
                 local_get(code, dst);
                 local_get(code, ri);
@@ -169,7 +169,7 @@ pub(crate) fn emit_binary(
                 code.push(0x52);
                 code.push(0x04);
                 code.push(VOID);
-                call(code, fn_trap(Trap::Overflow(ty)));
+                emit_trap_call(code, Trap::Overflow(ty));
                 code.push(0x0b);
                 code.push(0x0b);
             } else {
@@ -187,7 +187,7 @@ pub(crate) fn emit_binary(
                 code.push(0x54);
                 code.push(0x04);
                 code.push(VOID);
-                call(code, fn_trap(Trap::Overflow(ty)));
+                emit_trap_call(code, Trap::Overflow(ty));
                 code.push(0x0b);
             } else {
                 emit_bounds_check_narrow(code, ty, dst);
@@ -199,7 +199,7 @@ pub(crate) fn emit_binary(
             code.push(0x54);
             code.push(0x04);
             code.push(VOID);
-            call(code, fn_trap(Trap::Overflow(ty)));
+            emit_trap_call(code, Trap::Overflow(ty));
             code.push(0x0b);
             local_get(code, li);
             local_get(code, ri);
@@ -224,7 +224,7 @@ pub(crate) fn emit_binary(
                 code.push(0x52);
                 code.push(0x04);
                 code.push(VOID);
-                call(code, fn_trap(Trap::Overflow(ty)));
+                emit_trap_call(code, Trap::Overflow(ty));
                 code.push(0x0b);
                 code.push(0x0b);
             } else {
@@ -238,7 +238,7 @@ pub(crate) fn emit_binary(
             code.push(0x51);
             code.push(0x04);
             code.push(VOID);
-            call(code, fn_trap(Trap::DivisionByZero));
+            emit_trap_call(code, Trap::DivisionByZero);
             code.push(0x0b);
             local_get(code, li);
             i64_const(code, min_v);
@@ -249,7 +249,7 @@ pub(crate) fn emit_binary(
             code.push(0x71);
             code.push(0x04);
             code.push(VOID);
-            call(code, fn_trap(Trap::Overflow(ty)));
+            emit_trap_call(code, Trap::Overflow(ty));
             code.push(0x0b);
             local_get(code, li);
             local_get(code, ri);
@@ -262,7 +262,7 @@ pub(crate) fn emit_binary(
             code.push(0x51);
             code.push(0x04);
             code.push(VOID);
-            call(code, fn_trap(Trap::DivisionByZero));
+            emit_trap_call(code, Trap::DivisionByZero);
             code.push(0x0b);
             local_get(code, li);
             local_get(code, ri);
@@ -275,7 +275,7 @@ pub(crate) fn emit_binary(
             code.push(0x51);
             code.push(0x04);
             code.push(VOID);
-            call(code, fn_trap(Trap::DivisionByZero));
+            emit_trap_call(code, Trap::DivisionByZero);
             code.push(0x0b);
             local_get(code, ri);
             i64_const(code, -1);
@@ -296,7 +296,7 @@ pub(crate) fn emit_binary(
             code.push(0x51);
             code.push(0x04);
             code.push(VOID);
-            call(code, fn_trap(Trap::DivisionByZero));
+            emit_trap_call(code, Trap::DivisionByZero);
             code.push(0x0b);
             local_get(code, li);
             local_get(code, ri);

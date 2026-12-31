@@ -48,6 +48,14 @@ pub(crate) fn fn_trap(trap: Trap) -> u32 {
     FN_TRAP_BASE + u32::try_from(trap.index()).expect("trap index fits u32")
 }
 
+/// Calls a non-returning trap routine and marks the continuation `unreachable`
+/// so Wasm JITs (Cranelift / TurboFan) treat the trap arm as cold and avoid
+/// spilling hot-loop registers around it.
+pub(crate) fn emit_trap_call(code: &mut Vec<u8>, trap: Trap) {
+    call(code, fn_trap(trap));
+    code.push(0x00); // unreachable
+}
+
 pub(crate) fn fn_print(ty: ScalarType) -> u32 {
     match ty {
         ScalarType::F64 => FN_PRINT_F64,

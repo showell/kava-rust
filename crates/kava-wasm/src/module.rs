@@ -5,14 +5,14 @@ use kava_vocab::{Id, Relation, ScalarType, Trap, DEPTH_LIMIT};
 
 use crate::f64_print::{build_print_f64, F64_STATIC_LITERALS};
 use crate::leb::{
-    call, encode_func_body, f64_const, global_get, global_set, i32_const, i64_const, leb_u32,
-    write_name, write_section, SEC_CODE, SEC_DATA, SEC_EXPORT, SEC_FUNCTION, SEC_GLOBAL,
-    SEC_IMPORT, SEC_MEMORY, SEC_TYPE, VAL_F64, VAL_I32, VAL_I64, VOID, WASM_MAGIC,
+    encode_func_body, f64_const, global_get, global_set, i32_const, i64_const, leb_u32, write_name,
+    write_section, SEC_CODE, SEC_DATA, SEC_EXPORT, SEC_FUNCTION, SEC_GLOBAL, SEC_IMPORT,
+    SEC_MEMORY, SEC_TYPE, VAL_F64, VAL_I32, VAL_I64, VOID, WASM_MAGIC,
 };
 use crate::routines::{
-    build_alloc_bytes, build_array_push, build_print_fn, build_trap_fn, build_write_bytes, fn_trap,
-    trap_msg_addr, ARRAY_HEADERS_BASE, ARRAY_HEADER_BYTES, FN_TRAP_BASE, FN_USER_BASE,
-    GLOBAL_DEPTH, GLOBAL_USER_BASE,
+    build_alloc_bytes, build_array_push, build_print_fn, build_trap_fn, build_write_bytes,
+    emit_trap_call, fn_trap, trap_msg_addr, ARRAY_HEADERS_BASE, ARRAY_HEADER_BYTES, FN_TRAP_BASE,
+    FN_USER_BASE, GLOBAL_DEPTH, GLOBAL_USER_BASE,
 };
 use crate::stmt::{alloc_hoist_slots, emit_stmts, DataPool, EmitCtx};
 
@@ -162,7 +162,7 @@ fn build_user_func(
     code.push(0x4b); // i32.gt_u: depth 1..=DEPTH_LIMIT allowed, > DEPTH_LIMIT traps
     code.push(0x04);
     code.push(VOID);
-    call(&mut code, fn_trap(Trap::CallTooDeep));
+    emit_trap_call(&mut code, Trap::CallTooDeep);
     code.push(0x0b);
 
     emit_stmts(&mut code, &func.body, &mut ctx);

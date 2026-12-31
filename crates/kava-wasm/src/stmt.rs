@@ -12,7 +12,7 @@ use crate::leb::{
     local_set, VOID,
 };
 use crate::routines::{
-    emit_elem_load, emit_elem_store, fn_print, fn_trap, i32_load, ARRAY_HEADERS_BASE,
+    emit_elem_load, emit_elem_store, emit_trap_call, fn_print, i32_load, ARRAY_HEADERS_BASE,
     ARRAY_HEADER_BYTES, FN_ALLOC_BYTES, FN_ARRAY_PUSH, FN_PROC_EXIT, FN_USER_BASE, FN_WRITE_BYTES,
     GLOBAL_DEPTH, GLOBAL_HEAP_USED, GLOBAL_USER_BASE,
 };
@@ -220,7 +220,7 @@ fn emit_array_addr(
         code.push(0x5a); // i64.ge_u
         code.push(0x04);
         code.push(VOID);
-        call(code, fn_trap(Trap::IndexOutOfBounds));
+        emit_trap_call(code, Trap::IndexOutOfBounds);
         code.push(0x0b);
     }
 
@@ -425,7 +425,7 @@ fn emit_stmts_with(
                         code.push(0x45); // i32.eqz
                         code.push(0x04);
                         code.push(VOID);
-                        call(code, fn_trap(Trap::NoI64));
+                        emit_trap_call(code, Trap::NoI64);
                         code.push(0x0b);
                         local_get(code, vi);
                         if matches!(rounding, Rounding::TiesToEven) {
@@ -480,14 +480,14 @@ fn emit_stmts_with(
                 if data_bytes > 0 {
                     let budget = u32::try_from(HEAP_BUDGET).expect("heap budget fits u32");
                     if data_bytes > budget {
-                        call(code, fn_trap(Trap::OutOfMemory));
+                        emit_trap_call(code, Trap::OutOfMemory);
                     } else {
                         global_get(code, GLOBAL_HEAP_USED);
                         i32_const(code, budget - data_bytes);
                         code.push(0x4b); // i32.gt_u
                         code.push(0x04);
                         code.push(VOID);
-                        call(code, fn_trap(Trap::OutOfMemory));
+                        emit_trap_call(code, Trap::OutOfMemory);
                         code.push(0x0b);
                         global_get(code, GLOBAL_HEAP_USED);
                         i32_const(code, data_bytes);
