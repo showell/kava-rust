@@ -1,1 +1,1 @@
-kava: refused: expected an integer expression (line 4, column 12)
+kava: refused: unknown name `f` (line 4, column 12)

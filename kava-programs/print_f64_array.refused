@@ -1,1 +1,1 @@
-kava: refused: expected an integer expression (line 3, column 7)
+kava: refused: array `a` cannot be used as a scalar value (line 3, column 7)

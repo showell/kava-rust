@@ -16,7 +16,6 @@ pub enum Refusal {
     LiteralOutOfRange { ty: IntegerType, at: Position },
     TypeMismatch { expected: ScalarType, found: ScalarType, at: Position },
     ExpectedArray { name: String, at: Position },
-    ExpectedInt { at: Position },
     ExpectedScalar { at: Position },
     ExpectedBool { at: Position },
     ArrayElemMismatch { expected: ScalarType, found: ScalarType, at: Position },
@@ -30,7 +29,7 @@ pub enum Refusal {
     NoConversion { from: ScalarType, to: ScalarType, at: Position },
     UnsignedNegation { ty: IntegerType, at: Position },
     RangeF64Bounds { at: Position },
-    ArrayWhereInt { name: String, at: Position },
+    ArrayWhereScalar { name: String, at: Position },
     VoidAsValue { name: String, at: Position },
     NonVoidAsStatement { name: String, at: Position },
     ReturnValueInVoid { at: Position },
@@ -96,10 +95,6 @@ impl Refusal {
                 "kava: refused: `{name}` is not an array (line {}, column {})\n",
                 at.line, at.column
             ),
-            Refusal::ExpectedInt { at } => format!(
-                "kava: refused: expected an integer expression (line {}, column {})\n",
-                at.line, at.column
-            ),
             Refusal::ExpectedScalar { at } => format!(
                 "kava: refused: expected a numeric expression (line {}, column {})\n",
                 at.line, at.column
@@ -160,8 +155,8 @@ impl Refusal {
                 "kava: refused: range bounds must be integers, not f64 (line {}, column {})\n",
                 at.line, at.column
             ),
-            Refusal::ArrayWhereInt { name, at } => format!(
-                "kava: refused: array `{name}` cannot be used as an integer (line {}, column {})\n",
+            Refusal::ArrayWhereScalar { name, at } => format!(
+                "kava: refused: array `{name}` cannot be used as a scalar value (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::VoidAsValue { name, at } => format!(

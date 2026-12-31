@@ -1,1 +1,1 @@
-kava: refused: expected an integer expression (line 2, column 12)
+kava: refused: literal has no declared type; give it one with a typed const or let (line 2, column 12)

@@ -104,27 +104,47 @@ pub(crate) fn expr_pos(expr: &parse::Expr) -> Position {
     }
 }
 
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub(crate) enum Builtin {
+    Sqrt,
+    ToF64,
+    RoundToI64,
+    TruncateToI64,
+    Widen(IntegerType),
+    Line,
+    Print { newline: bool },
+}
+
+impl Builtin {
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "sqrt" => Some(Builtin::Sqrt),
+            "to_f64" => Some(Builtin::ToF64),
+            "round_to_i64" => Some(Builtin::RoundToI64),
+            "truncate_to_i64" => Some(Builtin::TruncateToI64),
+            "to_u32" => Some(Builtin::Widen(IntegerType::U32)),
+            "to_u64" => Some(Builtin::Widen(IntegerType::U64)),
+            "to_i32" => Some(Builtin::Widen(IntegerType::I32)),
+            "to_i64" => Some(Builtin::Widen(IntegerType::I64)),
+            "line" => Some(Builtin::Line),
+            "print" => Some(Builtin::Print { newline: false }),
+            "print_line" => Some(Builtin::Print { newline: true }),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn ret_ty(self) -> Option<ScalarType> {
+        match self {
+            Builtin::Sqrt | Builtin::ToF64 => Some(ScalarType::F64),
+            Builtin::RoundToI64 | Builtin::TruncateToI64 => Some(ScalarType::Int(IntegerType::I64)),
+            Builtin::Widen(to) => Some(ScalarType::Int(to)),
+            Builtin::Line | Builtin::Print { .. } => None,
+        }
+    }
+}
+
 pub(crate) fn is_reserved_name(name: &str) -> bool {
-    matches!(
-        name,
-        "print"
-            | "print_line"
-            | "line"
-            | "sqrt"
-            | "to_f64"
-            | "to_u32"
-            | "to_u64"
-            | "to_i32"
-            | "to_i64"
-            | "round_to_i64"
-            | "truncate_to_i64"
-            | "PI"
-            | "abs"
-            | "sin"
-            | "cos"
-            | "atan2"
-            | "acos"
-    )
+    Builtin::from_name(name).is_some() || crate::library::is_public_name(name)
 }
 
 pub(crate) fn ensure_fresh_name(
@@ -146,16 +166,6 @@ pub(crate) fn ensure_fresh_name(
         });
     }
     Ok(())
-}
-
-pub(crate) fn widen_target(name: &str) -> Option<IntegerType> {
-    match name {
-        "to_u32" => Some(IntegerType::U32),
-        "to_u64" => Some(IntegerType::U64),
-        "to_i32" => Some(IntegerType::I32),
-        "to_i64" => Some(IntegerType::I64),
-        _ => None,
-    }
 }
 
 pub(crate) fn can_widen(from: IntegerType, to: IntegerType) -> bool {

@@ -4,6 +4,12 @@ use kava_parse as parse;
 
 const MATH_SOURCE: &str = include_str!("math.kava");
 const PRIVATE_PREFIX: &str = "\0lib:";
+const PUBLIC_VARS: &[&str] = &["PI"];
+const PUBLIC_FUNCS: &[&str] = &["abs", "sin", "cos", "atan2", "acos"];
+
+pub(crate) fn is_public_name(name: &str) -> bool {
+    PUBLIC_VARS.contains(&name) || PUBLIC_FUNCS.contains(&name)
+}
 
 fn mangle_private(name: &str) -> String {
     if name.starts_with('_') {
@@ -269,8 +275,6 @@ pub(crate) fn link_if_used(program: &parse::Program) -> Option<(parse::Program, 
         }
     }
 
-    const PUBLIC_VARS: &[&str] = &["PI"];
-    const PUBLIC_FUNCS: &[&str] = &["abs", "sin", "cos", "atan2", "acos"];
     let needs_var = PUBLIC_VARS.iter().any(|&n| user_vars.contains(n));
     let needs_func = PUBLIC_FUNCS.iter().any(|&n| user_calls.contains(n));
     if !needs_var && !needs_func {

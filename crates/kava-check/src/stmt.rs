@@ -5,7 +5,7 @@ use kava_parse as parse;
 use kava_vocab::{IntegerType, PrimaryMap, ScalarType};
 
 use crate::env::{
-    ensure_fresh_name, expr_pos, ArrayInfo, ExprEnv, Frame, FuncSig, Mutability, VarInfo,
+    ensure_fresh_name, expr_pos, ArrayInfo, Builtin, ExprEnv, Frame, FuncSig, Mutability, VarInfo,
 };
 use crate::expr::{check_args, check_bool, check_pair, check_val, infer_scalar_type};
 use crate::ir::{ArrayGlobalId, ArrayRef, Stmt, Var};
@@ -355,48 +355,64 @@ impl CheckCtx<'_> {
                     name,
                     name_at,
                     args,
-                } if name == "line" => {
-                    if args.len() != 4 {
-                        return Err(Refusal::WrongArgumentCount {
-                            name: name.clone(),
-                            expected: 4,
-                            found: args.len(),
-                            at: *name_at,
-                        });
-                    }
-                    let env = self.env();
-                    let f64_ty = ScalarType::F64;
-                    let x1 = check_val(&args[0], f64_ty, env)?;
-                    let y1 = check_val(&args[1], f64_ty, env)?;
-                    let x2 = check_val(&args[2], f64_ty, env)?;
-                    let y2 = check_val(&args[3], f64_ty, env)?;
-                    out.push(Stmt::Line { x1, y1, x2, y2 });
-                }
-                parse::Stmt::CallStmt {
-                    name,
-                    name_at,
-                    args,
                 } => {
-                    let sig = self.funcs.get(name).ok_or_else(|| Refusal::UnknownFunction {
-                        name: name.clone(),
-                        at: *name_at,
-                    })?;
-                    if sig.ret_ty.is_some() {
-                        return Err(Refusal::NonVoidAsStatement {
+                    if let Some(builtin) = Builtin::from_name(name) {
+                        match builtin {
+                            Builtin::Line => {
+                                if args.len() != 4 {
+                                    return Err(Refusal::WrongArgumentCount {
+                                        name: name.clone(),
+                                        expected: 4,
+                                        found: args.len(),
+                                        at: *name_at,
+                                    });
+                                }
+                                let env = self.env();
+                                let f64_ty = ScalarType::F64;
+                                let x1 = check_val(&args[0], f64_ty, env)?;
+                                let y1 = check_val(&args[1], f64_ty, env)?;
+                                let x2 = check_val(&args[2], f64_ty, env)?;
+                                let y2 = check_val(&args[3], f64_ty, env)?;
+                                out.push(Stmt::Line { x1, y1, x2, y2 });
+                            }
+                            Builtin::Sqrt
+                            | Builtin::ToF64
+                            | Builtin::RoundToI64
+                            | Builtin::TruncateToI64
+                            | Builtin::Widen(_) => {
+                                return Err(Refusal::NonVoidAsStatement {
+                                    name: name.clone(),
+                                    at: *name_at,
+                                });
+                            }
+                            Builtin::Print { .. } => {
+                                unreachable!("print/print_line statements parse as Stmt::Print")
+                            }
+                        }
+                    } else {
+                        let sig = self.funcs.get(name).ok_or_else(|| Refusal::UnknownFunction {
                             name: name.clone(),
                             at: *name_at,
+                        })?;
+                        if sig.ret_ty.is_some() {
+                            return Err(Refusal::NonVoidAsStatement {
+                                name: name.clone(),
+                                at: *name_at,
+                            });
+                        }
+                        let checked_args = check_args(name, *name_at, sig, args, self.env())?;
+                        out.push(Stmt::CallVoid {
+                            func: sig.id,
+                            args: checked_args,
                         });
                     }
-                    let checked_args = check_args(name, *name_at, sig, args, self.env())?;
-                    out.push(Stmt::CallVoid {
-                        func: sig.id,
-                        args: checked_args,
-                    });
                 }
                 parse::Stmt::Print { value, newline } => {
                     let env = self.env();
-                    let ty = infer_scalar_type(value, env).ok_or_else(|| Refusal::ExpectedInt {
-                        at: expr_pos(value),
+                    let ty = infer_scalar_type(value, env)?.ok_or_else(|| {
+                        Refusal::UntypedLiteral {
+                            at: expr_pos(value),
+                        }
                     })?;
                     out.push(Stmt::Print {
                         value: check_val(value, ty, env)?,

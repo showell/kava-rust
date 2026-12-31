@@ -1,1 +1,1 @@
-kava: refused: unknown function `line` (line 2, column 16)
+kava: refused: void function `line` gives no value (line 2, column 16)

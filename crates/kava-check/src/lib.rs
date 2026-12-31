@@ -98,4 +98,29 @@ mod tests {
             }
         ));
     }
+
+    #[test]
+    fn refuses_bare_literal_in_to_f64_and_builtin_position_mismatches() {
+        let check = |src: &[u8]| run(&parse::run(&kava_lex::run(src).unwrap()).unwrap());
+        assert!(matches!(
+            check(b"const x: f64 = to_f64(42);\nprint_line(x);\n"),
+            Err(Refusal::UntypedLiteral { .. })
+        ));
+        assert!(matches!(
+            check(b"const x: f64 = line(0.0, 0.0, 1.0, 1.0);\nprint_line(x);\n"),
+            Err(Refusal::VoidAsValue { name, .. }) if name == "line"
+        ));
+        assert!(matches!(
+            check(b"let x: i64 = print_line(1);\nprint_line(x);\n"),
+            Err(Refusal::VoidAsValue { name, .. }) if name == "print_line"
+        ));
+        assert!(matches!(
+            check(b"sqrt(2.0);\n"),
+            Err(Refusal::NonVoidAsStatement { name, .. }) if name == "sqrt"
+        ));
+        assert!(matches!(
+            check(b"print_line(unknown_var);\n"),
+            Err(Refusal::UnknownName { name, .. }) if name == "unknown_var"
+        ));
+    }
 }
