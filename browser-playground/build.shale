@@ -7,19 +7,14 @@ const SITE = "target/playground-site"
 const RUSTUP = real("cargo:bin") .. "/rustup"
 
 const SHOWCASE = {
-  { name = "xmas_dog_rig", title = "Xmas 3D dog quadruped rig (canvas + tagged unions)" },
-  { name = "xmas_scene_primitives", title = "Xmas 3D scene primitives & depth sort (canvas)" },
+  { name = "xmas_dog_rig", title = "Xmas 3D dog quadruped rig (canvas)" },
+  { name = "xmas_scene_primitives", title = "Xmas 3D scene & depth sort (canvas)" },
   { name = "xmas_robot_walk_scene", title = "Xmas 3D robot walk cycle & IK (canvas)" },
   { name = "fractal_tree", title = "Fractal tree (canvas)" },
-  { name = "turtle_spiral", title = "Turtle spiral (canvas + strings)" },
+  { name = "turtle_spiral", title = "Turtle spiral (canvas)" },
   { name = "clock_face_drawing", title = "Clock face at 10:10 (canvas)" },
-  { name = "xmas_camera_fit", title = "Xmas pinhole camera auto-framing (tagged unions)" },
-  { name = "xmas_cover_order_records", title = "Xmas 3D OBB cover-order & convex hull (records)" },
-  { name = "tagged_unions", title = "Tagged unions, match bindings & Enum[]" },
-  { name = "rocco_records", title = "Rocco 3D math benchmark (Record[])" },
-  { name = "break_continue", title = "Loops with break, continue & Record[]" },
-  { name = "strings", title = "Immutable strings & to_string" },
-  { name = "fibonacci_bignum", title = "Fibonacci bignum F(1000)" },
+  { name = "prime_sieve", title = "Prime sieve (Eratosthenes <= 200)" },
+  { name = "fibonacci_sequence", title = "Fibonacci bignum sequence F(0)..F(100)" },
 }
 
 const build = must(run(

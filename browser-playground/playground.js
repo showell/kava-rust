@@ -3,13 +3,8 @@ import { loadPlayground } from "./loader.mjs";
 import { PROGRAMS } from "./programs.js";
 
 const CONSOLE_ONLY = new Set([
-  "xmas_camera_fit",
-  "xmas_cover_order_records",
-  "tagged_unions",
-  "rocco_records",
-  "break_continue",
-  "strings",
-  "fibonacci_bignum",
+  "prime_sieve",
+  "fibonacci_sequence",
 ]);
 
 const programs = document.getElementById("programs");

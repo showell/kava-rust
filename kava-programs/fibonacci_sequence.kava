@@ -1,0 +1,72 @@
+// Arbitrary-precision Fibonacci sequence F(0)..F(100) using base-10^7 limbs.
+// (See fibonacci_bignum.kava for the silent F(1000) benchmark kernel.)
+
+const BASE: u32 = 10000000;
+const TOP_PLACE: u32 = 1000000;
+const TEN: u32 = 10;
+const ZERO: u32 = 0;
+const MAX_N: i64 = 100;
+
+function add_into(a: u32[], b: u32[]): void {
+  let carry: u32 = 0;
+  for (const i of range(0, a.length)) {
+    const s: u32 = a[i] + b[i] + carry;
+    carry = s >= BASE ? 1 : 0;
+    a[i] = s - carry * BASE;
+  }
+  for (const i of range(a.length, b.length)) {
+    const s: u32 = b[i] + carry;
+    carry = s >= BASE ? 1 : 0;
+    a.push(s - carry * BASE);
+  }
+  if (carry > 0) {
+    a.push(carry);
+  }
+}
+
+function pad_zeros(limb: u32): void {
+  let place: u32 = TOP_PLACE;
+  while (place > 1) {
+    if (limb < place) {
+      print(ZERO);
+    }
+    place = place / TEN;
+  }
+}
+
+function print_fib(n: i64, limbs: u32[]): void {
+  print("F(");
+  print(n);
+  print(") = ");
+  let i: i64 = limbs.length - 1;
+  while (i > 0) {
+    if (i < limbs.length - 1) {
+      pad_zeros(limbs[i]);
+    }
+    print(limbs[i]);
+    i = i - 1;
+  }
+  if (limbs.length > 1) {
+    pad_zeros(limbs[0]);
+  }
+  print_line(limbs[0]);
+}
+
+const lo: u32[] = [0];
+const hi: u32[] = [1];
+let n: i64 = 0;
+
+print_fib(0, lo);
+print_fib(1, hi);
+n = 2;
+while (n <= MAX_N) {
+  add_into(lo, hi);
+  print_fib(n, lo);
+  n = n + 1;
+  if (n > MAX_N) {
+    break;
+  }
+  add_into(hi, lo);
+  print_fib(n, hi);
+  n = n + 1;
+}

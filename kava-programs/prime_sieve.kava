@@ -1,0 +1,51 @@
+// Canonical Sieve of Eratosthenes using a domain enum instead of booleans.
+
+enum Mark {
+  Prime,
+  Composite
+}
+
+const LIMIT: i64 = 200;
+const marks: Mark[] = [];
+
+for (const i of range(0, LIMIT + 1)) {
+  marks.push(i < 2 ? Mark.Composite : Mark.Prime);
+}
+
+let p: i64 = 2;
+let m: i64 = 0;
+while (p * p <= LIMIT) {
+  if (marks[p] == Mark.Prime) {
+    m = p * p;
+    while (m <= LIMIT) {
+      marks[m] = Mark.Composite;
+      m = m + p;
+    }
+  }
+  p = p + 1;
+}
+
+let count: i64 = 0;
+let col: i64 = 0;
+const PER_ROW: i64 = 10;
+
+for (const n of range(2, LIMIT + 1)) {
+  if (marks[n] == Mark.Prime) {
+    if (col > 0) {
+      print(" ");
+    }
+    print(n);
+    count = count + 1;
+    col = col + 1;
+    if (col == PER_ROW) {
+      print_line("");
+      col = 0;
+    }
+  }
+}
+if (col > 0) {
+  print_line("");
+}
+print(count);
+print(" primes <= ");
+print_line(LIMIT);
