@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
-use kava_lower::{ArrayRef, Cond, LoopArrayUse, LoopFacts, LoopGuard, Stmt, ValueId, Var};
+use kava_lower::{ArrayRef, Cond, LoopArrayUse, LoopFacts, LoopGuard, Stmt};
 
 use crate::ir::{BlockId, Instr, Term};
 use crate::regs::HoistReg;
-use crate::select::{select_cond, select_stmts, CfgBuilder};
+use crate::select::{select_cond, select_stmts, CfgBuilder, SelectCtx, SelectScope};
 
 pub(crate) struct HoistState {
     active: BTreeMap<ArrayRef, (HoistReg, Option<HoistReg>)>,
@@ -113,52 +113,38 @@ fn restore_hoist(hoist: &mut HoistState, saved: SavedHoist) {
 }
 
 /// Lowers one `cond_bb -> body_bb -> cond_bb` loop in strict RPO order and
-/// returns `(cond_bb, cond_end_bb, body_bb, branch_info)` so the caller can
-/// allocate `after_bb` *after* all loop blocks and back-patch `cond_end_bb`.
-#[allow(clippy::too_many_arguments)]
+/// returns `(cond_bb, cond_end_bb, branch_info)` so the caller can allocate
+/// `after_bb` *after* all loop blocks and back-patch `cond_end_bb`.
 fn emit_single_loop(
     cond_stmts: &[Stmt],
     cond: &Cond,
     body: &[Stmt],
-    b: &mut CfgBuilder,
-    hoist: &mut HoistState,
-    index_vars: &mut BTreeMap<ValueId, Var>,
-    guard: Option<&LoopGuard>,
-    allow_versioning: bool,
-    fallthrough_term: &Term,
+    ctx: &mut SelectCtx<'_>,
+    scope: SelectScope<'_>,
 ) -> (BlockId, BlockId, Term) {
-    let layout = b.layout();
-    let cond_bb = b.new_block(fallthrough_term.clone());
-    b.switch_to(cond_bb);
+    let layout = ctx.b.layout();
+    let cond_bb = ctx.b.new_block(scope.fallthrough_term.clone());
+    ctx.b.switch_to(cond_bb);
     // `LoopGuard::ArrayLen` only holds inside `body` after `index < limit.length` passes.
-    let cond_guard = match guard {
+    let cond_guard = match scope.guard {
         Some(LoopGuard::ArrayLen(_)) => None,
         other => other,
     };
     select_stmts(
         cond_stmts,
-        b,
-        hoist,
-        index_vars,
-        cond_guard,
-        allow_versioning,
-        fallthrough_term.clone(),
+        ctx,
+        SelectScope {
+            guard: cond_guard,
+            ..scope
+        },
     );
-    let cond_end = b.current();
+    let cond_end = ctx.b.current();
     let scond = select_cond(cond, layout);
 
-    let body_bb = b.new_block(fallthrough_term.clone());
-    b.switch_to(body_bb);
-    select_stmts(
-        body,
-        b,
-        hoist,
-        index_vars,
-        guard,
-        allow_versioning,
-        fallthrough_term.clone(),
-    );
-    b.set_term(Term::Jump(cond_bb));
+    let body_bb = ctx.b.new_block(scope.fallthrough_term.clone());
+    ctx.b.switch_to(body_bb);
+    select_stmts(body, ctx, scope);
+    ctx.b.set_term(Term::Jump(cond_bb));
 
     // Caller fills in `else_block = after_bb` once `after_bb` is allocated.
     let cond_branch = scond.into_term(body_bb, cond_bb);
@@ -179,24 +165,19 @@ fn patch_branch_else(b: &mut CfgBuilder, block: BlockId, mut branch: Term, after
 /// maintaining strict RPO block ordering: every guard-check block precedes the
 /// fast and slow loops, and `after_bb` is allocated last so `succ <= src` holds
 /// exclusively on true loop back-edges.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn select_while(
     cond_stmts: &[Stmt],
     cond: &Cond,
     body: &[Stmt],
     facts: &LoopFacts,
-    b: &mut CfgBuilder,
-    hoist: &mut HoistState,
-    index_vars: &mut BTreeMap<ValueId, Var>,
-    outer_guard: Option<&LoopGuard>,
-    allow_versioning: bool,
-    fallthrough_term: Term,
+    ctx: &mut SelectCtx<'_>,
+    scope: SelectScope<'_>,
 ) {
-    if allow_versioning {
+    if scope.allow_versioning {
         if let Some(loop_guard) = &facts.guard {
             let shared_saved = match loop_guard {
                 LoopGuard::ArrayLen(_) if facts.pure_body => {
-                    hoist_loop_arrays(b, hoist, &facts.stable_arrays, None)
+                    hoist_loop_arrays(ctx.b, ctx.hoist, &facts.stable_arrays, None)
                 }
                 _ => Vec::new(),
             };
@@ -208,18 +189,18 @@ pub(crate) fn select_while(
             // Allocate every guard-check block *before* fast/slow loops so no
             // guard edge ever points backwards in BlockId order.
             let mut check_bbs = Vec::with_capacity(check_count);
-            check_bbs.push(b.current());
+            check_bbs.push(ctx.b.current());
             for _ in 1..check_count {
-                check_bbs.push(b.new_block(fallthrough_term.clone()));
+                check_bbs.push(ctx.b.new_block(scope.fallthrough_term.clone()));
             }
 
             // Fast loop: optional hoisting preheader for ConstLens, then fast cond/body.
             let (fast_entry_bb, fast_saved) = match loop_guard {
                 LoopGuard::ConstLens(_) => {
-                    let pre_bb = b.new_block(fallthrough_term.clone());
-                    b.switch_to(pre_bb);
+                    let pre_bb = ctx.b.new_block(scope.fallthrough_term.clone());
+                    ctx.b.switch_to(pre_bb);
                     let saved = if facts.pure_body {
-                        hoist_loop_arrays(b, hoist, &facts.stable_arrays, Some(loop_guard))
+                        hoist_loop_arrays(ctx.b, ctx.hoist, &facts.stable_arrays, Some(loop_guard))
                     } else {
                         Vec::new()
                     };
@@ -227,40 +208,31 @@ pub(crate) fn select_while(
                 }
                 LoopGuard::ArrayLen(_) => (None, Vec::new()),
             };
-            let (fast_cond_bb, fast_cond_end, fast_branch) = emit_single_loop(
-                cond_stmts,
-                cond,
-                body,
-                b,
-                hoist,
-                index_vars,
-                Some(loop_guard),
-                false,
-                &fallthrough_term,
-            );
+            let fast_scope = SelectScope {
+                guard: Some(loop_guard),
+                allow_versioning: false,
+                fallthrough_term: scope.fallthrough_term,
+            };
+            let (fast_cond_bb, fast_cond_end, fast_branch) =
+                emit_single_loop(cond_stmts, cond, body, ctx, fast_scope);
             if let Some(pre_bb) = fast_entry_bb {
-                b.set_block_term(pre_bb, Term::Jump(fast_cond_bb));
+                ctx.b.set_block_term(pre_bb, Term::Jump(fast_cond_bb));
             }
-            restore_hoist(hoist, fast_saved);
+            restore_hoist(ctx.hoist, fast_saved);
 
             // Slow fallback loop.
-            let (slow_cond_bb, slow_cond_end, slow_branch) = emit_single_loop(
-                cond_stmts,
-                cond,
-                body,
-                b,
-                hoist,
-                index_vars,
-                outer_guard,
-                false,
-                &fallthrough_term,
-            );
-            restore_hoist(hoist, shared_saved);
+            let slow_scope = SelectScope {
+                allow_versioning: false,
+                ..scope
+            };
+            let (slow_cond_bb, slow_cond_end, slow_branch) =
+                emit_single_loop(cond_stmts, cond, body, ctx, slow_scope);
+            restore_hoist(ctx.hoist, shared_saved);
 
             // Allocate `after_bb` *after* both loops so it never sits inside a loop span.
-            let after_bb = b.new_block(fallthrough_term);
-            patch_branch_else(b, fast_cond_end, fast_branch, after_bb);
-            patch_branch_else(b, slow_cond_end, slow_branch, after_bb);
+            let after_bb = ctx.b.new_block(scope.fallthrough_term.clone());
+            patch_branch_else(ctx.b, fast_cond_end, fast_branch, after_bb);
+            patch_branch_else(ctx.b, slow_cond_end, slow_branch, after_bb);
 
             let fast_target = fast_entry_bb.unwrap_or(fast_cond_bb);
             for (idx, &chk_bb) in check_bbs.iter().enumerate() {
@@ -283,37 +255,27 @@ pub(crate) fn select_while(
                         else_block: slow_cond_bb,
                     },
                 };
-                b.set_block_term(chk_bb, term);
+                ctx.b.set_block_term(chk_bb, term);
             }
 
-            b.switch_to(after_bb);
+            ctx.b.switch_to(after_bb);
             return;
         }
     }
 
     let saved = if facts.pure_body {
-        hoist_loop_arrays(b, hoist, &facts.stable_arrays, None)
+        hoist_loop_arrays(ctx.b, ctx.hoist, &facts.stable_arrays, None)
     } else {
         Vec::new()
     };
-    let pre_bb = b.current();
-    let (cond_bb, cond_end, cond_branch) = emit_single_loop(
-        cond_stmts,
-        cond,
-        body,
-        b,
-        hoist,
-        index_vars,
-        outer_guard,
-        allow_versioning,
-        &fallthrough_term,
-    );
-    b.set_block_term(pre_bb, Term::Jump(cond_bb));
-    restore_hoist(hoist, saved);
+    let pre_bb = ctx.b.current();
+    let (cond_bb, cond_end, cond_branch) = emit_single_loop(cond_stmts, cond, body, ctx, scope);
+    ctx.b.set_block_term(pre_bb, Term::Jump(cond_bb));
+    restore_hoist(ctx.hoist, saved);
 
-    let after_bb = b.new_block(fallthrough_term);
-    patch_branch_else(b, cond_end, cond_branch, after_bb);
-    b.switch_to(after_bb);
+    let after_bb = ctx.b.new_block(scope.fallthrough_term.clone());
+    patch_branch_else(ctx.b, cond_end, cond_branch, after_bb);
+    ctx.b.switch_to(after_bb);
 }
 
 #[cfg(test)]

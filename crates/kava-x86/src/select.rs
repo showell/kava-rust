@@ -188,55 +188,59 @@ fn is_pure_select_arm(stmts: &[Stmt]) -> bool {
     })
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn select_stmts(
-    stmts: &[Stmt],
-    b: &mut CfgBuilder,
-    hoist: &mut HoistState,
-    index_vars: &mut BTreeMap<ValueId, Var>,
-    guard: Option<&LoopGuard>,
-    allow_versioning: bool,
-    fallthrough_term: Term,
-) {
-    let layout = b.layout;
+pub(crate) struct SelectCtx<'a> {
+    pub(crate) b: &'a mut CfgBuilder,
+    pub(crate) hoist: &'a mut HoistState,
+    pub(crate) index_vars: &'a mut BTreeMap<ValueId, Var>,
+}
+
+#[derive(Copy, Clone)]
+pub(crate) struct SelectScope<'a> {
+    pub(crate) guard: Option<&'a LoopGuard>,
+    pub(crate) allow_versioning: bool,
+    pub(crate) fallthrough_term: &'a Term,
+}
+
+pub(crate) fn select_stmts(stmts: &[Stmt], ctx: &mut SelectCtx<'_>, scope: SelectScope<'_>) {
+    let layout = ctx.b.layout;
     for stmt in stmts {
         match stmt {
             Stmt::Def(val, op) => {
                 let dst = layout.value(*val);
                 match op {
                     Op::ConstBits(bits) => {
-                        b.push(Instr::MovImm64 { dst, bits: *bits });
+                        ctx.b.push(Instr::MovImm64 { dst, bits: *bits });
                     }
                     Op::ConstString(idx) => {
-                        b.push(Instr::ConstString { dst, idx: *idx });
+                        ctx.b.push(Instr::ConstString { dst, idx: *idx });
                     }
                     Op::StringConcat { left, right } => {
-                        b.push(Instr::StringConcat {
+                        ctx.b.push(Instr::StringConcat {
                             dst,
                             lhs: layout.value(*left),
                             rhs: layout.value(*right),
                         });
                     }
                     Op::StringLen(s) => {
-                        b.push(Instr::StringLen {
+                        ctx.b.push(Instr::StringLen {
                             dst,
                             src: layout.value(*s),
                         });
                     }
                     Op::ToString { fmt, value } => {
-                        b.push(Instr::ToString {
+                        ctx.b.push(Instr::ToString {
                             dst,
                             fmt: *fmt,
                             src: layout.value(*value),
                         });
                     }
                     Op::LoadVar(Var::Global(g)) => {
-                        index_vars.insert(*val, Var::Global(*g));
-                        b.push(Instr::LoadGlobal { dst, id: *g });
+                        ctx.index_vars.insert(*val, Var::Global(*g));
+                        ctx.b.push(Instr::LoadGlobal { dst, id: *g });
                     }
                     Op::LoadVar(Var::Local(l)) => {
-                        index_vars.insert(*val, Var::Local(*l));
-                        b.push(Instr::Copy {
+                        ctx.index_vars.insert(*val, Var::Local(*l));
+                        ctx.b.push(Instr::Copy {
                             dst,
                             src: layout.local(*l),
                         });
@@ -248,7 +252,7 @@ pub(crate) fn select_stmts(
                         right,
                         overflow,
                     } => {
-                        b.push(Instr::Binary {
+                        ctx.b.push(Instr::Binary {
                             dst: Some(dst),
                             op: *op,
                             ty: *ty,
@@ -258,7 +262,7 @@ pub(crate) fn select_stmts(
                         });
                     }
                     Op::F64Binary { op, left, right } => {
-                        b.push(Instr::F64Binary {
+                        ctx.b.push(Instr::F64Binary {
                             dst,
                             op: *op,
                             lhs: layout.value(*left),
@@ -266,26 +270,26 @@ pub(crate) fn select_stmts(
                         });
                     }
                     Op::F64Negate(v) => {
-                        b.push(Instr::F64Negate {
+                        ctx.b.push(Instr::F64Negate {
                             dst,
                             val: layout.value(*v),
                         });
                     }
                     Op::Sqrt(v) => {
-                        b.push(Instr::Sqrt {
+                        ctx.b.push(Instr::Sqrt {
                             dst,
                             val: layout.value(*v),
                         });
                     }
                     Op::ToF64 { from, value } => {
-                        b.push(Instr::ToF64 {
+                        ctx.b.push(Instr::ToF64 {
                             dst,
                             from: *from,
                             val: layout.value(*value),
                         });
                     }
                     Op::RoundToI64 { rounding, value } => {
-                        b.push(Instr::RoundToI64 {
+                        ctx.b.push(Instr::RoundToI64 {
                             dst: Some(dst),
                             rounding: *rounding,
                             val: layout.value(*value),
@@ -297,30 +301,36 @@ pub(crate) fn select_stmts(
                         index,
                         bounds,
                     } => {
-                        let (hoisted_ptr, hoisted_len) = hoist.get(*array);
-                        b.push(Instr::ArrayGet {
+                        let (hoisted_ptr, hoisted_len) = ctx.hoist.get(*array);
+                        ctx.b.push(Instr::ArrayGet {
                             dst: Some(dst),
                             array: *array,
                             elem_ty: *elem_ty,
                             idx: layout.value(*index),
-                            bounds: LoopGuard::resolve_bounds(guard, *array, *index, *bounds, index_vars),
+                            bounds: LoopGuard::resolve_bounds(
+                                scope.guard,
+                                *array,
+                                *index,
+                                *bounds,
+                                ctx.index_vars,
+                            ),
                             hoisted_ptr,
                             hoisted_len,
                         });
                     }
                     Op::ArrayLen(array) => {
-                        let (_, hoisted_len) = hoist.get(*array);
-                        b.push(Instr::ArrayLen {
+                        let (_, hoisted_len) = ctx.hoist.get(*array);
+                        ctx.b.push(Instr::ArrayLen {
                             dst,
                             array: *array,
                             hoisted_len,
                         });
                     }
                     Op::ArrayHandle(array) => {
-                        b.push(Instr::ArrayHandle { dst, array: *array });
+                        ctx.b.push(Instr::ArrayHandle { dst, array: *array });
                     }
                     Op::Call { func, args } => {
-                        b.push(Instr::Call {
+                        ctx.b.push(Instr::Call {
                             dst: Some(dst),
                             func: *func,
                             arg_slots: select_args(args, layout),
@@ -333,7 +343,7 @@ pub(crate) fn select_stmts(
                 elem_ty,
                 elements,
             } => {
-                b.push(Instr::InitArray {
+                ctx.b.push(Instr::InitArray {
                     id: *id,
                     elem_ty: *elem_ty,
                     elem_slots: elements.iter().map(|e| layout.value(*e)).collect(),
@@ -346,13 +356,19 @@ pub(crate) fn select_stmts(
                 value,
                 bounds,
             } => {
-                let (hoisted_ptr, hoisted_len) = hoist.get(*array);
-                b.push(Instr::ArraySet {
+                let (hoisted_ptr, hoisted_len) = ctx.hoist.get(*array);
+                ctx.b.push(Instr::ArraySet {
                     array: *array,
                     elem_ty: *elem_ty,
                     idx: layout.value(*index),
                     val: layout.value(*value),
-                    bounds: LoopGuard::resolve_bounds(guard, *array, *index, *bounds, index_vars),
+                    bounds: LoopGuard::resolve_bounds(
+                        scope.guard,
+                        *array,
+                        *index,
+                        *bounds,
+                        ctx.index_vars,
+                    ),
                     hoisted_ptr,
                     hoisted_len,
                 });
@@ -362,7 +378,7 @@ pub(crate) fn select_stmts(
                 elem_ty,
                 value,
             } => {
-                b.push(Instr::ArrayPush {
+                ctx.b.push(Instr::ArrayPush {
                     array: *array,
                     elem_ty: *elem_ty,
                     val: layout.value(*value),
@@ -385,29 +401,13 @@ pub(crate) fn select_stmts(
                     rhs,
                 } = scond
                 {
-                    if !b.f64_slots.contains(&dst_slot)
+                    if !ctx.b.f64_slots.contains(&dst_slot)
                         && is_pure_select_arm(then_stmts)
                         && is_pure_select_arm(else_stmts)
                     {
-                        select_stmts(
-                            then_stmts,
-                            b,
-                            hoist,
-                            index_vars,
-                            guard,
-                            allow_versioning,
-                            fallthrough_term.clone(),
-                        );
-                        select_stmts(
-                            else_stmts,
-                            b,
-                            hoist,
-                            index_vars,
-                            guard,
-                            allow_versioning,
-                            fallthrough_term.clone(),
-                        );
-                        b.push(Instr::Select {
+                        select_stmts(then_stmts, ctx, scope);
+                        select_stmts(else_stmts, ctx, scope);
+                        ctx.b.push(Instr::Select {
                             dst: dst_slot,
                             rel,
                             ty: it,
@@ -419,46 +419,30 @@ pub(crate) fn select_stmts(
                         continue;
                     }
                 }
-                let cond_bb = b.current();
-                let then_bb = b.new_block(fallthrough_term.clone());
-                b.switch_to(then_bb);
-                select_stmts(
-                    then_stmts,
-                    b,
-                    hoist,
-                    index_vars,
-                    guard,
-                    allow_versioning,
-                    fallthrough_term.clone(),
-                );
-                b.push(Instr::Copy {
+                let cond_bb = ctx.b.current();
+                let then_bb = ctx.b.new_block(scope.fallthrough_term.clone());
+                ctx.b.switch_to(then_bb);
+                select_stmts(then_stmts, ctx, scope);
+                ctx.b.push(Instr::Copy {
                     dst: dst_slot,
                     src: layout.value(*then_result),
                 });
-                let then_end = b.current();
+                let then_end = ctx.b.current();
 
-                let else_bb = b.new_block(fallthrough_term.clone());
-                b.switch_to(else_bb);
-                select_stmts(
-                    else_stmts,
-                    b,
-                    hoist,
-                    index_vars,
-                    guard,
-                    allow_versioning,
-                    fallthrough_term.clone(),
-                );
-                b.push(Instr::Copy {
+                let else_bb = ctx.b.new_block(scope.fallthrough_term.clone());
+                ctx.b.switch_to(else_bb);
+                select_stmts(else_stmts, ctx, scope);
+                ctx.b.push(Instr::Copy {
                     dst: dst_slot,
                     src: layout.value(*else_result),
                 });
-                let else_end = b.current();
+                let else_end = ctx.b.current();
 
-                let join_bb = b.new_block(fallthrough_term.clone());
-                b.set_block_term(cond_bb, scond.into_term(then_bb, else_bb));
-                b.set_block_term(then_end, Term::Jump(join_bb));
-                b.set_block_term(else_end, Term::Jump(join_bb));
-                b.switch_to(join_bb);
+                let join_bb = ctx.b.new_block(scope.fallthrough_term.clone());
+                ctx.b.set_block_term(cond_bb, scond.into_term(then_bb, else_bb));
+                ctx.b.set_block_term(then_end, Term::Jump(join_bb));
+                ctx.b.set_block_term(else_end, Term::Jump(join_bb));
+                ctx.b.switch_to(join_bb);
             }
             Stmt::IfStmt {
                 cond,
@@ -466,42 +450,26 @@ pub(crate) fn select_stmts(
                 else_stmts,
             } => {
                 let scond = select_cond(cond, layout);
-                let cond_bb = b.current();
-                let then_bb = b.new_block(fallthrough_term.clone());
-                b.switch_to(then_bb);
-                select_stmts(
-                    then_stmts,
-                    b,
-                    hoist,
-                    index_vars,
-                    guard,
-                    allow_versioning,
-                    fallthrough_term.clone(),
-                );
-                let then_end = b.current();
+                let cond_bb = ctx.b.current();
+                let then_bb = ctx.b.new_block(scope.fallthrough_term.clone());
+                ctx.b.switch_to(then_bb);
+                select_stmts(then_stmts, ctx, scope);
+                let then_end = ctx.b.current();
                 if else_stmts.is_empty() {
-                    let join_bb = b.new_block(fallthrough_term.clone());
-                    b.set_block_term(cond_bb, scond.into_term(then_bb, join_bb));
-                    b.set_block_term(then_end, Term::Jump(join_bb));
-                    b.switch_to(join_bb);
+                    let join_bb = ctx.b.new_block(scope.fallthrough_term.clone());
+                    ctx.b.set_block_term(cond_bb, scond.into_term(then_bb, join_bb));
+                    ctx.b.set_block_term(then_end, Term::Jump(join_bb));
+                    ctx.b.switch_to(join_bb);
                 } else {
-                    let else_bb = b.new_block(fallthrough_term.clone());
-                    b.switch_to(else_bb);
-                    select_stmts(
-                        else_stmts,
-                        b,
-                        hoist,
-                        index_vars,
-                        guard,
-                        allow_versioning,
-                        fallthrough_term.clone(),
-                    );
-                    let else_end = b.current();
-                    let join_bb = b.new_block(fallthrough_term.clone());
-                    b.set_block_term(cond_bb, scond.into_term(then_bb, else_bb));
-                    b.set_block_term(then_end, Term::Jump(join_bb));
-                    b.set_block_term(else_end, Term::Jump(join_bb));
-                    b.switch_to(join_bb);
+                    let else_bb = ctx.b.new_block(scope.fallthrough_term.clone());
+                    ctx.b.switch_to(else_bb);
+                    select_stmts(else_stmts, ctx, scope);
+                    let else_end = ctx.b.current();
+                    let join_bb = ctx.b.new_block(scope.fallthrough_term.clone());
+                    ctx.b.set_block_term(cond_bb, scond.into_term(then_bb, else_bb));
+                    ctx.b.set_block_term(then_end, Term::Jump(join_bb));
+                    ctx.b.set_block_term(else_end, Term::Jump(join_bb));
+                    ctx.b.switch_to(join_bb);
                 }
             }
             Stmt::While {
@@ -510,18 +478,7 @@ pub(crate) fn select_stmts(
                 body,
                 facts,
             } => {
-                select_while(
-                    cond_stmts,
-                    cond,
-                    body,
-                    facts,
-                    b,
-                    hoist,
-                    index_vars,
-                    guard,
-                    allow_versioning,
-                    fallthrough_term.clone(),
-                );
+                select_while(cond_stmts, cond, body, facts, ctx, scope);
             }
             Stmt::Expect {
                 rel,
@@ -531,7 +488,7 @@ pub(crate) fn select_stmts(
                 line,
                 column,
             } => {
-                b.push(Instr::Expect {
+                ctx.b.push(Instr::Expect {
                     rel: *rel,
                     fmt: *fmt,
                     lhs: layout.value(*left),
@@ -541,15 +498,15 @@ pub(crate) fn select_stmts(
                 });
             }
             Stmt::StoreVar(Var::Global(g), val) => {
-                index_vars.retain(|_, var| *var != Var::Global(*g));
-                b.push(Instr::StoreGlobal {
+                ctx.index_vars.retain(|_, var| *var != Var::Global(*g));
+                ctx.b.push(Instr::StoreGlobal {
                     id: *g,
                     src: layout.value(*val),
                 });
             }
             Stmt::StoreVar(Var::Local(l), val) => {
-                index_vars.retain(|_, var| *var != Var::Local(*l));
-                b.push(Instr::Copy {
+                ctx.index_vars.retain(|_, var| *var != Var::Local(*l));
+                ctx.b.push(Instr::Copy {
                     dst: layout.local(*l),
                     src: layout.value(*val),
                 });
@@ -560,20 +517,20 @@ pub(crate) fn select_stmts(
                     [v] => Term::Return(Some(layout.value(*v))),
                     many => Term::ReturnMulti(many.iter().map(|v| layout.value(*v)).collect()),
                 };
-                b.set_term(term);
+                ctx.b.set_term(term);
                 // Any subsequent unreachable statements land in a detached block.
-                let dead = b.new_block(fallthrough_term.clone());
-                b.switch_to(dead);
+                let dead = ctx.b.new_block(scope.fallthrough_term.clone());
+                ctx.b.switch_to(dead);
             }
             Stmt::CallVoid { func, args } => {
-                b.push(Instr::Call {
+                ctx.b.push(Instr::Call {
                     dst: None,
                     func: *func,
                     arg_slots: select_args(args, layout),
                 });
             }
             Stmt::CallMulti { dsts, func, args } => {
-                b.push(Instr::CallMulti {
+                ctx.b.push(Instr::CallMulti {
                     dsts: dsts.iter().map(|v| Some(layout.value(*v))).collect(),
                     func: *func,
                     arg_slots: select_args(args, layout),
@@ -584,14 +541,14 @@ pub(crate) fn select_stmts(
                 value,
                 newline,
             } => {
-                b.push(Instr::CallPrint {
+                ctx.b.push(Instr::CallPrint {
                     fmt: *fmt,
                     slot: layout.value(*value),
                     newline: *newline,
                 });
             }
             Stmt::Line { x1, y1, x2, y2 } => {
-                b.push(Instr::Line {
+                ctx.b.push(Instr::Line {
                     x1: layout.value(*x1),
                     y1: layout.value(*y1),
                     x2: layout.value(*x2),
@@ -599,12 +556,12 @@ pub(crate) fn select_stmts(
                 });
             }
             Stmt::Background { color } => {
-                b.push(Instr::Background {
+                ctx.b.push(Instr::Background {
                     color: layout.value(*color),
                 });
             }
             Stmt::Stroke { color, width } => {
-                b.push(Instr::Stroke {
+                ctx.b.push(Instr::Stroke {
                     color: layout.value(*color),
                     width: layout.value(*width),
                 });
@@ -649,14 +606,19 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
         let mut builder = CfgBuilder::new(layout, f64_slots.clone(), Term::Return(None));
         let mut hoist = HoistState::new();
         let mut index_vars = BTreeMap::new();
+        let fallthrough = Term::Return(None);
         select_stmts(
             &func.body,
-            &mut builder,
-            &mut hoist,
-            &mut index_vars,
-            None,
-            true,
-            Term::Return(None),
+            &mut SelectCtx {
+                b: &mut builder,
+                hoist: &mut hoist,
+                index_vars: &mut index_vars,
+            },
+            SelectScope {
+                guard: None,
+                allow_versioning: true,
+                fallthrough_term: &fallthrough,
+            },
         );
         let mut blocks = builder.finish();
         crate::opt::optimize_blocks(&mut blocks);
@@ -682,14 +644,19 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
     let mut main_builder = CfgBuilder::new(main_layout, main_f64_slots, Term::Exit);
     let mut main_hoist = HoistState::new();
     let mut main_index_vars = BTreeMap::new();
+    let main_fallthrough = Term::Exit;
     select_stmts(
         &program.stmts,
-        &mut main_builder,
-        &mut main_hoist,
-        &mut main_index_vars,
-        None,
-        true,
-        Term::Exit,
+        &mut SelectCtx {
+            b: &mut main_builder,
+            hoist: &mut main_hoist,
+            index_vars: &mut main_index_vars,
+        },
+        SelectScope {
+            guard: None,
+            allow_versioning: true,
+            fallthrough_term: &main_fallthrough,
+        },
     );
     let mut main_blocks = main_builder.finish();
     crate::opt::optimize_blocks(&mut main_blocks);

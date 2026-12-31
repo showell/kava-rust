@@ -46,26 +46,43 @@ pub(crate) fn emit_load_hoisted_len_rax(buf: &mut CodeBuf, lr: HoistReg) {
     buf.mov_rr(Gpr::Rax, lr.gpr());
 }
 
+#[derive(Copy, Clone)]
+pub(crate) struct ElemAddr {
+    pub(crate) array: ArrayRef,
+    pub(crate) elem_ty: ScalarType,
+    pub(crate) idx: FrameSlot,
+    pub(crate) bounds: BoundsCheck,
+    pub(crate) hoisted_ptr: Option<HoistReg>,
+    pub(crate) hoisted_len: Option<HoistReg>,
+}
+
+#[derive(Copy, Clone)]
+pub(crate) struct ArrFrame {
+    pub(crate) global_count: usize,
+    pub(crate) arr_base_slot: u32,
+    pub(crate) oob_label: usize,
+}
+
 // Computes element address in rdi = ptr + idx * elem_size, bounds-checked against len
-// unless `kava-check` already proved `0 <= idx < len`.
-#[allow(clippy::too_many_arguments)]
+// unless `kava-lower` already proved `0 <= idx < len`.
 pub(crate) fn emit_elem_addr_rdi(
     buf: &mut CodeBuf,
-    array: ArrayRef,
-    elem_ty: ScalarType,
-    idx: FrameSlot,
-    bounds: BoundsCheck,
-    hoisted_ptr: Option<HoistReg>,
-    hoisted_len: Option<HoistReg>,
-    global_count: usize,
-    arr_base_slot: u32,
+    elem: ElemAddr,
+    frame: ArrFrame,
     alloc: &RegAlloc,
     rax_holds: Option<FrameSlot>,
-    oob_label: usize,
 ) {
+    let ElemAddr {
+        array,
+        elem_ty,
+        idx,
+        bounds,
+        hoisted_ptr,
+        hoisted_len,
+    } = elem;
     let loaded_header = match (hoisted_ptr, bounds == BoundsCheck::Checked, hoisted_len) {
         (None, _, _) | (_, true, None) => {
-            emit_load_header_rbx(buf, array, global_count, arr_base_slot);
+            emit_load_header_rbx(buf, array, frame.global_count, frame.arr_base_slot);
             true
         }
         _ => false,
@@ -80,7 +97,7 @@ pub(crate) fn emit_elem_addr_rdi(
             debug_assert!(loaded_header);
             buf.emit_bytes(&[0x48, 0x3b, 0x43, 0x08]); // cmp rax, [rbx + 8] (len)
         }
-        buf.jcc(Cc::Ae, oob_label); // catches negative + >= len
+        buf.jcc(Cc::Ae, frame.oob_label); // catches negative + >= len
     }
     let scale_bits = elem_ty.byte_shift() as u8;
     if let Some(pr) = hoisted_ptr {

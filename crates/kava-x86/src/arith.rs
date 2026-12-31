@@ -135,20 +135,49 @@ fn emit_cmp_home_rhs(buf: &mut CodeBuf, lhs_reg: HomeReg, rhs: Rhs, alloc: &RegA
     }
 }
 
+#[derive(Copy, Clone)]
+pub(crate) struct BinarySpec {
+    pub(crate) op: BinOp,
+    pub(crate) ty: IntegerType,
+    pub(crate) lhs: FrameSlot,
+    pub(crate) rhs: Rhs,
+    pub(crate) overflow: OverflowCheck,
+}
+
+#[derive(Copy, Clone)]
+pub(crate) struct CmpSpec {
+    pub(crate) rel: Relation,
+    pub(crate) ty: ScalarType,
+    pub(crate) lhs: FrameSlot,
+    pub(crate) rhs: Rhs,
+}
+
+#[derive(Copy, Clone)]
+pub(crate) struct SelectSpec {
+    pub(crate) rel: Relation,
+    pub(crate) ty: IntegerType,
+    pub(crate) lhs: FrameSlot,
+    pub(crate) rhs: Rhs,
+    pub(crate) then_val: Rhs,
+    pub(crate) else_val: Rhs,
+}
+
 /// Emits `dst = lhs <op> rhs` directly in `HomeReg`s for `U32`/`I64` `Add`/`Sub`.
 /// Returns `false` if operands do not qualify so the caller falls back to `rax`.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn try_emit_direct_add_sub(
     buf: &mut CodeBuf,
-    op: BinOp,
-    ty: IntegerType,
-    lhs: FrameSlot,
-    rhs: Rhs,
+    spec: BinarySpec,
     dst: FrameSlot,
-    overflow_check: OverflowCheck,
     alloc: &RegAlloc,
     trap_labels: &[usize],
 ) -> bool {
+    let BinarySpec {
+        op,
+        ty,
+        lhs,
+        rhs,
+        overflow: overflow_check,
+    } = spec;
     if op == BinOp::Mul && ty == IntegerType::I64 {
         let (Some(dst_reg), Some(lhs_reg), Rhs::Imm32(v)) =
             (alloc.home_of(dst), alloc.home_of(lhs), rhs)
@@ -244,18 +273,20 @@ pub(crate) fn is_fast_i64_div_rem(
         && matches!(rhs, Rhs::Imm32(v) if v > 0)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn emit_binary(
     buf: &mut CodeBuf,
-    op: BinOp,
-    ty: IntegerType,
-    lhs: FrameSlot,
-    rhs: Rhs,
-    overflow_check: OverflowCheck,
+    spec: BinarySpec,
     alloc: &RegAlloc,
     rax_holds: Option<FrameSlot>,
     trap_labels: &[usize],
 ) {
+    let BinarySpec {
+        op,
+        ty,
+        lhs,
+        rhs,
+        overflow: overflow_check,
+    } = spec;
     let overflow = trap_labels[Trap::Overflow(ty).index()];
     let div0 = trap_labels[Trap::DivisionByZero.index()];
     let check_ov = overflow_check == OverflowCheck::Checked;
@@ -507,17 +538,14 @@ pub(crate) fn emit_binary(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn emit_branch_if_false(
     buf: &mut CodeBuf,
-    rel: Relation,
-    ty: ScalarType,
-    lhs: FrameSlot,
-    rhs: Rhs,
+    cmp: CmpSpec,
     alloc: &RegAlloc,
     rax_holds: Option<FrameSlot>,
     target: usize,
 ) {
+    let CmpSpec { rel, ty, lhs, rhs } = cmp;
     let it = match ty {
         ScalarType::F64 => {
             let Rhs::Slot(rhs_slot) = rhs else {
@@ -574,19 +602,21 @@ fn cmov_opcode(rel: Relation, signed: bool) -> u8 {
 /// Emits `dst = (lhs <rel> rhs) ? then_val : else_val` directly into `dst`'s
 /// `HomeReg`, skipping `cmp` when `skip_cmp` is true (EFLAGS already holds
 /// the result of comparing `(lhs, rhs)` at the same integer type).
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn try_emit_direct_select(
     buf: &mut CodeBuf,
-    rel: Relation,
-    ty: IntegerType,
-    lhs: FrameSlot,
-    rhs: Rhs,
-    then_val: Rhs,
-    else_val: Rhs,
+    sel: SelectSpec,
     dst: FrameSlot,
     alloc: &RegAlloc,
     skip_cmp: bool,
 ) -> bool {
+    let SelectSpec {
+        rel,
+        ty,
+        lhs,
+        rhs,
+        then_val,
+        else_val,
+    } = sel;
     let Some(dst_reg) = alloc.home_of(dst) else {
         return false;
     };
@@ -637,19 +667,21 @@ pub(crate) fn try_emit_direct_select(
 }
 
 /// Branchless integer select: `rax = (lhs <rel> rhs) ? then_val : else_val`.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn emit_select(
     buf: &mut CodeBuf,
-    rel: Relation,
-    ty: IntegerType,
-    lhs: FrameSlot,
-    rhs: Rhs,
-    then_val: Rhs,
-    else_val: Rhs,
+    sel: SelectSpec,
     alloc: &RegAlloc,
     rax_holds: Option<FrameSlot>,
     skip_cmp: bool,
 ) {
+    let SelectSpec {
+        rel,
+        ty,
+        lhs,
+        rhs,
+        then_val,
+        else_val,
+    } = sel;
     if !skip_cmp {
         let used_direct = alloc
             .home_of(lhs)

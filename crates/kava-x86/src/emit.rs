@@ -8,9 +8,9 @@ use kava_vocab::{
 
 use crate::arith::{
     emit_binary, emit_branch_if_false, emit_load_rax, emit_load_rcx, emit_select, emit_store_rax,
-    try_emit_direct_add_sub, try_emit_direct_select,
+    try_emit_direct_add_sub, try_emit_direct_select, BinarySpec, CmpSpec, SelectSpec,
 };
-use crate::arrays;
+use crate::arrays::{self, ArrFrame, ElemAddr};
 use crate::elf::{array_header_vaddr, global_vaddr, HEAP_USED_VADDR};
 use crate::encode::{Cc, CodeBuf};
 use crate::f64;
@@ -171,22 +171,6 @@ fn emit_print_rax(
     }
 }
 
-fn emit_print_value(
-    buf: &mut CodeBuf,
-    fmt: ValueFmt,
-    slot: FrameSlot,
-    fd: u32,
-    newline: bool,
-    alloc: &RegAlloc,
-    st: &BlockState,
-    ctx: &mut EmitCtx<'_>,
-) {
-    if st.rax_if_holds(slot).is_none() {
-        emit_load_rax(buf, slot, alloc);
-    }
-    emit_print_rax(buf, fmt, fd, newline, ctx);
-}
-
 fn print_label_for(ty: ScalarType, ctx: &EmitCtx<'_>) -> usize {
     match ty {
         ScalarType::F64 => ctx.print_f64,
@@ -220,8 +204,13 @@ fn emit_instrs(
     alloc: &RegAlloc,
     ctx: &mut EmitCtx<'_>,
 ) -> BlockState {
-    let oob_label = ctx.trap_labels[Trap::IndexOutOfBounds.index()];
-    let arr_base = layout.arr_base_slot().offset_bytes();
+    let arr_frame = ArrFrame {
+        global_count: ctx.global_count,
+        arr_base_slot: layout.arr_base_slot().offset_bytes(),
+        oob_label: ctx.trap_labels[Trap::IndexOutOfBounds.index()],
+    };
+    let oob_label = arr_frame.oob_label;
+    let arr_base = arr_frame.arr_base_slot;
     let mut st = BlockState::default();
     for instr in instrs {
         match instr {
@@ -345,18 +334,15 @@ fn emit_instrs(
                 rhs,
                 overflow,
             } => {
+                let spec = BinarySpec {
+                    op: *op,
+                    ty: *ty,
+                    lhs: *lhs,
+                    rhs: *rhs,
+                    overflow: *overflow,
+                };
                 if let Some(d) = *dst {
-                    if try_emit_direct_add_sub(
-                        buf,
-                        *op,
-                        *ty,
-                        *lhs,
-                        *rhs,
-                        d,
-                        *overflow,
-                        alloc,
-                        ctx.trap_labels,
-                    ) {
+                    if try_emit_direct_add_sub(buf, spec, d, alloc, ctx.trap_labels) {
                         st.kill_slot(d);
                         // `sub dst, imm` sets EFLAGS identically to `cmp lhs, imm`
                         // when `lhs != dst` and `rhs` is a non-negative Imm32 or live slot.
@@ -373,17 +359,7 @@ fn emit_instrs(
                         continue;
                     }
                 }
-                emit_binary(
-                    buf,
-                    *op,
-                    *ty,
-                    *lhs,
-                    *rhs,
-                    *overflow,
-                    alloc,
-                    st.rax_if_holds(*lhs),
-                    ctx.trap_labels,
-                );
+                emit_binary(buf, spec, alloc, st.rax_if_holds(*lhs), ctx.trap_labels);
                 st.clobber_all();
                 if let Some(d) = *dst {
                     emit_store_rax(buf, d, alloc);
@@ -399,27 +375,22 @@ fn emit_instrs(
                 then_val,
                 else_val,
             } => {
+                let sel = SelectSpec {
+                    rel: *rel,
+                    ty: *ty,
+                    lhs: *lhs,
+                    rhs: *rhs,
+                    then_val: *then_val,
+                    else_val: *else_val,
+                };
                 let skip_cmp = st.matches_flags(*ty, *lhs, *rhs);
-                if try_emit_direct_select(
-                    buf, *rel, *ty, *lhs, *rhs, *then_val, *else_val, *dst, alloc, skip_cmp,
-                ) {
+                if try_emit_direct_select(buf, sel, *dst, alloc, skip_cmp) {
                     st.kill_slot(*dst);
                     st.set_flags(*ty, *lhs, *rhs);
                     st.kill_flags_for(*dst);
                     continue;
                 }
-                emit_select(
-                    buf,
-                    *rel,
-                    *ty,
-                    *lhs,
-                    *rhs,
-                    *then_val,
-                    *else_val,
-                    alloc,
-                    st.rax_if_holds(*lhs),
-                    skip_cmp,
-                );
+                emit_select(buf, sel, alloc, st.rax_if_holds(*lhs), skip_cmp);
                 emit_store_rax(buf, *dst, alloc);
                 st.set_rax(*dst);
                 st.set_flags(*ty, *lhs, *rhs);
@@ -565,17 +536,17 @@ fn emit_instrs(
                     if *elem_ty == ScalarType::F64 {
                         arrays::emit_elem_addr_rdi(
                             buf,
-                            *array,
-                            *elem_ty,
-                            *idx,
-                            *bounds,
-                            *hoisted_ptr,
-                            *hoisted_len,
-                            ctx.global_count,
-                            arr_base,
+                            ElemAddr {
+                                array: *array,
+                                elem_ty: *elem_ty,
+                                idx: *idx,
+                                bounds: *bounds,
+                                hoisted_ptr: *hoisted_ptr,
+                                hoisted_len: *hoisted_len,
+                            },
+                            arr_frame,
                             alloc,
                             st.rax_if_holds(*idx),
-                            oob_label,
                         );
                         if let Some(xr) = alloc.xmm_of(d) {
                             f64::emit_movsd_load_rdi(buf, xr);
@@ -594,17 +565,17 @@ fn emit_instrs(
                 }
                 arrays::emit_elem_addr_rdi(
                     buf,
-                    *array,
-                    *elem_ty,
-                    *idx,
-                    *bounds,
-                    *hoisted_ptr,
-                    *hoisted_len,
-                    ctx.global_count,
-                    arr_base,
+                    ElemAddr {
+                        array: *array,
+                        elem_ty: *elem_ty,
+                        idx: *idx,
+                        bounds: *bounds,
+                        hoisted_ptr: *hoisted_ptr,
+                        hoisted_len: *hoisted_len,
+                    },
+                    arr_frame,
                     alloc,
                     st.rax_if_holds(*idx),
-                    oob_label,
                 );
                 st.clear_rax();
                 if let Some(d) = *dst {
@@ -682,17 +653,17 @@ fn emit_instrs(
                 }
                 arrays::emit_elem_addr_rdi(
                     buf,
-                    *array,
-                    *elem_ty,
-                    *idx,
-                    *bounds,
-                    *hoisted_ptr,
-                    *hoisted_len,
-                    ctx.global_count,
-                    arr_base,
+                    ElemAddr {
+                        array: *array,
+                        elem_ty: *elem_ty,
+                        idx: *idx,
+                        bounds: *bounds,
+                        hoisted_ptr: *hoisted_ptr,
+                        hoisted_len: *hoisted_len,
+                    },
+                    arr_frame,
                     alloc,
                     st.rax_if_holds(*idx),
-                    oob_label,
                 );
                 if *elem_ty == ScalarType::F64 {
                     if let Some(xr) = alloc.xmm_of(*val) {
@@ -754,13 +725,14 @@ fn emit_instrs(
                         buf.jcc(fail_cc, fail_label);
                     }
                     ValueFmt::Scalar(_) | ValueFmt::Enum(_) => {
-                        let ty = fmt.scalar_type();
                         emit_branch_if_false(
                             buf,
-                            *rel,
-                            ty,
-                            *lhs,
-                            Rhs::Slot(*rhs),
+                            CmpSpec {
+                                rel: *rel,
+                                ty: fmt.scalar_type(),
+                                lhs: *lhs,
+                                rhs: Rhs::Slot(*rhs),
+                            },
                             alloc,
                             st.rax_if_holds(*lhs),
                             fail_label,
@@ -859,7 +831,10 @@ fn emit_instrs(
                 }
             }
             Instr::CallPrint { fmt, slot, newline } => {
-                emit_print_value(buf, *fmt, *slot, 1, *newline, alloc, &st, ctx);
+                if st.rax_if_holds(*slot).is_none() {
+                    emit_load_rax(buf, *slot, alloc);
+                }
+                emit_print_rax(buf, *fmt, 1, *newline, ctx);
                 st.clobber_all();
             }
             Instr::Line { x1, y1, x2, y2 } => {
@@ -964,10 +939,12 @@ pub(crate) fn emit_blocks(
             } => {
                 emit_branch_if_false(
                     buf,
-                    *rel,
-                    *ty,
-                    *lhs,
-                    *rhs,
+                    CmpSpec {
+                        rel: *rel,
+                        ty: *ty,
+                        lhs: *lhs,
+                        rhs: *rhs,
+                    },
                     alloc,
                     st.rax_if_holds(*lhs),
                     labels[else_block.index()],
