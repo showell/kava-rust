@@ -76,9 +76,29 @@ The workspace is a strict dependency DAG mirroring the compiler pipeline:
     byte-for-byte on emitted outputs (e.g., x86 ELF hashes and
     `expected-pascal/` goldens).
   - Always include a commit body recording *why* and the verification
-    evidence (gate results, symptom deltas, byte-identity checks).
+    evidence (gate results, symptom deltas, byte-identity checks); avoid
+    fragile LOC/file/test counts in commit messages.
   - Include a `Co-Authored-By:` trailer when an agent authors a commit so
     `git log` distinguishes agent commits from Steve's.
+- **Post-review engineering guardrails:**
+  - **Resource-boundary tests:** any feature touching a global limit
+    (`HEAP_BUDGET`, `DEPTH_LIMIT`, `MAX_STMT_NESTING`, memory reclamation)
+    must include a test crossing the boundary (`> 1.5x` budget under reuse,
+    exact edge, and `LIMIT + 1` trap), never just a toy-scale smoke test.
+  - **Single-source compiler limits:** every wire/runtime limit lives in
+    `kava-vocab` and is checked by `kava-lower/verify.rs` (and refused cleanly
+    in `kava-parse`/`kava-check` if user syntax can exceed it).
+  - **Ceiling + composition tests for lowering:** any lowering pass generating
+    control flow or expanding composite types must be tested at the type
+    system's legal ceiling (e.g. 256 enum variants inside nested control flow)
+    and under self-composition (e.g. nested large enums staying `O(N + M)`).
+  - **Direct JS oracles & honest headers:** direct `xmas_card/v4` ports must
+    verify against Node via `shale-testing-tools/verify_xmas_oracles.shale`
+    before commit; standalone showcase scenes must say *inspired by* on line 1.
+  - **Hard `assert!` & `.pas` diff check:** use `assert!` / `assert_eq!` (not
+    `debug_assert!`) for machine-code encoding constraints and length equality
+    before `.zip`; treat unexpected `expected-pascal/*.pas` inflation (`> 25%`
+    on non-benchmark scenes) as a review stop signal.
 
 ## 4. Verification, Pascal goldens, and helper tools
 

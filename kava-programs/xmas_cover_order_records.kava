@@ -1,10 +1,11 @@
-// Kava depth-order stack adapted from xmas_card/v4 using Record[], .clear(),
-// .pop(), break, and continue:
-//   - oriented 3D Box3 + SAT separations adapted from world/boxes.mjs
-//   - near-plane screenPoly() clipping + monotone-chain convexHull() adapted
-//     from draw/polygons.mjs
-//   - covers(), 2D outline separation, and Kahn sortCovers() adapted from
-//     draw/cover_order.mjs (standalone Kava test fixtures, not a JS-oracle run)
+// Direct Kava port of the xmas_card/v4 depth-order stack using Record[],
+// .clear(), .pop(), break, and continue:
+//   - oriented 3D Box3 + SAT separations from world/boxes.mjs
+//   - near-plane screenPoly() clipping + monotone-chain convexHull() from
+//     draw/polygons.mjs
+//   - covers() + Kahn sortCovers() from draw/cover_order.mjs
+// Verified line-for-line against `../xmas_card/v4` via
+// `shale-testing-tools/verify_xmas_oracles.shale`.
 
 enum CoverRelation {
   ACoversB,

@@ -14,6 +14,9 @@ import { pathToFileURL } from "node:url";
 const xmasRoot = path.resolve("../xmas_card/v4");
 const { fit } = await import(pathToFileURL(path.join(xmasRoot, "crew/operator/fit.mjs")).href);
 const { rig } = await import(pathToFileURL(path.join(xmasRoot, "actors/dog/rig.mjs")).href);
+const { box, corners } = await import(pathToFileURL(path.join(xmasRoot, "world/boxes.mjs")).href);
+const { covers, sortCovers } = await import(pathToFileURL(path.join(xmasRoot, "draw/cover_order.mjs")).href);
+const { screenPoly, convexHull } = await import(pathToFileURL(path.join(xmasRoot, "draw/polygons.mjs")).href);
 
 const RAD = Math.PI / 180;
 // Kava's `round_to_i64` uses IEEE ties-to-even (whereas JS `Math.round` ties to +inf).
@@ -110,6 +113,76 @@ for (let i = 0; i < expectedDog.length; i++) {
   }
 }
 console.log(`ok xmas_dog_rig: 20/20 checkpoints match actors/dog/rig.mjs (${ties} ties-to-even vs Math.round difference(s))`);
+
+// 3. Verify all 10 lines of xmas_cover_order_records.out against boxes.mjs + cover_order.mjs + polygons.mjs
+function makeBox(c, yaw, h) {
+  const cs = Math.cos(yaw), sn = Math.sin(yaw);
+  return box(c, [[cs, 0, -sn], [0, 1, 0], [sn, 0, cs]], h);
+}
+const eye = [0.0, 1.4, -3.5];
+const at = [0.0, 0.7, 2.0];
+const df = [at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]];
+const dfl = Math.hypot(...df);
+const fwd = df.map((v) => v / dfl);
+const rlen = Math.hypot(fwd[2], -fwd[0]);
+const right = [fwd[2] / rlen, 0, -fwd[0] / rlen];
+const up = [
+  fwd[1] * right[2] - fwd[2] * right[1],
+  fwd[2] * right[0] - fwd[0] * right[2],
+  fwd[0] * right[1] - fwd[1] * right[0],
+];
+const focal = 200.0 / Math.tan((45.0 * Math.PI) / 360.0);
+const coverCam = {
+  near: 0.2,
+  view: (p) => {
+    const d = [p[0] - eye[0], p[1] - eye[1], p[2] - eye[2]];
+    return [
+      d[0] * right[0] + d[1] * right[1] + d[2] * right[2],
+      d[0] * up[0] + d[1] * up[1] + d[2] * up[2],
+      d[0] * fwd[0] + d[1] * fwd[1] + d[2] * fwd[2],
+    ];
+  },
+  screen: (v) => ({ x: 200.0 + (v[0] * focal) / v[2], y: 200.0 - (v[1] * focal) / v[2] }),
+};
+const objs = [
+  { name: "robot", b: makeBox([0.1, 0.6, -0.6], 0.3, [0.25, 0.6, 0.25]) },
+  { name: "wall", b: makeBox([0.0, 1.5, 4.0], 0.0, [3.0, 1.5, 0.25]) },
+  { name: "table", b: makeBox([0.0, 0.3, 0.8], 0.0, [1.0, 0.3, 0.5]) },
+  { name: "sofa", b: makeBox([0.0, 0.5, 2.2], 0.0, [1.5, 0.5, 0.5]) },
+];
+const edges = [];
+for (let i = 0; i < objs.length; i++) {
+  for (let j = i + 1; j < objs.length; j++) {
+    const rel = covers(eye, objs[i].b, objs[j].b);
+    if (rel === "a") edges.push([objs[j].name, objs[i].name]);
+    else if (rel === "b") edges.push([objs[i].name, objs[j].name]);
+    else if (rel === "overlap") throw new Error("unexpected overlap");
+  }
+}
+const distMap = new Map(objs.map((o) => [o.name, Math.hypot(o.b.c[0] - eye[0], o.b.c[1] - eye[1], o.b.c[2] - eye[2])]));
+const ordered = sortCovers(objs.map((o) => o.name), edges, (n) => distMap.get(n));
+const ov = covers(eye, makeBox([0, 0, 0], 0, [1, 1, 1]), makeBox([0.5, 0, 0], 0.3, [1, 1, 1]));
+const clipped = screenPoly(coverCam, [[-1, 0, -4.5], [1, 0, 2], [1, 2, 2], [-1, 2, -4.5]]);
+const hull = convexHull(corners(objs[0].b).map((p) => coverCam.screen(coverCam.view(p))));
+const expectedCover = [
+  "SortStatus.Ordered",
+  ...ordered,
+  ov === "overlap" ? "CoverRelation.Overlap" : ov,
+  String(clipped.length),
+  String(hull.length),
+  String(roundEven(hull[0].x * 10.0)),
+  String(roundEven(hull[0].y * 10.0)),
+];
+const coverLines = fs.readFileSync("kava-programs/xmas_cover_order_records.out", "utf8").trim().split("\n");
+if (coverLines.length !== expectedCover.length) {
+  throw new Error(`xmas_cover_order_records.out line count ${coverLines.length} != ${expectedCover.length}`);
+}
+for (let i = 0; i < expectedCover.length; i++) {
+  if (coverLines[i] !== expectedCover[i]) {
+    throw new Error(`xmas_cover_order_records mismatch at line ${i + 1}:\n  got:      ${coverLines[i]}\n  expected: ${expectedCover[i]}`);
+  }
+}
+console.log(`ok xmas_cover_order_records: ${expectedCover.length}/${expectedCover.length} lines match boxes.mjs + cover_order.mjs + polygons.mjs`);
 ]=]
 
 local work = fresh_dir("target", "xmas-oracles")
