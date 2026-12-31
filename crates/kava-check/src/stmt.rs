@@ -134,6 +134,7 @@ pub(crate) struct CheckCtx<'a> {
     pub(crate) arrays: &'a mut BTreeMap<String, ArrayInfo>,
     pub(crate) in_func: Option<Option<ValueType>>,
     pub(crate) in_loop: bool,
+    pub(crate) at_top_level: bool,
     pub(crate) allow_lib_public: bool,
     pub(crate) tracker: &'a mut LetTracker,
 }
@@ -204,6 +205,7 @@ impl CheckCtx<'_> {
             arrays: &mut child_arrays,
             in_func: self.in_func,
             in_loop: self.in_loop || in_loop,
+            at_top_level: false,
             allow_lib_public: self.allow_lib_public,
             tracker: self.tracker,
         };
@@ -233,7 +235,7 @@ impl CheckCtx<'_> {
                     elem_ty,
                     elements,
                 } => {
-                    if self.in_func.is_some() || self.in_loop {
+                    if !self.at_top_level {
                         return Err(Refusal::ArrayOutsideTopLevel { at: *name_at });
                     }
                     self.ensure_fresh(name, *name_at)?;

@@ -98,6 +98,11 @@ mod tests {
             run(&kava_lex::run(b"match (s) { E.A() => { print_line(1); } }").unwrap()),
             Err(Refusal::EmptyVariantPayload { .. })
         ));
+        assert!(run(&kava_lex::run(b"match (s) { E.A(x) => { const y: f64 = x; print_line(y); } }").unwrap()).is_ok());
+        assert!(matches!(
+            run(&kava_lex::run(b"match (s) { E.A(x) => { let y: f64 = x; print_line(y); } }").unwrap()),
+            Err(Refusal::LetInMatch { .. })
+        ));
     }
 
     #[test]

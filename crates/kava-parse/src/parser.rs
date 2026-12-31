@@ -12,6 +12,7 @@ enum StmtCtx {
     FuncBody,
     LoopBody,
     IfBody,
+    MatchArm,
 }
 
 struct Parser<'a> {
@@ -813,7 +814,7 @@ impl<'a> Parser<'a> {
                 self.expect_punct(Punctuation::CloseParen, "`)`")?;
             }
             self.expect_punct(Punctuation::FatArrow, "`=>`")?;
-            let (body, _) = self.parse_block(StmtCtx::IfBody)?;
+            let (body, _) = self.parse_block(StmtCtx::MatchArm)?;
             arms.push(MatchArm {
                 enum_name,
                 enum_at,
@@ -945,6 +946,9 @@ impl<'a> Parser<'a> {
                 }
             }
             Some(tok) if tok.kind == Kind::Let => {
+                if ctx == StmtCtx::MatchArm {
+                    return Err(Refusal::LetInMatch { at: tok.at });
+                }
                 if matches!(ctx, StmtCtx::LoopBody | StmtCtx::IfBody) {
                     return Err(Refusal::LetInBlock { at: tok.at });
                 }

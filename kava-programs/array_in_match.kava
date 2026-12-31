@@ -1,0 +1,10 @@
+enum E {
+  A(i64)
+}
+const e: E = E.A(1);
+match (e) {
+  E.A(x) => {
+    const xs: i64[] = [x];
+    print_line(xs.length);
+  }
+}

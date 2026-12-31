@@ -263,6 +263,7 @@ pub enum Refusal {
     EmptyBlock { at: Position },
     ConstInIf { at: Position },
     LetInBlock { at: Position },
+    LetInMatch { at: Position },
     DoubleNegation { at: Position },
     DoubleNot { at: Position },
     SubtractNegation { at: Position },
@@ -291,6 +292,10 @@ impl Refusal {
             ),
             Refusal::LetInBlock { at } => format!(
                 "kava: refused: `let` is not allowed inside `if` or a loop (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::LetInMatch { at } => format!(
+                "kava: refused: `let` is not allowed inside `match` (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::DoubleNegation { at } => format!(

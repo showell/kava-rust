@@ -1,0 +1,11 @@
+enum E {
+  A(i64)
+}
+const e: E = E.A(1);
+match (e) {
+  E.A(x) => {
+    let y: i64 = x;
+    y = y + 1;
+    print_line(y);
+  }
+}

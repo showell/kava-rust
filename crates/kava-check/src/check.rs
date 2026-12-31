@@ -236,6 +236,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                     arrays: &mut global_arrays,
                     in_func: None,
                     in_loop: false,
+                    at_top_level: true,
                     allow_lib_public: is_lib,
                     tracker: &mut global_tracker,
                 };
@@ -345,6 +346,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                     arrays: &mut func_arrays,
                     in_func: Some(ret_ty),
                     in_loop: false,
+                    at_top_level: false,
                     allow_lib_public: is_lib,
                     tracker: &mut func_tracker,
                 };

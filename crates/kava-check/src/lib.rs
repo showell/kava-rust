@@ -248,5 +248,32 @@ mod tests {
             check(b"record R { x: i64 }\nconst x: i64 = R.Foo(1);\nprint_line(x);\n"),
             Err(Refusal::NotAnEnum { name, .. }) if name == "R"
         ));
+        // `const` inside `match` arms: allowed, sibling arms may reuse names,
+        // cannot shadow arm bindings, and cannot declare arrays.
+        assert!(check(
+            b"enum E { A(f64), B(f64) }\n\
+              const e: E = E.A(2.0);\n\
+              match (e) {\n\
+                E.A(x) => { const sq: f64 = x * x; print_line(sq); }\n\
+                E.B(y) => { const sq: f64 = y + y; print_line(sq); }\n\
+              }\n"
+        )
+        .is_ok());
+        assert!(matches!(
+            check(
+                b"enum E { A(f64) }\n\
+                  const e: E = E.A(2.0);\n\
+                  match (e) { E.A(x) => { const x: f64 = 1.0; print_line(x); } }\n"
+            ),
+            Err(Refusal::DuplicateName { name, .. }) if name == "x"
+        ));
+        assert!(matches!(
+            check(
+                b"enum E { A(f64) }\n\
+                  const e: E = E.A(2.0);\n\
+                  match (e) { E.A(x) => { const xs: f64[] = [x]; print_line(xs.length); } }\n"
+            ),
+            Err(Refusal::ArrayOutsideTopLevel { .. })
+        ));
     }
 }
