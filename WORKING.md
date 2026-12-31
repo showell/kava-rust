@@ -51,17 +51,17 @@ The workspace is a strict dependency DAG mirroring the compiler pipeline:
 | Crate | Lines | Depends on | Role |
 |---|---:|---|---|
 | `kava-vocab` | 745 | *(none)* | `Id`/`PrimaryMap`, `IntegerType` (checked `eval_binary`/`bits_to_i128`/bounds), `ScalarType::byte_shift`, `BinOp`, `F64Op`, `Relation` (+ `invert`), `Rounding`, `Trap`, `HEAP_BUDGET`, `I64_MIN_F64`/`I64_UPPER_F64`, `LINE_PREFIX`, `FAILURE_STATUS`, `f64_text`/`LIMBS_OF_ANY_F64` |
-| `kava-lex` | 572 | `kava-vocab` | Byte-level lexer (`Kind::Type(ScalarType)`, `Kind::{And,Or,Not}`) |
-| `kava-parse` | 1,073 | `kava-lex`, `kava-vocab` | `ast.rs`, `parser.rs`, `lib.rs` (`TopItem` order, `not` > cmp > `and` > `or`, `DoubleNot`/`DoubleNegation`, block/const/let/minus rules; shares `ScalarType`/`BinOp`/`Relation`) |
-| `kava-check` | 2,288 | `kava-lex`, `kava-parse`, `kava-vocab` | `ir.rs` (`BoolExpr::{Compare,Not,And,Or}`), `refusal.rs`, `env.rs` (`Builtin`, `ExprEnv`), `expr.rs` (`infer_scalar_type -> Result`), `stmt.rs` (`CheckCtx`), `check.rs`, `library.rs` (`math.kava`, `is_public_name`), typed `local_types`/`global_types`, structured `Stmt::ForRange` without synthetic `end` (pure type/legality checking; zero proof annotations) |
-| `kava-lower` | 4,591 | `kava-check`, `kava-vocab` | `ir.rs` (typed SSA `ValueId`, `LowerFunc::ret_ty`, unified `LoopGuard`, `visit_stmts`), short-circuit `BoolExpr` lowering, `ForRange` `end` lowering, and all `BoundsCheck`/`OverflowCheck::{Checked,Proven,NonNegDiv}` + `LoopFacts` proofs post-inlining (`inline.rs`, `arrays.rs`, `facts.rs`, `range.rs`, `fold.rs`) |
-| `kava-vm` | 1,536 | `kava-lower`, `kava-vocab` | Hardened flat-IR `.kvm` codec (v12, bounded allocations, duplicate-param & full `ScalarType`/`ret_ty` validation) + full-checking executor (`opt-level = 2` in dev profile) |
-| `kava-wasm` | 2,814 | `kava-lower`, `kava-vocab` | `stmt.rs`, `module.rs` (`LocalLayout`), `arith.rs`, `routines.rs` (compile-time verified linear-memory layout), `f64_print.rs` — standalone WASI preview1 emitter with native `VAL_F64`, `OverflowCheck::{Proven,NonNegDiv}`, `select`, `LoopGuard`, cold `unreachable` trap hints |
-| `kava-x86` | 5,683 | `kava-lower`, `kava-vocab` | Explicit-`dst` CFG (`ir.rs` unified `visit_uses`/`rewrite_uses`, `loops.rs` RPO loop/guard lowering, `facts.rs` / `opt.rs` seam), typed `Gpr`/`XmmReg`/`Cc` encoding (`encode.rs`), `BlockState` (`emit.rs`), unified BSS layout (`elf.rs`), `f64_print.rs` split, GPR + XMM interference coloring, `LoopGuard` versioning, preheader 32B JCC/`jmp` align |
-| `kava-pascal` | 502 | `kava-lower`, `kava-vocab` | Free Pascal emitter + `runtime/kava_runtime.pas` |
+| `kava-lex` | 598 | `kava-vocab` | Byte-level lexer (`Kind::Type(ScalarType)`, `Kind::{And,Or,Not,Enum,Match}`, `Punctuation::FatArrow`) |
+| `kava-parse` | 1,213 | `kava-lex`, `kava-vocab` | `ast.rs`, `parser.rs`, `lib.rs` (`TopItem::{Enum,Func,Stmt}`, `TypeName`, `Expr::Member`, `Stmt::Match`, `not` > cmp > `and` > `or`, `DoubleNot`/`DoubleNegation`, block rules) |
+| `kava-check` | 2,705 | `kava-lex`, `kava-parse`, `kava-vocab` | `ir.rs` (`ValueType::{Scalar,Enum}`, `BoolExpr`, exhaustive `Stmt::Match`), `refusal.rs`, `env.rs` (`Builtin`, `ExprEnv`), `expr.rs`, `stmt.rs` (`CheckCtx`), `check.rs`, `library.rs` (`math.kava`, `is_public_name`) |
+| `kava-lower` | 4,725 | `kava-check`, `kava-vocab` | `ir.rs` (`ValueId`, `ValueFmt`, `LowerFunc::ret_ty`, `enum_tables`, `visit_stmts`, `collect_mutations`), `LoopGuard::resolve_bounds`, short-circuit `BoolExpr` + `Match` lowering, post-inline proofs (`inline.rs`, `arrays.rs`, `facts.rs`, `range.rs`, `fold.rs`) |
+| `kava-vm` | 1,751 | `kava-lower`, `kava-vocab` | Hardened `.kvm` v13 codec (`codec.rs` + split `validate.rs`, bounded `enum_tables`, `ConstBits` range & `check_call` validation) + reference executor (`opt-level = 2` in dev profile) |
+| `kava-wasm` | 2,871 | `kava-lower`, `kava-vocab` | `stmt.rs` (deduplicated coalesced `DataPool`, `ValueFmt`), `module.rs` (`LocalLayout`), `arith.rs`, `routines.rs` (verified linear-memory layout), `f64_print.rs` |
+| `kava-x86` | 5,736 | `kava-lower`, `kava-vocab` | Explicit-`dst` CFG (`ir.rs`, `loops.rs` RPO, `facts.rs` / `opt.rs`), typed `Gpr`/`XmmReg`/`Cc` (`encode.rs`), `BlockState` + interned `DataBlobs` (`emit.rs`), unified BSS (`elf.rs`), `f64_print.rs`, GPR + XMM coloring |
+| `kava-pascal` | 550 | `kava-lower`, `kava-vocab` | Free Pascal emitter (`ValueFmt::Enum` `case` dispatch) + `runtime/kava_runtime.pas` |
 | `kava-cli` | 127 | all pipeline crates | `tokens`, `vm`, `wasm`, `x86`, `pascal`, `run-vm` |
 
-Total as of `7ffe5d6`: **19,931 lines** across 10 crates (96 commits).
+Total as of `63a85f8`: **21,021 lines** across 10 crates (101 commits).
 
 ### Type and code conventions
 
@@ -97,10 +97,10 @@ compares emitted `.pas` byte-for-byte against `expected-pascal/`; any new
 program, changed `.pas`, or changed `kava_runtime.pas` automatically
 triggers `fpc` and executes the binary.
 
-Current measured timings (`576a32a`, 2-core box, **419 programs / 1,523 runs / 6.6 s warm**, 0 `fpc` builds):
-- `cargo build --offline`: 40 ms
-- `cargo test --offline --lib`: 106 ms
-- `tokens=3ms refused=470ms vm=1945ms wasm=2033ms x86=1430ms pascal=620ms`
+Current measured timings (`63a85f8`, 2-core box, **435 programs / 1,581 runs / 7.2 s warm**, 0 `fpc` builds):
+- `cargo build --offline`: 41 ms
+- `cargo test --offline --lib`: 59 ms
+- `tokens=3ms refused=495ms vm=2269ms wasm=2140ms x86=1551ms pascal=693ms`
 
 ### Optional helper scripts (`shale-testing-tools/`)
 
@@ -203,7 +203,8 @@ Built columns (all byte-for-byte on VM, `wasmtime`, ELF64 x86-64, and `fpc`):
 - `line(x1, y1, x2, y2)` (`line_argument_order`, `clock_face_drawing`)
 - Shared 64 MiB `HEAP_BUDGET` (`trap_out_of_memory_past_the_heap_budget`)
 - Short-circuit compound conditions (`and`, `or`, `not` in `if`/`while`/`?:`, NaN-safe `not`, no `bool` value type — **lean**, not a rigid rule; `logical_conditions`, `and_word`, `or_word`, `not_word`)
-- Full refusal corpus (**237 `.refused`** programs with `kava-rust` diagnostics)
+- Simple `enum`s (`Enum.Variant`, exhaustive `match`, `Enum[]`, `==`/`!=`, `print`/`print_line`, `expect`, `.kvm` v13; `enums`, `enum_expect_fail`, 8 refusal tests)
+- Full refusal corpus (**245 `.refused`** programs with `kava-rust` diagnostics)
 
 Completed phases:
 - **Phase 4 (`aad7ee2`):** basic-block CFG + typed `FrameSlot`/`FrameLayout` in `kava-x86`.
@@ -216,6 +217,7 @@ Completed phases:
 - **Phase 11 (`99fbe4c`..`00cc90f`):** Frontend seam cleanup (-146 net lines) — shared `kava-vocab::{ScalarType, BinOp, Relation}` directly in `kava-lex` and `kava-parse`, deleting `TypeWord` and enum-to-enum converters (`99fbe4c`); introduced `CheckCtx` and `ExprEnv` in `kava-check`, removing both `#[allow(clippy::too_many_arguments)]` attributes (`7f6a9be`); and unified `Builtin` + `library::is_public_name`, changed `infer_scalar_type` to return `Result<Option<ScalarType>, Refusal>`, refused bare literals in `to_f64(42)`, removed dead `Refusal::ExpectedInt`, renamed `ArrayWhereInt` → `ArrayWhereScalar`, and updated 16 `.refused` goldens (`00cc90f`).
 - **Phase 12 (`78af8dc`..`dbddc7a`):** `kava-lower` `ForRange` & post-inline `LoopFacts` seam — dropped synthetic `end: Var` from `kava-check::Stmt::ForRange` so `kava-lower` mints it (`78af8dc`, 24 `expected-pascal/*.pas` refreshed across 183 `fpc` builds), and replaced pre-inline `proven` threading + `Remap::loop_facts` + `refresh_loop_facts` with a single post-inline `facts::analyze_program` pass that proves `ForRange` bounds across const-global folding and inlined helpers (`dbddc7a`).
 - **Phase 13 (`7ffe5d6`):** Column 1 — short-circuit compound conditions (`and`, `or`, `not`, `not` > cmp > `and` > `or`, `DoubleNot` refusal, NaN-safe `not` on `f64`, zero backend changes via `IfElse` lowering, **424 programs** across all 4 targets).
+- **Phase 14 (`8703933`..`63a85f8`):** Column 2 (simple `enum`s & exhaustive `match`) + 2-subagent cold review & tidying arc — added top-level `enum` (<=256 variants), qualified `Enum.Variant` via `Expr::Member`, exhaustive `Stmt::Match`, `ValueType::{Scalar,Enum}`, `ValueFmt` + `enum_tables` across all 4 backends and `.kvm` v13 (`8703933`); then ran 2 cold reviewers across `6c35130..8703933` and fixed every real bug found: stopped `LoopGuard::ArrayLen` from eliding bounds checks in `While::cond_stmts` (+ `trap_while_cond_inlined_oob` regression test), coalesced/deduplicated Wasm `DataPool` (1 active segment) and x86 `DataBlobs`, shared `LoopGuard::resolve_bounds` (`55fe9d1`); split `kava-vm/src/validate.rs`, fixed reversed `check_call` return assignability, range-checked `Op::ConstBits`, and hardened `enum_tables` bounds (`5e868fc`); refined `EnumAsValue` / misspelled-base diagnostics in `kava-check` and shared `ir::collect_mutations` + pre-loop step constants in `kava-lower` (`63a85f8`).
 
 Current language-design leans (not rigid rules):
 - **Anti-bool lean:** prefer conditions (`and`/`or`/`not` on comparisons) + lightweight domain `enum`s over a first-class `bool` value type (subject to revision as we build more real programs).
@@ -228,4 +230,4 @@ Tracked queued items / deferred tech debt:
 - `kava-pascal` currently ignores `BoundsCheck::Proven`, `OverflowCheck::{Proven,NonNegDiv}`, and `LoopFacts` (deferred intentionally to avoid unnecessary `expected-pascal/` churn).
 
 Next sequence:
-1. Lightweight `enum`s (to replace `0`/`1` flag ints under the anti-bool lean), or immutable `string` + canvas primitives (`fractal_tree`, `turtle_spiral`) + `wasm32-unknown-unknown` browser playground shell.
+1. Immutable `string` + canvas primitives (`fractal_tree`, `turtle_spiral`, emulating `../kava`'s canvas paradigm) + `wasm32-unknown-unknown` browser playground shell, or Roc benchmark fairness audit.
