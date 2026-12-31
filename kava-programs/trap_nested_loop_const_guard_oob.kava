@@ -1,0 +1,18 @@
+// Regression test: an inner loop with a larger or unbounded index must not
+// inherit an outer loop's smaller LoopConstGuard and skip bounds checks.
+const arr: i64[] = [10, 20, 30];
+const OUTER: i64 = 2;
+const INNER: i64 = 10;
+
+function sum_nested(): i64 {
+  let s: i64 = 0;
+  for (const i of range(0, OUTER)) {
+    s = s + arr[i];
+    for (const j of range(0, INNER)) {
+      s = s + arr[j];
+    }
+  }
+  return s;
+}
+
+print_line(sum_nested());

@@ -231,10 +231,7 @@ fn clobbers_caller_saved(instr: &Instr) -> bool {
             if !ty.is_signed() || !matches!(op, BinOp::Div | BinOp::Rem) {
                 return false;
             }
-            // Fast strength-reduced I64 div/rem by positive Imm32 never touches r8/rsi.
-            !(*ty == kava_vocab::IntegerType::I64
-                && *overflow == kava_lower::OverflowCheck::Proven
-                && matches!(rhs, Rhs::Imm32(v) if *v > 0))
+            !crate::arith::is_fast_i64_div_rem(*op, *ty, *rhs, *overflow)
         }
         _ => false,
     }

@@ -13,7 +13,7 @@ impl Id for GlobalId {
     }
 }
 
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Debug)]
 pub struct FuncId(u32);
 
 impl Id for FuncId {
@@ -79,12 +79,16 @@ pub enum BoundsCheck {
     Proven,
 }
 
-/// Whether an integer operation still needs a runtime overflow check or has
-/// been proven in range (e.g., a `ForRange` step `cur + 1` where `cur < end`).
+/// Whether an integer operation still needs a runtime overflow/divisor check:
+/// - `Checked`: emit full runtime trap checks.
+/// - `Proven`: `Add`/`Sub`/`Mul` proven not to overflow its `IntegerType`.
+/// - `NonNegDiv`: `Div`/`Rem` proven `lhs >= 0` and `rhs > 0` (cannot divide by
+///   zero or overflow `MIN / -1`, and signed division equals unsigned division).
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum OverflowCheck {
     Checked,
     Proven,
+    NonNegDiv,
 }
 
 /// Records a proven range loop shape: `index` starts non-negative, is never

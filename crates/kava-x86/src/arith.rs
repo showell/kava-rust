@@ -239,6 +239,20 @@ pub(crate) fn try_emit_direct_add_sub(
     true
 }
 
+/// Shared predicate between `facts.rs` and `emit_binary`: true iff `Div`/`Rem`
+/// takes the unsigned shift/magic-multiply fast path (which never clobbers `r8`/`rsi`).
+pub(crate) fn is_fast_i64_div_rem(
+    op: BinOp,
+    ty: IntegerType,
+    rhs: Rhs,
+    overflow: OverflowCheck,
+) -> bool {
+    ty == IntegerType::I64
+        && matches!(op, BinOp::Div | BinOp::Rem)
+        && overflow == OverflowCheck::NonNegDiv
+        && matches!(rhs, Rhs::Imm32(v) if v > 0)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn emit_binary(
     buf: &mut CodeBuf,
@@ -318,7 +332,7 @@ pub(crate) fn emit_binary(
             }
             return;
         }
-        if ty == IntegerType::I64 && matches!(op, BinOp::Div | BinOp::Rem) && !check_ov && v > 0 {
+        if is_fast_i64_div_rem(op, ty, rhs, overflow_check) {
             let d = v as u64;
             if d == 1 {
                 if op == BinOp::Rem {

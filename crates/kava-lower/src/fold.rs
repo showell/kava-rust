@@ -282,11 +282,18 @@ fn fold_select_block(stmts: &mut [Stmt], value_types: &mut Vec<ScalarType>) {
             } => {
                 fold_select_block(then_stmts, value_types);
                 fold_select_block(else_stmts, value_types);
+                let pure_arms = single_const_arm(then_stmts, *then_result, &consts).is_some()
+                    && single_const_arm(else_stmts, *else_result, &consts).is_some();
                 if let (Some(k1), Some(k2)) = (
                     single_const_arm(then_stmts, *then_result, &consts),
                     single_const_arm(else_stmts, *else_result, &consts),
                 ) {
                     const_selects.insert(*dst, (cond.clone(), k1, k2));
+                }
+                if !pure_arms {
+                    load_of.clear();
+                    const_selects.clear();
+                    var_selects.clear();
                 }
             }
             Stmt::IfStmt {
@@ -327,13 +334,26 @@ fn fold_select_block(stmts: &mut [Stmt], value_types: &mut Vec<ScalarType>) {
                 }
                 load_of.retain(|_, v| v != var);
             }
+            Stmt::Def(_, Op::Call { .. }) | Stmt::CallVoid { .. } => {
+                const_selects.retain(|_, (c, _, _)| {
+                    let Cond::Compare { left, right, .. } = c;
+                    !matches!(load_of.get(left), Some(Var::Global(_)))
+                        && !matches!(load_of.get(right), Some(Var::Global(_)))
+                });
+                var_selects.retain(|k, (c, _, _)| {
+                    let Cond::Compare { left, right, .. } = c;
+                    !matches!(k, Var::Global(_))
+                        && !matches!(load_of.get(left), Some(Var::Global(_)))
+                        && !matches!(load_of.get(right), Some(Var::Global(_)))
+                });
+                load_of.retain(|_, v| !matches!(v, Var::Global(_)));
+            }
             Stmt::Def(_, _)
             | Stmt::InitArray { .. }
             | Stmt::ArraySet { .. }
             | Stmt::ArrayPush { .. }
             | Stmt::Expect { .. }
             | Stmt::Return(_)
-            | Stmt::CallVoid { .. }
             | Stmt::Print { .. }
             | Stmt::Line { .. } => {}
         }

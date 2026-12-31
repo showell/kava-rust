@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use kava_vocab::{BinOp, Id, IntegerType, Relation, ScalarType};
+use kava_vocab::{BinOp, Id, IntegerType, Relation, ScalarType, HEAP_BUDGET};
 
 use crate::{
     ArrayRef, BoundsCheck, Cond, IntValue, LoopConstGuard, LowerProgram, Op, OverflowCheck, Stmt,
@@ -208,12 +208,18 @@ struct GuardCollector {
 }
 
 impl GuardCollector {
-    fn record(&mut self, array: ArrayRef, bounds: BoundsCheck, index: IntValue, ranges: &BTreeMap<IntValue, Interval>) {
+    fn record(
+        &mut self,
+        array: ArrayRef,
+        bounds: BoundsCheck,
+        index: IntValue,
+        ranges: &BTreeMap<IntValue, Interval>,
+    ) {
         if bounds == BoundsCheck::Proven || self.blocked.contains(&array) {
             return;
         }
         if let Some(iv) = ranges.get(&index) {
-            if iv.lo >= 0 && iv.hi < i128::from(u64::MAX) {
+            if iv.lo >= 0 && iv.hi < i128::from(HEAP_BUDGET) {
                 let entry = self.max_idx.entry(array).or_insert(0);
                 *entry = (*entry).max(iv.hi as u64);
                 return;
@@ -221,6 +227,19 @@ impl GuardCollector {
         }
         self.blocked.insert(array);
         self.max_idx.remove(&array);
+    }
+
+    fn merge_into(&self, parent: &mut GuardCollector) {
+        for &arr in &self.blocked {
+            parent.blocked.insert(arr);
+            parent.max_idx.remove(&arr);
+        }
+        for (&arr, &max_i) in &self.max_idx {
+            if !parent.blocked.contains(&arr) {
+                let entry = parent.max_idx.entry(arr).or_insert(0);
+                *entry = (*entry).max(max_i);
+            }
+        }
     }
 
     fn finish(self) -> Vec<LoopConstGuard> {
@@ -305,7 +324,7 @@ fn analyze_stmts(
                             }
                             BinOp::Div => {
                                 if l.lo >= 0 && r.lo > 0 {
-                                    *overflow = OverflowCheck::Proven;
+                                    *overflow = OverflowCheck::NonNegDiv;
                                     ranges.insert(
                                         *v,
                                         Interval {
@@ -317,7 +336,7 @@ fn analyze_stmts(
                             }
                             BinOp::Rem => {
                                 if l.lo >= 0 && r.lo > 0 {
-                                    *overflow = OverflowCheck::Proven;
+                                    *overflow = OverflowCheck::NonNegDiv;
                                     ranges.insert(
                                         *v,
                                         Interval {
@@ -459,6 +478,9 @@ fn analyze_stmts(
                     }
                 }
                 if collect_const_guards {
+                    if let Some(parent_gc) = guards.as_deref_mut() {
+                        local_gc.merge_into(parent_gc);
+                    }
                     facts.const_guards = local_gc.finish();
                 }
             }
@@ -622,7 +644,7 @@ mod tests {
         };
         assert!(matches!(
             body[2],
-            Stmt::Def(_, Op::Binary { op: BinOp::Rem, overflow: OverflowCheck::Proven, .. })
+            Stmt::Def(_, Op::Binary { op: BinOp::Rem, overflow: OverflowCheck::NonNegDiv, .. })
         ));
         assert!(matches!(
             body[4],
@@ -637,6 +659,136 @@ mod tests {
             vec![LoopConstGuard {
                 array: pts,
                 min_len: 3000,
+            }]
+        );
+    }
+
+    #[test]
+    fn nested_loop_merges_guard_bounds_and_blocks_into_outer_loop() {
+        let i64_ty = ScalarType::Int(IntegerType::I64);
+        let arr = ArrayRef::Global(ArrayGlobalId::from_index(0));
+        let i = Var::Local(LocalId::from_index(0));
+        let j = Var::Local(LocalId::from_index(1));
+        let v_0 = IntValue::from_index(0);
+        let v_2 = IntValue::from_index(1);
+        let v_100 = IntValue::from_index(2);
+        let v_1 = IntValue::from_index(3);
+        let v_ic = IntValue::from_index(4);
+        let v_ib = IntValue::from_index(5);
+        let v_get1 = IntValue::from_index(6);
+        let v_jc = IntValue::from_index(7);
+        let v_jb = IntValue::from_index(8);
+        let v_get2 = IntValue::from_index(9);
+        let v_jnext = IntValue::from_index(10);
+        let v_inext = IntValue::from_index(11);
+
+        let stable = LoopFacts {
+            stable_arrays: vec![LoopArrayUse {
+                array: arr,
+                needs_len: true,
+            }],
+            pure_body: true,
+            bound_guard: None,
+            const_guards: vec![],
+        };
+        let f = LowerFunc {
+            params: vec![],
+            local_types: vec![i64_ty, i64_ty],
+            array_param_count: 0,
+            returns_value: false,
+            value_types: vec![i64_ty; 12],
+            body: vec![
+                Stmt::Def(v_0, Op::ConstBits(0)),
+                Stmt::Def(v_2, Op::ConstBits(2)),
+                Stmt::Def(v_100, Op::ConstBits(100)),
+                Stmt::Def(v_1, Op::ConstBits(1)),
+                Stmt::StoreVar(i, v_0),
+                Stmt::While {
+                    cond_stmts: vec![Stmt::Def(v_ic, Op::LoadVar(i))],
+                    cond: Cond::Compare {
+                        rel: Relation::Less,
+                        ty: i64_ty,
+                        left: v_ic,
+                        right: v_2,
+                    },
+                    body: vec![
+                        Stmt::Def(v_ib, Op::LoadVar(i)),
+                        Stmt::Def(
+                            v_get1,
+                            Op::ArrayGet {
+                                array: arr,
+                                elem_ty: i64_ty,
+                                index: v_ib,
+                                bounds: BoundsCheck::Checked,
+                            },
+                        ),
+                        Stmt::StoreVar(j, v_0),
+                        Stmt::While {
+                            cond_stmts: vec![Stmt::Def(v_jc, Op::LoadVar(j))],
+                            cond: Cond::Compare {
+                                rel: Relation::Less,
+                                ty: i64_ty,
+                                left: v_jc,
+                                right: v_100,
+                            },
+                            body: vec![
+                                Stmt::Def(v_jb, Op::LoadVar(j)),
+                                Stmt::Def(
+                                    v_get2,
+                                    Op::ArrayGet {
+                                        array: arr,
+                                        elem_ty: i64_ty,
+                                        index: v_jb,
+                                        bounds: BoundsCheck::Checked,
+                                    },
+                                ),
+                                Stmt::Def(
+                                    v_jnext,
+                                    Op::Binary {
+                                        op: BinOp::Add,
+                                        ty: IntegerType::I64,
+                                        left: v_jb,
+                                        right: v_1,
+                                        overflow: OverflowCheck::Proven,
+                                    },
+                                ),
+                                Stmt::StoreVar(j, v_jnext),
+                            ],
+                            facts: stable.clone(),
+                        },
+                        Stmt::Def(
+                            v_inext,
+                            Op::Binary {
+                                op: BinOp::Add,
+                                ty: IntegerType::I64,
+                                left: v_ib,
+                                right: v_1,
+                                overflow: OverflowCheck::Proven,
+                            },
+                        ),
+                        Stmt::StoreVar(i, v_inext),
+                    ],
+                    facts: stable,
+                },
+            ],
+        };
+        let mut prog = LowerProgram {
+            global_types: vec![],
+            array_count: 1,
+            funcs: vec![f],
+            main_value_types: vec![],
+            stmts: vec![],
+        };
+        prove_ranges(&mut prog);
+        let Stmt::While { facts, .. } = &prog.funcs[0].body[5] else {
+            panic!("expected outer While");
+        };
+        // Outer loop MUST require min_len = 100 (merged from inner loop), never 2!
+        assert_eq!(
+            facts.const_guards,
+            vec![LoopConstGuard {
+                array: arr,
+                min_len: 100,
             }]
         );
     }

@@ -234,10 +234,24 @@ impl Remap<'_> {
                 })
                 .collect(),
             pure_body: facts.pure_body,
-            bound_guard: facts.bound_guard.as_ref().map(|g| LoopBoundGuard {
-                index: self.var(g.index),
-                limit: self.arr(g.limit),
-                guarded_arrays: g.guarded_arrays.iter().map(|&a| self.arr(a)).collect(),
+            bound_guard: facts.bound_guard.as_ref().and_then(|g| {
+                let limit = self.arr(g.limit);
+                let mut guarded = BTreeSet::new();
+                for &a in &g.guarded_arrays {
+                    let mapped = self.arr(a);
+                    if mapped != limit {
+                        guarded.insert(mapped);
+                    }
+                }
+                if guarded.is_empty() {
+                    None
+                } else {
+                    Some(LoopBoundGuard {
+                        index: self.var(g.index),
+                        limit,
+                        guarded_arrays: guarded.into_iter().collect(),
+                    })
+                }
             }),
             const_guards: facts
                 .const_guards

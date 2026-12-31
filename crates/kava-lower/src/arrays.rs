@@ -72,6 +72,36 @@ fn collect_escaping_handles_in_stmts(
     }
 }
 
+fn collect_nested_inits(stmts: &[Stmt], out: &mut BTreeSet<ArrayGlobalId>) {
+    for stmt in stmts {
+        match stmt {
+            Stmt::InitArray { id, .. } => {
+                out.insert(*id);
+            }
+            Stmt::IfElse {
+                then_stmts,
+                else_stmts,
+                ..
+            }
+            | Stmt::IfStmt {
+                then_stmts,
+                else_stmts,
+                ..
+            } => {
+                collect_nested_inits(then_stmts, out);
+                collect_nested_inits(else_stmts, out);
+            }
+            Stmt::While {
+                cond_stmts, body, ..
+            } => {
+                collect_nested_inits(cond_stmts, out);
+                collect_nested_inits(body, out);
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Computes `(fixed_lens, escaping_globals)`:
 /// - `fixed_lens`: global arrays initialized once by top-level `InitArray`,
 ///   never `ArrayPush`ed, and never passed as an `ArrayHandle` to any remaining call.
@@ -82,11 +112,36 @@ fn analyze_global_arrays(
     let mut init_lens: BTreeMap<ArrayGlobalId, usize> = BTreeMap::new();
     let mut multi_init: BTreeSet<ArrayGlobalId> = BTreeSet::new();
     for stmt in &program.stmts {
-        if let Stmt::InitArray { id, elements, .. } = stmt {
-            if init_lens.insert(*id, elements.len()).is_some() {
-                multi_init.insert(*id);
+        match stmt {
+            Stmt::InitArray { id, elements, .. } => {
+                if init_lens.insert(*id, elements.len()).is_some() {
+                    multi_init.insert(*id);
+                }
             }
+            Stmt::IfElse {
+                then_stmts,
+                else_stmts,
+                ..
+            }
+            | Stmt::IfStmt {
+                then_stmts,
+                else_stmts,
+                ..
+            } => {
+                collect_nested_inits(then_stmts, &mut multi_init);
+                collect_nested_inits(else_stmts, &mut multi_init);
+            }
+            Stmt::While {
+                cond_stmts, body, ..
+            } => {
+                collect_nested_inits(cond_stmts, &mut multi_init);
+                collect_nested_inits(body, &mut multi_init);
+            }
+            _ => {}
         }
+    }
+    for func in &program.funcs {
+        collect_nested_inits(&func.body, &mut multi_init);
     }
 
     let mut escaping = BTreeSet::new();
@@ -329,10 +384,9 @@ fn simplify_block(
                     let idx = resolve(aliases, index);
                     if let ArrayRef::Global(g) = array {
                         if let Some(&k) = consts.get(&idx) {
-                            if fixed_lens
-                                .get(&g)
-                                .is_some_and(|&len| (k as i64) >= 0 && (k as usize) < len)
-                            {
+                            if fixed_lens.get(&g).is_some_and(|&len| {
+                                (k as i64) >= 0 && usize::try_from(k).is_ok_and(|u| u < len)
+                            }) {
                                 bounds = BoundsCheck::Proven;
                                 if let Some(&fwd) = known_elems.get(&(g, k)) {
                                     let root = resolve(aliases, fwd);
@@ -387,10 +441,9 @@ fn simplify_block(
                 match array {
                     ArrayRef::Global(g) => {
                         if let Some(&k) = consts.get(&idx) {
-                            if fixed_lens
-                                .get(&g)
-                                .is_some_and(|&len| (k as i64) >= 0 && (k as usize) < len)
-                            {
+                            if fixed_lens.get(&g).is_some_and(|&len| {
+                                (k as i64) >= 0 && usize::try_from(k).is_ok_and(|u| u < len)
+                            }) {
                                 bounds = BoundsCheck::Proven;
                                 known_elems.insert((g, k), val);
                             } else {

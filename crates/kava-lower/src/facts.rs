@@ -93,14 +93,11 @@ fn scan_loop_stmts(
                     *entry = true;
                 }
             }
-            Stmt::ArrayPush { .. } | Stmt::CallVoid { .. } => {
+            Stmt::InitArray { .. } | Stmt::ArrayPush { .. } | Stmt::CallVoid { .. } => {
                 *can_grow = true;
                 *pure_body = false;
             }
-            Stmt::InitArray { .. }
-            | Stmt::Expect { .. }
-            | Stmt::Print { .. }
-            | Stmt::Line { .. } => {
+            Stmt::Expect { .. } | Stmt::Print { .. } | Stmt::Line { .. } => {
                 *pure_body = false;
             }
             Stmt::IfElse {
