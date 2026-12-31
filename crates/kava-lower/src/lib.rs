@@ -834,7 +834,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
         funcs.push(LowerFunc {
             params,
             local_types,
-            array_param_count: func.array_param_count,
+            array_param_count: func.array_param_types.len(),
             ret_tys,
             value_types: values.iter().map(|(_, &ty)| ty).collect(),
             body,
@@ -862,7 +862,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
         enum_tables,
         strings: strings.strings,
         global_types,
-        array_count: program.array_count,
+        array_count: program.array_elem_types.len(),
         funcs,
         main_value_types: main_values.iter().map(|(_, &ty)| ty).collect(),
         stmts,
@@ -888,11 +888,11 @@ mod tests {
             enums: vec![],
             records: vec![],
             global_types: vec![],
-            array_count: 0,
+            array_elem_types: vec![],
             funcs: vec![kava_check::FuncDef {
                 params: vec![],
                 local_types: vec![],
-                array_param_count: 0,
+                array_param_types: vec![],
                 ret_ty: None,
                 body: vec![CheckedStmt::Return(None)],
             }],
@@ -911,7 +911,7 @@ mod tests {
         let f = kava_check::FuncDef {
             params: vec![ParamSlot::Scalar(LocalId::from_index(0))],
             local_types: vec![ValueType::Scalar(ScalarType::F64)],
-            array_param_count: 0,
+            array_param_types: vec![],
             ret_ty: Some(ValueType::Scalar(ScalarType::F64)),
             body: vec![CheckedStmt::Return(Some(ScalarExpr::F64Binary {
                 op: kava_vocab::F64Op::Add,
@@ -929,7 +929,7 @@ mod tests {
             enums: vec![],
             records: vec![],
             global_types: vec![ValueType::Scalar(ScalarType::Int(IntegerType::I64))],
-            array_count: 0,
+            array_elem_types: vec![],
             funcs: vec![f],
             stmts: vec![],
         };
@@ -957,7 +957,7 @@ mod tests {
                 ParamSlot::Array(ArrayParamId::from_index(1)),
             ],
             local_types: vec![i64_vt; 3],
-            array_param_count: 2,
+            array_param_types: vec![u32_vt, u32_vt],
             ret_ty: None,
             body: vec![
                 // Loop 1: for i in 0..a.length { a[i] = b[i]; }
@@ -1027,7 +1027,7 @@ mod tests {
             enums: vec![],
             records: vec![],
             global_types: vec![],
-            array_count: 0,
+            array_elem_types: vec![],
             funcs: vec![func],
             stmts: vec![],
         };
@@ -1114,7 +1114,7 @@ mod tests {
                 ParamSlot::Scalar(LocalId::from_index(0)),
             ],
             local_types: vec![i64_vt],
-            array_param_count: 1,
+            array_param_types: vec![u32_vt],
             ret_ty: Some(u32_vt),
             body: vec![CheckedStmt::Return(Some(ScalarExpr::ArrayGet {
                 array: arr_param,
@@ -1133,7 +1133,7 @@ mod tests {
         let caller = kava_check::FuncDef {
             params: vec![ParamSlot::Array(ArrayParamId::from_index(0))],
             local_types: vec![i64_vt],
-            array_param_count: 1,
+            array_param_types: vec![u32_vt],
             ret_ty: None,
             body: vec![CheckedStmt::ForRange {
                 index: loop_i,
@@ -1169,7 +1169,7 @@ mod tests {
             enums: vec![],
             records: vec![],
             global_types: vec![i64_vt],
-            array_count: 0,
+            array_elem_types: vec![],
             funcs: vec![helper, caller],
             stmts: vec![CheckedStmt::Bind(
                 start_global,

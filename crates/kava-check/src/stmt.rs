@@ -90,7 +90,7 @@ pub(crate) struct CheckCtx<'a> {
     pub(crate) record_defs: &'a PrimaryMap<RecordId, RecordDef>,
     pub(crate) frame: Frame<'a>,
     pub(crate) vars: &'a mut BTreeMap<String, VarInfo>,
-    pub(crate) array_table: &'a mut PrimaryMap<ArrayGlobalId, ()>,
+    pub(crate) array_table: &'a mut PrimaryMap<ArrayGlobalId, ValueType>,
     pub(crate) arrays: &'a mut BTreeMap<String, ArrayInfo>,
     pub(crate) in_func: Option<Option<ValueType>>,
     pub(crate) in_loop: bool,
@@ -208,7 +208,7 @@ impl CheckCtx<'_> {
                     for e in elements {
                         checked_elems.push(check_val(e, ty, self.env())?);
                     }
-                    let id = self.array_table.push(());
+                    let id = self.array_table.push(ty);
                     self.arrays.insert(
                         name.clone(),
                         ArrayInfo {

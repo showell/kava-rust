@@ -969,6 +969,31 @@ impl<'a> Parser<'a> {
                             self.pos += 1;
                             let index = self.parse_expr()?;
                             self.expect_punct(Punctuation::CloseBracket, "`]`")?;
+                            if matches!(
+                                self.peek(),
+                                Some(Token {
+                                    kind: Kind::Punctuation(Punctuation::Dot),
+                                    ..
+                                })
+                            ) {
+                                while matches!(
+                                    self.peek(),
+                                    Some(Token {
+                                        kind: Kind::Punctuation(Punctuation::Dot),
+                                        ..
+                                    })
+                                ) {
+                                    self.pos += 1;
+                                    let _ = self.expect_name("a field name")?;
+                                }
+                                if let Some(Token {
+                                    kind: Kind::Punctuation(Punctuation::Equals),
+                                    at: eq_at,
+                                }) = self.peek()
+                                {
+                                    return Err(Refusal::ImmutableRecordField { at: *eq_at });
+                                }
+                            }
                             self.expect_punct(Punctuation::Equals, "`=`")?;
                             let value = self.parse_expr()?;
                             self.expect_punct(Punctuation::Semicolon, "`;`")?;

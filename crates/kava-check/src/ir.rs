@@ -292,7 +292,7 @@ pub enum ParamSlot {
 pub struct FuncDef {
     pub params: Vec<ParamSlot>,
     pub local_types: Vec<ValueType>,
-    pub array_param_count: usize,
+    pub array_param_types: Vec<ValueType>,
     pub ret_ty: Option<ValueType>,
     pub body: Vec<Stmt>,
 }
@@ -376,7 +376,7 @@ pub struct CheckedProgram {
     pub enums: Vec<EnumDef>,
     pub records: Vec<RecordDef>,
     pub global_types: Vec<ValueType>,
-    pub array_count: usize,
+    pub array_elem_types: Vec<ValueType>,
     pub funcs: Vec<FuncDef>,
     pub stmts: Vec<Stmt>,
 }

@@ -44,7 +44,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
     let mut func_table: PrimaryMap<FuncId, ()> = PrimaryMap::new();
     let mut func_names: BTreeMap<String, FuncSig> = BTreeMap::new();
     let mut global_table: PrimaryMap<GlobalId, ValueType> = PrimaryMap::new();
-    let mut array_table: PrimaryMap<ArrayGlobalId, ()> = PrimaryMap::new();
+    let mut array_table: PrimaryMap<ArrayGlobalId, ValueType> = PrimaryMap::new();
     let mut global_vars: BTreeMap<String, VarInfo> = BTreeMap::new();
     let mut global_arrays: BTreeMap<String, ArrayInfo> = BTreeMap::new();
     let mut global_tracker = LetTracker::new();
@@ -228,7 +228,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                     .map(|(k, v)| (k.clone(), *v))
                     .collect();
                 let mut locals: PrimaryMap<LocalId, ValueType> = PrimaryMap::new();
-                let mut array_params_map: PrimaryMap<ArrayParamId, ()> = PrimaryMap::new();
+                let mut array_params_map: PrimaryMap<ArrayParamId, ValueType> = PrimaryMap::new();
                 let mut local_vars: BTreeMap<String, VarInfo> = global_consts;
                 let mut func_arrays = global_arrays.clone();
                 let mut param_slots = Vec::with_capacity(f.params.len());
@@ -257,7 +257,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                             );
                         }
                         ParamType::Array(elem_ty) => {
-                            let id = array_params_map.push(());
+                            let id = array_params_map.push(elem_ty);
                             param_slots.push(ParamSlot::Array(id));
                             func_arrays.insert(
                                 p.name.clone(),
@@ -296,7 +296,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                 checked_funcs.push(FuncDef {
                     params: param_slots,
                     local_types: locals.iter().map(|(_, &ty)| ty).collect(),
-                    array_param_count: array_params_map.len(),
+                    array_param_types: array_params_map.iter().map(|(_, &ty)| ty).collect(),
                     ret_ty,
                     body,
                 });
@@ -312,7 +312,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
         enums: enum_defs.iter().map(|(_, d)| d.clone()).collect(),
         records: record_defs.iter().map(|(_, d)| d.clone()).collect(),
         global_types: global_table.iter().map(|(_, &ty)| ty).collect(),
-        array_count: array_table.len(),
+        array_elem_types: array_table.iter().map(|(_, &ty)| ty).collect(),
         funcs: checked_funcs,
         stmts,
     })
