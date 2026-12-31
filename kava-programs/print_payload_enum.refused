@@ -1,0 +1,1 @@
+kava: refused: cannot print payload enum `Shape` directly; match on it instead (line 5, column 12)

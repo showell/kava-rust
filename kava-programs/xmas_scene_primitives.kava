@@ -1,0 +1,320 @@
+// Idiomatic Kava port of xmas_card/v4 heterogeneous scene primitives,
+// painter's depth order, and solid collision reporting using Records + Tagged Unions.
+
+record Vec3 {
+  x: f64,
+  y: f64,
+  z: f64
+}
+
+record Vec2 {
+  x: f64,
+  y: f64
+}
+
+record Camera {
+  eye: Vec3,
+  right: Vec3,
+  up: Vec3,
+  fwd: Vec3,
+  focal: f64,
+  cx: f64,
+  cy: f64
+}
+
+record Aabb {
+  label: string,
+  center: Vec3,
+  half: Vec3
+}
+
+enum DrawPrim {
+  WireBox(Vec3, Vec3, string, f64),
+  TreeTier(Vec3, f64, f64, string),
+  TaperLimb(Vec3, Vec3, f64, string),
+  StarHalo(Vec3, f64, string)
+}
+
+record DrawItem {
+  label: string,
+  depth: f64,
+  prim: DrawPrim
+}
+
+enum Collision {
+  Clear,
+  Overlap(string, string, f64)
+}
+
+const ZERO: f64 = 0.0;
+const HALF: f64 = 0.5;
+const EPS: f64 = 0.0001;
+const MIN_Z: f64 = 0.2;
+const CANVAS_CX: f64 = 200.0;
+const CANVAS_CY: f64 = 200.0;
+const FOCAL: f64 = 320.0;
+const TIER_SIDES: i64 = 6;
+const STAR_RAYS: i64 = 8;
+const TIER1_MID_Y: f64 = 0.4;
+const TIER2_MID_Y: f64 = 0.35;
+const CM_PER_M: f64 = 100.0;
+
+function v3(x: f64, y: f64, z: f64): Vec3 {
+  return Vec3 { x: x, y: y, z: z };
+}
+
+function v3_add(a: Vec3, b: Vec3): Vec3 {
+  return Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z };
+}
+
+function v3_sub(a: Vec3, b: Vec3): Vec3 {
+  return Vec3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z };
+}
+
+function v3_scale(a: Vec3, s: f64): Vec3 {
+  return Vec3 { x: a.x * s, y: a.y * s, z: a.z * s };
+}
+
+function v3_dot(a: Vec3, b: Vec3): f64 {
+  return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+function v3_cross(a: Vec3, b: Vec3): Vec3 {
+  return Vec3 {
+    x: a.y * b.z - a.z * b.y,
+    y: a.z * b.x - a.x * b.z,
+    z: a.x * b.y - a.y * b.x
+  };
+}
+
+function v3_norm(a: Vec3): Vec3 {
+  const len: f64 = sqrt(v3_dot(a, a));
+  if (len < EPS) {
+    return v3(0.0, 0.0, 1.0);
+  }
+  return v3_scale(a, 1.0 / len);
+}
+
+function make_camera(eye: Vec3, target: Vec3): Camera {
+  const fwd: Vec3 = v3_norm(v3_sub(target, eye));
+  const world_up: Vec3 = v3(0.0, 1.0, 0.0);
+  const right: Vec3 = v3_norm(v3_cross(world_up, fwd));
+  const up: Vec3 = v3_cross(fwd, right);
+  return Camera {
+    eye: eye,
+    right: right,
+    up: up,
+    fwd: fwd,
+    focal: FOCAL,
+    cx: CANVAS_CX,
+    cy: CANVAS_CY
+  };
+}
+
+function cam_depth(cam: Camera, p: Vec3): f64 {
+  return v3_dot(v3_sub(p, cam.eye), cam.fwd);
+}
+
+function project(cam: Camera, p: Vec3): Vec2 {
+  const rel: Vec3 = v3_sub(p, cam.eye);
+  const z_raw: f64 = v3_dot(rel, cam.fwd);
+  const z: f64 = z_raw < MIN_Z ? MIN_Z : z_raw;
+  const x: f64 = v3_dot(rel, cam.right);
+  const y: f64 = v3_dot(rel, cam.up);
+  return Vec2 {
+    x: cam.cx + (x / z) * cam.focal,
+    y: cam.cy - (y / z) * cam.focal
+  };
+}
+
+function draw_seg(cam: Camera, a: Vec3, b: Vec3): void {
+  const p: Vec2 = project(cam, a);
+  const q: Vec2 = project(cam, b);
+  line(p.x, p.y, q.x, q.y);
+}
+
+function draw_wire_box(cam: Camera, c: Vec3, h: Vec3): void {
+  const b0: Vec3 = v3(c.x - h.x, c.y - h.y, c.z - h.z);
+  const b1: Vec3 = v3(c.x + h.x, c.y - h.y, c.z - h.z);
+  const b2: Vec3 = v3(c.x + h.x, c.y - h.y, c.z + h.z);
+  const b3: Vec3 = v3(c.x - h.x, c.y - h.y, c.z + h.z);
+  const t0: Vec3 = v3(c.x - h.x, c.y + h.y, c.z - h.z);
+  const t1: Vec3 = v3(c.x + h.x, c.y + h.y, c.z - h.z);
+  const t2: Vec3 = v3(c.x + h.x, c.y + h.y, c.z + h.z);
+  const t3: Vec3 = v3(c.x - h.x, c.y + h.y, c.z + h.z);
+  draw_seg(cam, b0, b1);
+  draw_seg(cam, b1, b2);
+  draw_seg(cam, b2, b3);
+  draw_seg(cam, b3, b0);
+  draw_seg(cam, t0, t1);
+  draw_seg(cam, t1, t2);
+  draw_seg(cam, t2, t3);
+  draw_seg(cam, t3, t0);
+  draw_seg(cam, b0, t0);
+  draw_seg(cam, b1, t1);
+  draw_seg(cam, b2, t2);
+  draw_seg(cam, b3, t3);
+}
+
+function draw_tree_tier(cam: Camera, base: Vec3, radius: f64, height: f64): void {
+  const apex: Vec3 = v3(base.x, base.y + height, base.z);
+  const step: f64 = 2.0 * PI / to_f64(TIER_SIDES);
+  for (const i of range(0, TIER_SIDES)) {
+    const a0: f64 = to_f64(i) * step;
+    const a1: f64 = to_f64(i + 1) * step;
+    const p0: Vec3 = v3(base.x + radius * cos(a0), base.y, base.z + radius * sin(a0));
+    const p1: Vec3 = v3(base.x + radius * cos(a1), base.y, base.z + radius * sin(a1));
+    draw_seg(cam, p0, p1);
+    draw_seg(cam, p0, apex);
+  }
+}
+
+function draw_star_halo(cam: Camera, c: Vec3, radius: f64): void {
+  const step: f64 = 2.0 * PI / to_f64(STAR_RAYS);
+  for (const i of range(0, STAR_RAYS)) {
+    const a: f64 = to_f64(i) * step;
+    const tip: Vec3 = v3(c.x + radius * cos(a), c.y + radius * sin(a), c.z);
+    draw_seg(cam, c, tip);
+  }
+}
+
+function draw_item(cam: Camera, item: DrawItem): void {
+  match (item.prim) {
+    DrawPrim.WireBox(center, half, color, width) => {
+      stroke(color, width);
+      draw_wire_box(cam, center, half);
+    }
+    DrawPrim.TreeTier(base, radius, height, color) => {
+      stroke(color, 1.5);
+      draw_tree_tier(cam, base, radius, height);
+    }
+    DrawPrim.TaperLimb(p0, p1, width, color) => {
+      stroke(color, width);
+      draw_seg(cam, p0, p1);
+    }
+    DrawPrim.StarHalo(center, radius, color) => {
+      stroke(color, 1.5);
+      draw_star_halo(cam, center, radius);
+    }
+  }
+}
+
+function sort_back_to_front(items: DrawItem[]): void {
+  let j: i64 = 0;
+  for (const i of range(1, items.length)) {
+    const key: DrawItem = items[i];
+    j = i;
+    while (j > 0) {
+      const prev: DrawItem = items[j - 1];
+      if (prev.depth >= key.depth) {
+        break;
+      }
+      items[j] = prev;
+      j = j - 1;
+    }
+    items[j] = key;
+  }
+}
+
+function aabb_overlap(a: Aabb, b: Aabb): f64 {
+  const ox: f64 = (a.half.x + b.half.x) - abs(a.center.x - b.center.x);
+  const oy: f64 = (a.half.y + b.half.y) - abs(a.center.y - b.center.y);
+  const oz: f64 = (a.half.z + b.half.z) - abs(a.center.z - b.center.z);
+  return min(ox, min(oy, oz));
+}
+
+function first_collision(solids: Aabb[]): Collision {
+  for (const i of range(0, solids.length)) {
+    for (const j of range(i + 1, solids.length)) {
+      const depth: f64 = aabb_overlap(solids[i], solids[j]);
+      if (depth > ZERO) {
+        return Collision.Overlap(solids[i].label, solids[j].label, depth);
+      }
+    }
+  }
+  return Collision.Clear;
+}
+
+const cam: Camera = make_camera(v3(2.4, 2.1, -5.2), v3(0.0, 1.1, 0.5));
+const scene: DrawItem[] = [];
+
+const wall_c: Vec3 = v3(0.0, 1.4, 3.0);
+scene.push(DrawItem {
+  label: "back_wall",
+  depth: cam_depth(cam, wall_c),
+  prim: DrawPrim.WireBox(wall_c, v3(2.4, 1.4, 0.12), "#6b7280", 1.0)
+});
+
+const tree_base: Vec3 = v3(-0.9, 0.25, 1.2);
+scene.push(DrawItem {
+  label: "tree_lower",
+  depth: cam_depth(cam, v3(tree_base.x, tree_base.y + TIER1_MID_Y, tree_base.z)),
+  prim: DrawPrim.TreeTier(tree_base, 0.72, 0.95, "#1f6f43")
+});
+
+const tree_upper: Vec3 = v3(-0.9, 0.95, 1.2);
+scene.push(DrawItem {
+  label: "tree_upper",
+  depth: cam_depth(cam, v3(tree_upper.x, tree_upper.y + TIER2_MID_Y, tree_upper.z)),
+  prim: DrawPrim.TreeTier(tree_upper, 0.50, 0.80, "#2f8f5b")
+});
+
+const star_c: Vec3 = v3(-0.9, 1.85, 1.2);
+scene.push(DrawItem {
+  label: "tree_star",
+  depth: cam_depth(cam, star_c),
+  prim: DrawPrim.StarHalo(star_c, 0.16, "#eab308")
+});
+
+const table_c: Vec3 = v3(1.1, 0.45, 0.4);
+scene.push(DrawItem {
+  label: "side_table",
+  depth: cam_depth(cam, table_c),
+  prim: DrawPrim.WireBox(table_c, v3(0.45, 0.45, 0.35), "#92400e", 1.5)
+});
+
+const dog_torso_a: Vec3 = v3(0.25, 0.42, -0.55);
+const dog_torso_b: Vec3 = v3(0.75, 0.46, -0.45);
+scene.push(DrawItem {
+  label: "dog_torso",
+  depth: cam_depth(cam, v3_scale(v3_add(dog_torso_a, dog_torso_b), HALF)),
+  prim: DrawPrim.TaperLimb(dog_torso_a, dog_torso_b, 3.0, "#b45309")
+});
+
+sort_back_to_front(scene);
+
+background("#f8fafc");
+for (const i of range(0, scene.length)) {
+  const item: DrawItem = scene[i];
+  print_line(item.label);
+  draw_item(cam, item);
+}
+
+// Solid collision check (Clear scene vs overlapping gift box)
+const solids: Aabb[] = [
+  Aabb { label: "tree", center: v3(-0.9, 1.0, 1.2), half: v3(0.72, 0.85, 0.72) },
+  Aabb { label: "side_table", center: table_c, half: v3(0.45, 0.45, 0.35) },
+  Aabb { label: "dog", center: v3(0.50, 0.44, -0.50), half: v3(0.32, 0.25, 0.20) }
+];
+
+match (first_collision(solids)) {
+  Collision.Clear => {
+    print_line("solids: clear");
+  }
+  Collision.Overlap(a, b, depth) => {
+    print_line("solids: " + a + " hits " + b);
+    print_line(depth);
+  }
+}
+
+solids.push(Aabb { label: "gift_box", center: v3(0.95, 0.45, 0.35), half: v3(0.25, 0.25, 0.25) });
+
+match (first_collision(solids)) {
+  Collision.Clear => {
+    print_line("solids: clear");
+  }
+  Collision.Overlap(a, b, depth) => {
+    print_line("solids: " + a + " hits " + b);
+    print_line(round_to_i64(depth * CM_PER_M));
+  }
+}

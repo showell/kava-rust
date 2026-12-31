@@ -1,0 +1,185 @@
+record Vec2 {
+  x: f64,
+  y: f64
+}
+
+enum Shape {
+  Empty,
+  Circle(f64),
+  Rect(Vec2, Vec2),
+  Coded(u64, string),
+  Tag(string)
+}
+
+record Placed {
+  id: i64,
+  shape: Shape
+}
+
+enum Event {
+  Idle,
+  Draw(Placed),
+  Pair(Shape, Shape)
+}
+
+enum Single {
+  Boxed(i64, string)
+}
+
+function shape_score(s: Shape): f64 {
+  match (s) {
+    Shape.Empty => {
+      return 0.0;
+    }
+    Shape.Circle(r) => {
+      return r * r;
+    }
+    Shape.Rect(a, b) => {
+      return (b.x - a.x) * (b.y - a.y);
+    }
+    Shape.Coded(code, label) => {
+      return to_f64(code) + to_f64(label.length);
+    }
+    Shape.Tag(name) => {
+      return to_f64(name.length);
+    }
+  }
+}
+
+function scale_shape(s: Shape, k: f64): Shape {
+  match (s) {
+    Shape.Empty => {
+      return Shape.Empty;
+    }
+    Shape.Circle(r) => {
+      return Shape.Circle(r * k);
+    }
+    Shape.Rect(a, b) => {
+      return Shape.Rect(a, Vec2 { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k });
+    }
+    Shape.Coded(code, label) => {
+      return Shape.Coded(code, label + "!");
+    }
+    Shape.Tag(name) => {
+      return Shape.Tag(name + "_scaled");
+    }
+  }
+}
+
+function sum_shapes(xs: Shape[]): f64 {
+  let acc: f64 = 0.0;
+  for (const i of range(0, xs.length)) {
+    match (xs[i]) {
+      Shape.Empty => {
+        continue;
+      }
+      Shape.Circle(r) => {
+        acc = acc + r;
+      }
+      Shape.Rect(a, b) => {
+        acc = acc + (b.x - a.x) + (b.y - a.y);
+      }
+      Shape.Coded(code, label) => {
+        acc = acc + to_f64(code) + to_f64(label.length);
+        if (code == 99) {
+          break;
+        }
+      }
+      Shape.Tag(name) => {
+        acc = acc + to_f64(name.length);
+      }
+    }
+  }
+  return acc;
+}
+
+const p0: Vec2 = Vec2 { x: 1.0, y: 2.0 };
+const p1: Vec2 = Vec2 { x: 4.0, y: 6.0 };
+
+const s_empty: Shape = Shape.Empty;
+const s_circ: Shape = Shape.Circle(3.0);
+const s_rect: Shape = Shape.Rect(p0, p1);
+const s_code: Shape = Shape.Coded(7, "ab" + "c");
+const s_tag: Shape = Shape.Tag("hello");
+
+print_line(shape_score(s_empty));
+print_line(shape_score(s_circ));
+print_line(shape_score(s_rect));
+print_line(shape_score(s_code));
+print_line(shape_score(s_tag));
+
+// Ternary + function returning payload enum
+const scaled: Shape = scale_shape(s_circ == Shape.Circle(3.0) ? s_rect : s_empty, 2.0);
+print_line(shape_score(scaled));
+
+// Structural equality & inequality across shared u64/string slots, records, and NaN
+if (s_empty == Shape.Empty and s_empty != s_circ) {
+  print_line("eq_unit_ok");
+}
+if (s_code == Shape.Coded(7, "abc") and s_code != Shape.Coded(7, "abd") and s_code != s_tag) {
+  print_line("eq_shared_u64_string_ok");
+}
+if (not (s_tag == Shape.Tag("world")) and s_tag == Shape.Tag("he" + "llo")) {
+  print_line("eq_string_payload_ok");
+}
+
+const nan: f64 = 0.0 / 0.0;
+const c_nan: Shape = Shape.Circle(nan);
+if (c_nan != c_nan and not (c_nan == c_nan)) {
+  print_line("eq_nan_ok");
+}
+
+// Payload enum inside record + nested payload enum
+const pl1: Placed = Placed { id: 10, shape: s_rect };
+const pl2: Placed = Placed { id: 10, shape: Shape.Rect(Vec2 { x: 1.0, y: 2.0 }, Vec2 { x: 4.0, y: 6.0 }) };
+const pl3: Placed = Placed { ...pl1, shape: s_tag };
+if (pl1 == pl2 and pl1 != pl3) {
+  print_line("eq_record_with_enum_ok");
+}
+
+const ev1: Event = Event.Draw(pl1);
+const ev2: Event = Event.Pair(s_code, s_tag);
+if (ev1 == Event.Draw(pl2) and ev1 != ev2 and ev2 == Event.Pair(Shape.Coded(7, "abc"), Shape.Tag("hello"))) {
+  print_line("eq_nested_enum_ok");
+}
+
+match (ev1) {
+  Event.Idle => {
+    print_line("bad");
+  }
+  Event.Draw(pl) => {
+    print_line(pl.id);
+    print_line(shape_score(pl.shape));
+  }
+  Event.Pair(a, b) => {
+    print_line(shape_score(a) + shape_score(b));
+  }
+}
+
+// Single-variant payload enum
+const box1: Single = Single.Boxed(42, "one");
+if (box1 == Single.Boxed(42, "o" + "ne") and box1 != Single.Boxed(42, "two")) {
+  match (box1) {
+    Single.Boxed(n, txt) => {
+      print_line(n);
+      print_line(txt);
+    }
+  }
+}
+
+// Shape[] SoA array: init, push, index read/write, pop, clear, array ternary
+const arr_a: Shape[] = [Shape.Empty, Shape.Circle(2.5)];
+arr_a.push(Shape.Rect(p0, p1));
+arr_a.push(Shape.Coded(99, "stop"));
+arr_a.push(Shape.Circle(1000.0));
+print_line(sum_shapes(arr_a));
+
+arr_a[1] = Shape.Tag("xyz");
+arr_a.pop();
+const arr_b: Shape[] = [Shape.Circle(10.0)];
+const pick_flag: i64 = 1;
+print_line(sum_shapes(pick_flag == 1 ? arr_a : arr_b));
+print_line(sum_shapes(pick_flag == 0 ? arr_a : arr_b));
+
+arr_a.clear();
+print_line(arr_a.length);

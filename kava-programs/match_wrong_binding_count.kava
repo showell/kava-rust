@@ -1,0 +1,9 @@
+enum Shape {
+  Circle(f64)
+}
+const s: Shape = Shape.Circle(1.0);
+match (s) {
+  Shape.Circle(a, b) => {
+    print_line(a);
+  }
+}

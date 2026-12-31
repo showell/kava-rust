@@ -1,0 +1,5 @@
+enum Shape {
+  Circle(f64)
+}
+const s: Shape = Shape.Circle(1.0);
+expect s == s;

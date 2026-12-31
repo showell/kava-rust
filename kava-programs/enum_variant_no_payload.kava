@@ -1,0 +1,6 @@
+enum Shape {
+  Empty,
+  Circle(f64)
+}
+const s: Shape = Shape.Empty(1.0);
+print_line(1);

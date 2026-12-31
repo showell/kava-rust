@@ -1,0 +1,4 @@
+enum Bad {
+  Items(i64[])
+}
+print_line(1);

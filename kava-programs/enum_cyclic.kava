@@ -1,0 +1,4 @@
+enum Loop {
+  Node(Loop)
+}
+print_line(1);
