@@ -2,7 +2,7 @@ use kava_vocab::LIMBS_OF_ANY_F64;
 
 const BASE_VADDR: u64 = 0x40_0000;
 pub(crate) const DATA_VADDR: u64 = 0x1000_0000;
-pub(crate) const HEAP_BYTES: u64 = 256 * 1024 * 1024;
+pub(crate) const HEAP_BYTES: u64 = 512 * 1024 * 1024;
 const EHDR_SIZE: u64 = 64;
 const PHDR_SIZE: u64 = 56;
 pub(crate) const HEADERS_SIZE: usize = (EHDR_SIZE + PHDR_SIZE * 2) as usize; // 176 bytes

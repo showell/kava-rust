@@ -259,12 +259,7 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     let string_addrs: Vec<u32> = program
         .strings
         .iter()
-        .map(|s| {
-            let mut buf = Vec::with_capacity(8 + s.len());
-            buf.extend_from_slice(&(s.len() as u64).to_le_bytes());
-            buf.extend_from_slice(s.as_bytes());
-            data_pool.push_aligned_8(&buf)
-        })
+        .map(|s| data_pool.push_length_prefixed(s))
         .collect();
 
     // Fixed types:

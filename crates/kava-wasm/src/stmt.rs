@@ -25,6 +25,7 @@ pub(crate) struct DataPool {
     base_addr: u32,
     bytes: Vec<u8>,
     intern: BTreeMap<Vec<u8>, (u32, u32)>,
+    intern_aligned_8: BTreeMap<Vec<u8>, u32>,
 }
 
 impl DataPool {
@@ -33,6 +34,7 @@ impl DataPool {
             base_addr: start,
             bytes: Vec::new(),
             intern: BTreeMap::new(),
+            intern_aligned_8: BTreeMap::new(),
         }
     }
 
@@ -49,6 +51,9 @@ impl DataPool {
     }
 
     pub(crate) fn push_aligned_8(&mut self, data: &[u8]) -> u32 {
+        if let Some(&existing) = self.intern_aligned_8.get(data) {
+            return existing;
+        }
         let cur = self
             .base_addr
             .checked_add(u32::try_from(self.bytes.len()).expect("data fits u32"))
@@ -60,6 +65,7 @@ impl DataPool {
             .checked_add(u32::try_from(self.bytes.len()).expect("data fits u32"))
             .expect("data fits u32");
         self.bytes.extend_from_slice(data);
+        self.intern_aligned_8.insert(data.to_vec(), addr);
         addr
     }
 
@@ -605,28 +611,40 @@ fn emit_init_array(
 ) {
     let hdr = ARRAY_HEADERS_BASE
         + u32::try_from(id.index()).expect("array id fits u32") * ARRAY_HEADER_BYTES;
+    if elements.is_empty() {
+        // Match kava-x86 / kava-vm / kava-pascal: empty array allocates 0 bytes
+        // (`build_array_push` handles `cap == 0 -> new_cap = 4`).
+        i32_const(code, hdr);
+        i32_const(code, 0);
+        i32_store(code, 0);
+        i32_const(code, hdr);
+        i32_const(code, 0);
+        i32_store(code, 4);
+        i32_const(code, hdr);
+        i32_const(code, 0);
+        i32_store(code, 8);
+        return;
+    }
     let len = u32::try_from(elements.len()).expect("len fits u32");
     let cap = if len < 4 { 4 } else { len };
     let esz = elem_ty.byte_size();
-    let data_bytes = len * esz;
-    if data_bytes > 0 {
-        let budget = u32::try_from(HEAP_BUDGET).expect("heap budget fits u32");
-        if data_bytes > budget {
-            emit_trap_call(code, Trap::OutOfMemory);
-        } else {
-            global_get(code, GLOBAL_HEAP_USED);
-            i32_const(code, budget - data_bytes);
-            code.push(0x4b); // i32.gt_u
-            code.push(0x04);
-            code.push(VOID);
-            emit_trap_call(code, Trap::OutOfMemory);
-            code.push(0x0b);
-            global_get(code, GLOBAL_HEAP_USED);
-            i32_const(code, data_bytes);
-            code.push(0x6a); // i32.add
-            global_set(code, GLOBAL_HEAP_USED);
-        }
-    }
+    let budget = u32::try_from(HEAP_BUDGET).expect("heap budget fits u32");
+    let Some(data_bytes) = len.checked_mul(esz).filter(|&b| b <= budget) else {
+        emit_trap_call(code, Trap::OutOfMemory);
+        return;
+    };
+    global_get(code, GLOBAL_HEAP_USED);
+    i32_const(code, budget - data_bytes);
+    code.push(0x4b); // i32.gt_u
+    code.push(0x04);
+    code.push(VOID);
+    emit_trap_call(code, Trap::OutOfMemory);
+    code.push(0x0b);
+    global_get(code, GLOBAL_HEAP_USED);
+    i32_const(code, data_bytes);
+    code.push(0x6a); // i32.add
+    global_set(code, GLOBAL_HEAP_USED);
+
     i32_const(code, cap * esz);
     call(code, FN_ALLOC_BYTES);
     local_set(code, ctx.init_ptr_tmp);

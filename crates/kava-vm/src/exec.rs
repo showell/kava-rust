@@ -221,19 +221,23 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                     Op::StringConcat { left, right } => {
                         let lh = frame.values[left.index()];
                         let rh = frame.values[right.index()];
-                        let ls = string_at(&st.strings, lh)?;
-                        let rs = string_at(&st.strings, rh)?;
-                        if ls.is_empty() {
+                        let ls_len = string_at(&st.strings, lh)?.len();
+                        let rs_len = string_at(&st.strings, rh)?.len();
+                        if ls_len == 0 {
                             rh
-                        } else if rs.is_empty() {
+                        } else if rs_len == 0 {
                             lh
                         } else {
-                            let total = (ls.len() as u64)
-                                .checked_add(rs.len() as u64)
+                            let total = (ls_len as u64)
+                                .checked_add(rs_len as u64)
                                 .and_then(|n| n.checked_add(STRING_HEADER_BYTES))
                                 .ok_or(Stop::Trap(Trap::OutOfMemory))?;
-                            let joined = format!("{ls}{rs}");
                             charge_heap(st, total).map_err(Stop::Trap)?;
+                            let ls = string_at(&st.strings, lh)?;
+                            let rs = string_at(&st.strings, rh)?;
+                            let mut joined = String::with_capacity(ls.len() + rs.len());
+                            joined.push_str(ls);
+                            joined.push_str(rs);
                             let handle = st.strings.len() as u64;
                             st.strings.push(joined);
                             handle

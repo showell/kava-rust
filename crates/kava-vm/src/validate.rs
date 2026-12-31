@@ -1,5 +1,6 @@
 use kava_lower::{
-    Cond, FuncId, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, ValueFmt, ValueId, Var,
+    ArrayRef, Cond, FuncId, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, ValueFmt,
+    ValueId, Var,
 };
 use kava_vocab::{Id, IntegerType, Relation, ScalarType};
 
@@ -31,10 +32,31 @@ struct ValidateCtx<'a> {
     funcs: &'a [LowerFunc],
     /// `None` in `main` (returns forbidden); `Some(ret_tys)` inside a function.
     func_ret_tys: Option<&'a [ScalarType]>,
+    global_array_tys: &'a mut [Option<ScalarType>],
+    param_array_tys: &'a mut [Option<ScalarType>],
     at_byte: usize,
 }
 
 impl ValidateCtx<'_> {
+    fn check_array_elem_ty(
+        &mut self,
+        array: ArrayRef,
+        elem_ty: ScalarType,
+    ) -> Result<(), DecodeError> {
+        let slot = match array {
+            ArrayRef::Global(id) => &mut self.global_array_tys[id.index()],
+            ArrayRef::Param(id) => &mut self.param_array_tys[id.index()],
+        };
+        match *slot {
+            Some(prev) if prev != elem_ty => Err(self.err()),
+            Some(_) => Ok(()),
+            None => {
+                *slot = Some(elem_ty);
+                Ok(())
+            }
+        }
+    }
+
     fn err(&self) -> DecodeError {
         DecodeError {
             at_byte: self.at_byte,
@@ -110,7 +132,7 @@ impl ValidateCtx<'_> {
         Ok(())
     }
 
-    fn validate_stmts(&self, stmts: &[Stmt]) -> Result<(), DecodeError> {
+    fn validate_stmts(&mut self, stmts: &[Stmt]) -> Result<(), DecodeError> {
         let i64_ty = ScalarType::Int(IntegerType::I64);
         let u64_ty = ScalarType::Int(IntegerType::U64);
         for s in stmts {
@@ -185,7 +207,13 @@ impl ValidateCtx<'_> {
                         }
                         self.check_val(*value, ScalarType::F64)?;
                     }
-                    Op::ArrayGet { elem_ty, index, .. } => {
+                    Op::ArrayGet {
+                        array,
+                        elem_ty,
+                        index,
+                        ..
+                    } => {
+                        self.check_array_elem_ty(*array, *elem_ty)?;
                         if self.val_ty(*v) != *elem_ty {
                             return Err(self.err());
                         }
@@ -204,22 +232,32 @@ impl ValidateCtx<'_> {
                     Op::Call { func, args } => self.check_call(*func, args, &[*v])?,
                 },
                 Stmt::InitArray {
-                    elem_ty, elements, ..
+                    id,
+                    elem_ty,
+                    elements,
                 } => {
+                    self.check_array_elem_ty(ArrayRef::Global(*id), *elem_ty)?;
                     for &e in elements {
                         self.check_val(e, *elem_ty)?;
                     }
                 }
                 Stmt::ArraySet {
+                    array,
                     elem_ty,
                     index,
                     value,
                     ..
                 } => {
+                    self.check_array_elem_ty(*array, *elem_ty)?;
                     self.check_val(*index, i64_ty)?;
                     self.check_val(*value, *elem_ty)?;
                 }
-                Stmt::ArrayPush { elem_ty, value, .. } => {
+                Stmt::ArrayPush {
+                    array,
+                    elem_ty,
+                    value,
+                } => {
+                    self.check_array_elem_ty(*array, *elem_ty)?;
                     self.check_val(*value, *elem_ty)?;
                 }
                 Stmt::IfElse {
@@ -262,20 +300,28 @@ impl ValidateCtx<'_> {
                     left,
                     right,
                     ..
-                } => {
-                    if *fmt == ValueFmt::String {
+                } => match *fmt {
+                    ValueFmt::String => {
                         if !matches!(rel, Relation::Equal | Relation::NotEqual)
                             || self.val_ty(*left) != u64_ty
                             || self.val_ty(*right) != u64_ty
                         {
                             return Err(self.err());
                         }
-                    } else {
+                    }
+                    ValueFmt::Enum(_) => {
+                        if !matches!(rel, Relation::Equal | Relation::NotEqual) {
+                            return Err(self.err());
+                        }
                         let ty = fmt.scalar_type();
                         self.check_val(*left, ty)?;
                         self.check_val(*right, ty)?;
                     }
-                }
+                    ValueFmt::Scalar(ty) => {
+                        self.check_val(*left, ty)?;
+                        self.check_val(*right, ty)?;
+                    }
+                },
                 Stmt::StoreVar(var, val) => {
                     self.check_val(*val, self.var_ty(*var))?;
                 }
@@ -326,26 +372,84 @@ impl ValidateCtx<'_> {
 }
 
 pub(crate) fn validate_program(program: &LowerProgram, at_byte: usize) -> Result<(), DecodeError> {
-    for func in &program.funcs {
-        let vctx = ValidateCtx {
+    kava_lower::verify(program).map_err(|_| DecodeError { at_byte })?;
+    let mut global_array_tys: Vec<Option<ScalarType>> = vec![None; program.array_count];
+    let mut func_param_array_tys: Vec<Vec<Option<ScalarType>>> = program
+        .funcs
+        .iter()
+        .map(|f| vec![None; f.array_param_count])
+        .collect();
+    for (fi, func) in program.funcs.iter().enumerate() {
+        let mut vctx = ValidateCtx {
             string_count: program.strings.len(),
             global_types: &program.global_types,
             local_types: &func.local_types,
             value_types: &func.value_types,
             funcs: &program.funcs,
             func_ret_tys: Some(&func.ret_tys),
+            global_array_tys: &mut global_array_tys,
+            param_array_tys: &mut func_param_array_tys[fi],
             at_byte,
         };
         vctx.validate_stmts(&func.body)?;
     }
-    let main_vctx = ValidateCtx {
+    let mut main_param_tys = Vec::new();
+    let mut main_vctx = ValidateCtx {
         string_count: program.strings.len(),
         global_types: &program.global_types,
         local_types: &[],
         value_types: &program.main_value_types,
         funcs: &program.funcs,
         func_ret_tys: None,
+        global_array_tys: &mut global_array_tys,
+        param_array_tys: &mut main_param_tys,
         at_byte,
     };
-    main_vctx.validate_stmts(&program.stmts)
+    main_vctx.validate_stmts(&program.stmts)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kava_lower::{ArrayGlobalId, BoundsCheck};
+
+    #[test]
+    fn rejects_mismatched_array_element_types() {
+        let g0 = ArrayGlobalId::from_index(0);
+        let v0 = ValueId::from_index(0);
+        let v1 = ValueId::from_index(1);
+        let v2 = ValueId::from_index(2);
+        let prog = LowerProgram {
+            enum_tables: vec![],
+            strings: vec![],
+            global_types: vec![],
+            array_count: 1,
+            funcs: vec![],
+            main_value_types: vec![
+                ScalarType::F64,
+                ScalarType::Int(IntegerType::I64),
+                ScalarType::Int(IntegerType::U8),
+            ],
+            stmts: vec![
+                Stmt::Def(v0, Op::ConstBits(0x7ff8_0000_0000_0000)),
+                Stmt::InitArray {
+                    id: g0,
+                    elem_ty: ScalarType::F64,
+                    elements: vec![v0],
+                },
+                Stmt::Def(v1, Op::ConstBits(0)),
+                Stmt::Def(
+                    v2,
+                    Op::ArrayGet {
+                        array: ArrayRef::Global(g0),
+                        elem_ty: ScalarType::Int(IntegerType::U8),
+                        index: v1,
+                        bounds: BoundsCheck::Checked,
+                    },
+                ),
+            ],
+        };
+        assert!(validate_program(&prog, 0).is_err());
+    }
 }
