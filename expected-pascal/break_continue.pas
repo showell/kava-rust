@@ -23,6 +23,8 @@ var
   g17: Int64;
 function f0(l0: Int64): Int64; forward;
 function f1(a0: Int64; a1: Int64): Int64; forward;
+function f2(a0: Int64; a1: Int64; l0: Int64): Int64; forward;
+function f3(a0: Int64; l0: Int64): Int64; forward;
 
 function f0(l0: Int64): Int64;
 var
@@ -156,6 +158,116 @@ begin
   Exit;
 end;
 
+function f2(a0: Int64; a1: Int64; l0: Int64): Int64;
+var
+  l1: Int64;
+  l2: Int64;
+  l3: Int64;
+  t0: Int64;
+  t1: Int64;
+  t2: Int64;
+  t3: Int64;
+  t4: Int64;
+  t5: Int64;
+  t6: Int64;
+  t7: Int64;
+  t8: Int64;
+  t9: Int64;
+  t10: Int64;
+  t11: Int64;
+  t12: Int64;
+  t13: Int64;
+  t14: Int64;
+  t15: Int64;
+begin
+  Enter_call(1000, 'kava: call stack too deep'#10, 1);
+  t0 := Int64($0000000000000000);
+  l1 := t0;
+  t1 := Int64($0000000000000000);
+  l2 := t1;
+  t2 := Length(a0);
+  l3 := t2;
+  while True do begin
+    t3 := l2;
+    if not (Less_signed(t3, t2)) then Break;
+    t5 := l2;
+    t6 := Index(a0, t5, 'kava: index out of bounds'#10, 1);
+    t7 := l0;
+    if Equal_integer(t6, t7) then begin
+      Break;
+    end else begin
+    end;
+    t8 := l1;
+    t9 := l2;
+    t10 := Index(a1, t9, 'kava: index out of bounds'#10, 1);
+    t11 := Add_i64(t8, t10, 'kava: i64 overflow'#10, 1);
+    l1 := t11;
+    t12 := l2;
+    t13 := Int64($0000000000000001);
+    t14 := Add_i64(t12, t13, 'kava: i64 overflow'#10, 1);
+    l2 := t14;
+  end;
+  t15 := l1;
+  Leave_call;
+  Result := t15;
+  Exit;
+end;
+
+function f3(a0: Int64; l0: Int64): Int64;
+var
+  l1: Int64;
+  l2: Int64;
+  l3: Int64;
+  l4: Int64;
+  t0: Int64;
+  t1: Int64;
+  t2: Int64;
+  t3: Int64;
+  t4: Int64;
+  t5: Int64;
+  t6: Int64;
+  t7: Int64;
+  t8: Int64;
+  t9: Int64;
+  t10: Int64;
+  t11: Int64;
+  t12: Int64;
+  t13: Int64;
+  t14: Int64;
+  t15: Int64;
+begin
+  Enter_call(1000, 'kava: call stack too deep'#10, 1);
+  t0 := Int64($0000000000000000);
+  l1 := t0;
+  t1 := Int64($0000000000000000);
+  l2 := t1;
+  t2 := g2;
+  l4 := t2;
+  while True do begin
+    t3 := l2;
+    if not (Less_signed(t3, t2)) then Break;
+    t5 := l2;
+    t6 := Index(a0, t5, 'kava: index out of bounds'#10, 1);
+    l3 := t6;
+    t8 := l0;
+    if Equal_integer(t6, t8) then begin
+      Break;
+    end else begin
+    end;
+    t9 := l1;
+    t11 := Add_i64(t9, t6, 'kava: i64 overflow'#10, 1);
+    l1 := t11;
+    t12 := l2;
+    t13 := Int64($0000000000000001);
+    t14 := Add_i64(t12, t13, 'kava: i64 overflow'#10, 1);
+    l2 := t14;
+  end;
+  t15 := l1;
+  Leave_call;
+  Result := t15;
+  Exit;
+end;
+
 var
   t0: Int64;
   t1: Int64;
@@ -280,8 +392,41 @@ var
   t120: Int64;
   t121: Int64;
   t122: Int64;
+  t123: Int64;
+  t124: Int64;
+  t125: Int64;
+  t126: Int64;
+  t127: Int64;
+  t128: Int64;
+  t129: Int64;
+  t130: Int64;
+  t131: Int64;
+  t132: Int64;
+  t133: Int64;
+  t134: Int64;
+  t135: Int64;
+  t136: Int64;
+  t137: Int64;
+  t138: Int64;
+  t139: Int64;
+  t140: Int64;
+  t141: Int64;
+  t142: Int64;
+  t143: Int64;
+  t144: Int64;
+  t145: Int64;
+  t146: Int64;
+  t147: Int64;
+  t148: Int64;
+  t149: Int64;
+  t150: Int64;
+  t151: Int64;
+  t152: Int64;
+  t153: Int64;
+  t154: Int64;
+  t155: Int64;
 begin
-  Size_array_table(2, 67108864);
+  Size_array_table(7, 67108864);
   Size_f64_limbs(200);
   t0 := Int64($0000000000000001);
   t1 := Int64($000000000000000A);
@@ -480,10 +625,52 @@ begin
   t119 := Int64($0000000000000001);
   t120 := f1(t118, t119);
   Print_signed_newline(t120);
+  t121 := Int64($0000000000000001);
+  t122 := Int64($0000000000000002);
+  t123 := Int64($0000000000000063);
+  t124 := Int64($0000000000000004);
+  t125 := Int64($0000000000000005);
+  Make_array(2, 8, [t121, t122, t123, t124, t125], 'kava: out of memory'#10, 1);
+  t126 := Int64($000000000000000A);
+  t127 := Int64($0000000000000014);
+  t128 := Int64($000000000000001E);
+  t129 := Int64($0000000000000028);
+  t130 := Int64($0000000000000032);
+  Make_array(3, 8, [t126, t127, t128, t129, t130], 'kava: out of memory'#10, 1);
+  t131 := Int64($000000000000000A);
+  t132 := Int64($0000000000000014);
+  Make_array(4, 8, [t131, t132], 'kava: out of memory'#10, 1);
+  t133 := Int64($0000000000000002);
+  t134 := Int64($0000000000000003);
+  t135 := Int64($0000000000000063);
+  t136 := f2(t133, t134, t135);
+  Print_signed_newline(t136);
+  t137 := Int64($0000000000000002);
+  t138 := Int64($0000000000000004);
+  t139 := Int64($0000000000000063);
+  t140 := f2(t137, t138, t139);
+  Print_signed_newline(t140);
+  t141 := Int64($0000000000000005);
+  t142 := Int64($0000000000000006);
+  t143 := Int64($0000000000000063);
+  t144 := Int64($0000000000000008);
+  Make_array(5, 8, [t141, t142, t143, t144], 'kava: out of memory'#10, 1);
+  t145 := Int64($0000000000000005);
+  t146 := Int64($0000000000000006);
+  t147 := Int64($0000000000000063);
+  Make_array(6, 8, [t145, t146, t147], 'kava: out of memory'#10, 1);
+  t148 := Int64($0000000000000005);
+  t149 := Int64($0000000000000063);
+  t150 := f3(t148, t149);
+  Print_signed_newline(t150);
+  t151 := Int64($0000000000000006);
+  t152 := Int64($0000000000000063);
+  t153 := f3(t151, t152);
+  Print_signed_newline(t153);
   while True do begin
-    t121 := g0;
-    t122 := g0;
-    if not (Equal_integer(t121, t122)) then Break;
+    t154 := g0;
+    t155 := g0;
+    if not (Equal_integer(t154, t155)) then Break;
     Break;
   end;
 end.

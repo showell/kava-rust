@@ -1,0 +1,15 @@
+enum E {
+  A(i64),
+  B(i64)
+}
+const e: E = E.A(1);
+match (e) {
+  E.A(x) => {
+    const scoped: i64 = x + 1;
+    print_line(scoped);
+  }
+  E.B(y) => {
+    print_line(y);
+  }
+}
+print_line(scoped);

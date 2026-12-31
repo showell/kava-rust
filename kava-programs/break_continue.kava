@@ -37,6 +37,31 @@ function scan_items(xs: Item[]): i64 {
   return acc;
 }
 
+// Versioned LoopGuard::ArrayLen with break (no continue) exercising fast_breaks & slow_breaks.
+function array_len_guard_break(a: i64[], b: i64[], stop: i64): i64 {
+  let sum: i64 = 0;
+  for (const i of range(0, a.length)) {
+    if (a[i] == stop) {
+      break;
+    }
+    sum = sum + b[i];
+  }
+  return sum;
+}
+
+// Versioned LoopGuard::ConstLens with break (no continue) exercising fast_breaks & slow_breaks.
+function const_len_guard_break(xs: i64[], stop: i64): i64 {
+  let sum: i64 = 0;
+  for (const i of range(0, FOUR)) {
+    const v: i64 = xs[i];
+    if (v == stop) {
+      break;
+    }
+    sum = sum + v;
+  }
+  return sum;
+}
+
 // 1. while loop with continue and break.
 let w: i64 = 0;
 let wsum: i64 = 0;
@@ -101,7 +126,18 @@ print_line(mixed);
 // 5. Function + match + Record[] with break/continue.
 print_line(scan_items(items));
 
-// 6. Regression for 1-byte final Stmt::Break block at end of .kvm bytecode stream.
+// 6. Versioned LoopGuard::ArrayLen + LoopGuard::ConstLens with break (fast & slow paths).
+const keys_long: i64[] = [1, 2, 99, 4, 5];
+const vals_long: i64[] = [10, 20, 30, 40, 50];
+const vals_short: i64[] = [10, 20];
+print_line(array_len_guard_break(keys_long, vals_long, 99));
+print_line(array_len_guard_break(keys_long, vals_short, 99));
+const arr_four: i64[] = [5, 6, 99, 8];
+const arr_three: i64[] = [5, 6, 99];
+print_line(const_len_guard_break(arr_four, 99));
+print_line(const_len_guard_break(arr_three, 99));
+
+// 7. Regression for 1-byte final Stmt::Break block at end of .kvm bytecode stream.
 while (LIMIT == LIMIT) {
   break;
 }

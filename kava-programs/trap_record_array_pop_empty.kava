@@ -1,0 +1,6 @@
+record Pt {
+  x: f64,
+  y: f64
+}
+const pts: Pt[] = [];
+pts.pop();

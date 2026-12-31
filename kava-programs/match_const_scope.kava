@@ -1,0 +1,65 @@
+enum Choice {
+  A(i64),
+  B(i64, i64)
+}
+
+enum One {
+  Only(i64)
+}
+
+const TEN: i64 = 10;
+const c1: Choice = Choice.A(4);
+const c2: Choice = Choice.B(3, 5);
+const o1: One = One.Only(7);
+
+// Top-level multi-variant match: sibling arms declare same `const tmp` name.
+match (c1) {
+  Choice.A(x) => {
+    const tmp: i64 = x * TEN;
+    print_line(tmp);
+  }
+  Choice.B(x, y) => {
+    const tmp: i64 = x + y;
+    print_line(tmp);
+  }
+}
+
+match (c2) {
+  Choice.A(x) => {
+    const tmp: i64 = x * TEN;
+    print_line(tmp);
+  }
+  Choice.B(x, y) => {
+    const tmp: i64 = x + y;
+    print_line(tmp);
+  }
+}
+
+// Top-level single-variant match (straight-line lowering) with arm `const`.
+match (o1) {
+  One.Only(v) => {
+    const doubled: i64 = v * 2;
+    print_line(doubled);
+  }
+}
+
+// Match with arm `const` inside a `for` loop inside a function.
+function eval_loop(xs: Choice[]): i64 {
+  let acc: i64 = 0;
+  for (const i of range(0, xs.length)) {
+    match (xs[i]) {
+      Choice.A(x) => {
+        const contrib: i64 = x * 2;
+        acc = acc + contrib;
+      }
+      Choice.B(x, y) => {
+        const contrib: i64 = x * y;
+        acc = acc + contrib;
+      }
+    }
+  }
+  return acc;
+}
+
+const choices: Choice[] = [Choice.A(3), Choice.B(4, 5), Choice.A(2)];
+print_line(eval_loop(choices));
