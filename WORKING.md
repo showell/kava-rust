@@ -53,15 +53,15 @@ The workspace is a strict dependency DAG mirroring the compiler pipeline:
 | `kava-vocab` | 604 | *(none)* | `Id`/`PrimaryMap`, `IntegerType`, `ScalarType`, `BinOp`, `F64Op`, `Relation`, `Rounding`, `Trap`, `HEAP_BUDGET`, `f64_text` |
 | `kava-lex` | 614 | *(none)* | Byte-level lexer matching `lex.ml` verbatim |
 | `kava-parse` | 1,027 | `kava-lex` | `ast.rs`, `parser.rs`, `lib.rs` (`TopItem` order, block/const/let/minus rules) |
-| `kava-check` | 2,433 | `kava-lex`, `kava-parse`, `kava-vocab` | `ir.rs`, `refusal.rs`, `env.rs`, `expr.rs`, `stmt.rs`, `check.rs`, `library.rs` (`math.kava`), shared `BoundsCheck`/`OverflowCheck`/`RangeBound` proofs |
-| `kava-lower` | 1,351 | `kava-check`, `kava-vocab` | Flat SSA-style `IntValue` defs, structured control flow, `facts.rs` (`LoopFacts`/`LoopBoundGuard`) + `fold.rs` (`fold_const_globals`/`fold_select_arith`) |
-| `kava-vm` | 1,234 | `kava-lower`, `kava-vocab` | Flat-IR `.kvm` codec (v11) + full-checking executor (`opt-level = 2` in dev profile) |
+| `kava-check` | 2,434 | `kava-lex`, `kava-parse`, `kava-vocab` | `ir.rs`, `refusal.rs`, `env.rs`, `expr.rs`, `stmt.rs`, `check.rs`, `library.rs` (`math.kava`), typed `local_types`/`global_types`, shared `BoundsCheck`/`OverflowCheck`/`RangeBound` proofs |
+| `kava-lower` | 3,762 | `kava-check`, `kava-vocab` | Typed SSA `IntValue` defs (`value_types`/`local_types`), `inline.rs` (acyclic bottom-up inliner), `arrays.rs` (fixed-array bounds/forwarding/dead scratch stores), `range.rs` (interval overflow proofs + `LoopConstGuard`), `facts.rs` (`LoopFacts`), `fold.rs` (`fold_const_globals`/`fold_select_arith`) |
+| `kava-vm` | 1,236 | `kava-lower`, `kava-vocab` | Flat-IR `.kvm` codec (v11) + full-checking executor (`opt-level = 2` in dev profile) |
 | `kava-wasm` | 2,495 | `kava-lower`, `kava-vocab` | `stmt.rs`, `module.rs`, `arith.rs`, `routines.rs`, `f64_print.rs` — standalone WASI preview1 emitter |
-| `kava-x86` | 4,518 | `kava-lower`, `kava-vocab` | CFG (`facts.rs` / `opt.rs` seam), interference coloring (`r12`–`r14`, `r8`, `rsi`), `r9`–`r11`/`rsi` hoists, loop versioning, direct register ops/`Select`, `flags_cmp` reuse, preheader 32B JCC/`jmp` alignment, SSE2/SSE4.1 |
+| `kava-x86` | 5,243 | `kava-lower`, `kava-vocab` | CFG (`facts.rs` / `opt.rs` seam), GPR (`r12`–`r14`, `r8`, `rsi`) + XMM (`xmm2`–`xmm15`) interference coloring, `r9`–`r11`/`rsi` hoists, `LoopBoundGuard`/`LoopConstGuard` versioning, direct register/SSE2 ops, positive-const div/rem reduction, preheader 32B JCC/`jmp` align (`emit.rs`/`routines.rs`) |
 | `kava-pascal` | 502 | `kava-lower`, `kava-vocab` | Free Pascal emitter + `runtime/kava_runtime.pas` |
 | `kava-cli` | 127 | all pipeline crates | `tokens`, `vm`, `wasm`, `x86`, `pascal`, `run-vm` |
 
-Total as of `937d49b`: **14,905 lines** across 10 crates (58 commits).
+Total as of `266fd1c`: **18,044 lines** across 10 crates (67 commits).
 
 ### Type and code conventions
 
@@ -97,10 +97,10 @@ compares emitted `.pas` byte-for-byte against `expected-pascal/`; any new
 program, changed `.pas`, or changed `kava_runtime.pas` automatically
 triggers `fpc` and executes the binary.
 
-Current measured timings (`937d49b`, 2-core box, **416 programs / 1,502 runs / 7.7 s dirty**, 0 `fpc` builds):
-- `cargo build --offline`: 636 ms
-- `cargo test --offline --lib`: 549 ms
-- `tokens=4ms refused=480ms vm=2167ms wasm=2060ms x86=1245ms pascal=571ms`
+Current measured timings (`266fd1c`, 2-core box, **416 programs / 1,502 runs / 9.4 s dirty**, 0 `fpc` builds):
+- `cargo build --offline`: 1,375 ms
+- `cargo test --offline --lib`: 1,332 ms
+- `tokens=4ms refused=527ms vm=1986ms wasm=2091ms x86=1502ms pascal=650ms`
 
 ### Optional helper scripts (`shale-testing-tools/`)
 
@@ -112,8 +112,11 @@ Current measured timings (`937d49b`, 2-core box, **416 programs / 1,502 runs / 7
   harness for `fibonacci_bignum`.
 - `shale shale-testing-tools/race_fib_roc.shale` — manual interleaved
   CPU-1 race + Callgrind `Ir`/`Bc`/`Bcm` comparison against Roc
-  (`--opt=speed`) and OCaml `kava` x86 (only manual script that reads
-  `../kava`; `gate.shale` stays standalone).
+  (`--opt=speed`) and OCaml `kava` x86 (reads `../kava`; `gate.shale`
+  stays standalone).
+- `shale shale-testing-tools/race_rocco_roc.shale` — manual interleaved
+  CPU-1 `rocco` race (60,000 rounds, checksum `-42564921633626`) +
+  Callgrind comparison against OCaml `kava` x86 and `rocco.roc`.
 
 Phase 4–5 `bench_fib.shale` progression at `F(50,000)` (1,493 limbs):
 
@@ -148,6 +151,20 @@ Phase 5i (`race_fib_roc.shale`, `F(300,000)` / 62,696 digits settled wall time o
 
 At `bbf0160`: **3.58×** faster than baseline `6,371 ms`, **3.73×** faster than Roc `6,638 ms`, and **24% faster wall time** (**20.4% fewer `Ir`**, **39.1% fewer `Bc`**) than OCaml `kava` x86.
 
+Phase 7 (`race_rocco_roc.shale`, 60,000 rounds / exact checksum `-42564921633626`, CPU 1 with `0%` steal; Callgrind exact counts at 200 rounds):
+
+| Step | 60k wall | 200-rd `Ir` | 200-rd `Bc` | 200-rd `Bcm` |
+|---|---:|---:|---:|---:|
+| Baseline (`92e022c`, settled) | 10,391 ms | 343,928,757 | 33,171,912 | 15,622 |
+| Step 1–2: typed `ScalarType` + XMM (`xmm2`–`xmm15`) + direct SSE2 | 9,939 ms | 273,186,924 | 33,171,912 | 15,875 |
+| Step 3: bottom-up acyclic inlining (`inline.rs`) | 6,303 ms | 177,142,738 | 31,249,688 | 228,596 |
+| Step 4: fixed-array folding, store-to-load forwarding, dead scratch stores (`arrays.rs`) | 2,973 ms | 81,274,417 | 13,444,324 | 17,310 |
+| **Step 5: interval range proofs, `const_guards`, const div/rem reduction (`2001700`, settled)** | **1,545 ms** (`1,457 ms` cpu) | **54,600,453** | **2,874,124** | **15,872** |
+| Reference: Roc (`--opt=speed`, settled) | 2,971 ms (`2,967 ms` cpu) | 76,762,706 | 12,933,754 | 214,789 |
+| Reference: OCaml `kava` x86 (settled) | 3,293 ms (`3,217 ms` cpu) | 73,197,219 | 6,208,689 | 3,146 |
+
+At `2001700`: **6.73×** faster than baseline `10,391 ms`, **2.13×** faster than OCaml `kava` x86 (**25.4% fewer `Ir`**, **53.7% fewer `Bc`**), and **1.92×** faster wall (**2.04×** CPU) than Roc (**28.9% fewer `Ir`**, **77.8% fewer `Bc`**, **13.5× fewer mispredicts**).
+
 ## 5. Toolchain and workflow
 
 - **Rust:** `rustc 1.98.0` / `cargo 1.98.0` via `cargo:` and `rustup:`
@@ -178,10 +195,11 @@ Completed phases:
 - **Phase 4 (`aad7ee2`):** basic-block CFG + typed `FrameSlot`/`FrameLayout` in `kava-x86`.
 - **Phase 5 (`cbfcf10`..`bbf0160`):** `r12`–`r14` home regs, shared `BoundsCheck`/`OverflowCheck`/`LoopFacts`/`LoopBoundGuard`/`fold_const_globals`/`fold_select_arith` above backends, `facts.rs`/`opt.rs` seam + interference coloring (`r12`–`r14`, `r8`, `rsi`), loop array hoisting (Wasm + x86), native `u32` + scaled/direct SIB ops, CFG copy prop + dead-store/dead-`Select` elim + store fusion, branchless direct `cmov` select + `flags_cmp` reuse, `Imm32` operand folding, loop versioning, preheader-only 32B JCC/`jmp` alignment, and `rax_holds` alias tracking (`F(300,000)` `x86` **6,371 ms → 1,780 ms**, **24%** faster than OCaml `kava` x86 and **3.73×** faster than Roc).
 - **Phase 6 (`bbf0160`..`937d49b`):** `math.kava`, `rocco`, `line(...)` (+ x86 `f64` `nl` across `syscall` fix), shared 64 MiB `HEAP_BUDGET`, all 9 remaining parser/checker refusal rules, all 208 remaining `.refused` programs (**416/416** coverage), `kava-lower` `facts.rs`/`fold.rs` split, `kava-wasm` `stmt.rs`/`module.rs` split, and `opt-level = 2` on `kava-vm` in dev profile (**7.7 s** full gate).
+- **Phase 7 (`92e022c`..`266fd1c`):** `race_rocco_roc.shale`, typed `ScalarType` on `kava-check`/`kava-lower` locals/values/globals, `xmm2`–`xmm15` interference coloring + direct SSE2 ops in `kava-x86`, bottom-up acyclic inlining (`kava-lower/src/inline.rs`), fixed-array constant folding + store-to-load forwarding + dead scratch-store elimination (`kava-lower/src/arrays.rs`), interval range overflow proofs + `LoopConstGuard` versioning (`kava-lower/src/range.rs`), positive-const `i64` div/rem strength reduction, and `kava-x86` `emit.rs`/`routines.rs` split + `hoist_loop_arrays` helper (`rocco` 60k `x86` **10,391 ms → 1,545 ms**, **2.13×** faster than OCaml `kava` x86 and **1.92×** faster than Roc).
 
 Tracked deferred tech debt:
 - `kava-pascal` currently ignores `BoundsCheck::Proven`, `OverflowCheck::Proven`, and `LoopFacts` (deferred intentionally to avoid unnecessary `expected-pascal/` churn).
-- `kava-wasm` currently ignores `OverflowCheck::Proven` and `LoopBoundGuard` (uses `BoundsCheck::Proven`, `LoopArrayUse` hoisting, and `fold_select_arith`).
+- `kava-wasm` currently ignores `OverflowCheck::Proven`, `LoopBoundGuard`, and `LoopConstGuard` (uses `BoundsCheck::Proven`, `LoopArrayUse` hoisting, inlining, fixed-array forwarding, and `fold_select_arith`).
 
 Next sequence:
-1. Optional `rocco` benchmark race against OCaml `kava` and Roc (`rocco.roc`), and/or `wasm32` JS playground shell.
+1. Optional `wasm32` JS playground shell, `kava-wasm` `rocco` benchmarking (`wasmtime` / V8), or `cross_scratch_arrays` / `range_loop_two_arrays` micro-races.
