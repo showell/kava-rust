@@ -6,6 +6,25 @@ use crate::elf::{array_header_vaddr, DATA_VADDR, HEAP_BYTES, HEAP_USED_VADDR};
 use crate::encode::{Cc, CodeBuf};
 use crate::regs::{rex, FrameSlot, Gpr, HoistReg, HomeReg, RegAlloc, XmmReg};
 
+// Loads array data pointer (`header->ptr`) into `rdi`. For global arrays whose
+// header address fits in signed 32 bits, emits a single `mov rdi, [disp32]`.
+pub(crate) fn emit_load_ptr_rdi(
+    buf: &mut CodeBuf,
+    array: ArrayRef,
+    global_count: usize,
+    arr_base_slot: u32,
+) {
+    if let ArrayRef::Global(id) = array {
+        let vaddr = array_header_vaddr(global_count, id.index());
+        if let Ok(addr32) = i32::try_from(vaddr) {
+            buf.mov_r_mabs32(Gpr::Rdi, addr32);
+            return;
+        }
+    }
+    emit_load_header_rbx(buf, array, global_count, arr_base_slot);
+    buf.mov_r_mbase(Gpr::Rdi, Gpr::Rbx, 0);
+}
+
 // Loads header pointer into rbx.
 pub(crate) fn emit_load_header_rbx(
     buf: &mut CodeBuf,
@@ -147,31 +166,33 @@ pub(crate) fn emit_direct_bounds_check(
 
 pub(crate) fn emit_direct_elem_load(
     buf: &mut CodeBuf,
-    dst_reg: HomeReg,
+    dst_gpr: Gpr,
     elem_ty: ScalarType,
-    ptr_reg: HoistReg,
-    idx_reg: HomeReg,
+    ptr_gpr: Gpr,
+    idx_gpr: Gpr,
 ) {
-    let sib = (elem_scale_bits(elem_ty) << 6) | (idx_reg.low_bits() << 3) | ptr_reg.low_bits();
-    let modrm = 0x04 | (dst_reg.low_bits() << 3);
+    debug_assert!(!matches!(ptr_gpr, Gpr::Rsp | Gpr::R12 | Gpr::Rbp | Gpr::R13));
+    debug_assert!(idx_gpr != Gpr::Rsp);
+    let sib = (elem_scale_bits(elem_ty) << 6) | (idx_gpr.low_bits() << 3) | ptr_gpr.low_bits();
+    let modrm = 0x04 | (dst_gpr.low_bits() << 3);
     match elem_ty {
         ScalarType::Int(IntegerType::U8) => {
-            let prefix = rex(true, dst_reg.is_ext(), idx_reg.is_ext(), ptr_reg.is_ext());
+            let prefix = rex(true, dst_gpr.is_ext(), idx_gpr.is_ext(), ptr_gpr.is_ext());
             buf.emit_bytes(&[prefix, 0x0f, 0xb6, modrm, sib]); // movzx dst, byte [ptr+idx]
         }
         ScalarType::Int(IntegerType::U32) => {
-            let prefix = rex(false, dst_reg.is_ext(), idx_reg.is_ext(), ptr_reg.is_ext());
+            let prefix = rex(false, dst_gpr.is_ext(), idx_gpr.is_ext(), ptr_gpr.is_ext());
             if prefix != 0x40 {
                 buf.emit_bytes(&[prefix]);
             }
             buf.emit_bytes(&[0x8b, modrm, sib]); // mov dst_32, [ptr+idx*4]
         }
         ScalarType::Int(IntegerType::I32) => {
-            let prefix = rex(true, dst_reg.is_ext(), idx_reg.is_ext(), ptr_reg.is_ext());
+            let prefix = rex(true, dst_gpr.is_ext(), idx_gpr.is_ext(), ptr_gpr.is_ext());
             buf.emit_bytes(&[prefix, 0x63, modrm, sib]); // movsxd dst, [ptr+idx*4]
         }
         ScalarType::Int(IntegerType::U64 | IntegerType::I64) | ScalarType::F64 => {
-            let prefix = rex(true, dst_reg.is_ext(), idx_reg.is_ext(), ptr_reg.is_ext());
+            let prefix = rex(true, dst_gpr.is_ext(), idx_gpr.is_ext(), ptr_gpr.is_ext());
             buf.emit_bytes(&[prefix, 0x8b, modrm, sib]); // mov dst, [ptr+idx*8]
         }
     }
@@ -179,28 +200,30 @@ pub(crate) fn emit_direct_elem_load(
 
 pub(crate) fn emit_direct_elem_store(
     buf: &mut CodeBuf,
-    val_reg: HomeReg,
+    val_gpr: Gpr,
     elem_ty: ScalarType,
-    ptr_reg: HoistReg,
-    idx_reg: HomeReg,
+    ptr_gpr: Gpr,
+    idx_gpr: Gpr,
 ) {
-    let sib = (elem_scale_bits(elem_ty) << 6) | (idx_reg.low_bits() << 3) | ptr_reg.low_bits();
-    let modrm = 0x04 | (val_reg.low_bits() << 3);
+    debug_assert!(!matches!(ptr_gpr, Gpr::Rsp | Gpr::R12 | Gpr::Rbp | Gpr::R13));
+    debug_assert!(idx_gpr != Gpr::Rsp);
+    let sib = (elem_scale_bits(elem_ty) << 6) | (idx_gpr.low_bits() << 3) | ptr_gpr.low_bits();
+    let modrm = 0x04 | (val_gpr.low_bits() << 3);
     match elem_ty {
         ScalarType::Int(IntegerType::U8) => {
-            // Always emit REX so `rsi` encodes `sil` rather than `dh`.
-            let prefix = rex(false, val_reg.is_ext(), idx_reg.is_ext(), ptr_reg.is_ext());
+            // Always emit REX so `rsi`/`rdi` encode `sil`/`dil` rather than `dh`/`bh`.
+            let prefix = rex(false, val_gpr.is_ext(), idx_gpr.is_ext(), ptr_gpr.is_ext());
             buf.emit_bytes(&[prefix, 0x88, modrm, sib]); // mov [ptr+idx], val_b
         }
         ScalarType::Int(IntegerType::U32 | IntegerType::I32) => {
-            let prefix = rex(false, val_reg.is_ext(), idx_reg.is_ext(), ptr_reg.is_ext());
+            let prefix = rex(false, val_gpr.is_ext(), idx_gpr.is_ext(), ptr_gpr.is_ext());
             if prefix != 0x40 {
                 buf.emit_bytes(&[prefix]);
             }
             buf.emit_bytes(&[0x89, modrm, sib]); // mov [ptr+idx*4], val_32
         }
         ScalarType::Int(IntegerType::U64 | IntegerType::I64) | ScalarType::F64 => {
-            let prefix = rex(true, val_reg.is_ext(), idx_reg.is_ext(), ptr_reg.is_ext());
+            let prefix = rex(true, val_gpr.is_ext(), idx_gpr.is_ext(), ptr_gpr.is_ext());
             buf.emit_bytes(&[prefix, 0x89, modrm, sib]); // mov [ptr+idx*8], val
         }
     }
@@ -209,12 +232,14 @@ pub(crate) fn emit_direct_elem_store(
 pub(crate) fn emit_direct_f64_load(
     buf: &mut CodeBuf,
     dst: XmmReg,
-    ptr_reg: HoistReg,
-    idx_reg: HomeReg,
+    ptr_gpr: Gpr,
+    idx_gpr: Gpr,
 ) {
-    let sib = (3u8 << 6) | (idx_reg.low_bits() << 3) | ptr_reg.low_bits();
+    debug_assert!(!matches!(ptr_gpr, Gpr::Rsp | Gpr::R12 | Gpr::Rbp | Gpr::R13));
+    debug_assert!(idx_gpr != Gpr::Rsp);
+    let sib = (3u8 << 6) | (idx_gpr.low_bits() << 3) | ptr_gpr.low_bits();
     let modrm = 0x04 | (dst.low_bits() << 3);
-    let prefix = rex(false, dst.is_ext(), idx_reg.is_ext(), ptr_reg.is_ext());
+    let prefix = rex(false, dst.is_ext(), idx_gpr.is_ext(), ptr_gpr.is_ext());
     buf.emit_bytes(&[0xf2]);
     if prefix != 0x40 {
         buf.emit_bytes(&[prefix]);
@@ -225,12 +250,14 @@ pub(crate) fn emit_direct_f64_load(
 pub(crate) fn emit_direct_f64_store(
     buf: &mut CodeBuf,
     src: XmmReg,
-    ptr_reg: HoistReg,
-    idx_reg: HomeReg,
+    ptr_gpr: Gpr,
+    idx_gpr: Gpr,
 ) {
-    let sib = (3u8 << 6) | (idx_reg.low_bits() << 3) | ptr_reg.low_bits();
+    debug_assert!(!matches!(ptr_gpr, Gpr::Rsp | Gpr::R12 | Gpr::Rbp | Gpr::R13));
+    debug_assert!(idx_gpr != Gpr::Rsp);
+    let sib = (3u8 << 6) | (idx_gpr.low_bits() << 3) | ptr_gpr.low_bits();
     let modrm = 0x04 | (src.low_bits() << 3);
-    let prefix = rex(false, src.is_ext(), idx_reg.is_ext(), ptr_reg.is_ext());
+    let prefix = rex(false, src.is_ext(), idx_gpr.is_ext(), ptr_gpr.is_ext());
     buf.emit_bytes(&[0xf2]);
     if prefix != 0x40 {
         buf.emit_bytes(&[prefix]);

@@ -107,6 +107,13 @@ impl CodeBuf {
         self.emit_i64(value as i64);
     }
 
+    /// Emits 64-bit `mov dst, [sign_ext(addr)]` (SIB disp32 absolute address).
+    pub(crate) fn mov_r_mabs32(&mut self, dst: Gpr, addr: i32) {
+        let p = rex(true, dst.is_ext(), false, false);
+        self.emit_bytes(&[p, 0x8b, 0x04 | (dst.low_bits() << 3), 0x25]);
+        self.emit_bytes(&addr.to_le_bytes());
+    }
+
     /// Emits unconditional `jmp rel32`.
     pub(crate) fn jmp(&mut self, target: usize) {
         self.emit_rel32(&[0xe9], target);

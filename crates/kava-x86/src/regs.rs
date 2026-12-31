@@ -132,14 +132,6 @@ impl HoistReg {
             HoistReg::Rsi => Gpr::Rsi,
         }
     }
-
-    pub(crate) const fn is_ext(self) -> bool {
-        self.gpr().is_ext()
-    }
-
-    pub(crate) const fn low_bits(self) -> u8 {
-        self.gpr().low_bits()
-    }
 }
 
 /// Allocatable SSE2 scalar float registers (`xmm2`..`xmm15`, plus `xmm1` when

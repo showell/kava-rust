@@ -204,10 +204,10 @@ impl BlockEmitter<'_, '_> {
                         }
                         arrays::emit_direct_elem_load(
                             self.buf,
-                            dst_reg,
+                            dst_reg.gpr(),
                             elem.elem_ty,
-                            ptr_reg,
-                            idx_reg,
+                            ptr_reg.gpr(),
+                            idx_reg.gpr(),
                         );
                         self.st.kill_slot(d);
                         return;
@@ -217,11 +217,65 @@ impl BlockEmitter<'_, '_> {
                                 arrays::emit_direct_bounds_check(self.buf, idx_reg, lr, oob_label);
                                 self.st.clobber_flags();
                             }
-                            arrays::emit_direct_f64_load(self.buf, xr, ptr_reg, idx_reg);
+                            arrays::emit_direct_f64_load(
+                                self.buf,
+                                xr,
+                                ptr_reg.gpr(),
+                                idx_reg.gpr(),
+                            );
                             self.st.kill_slot(d);
                             return;
                         }
                     }
+                }
+            }
+            if elem.hoisted_ptr.is_none() && elem.bounds == kava_lower::BoundsCheck::Proven {
+                arrays::emit_load_ptr_rdi(
+                    self.buf,
+                    elem.array,
+                    self.arr_frame.global_count,
+                    self.arr_frame.arr_base_slot,
+                );
+                let idx_gpr = if let Some(idx_reg) = self.alloc.home_of(elem.idx) {
+                    idx_reg.gpr()
+                } else {
+                    if self.st.rax_if_holds(elem.idx).is_none() {
+                        emit_load_rax(self.buf, elem.idx, self.alloc);
+                    }
+                    self.st.set_rax(elem.idx);
+                    Gpr::Rax
+                };
+                if elem.elem_ty == ScalarType::F64 {
+                    if let Some(xr) = self.alloc.xmm_of(d) {
+                        arrays::emit_direct_f64_load(self.buf, xr, Gpr::Rdi, idx_gpr);
+                    } else {
+                        arrays::emit_direct_f64_load(self.buf, XmmReg::XMM0, Gpr::Rdi, idx_gpr);
+                        f64::emit_store_xmm(self.buf, XmmReg::XMM0, d, self.alloc);
+                    }
+                    self.st.kill_slot(d);
+                    return;
+                } else if let Some(dst_reg) = self.alloc.home_of(d) {
+                    arrays::emit_direct_elem_load(
+                        self.buf,
+                        dst_reg.gpr(),
+                        elem.elem_ty,
+                        Gpr::Rdi,
+                        idx_gpr,
+                    );
+                    self.st.kill_slot(d);
+                    return;
+                } else {
+                    arrays::emit_direct_elem_load(
+                        self.buf,
+                        Gpr::Rax,
+                        elem.elem_ty,
+                        Gpr::Rdi,
+                        idx_gpr,
+                    );
+                    emit_store_rax(self.buf, d, self.alloc);
+                    self.st.set_rax(d);
+                    self.st.kill_flags_for(d);
+                    return;
                 }
             }
             if elem.elem_ty == ScalarType::F64 {
@@ -288,10 +342,10 @@ impl BlockEmitter<'_, '_> {
                     }
                     arrays::emit_direct_elem_store(
                         self.buf,
-                        val_reg,
+                        val_reg.gpr(),
                         elem.elem_ty,
-                        ptr_reg,
-                        idx_reg,
+                        ptr_reg.gpr(),
+                        idx_reg.gpr(),
                     );
                     return;
                 } else if elem.elem_ty == ScalarType::F64 {
@@ -300,10 +354,63 @@ impl BlockEmitter<'_, '_> {
                             arrays::emit_direct_bounds_check(self.buf, idx_reg, lr, oob_label);
                             self.st.clobber_flags();
                         }
-                        arrays::emit_direct_f64_store(self.buf, xr, ptr_reg, idx_reg);
+                        arrays::emit_direct_f64_store(
+                            self.buf,
+                            xr,
+                            ptr_reg.gpr(),
+                            idx_reg.gpr(),
+                        );
                         return;
                     }
                 }
+            }
+        }
+        if elem.hoisted_ptr.is_none() && elem.bounds == kava_lower::BoundsCheck::Proven {
+            arrays::emit_load_ptr_rdi(
+                self.buf,
+                elem.array,
+                self.arr_frame.global_count,
+                self.arr_frame.arr_base_slot,
+            );
+            let idx_gpr = if let Some(idx_reg) = self.alloc.home_of(elem.idx) {
+                idx_reg.gpr()
+            } else {
+                if self.st.rax_if_holds(elem.idx).is_none() {
+                    emit_load_rax(self.buf, elem.idx, self.alloc);
+                }
+                self.st.set_rax(elem.idx);
+                Gpr::Rax
+            };
+            if elem.elem_ty == ScalarType::F64 {
+                if let Some(xr) = self.alloc.xmm_of(val) {
+                    arrays::emit_direct_f64_store(self.buf, xr, Gpr::Rdi, idx_gpr);
+                } else {
+                    f64::emit_load_xmm(self.buf, XmmReg::XMM0, val, self.alloc);
+                    arrays::emit_direct_f64_store(self.buf, XmmReg::XMM0, Gpr::Rdi, idx_gpr);
+                }
+                return;
+            } else if let Some(val_reg) = self.alloc.home_of(val) {
+                arrays::emit_direct_elem_store(
+                    self.buf,
+                    val_reg.gpr(),
+                    elem.elem_ty,
+                    Gpr::Rdi,
+                    idx_gpr,
+                );
+                return;
+            } else if idx_gpr != Gpr::Rax {
+                if self.st.rax_if_holds(val).is_none() {
+                    emit_load_rax(self.buf, val, self.alloc);
+                }
+                arrays::emit_direct_elem_store(
+                    self.buf,
+                    Gpr::Rax,
+                    elem.elem_ty,
+                    Gpr::Rdi,
+                    idx_gpr,
+                );
+                self.st.set_rax(val);
+                return;
             }
         }
         arrays::emit_elem_addr_rdi(
