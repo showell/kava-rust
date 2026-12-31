@@ -345,7 +345,7 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
         write_scalar_types(&mut out, &func.local_types);
         write_u32(&mut out, u32::try_from(func.array_param_count).expect("arr params fit u32"));
         write_scalar_types(&mut out, &func.value_types);
-        out.push(u8::from(func.returns_value));
+        out.push(func.ret_ty.map_or(0, ScalarType::tag));
         write_u32(&mut out, u32::try_from(func.params.len()).expect("params fit u32"));
         for p in &func.params {
             match p {
@@ -714,7 +714,7 @@ fn validate_calls_in_stmts(
 ) -> Result<(), DecodeError> {
     let check_call = |func: FuncId, args: &[LowerArg], need_value: bool| -> Result<(), DecodeError> {
         let f = &funcs[func.index()];
-        if (need_value && !f.returns_value) || args.len() != f.params.len() {
+        if (need_value && f.ret_ty.is_none()) || args.len() != f.params.len() {
             return Err(DecodeError { at_byte });
         }
         for (slot, arg) in f.params.iter().zip(args) {
@@ -788,10 +788,9 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
         let value_types = reader.read_scalar_types(MAX_SLOTS)?;
         let values = value_types.len();
         let ret_at = reader.pos;
-        let returns_value = match reader.byte()? {
-            0 => false,
-            1 => true,
-            _ => return Err(DecodeError { at_byte: ret_at }),
+        let ret_ty = match reader.byte()? {
+            0 => None,
+            tag => Some(ScalarType::from_tag(tag).ok_or(DecodeError { at_byte: ret_at })?),
         };
         let param_count = reader.read_count(5)?;
         let mut params = Vec::with_capacity(param_count);
@@ -835,7 +834,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
             params,
             local_types,
             array_param_count: array_params,
-            returns_value,
+            ret_ty,
             value_types,
             body,
         });

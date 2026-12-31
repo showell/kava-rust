@@ -393,7 +393,7 @@ fn func_heading(index: usize, func: &LowerFunc) -> String {
         })
         .collect();
     let param_list = params.join("; ");
-    if func.returns_value {
+    if func.ret_ty.is_some() {
         format!("function {}({param_list}): Int64;", func_name(index))
     } else {
         format!("procedure {}({param_list});", func_name(index))
@@ -451,7 +451,7 @@ pub fn emit(program: &LowerProgram) -> String {
         )
         .expect("write");
         emit_stmts(&mut out, "  ", &func.body);
-        if !func.returns_value {
+        if func.ret_ty.is_none() {
             writeln!(out, "  Leave_call;").expect("write");
         }
         writeln!(out, "end;").expect("write");

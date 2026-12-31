@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use kava_lower::{LowerFunc, LowerProgram, ParamSlot, Stmt};
+use kava_lower::{LowerFunc, LowerProgram, ParamSlot};
 use kava_vocab::{Id, Relation, ScalarType, Trap, DEPTH_LIMIT};
 
 use crate::f64_print::{build_print_f64, F64_STATIC_LITERALS};
@@ -24,46 +24,8 @@ fn wasm_val_type(ty: ScalarType) -> u8 {
     }
 }
 
-fn find_return_val(stmts: &[Stmt]) -> Option<kava_lower::ValueId> {
-    for s in stmts {
-        match s {
-            Stmt::Return(Some(v)) => return Some(*v),
-            Stmt::IfElse {
-                then_stmts,
-                else_stmts,
-                ..
-            }
-            | Stmt::IfStmt {
-                then_stmts,
-                else_stmts,
-                ..
-            } => {
-                if let Some(v) = find_return_val(then_stmts).or_else(|| find_return_val(else_stmts))
-                {
-                    return Some(v);
-                }
-            }
-            Stmt::While {
-                cond_stmts, body, ..
-            } => {
-                if let Some(v) = find_return_val(cond_stmts).or_else(|| find_return_val(body)) {
-                    return Some(v);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
 fn func_return_wasm_type(func: &LowerFunc) -> Option<u8> {
-    if !func.returns_value {
-        return None;
-    }
-    let ty = find_return_val(&func.body)
-        .map(|v| func.value_types[v.index()])
-        .unwrap_or(ScalarType::Int(kava_vocab::IntegerType::I64));
-    Some(wasm_val_type(ty))
+    func.ret_ty.map(wasm_val_type)
 }
 
 fn func_param_wasm_types(func: &LowerFunc) -> Vec<u8> {
@@ -167,7 +129,7 @@ fn build_user_func(
 
     emit_stmts(&mut code, &func.body, &mut ctx);
 
-    if func.returns_value {
+    if func.ret_ty.is_some() {
         code.push(0x00);
     } else {
         global_get(&mut code, GLOBAL_DEPTH);

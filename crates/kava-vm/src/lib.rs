@@ -47,7 +47,7 @@ mod tests {
                 params: vec![ParamSlot::Scalar(kava_lower::LocalId::from_index(0))],
                 local_types: vec![ScalarType::F64, ScalarType::Int(IntegerType::I32)],
                 array_param_count: 0,
-                returns_value: true,
+                ret_ty: Some(ScalarType::F64),
                 value_types: vec![ScalarType::F64],
                 body: vec![
                     Stmt::Def(ValueId::from_index(0), Op::ConstBits(1.5f64.to_bits())),

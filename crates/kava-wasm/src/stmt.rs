@@ -1,8 +1,7 @@
 use std::collections::BTreeMap;
 
 use kava_lower::{
-    ArrayRef, BoundsCheck, Cond, ValueId, LoopBoundGuard, LoopConstGuard, LowerArg, Op,
-    OverflowCheck, Stmt, Var,
+    ArrayRef, BoundsCheck, Cond, LoopGuard, LowerArg, Op, OverflowCheck, Stmt, ValueId, Var,
 };
 use kava_vocab::{
     expect_prefix, BinOp, F64Op, Id, Rounding, ScalarType, Trap, FAILURE_STATUS, HEAP_BUDGET,
@@ -72,36 +71,17 @@ impl EmitCtx<'_> {
     }
 }
 
-#[derive(Copy, Clone)]
-pub(crate) enum LoopGuard<'a> {
-    ArrayLen(&'a LoopBoundGuard),
-    ConstLens(&'a [LoopConstGuard]),
-}
-
 fn effective_bounds(
     array: ArrayRef,
     index: ValueId,
     bounds: BoundsCheck,
-    guard: Option<LoopGuard<'_>>,
+    guard: Option<&LoopGuard>,
     index_vars: &BTreeMap<ValueId, Var>,
 ) -> BoundsCheck {
-    if bounds == BoundsCheck::Proven {
-        return BoundsCheck::Proven;
-    }
     match guard {
-        Some(LoopGuard::ArrayLen(g)) => {
-            if index_vars.get(&index) == Some(&g.index) && g.guarded_arrays.contains(&array) {
-                return BoundsCheck::Proven;
-            }
-        }
-        Some(LoopGuard::ConstLens(gs)) => {
-            if gs.iter().any(|g| g.array == array) {
-                return BoundsCheck::Proven;
-            }
-        }
-        None => {}
+        Some(g) => g.effective_bounds(array, index, bounds, index_vars),
+        None => bounds,
     }
-    BoundsCheck::Checked
 }
 
 fn is_pure_select_arm(stmts: &[Stmt]) -> bool {
@@ -274,16 +254,13 @@ fn emit_while_loop(
     cond: &Cond,
     body: &[Stmt],
     facts: &kava_lower::LoopFacts,
-    guard: Option<LoopGuard<'_>>,
+    guard: Option<&LoopGuard>,
     allow_versioning: bool,
     ctx: &mut EmitCtx<'_>,
 ) {
     let mut saved: Vec<(ArrayRef, Option<(u32, Option<u32>)>)> = Vec::new();
     for u in &facts.stable_arrays {
-        let guarded = match guard {
-            Some(LoopGuard::ConstLens(gs)) => gs.iter().any(|g| g.array == u.array),
-            _ => false,
-        };
+        let guarded = guard.is_some_and(|g| g.elides_len_hoist(u.array));
         let needs_len = u.needs_len && !guarded;
         let prev = ctx.active_hoists.get(&u.array).copied();
         let already_ok = matches!(prev, Some((_, len)) if !needs_len || len.is_some());
@@ -343,7 +320,7 @@ pub(crate) fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'
 fn emit_stmts_with(
     code: &mut Vec<u8>,
     stmts: &[Stmt],
-    guard: Option<LoopGuard<'_>>,
+    guard: Option<&LoopGuard>,
     allow_versioning: bool,
     ctx: &mut EmitCtx<'_>,
 ) {
@@ -590,13 +567,31 @@ fn emit_stmts_with(
                 facts,
             } => {
                 if allow_versioning {
-                    if let Some(bg) = &facts.bound_guard {
-                        for (idx, &other) in bg.guarded_arrays.iter().enumerate() {
-                            emit_array_len_i32(code, other, ctx);
-                            emit_array_len_i32(code, bg.limit, ctx);
-                            code.push(0x4f); // i32.ge_u
-                            if idx > 0 {
-                                code.push(0x71); // i32.and
+                    if let Some(loop_guard) = &facts.guard {
+                        match loop_guard {
+                            LoopGuard::ArrayLen(bg) => {
+                                for (idx, &other) in bg.guarded_arrays.iter().enumerate() {
+                                    emit_array_len_i32(code, other, ctx);
+                                    emit_array_len_i32(code, bg.limit, ctx);
+                                    code.push(0x4f); // i32.ge_u
+                                    if idx > 0 {
+                                        code.push(0x71); // i32.and
+                                    }
+                                }
+                            }
+                            LoopGuard::ConstLens(cgs) => {
+                                for (idx, cg) in cgs.iter().enumerate() {
+                                    if let Ok(min_u32) = u32::try_from(cg.min_len) {
+                                        emit_array_len_i32(code, cg.array, ctx);
+                                        i32_const(code, min_u32);
+                                        code.push(0x4f); // i32.ge_u
+                                    } else {
+                                        i32_const(code, 0);
+                                    }
+                                    if idx > 0 {
+                                        code.push(0x71); // i32.and
+                                    }
+                                }
                             }
                         }
                         code.push(0x04);
@@ -607,37 +602,7 @@ fn emit_stmts_with(
                             cond,
                             body,
                             facts,
-                            Some(LoopGuard::ArrayLen(bg)),
-                            false,
-                            ctx,
-                        );
-                        code.push(0x05);
-                        emit_while_loop(code, cond_stmts, cond, body, facts, guard, false, ctx);
-                        code.push(0x0b);
-                        continue;
-                    }
-                    if !facts.const_guards.is_empty() {
-                        for (idx, cg) in facts.const_guards.iter().enumerate() {
-                            if let Ok(min_u32) = u32::try_from(cg.min_len) {
-                                emit_array_len_i32(code, cg.array, ctx);
-                                i32_const(code, min_u32);
-                                code.push(0x4f); // i32.ge_u
-                            } else {
-                                i32_const(code, 0);
-                            }
-                            if idx > 0 {
-                                code.push(0x71); // i32.and
-                            }
-                        }
-                        code.push(0x04);
-                        code.push(VOID);
-                        emit_while_loop(
-                            code,
-                            cond_stmts,
-                            cond,
-                            body,
-                            facts,
-                            Some(LoopGuard::ConstLens(&facts.const_guards)),
+                            Some(loop_guard),
                             false,
                             ctx,
                         );

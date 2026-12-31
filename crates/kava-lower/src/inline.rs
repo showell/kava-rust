@@ -2,9 +2,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use kava_vocab::{Id, ScalarType, DEPTH_LIMIT};
 
+use crate::ir::visit_stmts;
 use crate::{
-    ArrayRef, Cond, ValueId, LocalId, LoopArrayUse, LoopBoundGuard, LoopConstGuard, LoopFacts,
-    LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, Var,
+    ArrayRef, Cond, LocalId, LoopArrayUse, LoopBoundGuard, LoopConstGuard, LoopFacts, LoopGuard,
+    LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, ValueId, Var,
 };
 
 const MAX_CALLEE_STMTS: usize = 300;
@@ -12,97 +13,45 @@ const MAX_CALLER_STMTS: usize = 2500;
 
 fn stmt_count(stmts: &[Stmt]) -> usize {
     let mut n = 0;
-    for s in stmts {
-        n += 1;
-        match s {
-            Stmt::IfElse {
-                then_stmts,
-                else_stmts,
-                ..
-            }
-            | Stmt::IfStmt {
-                then_stmts,
-                else_stmts,
-                ..
-            } => {
-                n += stmt_count(then_stmts) + stmt_count(else_stmts);
-            }
-            Stmt::While {
-                cond_stmts, body, ..
-            } => {
-                n += stmt_count(cond_stmts) + stmt_count(body);
-            }
-            _ => {}
-        }
-    }
+    visit_stmts(stmts, &mut |_| n += 1);
     n
 }
 
 fn collect_calls(stmts: &[Stmt], out: &mut BTreeSet<usize>) {
-    for s in stmts {
-        match s {
-            Stmt::Def(_, Op::Call { func, .. }) | Stmt::CallVoid { func, .. } => {
-                out.insert(func.index());
-            }
-            Stmt::IfElse {
-                then_stmts,
-                else_stmts,
-                ..
-            }
-            | Stmt::IfStmt {
-                then_stmts,
-                else_stmts,
-                ..
-            } => {
-                collect_calls(then_stmts, out);
-                collect_calls(else_stmts, out);
-            }
-            Stmt::While {
-                cond_stmts, body, ..
-            } => {
-                collect_calls(cond_stmts, out);
-                collect_calls(body, out);
-            }
-            _ => {}
+    visit_stmts(stmts, &mut |s| match s {
+        Stmt::Def(_, Op::Call { func, .. }) | Stmt::CallVoid { func, .. } => {
+            out.insert(func.index());
         }
-    }
+        _ => {}
+    });
 }
 
 fn contains_return(stmts: &[Stmt]) -> bool {
-    stmts.iter().any(|s| match s {
-        Stmt::Return(_) => true,
-        Stmt::IfElse {
-            then_stmts,
-            else_stmts,
-            ..
+    let mut found = false;
+    visit_stmts(stmts, &mut |s| {
+        if matches!(s, Stmt::Return(_)) {
+            found = true;
         }
-        | Stmt::IfStmt {
-            then_stmts,
-            else_stmts,
-            ..
-        } => contains_return(then_stmts) || contains_return(else_stmts),
-        Stmt::While {
-            cond_stmts, body, ..
-        } => contains_return(cond_stmts) || contains_return(body),
-        _ => false,
-    })
+    });
+    found
 }
 
 /// Returns `Some(ret_val)` if `func` has no early returns inside control flow
 /// and at most one `Stmt::Return` as its final top-level statement.
 fn single_tail_return(func: &LowerFunc) -> Option<Option<ValueId>> {
+    let returns_value = func.ret_ty.is_some();
     if func.body.is_empty() {
-        return (!func.returns_value).then_some(None);
+        return (!returns_value).then_some(None);
     }
     let last_idx = func.body.len() - 1;
     if contains_return(&func.body[..last_idx]) {
         return None;
     }
     match &func.body[last_idx] {
-        Stmt::Return(Some(v)) if func.returns_value => Some(Some(*v)),
-        Stmt::Return(None) if !func.returns_value => Some(None),
+        Stmt::Return(Some(v)) if returns_value => Some(Some(*v)),
+        Stmt::Return(None) if !returns_value => Some(None),
         Stmt::Return(_) => None,
-        last if !func.returns_value && !contains_return(std::slice::from_ref(last)) => Some(None),
+        last if !returns_value && !contains_return(std::slice::from_ref(last)) => Some(None),
         _ => None,
     }
 }
@@ -234,33 +183,35 @@ impl Remap<'_> {
                 })
                 .collect(),
             pure_body: facts.pure_body,
-            bound_guard: facts.bound_guard.as_ref().and_then(|g| {
-                let limit = self.arr(g.limit);
-                let mut guarded = BTreeSet::new();
-                for &a in &g.guarded_arrays {
-                    let mapped = self.arr(a);
-                    if mapped != limit {
-                        guarded.insert(mapped);
+            guard: facts.guard.as_ref().and_then(|guard| match guard {
+                LoopGuard::ArrayLen(g) => {
+                    let limit = self.arr(g.limit);
+                    let mut guarded = BTreeSet::new();
+                    for &a in &g.guarded_arrays {
+                        let mapped = self.arr(a);
+                        if mapped != limit {
+                            guarded.insert(mapped);
+                        }
+                    }
+                    if guarded.is_empty() {
+                        None
+                    } else {
+                        Some(LoopGuard::ArrayLen(LoopBoundGuard {
+                            index: self.var(g.index),
+                            limit,
+                            guarded_arrays: guarded.into_iter().collect(),
+                        }))
                     }
                 }
-                if guarded.is_empty() {
-                    None
-                } else {
-                    Some(LoopBoundGuard {
-                        index: self.var(g.index),
-                        limit,
-                        guarded_arrays: guarded.into_iter().collect(),
-                    })
-                }
+                LoopGuard::ConstLens(gs) => Some(LoopGuard::ConstLens(
+                    gs.iter()
+                        .map(|g| LoopConstGuard {
+                            array: self.arr(g.array),
+                            min_len: g.min_len,
+                        })
+                        .collect(),
+                )),
             }),
-            const_guards: facts
-                .const_guards
-                .iter()
-                .map(|g| LoopConstGuard {
-                    array: self.arr(g.array),
-                    min_len: g.min_len,
-                })
-                .collect(),
         }
     }
 
@@ -725,7 +676,7 @@ mod tests {
             params: vec![ParamSlot::Array(p_arr)],
             local_types: vec![],
             array_param_count: 1,
-            returns_value: true,
+            ret_ty: Some(f64_ty),
             value_types: vec![i64_ty, f64_ty],
             body: vec![
                 Stmt::Def(ValueId::from_index(0), Op::ConstBits(0)),
@@ -746,7 +697,7 @@ mod tests {
             params: vec![],
             local_types: vec![],
             array_param_count: 0,
-            returns_value: true,
+            ret_ty: Some(f64_ty),
             value_types: vec![u64_ty, f64_ty],
             body: vec![
                 Stmt::Def(
@@ -796,7 +747,7 @@ mod tests {
             params: vec![],
             local_types: vec![],
             array_param_count: 0,
-            returns_value: false,
+            ret_ty: None,
             value_types: vec![],
             body: vec![],
         };
@@ -805,7 +756,7 @@ mod tests {
             params: vec![],
             local_types: vec![],
             array_param_count: 0,
-            returns_value: false,
+            ret_ty: None,
             value_types: vec![],
             body: vec![
                 Stmt::CallVoid {

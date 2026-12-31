@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use kava_lower::{
-    ArrayRef, BoundsCheck, Cond, ValueId, LocalId, LoopBoundGuard, LoopConstGuard, LowerArg,
-    LowerProgram, Op, OverflowCheck, ParamSlot, Stmt, Var,
+    ArrayRef, BoundsCheck, Cond, LocalId, LoopGuard, LowerArg, LowerProgram, Op, OverflowCheck,
+    ParamSlot, Stmt, ValueId, Var,
 };
 use kava_vocab::{BinOp, Id, IntegerType, PrimaryMap, Relation, ScalarType};
 
@@ -133,11 +133,11 @@ fn hoist_loop_arrays(
     b: &mut CfgBuilder,
     hoist: &mut HoistState,
     stable_arrays: &[kava_lower::LoopArrayUse],
-    guarded_const: &[LoopConstGuard],
+    guard: Option<&LoopGuard>,
 ) -> SavedHoist {
     let mut saved = Vec::new();
     for u in stable_arrays {
-        let guarded = guarded_const.iter().any(|g| g.array == u.array);
+        let guarded = guard.is_some_and(|g| g.elides_len_hoist(u.array));
         let needs_len = u.needs_len && !guarded;
         let prev = hoist.active.get(&u.array).copied();
         let already_ok = matches!(prev, Some((_, len)) if !needs_len || len.is_some());
@@ -198,36 +198,17 @@ fn restore_hoist(hoist: &mut HoistState, saved: SavedHoist) {
     }
 }
 
-#[derive(Copy, Clone)]
-enum LoopGuard<'a> {
-    ArrayLen(&'a LoopBoundGuard),
-    ConstLens(&'a [LoopConstGuard]),
-}
-
 fn effective_bounds(
     array: ArrayRef,
     index: ValueId,
     bounds: BoundsCheck,
-    guard: Option<LoopGuard<'_>>,
+    guard: Option<&LoopGuard>,
     index_vars: &BTreeMap<ValueId, Var>,
 ) -> BoundsCheck {
-    if bounds == BoundsCheck::Proven {
-        return BoundsCheck::Proven;
-    }
     match guard {
-        Some(LoopGuard::ArrayLen(g)) => {
-            if index_vars.get(&index) == Some(&g.index) && g.guarded_arrays.contains(&array) {
-                return BoundsCheck::Proven;
-            }
-        }
-        Some(LoopGuard::ConstLens(gs)) => {
-            if gs.iter().any(|g| g.array == array) {
-                return BoundsCheck::Proven;
-            }
-        }
-        None => {}
+        Some(g) => g.effective_bounds(array, index, bounds, index_vars),
+        None => bounds,
     }
-    BoundsCheck::Checked
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -236,7 +217,7 @@ fn select_stmts(
     b: &mut CfgBuilder,
     hoist: &mut HoistState,
     index_vars: &mut BTreeMap<ValueId, Var>,
-    guard: Option<LoopGuard<'_>>,
+    guard: Option<&LoopGuard>,
     allow_versioning: bool,
     fallthrough_term: Term,
 ) {
@@ -544,116 +525,117 @@ fn select_stmts(
                 body,
                 facts,
             } => {
-                if allow_versioning && facts.bound_guard.is_none() && !facts.const_guards.is_empty()
-                {
-                    let fast_pre_bb = b.new_block(fallthrough_term.clone());
-                    let fast_cond_bb = b.new_block(fallthrough_term.clone());
-                    let fast_body_bb = b.new_block(fallthrough_term.clone());
-                    let slow_cond_bb = b.new_block(fallthrough_term.clone());
-                    let slow_body_bb = b.new_block(fallthrough_term.clone());
-                    let after_bb = b.new_block(fallthrough_term.clone());
+                if allow_versioning {
+                    if let Some(loop_guard @ LoopGuard::ConstLens(cgs)) = &facts.guard {
+                        let fast_pre_bb = b.new_block(fallthrough_term.clone());
+                        let fast_cond_bb = b.new_block(fallthrough_term.clone());
+                        let fast_body_bb = b.new_block(fallthrough_term.clone());
+                        let slow_cond_bb = b.new_block(fallthrough_term.clone());
+                        let slow_body_bb = b.new_block(fallthrough_term.clone());
+                        let after_bb = b.new_block(fallthrough_term.clone());
 
-                    for (idx, cg) in facts.const_guards.iter().enumerate() {
-                        let next_check = if idx + 1 < facts.const_guards.len() {
-                            b.new_block(fallthrough_term.clone())
-                        } else {
-                            fast_pre_bb
-                        };
-                        b.set_term(Term::BranchArrayLenGeImm {
-                            array: cg.array,
-                            min_len: cg.min_len,
-                            then_block: next_check,
-                            else_block: slow_cond_bb,
-                        });
-                        if next_check != fast_pre_bb {
-                            b.switch_to(next_check);
+                        for (idx, cg) in cgs.iter().enumerate() {
+                            let next_check = if idx + 1 < cgs.len() {
+                                b.new_block(fallthrough_term.clone())
+                            } else {
+                                fast_pre_bb
+                            };
+                            b.set_term(Term::BranchArrayLenGeImm {
+                                array: cg.array,
+                                min_len: cg.min_len,
+                                then_block: next_check,
+                                else_block: slow_cond_bb,
+                            });
+                            if next_check != fast_pre_bb {
+                                b.switch_to(next_check);
+                            }
                         }
+
+                        b.switch_to(fast_pre_bb);
+                        let fast_saved = if facts.pure_body {
+                            hoist_loop_arrays(b, hoist, &facts.stable_arrays, Some(loop_guard))
+                        } else {
+                            Vec::new()
+                        };
+                        b.set_term(Term::Jump(fast_cond_bb));
+
+                        let const_guard = Some(loop_guard);
+                        b.switch_to(fast_cond_bb);
+                        select_stmts(
+                            cond_stmts,
+                            b,
+                            hoist,
+                            index_vars,
+                            const_guard,
+                            false,
+                            fallthrough_term.clone(),
+                        );
+                        let (rel, ty, lhs, rhs) = select_cond(cond, layout);
+                        b.set_term(Term::Branch {
+                            rel,
+                            ty,
+                            lhs,
+                            rhs: Rhs::Slot(rhs),
+                            then_block: fast_body_bb,
+                            else_block: after_bb,
+                        });
+
+                        b.switch_to(fast_body_bb);
+                        select_stmts(
+                            body,
+                            b,
+                            hoist,
+                            index_vars,
+                            const_guard,
+                            false,
+                            fallthrough_term.clone(),
+                        );
+                        b.set_term(Term::Jump(fast_cond_bb));
+                        restore_hoist(hoist, fast_saved);
+
+                        b.switch_to(slow_cond_bb);
+                        select_stmts(
+                            cond_stmts,
+                            b,
+                            hoist,
+                            index_vars,
+                            guard,
+                            false,
+                            fallthrough_term.clone(),
+                        );
+                        let (rel, ty, lhs, rhs) = select_cond(cond, layout);
+                        b.set_term(Term::Branch {
+                            rel,
+                            ty,
+                            lhs,
+                            rhs: Rhs::Slot(rhs),
+                            then_block: slow_body_bb,
+                            else_block: after_bb,
+                        });
+
+                        b.switch_to(slow_body_bb);
+                        select_stmts(
+                            body,
+                            b,
+                            hoist,
+                            index_vars,
+                            guard,
+                            false,
+                            fallthrough_term.clone(),
+                        );
+                        b.set_term(Term::Jump(slow_cond_bb));
+
+                        b.switch_to(after_bb);
+                        continue;
                     }
-
-                    b.switch_to(fast_pre_bb);
-                    let fast_saved = if facts.pure_body {
-                        hoist_loop_arrays(b, hoist, &facts.stable_arrays, &facts.const_guards)
-                    } else {
-                        Vec::new()
-                    };
-                    b.set_term(Term::Jump(fast_cond_bb));
-
-                    let const_guard = Some(LoopGuard::ConstLens(&facts.const_guards));
-                    b.switch_to(fast_cond_bb);
-                    select_stmts(
-                        cond_stmts,
-                        b,
-                        hoist,
-                        index_vars,
-                        const_guard,
-                        false,
-                        fallthrough_term.clone(),
-                    );
-                    let (rel, ty, lhs, rhs) = select_cond(cond, layout);
-                    b.set_term(Term::Branch {
-                        rel,
-                        ty,
-                        lhs,
-                        rhs: Rhs::Slot(rhs),
-                        then_block: fast_body_bb,
-                        else_block: after_bb,
-                    });
-
-                    b.switch_to(fast_body_bb);
-                    select_stmts(
-                        body,
-                        b,
-                        hoist,
-                        index_vars,
-                        const_guard,
-                        false,
-                        fallthrough_term.clone(),
-                    );
-                    b.set_term(Term::Jump(fast_cond_bb));
-                    restore_hoist(hoist, fast_saved);
-
-                    b.switch_to(slow_cond_bb);
-                    select_stmts(
-                        cond_stmts,
-                        b,
-                        hoist,
-                        index_vars,
-                        guard,
-                        false,
-                        fallthrough_term.clone(),
-                    );
-                    let (rel, ty, lhs, rhs) = select_cond(cond, layout);
-                    b.set_term(Term::Branch {
-                        rel,
-                        ty,
-                        lhs,
-                        rhs: Rhs::Slot(rhs),
-                        then_block: slow_body_bb,
-                        else_block: after_bb,
-                    });
-
-                    b.switch_to(slow_body_bb);
-                    select_stmts(
-                        body,
-                        b,
-                        hoist,
-                        index_vars,
-                        guard,
-                        false,
-                        fallthrough_term.clone(),
-                    );
-                    b.set_term(Term::Jump(slow_cond_bb));
-
-                    b.switch_to(after_bb);
-                    continue;
                 }
                 let saved = if facts.pure_body {
-                    hoist_loop_arrays(b, hoist, &facts.stable_arrays, &[])
+                    hoist_loop_arrays(b, hoist, &facts.stable_arrays, None)
                 } else {
                     Vec::new()
                 };
                 if allow_versioning {
-                    if let Some(bg) = &facts.bound_guard {
+                    if let Some(loop_guard @ LoopGuard::ArrayLen(bg)) = &facts.guard {
                         let fast_cond_bb = b.new_block(fallthrough_term.clone());
                         let fast_body_bb = b.new_block(fallthrough_term.clone());
                         let slow_cond_bb = b.new_block(fallthrough_term.clone());
@@ -683,7 +665,7 @@ fn select_stmts(
                             b,
                             hoist,
                             index_vars,
-                            Some(LoopGuard::ArrayLen(bg)),
+                            Some(loop_guard),
                             false,
                             fallthrough_term.clone(),
                         );
@@ -703,7 +685,7 @@ fn select_stmts(
                             b,
                             hoist,
                             index_vars,
-                            Some(LoopGuard::ArrayLen(bg)),
+                            Some(loop_guard),
                             false,
                             fallthrough_term.clone(),
                         );

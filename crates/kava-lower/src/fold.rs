@@ -370,7 +370,7 @@ mod tests {
                 params: vec![],
                 local_types: vec![],
                 array_param_count: 0,
-                returns_value: true,
+                ret_ty: Some(u32_ty),
                 value_types: vec![u32_ty],
                 body: vec![
                     Stmt::Def(v0, Op::LoadVar(Var::Global(g))),

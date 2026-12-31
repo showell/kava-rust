@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::ir::visit_stmts;
 use crate::{ArrayRef, BoundsCheck, Op, Stmt, ValueId, Var};
 
 /// Records a proven range loop shape lowered from `CheckedStmt::ForRange`:
@@ -38,6 +39,52 @@ pub struct LoopConstGuard {
     pub min_len: u64,
 }
 
+/// Mutually exclusive loop preheader guard strategies for emitting a fast
+/// bounds-check-free loop clone alongside a checked fallback.
+#[derive(Clone, Eq, PartialEq, Debug)]
+pub enum LoopGuard {
+    ArrayLen(LoopBoundGuard),
+    ConstLens(Vec<LoopConstGuard>),
+}
+
+impl LoopGuard {
+    /// Resolves whether a `Checked` access to `array[index]` is proven in bounds
+    /// inside a fast loop clone protected by `self`.
+    pub fn effective_bounds(
+        &self,
+        array: ArrayRef,
+        index: ValueId,
+        bounds: BoundsCheck,
+        index_vars: &BTreeMap<ValueId, Var>,
+    ) -> BoundsCheck {
+        if bounds == BoundsCheck::Proven {
+            return BoundsCheck::Proven;
+        }
+        match self {
+            LoopGuard::ArrayLen(g) => {
+                if index_vars.get(&index) == Some(&g.index) && g.guarded_arrays.contains(&array) {
+                    BoundsCheck::Proven
+                } else {
+                    BoundsCheck::Checked
+                }
+            }
+            LoopGuard::ConstLens(gs) => {
+                if gs.iter().any(|g| g.array == array) {
+                    BoundsCheck::Proven
+                } else {
+                    BoundsCheck::Checked
+                }
+            }
+        }
+    }
+
+    /// True when `self` guarantees `array` needs no runtime length check inside
+    /// the fast clone (so hoisting `array`'s length register can be skipped).
+    pub fn elides_len_hoist(&self, array: ArrayRef) -> bool {
+        matches!(self, LoopGuard::ConstLens(gs) if gs.iter().any(|g| g.array == array))
+    }
+}
+
 /// Shared declarative facts about a `Stmt::While`, computed once in
 /// `kava-lower` and consumed by any backend that wants to optimize loops.
 #[derive(Clone, Eq, PartialEq, Debug, Default)]
@@ -48,12 +95,9 @@ pub struct LoopFacts {
     /// True when the loop also avoids `Print`, `Expect`, and `InitArray`
     /// (allowing scratch registers to stay live across the whole loop).
     pub pure_body: bool,
-    /// Optional preheader length guard allowing a fast clone without bounds
-    /// checks on sibling arrays indexed by the range loop variable.
-    pub bound_guard: Option<LoopBoundGuard>,
-    /// Optional preheader constant-length guards allowing a fast clone without
-    /// bounds checks on arrays whose indices are proven in `[0, min_len)`.
-    pub const_guards: Vec<LoopConstGuard>,
+    /// Optional preheader length guard allowing a fast loop clone without
+    /// bounds checks on guarded arrays.
+    pub guard: Option<LoopGuard>,
 }
 
 impl LoopFacts {
@@ -62,73 +106,64 @@ impl LoopFacts {
     }
 }
 
-fn scan_loop_stmts(
-    stmts: &[Stmt],
-    arrays: &mut BTreeMap<ArrayRef, bool>,
-    can_grow: &mut bool,
-    pure_body: &mut bool,
-) {
-    for stmt in stmts {
-        match stmt {
-            Stmt::Def(_, op) => match op {
-                Op::ArrayGet { array, bounds, .. } => {
-                    let entry = arrays.entry(*array).or_insert(false);
-                    if *bounds == BoundsCheck::Checked {
-                        *entry = true;
-                    }
-                }
-                Op::ArrayLen(array) => {
-                    arrays.insert(*array, true);
-                }
-                Op::Call { .. } => {
-                    *can_grow = true;
-                    *pure_body = false;
-                }
-                Op::ConstBits(_)
-                | Op::LoadVar(_)
-                | Op::Binary { .. }
-                | Op::F64Binary { .. }
-                | Op::F64Negate(_)
-                | Op::Sqrt(_)
-                | Op::ToF64 { .. }
-                | Op::RoundToI64 { .. }
-                | Op::ArrayHandle(_) => {}
-            },
-            Stmt::ArraySet { array, bounds, .. } => {
+fn summarize_loop(cond_stmts: &[Stmt], body: &[Stmt]) -> Option<(Vec<LoopArrayUse>, bool)> {
+    let mut arrays = BTreeMap::new();
+    let mut can_grow = false;
+    let mut pure_body = true;
+    let mut scan = |stmt: &Stmt| match stmt {
+        Stmt::Def(_, op) => match op {
+            Op::ArrayGet { array, bounds, .. } => {
                 let entry = arrays.entry(*array).or_insert(false);
                 if *bounds == BoundsCheck::Checked {
                     *entry = true;
                 }
             }
-            Stmt::InitArray { .. } | Stmt::ArrayPush { .. } | Stmt::CallVoid { .. } => {
-                *can_grow = true;
-                *pure_body = false;
+            Op::ArrayLen(array) => {
+                arrays.insert(*array, true);
             }
-            Stmt::Expect { .. } | Stmt::Print { .. } | Stmt::Line { .. } => {
-                *pure_body = false;
+            Op::Call { .. } => {
+                can_grow = true;
+                pure_body = false;
             }
-            Stmt::IfElse {
-                then_stmts,
-                else_stmts,
-                ..
+            Op::ConstBits(_)
+            | Op::LoadVar(_)
+            | Op::Binary { .. }
+            | Op::F64Binary { .. }
+            | Op::F64Negate(_)
+            | Op::Sqrt(_)
+            | Op::ToF64 { .. }
+            | Op::RoundToI64 { .. }
+            | Op::ArrayHandle(_) => {}
+        },
+        Stmt::ArraySet { array, bounds, .. } => {
+            let entry = arrays.entry(*array).or_insert(false);
+            if *bounds == BoundsCheck::Checked {
+                *entry = true;
             }
-            | Stmt::IfStmt {
-                then_stmts,
-                else_stmts,
-                ..
-            } => {
-                scan_loop_stmts(then_stmts, arrays, can_grow, pure_body);
-                scan_loop_stmts(else_stmts, arrays, can_grow, pure_body);
-            }
-            Stmt::While {
-                cond_stmts, body, ..
-            } => {
-                scan_loop_stmts(cond_stmts, arrays, can_grow, pure_body);
-                scan_loop_stmts(body, arrays, can_grow, pure_body);
-            }
-            Stmt::StoreVar(_, _) | Stmt::Return(_) => {}
         }
+        Stmt::InitArray { .. } | Stmt::ArrayPush { .. } | Stmt::CallVoid { .. } => {
+            can_grow = true;
+            pure_body = false;
+        }
+        Stmt::Expect { .. } | Stmt::Print { .. } | Stmt::Line { .. } => {
+            pure_body = false;
+        }
+        Stmt::IfElse { .. }
+        | Stmt::IfStmt { .. }
+        | Stmt::While { .. }
+        | Stmt::StoreVar(_, _)
+        | Stmt::Return(_) => {}
+    };
+    visit_stmts(cond_stmts, &mut scan);
+    visit_stmts(body, &mut scan);
+    if can_grow {
+        return None;
     }
+    let stable_arrays = arrays
+        .into_iter()
+        .map(|(array, needs_len)| LoopArrayUse { array, needs_len })
+        .collect();
+    Some((stable_arrays, pure_body))
 }
 
 fn scan_guarded_arrays(
@@ -137,67 +172,37 @@ fn scan_guarded_arrays(
     index_vals: &mut BTreeSet<ValueId>,
     guarded: &mut BTreeSet<ArrayRef>,
 ) {
-    for stmt in stmts {
-        match stmt {
-            Stmt::Def(v, op) => match op {
-                Op::LoadVar(var) if *var == rb.index => {
-                    index_vals.insert(*v);
-                }
-                Op::ArrayGet {
-                    array,
-                    index,
-                    bounds,
-                    ..
-                } if *bounds == BoundsCheck::Checked
-                    && *array != rb.limit
-                    && index_vals.contains(index) =>
-                {
-                    guarded.insert(*array);
-                }
-                _ => {}
-            },
-            Stmt::ArraySet {
+    visit_stmts(stmts, &mut |stmt| match stmt {
+        Stmt::Def(v, op) => match op {
+            Op::LoadVar(var) if *var == rb.index => {
+                index_vals.insert(*v);
+            }
+            Op::ArrayGet {
                 array,
                 index,
                 bounds,
                 ..
-            } => {
-                if *bounds == BoundsCheck::Checked
-                    && *array != rb.limit
-                    && index_vals.contains(index)
-                {
-                    guarded.insert(*array);
-                }
+            } if *bounds == BoundsCheck::Checked
+                && *array != rb.limit
+                && index_vals.contains(index) =>
+            {
+                guarded.insert(*array);
             }
-            Stmt::IfElse {
-                then_stmts,
-                else_stmts,
-                ..
-            }
-            | Stmt::IfStmt {
-                then_stmts,
-                else_stmts,
-                ..
-            } => {
-                scan_guarded_arrays(then_stmts, rb, index_vals, guarded);
-                scan_guarded_arrays(else_stmts, rb, index_vals, guarded);
-            }
-            Stmt::While {
-                cond_stmts, body, ..
-            } => {
-                scan_guarded_arrays(cond_stmts, rb, index_vals, guarded);
-                scan_guarded_arrays(body, rb, index_vals, guarded);
-            }
-            Stmt::InitArray { .. }
-            | Stmt::ArrayPush { .. }
-            | Stmt::Expect { .. }
-            | Stmt::StoreVar(_, _)
-            | Stmt::Return(_)
-            | Stmt::CallVoid { .. }
-            | Stmt::Print { .. }
-            | Stmt::Line { .. } => {}
+            _ => {}
+        },
+        Stmt::ArraySet {
+            array,
+            index,
+            bounds,
+            ..
+        } if *bounds == BoundsCheck::Checked
+            && *array != rb.limit
+            && index_vals.contains(index) =>
+        {
+            guarded.insert(*array);
         }
-    }
+        _ => {}
+    });
 }
 
 pub(crate) fn analyze_loop(
@@ -205,15 +210,10 @@ pub(crate) fn analyze_loop(
     body: &[Stmt],
     range_bound: Option<RangeBound>,
 ) -> LoopFacts {
-    let mut arrays = BTreeMap::new();
-    let mut can_grow = false;
-    let mut pure_body = true;
-    scan_loop_stmts(cond_stmts, &mut arrays, &mut can_grow, &mut pure_body);
-    scan_loop_stmts(body, &mut arrays, &mut can_grow, &mut pure_body);
-    if can_grow {
+    let Some((stable_arrays, pure_body)) = summarize_loop(cond_stmts, body) else {
         return LoopFacts::empty();
-    }
-    let bound_guard = range_bound.and_then(|rb| {
+    };
+    let guard = range_bound.and_then(|rb| {
         let mut index_vals = BTreeSet::new();
         let mut guarded = BTreeSet::new();
         scan_guarded_arrays(cond_stmts, rb, &mut index_vals, &mut guarded);
@@ -221,22 +221,17 @@ pub(crate) fn analyze_loop(
         if guarded.is_empty() {
             None
         } else {
-            Some(LoopBoundGuard {
+            Some(LoopGuard::ArrayLen(LoopBoundGuard {
                 index: rb.index,
                 limit: rb.limit,
                 guarded_arrays: guarded.into_iter().collect(),
-            })
+            }))
         }
     });
-    let stable_arrays = arrays
-        .into_iter()
-        .map(|(array, needs_len)| LoopArrayUse { array, needs_len })
-        .collect();
     LoopFacts {
         stable_arrays,
         pure_body,
-        bound_guard,
-        const_guards: Vec::new(),
+        guard,
     }
 }
 
@@ -251,19 +246,12 @@ fn refresh_stmts(stmts: &mut [Stmt]) {
             } => {
                 refresh_stmts(cond_stmts);
                 refresh_stmts(body);
-                let mut arrays = BTreeMap::new();
-                let mut can_grow = false;
-                let mut pure_body = true;
-                scan_loop_stmts(cond_stmts, &mut arrays, &mut can_grow, &mut pure_body);
-                scan_loop_stmts(body, &mut arrays, &mut can_grow, &mut pure_body);
-                if can_grow {
-                    *facts = LoopFacts::empty();
-                } else {
-                    facts.stable_arrays = arrays
-                        .into_iter()
-                        .map(|(array, needs_len)| LoopArrayUse { array, needs_len })
-                        .collect();
-                    facts.pure_body = pure_body;
+                match summarize_loop(cond_stmts, body) {
+                    None => *facts = LoopFacts::empty(),
+                    Some((stable_arrays, pure_body)) => {
+                        facts.stable_arrays = stable_arrays;
+                        facts.pure_body = pure_body;
+                    }
                 }
             }
             Stmt::IfElse {
@@ -342,12 +330,12 @@ mod tests {
             ]
         );
         assert_eq!(
-            facts.bound_guard,
-            Some(LoopBoundGuard {
+            facts.guard,
+            Some(LoopGuard::ArrayLen(LoopBoundGuard {
                 index: i_var,
                 limit: a,
                 guarded_arrays: vec![b],
-            })
+            }))
         );
 
         let push_body = vec![Stmt::ArrayPush {
@@ -358,6 +346,6 @@ mod tests {
         let push_facts = analyze_loop(&[], &push_body, rb);
         assert!(push_facts.stable_arrays.is_empty());
         assert!(!push_facts.pure_body);
-        assert!(push_facts.bound_guard.is_none());
+        assert!(push_facts.guard.is_none());
     }
 }

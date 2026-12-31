@@ -751,7 +751,7 @@ mod tests {
             params: vec![crate::ParamSlot::Scalar(x_local)],
             local_types: vec![f64_ty],
             array_param_count: 0,
-            returns_value: true,
+            ret_ty: Some(f64_ty),
             value_types: vec![f64_ty, i64_ty, i64_ty, i64_ty, f64_ty, f64_ty, f64_ty],
             body: vec![
                 Stmt::Def(v0, Op::LoadVar(Var::Local(x_local))),

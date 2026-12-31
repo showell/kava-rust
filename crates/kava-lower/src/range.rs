@@ -2,9 +2,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use kava_vocab::{BinOp, Id, IntegerType, Relation, ScalarType, HEAP_BUDGET};
 
+use crate::ir::visit_stmts;
 use crate::{
-    ArrayRef, BoundsCheck, Cond, ValueId, LoopConstGuard, LowerProgram, Op, OverflowCheck, Stmt,
-    Var,
+    ArrayRef, BoundsCheck, Cond, LoopConstGuard, LoopGuard, LowerProgram, Op, OverflowCheck, Stmt,
+    ValueId, Var,
 };
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
@@ -25,36 +26,15 @@ impl Interval {
 }
 
 fn collect_mutated_vars(stmts: &[Stmt], out: &mut BTreeSet<Var>, has_call: &mut bool) {
-    for stmt in stmts {
-        match stmt {
-            Stmt::StoreVar(v, _) => {
-                out.insert(*v);
-            }
-            Stmt::Def(_, Op::Call { .. }) | Stmt::CallVoid { .. } => {
-                *has_call = true;
-            }
-            Stmt::IfElse {
-                then_stmts,
-                else_stmts,
-                ..
-            }
-            | Stmt::IfStmt {
-                then_stmts,
-                else_stmts,
-                ..
-            } => {
-                collect_mutated_vars(then_stmts, out, has_call);
-                collect_mutated_vars(else_stmts, out, has_call);
-            }
-            Stmt::While {
-                cond_stmts, body, ..
-            } => {
-                collect_mutated_vars(cond_stmts, out, has_call);
-                collect_mutated_vars(body, out, has_call);
-            }
-            _ => {}
+    visit_stmts(stmts, &mut |stmt| match stmt {
+        Stmt::StoreVar(v, _) => {
+            out.insert(*v);
         }
-    }
+        Stmt::Def(_, Op::Call { .. }) | Stmt::CallVoid { .. } => {
+            *has_call = true;
+        }
+        _ => {}
+    });
 }
 
 /// Detects a monotonic `ForRange`-style induction variable:
@@ -435,41 +415,49 @@ fn analyze_stmts(
                     var_ranges.retain(|var, _| matches!(var, Var::Local(_)));
                 }
                 let mut cond_vars = var_ranges.clone();
-                let collect_const_guards =
-                    !facts.stable_arrays.is_empty() && facts.bound_guard.is_none();
+                let collect_const_guards = !facts.stable_arrays.is_empty() && facts.guard.is_none();
                 let mut local_gc = GuardCollector::default();
-                let active_gc = if collect_const_guards {
+                let mut active_gc = if collect_const_guards {
                     Some(&mut local_gc)
                 } else {
                     guards.as_deref_mut()
                 };
-                if let Some(gc) = active_gc {
-                    analyze_stmts(cond_stmts, value_types, ranges, &mut cond_vars, Some(gc));
-                    let mut body_vars = cond_vars;
-                    if let Some((cur, iv)) = bound_var {
-                        body_vars.insert(cur, iv);
-                        let last = body.len() - 1;
-                        analyze_stmts(&mut body[..last], value_types, ranges, &mut body_vars, Some(gc));
-                        // Last statement is `StoreVar(cur, cur + k)` — already proven.
-                    } else {
-                        analyze_stmts(body, value_types, ranges, &mut body_vars, Some(gc));
-                    }
+                analyze_stmts(
+                    cond_stmts,
+                    value_types,
+                    ranges,
+                    &mut cond_vars,
+                    active_gc.as_deref_mut(),
+                );
+                let mut body_vars = cond_vars;
+                if let Some((cur, iv)) = bound_var {
+                    body_vars.insert(cur, iv);
+                    let last = body.len() - 1;
+                    analyze_stmts(
+                        &mut body[..last],
+                        value_types,
+                        ranges,
+                        &mut body_vars,
+                        active_gc.as_deref_mut(),
+                    );
+                    // Last statement is `StoreVar(cur, cur + k)` — already proven.
                 } else {
-                    analyze_stmts(cond_stmts, value_types, ranges, &mut cond_vars, None);
-                    let mut body_vars = cond_vars;
-                    if let Some((cur, iv)) = bound_var {
-                        body_vars.insert(cur, iv);
-                        let last = body.len() - 1;
-                        analyze_stmts(&mut body[..last], value_types, ranges, &mut body_vars, None);
-                    } else {
-                        analyze_stmts(body, value_types, ranges, &mut body_vars, None);
-                    }
+                    analyze_stmts(
+                        body,
+                        value_types,
+                        ranges,
+                        &mut body_vars,
+                        active_gc.as_deref_mut(),
+                    );
                 }
                 if collect_const_guards {
                     if let Some(parent_gc) = guards.as_deref_mut() {
                         local_gc.merge_into(parent_gc);
                     }
-                    facts.const_guards = local_gc.finish();
+                    let cgs = local_gc.finish();
+                    if !cgs.is_empty() {
+                        facts.guard = Some(LoopGuard::ConstLens(cgs));
+                    }
                 }
             }
             _ => {}
@@ -533,7 +521,7 @@ mod tests {
             params: vec![],
             local_types: vec![i64_ty],
             array_param_count: 0,
-            returns_value: false,
+            ret_ty: None,
             value_types: vec![
                 i64_ty, i64_ty, i64_ty, i64_ty, i64_ty, i64_ty, i64_ty, i64_ty, i64_ty, i64_ty,
                 f64_ty, i64_ty, i64_ty,
@@ -613,8 +601,7 @@ mod tests {
                             needs_len: true,
                         }],
                         pure_body: true,
-                        bound_guard: None,
-                        const_guards: vec![],
+                        guard: None,
                     },
                 },
             ],
@@ -643,11 +630,11 @@ mod tests {
             Stmt::Def(_, Op::Binary { op: BinOp::Add, overflow: OverflowCheck::Proven, .. })
         ));
         assert_eq!(
-            facts.const_guards,
-            vec![LoopConstGuard {
+            facts.guard,
+            Some(LoopGuard::ConstLens(vec![LoopConstGuard {
                 array: pts,
                 min_len: 3000,
-            }]
+            }]))
         );
     }
 
@@ -676,14 +663,13 @@ mod tests {
                 needs_len: true,
             }],
             pure_body: true,
-            bound_guard: None,
-            const_guards: vec![],
+            guard: None,
         };
         let f = LowerFunc {
             params: vec![],
             local_types: vec![i64_ty, i64_ty],
             array_param_count: 0,
-            returns_value: false,
+            ret_ty: None,
             value_types: vec![i64_ty; 12],
             body: vec![
                 Stmt::Def(v_0, Op::ConstBits(0)),
@@ -773,11 +759,11 @@ mod tests {
         };
         // Outer loop MUST require min_len = 100 (merged from inner loop), never 2!
         assert_eq!(
-            facts.const_guards,
-            vec![LoopConstGuard {
+            facts.guard,
+            Some(LoopGuard::ConstLens(vec![LoopConstGuard {
                 array: arr,
                 min_len: 100,
-            }]
+            }]))
         );
     }
 }

@@ -4,210 +4,20 @@ mod arrays;
 mod facts;
 mod fold;
 mod inline;
+mod ir;
 mod range;
 
 use std::collections::BTreeMap;
 
-pub use facts::{LoopArrayUse, LoopBoundGuard, LoopConstGuard, LoopFacts};
+pub use facts::{LoopArrayUse, LoopBoundGuard, LoopConstGuard, LoopFacts, LoopGuard};
+pub use ir::{
+    BoundsCheck, Cond, LowerArg, LowerFunc, LowerProgram, Op, OverflowCheck, Stmt, ValueId,
+};
 pub use kava_check::{
     ArrayGlobalId, ArrayParamId, ArrayRef, FuncId, GlobalId, LocalId, ParamSlot, Var,
 };
 use kava_check::{ArgExpr, ArrayExpr, BoolExpr, CheckedProgram, ScalarExpr, Stmt as CheckedStmt};
-use kava_vocab::{BinOp, F64Op, Id, IntegerType, PrimaryMap, Relation, Rounding, ScalarType};
-
-/// Whether an array access still needs a runtime bounds check or has been
-/// proven in range (`0 <= index < array.length`) by `kava-lower`.
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
-pub enum BoundsCheck {
-    Checked,
-    Proven,
-}
-
-/// Whether an integer operation still needs a runtime overflow/divisor check:
-/// - `Checked`: emit full runtime trap checks.
-/// - `Proven`: `Add`/`Sub`/`Mul` proven not to overflow its `IntegerType`.
-/// - `NonNegDiv`: `Div`/`Rem` proven `lhs >= 0` and `rhs > 0` (cannot divide by
-///   zero or overflow `MIN / -1`, and signed division equals unsigned division).
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
-pub enum OverflowCheck {
-    Checked,
-    Proven,
-    NonNegDiv,
-}
-
-#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Debug)]
-pub struct ValueId(u32);
-
-impl Id for ValueId {
-    fn from_index(index: usize) -> Self {
-        Self(u32::try_from(index).expect("value id fits in u32"))
-    }
-
-    fn index(self) -> usize {
-        self.0 as usize
-    }
-}
-
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
-pub enum LowerArg {
-    Scalar(ValueId),
-    ArrayHandle(ValueId),
-}
-
-#[derive(Clone, Eq, PartialEq, Debug)]
-pub enum Op {
-    ConstBits(u64),
-    LoadVar(Var),
-    Binary {
-        op: BinOp,
-        ty: IntegerType,
-        left: ValueId,
-        right: ValueId,
-        overflow: OverflowCheck,
-    },
-    F64Binary {
-        op: F64Op,
-        left: ValueId,
-        right: ValueId,
-    },
-    F64Negate(ValueId),
-    Sqrt(ValueId),
-    ToF64 {
-        from: IntegerType,
-        value: ValueId,
-    },
-    RoundToI64 {
-        rounding: Rounding,
-        value: ValueId,
-    },
-    ArrayGet {
-        array: ArrayRef,
-        elem_ty: ScalarType,
-        index: ValueId,
-        bounds: BoundsCheck,
-    },
-    ArrayLen(ArrayRef),
-    ArrayHandle(ArrayRef),
-    Call {
-        func: FuncId,
-        args: Vec<LowerArg>,
-    },
-}
-
-#[derive(Clone, Eq, PartialEq, Debug)]
-pub enum Cond {
-    Compare {
-        rel: Relation,
-        ty: ScalarType,
-        left: ValueId,
-        right: ValueId,
-    },
-}
-
-#[derive(Clone, Eq, PartialEq, Debug)]
-pub enum Stmt {
-    Def(ValueId, Op),
-    InitArray {
-        id: ArrayGlobalId,
-        elem_ty: ScalarType,
-        elements: Vec<ValueId>,
-    },
-    ArraySet {
-        array: ArrayRef,
-        elem_ty: ScalarType,
-        index: ValueId,
-        value: ValueId,
-        bounds: BoundsCheck,
-    },
-    ArrayPush {
-        array: ArrayRef,
-        elem_ty: ScalarType,
-        value: ValueId,
-    },
-    IfElse {
-        cond: Cond,
-        then_stmts: Vec<Stmt>,
-        then_result: ValueId,
-        else_stmts: Vec<Stmt>,
-        else_result: ValueId,
-        dst: ValueId,
-    },
-    IfStmt {
-        cond: Cond,
-        then_stmts: Vec<Stmt>,
-        else_stmts: Vec<Stmt>,
-    },
-    While {
-        cond_stmts: Vec<Stmt>,
-        cond: Cond,
-        body: Vec<Stmt>,
-        facts: LoopFacts,
-    },
-    Expect {
-        rel: Relation,
-        ty: ScalarType,
-        left: ValueId,
-        right: ValueId,
-        line: usize,
-        column: usize,
-    },
-    StoreVar(Var, ValueId),
-    Return(Option<ValueId>),
-    CallVoid {
-        func: FuncId,
-        args: Vec<LowerArg>,
-    },
-    Print {
-        ty: ScalarType,
-        value: ValueId,
-        newline: bool,
-    },
-    Line {
-        x1: ValueId,
-        y1: ValueId,
-        x2: ValueId,
-        y2: ValueId,
-    },
-}
-
-#[derive(Clone, Eq, PartialEq, Debug)]
-pub struct LowerFunc {
-    pub params: Vec<ParamSlot>,
-    pub local_types: Vec<ScalarType>,
-    pub array_param_count: usize,
-    pub returns_value: bool,
-    pub value_types: Vec<ScalarType>,
-    pub body: Vec<Stmt>,
-}
-
-impl LowerFunc {
-    pub fn local_count(&self) -> usize {
-        self.local_types.len()
-    }
-
-    pub fn value_count(&self) -> usize {
-        self.value_types.len()
-    }
-}
-
-#[derive(Clone, Eq, PartialEq, Debug)]
-pub struct LowerProgram {
-    pub global_types: Vec<ScalarType>,
-    pub array_count: usize,
-    pub funcs: Vec<LowerFunc>,
-    pub main_value_types: Vec<ScalarType>,
-    pub stmts: Vec<Stmt>,
-}
-
-impl LowerProgram {
-    pub fn global_count(&self) -> usize {
-        self.global_types.len()
-    }
-
-    pub fn main_value_count(&self) -> usize {
-        self.main_value_types.len()
-    }
-}
+use kava_vocab::{BinOp, IntegerType, PrimaryMap, Relation, ScalarType};
 
 fn bounds_for(
     array: ArrayRef,
@@ -661,7 +471,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
             params: func.params.clone(),
             local_types: func.local_types.clone(),
             array_param_count: func.array_param_count,
-            returns_value: func.ret_ty.is_some(),
+            ret_ty: func.ret_ty,
             value_types: values.iter().map(|(_, &ty)| ty).collect(),
             body,
         });
@@ -690,6 +500,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kava_vocab::Id;
 
     #[test]
     fn lowers_void_return_and_statement_call() {
@@ -709,7 +520,7 @@ mod tests {
             }],
         };
         let lowered = run(&checked);
-        assert!(!lowered.funcs[0].returns_value);
+        assert_eq!(lowered.funcs[0].ret_ty, None);
         assert!(matches!(lowered.stmts[0], Stmt::CallVoid { .. }));
     }
 
@@ -868,12 +679,12 @@ mod tests {
             Stmt::Def(_, Op::ArrayGet { array, bounds: BoundsCheck::Checked, .. }) if *array == b
         )));
         assert_eq!(
-            f1.bound_guard,
-            Some(LoopBoundGuard {
+            f1.guard,
+            Some(LoopGuard::ArrayLen(LoopBoundGuard {
                 index: i_var,
                 limit: a,
                 guarded_arrays: vec![b],
-            })
+            }))
         );
         assert!(b1.iter().any(|s| matches!(
             s,
