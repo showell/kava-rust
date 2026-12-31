@@ -51,9 +51,9 @@ The workspace is a strict dependency DAG mirroring the compiler pipeline:
 | Crate | Lines | Depends on | Role |
 |---|---:|---|---|
 | `kava-vocab` | 732 | *(none)* | `Id`/`PrimaryMap`, `IntegerType` (checked `eval_binary`/`bits_to_i128`/bounds), `ScalarType::byte_shift`, `BinOp`, `F64Op`, `Relation`, `Rounding`, `Trap`, `HEAP_BUDGET`, `I64_MIN_F64`/`I64_UPPER_F64`, `LINE_PREFIX`, `FAILURE_STATUS`, `f64_text`/`LIMBS_OF_ANY_F64` |
-| `kava-lex` | 617 | *(none)* | Byte-level lexer matching `lex.ml` verbatim |
-| `kava-parse` | 1,052 | `kava-lex` | `ast.rs`, `parser.rs`, `lib.rs` (`TopItem` order, block/const/let/minus rules) |
-| `kava-check` | 2,332 | `kava-lex`, `kava-parse`, `kava-vocab` | `ir.rs`, `refusal.rs`, `env.rs`, `expr.rs`, `stmt.rs`, `check.rs`, `library.rs` (`math.kava`), typed `local_types`/`global_types`, structured `Stmt::ForRange` (pure type/legality checking; zero proof annotations) |
+| `kava-lex` | 596 | `kava-vocab` | Byte-level lexer matching `lex.ml` verbatim (`Kind::Type(ScalarType)`) |
+| `kava-parse` | 1,001 | `kava-lex`, `kava-vocab` | `ast.rs`, `parser.rs`, `lib.rs` (`TopItem` order, block/const/let/minus rules; shares `ScalarType`/`BinOp`/`Relation`) |
+| `kava-check` | 2,258 | `kava-lex`, `kava-parse`, `kava-vocab` | `ir.rs`, `refusal.rs`, `env.rs` (`Builtin`, `ExprEnv`), `expr.rs` (`infer_scalar_type -> Result`), `stmt.rs` (`CheckCtx`), `check.rs`, `library.rs` (`math.kava`, `is_public_name`), typed `local_types`/`global_types`, structured `Stmt::ForRange` (pure type/legality checking; zero proof annotations) |
 | `kava-lower` | 4,187 | `kava-check`, `kava-vocab` | `ir.rs` (typed SSA `ValueId`, `LowerFunc::ret_ty`, unified `LoopGuard`, `visit_stmts`), owns all `BoundsCheck`/`OverflowCheck::{Checked,Proven,NonNegDiv}` proofs (`ForRange` lowering, `inline.rs`, `arrays.rs`, `range.rs`, `facts.rs`, `fold.rs`) |
 | `kava-vm` | 1,536 | `kava-lower`, `kava-vocab` | Hardened flat-IR `.kvm` codec (v12, bounded allocations, duplicate-param & full `ScalarType`/`ret_ty` validation) + full-checking executor (`opt-level = 2` in dev profile) |
 | `kava-wasm` | 2,814 | `kava-lower`, `kava-vocab` | `stmt.rs`, `module.rs` (`LocalLayout`), `arith.rs`, `routines.rs` (compile-time verified linear-memory layout), `f64_print.rs` — standalone WASI preview1 emitter with native `VAL_F64`, `OverflowCheck::{Proven,NonNegDiv}`, `select`, `LoopGuard`, cold `unreachable` trap hints |
@@ -61,7 +61,7 @@ The workspace is a strict dependency DAG mirroring the compiler pipeline:
 | `kava-pascal` | 502 | `kava-lower`, `kava-vocab` | Free Pascal emitter + `runtime/kava_runtime.pas` |
 | `kava-cli` | 127 | all pipeline crates | `tokens`, `vm`, `wasm`, `x86`, `pascal`, `run-vm` |
 
-Total as of `ebd62c3`: **19,582 lines** across 10 crates (87 commits).
+Total as of `00cc90f`: **19,436 lines** across 10 crates (91 commits).
 
 ### Type and code conventions
 
@@ -212,11 +212,11 @@ Completed phases:
 - **Phase 8 (`2d778d5`..`576a32a`):** Multi-scale 7-subagent code review (commit history, crate seams, `kava-lower`, `kava-x86`, `kava-wasm`/`kava-vm`, frontend, and 6/6 second-pass verification) + `kava-wasm` optimization pass (native `VAL_F64` locals/globals/signatures, `OverflowCheck::{Proven,NonNegDiv}`, branchless `select`, `LoopBoundGuard`/`LoopConstGuard`, cold `unreachable` trap hints) + fixes for every real bug found (nested-loop `GuardCollector` merge, `OverflowCheck::NonNegDiv` type enforcement, x86 `ArrayPush` `rsi` REX byte & `emit_load_rcx` XMM & `BranchArrayLenGe` unsigned `jb`, Wasm `DataPool`/`f64_print` memory-layout collision, `.kvm` decoder OOM/nesting/call hardening, and frontend `Magnitude::of_digits`/`library.rs` fixes) with 3 new adversarial `.kava` tests and unit tests.
 - **Phase 9 (`871c91f`..`4f2ad0e`):** Seam-hardening arc from the multi-scale audit — renamed `IntValue`/`IntExpr` → `ValueId`/`ScalarExpr` (`871c91f`), preserved `Stmt::ForRange` in `kava-check` and unified all `BoundsCheck`/`OverflowCheck`/`RangeBound` proofs in `kava-lower` (`e9431a4`, -140 lines from `kava-check`), added explicit `dst` on `kava-x86::ir::Instr` (deleting `LoadSlot`/`StoreSlot` and `i+1` lookahead in `emit.rs`) plus typed `Gpr` encoding helpers with exhaustive `HomeReg`/`HoistReg` unit tests (`bd60ab0`), and preserved exact `ScalarType` tables in `.kvm` v12 (`4f2ad0e`).
 - **Phase 10 (`6c35130`..`ebd62c3`):** Second-pass seam-cleaning arc from a 3-subagent cold audit across all 10 crates (zero oracle churn) — consolidated checked integer math, `byte_shift`, `I64_*_F64`, `LINE_PREFIX`, and `FAILURE_STATUS` into `kava-vocab` (`6c35130`); split `kava-lower/src/ir.rs` with pre-order `visit_stmts`, replaced `returns_value: bool` with `LowerFunc::ret_ty: Option<ScalarType>`, and unified `LoopGuard` (`54dc723`); fixed false back-edges in `kava-x86` versioned/branching loops by splitting `loops.rs` with RPO block placement and unified `Instr`/`Term` `visit_uses`/`rewrite_uses` (`8ff0787`); centralized `kava-x86` BSS offsets with compile-time non-overlap assertions, split `f64_print.rs`, made `f64.rs` 100% typed `XmmReg`, encapsulated `BlockState`, and added typed `Cc`/`mov_ri64` helpers (`40d20b1`); hardened `kava-vm`'s `.kvm` decoder against untrusted allocation DoS, duplicate `ParamSlot`s, and `ScalarType`/`ret_ty` mismatches (`efd18e3`); and centralized `kava-wasm`'s static linear-memory layout with compile-time non-overlap assertions, unified `LocalLayout` and `push_data_segment`, and marked OOM traps `unreachable` (`ebd62c3`).
+- **Phase 11 (`99fbe4c`..`00cc90f`):** Frontend seam cleanup (-146 net lines) — shared `kava-vocab::{ScalarType, BinOp, Relation}` directly in `kava-lex` and `kava-parse`, deleting `TypeWord` and enum-to-enum converters (`99fbe4c`); introduced `CheckCtx` and `ExprEnv` in `kava-check`, removing both `#[allow(clippy::too_many_arguments)]` attributes (`7f6a9be`); and unified `Builtin` + `library::is_public_name`, changed `infer_scalar_type` to return `Result<Option<ScalarType>, Refusal>`, refused bare literals in `to_f64(42)`, removed dead `Refusal::ExpectedInt`, renamed `ArrayWhereInt` → `ArrayWhereScalar`, and updated 16 `.refused` goldens (`00cc90f`).
 
 Tracked deferred tech debt:
 - `kava-pascal` currently ignores `BoundsCheck::Proven`, `OverflowCheck::{Proven,NonNegDiv}`, and `LoopFacts` (deferred intentionally to avoid unnecessary `expected-pascal/` churn).
-- Optional frontend seam (Seam 5: unified `Builtin` enum, `CheckCtx`, `infer_scalar_type -> Result`, `to_f64(42)` bare-literal consistency, builtin-position diagnostics — touches 11 `.refused` goldens; plus sharing `kava-vocab` in `kava-lex`/`kava-parse`).
 - Optional `kava-lower` post-inline `ForRange` / `LoopFacts` timing (drop synthetic `end: Var` from `kava-check::Stmt::ForRange`, compute `LoopFacts` after const-global folding and inlining).
 
 Next sequence:
-1. Frontend Seam 5 + shared `kava-vocab` in `kava-lex`/`kava-parse`, `kava-lower` post-inline `LoopFacts` timing, or `wasm32-unknown-unknown` browser playground shell.
+1. `kava-lower` post-inline `ForRange` / `LoopFacts` timing or `wasm32-unknown-unknown` browser playground shell.
