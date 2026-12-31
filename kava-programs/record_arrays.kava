@@ -1,0 +1,89 @@
+record Vec2 { x: f64, y: f64 }
+enum Kind { Solid, Ghost }
+record Sprite { pos: Vec2, kind: Kind, name: string }
+
+const init_pts: Vec2[] = [Vec2 { x: 1.5, y: 2.5 }, Vec2 { x: -3.0, y: 4.0 }];
+const alt_pts: Vec2[] = [Vec2 { x: 10.0, y: 20.0 }, Vec2 { x: 30.0, y: 40.0 }];
+const sprites: Sprite[] = [];
+
+const eval_count: i64[] = [0];
+
+function bump(idx: i64): i64 {
+  eval_count[0] = eval_count[0] + 1;
+  return idx;
+}
+
+function sum_y(pts: Vec2[]): f64 {
+  let acc: f64 = 0.0;
+  for (const i of range(0, pts.length)) {
+    acc = acc + pts[i].y;
+  }
+  return acc;
+}
+
+function shift_all(pts: Vec2[], dx: f64): void {
+  for (const i of range(0, pts.length)) {
+    const p: Vec2 = pts[i];
+    pts[i] = Vec2 { ...p, x: p.x + dx };
+  }
+}
+
+function pick_first_x(pts: Vec2[], n: i64): f64 {
+  if (n <= 0) {
+    return pts[0].x;
+  }
+  return pick_first_x(pts, n - 1);
+}
+
+print_line(init_pts.length);
+print_line(sum_y(init_pts));
+
+// Multi-column array ternary (`cond ? a : b`) through both inlined and recursive callees.
+const zero: i64 = 0;
+const one: i64 = 1;
+print_line(sum_y(zero == zero ? init_pts : alt_pts));
+print_line(sum_y(zero == one ? init_pts : alt_pts));
+print_line(pick_first_x(zero == one ? init_pts : alt_pts, 2));
+
+// Mutate element via Record[] parameter.
+shift_all(init_pts, 2.0);
+print_line(init_pts[0].x);
+print_line(init_pts[1].x);
+
+// Side-effect order: index expression evaluated once on field projection and assignment.
+print_line(init_pts[bump(1)].y);
+init_pts[bump(0)] = Vec2 { x: init_pts[0].x + 1.0, y: init_pts[0].y + 1.0 };
+print_line(eval_count[0]);
+print_line(init_pts[0].x);
+print_line(init_pts[0].y);
+
+// Nested records with enum and string fields in an initially empty Record[].
+sprites.push(Sprite {
+  pos: Vec2 { x: 3.0, y: 4.0 },
+  kind: Kind.Solid,
+  name: "hero",
+});
+sprites.push(Sprite {
+  pos: Vec2 { x: -1.0, y: 5.5 },
+  kind: Kind.Ghost,
+  name: "wisp",
+});
+print_line(sprites.length);
+print_line(sprites[0].pos.x);
+print_line(sprites[0].kind);
+print_line(sprites[0].name);
+print_line(sprites[1].pos.y);
+print_line(sprites[1].kind);
+print_line(sprites[1].name);
+
+// Whole-record read + update write back into Record[].
+const updated: Sprite = Sprite {
+  ...sprites[0],
+  pos: Vec2 { ...sprites[0].pos, y: 9.5 },
+  name: sprites[0].name + "!",
+};
+sprites[0] = updated;
+print_line(sprites[0].pos.x);
+print_line(sprites[0].pos.y);
+print_line(sprites[0].kind);
+print_line(sprites[0].name);

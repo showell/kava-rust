@@ -1,0 +1,4 @@
+record Vec2 { x: f64, y: f64 }
+const pts: Vec2[] = [Vec2 { x: 1.0, y: 2.0 }, Vec2 { x: 3.0, y: 4.0 }];
+const bad_idx: i64 = 2;
+print_line(pts[bad_idx].y);

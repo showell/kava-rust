@@ -1,0 +1,231 @@
+// rocco_records: idiomatic Record + Record[] version of rocco.kava.
+//
+// Same 3D game-math workload (ROUNDS frames over NODES poses in a binary tree
+// and POINTS points), exact same arithmetic order, bit-for-bit identical
+// checksum (-27649710216 at ROUNDS = 40), with Vec3, Quat, and Pose records
+// replacing the 15 scratch arrays and manual stride-3/stride-4 indexing.
+
+record Vec3 { x: f64, y: f64, z: f64 }
+record Quat { x: f64, y: f64, z: f64, w: f64 }
+record Pose { pos: Vec3, rot: Quat }
+
+const ROUNDS: i64 = 40;
+const NODES: i64 = 63;
+const POINTS: i64 = 1000;
+
+const FIRST_SEED: i64 = 20261128;
+const MULTIPLIER: i64 = 16807;
+const MODULUS: i64 = 2147483647;
+const HALF_RANGE: f64 = 1073741823.5;
+
+const NODE_DRAWS: i64 = 15;
+const DRAWN_FROM: i64 = 3;
+const DRAWN_TO: i64 = 6;
+const DRAWN_NUDGE: i64 = 9;
+const DRAWN_AXIS: i64 = 12;
+const POINT_DRAWS: i64 = 3;
+
+const NUDGE: f64 = 0.05;
+const OPPOSITE: f64 = 0.000001;
+const SIDE_CUTOFF: f64 = 0.9;
+const MILLION: f64 = 1000000.0;
+
+const local_poses: Pose[] = [];
+const world_poses: Pose[] = [];
+const spins: Quat[] = [];
+const axes: Vec3[] = [];
+const points: Vec3[] = [];
+const drawn: f64[] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+
+// RoccoVector: Vec3.
+
+function vectorAdd(left: Vec3, right: Vec3): Vec3 {
+  return Vec3 {
+    x: left.x + right.x,
+    y: left.y + right.y,
+    z: left.z + right.z,
+  };
+}
+
+function vectorScale(v: Vec3, factor: f64): Vec3 {
+  return Vec3 {
+    x: v.x * factor,
+    y: v.y * factor,
+    z: v.z * factor,
+  };
+}
+
+function vectorDot(left: Vec3, right: Vec3): f64 {
+  return left.x * right.x + left.y * right.y + left.z * right.z;
+}
+
+function vectorCross(left: Vec3, right: Vec3): Vec3 {
+  return Vec3 {
+    x: left.y * right.z - left.z * right.y,
+    y: left.z * right.x - left.x * right.z,
+    z: left.x * right.y - left.y * right.x,
+  };
+}
+
+function vectorLength(v: Vec3): f64 {
+  return sqrt(vectorDot(v, v));
+}
+
+function vectorNormalize(v: Vec3): Vec3 {
+  const size: f64 = vectorLength(v);
+  if (size == 0.0) {
+    return Vec3 { x: 0.0, y: 0.0, z: 0.0 };
+  }
+  return vectorScale(v, 1.0 / size);
+}
+
+// RoccoRotation: Quat.
+
+function rotationMultiply(outer: Quat, inner: Quat): Quat {
+  return Quat {
+    x: outer.w * inner.x + outer.x * inner.w + outer.y * inner.z - outer.z * inner.y,
+    y: outer.w * inner.y - outer.x * inner.z + outer.y * inner.w + outer.z * inner.x,
+    z: outer.w * inner.z + outer.x * inner.y - outer.y * inner.x + outer.z * inner.w,
+    w: outer.w * inner.w - outer.x * inner.x - outer.y * inner.y - outer.z * inner.z,
+  };
+}
+
+function betweenOpposite(from: Vec3): Quat {
+  const side: Vec3 = abs(from.x) < SIDE_CUTOFF
+    ? Vec3 { x: 1.0, y: 0.0, z: 0.0 }
+    : Vec3 { x: 0.0, y: 0.0, z: 1.0 };
+  const n: Vec3 = vectorNormalize(vectorCross(from, side));
+  return Quat { x: n.x, y: n.y, z: n.z, w: 0.0 };
+}
+
+function betweenTurn(from: Vec3, to: Vec3, scalar: f64): Quat {
+  const bc: Vec3 = vectorCross(from, to);
+  const crossed_squared: f64 = bc.x * bc.x + bc.y * bc.y + bc.z * bc.z;
+  const norm: f64 = sqrt(crossed_squared + scalar * scalar);
+  return Quat {
+    x: bc.x / norm,
+    y: bc.y / norm,
+    z: bc.z / norm,
+    w: scalar / norm,
+  };
+}
+
+function rotationBetween(from: Vec3, to: Vec3): Quat {
+  const scalar: f64 = 1.0 + vectorDot(from, to);
+  if (scalar < OPPOSITE) {
+    return betweenOpposite(from);
+  }
+  return betweenTurn(from, to, scalar);
+}
+
+function rotationRotate(v: Vec3, turn: Quat): Vec3 {
+  const axis: Vec3 = Vec3 { x: turn.x, y: turn.y, z: turn.z };
+  const rc: Vec3 = vectorCross(axis, v);
+  const tc: Vec3 = vectorScale(rc, 2.0);
+  const ts: Vec3 = vectorScale(tc, turn.w);
+  const tx: Vec3 = vectorCross(axis, tc);
+  return vectorAdd(v, vectorAdd(ts, tx));
+}
+
+function normalizedTurn(turn: Quat): Quat {
+  const size: f64 = sqrt(turn.x * turn.x + turn.y * turn.y + turn.z * turn.z + turn.w * turn.w);
+  if (size == 0.0) {
+    return Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
+  }
+  return Quat {
+    x: turn.x / size,
+    y: turn.y / size,
+    z: turn.z / size,
+    w: turn.w / size,
+  };
+}
+
+// RoccoPose: Pose.
+
+function poseCompose(parent: Pose, child: Pose): Pose {
+  return Pose {
+    pos: vectorAdd(parent.pos, rotationRotate(child.pos, parent.rot)),
+    rot: rotationMultiply(parent.rot, child.rot),
+  };
+}
+
+// The scene.
+
+function nextSeed(seed: i64): i64 {
+  return seed * MULTIPLIER % MODULUS;
+}
+
+function unitOf(seed: i64): f64 {
+  return to_f64(seed) / HALF_RANGE - 1.0;
+}
+
+function draws(seed: i64, count: i64): i64 {
+  let next: i64 = seed;
+  for (const k of range(0, count)) {
+    next = nextSeed(next);
+    drawn[k] = unitOf(next);
+  }
+  return next;
+}
+
+function drawnVec(at: i64): Vec3 {
+  return Vec3 { x: drawn[at], y: drawn[at + 1], z: drawn[at + 2] };
+}
+
+function frame(): f64 {
+  for (const i of range(0, NODES)) {
+    const cur: Pose = local_poses[i];
+    const turned: Quat = normalizedTurn(rotationMultiply(cur.rot, spins[i]));
+    local_poses[i] = Pose { ...cur, rot: turned };
+  }
+  world_poses[0] = local_poses[0];
+  for (const i of range(1, NODES)) {
+    world_poses[i] = poseCompose(world_poses[(i - 1) / 2], local_poses[i]);
+  }
+  let sum: f64 = 0.0;
+  for (const i of range(0, NODES)) {
+    const wp: Pose = world_poses[i];
+    const bt: Quat = rotationBetween(
+      vectorNormalize(wp.pos),
+      rotationRotate(axes[i], wp.rot)
+    );
+    sum = sum + bt.x + bt.y + bt.z + bt.w;
+  }
+  for (const j of range(0, POINTS)) {
+    const wp: Pose = world_poses[j % NODES];
+    const moved: Vec3 = vectorAdd(wp.pos, rotationRotate(points[j], wp.rot));
+    sum = sum + moved.x + moved.y + moved.z;
+  }
+  return sum;
+}
+
+let seed: i64 = FIRST_SEED;
+for (const i of range(0, NODES)) {
+  seed = draws(seed, NODE_DRAWS);
+  const sfrom: Vec3 = vectorNormalize(drawnVec(DRAWN_FROM));
+  const sto: Vec3 = vectorNormalize(drawnVec(DRAWN_TO));
+  const snudged: Vec3 = vectorNormalize(vectorAdd(sto, vectorScale(drawnVec(DRAWN_NUDGE), NUDGE)));
+  local_poses.push(Pose {
+    pos: drawnVec(0),
+    rot: rotationBetween(sfrom, sto),
+  });
+  spins.push(rotationBetween(sto, snudged));
+  axes.push(vectorNormalize(drawnVec(DRAWN_AXIS)));
+}
+for (const j of range(0, POINTS)) {
+  seed = draws(seed, POINT_DRAWS);
+  points.push(drawnVec(0));
+}
+const ZERO_POSE: Pose = Pose {
+  pos: Vec3 { x: 0.0, y: 0.0, z: 0.0 },
+  rot: Quat { x: 0.0, y: 0.0, z: 0.0, w: 0.0 },
+};
+for (const i of range(0, NODES)) {
+  world_poses.push(ZERO_POSE);
+}
+
+let total: f64 = 0.0;
+for (const round of range(0, ROUNDS)) {
+  total = total + frame();
+}
+print_line(truncate_to_i64(total * MILLION));
