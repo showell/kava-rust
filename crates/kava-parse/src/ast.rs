@@ -1,14 +1,5 @@
 use kava_lex::{F64Literal, Magnitude, Position};
-
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
-pub enum ScalarType {
-    U8,
-    U32,
-    I32,
-    U64,
-    I64,
-    F64,
-}
+use kava_vocab::{BinOp, Relation, ScalarType};
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum TypeSpec {
@@ -20,25 +11,6 @@ pub enum TypeSpec {
 pub enum ReturnType {
     Scalar(ScalarType),
     Void,
-}
-
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
-pub enum BinOp {
-    Add,
-    Sub,
-    Mul,
-    Div,
-    Rem,
-}
-
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
-pub enum Relation {
-    Less,
-    LessEqual,
-    Greater,
-    GreaterEqual,
-    Equal,
-    NotEqual,
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]

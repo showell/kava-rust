@@ -6,3 +6,4 @@ publish.workspace = true
 
 [dependencies]
 kava-lex = { path = "../kava-lex" }
+kava-vocab = { path = "../kava-vocab" }

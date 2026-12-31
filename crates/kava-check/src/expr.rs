@@ -5,8 +5,8 @@ use kava_parse as parse;
 use kava_vocab::{BinOp, IntegerType, Rounding, ScalarType};
 
 use crate::env::{
-    binop_of, can_widen, expr_pos, f64_op_of, lookup_array, relation_of, widen_target, ArrayInfo,
-    FuncSig, ParamType, VarInfo,
+    can_widen, expr_pos, f64_op_of, lookup_array, widen_target, ArrayInfo, FuncSig, ParamType,
+    VarInfo,
 };
 use crate::ir::{ArgExpr, ArrayExpr, BoolExpr, ScalarExpr};
 use crate::refusal::Refusal;
@@ -414,7 +414,7 @@ fn check_val_ctx(
                 right: Box::new(check_val_ctx(right, expected, funcs, vars, arrays, true)?),
             }),
             ScalarType::Int(ty) => {
-                if matches!(op, parse::BinOp::Div | parse::BinOp::Rem)
+                if matches!(op, BinOp::Div | BinOp::Rem)
                     && is_zero_int_literal(right)
                 {
                     return Err(Refusal::ZeroDivisor {
@@ -427,7 +427,7 @@ fn check_val_ctx(
                     return Err(Refusal::UntypedLiteral { at: expr_pos(left) });
                 }
                 Ok(ScalarExpr::Binary {
-                    op: binop_of(*op),
+                    op: *op,
                     ty,
                     left: Box::new(check_val_ctx(left, expected, funcs, vars, arrays, true)?),
                     right: Box::new(check_val_ctx(right, expected, funcs, vars, arrays, true)?),
@@ -565,7 +565,7 @@ pub(crate) fn check_bool(
         } => {
             let (ty, cl, cr) = check_pair(left, right, funcs, vars, arrays)?;
             Ok(BoolExpr::Compare {
-                rel: relation_of(*rel),
+                rel: *rel,
                 ty,
                 left: Box::new(cl),
                 right: Box::new(cr),

@@ -5,3 +5,4 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+kava-vocab = { path = "../kava-vocab" }

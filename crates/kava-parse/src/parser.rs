@@ -1,8 +1,8 @@
-use kava_lex::{Kind, Position, Punctuation, Token, Tokens, TypeWord};
+use kava_lex::{Kind, Position, Punctuation, Token, Tokens};
+use kava_vocab::{BinOp, Relation, ScalarType};
 
 use crate::ast::{
-    BinOp, Expr, FuncDef, Param, Program, Refusal, Relation, ReturnType, ScalarType, Stmt,
-    TopItem, TypeSpec,
+    Expr, FuncDef, Param, Program, Refusal, ReturnType, Stmt, TopItem, TypeSpec,
 };
 
 #[derive(Copy, Clone, Eq, PartialEq)]
@@ -47,39 +47,17 @@ impl<'a> Parser<'a> {
 
     fn expect_scalar_type(&mut self) -> Result<ScalarType, Refusal> {
         match self.peek() {
-            Some(tok) => match tok.kind {
-                Kind::Type(TypeWord::U8) => {
-                    self.pos += 1;
-                    Ok(ScalarType::U8)
-                }
-                Kind::Type(TypeWord::U32) => {
-                    self.pos += 1;
-                    Ok(ScalarType::U32)
-                }
-                Kind::Type(TypeWord::I32) => {
-                    self.pos += 1;
-                    Ok(ScalarType::I32)
-                }
-                Kind::Type(TypeWord::U64) => {
-                    self.pos += 1;
-                    Ok(ScalarType::U64)
-                }
-                Kind::Type(TypeWord::I64) => {
-                    self.pos += 1;
-                    Ok(ScalarType::I64)
-                }
-                Kind::Type(TypeWord::F64) => {
-                    self.pos += 1;
-                    Ok(ScalarType::F64)
-                }
-                _ => Err(Refusal::Expected {
-                    expected: "a type",
-                    at: tok.at,
-                }),
-            },
-            None => Err(Refusal::Expected {
+            Some(Token {
+                kind: Kind::Type(ty),
+                ..
+            }) => {
+                let ty = *ty;
+                self.pos += 1;
+                Ok(ty)
+            }
+            _ => Err(Refusal::Expected {
                 expected: "a type",
-                at: self.end_at,
+                at: self.current_at(),
             }),
         }
     }

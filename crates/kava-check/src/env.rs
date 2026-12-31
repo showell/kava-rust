@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use kava_lex::Position;
 use kava_parse as parse;
-use kava_vocab::{BinOp, F64Op, IntegerType, PrimaryMap, Relation, ScalarType};
+use kava_vocab::{BinOp, F64Op, IntegerType, PrimaryMap, ScalarType};
 
 use crate::ir::{ArrayRef, FuncId, GlobalId, LocalId, Var};
 use crate::refusal::Refusal;
@@ -53,45 +53,13 @@ impl Frame<'_> {
     }
 }
 
-pub(crate) fn scalar_type_of(ty: parse::ScalarType) -> ScalarType {
-    match ty {
-        parse::ScalarType::U8 => ScalarType::Int(IntegerType::U8),
-        parse::ScalarType::U32 => ScalarType::Int(IntegerType::U32),
-        parse::ScalarType::I32 => ScalarType::Int(IntegerType::I32),
-        parse::ScalarType::U64 => ScalarType::Int(IntegerType::U64),
-        parse::ScalarType::I64 => ScalarType::Int(IntegerType::I64),
-        parse::ScalarType::F64 => ScalarType::F64,
-    }
-}
-
-pub(crate) fn binop_of(op: parse::BinOp) -> BinOp {
+pub(crate) fn f64_op_of(op: BinOp, at: Position) -> Result<F64Op, Refusal> {
     match op {
-        parse::BinOp::Add => BinOp::Add,
-        parse::BinOp::Sub => BinOp::Sub,
-        parse::BinOp::Mul => BinOp::Mul,
-        parse::BinOp::Div => BinOp::Div,
-        parse::BinOp::Rem => BinOp::Rem,
-    }
-}
-
-pub(crate) fn f64_op_of(op: parse::BinOp, at: Position) -> Result<F64Op, Refusal> {
-    match op {
-        parse::BinOp::Add => Ok(F64Op::Add),
-        parse::BinOp::Sub => Ok(F64Op::Sub),
-        parse::BinOp::Mul => Ok(F64Op::Mul),
-        parse::BinOp::Div => Ok(F64Op::Div),
-        parse::BinOp::Rem => Err(Refusal::F64Remainder { at }),
-    }
-}
-
-pub(crate) fn relation_of(rel: parse::Relation) -> Relation {
-    match rel {
-        parse::Relation::Less => Relation::Less,
-        parse::Relation::LessEqual => Relation::LessEqual,
-        parse::Relation::Greater => Relation::Greater,
-        parse::Relation::GreaterEqual => Relation::GreaterEqual,
-        parse::Relation::Equal => Relation::Equal,
-        parse::Relation::NotEqual => Relation::NotEqual,
+        BinOp::Add => Ok(F64Op::Add),
+        BinOp::Sub => Ok(F64Op::Sub),
+        BinOp::Mul => Ok(F64Op::Mul),
+        BinOp::Div => Ok(F64Op::Div),
+        BinOp::Rem => Err(Refusal::F64Remainder { at }),
     }
 }
 

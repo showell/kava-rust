@@ -5,8 +5,7 @@ use kava_parse as parse;
 use kava_vocab::{IntegerType, PrimaryMap, ScalarType};
 
 use crate::env::{
-    ensure_fresh_name, expr_pos, lookup_array, relation_of, scalar_type_of, ArrayInfo, Frame,
-    FuncSig, Mutability, VarInfo,
+    ensure_fresh_name, expr_pos, lookup_array, ArrayInfo, Frame, FuncSig, Mutability, VarInfo,
 };
 use crate::expr::{check_args, check_bool, check_pair, check_val, infer_scalar_type};
 use crate::ir::{ArrayGlobalId, ArrayRef, Stmt, Var};
@@ -79,7 +78,7 @@ fn stmt_pos(stmt: &parse::Stmt) -> Position {
 fn bind_var(
     name: &str,
     name_at: Position,
-    ty: parse::ScalarType,
+    ty: ScalarType,
     value: &parse::Expr,
     mutability: Mutability,
     funcs: &BTreeMap<String, FuncSig>,
@@ -90,7 +89,6 @@ fn bind_var(
     tracker: &mut LetTracker,
 ) -> Result<Stmt, Refusal> {
     ensure_fresh_name(name, name_at, vars, arrays, funcs, allow_lib_public)?;
-    let ty = scalar_type_of(ty);
     let checked = check_val(value, ty, funcs, vars, arrays)?;
     let var = frame.mint(ty);
     if mutability == Mutability::Let {
@@ -158,7 +156,7 @@ pub(crate) fn check_stmts(
                     return Err(Refusal::ArrayOutsideTopLevel { at: *name_at });
                 }
                 ensure_fresh_name(name, *name_at, vars, arrays, funcs, allow_lib_public)?;
-                let ty = scalar_type_of(*elem_ty);
+                let ty = *elem_ty;
                 let mut checked_elems = Vec::with_capacity(elements.len());
                 for e in elements {
                     checked_elems.push(check_val(e, ty, funcs, vars, arrays)?);
@@ -375,7 +373,7 @@ pub(crate) fn check_stmts(
             } => {
                 let (ty, cl, cr) = check_pair(left, right, funcs, vars, arrays)?;
                 out.push(Stmt::Expect {
-                    rel: relation_of(*rel),
+                    rel: *rel,
                     ty,
                     left: cl,
                     right: cr,

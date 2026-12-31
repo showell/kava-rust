@@ -4,8 +4,7 @@ use kava_parse as parse;
 use kava_vocab::{PrimaryMap, ScalarType};
 
 use crate::env::{
-    ensure_fresh_name, is_reserved_name, scalar_type_of, ArrayInfo, Frame, FuncSig, Mutability,
-    ParamType, VarInfo,
+    ensure_fresh_name, is_reserved_name, ArrayInfo, Frame, FuncSig, Mutability, ParamType, VarInfo,
 };
 use crate::ir::{
     ArrayGlobalId, ArrayParamId, ArrayRef, CheckedProgram, FuncDef, FuncId, GlobalId, LocalId,
@@ -75,15 +74,15 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                 }
                 let id = func_table.push(());
                 let ret_ty = match f.ret_ty {
-                    parse::ReturnType::Scalar(t) => Some(scalar_type_of(t)),
+                    parse::ReturnType::Scalar(t) => Some(t),
                     parse::ReturnType::Void => None,
                 };
                 let params = f
                     .params
                     .iter()
                     .map(|p| match p.ty {
-                        parse::TypeSpec::Scalar(t) => ParamType::Scalar(scalar_type_of(t)),
-                        parse::TypeSpec::Array(t) => ParamType::Array(scalar_type_of(t)),
+                        parse::TypeSpec::Scalar(t) => ParamType::Scalar(t),
+                        parse::TypeSpec::Array(t) => ParamType::Array(t),
                     })
                     .collect();
                 func_names.insert(f.name.clone(), FuncSig { id, params, ret_ty });
@@ -108,8 +107,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                         is_lib,
                     )?;
                     match p.ty {
-                        parse::TypeSpec::Scalar(t) => {
-                            let ty = scalar_type_of(t);
+                        parse::TypeSpec::Scalar(ty) => {
                             let id = locals.push(ty);
                             param_slots.push(ParamSlot::Scalar(id));
                             local_vars.insert(
@@ -121,14 +119,14 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                                 },
                             );
                         }
-                        parse::TypeSpec::Array(t) => {
+                        parse::TypeSpec::Array(elem_ty) => {
                             let id = array_params_map.push(());
                             param_slots.push(ParamSlot::Array(id));
                             func_arrays.insert(
                                 p.name.clone(),
                                 ArrayInfo {
                                     reference: ArrayRef::Param(id),
-                                    elem_ty: scalar_type_of(t),
+                                    elem_ty,
                                 },
                             );
                         }

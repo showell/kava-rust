@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use kava_vocab::{IntegerType, ScalarType};
+
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub struct Position {
     pub line: usize,
@@ -125,29 +127,6 @@ impl F64Literal {
     }
 }
 
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
-pub enum TypeWord {
-    U8,
-    U32,
-    I32,
-    U64,
-    I64,
-    F64,
-}
-
-impl TypeWord {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            TypeWord::U8 => "u8",
-            TypeWord::U32 => "u32",
-            TypeWord::I32 => "i32",
-            TypeWord::U64 => "u64",
-            TypeWord::I64 => "i64",
-            TypeWord::F64 => "f64",
-        }
-    }
-}
-
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum Kind {
     Let,
@@ -161,7 +140,7 @@ pub enum Kind {
     Else,
     Expect,
     Void,
-    Type(TypeWord),
+    Type(ScalarType),
     Name(String),
     Integer(Magnitude),
     F64(F64Literal),
@@ -318,12 +297,12 @@ fn word(spelling: &[u8], at: Position) -> Result<Kind, Refusal> {
         b"not" => Err(Refusal::UnbuiltWord(Unbuilt::Not, at)),
         b"expect" => Ok(Kind::Expect),
         b"void" => Ok(Kind::Void),
-        b"u8" => Ok(Kind::Type(TypeWord::U8)),
-        b"u32" => Ok(Kind::Type(TypeWord::U32)),
-        b"u64" => Ok(Kind::Type(TypeWord::U64)),
-        b"i32" => Ok(Kind::Type(TypeWord::I32)),
-        b"i64" => Ok(Kind::Type(TypeWord::I64)),
-        b"f64" => Ok(Kind::Type(TypeWord::F64)),
+        b"u8" => Ok(Kind::Type(ScalarType::Int(IntegerType::U8))),
+        b"u32" => Ok(Kind::Type(ScalarType::Int(IntegerType::U32))),
+        b"u64" => Ok(Kind::Type(ScalarType::Int(IntegerType::U64))),
+        b"i32" => Ok(Kind::Type(ScalarType::Int(IntegerType::I32))),
+        b"i64" => Ok(Kind::Type(ScalarType::Int(IntegerType::I64))),
+        b"f64" => Ok(Kind::Type(ScalarType::F64)),
         _ => {
             // is_word guarantees ASCII bytes.
             let owned = String::from_utf8(spelling.to_vec()).expect("word bytes are ASCII");

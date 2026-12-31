@@ -4,8 +4,7 @@ mod ast;
 mod parser;
 
 pub use ast::{
-    BinOp, Expr, FuncDef, Param, Program, Refusal, Relation, ReturnType, ScalarType, Stmt,
-    TopItem, TypeSpec,
+    Expr, FuncDef, Param, Program, Refusal, ReturnType, Stmt, TopItem, TypeSpec,
 };
 use kava_lex::Tokens;
 
