@@ -60,15 +60,15 @@ fn emit_bounds_check_narrow(code: &mut Vec<u8>, ty: IntegerType, dst: u32) {
     }
 }
 
-pub(crate) fn emit_binary(
-    code: &mut Vec<u8>,
-    op: BinOp,
-    ty: IntegerType,
-    overflow: OverflowCheck,
-    dst: u32,
-    li: u32,
-    ri: u32,
-) {
+#[derive(Copy, Clone)]
+pub(crate) struct BinaryOp {
+    pub(crate) op: BinOp,
+    pub(crate) ty: IntegerType,
+    pub(crate) overflow: OverflowCheck,
+}
+
+pub(crate) fn emit_binary(code: &mut Vec<u8>, bin: BinaryOp, dst: u32, li: u32, ri: u32) {
+    let BinaryOp { op, ty, overflow } = bin;
     let fast_opcode = match (overflow, op) {
         (OverflowCheck::Proven, BinOp::Add) => Some(0x7c), // i64.add
         (OverflowCheck::Proven, BinOp::Sub) => Some(0x7d), // i64.sub

@@ -25,6 +25,16 @@ impl Interval {
     }
 }
 
+struct LoopMutations<'a> {
+    mutated: &'a BTreeSet<Var>,
+    has_call: bool,
+}
+
+struct RangeEnv<'a> {
+    vals: &'a BTreeMap<ValueId, Interval>,
+    vars: &'a BTreeMap<Var, Interval>,
+}
+
 /// Detects a monotonic `ForRange`-style induction variable:
 /// - `cond` is `cur < hi` (signed or unsigned integer) where `cur` is loaded in `cond_stmts`
 /// - `cur` is not written in `cond_stmts` and written only at the very end of `body`
@@ -35,11 +45,13 @@ fn detect_for_range_bound(
     cond_stmts: &[Stmt],
     cond: &Cond,
     body: &[Stmt],
-    ranges: &BTreeMap<ValueId, Interval>,
-    var_ranges: &BTreeMap<Var, Interval>,
-    mutated: &BTreeSet<Var>,
-    has_call: bool,
+    env: RangeEnv<'_>,
+    loop_muts: LoopMutations<'_>,
 ) -> Option<(Var, Interval)> {
+    let ranges = env.vals;
+    let var_ranges = env.vars;
+    let mutated = loop_muts.mutated;
+    let has_call = loop_muts.has_call;
     let Cond::Compare {
         rel: Relation::Less,
         ty: ScalarType::Int(_),
@@ -389,10 +401,14 @@ fn analyze_stmts(
                     cond_stmts,
                     cond,
                     body,
-                    ranges,
-                    var_ranges,
-                    &mutated,
-                    has_call,
+                    RangeEnv {
+                        vals: ranges,
+                        vars: var_ranges,
+                    },
+                    LoopMutations {
+                        mutated: &mutated,
+                        has_call,
+                    },
                 );
                 for v in &mutated {
                     var_ranges.remove(v);

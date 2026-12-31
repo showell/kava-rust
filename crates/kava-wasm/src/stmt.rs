@@ -9,7 +9,7 @@ use kava_vocab::{
     I64_MIN_F64, I64_UPPER_F64,
 };
 
-use crate::arith::{compare_opcode, emit_binary};
+use crate::arith::{compare_opcode, emit_binary, BinaryOp};
 use crate::leb::{
     call, f64_const, global_get, global_set, i32_const, i32_store, i64_const, leb_u32, local_get,
     local_set, VOID,
@@ -333,16 +333,33 @@ fn emit_cond(code: &mut Vec<u8>, cond: &Cond, ctx: &EmitCtx<'_>) {
     }
 }
 
+#[derive(Copy, Clone)]
+struct LoopScope<'a> {
+    guard: Option<&'a LoopGuard>,
+    allow_versioning: bool,
+}
+
+struct WhileParts<'a> {
+    cond_stmts: &'a [Stmt],
+    cond: &'a Cond,
+    body: &'a [Stmt],
+    facts: &'a kava_lower::LoopFacts,
+}
+
 fn emit_while_loop(
     code: &mut Vec<u8>,
-    cond_stmts: &[Stmt],
-    cond: &Cond,
-    body: &[Stmt],
-    facts: &kava_lower::LoopFacts,
-    guard: Option<&LoopGuard>,
-    allow_versioning: bool,
+    parts: WhileParts<'_>,
+    scope: LoopScope<'_>,
     ctx: &mut EmitCtx<'_>,
 ) {
+    let WhileParts {
+        cond_stmts,
+        cond,
+        body,
+        facts,
+    } = parts;
+    let guard = scope.guard;
+    let allow_versioning = scope.allow_versioning;
     let mut saved: Vec<(ArrayRef, Option<(u32, Option<u32>)>)> = Vec::new();
     for u in &facts.stable_arrays {
         let guarded = guard.is_some_and(|g| g.elides_len_hoist(u.array));
@@ -379,12 +396,20 @@ fn emit_while_loop(
         Some(LoopGuard::ArrayLen(_)) => None,
         other => other,
     };
-    emit_stmts_with(code, cond_stmts, cond_guard, allow_versioning, ctx);
+    emit_stmts_with(
+        code,
+        cond_stmts,
+        LoopScope {
+            guard: cond_guard,
+            allow_versioning,
+        },
+        ctx,
+    );
     emit_cond(code, cond, ctx);
     code.push(0x45);
     code.push(0x0d);
     leb_u32(code, 1);
-    emit_stmts_with(code, body, guard, allow_versioning, ctx);
+    emit_stmts_with(code, body, scope, ctx);
     code.push(0x0c);
     leb_u32(code, 0);
     code.push(0x0b);
@@ -403,16 +428,25 @@ fn emit_while_loop(
 }
 
 pub(crate) fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'_>) {
-    emit_stmts_with(code, stmts, None, true, ctx);
+    emit_stmts_with(
+        code,
+        stmts,
+        LoopScope {
+            guard: None,
+            allow_versioning: true,
+        },
+        ctx,
+    );
 }
 
 fn emit_stmts_with(
     code: &mut Vec<u8>,
     stmts: &[Stmt],
-    guard: Option<&LoopGuard>,
-    allow_versioning: bool,
+    scope: LoopScope<'_>,
     ctx: &mut EmitCtx<'_>,
 ) {
+    let guard = scope.guard;
+    let allow_versioning = scope.allow_versioning;
     for stmt in stmts {
         match stmt {
             Stmt::Def(id, op) => {
@@ -498,7 +532,17 @@ fn emit_stmts_with(
                     } => {
                         let li = ctx.val_loc(*left);
                         let ri = ctx.val_loc(*right);
-                        emit_binary(code, *op, *ty, *overflow, dst, li, ri);
+                        emit_binary(
+                            code,
+                            BinaryOp {
+                                op: *op,
+                                ty: *ty,
+                                overflow: *overflow,
+                            },
+                            dst,
+                            li,
+                            ri,
+                        );
                     }
                     Op::F64Binary { op, left, right } => {
                         local_get(code, ctx.val_loc(*left));
@@ -671,8 +715,8 @@ fn emit_stmts_with(
             } => {
                 let dst_local = ctx.val_loc(*dst);
                 if is_pure_select_arm(then_stmts) && is_pure_select_arm(else_stmts) {
-                    emit_stmts_with(code, then_stmts, guard, allow_versioning, ctx);
-                    emit_stmts_with(code, else_stmts, guard, allow_versioning, ctx);
+                    emit_stmts_with(code, then_stmts, scope, ctx);
+                    emit_stmts_with(code, else_stmts, scope, ctx);
                     local_get(code, ctx.val_loc(*then_result));
                     local_get(code, ctx.val_loc(*else_result));
                     emit_cond(code, cond, ctx);
@@ -682,11 +726,11 @@ fn emit_stmts_with(
                     emit_cond(code, cond, ctx);
                     code.push(0x04);
                     code.push(VOID);
-                    emit_stmts_with(code, then_stmts, guard, allow_versioning, ctx);
+                    emit_stmts_with(code, then_stmts, scope, ctx);
                     local_get(code, ctx.val_loc(*then_result));
                     local_set(code, dst_local);
                     code.push(0x05);
-                    emit_stmts_with(code, else_stmts, guard, allow_versioning, ctx);
+                    emit_stmts_with(code, else_stmts, scope, ctx);
                     local_get(code, ctx.val_loc(*else_result));
                     local_set(code, dst_local);
                     code.push(0x0b);
@@ -700,9 +744,9 @@ fn emit_stmts_with(
                 emit_cond(code, cond, ctx);
                 code.push(0x04);
                 code.push(VOID);
-                emit_stmts_with(code, then_stmts, guard, allow_versioning, ctx);
+                emit_stmts_with(code, then_stmts, scope, ctx);
                 code.push(0x05);
-                emit_stmts_with(code, else_stmts, guard, allow_versioning, ctx);
+                emit_stmts_with(code, else_stmts, scope, ctx);
                 code.push(0x0b);
             }
             Stmt::While {
@@ -711,6 +755,12 @@ fn emit_stmts_with(
                 body,
                 facts,
             } => {
+                let parts = WhileParts {
+                    cond_stmts,
+                    cond,
+                    body,
+                    facts,
+                };
                 if allow_versioning {
                     if let Some(loop_guard) = &facts.guard {
                         match loop_guard {
@@ -743,30 +793,33 @@ fn emit_stmts_with(
                         code.push(VOID);
                         emit_while_loop(
                             code,
-                            cond_stmts,
-                            cond,
-                            body,
-                            facts,
-                            Some(loop_guard),
-                            false,
+                            WhileParts {
+                                cond_stmts,
+                                cond,
+                                body,
+                                facts,
+                            },
+                            LoopScope {
+                                guard: Some(loop_guard),
+                                allow_versioning: false,
+                            },
                             ctx,
                         );
                         code.push(0x05);
-                        emit_while_loop(code, cond_stmts, cond, body, facts, guard, false, ctx);
+                        emit_while_loop(
+                            code,
+                            parts,
+                            LoopScope {
+                                guard,
+                                allow_versioning: false,
+                            },
+                            ctx,
+                        );
                         code.push(0x0b);
                         continue;
                     }
                 }
-                emit_while_loop(
-                    code,
-                    cond_stmts,
-                    cond,
-                    body,
-                    facts,
-                    guard,
-                    allow_versioning,
-                    ctx,
-                );
+                emit_while_loop(code, parts, scope, ctx);
             }
             Stmt::Expect {
                 rel,

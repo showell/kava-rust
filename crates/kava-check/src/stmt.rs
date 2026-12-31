@@ -112,16 +112,7 @@ impl CheckCtx<'_> {
     }
 
     fn ensure_fresh(&self, name: &str, at: Position) -> Result<(), Refusal> {
-        ensure_fresh_name(
-            name,
-            at,
-            self.vars,
-            self.arrays,
-            self.funcs,
-            self.enums,
-            self.records,
-            self.allow_lib_public,
-        )
+        ensure_fresh_name(name, at, self.env(), self.allow_lib_public)
     }
 
     fn bind_var(

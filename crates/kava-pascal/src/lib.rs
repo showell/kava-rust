@@ -299,27 +299,35 @@ fn op_text(op: &Op, enum_str_bases: &[Option<usize>]) -> String {
     }
 }
 
+#[derive(Copy, Clone)]
+enum EnumPrintMode {
+    Diagnostic,
+    Write,
+    WriteLn,
+}
+
 fn emit_enum_text(
     out: &mut String,
     indent: &str,
     val: ValueId,
-    enum_idx: u32,
-    diagnostic: bool,
-    newline: bool,
-    enum_tables: &[Vec<String>],
+    table: &[String],
+    mode: EnumPrintMode,
 ) {
-    let table = &enum_tables[enum_idx as usize];
     assert!(!table.is_empty(), "enum table must have at least one variant");
     let inner = format!("{indent}  ");
     writeln!(out, "{indent}case {} of", temp_name(val)).expect("write");
     for (tag, name) in table.iter().enumerate() {
         let lit = pascal_string(name);
-        if diagnostic {
-            writeln!(out, "{inner}{tag}: Diagnostic_text({lit});").expect("write");
-        } else if newline {
-            writeln!(out, "{inner}{tag}: WriteLn({lit});").expect("write");
-        } else {
-            writeln!(out, "{inner}{tag}: Write({lit});").expect("write");
+        match mode {
+            EnumPrintMode::Diagnostic => {
+                writeln!(out, "{inner}{tag}: Diagnostic_text({lit});").expect("write");
+            }
+            EnumPrintMode::WriteLn => {
+                writeln!(out, "{inner}{tag}: WriteLn({lit});").expect("write");
+            }
+            EnumPrintMode::Write => {
+                writeln!(out, "{inner}{tag}: Write({lit});").expect("write");
+            }
         }
     }
     writeln!(out, "{indent}end;").expect("write");
@@ -470,9 +478,21 @@ fn emit_stmts(
                         writeln!(out, "{inner}{diag}({});", temp_name(*right)).expect("write");
                     }
                     ValueFmt::Enum(idx) => {
-                        emit_enum_text(out, &inner, *left, idx, true, false, enum_tables);
+                        emit_enum_text(
+                            out,
+                            &inner,
+                            *left,
+                            &enum_tables[idx as usize],
+                            EnumPrintMode::Diagnostic,
+                        );
                         writeln!(out, "{inner}Diagnostic_text({});", pascal_string(rel.expect_middle())).expect("write");
-                        emit_enum_text(out, &inner, *right, idx, true, false, enum_tables);
+                        emit_enum_text(
+                            out,
+                            &inner,
+                            *right,
+                            &enum_tables[idx as usize],
+                            EnumPrintMode::Diagnostic,
+                        );
                     }
                     ValueFmt::String => {
                         writeln!(out, "{inner}Diagnostic_string({});", temp_name(*left)).expect("write");
@@ -526,7 +546,12 @@ fn emit_stmts(
                     .expect("write");
                 }
                 ValueFmt::Enum(idx) => {
-                    emit_enum_text(out, indent, *value, idx, false, *newline, enum_tables);
+                    let mode = if *newline {
+                        EnumPrintMode::WriteLn
+                    } else {
+                        EnumPrintMode::Write
+                    };
+                    emit_enum_text(out, indent, *value, &enum_tables[idx as usize], mode);
                 }
                 ValueFmt::String => {
                     let suffix = if *newline { "_newline" } else { "" };

@@ -61,16 +61,16 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                         at: e.name_at,
                     });
                 }
-                ensure_fresh_name(
-                    &e.name,
-                    e.name_at,
-                    &global_vars,
-                    &global_arrays,
-                    &func_names,
-                    &enum_names,
-                    &record_names,
-                    is_lib,
-                )?;
+                let env = ExprEnv {
+                    funcs: &func_names,
+                    enums: &enum_names,
+                    enum_defs: &enum_defs,
+                    records: &record_names,
+                    record_defs: &record_defs,
+                    vars: &global_vars,
+                    arrays: &global_arrays,
+                };
+                ensure_fresh_name(&e.name, e.name_at, env, is_lib)?;
                 if e.variants.len() > 256 {
                     return Err(Refusal::TooManyVariants {
                         enum_name: e.name.clone(),
@@ -102,16 +102,6 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                         at: r.name_at,
                     });
                 }
-                ensure_fresh_name(
-                    &r.name,
-                    r.name_at,
-                    &global_vars,
-                    &global_arrays,
-                    &func_names,
-                    &enum_names,
-                    &record_names,
-                    is_lib,
-                )?;
                 let resolve_env = ExprEnv {
                     funcs: &func_names,
                     enums: &enum_names,
@@ -121,6 +111,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                     vars: &global_vars,
                     arrays: &global_arrays,
                 };
+                ensure_fresh_name(&r.name, r.name_at, resolve_env, is_lib)?;
                 let mut seen = BTreeSet::new();
                 let mut fields = Vec::with_capacity(r.fields.len());
                 let mut leaves: usize = 0;
@@ -189,16 +180,6 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                         at: f.name_at,
                     });
                 }
-                ensure_fresh_name(
-                    &f.name,
-                    f.name_at,
-                    &global_vars,
-                    &global_arrays,
-                    &func_names,
-                    &enum_names,
-                    &record_names,
-                    is_lib,
-                )?;
                 let resolve_env = ExprEnv {
                     funcs: &func_names,
                     enums: &enum_names,
@@ -208,6 +189,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                     vars: &global_vars,
                     arrays: &global_arrays,
                 };
+                ensure_fresh_name(&f.name, f.name_at, resolve_env, is_lib)?;
                 let ret_ty = match &f.ret_ty {
                     parse::ReturnType::Value(t) => Some(resolve_env.resolve_type(t)?),
                     parse::ReturnType::Void => None,
@@ -251,16 +233,16 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                 let mut func_arrays = global_arrays.clone();
                 let mut param_slots = Vec::with_capacity(f.params.len());
                 for (p, &param_ty) in f.params.iter().zip(&params) {
-                    ensure_fresh_name(
-                        &p.name,
-                        p.at,
-                        &local_vars,
-                        &func_arrays,
-                        &func_names,
-                        &enum_names,
-                        &record_names,
-                        is_lib,
-                    )?;
+                    let param_env = ExprEnv {
+                        funcs: &func_names,
+                        enums: &enum_names,
+                        enum_defs: &enum_defs,
+                        records: &record_names,
+                        record_defs: &record_defs,
+                        vars: &local_vars,
+                        arrays: &func_arrays,
+                    };
+                    ensure_fresh_name(&p.name, p.at, param_env, is_lib)?;
                     match param_ty {
                         ParamType::Scalar(ty) => {
                             let id = locals.push(ty);

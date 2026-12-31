@@ -251,18 +251,14 @@ pub(crate) fn is_reserved_name(name: &str) -> bool {
 pub(crate) fn ensure_fresh_name(
     name: &str,
     at: Position,
-    vars: &BTreeMap<String, VarInfo>,
-    arrays: &BTreeMap<String, ArrayInfo>,
-    funcs: &BTreeMap<String, FuncSig>,
-    enums: &BTreeMap<String, EnumId>,
-    records: &BTreeMap<String, RecordId>,
+    env: ExprEnv<'_>,
     allow_lib_public: bool,
 ) -> Result<(), Refusal> {
-    if vars.contains_key(name)
-        || arrays.contains_key(name)
-        || funcs.contains_key(name)
-        || enums.contains_key(name)
-        || records.contains_key(name)
+    if env.vars.contains_key(name)
+        || env.arrays.contains_key(name)
+        || env.funcs.contains_key(name)
+        || env.enums.contains_key(name)
+        || env.records.contains_key(name)
         || (!allow_lib_public && is_reserved_name(name))
     {
         return Err(Refusal::DuplicateName {

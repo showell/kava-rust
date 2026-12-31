@@ -375,7 +375,7 @@ pub(crate) fn link_if_used(program: &parse::Program) -> Option<(parse::Program, 
         }
     }
 
-    let mut keep_items: BTreeSet<usize> = BTreeSet::new();
+    let mut keep_items = vec![false; lib.items.len()];
     let mut work_vars: Vec<String> = PUBLIC_VARS
         .iter()
         .filter(|&&n| user_vars.contains(n))
@@ -390,7 +390,8 @@ pub(crate) fn link_if_used(program: &parse::Program) -> Option<(parse::Program, 
     while !work_vars.is_empty() || !work_funcs.is_empty() {
         while let Some(v) = work_vars.pop() {
             if let Some(&idx) = const_index.get(&v) {
-                if keep_items.insert(idx) {
+                if !keep_items[idx] {
+                    keep_items[idx] = true;
                     if let parse::TopItem::Stmt(s) = &lib.items[idx] {
                         let mut rv = BTreeSet::new();
                         let mut rf = BTreeSet::new();
@@ -403,7 +404,8 @@ pub(crate) fn link_if_used(program: &parse::Program) -> Option<(parse::Program, 
         }
         while let Some(fn_name) = work_funcs.pop() {
             if let Some(&idx) = func_index.get(&fn_name) {
-                if keep_items.insert(idx) {
+                if !keep_items[idx] {
+                    keep_items[idx] = true;
                     if let parse::TopItem::Func(f) = &lib.items[idx] {
                         let mut rv = BTreeSet::new();
                         let mut rf = BTreeSet::new();
@@ -418,7 +420,12 @@ pub(crate) fn link_if_used(program: &parse::Program) -> Option<(parse::Program, 
         }
     }
 
-    let mut items: Vec<parse::TopItem> = keep_items.into_iter().map(|i| lib.items[i].clone()).collect();
+    let mut items: Vec<parse::TopItem> = lib
+        .items
+        .iter()
+        .enumerate()
+        .filter_map(|(i, item)| keep_items[i].then(|| item.clone()))
+        .collect();
     let lib_count = items.len();
     items.extend(program.items.iter().cloned());
     Some((parse::Program { items }, lib_count))

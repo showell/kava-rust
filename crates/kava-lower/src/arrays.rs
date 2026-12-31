@@ -263,7 +263,6 @@ fn apply_mutations(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn simplify_block(
     stmts: Vec<Stmt>,
     fixed_lens: &BTreeMap<ArrayGlobalId, usize>,
