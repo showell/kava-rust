@@ -1,8 +1,12 @@
+use std::collections::BTreeSet;
+
 use kava_lower::{
     ArrayGlobalId, ArrayParamId, ArrayRef, Cond, FuncId, LocalId, LowerArg, LowerFunc,
     LowerProgram, Op, ParamSlot, Stmt, ValueFmt, ValueId, Var,
 };
 use kava_vocab::{BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType};
+
+use crate::validate::validate_program;
 
 const MAGIC: &[u8; 4] = b"KRVM";
 const VERSION: u8 = 13;
@@ -607,7 +611,7 @@ impl<'a> Reader<'a> {
         if depth > MAX_NESTING {
             return Err(DecodeError { at_byte: self.pos });
         }
-        let count = self.read_count(1)?;
+        let count = self.read_count(2)?;
         let mut out = Vec::with_capacity(count);
         for _ in 0..count {
             let tag_at = self.pos;
@@ -701,248 +705,6 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// True when a `ValueId` of type `from` can flow into a slot/operand of type `to`
-/// (exact match or kava's zero-cost integer widening).
-fn can_assign(from: ScalarType, to: ScalarType) -> bool {
-    if from == to {
-        return true;
-    }
-    matches!(
-        (from, to),
-        (
-            ScalarType::Int(IntegerType::U8),
-            ScalarType::Int(
-                IntegerType::U32 | IntegerType::I32 | IntegerType::U64 | IntegerType::I64
-            )
-        ) | (
-            ScalarType::Int(IntegerType::U32),
-            ScalarType::Int(IntegerType::U64 | IntegerType::I64)
-        ) | (
-            ScalarType::Int(IntegerType::I32),
-            ScalarType::Int(IntegerType::I64)
-        )
-    )
-}
-
-struct ValidateCtx<'a> {
-    global_types: &'a [ScalarType],
-    local_types: &'a [ScalarType],
-    value_types: &'a [ScalarType],
-    funcs: &'a [LowerFunc],
-    /// `None` in `main` (returns forbidden); `Some(ret_ty)` inside a function.
-    func_ret_ty: Option<Option<ScalarType>>,
-    at_byte: usize,
-}
-
-impl<'a> ValidateCtx<'a> {
-    fn err(&self) -> DecodeError {
-        DecodeError {
-            at_byte: self.at_byte,
-        }
-    }
-
-    fn val_ty(&self, v: ValueId) -> ScalarType {
-        self.value_types[v.index()]
-    }
-
-    fn var_ty(&self, var: Var) -> ScalarType {
-        match var {
-            Var::Global(g) => self.global_types[g.index()],
-            Var::Local(l) => self.local_types[l.index()],
-        }
-    }
-
-    fn check_val(&self, v: ValueId, want: ScalarType) -> Result<(), DecodeError> {
-        if can_assign(self.val_ty(v), want) {
-            Ok(())
-        } else {
-            Err(self.err())
-        }
-    }
-
-    fn check_cond(&self, cond: &Cond) -> Result<(), DecodeError> {
-        let Cond::Compare {
-            ty, left, right, ..
-        } = *cond;
-        self.check_val(left, ty)?;
-        self.check_val(right, ty)
-    }
-
-    fn check_call(
-        &self,
-        func: FuncId,
-        args: &[LowerArg],
-        dst: Option<ValueId>,
-    ) -> Result<(), DecodeError> {
-        let f = &self.funcs[func.index()];
-        match (dst, f.ret_ty) {
-            (Some(v), Some(rt)) => self.check_val(v, rt)?,
-            (None, None) => {}
-            _ => return Err(self.err()),
-        }
-        if args.len() != f.params.len() {
-            return Err(self.err());
-        }
-        for (slot, arg) in f.params.iter().zip(args) {
-            match (slot, arg) {
-                (ParamSlot::Scalar(local), LowerArg::Scalar(v)) => {
-                    self.check_val(*v, f.local_types[local.index()])?;
-                }
-                (ParamSlot::Array(_), LowerArg::ArrayHandle(v)) => {
-                    self.check_val(*v, ScalarType::Int(IntegerType::U64))?;
-                }
-                _ => return Err(self.err()),
-            }
-        }
-        Ok(())
-    }
-
-    fn validate_stmts(&self, stmts: &[Stmt]) -> Result<(), DecodeError> {
-        let i64_ty = ScalarType::Int(IntegerType::I64);
-        let u64_ty = ScalarType::Int(IntegerType::U64);
-        for s in stmts {
-            match s {
-                Stmt::Def(v, op) => match op {
-                    Op::ConstBits(_) => {}
-                    Op::LoadVar(var) => {
-                        if !can_assign(self.var_ty(*var), self.val_ty(*v)) {
-                            return Err(self.err());
-                        }
-                    }
-                    Op::Binary {
-                        ty, left, right, ..
-                    } => {
-                        let it = ScalarType::Int(*ty);
-                        if self.val_ty(*v) != it {
-                            return Err(self.err());
-                        }
-                        self.check_val(*left, it)?;
-                        self.check_val(*right, it)?;
-                    }
-                    Op::F64Binary { left, right, .. } => {
-                        if self.val_ty(*v) != ScalarType::F64 {
-                            return Err(self.err());
-                        }
-                        self.check_val(*left, ScalarType::F64)?;
-                        self.check_val(*right, ScalarType::F64)?;
-                    }
-                    Op::F64Negate(x) | Op::Sqrt(x) => {
-                        if self.val_ty(*v) != ScalarType::F64 {
-                            return Err(self.err());
-                        }
-                        self.check_val(*x, ScalarType::F64)?;
-                    }
-                    Op::ToF64 { from, value } => {
-                        if self.val_ty(*v) != ScalarType::F64 {
-                            return Err(self.err());
-                        }
-                        self.check_val(*value, ScalarType::Int(*from))?;
-                    }
-                    Op::RoundToI64 { value, .. } => {
-                        if self.val_ty(*v) != i64_ty {
-                            return Err(self.err());
-                        }
-                        self.check_val(*value, ScalarType::F64)?;
-                    }
-                    Op::ArrayGet { elem_ty, index, .. } => {
-                        if self.val_ty(*v) != *elem_ty {
-                            return Err(self.err());
-                        }
-                        self.check_val(*index, i64_ty)?;
-                    }
-                    Op::ArrayLen(_) => {
-                        if self.val_ty(*v) != i64_ty {
-                            return Err(self.err());
-                        }
-                    }
-                    Op::ArrayHandle(_) => {
-                        if self.val_ty(*v) != u64_ty {
-                            return Err(self.err());
-                        }
-                    }
-                    Op::Call { func, args } => self.check_call(*func, args, Some(*v))?,
-                },
-                Stmt::InitArray {
-                    elem_ty, elements, ..
-                } => {
-                    for &e in elements {
-                        self.check_val(e, *elem_ty)?;
-                    }
-                }
-                Stmt::ArraySet {
-                    elem_ty,
-                    index,
-                    value,
-                    ..
-                } => {
-                    self.check_val(*index, i64_ty)?;
-                    self.check_val(*value, *elem_ty)?;
-                }
-                Stmt::ArrayPush { elem_ty, value, .. } => {
-                    self.check_val(*value, *elem_ty)?;
-                }
-                Stmt::IfElse {
-                    cond,
-                    then_stmts,
-                    then_result,
-                    else_stmts,
-                    else_result,
-                    dst,
-                } => {
-                    self.check_cond(cond)?;
-                    self.validate_stmts(then_stmts)?;
-                    self.validate_stmts(else_stmts)?;
-                    let dst_ty = self.val_ty(*dst);
-                    self.check_val(*then_result, dst_ty)?;
-                    self.check_val(*else_result, dst_ty)?;
-                }
-                Stmt::IfStmt {
-                    cond,
-                    then_stmts,
-                    else_stmts,
-                } => {
-                    self.check_cond(cond)?;
-                    self.validate_stmts(then_stmts)?;
-                    self.validate_stmts(else_stmts)?;
-                }
-                Stmt::While {
-                    cond_stmts,
-                    cond,
-                    body,
-                    ..
-                } => {
-                    self.validate_stmts(cond_stmts)?;
-                    self.check_cond(cond)?;
-                    self.validate_stmts(body)?;
-                }
-                Stmt::Expect {
-                    fmt, left, right, ..
-                } => {
-                    let ty = fmt.scalar_type();
-                    self.check_val(*left, ty)?;
-                    self.check_val(*right, ty)?;
-                }
-                Stmt::StoreVar(var, val) => {
-                    self.check_val(*val, self.var_ty(*var))?;
-                }
-                Stmt::Return(val) => match (self.func_ret_ty, *val) {
-                    (Some(Some(rt)), Some(v)) => self.check_val(v, rt)?,
-                    (Some(None), None) => {}
-                    _ => return Err(self.err()),
-                },
-                Stmt::CallVoid { func, args } => self.check_call(*func, args, None)?,
-                Stmt::Print { fmt, value, .. } => self.check_val(*value, fmt.scalar_type())?,
-                Stmt::Line { x1, y1, x2, y2 } => {
-                    for &v in [x1, y1, x2, y2].iter() {
-                        self.check_val(*v, ScalarType::F64)?;
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
 pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
     const MAX_SLOTS: usize = 1_000_000;
     if bytes.len() < 4 || &bytes[0..4] != MAGIC {
@@ -952,7 +714,11 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
     if reader.byte()? != VERSION {
         return Err(DecodeError { at_byte: 4 });
     }
-    let enum_count = reader.read_count(4)?;
+    let e_at = reader.pos;
+    let enum_count = reader.read_count(8)?;
+    if enum_count > MAX_SLOTS {
+        return Err(DecodeError { at_byte: e_at });
+    }
     let mut enum_tables = Vec::with_capacity(enum_count);
     for _ in 0..enum_count {
         let v_at = reader.pos;
@@ -961,11 +727,19 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
             return Err(DecodeError { at_byte: v_at });
         }
         let mut variants = Vec::with_capacity(vcount);
+        let mut seen = BTreeSet::new();
         for _ in 0..vcount {
             let s_at = reader.pos;
             let slen = reader.read_count(1)?;
+            if slen == 0 {
+                return Err(DecodeError { at_byte: s_at });
+            }
             let slice = reader.slice(slen)?;
-            let name = String::from_utf8(slice.to_vec()).map_err(|_| DecodeError { at_byte: s_at })?;
+            let name =
+                String::from_utf8(slice.to_vec()).map_err(|_| DecodeError { at_byte: s_at })?;
+            if !seen.insert(name.clone()) {
+                return Err(DecodeError { at_byte: s_at });
+            }
             variants.push(name);
         }
         enum_tables.push(variants);
@@ -1067,32 +841,14 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
             at_byte: reader.pos,
         });
     }
-    for func in &funcs {
-        let vctx = ValidateCtx {
-            global_types: &global_types,
-            local_types: &func.local_types,
-            value_types: &func.value_types,
-            funcs: &funcs,
-            func_ret_ty: Some(func.ret_ty),
-            at_byte: bytes.len(),
-        };
-        vctx.validate_stmts(&func.body)?;
-    }
-    let main_vctx = ValidateCtx {
-        global_types: &global_types,
-        local_types: &[],
-        value_types: &main_value_types,
-        funcs: &funcs,
-        func_ret_ty: None,
-        at_byte: bytes.len(),
-    };
-    main_vctx.validate_stmts(&stmts)?;
-    Ok(LowerProgram {
+    let program = LowerProgram {
         enum_tables,
         global_types,
         array_count: arrays,
         funcs,
         main_value_types,
         stmts,
-    })
+    };
+    validate_program(&program, bytes.len())?;
+    Ok(program)
 }

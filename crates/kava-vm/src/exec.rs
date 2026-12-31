@@ -53,7 +53,7 @@ fn format_fmt(fmt: ValueFmt, bits: u64, enum_tables: &[Vec<String>]) -> String {
         ValueFmt::Scalar(ty) => format_value(ty, bits),
         ValueFmt::Enum(idx) => enum_tables
             .get(idx as usize)
-            .and_then(|t| t.get(bits as usize))
+            .and_then(|t| usize::try_from(bits).ok().and_then(|i| t.get(i)))
             .cloned()
             .unwrap_or_else(|| format!("<enum {idx}:{bits}>")),
     }

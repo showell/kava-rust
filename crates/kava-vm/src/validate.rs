@@ -1,0 +1,289 @@
+use kava_lower::{Cond, FuncId, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, ValueId, Var};
+use kava_vocab::{Id, IntegerType, ScalarType};
+
+use crate::codec::DecodeError;
+
+/// True when a `ValueId` of type `from` can flow into a slot/operand of type `to`
+/// (exact match or kava's zero-cost integer widening).
+fn can_assign(from: ScalarType, to: ScalarType) -> bool {
+    if from == to {
+        return true;
+    }
+    matches!(
+        (from, to),
+        (
+            ScalarType::Int(IntegerType::U8),
+            ScalarType::Int(
+                IntegerType::U32 | IntegerType::I32 | IntegerType::U64 | IntegerType::I64
+            )
+        ) | (
+            ScalarType::Int(IntegerType::U32),
+            ScalarType::Int(IntegerType::U64 | IntegerType::I64)
+        ) | (
+            ScalarType::Int(IntegerType::I32),
+            ScalarType::Int(IntegerType::I64)
+        )
+    )
+}
+
+fn fits_scalar_bits(ty: ScalarType, bits: u64) -> bool {
+    match ty {
+        ScalarType::Int(IntegerType::U8) => bits <= u64::from(u8::MAX),
+        ScalarType::Int(IntegerType::U32) => bits <= u64::from(u32::MAX),
+        ScalarType::Int(IntegerType::I32) => {
+            let signed = bits as i64;
+            signed >= i64::from(i32::MIN) && signed <= i64::from(i32::MAX)
+        }
+        ScalarType::Int(IntegerType::U64 | IntegerType::I64) | ScalarType::F64 => true,
+    }
+}
+
+struct ValidateCtx<'a> {
+    global_types: &'a [ScalarType],
+    local_types: &'a [ScalarType],
+    value_types: &'a [ScalarType],
+    funcs: &'a [LowerFunc],
+    /// `None` in `main` (returns forbidden); `Some(ret_ty)` inside a function.
+    func_ret_ty: Option<Option<ScalarType>>,
+    at_byte: usize,
+}
+
+impl ValidateCtx<'_> {
+    fn err(&self) -> DecodeError {
+        DecodeError {
+            at_byte: self.at_byte,
+        }
+    }
+
+    fn val_ty(&self, v: ValueId) -> ScalarType {
+        self.value_types[v.index()]
+    }
+
+    fn var_ty(&self, var: Var) -> ScalarType {
+        match var {
+            Var::Global(g) => self.global_types[g.index()],
+            Var::Local(l) => self.local_types[l.index()],
+        }
+    }
+
+    fn check_val(&self, v: ValueId, want: ScalarType) -> Result<(), DecodeError> {
+        if can_assign(self.val_ty(v), want) {
+            Ok(())
+        } else {
+            Err(self.err())
+        }
+    }
+
+    fn check_cond(&self, cond: &Cond) -> Result<(), DecodeError> {
+        let Cond::Compare {
+            ty, left, right, ..
+        } = *cond;
+        self.check_val(left, ty)?;
+        self.check_val(right, ty)
+    }
+
+    fn check_call(
+        &self,
+        func: FuncId,
+        args: &[LowerArg],
+        dst: Option<ValueId>,
+    ) -> Result<(), DecodeError> {
+        let f = &self.funcs[func.index()];
+        match (dst, f.ret_ty) {
+            (Some(v), Some(rt)) => {
+                if !can_assign(rt, self.val_ty(v)) {
+                    return Err(self.err());
+                }
+            }
+            (None, None) => {}
+            _ => return Err(self.err()),
+        }
+        if args.len() != f.params.len() {
+            return Err(self.err());
+        }
+        for (slot, arg) in f.params.iter().zip(args) {
+            match (slot, arg) {
+                (ParamSlot::Scalar(local), LowerArg::Scalar(v)) => {
+                    self.check_val(*v, f.local_types[local.index()])?;
+                }
+                (ParamSlot::Array(_), LowerArg::ArrayHandle(v)) => {
+                    self.check_val(*v, ScalarType::Int(IntegerType::U64))?;
+                }
+                _ => return Err(self.err()),
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_stmts(&self, stmts: &[Stmt]) -> Result<(), DecodeError> {
+        let i64_ty = ScalarType::Int(IntegerType::I64);
+        let u64_ty = ScalarType::Int(IntegerType::U64);
+        for s in stmts {
+            match s {
+                Stmt::Def(v, op) => match op {
+                    Op::ConstBits(bits) => {
+                        if !fits_scalar_bits(self.val_ty(*v), *bits) {
+                            return Err(self.err());
+                        }
+                    }
+                    Op::LoadVar(var) => {
+                        if !can_assign(self.var_ty(*var), self.val_ty(*v)) {
+                            return Err(self.err());
+                        }
+                    }
+                    Op::Binary {
+                        ty, left, right, ..
+                    } => {
+                        let it = ScalarType::Int(*ty);
+                        if self.val_ty(*v) != it {
+                            return Err(self.err());
+                        }
+                        self.check_val(*left, it)?;
+                        self.check_val(*right, it)?;
+                    }
+                    Op::F64Binary { left, right, .. } => {
+                        if self.val_ty(*v) != ScalarType::F64 {
+                            return Err(self.err());
+                        }
+                        self.check_val(*left, ScalarType::F64)?;
+                        self.check_val(*right, ScalarType::F64)?;
+                    }
+                    Op::F64Negate(x) | Op::Sqrt(x) => {
+                        if self.val_ty(*v) != ScalarType::F64 {
+                            return Err(self.err());
+                        }
+                        self.check_val(*x, ScalarType::F64)?;
+                    }
+                    Op::ToF64 { from, value } => {
+                        if self.val_ty(*v) != ScalarType::F64 {
+                            return Err(self.err());
+                        }
+                        self.check_val(*value, ScalarType::Int(*from))?;
+                    }
+                    Op::RoundToI64 { value, .. } => {
+                        if self.val_ty(*v) != i64_ty {
+                            return Err(self.err());
+                        }
+                        self.check_val(*value, ScalarType::F64)?;
+                    }
+                    Op::ArrayGet { elem_ty, index, .. } => {
+                        if self.val_ty(*v) != *elem_ty {
+                            return Err(self.err());
+                        }
+                        self.check_val(*index, i64_ty)?;
+                    }
+                    Op::ArrayLen(_) => {
+                        if self.val_ty(*v) != i64_ty {
+                            return Err(self.err());
+                        }
+                    }
+                    Op::ArrayHandle(_) => {
+                        if self.val_ty(*v) != u64_ty {
+                            return Err(self.err());
+                        }
+                    }
+                    Op::Call { func, args } => self.check_call(*func, args, Some(*v))?,
+                },
+                Stmt::InitArray {
+                    elem_ty, elements, ..
+                } => {
+                    for &e in elements {
+                        self.check_val(e, *elem_ty)?;
+                    }
+                }
+                Stmt::ArraySet {
+                    elem_ty,
+                    index,
+                    value,
+                    ..
+                } => {
+                    self.check_val(*index, i64_ty)?;
+                    self.check_val(*value, *elem_ty)?;
+                }
+                Stmt::ArrayPush { elem_ty, value, .. } => {
+                    self.check_val(*value, *elem_ty)?;
+                }
+                Stmt::IfElse {
+                    cond,
+                    then_stmts,
+                    then_result,
+                    else_stmts,
+                    else_result,
+                    dst,
+                } => {
+                    self.check_cond(cond)?;
+                    self.validate_stmts(then_stmts)?;
+                    self.validate_stmts(else_stmts)?;
+                    let dst_ty = self.val_ty(*dst);
+                    self.check_val(*then_result, dst_ty)?;
+                    self.check_val(*else_result, dst_ty)?;
+                }
+                Stmt::IfStmt {
+                    cond,
+                    then_stmts,
+                    else_stmts,
+                } => {
+                    self.check_cond(cond)?;
+                    self.validate_stmts(then_stmts)?;
+                    self.validate_stmts(else_stmts)?;
+                }
+                Stmt::While {
+                    cond_stmts,
+                    cond,
+                    body,
+                    ..
+                } => {
+                    self.validate_stmts(cond_stmts)?;
+                    self.check_cond(cond)?;
+                    self.validate_stmts(body)?;
+                }
+                Stmt::Expect {
+                    fmt, left, right, ..
+                } => {
+                    let ty = fmt.scalar_type();
+                    self.check_val(*left, ty)?;
+                    self.check_val(*right, ty)?;
+                }
+                Stmt::StoreVar(var, val) => {
+                    self.check_val(*val, self.var_ty(*var))?;
+                }
+                Stmt::Return(val) => match (self.func_ret_ty, *val) {
+                    (Some(Some(rt)), Some(v)) => self.check_val(v, rt)?,
+                    (Some(None), None) => {}
+                    _ => return Err(self.err()),
+                },
+                Stmt::CallVoid { func, args } => self.check_call(*func, args, None)?,
+                Stmt::Print { fmt, value, .. } => self.check_val(*value, fmt.scalar_type())?,
+                Stmt::Line { x1, y1, x2, y2 } => {
+                    for &v in [x1, y1, x2, y2].iter() {
+                        self.check_val(*v, ScalarType::F64)?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn validate_program(program: &LowerProgram, at_byte: usize) -> Result<(), DecodeError> {
+    for func in &program.funcs {
+        let vctx = ValidateCtx {
+            global_types: &program.global_types,
+            local_types: &func.local_types,
+            value_types: &func.value_types,
+            funcs: &program.funcs,
+            func_ret_ty: Some(func.ret_ty),
+            at_byte,
+        };
+        vctx.validate_stmts(&func.body)?;
+    }
+    let main_vctx = ValidateCtx {
+        global_types: &program.global_types,
+        local_types: &[],
+        value_types: &program.main_value_types,
+        funcs: &program.funcs,
+        func_ret_ty: None,
+        at_byte,
+    };
+    main_vctx.validate_stmts(&program.stmts)
+}

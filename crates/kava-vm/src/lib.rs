@@ -2,6 +2,7 @@
 
 mod codec;
 mod exec;
+mod validate;
 
 pub use codec::DecodeError;
 pub use exec::Outcome;
@@ -110,6 +111,84 @@ mod tests {
             ],
         };
         assert!(codec::decode(&emit(&bad_ty)).is_err());
+    }
+
+    #[test]
+    fn rejects_narrowing_call_return_out_of_range_const_and_bad_enum_tables() {
+        use kava_lower::{FuncId, LowerFunc, LowerProgram, Op, Stmt, ValueId};
+        use kava_vocab::{Id, ScalarType};
+
+        // 1. i64-returning call written into a u8 ValueId must be rejected (reversed check_call bug).
+        let narrow_ret = LowerProgram {
+            enum_tables: vec![],
+            global_types: vec![],
+            array_count: 0,
+            funcs: vec![LowerFunc {
+                params: vec![],
+                local_types: vec![],
+                array_param_count: 0,
+                ret_ty: Some(ScalarType::Int(IntegerType::I64)),
+                value_types: vec![ScalarType::Int(IntegerType::I64)],
+                body: vec![
+                    Stmt::Def(ValueId::from_index(0), Op::ConstBits((-1i64) as u64)),
+                    Stmt::Return(Some(ValueId::from_index(0))),
+                ],
+            }],
+            main_value_types: vec![ScalarType::Int(IntegerType::U8)],
+            stmts: vec![Stmt::Def(
+                ValueId::from_index(0),
+                Op::Call {
+                    func: FuncId::from_index(0),
+                    args: vec![],
+                },
+            )],
+        };
+        assert!(codec::decode(&emit(&narrow_ret)).is_err());
+
+        // 2. Out-of-range ConstBits for u8 / i32 must be rejected.
+        let bad_u8_const = LowerProgram {
+            enum_tables: vec![],
+            global_types: vec![],
+            array_count: 0,
+            funcs: vec![],
+            main_value_types: vec![ScalarType::Int(IntegerType::U8)],
+            stmts: vec![Stmt::Def(ValueId::from_index(0), Op::ConstBits(300))],
+        };
+        assert!(codec::decode(&emit(&bad_u8_const)).is_err());
+
+        let bad_i32_const = LowerProgram {
+            enum_tables: vec![],
+            global_types: vec![],
+            array_count: 0,
+            funcs: vec![],
+            main_value_types: vec![ScalarType::Int(IntegerType::I32)],
+            stmts: vec![Stmt::Def(
+                ValueId::from_index(0),
+                Op::ConstBits(0x1_0000_0000),
+            )],
+        };
+        assert!(codec::decode(&emit(&bad_i32_const)).is_err());
+
+        // 3. Duplicate or empty variant name in enum_tables must be rejected.
+        let dup_enum = LowerProgram {
+            enum_tables: vec![vec!["E.A".to_owned(), "E.A".to_owned()]],
+            global_types: vec![],
+            array_count: 0,
+            funcs: vec![],
+            main_value_types: vec![],
+            stmts: vec![],
+        };
+        assert!(codec::decode(&emit(&dup_enum)).is_err());
+
+        let empty_variant = LowerProgram {
+            enum_tables: vec![vec![String::new()]],
+            global_types: vec![],
+            array_count: 0,
+            funcs: vec![],
+            main_value_types: vec![],
+            stmts: vec![],
+        };
+        assert!(codec::decode(&emit(&empty_variant)).is_err());
     }
 
     #[test]
