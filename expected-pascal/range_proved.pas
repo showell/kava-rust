@@ -114,7 +114,7 @@ begin
   t4 := Int64($0000000000000000);
   g1 := t4;
   t5 := Length(Int64($0000000000000000));
-  g2 := t5;
+  g3 := t5;
   while True do begin
     t6 := g1;
     if not (Less_signed(t6, t5)) then Break;
@@ -147,25 +147,25 @@ begin
   t29 := Int64($0000000000000008);
   Make_array(2, 8, [t26, t27, t28, t29], 'kava: out of memory'#10, 1);
   t30 := Length(Int64($0000000000000001));
-  g3 := t30;
+  g2 := t30;
   t31 := Length(Int64($0000000000000002));
   g4 := t31;
   while True do begin
-    t32 := g3;
+    t32 := g2;
     if not (Less_signed(t32, t31)) then Break;
-    t34 := g3;
-    t35 := g3;
+    t34 := g2;
+    t35 := g2;
     t36 := Index(Int64($0000000000000002), t35, 'kava: index out of bounds'#10, 1);
-    t37 := g3;
+    t37 := g2;
     t38 := Add_i64(t36, t37, 'kava: i64 overflow'#10, 1);
     Assign_index(Int64($0000000000000002), t34, t38, 'kava: index out of bounds'#10, 1);
-    t39 := g3;
+    t39 := g2;
     t40 := Index(Int64($0000000000000002), t39, 'kava: index out of bounds'#10, 1);
     Print_signed_newline(t40);
-    t41 := g3;
+    t41 := g2;
     t42 := Int64($0000000000000001);
     t43 := Add_i64(t41, t42, 'kava: i64 overflow'#10, 1);
-    g3 := t43;
+    g2 := t43;
   end;
   t44 := Int64($0000000000000002);
   t45 := f0(t44);

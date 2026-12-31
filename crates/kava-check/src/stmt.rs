@@ -292,7 +292,6 @@ impl CheckCtx<'_> {
                         }
                     };
                     let cur = self.frame.mint(scalar_ty);
-                    let end = self.frame.mint(scalar_ty);
                     let loop_var = (
                         name.clone(),
                         VarInfo {
@@ -304,7 +303,6 @@ impl CheckCtx<'_> {
                     let checked_body = self.check_child_block(body, true, Some(loop_var))?;
                     out.push(Stmt::ForRange {
                         index: cur,
-                        end,
                         ty,
                         lo: checked_lo,
                         hi: checked_hi,

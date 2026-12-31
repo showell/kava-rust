@@ -32,13 +32,13 @@ begin
   t1 := Int64($0000000000000001);
   g1 := t1;
   t2 := Int64($0000000000000006);
-  g2 := t2;
+  g3 := t2;
   while True do begin
     t3 := g1;
     if not (Less_unsigned(t3, t2)) then Break;
     t5 := g1;
     t6 := To_f64_unsigned(t5);
-    g3 := t6;
+    g2 := t6;
     t9 := Multiply_f64(t6, t6);
     t10 := Int64($3FF0000000000000);
     t11 := Add_f64(t9, t10);

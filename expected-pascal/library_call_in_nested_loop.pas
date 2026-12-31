@@ -66,29 +66,29 @@ begin
   t1 := Int64($0000000000000000);
   g1 := t1;
   t2 := Int64($0000000000000002);
-  g2 := t2;
+  g3 := t2;
   while True do begin
     t3 := g1;
-    t4 := g2;
+    t4 := g3;
     if not (Less_signed(t3, t4)) then Break;
     t5 := Int64($0000000000000000);
-    g3 := t5;
+    g2 := t5;
     t6 := Int64($0000000000000002);
     g4 := t6;
     while True do begin
-      t7 := g3;
+      t7 := g2;
       t8 := g4;
       if not (Less_signed(t7, t8)) then Break;
       t9 := g1;
-      t10 := g3;
+      t10 := g2;
       t11 := Subtract_i64(t9, t10, 'kava: i64 overflow'#10, 1);
       t12 := To_f64_signed(t11);
       t13 := f0(t12);
       Print_f64_newline(t13);
-      t14 := g3;
+      t14 := g2;
       t15 := Int64($0000000000000001);
       t16 := Add_i64(t14, t15, 'kava: i64 overflow'#10, 1);
-      g3 := t16;
+      g2 := t16;
     end;
     t17 := g1;
     t18 := Int64($0000000000000001);

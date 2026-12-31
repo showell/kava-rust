@@ -213,7 +213,6 @@ pub enum Stmt {
     },
     ForRange {
         index: Var,
-        end: Var,
         ty: IntegerType,
         lo: ScalarExpr,
         hi: ScalarExpr,

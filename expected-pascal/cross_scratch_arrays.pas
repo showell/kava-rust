@@ -405,7 +405,7 @@ begin
   t15 := Int64($00000000000003E8);
   t16 := Int64($0000000000000003);
   t17 := Int64($0000000000000BB8);
-  g9 := t17;
+  g11 := t17;
   while True do begin
     t18 := g8;
     if not (Less_signed(t18, t17)) then Break;
@@ -424,25 +424,25 @@ begin
     g8 := t30;
   end;
   t31 := Int64($0000000000000000);
-  g10 := t31;
+  g9 := t31;
   t32 := Int64($0000000000000000);
-  g11 := t32;
+  g10 := t32;
   t33 := Int64($0000000000000028);
   g12 := t33;
   while True do begin
-    t34 := g11;
+    t34 := g10;
     t35 := g12;
     if not (Less_signed(t34, t35)) then Break;
-    t36 := g10;
+    t36 := g9;
     t37 := f1();
     t38 := Add_f64(t36, t37);
-    g10 := t38;
-    t39 := g11;
+    g9 := t38;
+    t39 := g10;
     t40 := Int64($0000000000000001);
     t41 := Add_i64(t39, t40, 'kava: i64 overflow'#10, 1);
-    g11 := t41;
+    g10 := t41;
   end;
-  t42 := g10;
+  t42 := g9;
   t43 := Int64($412E848000000000);
   t44 := Multiply_f64(t42, t43);
   t45 := Truncate_to_i64(t44, 'kava: no i64 for nan, an infinity or a value past i64'#10, 1);

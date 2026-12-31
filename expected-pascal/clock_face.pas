@@ -1553,10 +1553,10 @@ begin
   t31 := Int64($0000000000000000);
   g29 := t31;
   t32 := Int64($000000000000000C);
-  g30 := t32;
+  g31 := t32;
   while True do begin
     t33 := g29;
-    t34 := g30;
+    t34 := g31;
     if not (Less_signed(t33, t34)) then Break;
     t35 := g29;
     t36 := To_f64_signed(t35);
@@ -1564,13 +1564,13 @@ begin
     t38 := Multiply_f64(t36, t37);
     t39 := Int64($4018000000000000);
     t40 := Divide_f64(t38, t39);
-    g31 := t40;
+    g30 := t40;
     t41 := Int64($4059000000000000);
     t43 := f8(t40);
     t44 := Multiply_f64(t41, t43);
     Print_f64_newline(t44);
     t45 := Int64($4059000000000000);
-    t46 := g31;
+    t46 := g30;
     t47 := f9(t46);
     t48 := Multiply_f64(t45, t47);
     Print_f64_newline(t48);

@@ -43,36 +43,36 @@ begin
   t0 := Int64($0000000000000001);
   l1 := t0;
   t1 := Int64($0000000000000004);
-  l2 := t1;
+  l3 := t1;
   while True do begin
     t2 := l1;
     if not (Less_signed(t2, t1)) then Break;
     t4 := Int64($0000000000000001);
-    l3 := t4;
+    l2 := t4;
     t5 := Int64($0000000000000004);
     l4 := t5;
     while True do begin
-      t6 := l3;
+      t6 := l2;
       if not (Less_signed(t6, t5)) then Break;
       t8 := l1;
-      t9 := l3;
+      t9 := l2;
       t10 := Multiply_i64(t8, t9, 'kava: i64 overflow'#10, 1);
       t11 := l0;
       if Equal_integer(t10, t11) then begin
         t12 := l1;
         t13 := Int64($000000000000000A);
         t14 := Multiply_i64(t12, t13, 'kava: i64 overflow'#10, 1);
-        t15 := l3;
+        t15 := l2;
         t16 := Add_i64(t14, t15, 'kava: i64 overflow'#10, 1);
         Leave_call;
         Result := t16;
         Exit;
       end else begin
       end;
-      t17 := l3;
+      t17 := l2;
       t18 := Int64($0000000000000001);
       t19 := Add_i64(t17, t18, 'kava: i64 overflow'#10, 1);
-      l3 := t19;
+      l2 := t19;
     end;
     t20 := l1;
     t21 := Int64($0000000000000001);
@@ -117,18 +117,18 @@ begin
   t0 := Int64($0000000000000000);
   l1 := t0;
   t1 := Int64($0000000000000004);
-  l2 := t1;
+  l3 := t1;
   while True do begin
     t2 := l1;
     if not (Less_signed(t2, t1)) then Break;
     t4 := Int64($0000000000000000);
-    l3 := t4;
+    l2 := t4;
     t5 := Int64($0000000000000004);
     l4 := t5;
     while True do begin
-      t6 := l3;
+      t6 := l2;
       if not (Less_signed(t6, t5)) then Break;
-      t8 := l3;
+      t8 := l2;
       t9 := l0;
       if Equal_integer(t8, t9) then begin
         Leave_call;
@@ -138,13 +138,13 @@ begin
       t10 := l1;
       t11 := Int64($000000000000000A);
       t12 := Multiply_i64(t10, t11, 'kava: i64 overflow'#10, 1);
-      t13 := l3;
+      t13 := l2;
       t14 := Add_i64(t12, t13, 'kava: i64 overflow'#10, 1);
       Print_signed_newline(t14);
-      t15 := l3;
+      t15 := l2;
       t16 := Int64($0000000000000001);
       t17 := Add_i64(t15, t16, 'kava: i64 overflow'#10, 1);
-      l3 := t17;
+      l2 := t17;
     end;
     t18 := l1;
     t19 := Int64($0000000000000001);

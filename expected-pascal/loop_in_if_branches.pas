@@ -57,14 +57,14 @@ begin
     t3 := Int64($0000000000000000);
     l2 := t3;
     t4 := l0;
-    l3 := t4;
+    l6 := t4;
     while True do begin
       t5 := l2;
       if not (Less_signed(t5, t4)) then Break;
       t7 := l2;
       t8 := l2;
       t9 := Add_i64(t7, t8, 'kava: i64 overflow'#10, 1);
-      l4 := t9;
+      l3 := t9;
       t10 := l1;
       t12 := Add_i64(t10, t9, 'kava: i64 overflow'#10, 1);
       l1 := t12;
@@ -75,24 +75,24 @@ begin
     end;
   end else begin
     t16 := l0;
-    l5 := t16;
+    l4 := t16;
     t17 := Int64($0000000000000000);
-    l6 := t17;
+    l7 := t17;
     while True do begin
-      t18 := l5;
+      t18 := l4;
       if not (Less_signed(t18, t17)) then Break;
       t20 := l1;
-      t21 := l5;
+      t21 := l4;
       t22 := Subtract_i64(t20, t21, 'kava: i64 overflow'#10, 1);
       l1 := t22;
-      t23 := l5;
+      t23 := l4;
       t24 := Int64($0000000000000001);
       t25 := Add_i64(t23, t24, 'kava: i64 overflow'#10, 1);
-      l5 := t25;
+      l4 := t25;
     end;
   end;
   t26 := l1;
-  l7 := t26;
+  l5 := t26;
   Leave_call;
   Result := t26;
   Exit;

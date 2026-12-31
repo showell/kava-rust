@@ -17,7 +17,29 @@ pub use kava_check::{
     ArrayGlobalId, ArrayParamId, ArrayRef, FuncId, GlobalId, LocalId, ParamSlot, Var,
 };
 use kava_check::{ArgExpr, ArrayExpr, BoolExpr, CheckedProgram, ScalarExpr, Stmt as CheckedStmt};
-use kava_vocab::{BinOp, IntegerType, PrimaryMap, Relation, ScalarType};
+use kava_vocab::{BinOp, Id, IntegerType, PrimaryMap, Relation, ScalarType};
+
+enum VarFrame<'a> {
+    Global(&'a mut Vec<ScalarType>),
+    Local(&'a mut Vec<ScalarType>),
+}
+
+impl VarFrame<'_> {
+    fn mint(&mut self, ty: ScalarType) -> Var {
+        match self {
+            VarFrame::Global(v) => {
+                let id = GlobalId::from_index(v.len());
+                v.push(ty);
+                Var::Global(id)
+            }
+            VarFrame::Local(v) => {
+                let id = LocalId::from_index(v.len());
+                v.push(ty);
+                Var::Local(id)
+            }
+        }
+    }
+}
 
 fn bounds_for(
     array: ArrayRef,
@@ -257,6 +279,7 @@ fn lower_val(
 fn lower_stmts(
     stmts_in: &[CheckedStmt],
     proven: &BTreeMap<Var, ArrayRef>,
+    frame: &mut VarFrame<'_>,
     values: &mut PrimaryMap<ValueId, ScalarType>,
     out: &mut Vec<Stmt>,
 ) {
@@ -314,7 +337,7 @@ fn lower_stmts(
                 let mut cond_stmts = Vec::new();
                 let lowered_cond = lower_cond(cond, proven, values, &mut cond_stmts);
                 let mut lowered_body = Vec::new();
-                lower_stmts(body, proven, values, &mut lowered_body);
+                lower_stmts(body, proven, frame, values, &mut lowered_body);
                 let facts = facts::analyze_loop(&cond_stmts, &lowered_body, None);
                 out.push(Stmt::While {
                     cond_stmts,
@@ -325,13 +348,13 @@ fn lower_stmts(
             }
             CheckedStmt::ForRange {
                 index,
-                end,
                 ty,
                 lo,
                 hi,
                 body,
             } => {
                 let scalar_ty = ScalarType::Int(*ty);
+                let end = frame.mint(scalar_ty);
                 let mut inner_proven = proven.clone();
                 let mut range_bound = None;
                 if *ty == IntegerType::I64 {
@@ -352,13 +375,13 @@ fn lower_stmts(
                 let lo_val = lower_val(lo, proven, values, out);
                 out.push(Stmt::StoreVar(*index, lo_val));
                 let hi_val = lower_val(hi, proven, values, out);
-                out.push(Stmt::StoreVar(*end, hi_val));
+                out.push(Stmt::StoreVar(end, hi_val));
 
                 let mut cond_stmts = Vec::new();
                 let cur_cond = values.push(scalar_ty);
                 cond_stmts.push(Stmt::Def(cur_cond, Op::LoadVar(*index)));
                 let end_cond = values.push(scalar_ty);
-                cond_stmts.push(Stmt::Def(end_cond, Op::LoadVar(*end)));
+                cond_stmts.push(Stmt::Def(end_cond, Op::LoadVar(end)));
                 let lowered_cond = Cond::Compare {
                     rel: Relation::Less,
                     ty: scalar_ty,
@@ -367,7 +390,7 @@ fn lower_stmts(
                 };
 
                 let mut lowered_body = Vec::new();
-                lower_stmts(body, &inner_proven, values, &mut lowered_body);
+                lower_stmts(body, &inner_proven, frame, values, &mut lowered_body);
                 let cur_step = values.push(scalar_ty);
                 lowered_body.push(Stmt::Def(cur_step, Op::LoadVar(*index)));
                 let one_step = values.push(scalar_ty);
@@ -401,9 +424,9 @@ fn lower_stmts(
             } => {
                 let lowered_cond = lower_cond(cond, proven, values, out);
                 let mut then_stmts = Vec::new();
-                lower_stmts(then_body, proven, values, &mut then_stmts);
+                lower_stmts(then_body, proven, frame, values, &mut then_stmts);
                 let mut else_stmts = Vec::new();
-                lower_stmts(else_body, proven, values, &mut else_stmts);
+                lower_stmts(else_body, proven, frame, values, &mut else_stmts);
                 out.push(Stmt::IfStmt {
                     cond: lowered_cond,
                     then_stmts,
@@ -464,12 +487,19 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
     let empty_proven = BTreeMap::new();
     let mut funcs = Vec::with_capacity(program.funcs.len());
     for func in &program.funcs {
+        let mut local_types = func.local_types.clone();
         let mut values: PrimaryMap<ValueId, ScalarType> = PrimaryMap::new();
         let mut body = Vec::new();
-        lower_stmts(&func.body, &empty_proven, &mut values, &mut body);
+        lower_stmts(
+            &func.body,
+            &empty_proven,
+            &mut VarFrame::Local(&mut local_types),
+            &mut values,
+            &mut body,
+        );
         funcs.push(LowerFunc {
             params: func.params.clone(),
-            local_types: func.local_types.clone(),
+            local_types,
             array_param_count: func.array_param_count,
             ret_ty: func.ret_ty,
             value_types: values.iter().map(|(_, &ty)| ty).collect(),
@@ -477,12 +507,19 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
         });
     }
 
+    let mut global_types = program.global_types.clone();
     let mut main_values: PrimaryMap<ValueId, ScalarType> = PrimaryMap::new();
     let mut stmts = Vec::new();
-    lower_stmts(&program.stmts, &empty_proven, &mut main_values, &mut stmts);
+    lower_stmts(
+        &program.stmts,
+        &empty_proven,
+        &mut VarFrame::Global(&mut global_types),
+        &mut main_values,
+        &mut stmts,
+    );
 
     let mut lowered = LowerProgram {
-        global_types: program.global_types.clone(),
+        global_types,
         array_count: program.array_count,
         funcs,
         main_value_types: main_values.iter().map(|(_, &ty)| ty).collect(),
@@ -562,25 +599,21 @@ mod tests {
         let i64_ty = ScalarType::Int(IntegerType::I64);
         let u32_ty = ScalarType::Int(IntegerType::U32);
         let i_var = Var::Local(LocalId::from_index(0));
-        let end1 = Var::Local(LocalId::from_index(1));
-        let j_var = Var::Local(LocalId::from_index(2));
-        let end2 = Var::Local(LocalId::from_index(3));
-        let k_var = Var::Local(LocalId::from_index(4));
-        let end3 = Var::Local(LocalId::from_index(5));
+        let j_var = Var::Local(LocalId::from_index(1));
+        let k_var = Var::Local(LocalId::from_index(2));
 
         let func = kava_check::FuncDef {
             params: vec![
                 ParamSlot::Array(ArrayParamId::from_index(0)),
                 ParamSlot::Array(ArrayParamId::from_index(1)),
             ],
-            local_types: vec![i64_ty; 6],
+            local_types: vec![i64_ty; 3],
             array_param_count: 2,
             ret_ty: None,
             body: vec![
                 // Loop 1: for i in 0..a.length { a[i] = b[i]; }
                 CheckedStmt::ForRange {
                     index: i_var,
-                    end: end1,
                     ty: IntegerType::I64,
                     lo: ScalarExpr::Literal { ty: i64_ty, bits: 0 },
                     hi: ScalarExpr::ArrayLen { array: a },
@@ -604,7 +637,6 @@ mod tests {
                 // Loop 2: for j in a.length..b.length { a.push(b[j]); }
                 CheckedStmt::ForRange {
                     index: j_var,
-                    end: end2,
                     ty: IntegerType::I64,
                     lo: ScalarExpr::ArrayLen { array: a },
                     hi: ScalarExpr::ArrayLen { array: b },
@@ -624,7 +656,6 @@ mod tests {
                 // Loop 3: for k in -1..a.length { a[k] = 0; } -> must stay Checked
                 CheckedStmt::ForRange {
                     index: k_var,
-                    end: end3,
                     ty: IntegerType::I64,
                     lo: ScalarExpr::Literal {
                         ty: i64_ty,

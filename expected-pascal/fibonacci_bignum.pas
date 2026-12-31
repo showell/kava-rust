@@ -84,7 +84,7 @@ begin
   t1 := Int64($0000000000000000);
   l1 := t1;
   t2 := Length(a0);
-  l2 := t2;
+  l5 := t2;
   while True do begin
     t3 := l1;
     if not (Less_signed(t3, t2)) then Break;
@@ -95,7 +95,7 @@ begin
     t9 := Add_narrow(t6, t8, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
     t10 := l0;
     t11 := Add_narrow(t9, t10, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
-    l3 := t11;
+    l2 := t11;
     t13 := Int64($0000000000989680);
     if Greater_equal_unsigned(t11, t13) then begin
       t14 := Int64($0000000000000001);
@@ -127,17 +127,17 @@ begin
     l1 := t25;
   end;
   t26 := Length(a0);
-  l4 := t26;
+  l3 := t26;
   t27 := Length(a1);
-  l5 := t27;
+  l6 := t27;
   while True do begin
-    t28 := l4;
+    t28 := l3;
     if not (Less_signed(t28, t27)) then Break;
-    t30 := l4;
+    t30 := l3;
     t31 := Index(a1, t30, 'kava: index out of bounds'#10, 1);
     t32 := l0;
     t33 := Add_narrow(t31, t32, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
-    l6 := t33;
+    l4 := t33;
     t35 := Int64($0000000000989680);
     if Greater_equal_unsigned(t33, t35) then begin
       t36 := Int64($0000000000000001);
@@ -162,10 +162,10 @@ begin
       t43 := t33;
     end;
     Push(a0, 4, t43, 'kava: out of memory'#10, 1);
-    t44 := l4;
+    t44 := l3;
     t45 := Int64($0000000000000001);
     t46 := Add_i64(t44, t45, 'kava: i64 overflow'#10, 1);
-    l4 := t46;
+    l3 := t46;
   end;
   t47 := l0;
   t48 := Int64($0000000000000000);
@@ -402,7 +402,7 @@ begin
     t17 := Int64($0000000000000000);
     l3 := t17;
     t18 := Length(a0);
-    l4 := t18;
+    l7 := t18;
     while True do begin
       t19 := l3;
       if not (Less_signed(t19, t18)) then Break;
@@ -413,7 +413,7 @@ begin
       t25 := Add_narrow(t22, t24, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
       t26 := l2;
       t27 := Add_narrow(t25, t26, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
-      l5 := t27;
+      l4 := t27;
       t29 := Int64($0000000000989680);
       if Greater_equal_unsigned(t27, t29) then begin
         t30 := Int64($0000000000000001);
@@ -445,17 +445,17 @@ begin
       l3 := t41;
     end;
     t42 := Length(a0);
-    l6 := t42;
+    l5 := t42;
     t43 := Length(a1);
-    l7 := t43;
+    l8 := t43;
     while True do begin
-      t44 := l6;
+      t44 := l5;
       if not (Less_signed(t44, t43)) then Break;
-      t46 := l6;
+      t46 := l5;
       t47 := Index(a1, t46, 'kava: index out of bounds'#10, 1);
       t48 := l2;
       t49 := Add_narrow(t47, t48, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
-      l8 := t49;
+      l6 := t49;
       t51 := Int64($0000000000989680);
       if Greater_equal_unsigned(t49, t51) then begin
         t52 := Int64($0000000000000001);
@@ -480,10 +480,10 @@ begin
         t59 := t49;
       end;
       Push(a0, 4, t59, 'kava: out of memory'#10, 1);
-      t60 := l6;
+      t60 := l5;
       t61 := Int64($0000000000000001);
       t62 := Add_i64(t60, t61, 'kava: i64 overflow'#10, 1);
-      l6 := t62;
+      l5 := t62;
     end;
     t63 := l2;
     t64 := Int64($0000000000000000);
@@ -499,7 +499,7 @@ begin
     t67 := Int64($0000000000000000);
     l10 := t67;
     t68 := Length(a1);
-    l11 := t68;
+    l14 := t68;
     while True do begin
       t69 := l10;
       if not (Less_signed(t69, t68)) then Break;
@@ -510,7 +510,7 @@ begin
       t75 := Add_narrow(t72, t74, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
       t76 := l9;
       t77 := Add_narrow(t75, t76, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
-      l12 := t77;
+      l11 := t77;
       t79 := Int64($0000000000989680);
       if Greater_equal_unsigned(t77, t79) then begin
         t80 := Int64($0000000000000001);
@@ -542,17 +542,17 @@ begin
       l10 := t91;
     end;
     t92 := Length(a1);
-    l13 := t92;
+    l12 := t92;
     t93 := Length(a0);
-    l14 := t93;
+    l15 := t93;
     while True do begin
-      t94 := l13;
+      t94 := l12;
       if not (Less_signed(t94, t93)) then Break;
-      t96 := l13;
+      t96 := l12;
       t97 := Index(a0, t96, 'kava: index out of bounds'#10, 1);
       t98 := l9;
       t99 := Add_narrow(t97, t98, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
-      l15 := t99;
+      l13 := t99;
       t101 := Int64($0000000000989680);
       if Greater_equal_unsigned(t99, t101) then begin
         t102 := Int64($0000000000000001);
@@ -577,10 +577,10 @@ begin
         t109 := t99;
       end;
       Push(a1, 4, t109, 'kava: out of memory'#10, 1);
-      t110 := l13;
+      t110 := l12;
       t111 := Int64($0000000000000001);
       t112 := Add_i64(t110, t111, 'kava: i64 overflow'#10, 1);
-      l13 := t112;
+      l12 := t112;
     end;
     t113 := l9;
     t114 := Int64($0000000000000000);
@@ -604,7 +604,7 @@ begin
     t117 := Int64($0000000000000000);
     l17 := t117;
     t118 := Length(a0);
-    l18 := t118;
+    l21 := t118;
     while True do begin
       t119 := l17;
       if not (Less_signed(t119, t118)) then Break;
@@ -615,7 +615,7 @@ begin
       t125 := Add_narrow(t122, t124, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
       t126 := l16;
       t127 := Add_narrow(t125, t126, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
-      l19 := t127;
+      l18 := t127;
       t129 := Int64($0000000000989680);
       if Greater_equal_unsigned(t127, t129) then begin
         t130 := Int64($0000000000000001);
@@ -647,17 +647,17 @@ begin
       l17 := t141;
     end;
     t142 := Length(a0);
-    l20 := t142;
+    l19 := t142;
     t143 := Length(a1);
-    l21 := t143;
+    l22 := t143;
     while True do begin
-      t144 := l20;
+      t144 := l19;
       if not (Less_signed(t144, t143)) then Break;
-      t146 := l20;
+      t146 := l19;
       t147 := Index(a1, t146, 'kava: index out of bounds'#10, 1);
       t148 := l16;
       t149 := Add_narrow(t147, t148, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
-      l22 := t149;
+      l20 := t149;
       t151 := Int64($0000000000989680);
       if Greater_equal_unsigned(t149, t151) then begin
         t152 := Int64($0000000000000001);
@@ -682,10 +682,10 @@ begin
         t159 := t149;
       end;
       Push(a0, 4, t159, 'kava: out of memory'#10, 1);
-      t160 := l20;
+      t160 := l19;
       t161 := Int64($0000000000000001);
       t162 := Add_i64(t160, t161, 'kava: i64 overflow'#10, 1);
-      l20 := t162;
+      l19 := t162;
     end;
     t163 := l16;
     t164 := Int64($0000000000000000);

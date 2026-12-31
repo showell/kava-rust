@@ -55,7 +55,7 @@ begin
   t8 := Int64($0000000000000001);
   g0 := t8;
   t9 := Length(Int64($0000000000000000));
-  g1 := t9;
+  g2 := t9;
   while True do begin
     t10 := g0;
     if not (Less_signed(t10, t9)) then Break;
@@ -74,18 +74,18 @@ begin
     g0 := t22;
   end;
   t23 := Int64($0000000000000000);
-  g2 := t23;
+  g1 := t23;
   t24 := Length(Int64($0000000000000000));
   g3 := t24;
   while True do begin
-    t25 := g2;
+    t25 := g1;
     if not (Less_signed(t25, t24)) then Break;
-    t27 := g2;
+    t27 := g1;
     t28 := Index(Int64($0000000000000000), t27, 'kava: index out of bounds'#10, 1);
     Print_signed_newline(t28);
-    t29 := g2;
+    t29 := g1;
     t30 := Int64($0000000000000001);
     t31 := Add_i64(t29, t30, 'kava: i64 overflow'#10, 1);
-    g2 := t31;
+    g1 := t31;
   end;
 end.

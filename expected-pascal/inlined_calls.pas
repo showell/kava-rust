@@ -145,17 +145,17 @@ begin
   t6 := Int64($0000000000000001);
   g1 := t6;
   t7 := Length(Int64($0000000000000000));
-  g2 := t7;
+  g3 := t7;
   while True do begin
     t8 := g1;
-    t9 := g2;
+    t9 := g3;
     if not (Less_signed(t8, t9)) then Break;
     t10 := Int64($0000000000000000);
     t11 := g1;
     t12 := Int64($0000000000000001);
     t13 := Subtract_i64(t11, t12, 'kava: i64 overflow'#10, 1);
     t14 := f0(t10, t13);
-    g3 := t14;
+    g2 := t14;
     Print_signed_newline(t14);
     t17 := g0;
     if Greater_signed(t14, t17) then begin
