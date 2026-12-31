@@ -234,6 +234,7 @@ impl CodeBuf {
     pub(crate) fn lea_sib(&mut self, dst: Gpr, base: Gpr, index: Gpr, scale_bits: u8) {
         assert!(!matches!(base, Gpr::Rbp | Gpr::R13));
         assert!(index != Gpr::Rsp);
+        assert!(scale_bits <= 3);
         let p = rex(true, dst.is_ext(), index.is_ext(), base.is_ext());
         let modrm = 0x04 | (dst.low_bits() << 3);
         let sib = (scale_bits << 6) | (index.low_bits() << 3) | base.low_bits();

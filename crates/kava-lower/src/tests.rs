@@ -525,3 +525,70 @@ fn lowers_payload_enum_with_slot_sharing_and_soa_array() {
     );
     assert_eq!(lowered.array_count, 4);
 }
+
+#[test]
+fn lowers_256_variant_match_with_logarithmic_nesting_depth() {
+    let i64_ty = ScalarType::Int(IntegerType::I64);
+    let i64_vt = ValueType::Scalar(i64_ty);
+    let enum_id = EnumId::from_index(0);
+    let variants: Vec<kava_check::EnumVariant> = (0..256)
+        .map(|i| kava_check::EnumVariant {
+            name: format!("V{i}"),
+            fields: vec![],
+        })
+        .collect();
+    let arms: Vec<kava_check::MatchArm> = (0..256)
+        .map(|i| kava_check::MatchArm {
+            bindings: vec![],
+            body: vec![CheckedStmt::Print {
+                value: ScalarExpr::Literal {
+                    ty: i64_ty,
+                    bits: i as u64,
+                },
+                newline: true,
+            }],
+        })
+        .collect();
+    let eq_zero = kava_check::BoolExpr::Compare {
+        rel: Relation::Equal,
+        ty: i64_vt,
+        left: Box::new(ScalarExpr::Literal {
+            ty: i64_ty,
+            bits: 0,
+        }),
+        right: Box::new(ScalarExpr::Literal {
+            ty: i64_ty,
+            bits: 0,
+        }),
+    };
+    let checked = CheckedProgram {
+        enums: vec![EnumDef {
+            name: "Big".to_owned(),
+            variants,
+        }],
+        records: vec![],
+        global_types: vec![],
+        array_elem_types: vec![],
+        funcs: vec![],
+        stmts: vec![CheckedStmt::If {
+            cond: eq_zero.clone(),
+            then_body: vec![CheckedStmt::If {
+                cond: eq_zero,
+                then_body: vec![CheckedStmt::Match {
+                    enum_id,
+                    scrutinee: ScalarExpr::EnumVariant {
+                        enum_id,
+                        tag: 200,
+                        payload: vec![],
+                    },
+                    arms,
+                }],
+                else_body: vec![],
+            }],
+            else_body: vec![],
+        }],
+    };
+    // Must not panic verify's MAX_STMT_NESTING (256): binary dispatch tree has depth 8 (+ 2 outer ifs = 10).
+    let lowered = run(&checked);
+    assert!(verify::verify(&lowered).is_ok());
+}

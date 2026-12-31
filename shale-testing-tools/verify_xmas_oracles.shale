@@ -8,8 +8,12 @@
 
 const ORACLE_JS = [=[
 import fs from "node:fs";
-import { fit } from "/home/steve/showell_repos/xmas_card/v4/crew/operator/fit.mjs";
-import { rig } from "/home/steve/showell_repos/xmas_card/v4/actors/dog/rig.mjs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+const xmasRoot = path.resolve("../xmas_card/v4");
+const { fit } = await import(pathToFileURL(path.join(xmasRoot, "crew/operator/fit.mjs")).href);
+const { rig } = await import(pathToFileURL(path.join(xmasRoot, "actors/dog/rig.mjs")).href);
 
 const RAD = Math.PI / 180;
 // Kava's `round_to_i64` uses IEEE ties-to-even (whereas JS `Math.round` ties to +inf).
@@ -105,7 +109,7 @@ for (let i = 0; i < expectedDog.length; i++) {
     throw new Error(`xmas_dog_rig mismatch at line ${i + 1}:\n  got:      ${dogLines[i]}\n  expected: ${expectedDog[i]}`);
   }
 }
-console.log(`ok xmas_dog_rig: 20/20 checkpoints match actors/dog/rig.mjs (${ties} ties-to-even vs Math.round tie at 290.5)`);
+console.log(`ok xmas_dog_rig: 20/20 checkpoints match actors/dog/rig.mjs (${ties} ties-to-even vs Math.round difference(s))`);
 ]=]
 
 local work = fresh_dir("target", "xmas-oracles")

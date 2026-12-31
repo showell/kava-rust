@@ -671,6 +671,58 @@ pub(crate) fn lower_expr(
     }
 }
 
+/// Lowers large exhaustive `match` statements (`> 8` variants) as a balanced
+/// binary decision tree on `scrut_tag < pivot`, keeping nesting depth at
+/// `ceil(log2(N)) <= 8` for 256-variant enums while staying 100% exhaustive.
+fn lower_match_tree(
+    scrut_tag: ValueId,
+    base_tag: usize,
+    mut arms: Vec<Vec<Stmt>>,
+    values: &mut PrimaryMap<ValueId, ScalarType>,
+) -> Vec<Stmt> {
+    let u8_ty = ScalarType::Int(IntegerType::U8);
+    if arms.len() <= 1 {
+        return arms.pop().unwrap_or_default();
+    }
+    if arms.len() == 2 {
+        let else_stmts = arms.pop().unwrap_or_default();
+        let then_stmts = arms.pop().unwrap_or_default();
+        let tag_val = values.push(u8_ty);
+        return vec![
+            Stmt::Def(tag_val, Op::ConstBits(base_tag as u64)),
+            Stmt::IfStmt {
+                cond: Cond::Compare {
+                    rel: Relation::Equal,
+                    ty: u8_ty,
+                    left: scrut_tag,
+                    right: tag_val,
+                },
+                then_stmts,
+                else_stmts,
+            },
+        ];
+    }
+    let mid = arms.len() / 2;
+    let right_arms = arms.split_off(mid);
+    let pivot = base_tag + mid;
+    let pivot_val = values.push(u8_ty);
+    let then_stmts = lower_match_tree(scrut_tag, base_tag, arms, values);
+    let else_stmts = lower_match_tree(scrut_tag, pivot, right_arms, values);
+    vec![
+        Stmt::Def(pivot_val, Op::ConstBits(pivot as u64)),
+        Stmt::IfStmt {
+            cond: Cond::Compare {
+                rel: Relation::Less,
+                ty: u8_ty,
+                left: scrut_tag,
+                right: pivot_val,
+            },
+            then_stmts,
+            else_stmts,
+        },
+    ]
+}
+
 fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut Vec<Stmt>) {
     for stmt in stmts_in {
         match stmt {
@@ -883,7 +935,9 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
                     lower_stmts(&arm.body, ctx, &mut body);
                     lowered_arms.push(body);
                 }
-                if let Some(mut cur_else) = lowered_arms.pop() {
+                if lowered_arms.len() > 8 {
+                    out.extend(lower_match_tree(scrut_tag, 0, lowered_arms, ctx.values));
+                } else if let Some(mut cur_else) = lowered_arms.pop() {
                     for (tag, arm_body) in lowered_arms.into_iter().enumerate().rev() {
                         let tag_val = ctx.values.push(u8_ty);
                         let check_stmt = Stmt::Def(tag_val, Op::ConstBits(tag as u64));

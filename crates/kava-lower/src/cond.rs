@@ -135,9 +135,6 @@ fn lower_fields_eq_val(
     // Flat sequential short-circuit via a single temp u8 var: O(1) nesting depth
     // regardless of how many fields a record or enum variant contains.
     let res_var = ctx.frame.mint(u8_ty);
-    let init = ctx.values.push(u8_ty);
-    out.push(Stmt::Def(init, Op::ConstBits(u64::from(equal))));
-    out.push(Stmt::StoreVar(res_var, init));
 
     let stop_val = u64::from(!equal);
     for (i, (fty, fl, fr)) in fields.iter().enumerate() {

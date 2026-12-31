@@ -192,7 +192,7 @@ if cg_n > 0 then
   end
 end
 
--- 4. Interleaved wall/CPU time race on CPU 1
+-- 4. Interleaved wall/CPU time race (unpinned)
 print("=== interleaved race F(" .. n .. ") ===")
 local before = host_cpu_jiffies()
 local all_walls = {}

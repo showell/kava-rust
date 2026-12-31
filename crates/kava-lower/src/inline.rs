@@ -390,7 +390,9 @@ fn try_inline_call(
     let callee_size = stmt_count(&callee.body);
     let call_count = caller.call_counts[callee_id.index()].max(1);
     let within_budget = if callee_size <= SMALL_CALLEE_STMTS
-        || (callee_size <= SMALL_LEAF_STMTS && is_straight_line_leaf(&callee.body))
+        || (callee_size <= SMALL_LEAF_STMTS
+            && is_straight_line_leaf(&callee.body)
+            && callee_size.saturating_mul(call_count) <= MAX_LOOP_TOTAL_STMTS)
     {
         true
     } else if caller.loop_depth > 0 {
@@ -616,8 +618,9 @@ fn inline_stmts(
             } => {
                 caller.depth += 1;
                 caller.loop_depth += 1;
-                let cs = inline_stmts(cond_stmts, array_handles, caller);
-                let mut body_handles = array_handles.clone();
+                let mut cond_handles = array_handles.clone();
+                let cs = inline_stmts(cond_stmts, &mut cond_handles, caller);
+                let mut body_handles = cond_handles;
                 let bs = inline_stmts(body, &mut body_handles, caller);
                 caller.loop_depth -= 1;
                 caller.depth -= 1;
