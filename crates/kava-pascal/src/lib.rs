@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use kava_lower::{ArrayRef, Cond, IntValue, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, Var};
+use kava_lower::{ArrayRef, Cond, ValueId, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, Var};
 use kava_vocab::{
     expect_prefix, BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType, DEPTH_LIMIT,
     FAILURE_STATUS, HEAP_BUDGET, LIMBS_OF_ANY_F64, Trap,
@@ -43,7 +43,7 @@ fn bits(v: u64) -> String {
     format!("Int64(${v:016X})")
 }
 
-fn temp_name(v: IntValue) -> String {
+fn temp_name(v: ValueId) -> String {
     format!("t{}", v.index())
 }
 
@@ -145,7 +145,7 @@ fn cond_text(cond: &Cond) -> String {
     }
 }
 
-fn binary_text(op: BinOp, ty: IntegerType, left: IntValue, right: IntValue) -> String {
+fn binary_text(op: BinOp, ty: IntegerType, left: ValueId, right: ValueId) -> String {
     let l = temp_name(left);
     let r = temp_name(right);
     let overflow = trap_args(Trap::Overflow(ty));
@@ -480,10 +480,10 @@ mod tests {
             funcs: vec![],
             main_value_types: vec![ScalarType::Int(IntegerType::I64)],
             stmts: vec![
-                Stmt::Def(IntValue::from_index(0), Op::ConstBits(11)),
+                Stmt::Def(ValueId::from_index(0), Op::ConstBits(11)),
                 Stmt::Print {
                     ty: ScalarType::Int(IntegerType::I64),
-                    value: IntValue::from_index(0),
+                    value: ValueId::from_index(0),
                     newline: true,
                 },
             ],

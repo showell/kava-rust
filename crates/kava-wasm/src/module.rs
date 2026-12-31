@@ -24,7 +24,7 @@ fn wasm_val_type(ty: ScalarType) -> u8 {
     }
 }
 
-fn find_return_val(stmts: &[Stmt]) -> Option<kava_lower::IntValue> {
+fn find_return_val(stmts: &[Stmt]) -> Option<kava_lower::ValueId> {
     for s in stmts {
         match s {
             Stmt::Return(Some(v)) => return Some(*v),

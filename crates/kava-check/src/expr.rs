@@ -8,16 +8,16 @@ use crate::env::{
     binop_of, can_widen, expr_pos, f64_op_of, lookup_array, relation_of, widen_target, ArrayInfo,
     FuncSig, ParamType, VarInfo,
 };
-use crate::ir::{ArgExpr, ArrayExpr, ArrayRef, BoolExpr, BoundsCheck, IntExpr, OverflowCheck, Var};
+use crate::ir::{ArgExpr, ArrayExpr, ArrayRef, BoolExpr, BoundsCheck, ScalarExpr, OverflowCheck, Var};
 use crate::refusal::Refusal;
 
 pub(crate) fn bounds_for(
     array: ArrayRef,
-    idx: &IntExpr,
+    idx: &ScalarExpr,
     proven: &BTreeMap<Var, ArrayRef>,
 ) -> BoundsCheck {
     match idx {
-        IntExpr::Var { var, .. } if proven.get(var) == Some(&array) => BoundsCheck::Proven,
+        ScalarExpr::Var { var, .. } if proven.get(var) == Some(&array) => BoundsCheck::Proven,
         _ => BoundsCheck::Checked,
     }
 }
@@ -164,7 +164,7 @@ fn check_builtin_call(
     vars: &BTreeMap<String, VarInfo>,
     arrays: &BTreeMap<String, ArrayInfo>,
     proven: &BTreeMap<Var, ArrayRef>,
-) -> Option<Result<IntExpr, Refusal>> {
+) -> Option<Result<ScalarExpr, Refusal>> {
     if name == "sqrt" {
         return Some((|| {
             check_single_arg(name, name_at, args)?;
@@ -175,7 +175,7 @@ fn check_builtin_call(
                     at: name_at,
                 });
             }
-            Ok(IntExpr::Sqrt(Box::new(check_val(
+            Ok(ScalarExpr::Sqrt(Box::new(check_val(
                 &args[0],
                 ScalarType::F64,
                 funcs,
@@ -205,7 +205,7 @@ fn check_builtin_call(
                     });
                 }
             };
-            Ok(IntExpr::ToF64 {
+            Ok(ScalarExpr::ToF64 {
                 from,
                 value: Box::new(check_val(
                     &args[0],
@@ -242,7 +242,7 @@ fn check_builtin_call(
             } else {
                 Rounding::TowardZero
             };
-            Ok(IntExpr::RoundToI64 {
+            Ok(ScalarExpr::RoundToI64 {
                 rounding,
                 value: Box::new(check_val(&args[0], ScalarType::F64, funcs, vars, arrays, proven)?),
             })
@@ -273,7 +273,7 @@ fn check_builtin_call(
                     });
                 }
             };
-            Ok(IntExpr::Widen {
+            Ok(ScalarExpr::Widen {
                 to,
                 value: Box::new(check_val(
                     &args[0],
@@ -309,7 +309,7 @@ pub(crate) fn check_val(
     vars: &BTreeMap<String, VarInfo>,
     arrays: &BTreeMap<String, ArrayInfo>,
     proven: &BTreeMap<Var, ArrayRef>,
-) -> Result<IntExpr, Refusal> {
+) -> Result<ScalarExpr, Refusal> {
     check_val_ctx(expr, expected, funcs, vars, arrays, proven, false)
 }
 
@@ -321,7 +321,7 @@ fn check_val_ctx(
     arrays: &BTreeMap<String, ArrayInfo>,
     proven: &BTreeMap<Var, ArrayRef>,
     in_op: bool,
-) -> Result<IntExpr, Refusal> {
+) -> Result<ScalarExpr, Refusal> {
     match expr {
         parse::Expr::Integer(mag, at) => match expected {
             ScalarType::F64 => Err(Refusal::IntegerLiteralWhereF64 { at: *at }),
@@ -333,7 +333,7 @@ fn check_val_ctx(
                 if !ty.fits_literal(bits) {
                     return Err(Refusal::LiteralOutOfRange { ty, at: *at });
                 }
-                Ok(IntExpr::Literal { ty: expected, bits })
+                Ok(ScalarExpr::Literal { ty: expected, bits })
             }
         },
         parse::Expr::F64(lit, at) => match expected {
@@ -341,7 +341,7 @@ fn check_val_ctx(
                 if in_op && !is_small_f64(lit.bits()) {
                     return Err(Refusal::BareLiteralInOp { at: *at });
                 }
-                Ok(IntExpr::Literal {
+                Ok(ScalarExpr::Literal {
                     ty: ScalarType::F64,
                     bits: lit.bits(),
                 })
@@ -354,12 +354,12 @@ fn check_val_ctx(
                     if in_op && !is_small_f64(lit.bits()) {
                         return Err(Refusal::BareLiteralInOp { at: *lit_at });
                     }
-                    Ok(IntExpr::Literal {
+                    Ok(ScalarExpr::Literal {
                         ty: ScalarType::F64,
                         bits: lit.bits() ^ (1u64 << 63),
                     })
                 } else {
-                    Ok(IntExpr::F64Negate(Box::new(check_val_ctx(
+                    Ok(ScalarExpr::F64Negate(Box::new(check_val_ctx(
                         inner,
                         ScalarType::F64,
                         funcs,
@@ -382,15 +382,15 @@ fn check_val_ctx(
                     if mag.bits() > limit {
                         return Err(Refusal::LiteralOutOfRange { ty, at: *lit_at });
                     }
-                    Ok(IntExpr::Literal {
+                    Ok(ScalarExpr::Literal {
                         ty: expected,
                         bits: 0u64.wrapping_sub(mag.bits()),
                     })
                 } else {
-                    Ok(IntExpr::Binary {
+                    Ok(ScalarExpr::Binary {
                         op: BinOp::Sub,
                         ty,
-                        left: Box::new(IntExpr::Literal {
+                        left: Box::new(ScalarExpr::Literal {
                             ty: expected,
                             bits: 0,
                         }),
@@ -411,7 +411,7 @@ fn check_val_ctx(
                         at: *at,
                     });
                 }
-                Ok(IntExpr::Var {
+                Ok(ScalarExpr::Var {
                     var: info.var,
                     ty: info.ty,
                 })
@@ -433,7 +433,7 @@ fn check_val_ctx(
             right,
             at,
         } => match expected {
-            ScalarType::F64 => Ok(IntExpr::F64Binary {
+            ScalarType::F64 => Ok(ScalarExpr::F64Binary {
                 op: f64_op_of(*op, *at)?,
                 left: Box::new(check_val_ctx(
                     left, expected, funcs, vars, arrays, proven, true,
@@ -455,7 +455,7 @@ fn check_val_ctx(
                 {
                     return Err(Refusal::UntypedLiteral { at: expr_pos(left) });
                 }
-                Ok(IntExpr::Binary {
+                Ok(ScalarExpr::Binary {
                     op: binop_of(*op),
                     ty,
                     left: Box::new(check_val_ctx(
@@ -474,7 +474,7 @@ fn check_val_ctx(
             then_expr,
             else_expr,
             at,
-        } => Ok(IntExpr::If {
+        } => Ok(ScalarExpr::If {
             ty: expected,
             cond: check_bool(cond, funcs, vars, arrays, proven, *at)?,
             then_expr: Box::new(check_val_ctx(
@@ -512,7 +512,7 @@ fn check_val_ctx(
                 });
             }
             let checked_args = check_args(name, *name_at, sig, args, funcs, vars, arrays, proven)?;
-            Ok(IntExpr::Call {
+            Ok(ScalarExpr::Call {
                 func: sig.id,
                 ty: ret_ty,
                 args: checked_args,
@@ -541,7 +541,7 @@ fn check_val_ctx(
                 proven,
             )?;
             let bounds = bounds_for(info.reference, &idx, proven);
-            Ok(IntExpr::ArrayGet {
+            Ok(ScalarExpr::ArrayGet {
                 array: info.reference,
                 elem_ty: info.elem_ty,
                 index: Box::new(idx),
@@ -562,7 +562,7 @@ fn check_val_ctx(
                     at: *at,
                 });
             }
-            Ok(IntExpr::ArrayLen {
+            Ok(ScalarExpr::ArrayLen {
                 array: info.reference,
             })
         }
@@ -576,7 +576,7 @@ pub(crate) fn check_pair(
     vars: &BTreeMap<String, VarInfo>,
     arrays: &BTreeMap<String, ArrayInfo>,
     proven: &BTreeMap<Var, ArrayRef>,
-) -> Result<(ScalarType, IntExpr, IntExpr), Refusal> {
+) -> Result<(ScalarType, ScalarExpr, ScalarExpr), Refusal> {
     let ty = infer_scalar_type(left, funcs, vars, arrays)
         .or_else(|| infer_scalar_type(right, funcs, vars, arrays))
         .ok_or_else(|| Refusal::UntypedLiteral { at: expr_pos(left) })?;

@@ -1,5 +1,5 @@
 use kava_lower::{
-    ArrayGlobalId, ArrayParamId, ArrayRef, Cond, FuncId, IntValue, LowerArg, LowerFunc,
+    ArrayGlobalId, ArrayParamId, ArrayRef, Cond, FuncId, ValueId, LowerArg, LowerFunc,
     LowerProgram, Op, ParamSlot, Stmt, Var,
 };
 use kava_vocab::{BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType};
@@ -56,7 +56,7 @@ fn write_u64(out: &mut Vec<u8>, value: u64) {
     out.extend_from_slice(&value.to_le_bytes());
 }
 
-fn write_val(out: &mut Vec<u8>, v: IntValue) {
+fn write_val(out: &mut Vec<u8>, v: ValueId) {
     write_u32(out, u32::try_from(v.index()).expect("value id fits u32"));
 }
 
@@ -429,13 +429,13 @@ impl<'a> Reader<'a> {
         Ok(u64::from_le_bytes(arr))
     }
 
-    fn read_val(&mut self, c: Counts) -> Result<IntValue, DecodeError> {
+    fn read_val(&mut self, c: Counts) -> Result<ValueId, DecodeError> {
         let at = self.pos;
         let idx = self.u32()? as usize;
         if idx >= c.values {
             return Err(DecodeError { at_byte: at });
         }
-        Ok(IntValue::from_index(idx))
+        Ok(ValueId::from_index(idx))
     }
 
     fn read_var(&mut self, c: Counts) -> Result<Var, DecodeError> {

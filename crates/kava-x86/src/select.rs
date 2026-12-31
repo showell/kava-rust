@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use kava_lower::{
-    ArrayRef, BoundsCheck, Cond, IntValue, LocalId, LoopBoundGuard, LoopConstGuard, LowerArg,
+    ArrayRef, BoundsCheck, Cond, ValueId, LocalId, LoopBoundGuard, LoopConstGuard, LowerArg,
     LowerProgram, Op, OverflowCheck, ParamSlot, Stmt, Var,
 };
 use kava_vocab::{BinOp, Id, IntegerType, PrimaryMap, Relation, ScalarType};
@@ -206,10 +206,10 @@ enum LoopGuard<'a> {
 
 fn effective_bounds(
     array: ArrayRef,
-    index: IntValue,
+    index: ValueId,
     bounds: BoundsCheck,
     guard: Option<LoopGuard<'_>>,
-    index_vars: &BTreeMap<IntValue, Var>,
+    index_vars: &BTreeMap<ValueId, Var>,
 ) -> BoundsCheck {
     if bounds == BoundsCheck::Proven {
         return BoundsCheck::Proven;
@@ -235,7 +235,7 @@ fn select_stmts(
     stmts: &[Stmt],
     b: &mut CfgBuilder,
     hoist: &mut HoistState,
-    index_vars: &mut BTreeMap<IntValue, Var>,
+    index_vars: &mut BTreeMap<ValueId, Var>,
     guard: Option<LoopGuard<'_>>,
     allow_versioning: bool,
     fallthrough_term: Term,
@@ -895,7 +895,7 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
         }
         for (i, ty) in func.value_types.iter().enumerate() {
             if ty.is_f64() {
-                f64_slots.insert(layout.value(IntValue::from_index(i)));
+                f64_slots.insert(layout.value(ValueId::from_index(i)));
             }
         }
         let mut blocks = builder.finish();

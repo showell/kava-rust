@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use kava_lower::{
-    ArrayRef, BoundsCheck, Cond, IntValue, LoopBoundGuard, LoopConstGuard, LowerArg, Op,
+    ArrayRef, BoundsCheck, Cond, ValueId, LoopBoundGuard, LoopConstGuard, LowerArg, Op,
     OverflowCheck, Stmt, Var,
 };
 use kava_vocab::{expect_prefix, BinOp, F64Op, Id, Rounding, ScalarType, Trap, HEAP_BUDGET};
@@ -51,7 +51,7 @@ pub(crate) struct EmitCtx<'a> {
     pub(crate) local_var_locals: Vec<u32>,
     pub(crate) hoist_slots: BTreeMap<ArrayRef, (u32, Option<u32>)>,
     pub(crate) active_hoists: BTreeMap<ArrayRef, (u32, Option<u32>)>,
-    pub(crate) index_vars: BTreeMap<IntValue, Var>,
+    pub(crate) index_vars: BTreeMap<ValueId, Var>,
     pub(crate) data: &'a mut DataPool,
     pub(crate) expect_mids: [(u32, u32); 6],
     pub(crate) newline: (u32, u32),
@@ -60,11 +60,11 @@ pub(crate) struct EmitCtx<'a> {
 }
 
 impl EmitCtx<'_> {
-    fn val_loc(&self, v: IntValue) -> u32 {
+    fn val_loc(&self, v: ValueId) -> u32 {
         self.val_locals[v.index()]
     }
 
-    fn val_is_f64(&self, v: IntValue) -> bool {
+    fn val_is_f64(&self, v: ValueId) -> bool {
         self.val_types[v.index()].is_f64()
     }
 }
@@ -77,10 +77,10 @@ pub(crate) enum LoopGuard<'a> {
 
 fn effective_bounds(
     array: ArrayRef,
-    index: IntValue,
+    index: ValueId,
     bounds: BoundsCheck,
     guard: Option<LoopGuard<'_>>,
-    index_vars: &BTreeMap<IntValue, Var>,
+    index_vars: &BTreeMap<ValueId, Var>,
 ) -> BoundsCheck {
     if bounds == BoundsCheck::Proven {
         return BoundsCheck::Proven;

@@ -10,7 +10,7 @@ mod stmt;
 
 pub use ir::{
     ArgExpr, ArrayExpr, ArrayGlobalId, ArrayParamId, ArrayRef, BoolExpr, BoundsCheck,
-    CheckedProgram, FuncDef, FuncId, GlobalId, IntExpr, LocalId, OverflowCheck, ParamSlot,
+    CheckedProgram, FuncDef, FuncId, GlobalId, ScalarExpr, LocalId, OverflowCheck, ParamSlot,
     RangeBound, Stmt, Var,
 };
 pub use refusal::Refusal;
@@ -94,7 +94,7 @@ mod tests {
         let Stmt::While { body: b1, .. } = &body[2] else {
             panic!("expected while 1");
         };
-        let Stmt::ArraySet { bounds: set1, value: IntExpr::ArrayGet { bounds: get1, .. }, .. } = &b1[0] else {
+        let Stmt::ArraySet { bounds: set1, value: ScalarExpr::ArrayGet { bounds: get1, .. }, .. } = &b1[0] else {
             panic!("expected a[i] = b[i]");
         };
         assert_eq!(*set1, BoundsCheck::Proven);
@@ -103,7 +103,7 @@ mod tests {
         let Stmt::While { body: b2, .. } = &body[5] else {
             panic!("expected while 2");
         };
-        let Stmt::ArrayPush { value: IntExpr::ArrayGet { bounds: get2, .. }, .. } = &b2[0] else {
+        let Stmt::ArrayPush { value: ScalarExpr::ArrayGet { bounds: get2, .. }, .. } = &b2[0] else {
             panic!("expected a.push(b[j])");
         };
         assert_eq!(*get2, BoundsCheck::Proven);

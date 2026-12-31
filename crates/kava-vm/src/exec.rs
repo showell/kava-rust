@@ -42,8 +42,8 @@ fn charge_heap(st: &mut State<'_>, bytes: u64) -> Result<(), Trap> {
     Ok(())
 }
 
-fn format_line(values: &[u64], x1: kava_lower::IntValue, y1: kava_lower::IntValue, x2: kava_lower::IntValue, y2: kava_lower::IntValue) -> String {
-    let f = |v: kava_lower::IntValue| format_value(ScalarType::F64, values[v.index()]);
+fn format_line(values: &[u64], x1: kava_lower::ValueId, y1: kava_lower::ValueId, x2: kava_lower::ValueId, y2: kava_lower::ValueId) -> String {
+    let f = |v: kava_lower::ValueId| format_value(ScalarType::F64, values[v.index()]);
     format!("line {} {} {} {}\n", f(x1), f(y1), f(x2), f(y2))
 }
 

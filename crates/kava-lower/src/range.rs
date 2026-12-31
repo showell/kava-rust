@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use kava_vocab::{BinOp, Id, IntegerType, Relation, ScalarType, HEAP_BUDGET};
 
 use crate::{
-    ArrayRef, BoundsCheck, Cond, IntValue, LoopConstGuard, LowerProgram, Op, OverflowCheck, Stmt,
+    ArrayRef, BoundsCheck, Cond, ValueId, LoopConstGuard, LowerProgram, Op, OverflowCheck, Stmt,
     Var,
 };
 
@@ -79,7 +79,7 @@ fn detect_for_range_bound(
     cond_stmts: &[Stmt],
     cond: &Cond,
     body: &[Stmt],
-    ranges: &BTreeMap<IntValue, Interval>,
+    ranges: &BTreeMap<ValueId, Interval>,
     var_ranges: &BTreeMap<Var, Interval>,
     mutated: &BTreeSet<Var>,
     has_call: bool,
@@ -94,8 +94,8 @@ fn detect_for_range_bound(
         return None;
     };
 
-    let mut cond_loads: BTreeMap<IntValue, Var> = BTreeMap::new();
-    let mut cond_consts: BTreeMap<IntValue, Interval> = BTreeMap::new();
+    let mut cond_loads: BTreeMap<ValueId, Var> = BTreeMap::new();
+    let mut cond_consts: BTreeMap<ValueId, Interval> = BTreeMap::new();
     for s in cond_stmts {
         match s {
             Stmt::Def(v, Op::LoadVar(var)) => {
@@ -152,8 +152,8 @@ fn detect_for_range_bound(
         return None;
     }
     // Check `step_val` is `Binary { Add, left = LoadVar(cur), right = positive const }`
-    let mut body_loads: BTreeMap<IntValue, Var> = BTreeMap::new();
-    let mut body_consts: BTreeMap<IntValue, i128> = BTreeMap::new();
+    let mut body_loads: BTreeMap<ValueId, Var> = BTreeMap::new();
+    let mut body_consts: BTreeMap<ValueId, i128> = BTreeMap::new();
     let mut step_ok = false;
     for s in &body[..last_idx] {
         match s {
@@ -212,8 +212,8 @@ impl GuardCollector {
         &mut self,
         array: ArrayRef,
         bounds: BoundsCheck,
-        index: IntValue,
-        ranges: &BTreeMap<IntValue, Interval>,
+        index: ValueId,
+        ranges: &BTreeMap<ValueId, Interval>,
     ) {
         if bounds == BoundsCheck::Proven || self.blocked.contains(&array) {
             return;
@@ -256,7 +256,7 @@ impl GuardCollector {
 fn analyze_stmts(
     stmts: &mut [Stmt],
     value_types: &[ScalarType],
-    ranges: &mut BTreeMap<IntValue, Interval>,
+    ranges: &mut BTreeMap<ValueId, Interval>,
     var_ranges: &mut BTreeMap<Var, Interval>,
     mut guards: Option<&mut GuardCollector>,
 ) {
@@ -527,19 +527,19 @@ mod tests {
         let f64_ty = ScalarType::F64;
         let pts = ArrayRef::Global(ArrayGlobalId::from_index(0));
         let j = Var::Local(LocalId::from_index(0));
-        let v_zero = IntValue::from_index(0);
-        let v_1000 = IntValue::from_index(1);
-        let v_jc = IntValue::from_index(2);
-        let v_jb = IntValue::from_index(3);
-        let v_63 = IntValue::from_index(4);
-        let v_rem = IntValue::from_index(5);
-        let v_3 = IntValue::from_index(6);
-        let v_mul = IntValue::from_index(7);
-        let v_2 = IntValue::from_index(8);
-        let v_idx = IntValue::from_index(9);
-        let v_get = IntValue::from_index(10);
-        let v_1 = IntValue::from_index(11);
-        let v_next = IntValue::from_index(12);
+        let v_zero = ValueId::from_index(0);
+        let v_1000 = ValueId::from_index(1);
+        let v_jc = ValueId::from_index(2);
+        let v_jb = ValueId::from_index(3);
+        let v_63 = ValueId::from_index(4);
+        let v_rem = ValueId::from_index(5);
+        let v_3 = ValueId::from_index(6);
+        let v_mul = ValueId::from_index(7);
+        let v_2 = ValueId::from_index(8);
+        let v_idx = ValueId::from_index(9);
+        let v_get = ValueId::from_index(10);
+        let v_1 = ValueId::from_index(11);
+        let v_next = ValueId::from_index(12);
 
         let f = LowerFunc {
             params: vec![],
@@ -669,18 +669,18 @@ mod tests {
         let arr = ArrayRef::Global(ArrayGlobalId::from_index(0));
         let i = Var::Local(LocalId::from_index(0));
         let j = Var::Local(LocalId::from_index(1));
-        let v_0 = IntValue::from_index(0);
-        let v_2 = IntValue::from_index(1);
-        let v_100 = IntValue::from_index(2);
-        let v_1 = IntValue::from_index(3);
-        let v_ic = IntValue::from_index(4);
-        let v_ib = IntValue::from_index(5);
-        let v_get1 = IntValue::from_index(6);
-        let v_jc = IntValue::from_index(7);
-        let v_jb = IntValue::from_index(8);
-        let v_get2 = IntValue::from_index(9);
-        let v_jnext = IntValue::from_index(10);
-        let v_inext = IntValue::from_index(11);
+        let v_0 = ValueId::from_index(0);
+        let v_2 = ValueId::from_index(1);
+        let v_100 = ValueId::from_index(2);
+        let v_1 = ValueId::from_index(3);
+        let v_ic = ValueId::from_index(4);
+        let v_ib = ValueId::from_index(5);
+        let v_get1 = ValueId::from_index(6);
+        let v_jc = ValueId::from_index(7);
+        let v_jb = ValueId::from_index(8);
+        let v_get2 = ValueId::from_index(9);
+        let v_jnext = ValueId::from_index(10);
+        let v_inext = ValueId::from_index(11);
 
         let stable = LoopFacts {
             stable_arrays: vec![LoopArrayUse {

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use kava_check::RangeBound;
 
-use crate::{ArrayRef, BoundsCheck, IntValue, Op, Stmt, Var};
+use crate::{ArrayRef, BoundsCheck, ValueId, Op, Stmt, Var};
 
 /// An array referenced inside a loop whose header (`ptr`, `len`) is provably
 /// invariant across every iteration.
@@ -127,7 +127,7 @@ fn scan_loop_stmts(
 fn scan_guarded_arrays(
     stmts: &[Stmt],
     rb: RangeBound,
-    index_vals: &mut BTreeSet<IntValue>,
+    index_vals: &mut BTreeSet<ValueId>,
     guarded: &mut BTreeSet<ArrayRef>,
 ) {
     for stmt in stmts {
@@ -295,11 +295,11 @@ mod tests {
         let a = ArrayRef::Param(ArrayParamId::from_index(0));
         let b = ArrayRef::Param(ArrayParamId::from_index(1));
         let i_var = Var::Local(LocalId::from_index(0));
-        let idx = IntValue::from_index(0);
+        let idx = ValueId::from_index(0);
         let stable_body = vec![
             Stmt::Def(idx, Op::LoadVar(i_var)),
             Stmt::Def(
-                IntValue::from_index(1),
+                ValueId::from_index(1),
                 Op::ArrayGet {
                     array: a,
                     elem_ty: ScalarType::Int(IntegerType::U32),

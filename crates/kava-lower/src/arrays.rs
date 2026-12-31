@@ -3,12 +3,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use kava_vocab::{BinOp, IntegerType};
 
 use crate::{
-    ArrayGlobalId, ArrayRef, BoundsCheck, Cond, IntValue, LowerArg, LowerProgram, Op, Stmt, Var,
+    ArrayGlobalId, ArrayRef, BoundsCheck, Cond, ValueId, LowerArg, LowerProgram, Op, Stmt, Var,
 };
 
 fn collect_escaping_handles_in_stmts(
     stmts: &[Stmt],
-    handle_of: &mut BTreeMap<IntValue, BTreeSet<ArrayGlobalId>>,
+    handle_of: &mut BTreeMap<ValueId, BTreeSet<ArrayGlobalId>>,
     escaping: &mut BTreeSet<ArrayGlobalId>,
     grows: &mut BTreeSet<ArrayGlobalId>,
 ) {
@@ -160,7 +160,7 @@ fn analyze_global_arrays(
     (fixed_lens, escaping)
 }
 
-fn resolve(aliases: &BTreeMap<IntValue, IntValue>, mut v: IntValue) -> IntValue {
+fn resolve(aliases: &BTreeMap<ValueId, ValueId>, mut v: ValueId) -> ValueId {
     while let Some(&next) = aliases.get(&v) {
         if next == v {
             break;
@@ -170,13 +170,13 @@ fn resolve(aliases: &BTreeMap<IntValue, IntValue>, mut v: IntValue) -> IntValue 
     v
 }
 
-fn rewrite_cond(cond: &mut Cond, aliases: &BTreeMap<IntValue, IntValue>) {
+fn rewrite_cond(cond: &mut Cond, aliases: &BTreeMap<ValueId, ValueId>) {
     let Cond::Compare { left, right, .. } = cond;
     *left = resolve(aliases, *left);
     *right = resolve(aliases, *right);
 }
 
-fn rewrite_args(args: &mut [LowerArg], aliases: &BTreeMap<IntValue, IntValue>) {
+fn rewrite_args(args: &mut [LowerArg], aliases: &BTreeMap<ValueId, ValueId>) {
     for arg in args {
         match arg {
             LowerArg::Scalar(v) | LowerArg::ArrayHandle(v) => *v = resolve(aliases, *v),
@@ -267,8 +267,8 @@ fn collect_mutations(stmts: &[Stmt], out: &mut Mutations) {
 
 fn apply_mutations(
     muts: &Mutations,
-    var_vals: &mut BTreeMap<Var, IntValue>,
-    known_elems: &mut BTreeMap<(ArrayGlobalId, u64), IntValue>,
+    var_vals: &mut BTreeMap<Var, ValueId>,
+    known_elems: &mut BTreeMap<(ArrayGlobalId, u64), ValueId>,
 ) {
     for v in &muts.vars {
         var_vals.remove(v);
@@ -287,10 +287,10 @@ fn apply_mutations(
 fn simplify_block(
     stmts: Vec<Stmt>,
     fixed_lens: &BTreeMap<ArrayGlobalId, usize>,
-    aliases: &mut BTreeMap<IntValue, IntValue>,
-    consts: &mut BTreeMap<IntValue, u64>,
-    var_vals: &mut BTreeMap<Var, IntValue>,
-    known_elems: &mut BTreeMap<(ArrayGlobalId, u64), IntValue>,
+    aliases: &mut BTreeMap<ValueId, ValueId>,
+    consts: &mut BTreeMap<ValueId, u64>,
+    var_vals: &mut BTreeMap<Var, ValueId>,
+    known_elems: &mut BTreeMap<(ArrayGlobalId, u64), ValueId>,
 ) -> Vec<Stmt> {
     let mut out = Vec::with_capacity(stmts.len());
     for stmt in stmts {
@@ -764,13 +764,13 @@ mod tests {
         let scratch = ArrayGlobalId::from_index(0);
         let f64_ty = ScalarType::F64;
         let i64_ty = ScalarType::Int(IntegerType::I64);
-        let v0 = IntValue::from_index(0);
-        let v1 = IntValue::from_index(1);
-        let v2 = IntValue::from_index(2);
-        let v3 = IntValue::from_index(3);
-        let v4 = IntValue::from_index(4);
-        let v5 = IntValue::from_index(5);
-        let v6 = IntValue::from_index(6);
+        let v0 = ValueId::from_index(0);
+        let v1 = ValueId::from_index(1);
+        let v2 = ValueId::from_index(2);
+        let v3 = ValueId::from_index(3);
+        let v4 = ValueId::from_index(4);
+        let v5 = ValueId::from_index(5);
+        let v6 = ValueId::from_index(6);
 
         // func 0: scratch[0] = x; scratch[0 + 1] = x; return scratch[0] + scratch[1];
         let x_local = LocalId::from_index(0);
@@ -837,7 +837,7 @@ mod tests {
                 Stmt::Return(Some(v6)),
             ],
         };
-        let m0 = IntValue::from_index(0);
+        let m0 = ValueId::from_index(0);
         let mut prog = LowerProgram {
             global_types: vec![],
             array_count: 1,

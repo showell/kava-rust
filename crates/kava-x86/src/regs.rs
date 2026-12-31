@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use kava_lower::{ArrayParamId, IntValue, LocalId};
+use kava_lower::{ArrayParamId, ValueId, LocalId};
 use kava_vocab::Id;
 
 /// Byte offset below `rbp` for an 8-byte stack slot (always a positive multiple of 8).
@@ -212,7 +212,7 @@ impl FrameLayout {
         FrameSlot::from_index(self.arr_base + id.index())
     }
 
-    pub(crate) fn value(self, id: IntValue) -> FrameSlot {
+    pub(crate) fn value(self, id: ValueId) -> FrameSlot {
         FrameSlot::from_index(self.val_base + id.index())
     }
 

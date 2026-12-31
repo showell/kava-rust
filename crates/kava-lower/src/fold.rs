@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use kava_vocab::{BinOp, Id, IntegerType, Relation, ScalarType};
 
-use crate::{Cond, GlobalId, IntValue, LowerProgram, Op, OverflowCheck, Stmt, Var};
+use crate::{Cond, GlobalId, ValueId, LowerProgram, Op, OverflowCheck, Stmt, Var};
 
 fn collect_written_globals(stmts: &[Stmt], out: &mut BTreeMap<GlobalId, usize>) {
     for stmt in stmts {
@@ -86,7 +86,7 @@ pub(crate) fn fold_const_globals(program: &mut LowerProgram) {
         }
     }
 
-    let mut defs: BTreeMap<IntValue, u64> = BTreeMap::new();
+    let mut defs: BTreeMap<ValueId, u64> = BTreeMap::new();
     let mut consts: BTreeMap<GlobalId, u64> = BTreeMap::new();
     for stmt in &program.stmts {
         match stmt {
@@ -141,14 +141,14 @@ fn checked_mul_ty(ty: IntegerType, a: u64, b: u64) -> Option<u64> {
     }
 }
 
-fn same_source(a: IntValue, b: IntValue, load_of: &BTreeMap<IntValue, Var>) -> bool {
+fn same_source(a: ValueId, b: ValueId, load_of: &BTreeMap<ValueId, Var>) -> bool {
     a == b || matches!((load_of.get(&a), load_of.get(&b)), (Some(va), Some(vb)) if va == vb)
 }
 
 fn single_const_arm(
     stmts: &[Stmt],
-    result: IntValue,
-    consts: &BTreeMap<IntValue, u64>,
+    result: ValueId,
+    consts: &BTreeMap<ValueId, u64>,
 ) -> Option<u64> {
     if stmts.is_empty() {
         return consts.get(&result).copied();
@@ -161,16 +161,16 @@ fn single_const_arm(
     None
 }
 
-fn mint_val(value_types: &mut Vec<ScalarType>, ty: ScalarType) -> IntValue {
-    let id = IntValue::from_index(value_types.len());
+fn mint_val(value_types: &mut Vec<ScalarType>, ty: ScalarType) -> ValueId {
+    let id = ValueId::from_index(value_types.len());
     value_types.push(ty);
     id
 }
 
 fn fold_select_block(stmts: &mut [Stmt], value_types: &mut Vec<ScalarType>) {
-    let mut consts: BTreeMap<IntValue, u64> = BTreeMap::new();
-    let mut load_of: BTreeMap<IntValue, Var> = BTreeMap::new();
-    let mut const_selects: BTreeMap<IntValue, (Cond, u64, u64)> = BTreeMap::new();
+    let mut consts: BTreeMap<ValueId, u64> = BTreeMap::new();
+    let mut load_of: BTreeMap<ValueId, Var> = BTreeMap::new();
+    let mut const_selects: BTreeMap<ValueId, (Cond, u64, u64)> = BTreeMap::new();
     let mut var_selects: BTreeMap<Var, (Cond, u64, u64)> = BTreeMap::new();
 
     for stmt in stmts.iter_mut() {
@@ -378,8 +378,8 @@ mod tests {
     #[test]
     fn folds_write_once_const_globals() {
         let g = GlobalId::from_index(0);
-        let v0 = IntValue::from_index(0);
-        let v1 = IntValue::from_index(1);
+        let v0 = ValueId::from_index(0);
+        let v1 = ValueId::from_index(1);
         let u32_ty = ScalarType::Int(IntegerType::U32);
         let mut prog = LowerProgram {
             global_types: vec![u32_ty],
@@ -413,15 +413,15 @@ mod tests {
     #[test]
     fn folds_const_select_mul_and_unsigned_sub() {
         let s_var = Var::Local(LocalId::from_index(0));
-        let v_s1 = IntValue::from_index(0);
-        let v_base1 = IntValue::from_index(1);
-        let v_one = IntValue::from_index(2);
-        let v_zero = IntValue::from_index(3);
-        let v_c = IntValue::from_index(4);
-        let v_base2 = IntValue::from_index(5);
-        let v_prod = IntValue::from_index(6);
-        let v_s2 = IntValue::from_index(7);
-        let v_diff = IntValue::from_index(8);
+        let v_s1 = ValueId::from_index(0);
+        let v_base1 = ValueId::from_index(1);
+        let v_one = ValueId::from_index(2);
+        let v_zero = ValueId::from_index(3);
+        let v_c = ValueId::from_index(4);
+        let v_base2 = ValueId::from_index(5);
+        let v_prod = ValueId::from_index(6);
+        let v_s2 = ValueId::from_index(7);
+        let v_diff = ValueId::from_index(8);
         let cond = Cond::Compare {
             rel: Relation::GreaterEqual,
             ty: ScalarType::Int(IntegerType::U32),

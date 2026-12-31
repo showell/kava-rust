@@ -11,13 +11,13 @@ pub use kava_check::{
     ArrayGlobalId, ArrayParamId, ArrayRef, BoundsCheck, FuncId, GlobalId, LocalId, OverflowCheck,
     ParamSlot, Var,
 };
-use kava_check::{ArgExpr, ArrayExpr, BoolExpr, CheckedProgram, IntExpr, Stmt as CheckedStmt};
+use kava_check::{ArgExpr, ArrayExpr, BoolExpr, CheckedProgram, ScalarExpr, Stmt as CheckedStmt};
 use kava_vocab::{BinOp, F64Op, Id, IntegerType, PrimaryMap, Relation, Rounding, ScalarType};
 
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Debug)]
-pub struct IntValue(u32);
+pub struct ValueId(u32);
 
-impl Id for IntValue {
+impl Id for ValueId {
     fn from_index(index: usize) -> Self {
         Self(u32::try_from(index).expect("value id fits in u32"))
     }
@@ -29,8 +29,8 @@ impl Id for IntValue {
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum LowerArg {
-    Scalar(IntValue),
-    ArrayHandle(IntValue),
+    Scalar(ValueId),
+    ArrayHandle(ValueId),
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -40,29 +40,29 @@ pub enum Op {
     Binary {
         op: BinOp,
         ty: IntegerType,
-        left: IntValue,
-        right: IntValue,
+        left: ValueId,
+        right: ValueId,
         overflow: OverflowCheck,
     },
     F64Binary {
         op: F64Op,
-        left: IntValue,
-        right: IntValue,
+        left: ValueId,
+        right: ValueId,
     },
-    F64Negate(IntValue),
-    Sqrt(IntValue),
+    F64Negate(ValueId),
+    Sqrt(ValueId),
     ToF64 {
         from: IntegerType,
-        value: IntValue,
+        value: ValueId,
     },
     RoundToI64 {
         rounding: Rounding,
-        value: IntValue,
+        value: ValueId,
     },
     ArrayGet {
         array: ArrayRef,
         elem_ty: ScalarType,
-        index: IntValue,
+        index: ValueId,
         bounds: BoundsCheck,
     },
     ArrayLen(ArrayRef),
@@ -78,38 +78,38 @@ pub enum Cond {
     Compare {
         rel: Relation,
         ty: ScalarType,
-        left: IntValue,
-        right: IntValue,
+        left: ValueId,
+        right: ValueId,
     },
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum Stmt {
-    Def(IntValue, Op),
+    Def(ValueId, Op),
     InitArray {
         id: ArrayGlobalId,
         elem_ty: ScalarType,
-        elements: Vec<IntValue>,
+        elements: Vec<ValueId>,
     },
     ArraySet {
         array: ArrayRef,
         elem_ty: ScalarType,
-        index: IntValue,
-        value: IntValue,
+        index: ValueId,
+        value: ValueId,
         bounds: BoundsCheck,
     },
     ArrayPush {
         array: ArrayRef,
         elem_ty: ScalarType,
-        value: IntValue,
+        value: ValueId,
     },
     IfElse {
         cond: Cond,
         then_stmts: Vec<Stmt>,
-        then_result: IntValue,
+        then_result: ValueId,
         else_stmts: Vec<Stmt>,
-        else_result: IntValue,
-        dst: IntValue,
+        else_result: ValueId,
+        dst: ValueId,
     },
     IfStmt {
         cond: Cond,
@@ -125,27 +125,27 @@ pub enum Stmt {
     Expect {
         rel: Relation,
         ty: ScalarType,
-        left: IntValue,
-        right: IntValue,
+        left: ValueId,
+        right: ValueId,
         line: usize,
         column: usize,
     },
-    StoreVar(Var, IntValue),
-    Return(Option<IntValue>),
+    StoreVar(Var, ValueId),
+    Return(Option<ValueId>),
     CallVoid {
         func: FuncId,
         args: Vec<LowerArg>,
     },
     Print {
         ty: ScalarType,
-        value: IntValue,
+        value: ValueId,
         newline: bool,
     },
     Line {
-        x1: IntValue,
-        y1: IntValue,
-        x2: IntValue,
-        y2: IntValue,
+        x1: ValueId,
+        y1: ValueId,
+        x2: ValueId,
+        y2: ValueId,
     },
 }
 
@@ -190,7 +190,7 @@ impl LowerProgram {
 
 fn lower_cond(
     cond: &BoolExpr,
-    values: &mut PrimaryMap<IntValue, ScalarType>,
+    values: &mut PrimaryMap<ValueId, ScalarType>,
     out: &mut Vec<Stmt>,
 ) -> Cond {
     match cond {
@@ -210,9 +210,9 @@ fn lower_cond(
 
 fn lower_array_expr(
     expr: &ArrayExpr,
-    values: &mut PrimaryMap<IntValue, ScalarType>,
+    values: &mut PrimaryMap<ValueId, ScalarType>,
     out: &mut Vec<Stmt>,
-) -> IntValue {
+) -> ValueId {
     let ptr_ty = ScalarType::Int(IntegerType::U64);
     match expr {
         ArrayExpr::Ref(r) => {
@@ -246,7 +246,7 @@ fn lower_array_expr(
 
 fn lower_args(
     args: &[ArgExpr],
-    values: &mut PrimaryMap<IntValue, ScalarType>,
+    values: &mut PrimaryMap<ValueId, ScalarType>,
     out: &mut Vec<Stmt>,
 ) -> Vec<LowerArg> {
     args.iter()
@@ -258,22 +258,22 @@ fn lower_args(
 }
 
 fn lower_val(
-    expr: &IntExpr,
-    values: &mut PrimaryMap<IntValue, ScalarType>,
+    expr: &ScalarExpr,
+    values: &mut PrimaryMap<ValueId, ScalarType>,
     out: &mut Vec<Stmt>,
-) -> IntValue {
+) -> ValueId {
     match expr {
-        IntExpr::Literal { ty, bits } => {
+        ScalarExpr::Literal { ty, bits } => {
             let id = values.push(*ty);
             out.push(Stmt::Def(id, Op::ConstBits(*bits)));
             id
         }
-        IntExpr::Var { var, ty } => {
+        ScalarExpr::Var { var, ty } => {
             let id = values.push(*ty);
             out.push(Stmt::Def(id, Op::LoadVar(*var)));
             id
         }
-        IntExpr::Binary {
+        ScalarExpr::Binary {
             op,
             ty,
             left,
@@ -295,7 +295,7 @@ fn lower_val(
             ));
             id
         }
-        IntExpr::F64Binary { op, left, right } => {
+        ScalarExpr::F64Binary { op, left, right } => {
             let l = lower_val(left, values, out);
             let r = lower_val(right, values, out);
             let id = values.push(ScalarType::F64);
@@ -309,19 +309,19 @@ fn lower_val(
             ));
             id
         }
-        IntExpr::F64Negate(inner) => {
+        ScalarExpr::F64Negate(inner) => {
             let v = lower_val(inner, values, out);
             let id = values.push(ScalarType::F64);
             out.push(Stmt::Def(id, Op::F64Negate(v)));
             id
         }
-        IntExpr::Sqrt(inner) => {
+        ScalarExpr::Sqrt(inner) => {
             let v = lower_val(inner, values, out);
             let id = values.push(ScalarType::F64);
             out.push(Stmt::Def(id, Op::Sqrt(v)));
             id
         }
-        IntExpr::ToF64 { from, value } => {
+        ScalarExpr::ToF64 { from, value } => {
             let v = lower_val(value, values, out);
             let id = values.push(ScalarType::F64);
             out.push(Stmt::Def(
@@ -333,7 +333,7 @@ fn lower_val(
             ));
             id
         }
-        IntExpr::RoundToI64 { rounding, value } => {
+        ScalarExpr::RoundToI64 { rounding, value } => {
             let v = lower_val(value, values, out);
             let id = values.push(ScalarType::Int(IntegerType::I64));
             out.push(Stmt::Def(
@@ -345,8 +345,8 @@ fn lower_val(
             ));
             id
         }
-        IntExpr::Widen { to: _, value } => lower_val(value, values, out),
-        IntExpr::ArrayGet {
+        ScalarExpr::Widen { to: _, value } => lower_val(value, values, out),
+        ScalarExpr::ArrayGet {
             array,
             elem_ty,
             index,
@@ -365,12 +365,12 @@ fn lower_val(
             ));
             id
         }
-        IntExpr::ArrayLen { array } => {
+        ScalarExpr::ArrayLen { array } => {
             let id = values.push(ScalarType::Int(IntegerType::I64));
             out.push(Stmt::Def(id, Op::ArrayLen(*array)));
             id
         }
-        IntExpr::If {
+        ScalarExpr::If {
             ty,
             cond,
             then_expr,
@@ -392,7 +392,7 @@ fn lower_val(
             });
             dst
         }
-        IntExpr::Call { func, ty, args } => {
+        ScalarExpr::Call { func, ty, args } => {
             let lowered_args = lower_args(args, values, out);
             let id = values.push(*ty);
             out.push(Stmt::Def(
@@ -409,7 +409,7 @@ fn lower_val(
 
 fn lower_stmts(
     stmts_in: &[CheckedStmt],
-    values: &mut PrimaryMap<IntValue, ScalarType>,
+    values: &mut PrimaryMap<ValueId, ScalarType>,
     out: &mut Vec<Stmt>,
 ) {
     for stmt in stmts_in {
@@ -423,7 +423,7 @@ fn lower_stmts(
                 elem_ty,
                 elements,
             } => {
-                let elems: Vec<IntValue> =
+                let elems: Vec<ValueId> =
                     elements.iter().map(|e| lower_val(e, values, out)).collect();
                 out.push(Stmt::InitArray {
                     id: *id,
@@ -546,7 +546,7 @@ fn lower_stmts(
 pub fn run(program: &CheckedProgram) -> LowerProgram {
     let mut funcs = Vec::with_capacity(program.funcs.len());
     for func in &program.funcs {
-        let mut values: PrimaryMap<IntValue, ScalarType> = PrimaryMap::new();
+        let mut values: PrimaryMap<ValueId, ScalarType> = PrimaryMap::new();
         let mut body = Vec::new();
         lower_stmts(&func.body, &mut values, &mut body);
         funcs.push(LowerFunc {
@@ -559,7 +559,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
         });
     }
 
-    let mut main_values: PrimaryMap<IntValue, ScalarType> = PrimaryMap::new();
+    let mut main_values: PrimaryMap<ValueId, ScalarType> = PrimaryMap::new();
     let mut stmts = Vec::new();
     lower_stmts(&program.stmts, &mut main_values, &mut stmts);
 
@@ -612,13 +612,13 @@ mod tests {
             local_types: vec![ScalarType::F64],
             array_param_count: 0,
             ret_ty: Some(ScalarType::F64),
-            body: vec![CheckedStmt::Return(Some(IntExpr::F64Binary {
+            body: vec![CheckedStmt::Return(Some(ScalarExpr::F64Binary {
                 op: kava_vocab::F64Op::Add,
-                left: Box::new(IntExpr::Var {
+                left: Box::new(ScalarExpr::Var {
                     var: Var::Local(LocalId::from_index(0)),
                     ty: ScalarType::F64,
                 }),
-                right: Box::new(IntExpr::Literal {
+                right: Box::new(ScalarExpr::Literal {
                     ty: ScalarType::F64,
                     bits: 1.0f64.to_bits(),
                 }),

@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use kava_vocab::{Id, ScalarType, DEPTH_LIMIT};
 
 use crate::{
-    ArrayRef, Cond, IntValue, LocalId, LoopArrayUse, LoopBoundGuard, LoopConstGuard, LoopFacts,
+    ArrayRef, Cond, ValueId, LocalId, LoopArrayUse, LoopBoundGuard, LoopConstGuard, LoopFacts,
     LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, Var,
 };
 
@@ -90,7 +90,7 @@ fn contains_return(stmts: &[Stmt]) -> bool {
 
 /// Returns `Some(ret_val)` if `func` has no early returns inside control flow
 /// and at most one `Stmt::Return` as its final top-level statement.
-fn single_tail_return(func: &LowerFunc) -> Option<Option<IntValue>> {
+fn single_tail_return(func: &LowerFunc) -> Option<Option<ValueId>> {
     if func.body.is_empty() {
         return (!func.returns_value).then_some(None);
     }
@@ -124,13 +124,13 @@ fn reachable_from(start: usize, adj: &[BTreeSet<usize>]) -> Vec<bool> {
 }
 
 struct Remap<'a> {
-    val_map: &'a [IntValue],
+    val_map: &'a [ValueId],
     local_map: &'a [LocalId],
     arr_map: &'a [ArrayRef],
 }
 
 impl Remap<'_> {
-    fn val(&self, v: IntValue) -> IntValue {
+    fn val(&self, v: ValueId) -> ValueId {
         self.val_map[v.index()]
     }
 
@@ -393,8 +393,8 @@ impl Remap<'_> {
 fn try_inline_call(
     callee: &LowerFunc,
     args: &[LowerArg],
-    ret_dst: Option<IntValue>,
-    array_handles: &BTreeMap<IntValue, ArrayRef>,
+    ret_dst: Option<ValueId>,
+    array_handles: &BTreeMap<ValueId, ArrayRef>,
     caller_local_types: &mut Vec<ScalarType>,
     caller_value_types: &mut Vec<ScalarType>,
     caller_size: &mut usize,
@@ -414,7 +414,7 @@ fn try_inline_call(
         return false;
     }
 
-    let mut scalar_binds: Vec<(LocalId, IntValue)> = Vec::new();
+    let mut scalar_binds: Vec<(LocalId, ValueId)> = Vec::new();
     let mut arr_map: Vec<Option<ArrayRef>> = vec![None; callee.array_param_count];
     for (param, arg) in callee.params.iter().zip(args.iter()) {
         match (*param, *arg) {
@@ -448,7 +448,7 @@ fn try_inline_call(
                 continue;
             }
         }
-        let id = IntValue::from_index(caller_value_types.len());
+        let id = ValueId::from_index(caller_value_types.len());
         caller_value_types.push(ty);
         val_map.push(id);
     }
@@ -477,7 +477,7 @@ fn inline_stmts(
     funcs: &[LowerFunc],
     can_inline_callee: &[bool],
     caller_idx: usize,
-    array_handles: &mut BTreeMap<IntValue, ArrayRef>,
+    array_handles: &mut BTreeMap<ValueId, ArrayRef>,
     caller_local_types: &mut Vec<ScalarType>,
     caller_value_types: &mut Vec<ScalarType>,
     caller_size: &mut usize,
@@ -728,17 +728,17 @@ mod tests {
             returns_value: true,
             value_types: vec![i64_ty, f64_ty],
             body: vec![
-                Stmt::Def(IntValue::from_index(0), Op::ConstBits(0)),
+                Stmt::Def(ValueId::from_index(0), Op::ConstBits(0)),
                 Stmt::Def(
-                    IntValue::from_index(1),
+                    ValueId::from_index(1),
                     Op::ArrayGet {
                         array: ArrayRef::Param(p_arr),
                         elem_ty: f64_ty,
-                        index: IntValue::from_index(0),
+                        index: ValueId::from_index(0),
                         bounds: BoundsCheck::Checked,
                     },
                 ),
-                Stmt::Return(Some(IntValue::from_index(1))),
+                Stmt::Return(Some(ValueId::from_index(1))),
             ],
         };
         // func 1: fn caller(): f64 { return load0(g_arr); }
@@ -750,17 +750,17 @@ mod tests {
             value_types: vec![u64_ty, f64_ty],
             body: vec![
                 Stmt::Def(
-                    IntValue::from_index(0),
+                    ValueId::from_index(0),
                     Op::ArrayHandle(ArrayRef::Global(g_arr)),
                 ),
                 Stmt::Def(
-                    IntValue::from_index(1),
+                    ValueId::from_index(1),
                     Op::Call {
                         func: FuncId::from_index(0),
-                        args: vec![LowerArg::ArrayHandle(IntValue::from_index(0))],
+                        args: vec![LowerArg::ArrayHandle(ValueId::from_index(0))],
                     },
                 ),
-                Stmt::Return(Some(IntValue::from_index(1))),
+                Stmt::Return(Some(ValueId::from_index(1))),
             ],
         };
         let mut prog = LowerProgram {
@@ -784,7 +784,7 @@ mod tests {
                     array: ArrayRef::Global(a),
                     ..
                 }
-            ) if *v == IntValue::from_index(1) && *a == g_arr
+            ) if *v == ValueId::from_index(1) && *a == g_arr
         )));
     }
 

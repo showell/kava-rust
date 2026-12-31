@@ -35,16 +35,16 @@ mod tests {
 
     #[test]
     fn large_expect_data_pool_does_not_collide_with_f64_or_array_headers() {
-        use kava_lower::{IntValue, Op, Stmt};
+        use kava_lower::{ValueId, Op, Stmt};
         use kava_vocab::{Id, IntegerType, Relation, ScalarType};
         let i64_ty = ScalarType::Int(IntegerType::I64);
-        let mut stmts = vec![Stmt::Def(IntValue::from_index(0), Op::ConstBits(1))];
+        let mut stmts = vec![Stmt::Def(ValueId::from_index(0), Op::ConstBits(1))];
         for line in 1..=800 {
             stmts.push(Stmt::Expect {
                 rel: Relation::Equal,
                 ty: i64_ty,
-                left: IntValue::from_index(0),
-                right: IntValue::from_index(0),
+                left: ValueId::from_index(0),
+                right: ValueId::from_index(0),
                 line,
                 column: 1,
             });

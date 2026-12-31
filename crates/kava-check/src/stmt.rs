@@ -10,7 +10,7 @@ use crate::env::{
 };
 use crate::expr::{bounds_for, check_args, check_bool, check_pair, check_val, infer_scalar_type};
 use crate::ir::{
-    ArrayGlobalId, ArrayRef, BoolExpr, IntExpr, OverflowCheck, RangeBound, Stmt, Var,
+    ArrayGlobalId, ArrayRef, BoolExpr, ScalarExpr, OverflowCheck, RangeBound, Stmt, Var,
 };
 use crate::refusal::Refusal;
 
@@ -309,10 +309,10 @@ pub(crate) fn check_stmts(
                 let mut inner_proven = proven.clone();
                 let mut range_bound = None;
                 if ty == IntegerType::I64 {
-                    let lo_nonneg = matches!(&checked_lo, IntExpr::Literal { bits, .. } if (*bits as i64) >= 0)
-                        || matches!(&checked_lo, IntExpr::ArrayLen { .. });
+                    let lo_nonneg = matches!(&checked_lo, ScalarExpr::Literal { bits, .. } if (*bits as i64) >= 0)
+                        || matches!(&checked_lo, ScalarExpr::ArrayLen { .. });
                     if lo_nonneg {
-                        if let IntExpr::ArrayLen { array: bound_arr } = &checked_hi {
+                        if let ScalarExpr::ArrayLen { array: bound_arr } = &checked_hi {
                             // `cur` is const and captured `lo >= 0`; `end` is `bound_arr.length`
                             // and arrays are append-only, so `0 <= cur < end <= bound_arr.length`.
                             inner_proven.insert(cur, *bound_arr);
@@ -350,14 +350,14 @@ pub(crate) fn check_stmts(
                 )?;
                 checked_body.push(Stmt::Assign(
                     cur,
-                    IntExpr::Binary {
+                    ScalarExpr::Binary {
                         op: BinOp::Add,
                         ty,
-                        left: Box::new(IntExpr::Var {
+                        left: Box::new(ScalarExpr::Var {
                             var: cur,
                             ty: scalar_ty,
                         }),
-                        right: Box::new(IntExpr::Literal {
+                        right: Box::new(ScalarExpr::Literal {
                             ty: scalar_ty,
                             bits: 1,
                         }),
@@ -369,11 +369,11 @@ pub(crate) fn check_stmts(
                     cond: BoolExpr::Compare {
                         rel: Relation::Less,
                         ty: scalar_ty,
-                        left: Box::new(IntExpr::Var {
+                        left: Box::new(ScalarExpr::Var {
                             var: cur,
                             ty: scalar_ty,
                         }),
-                        right: Box::new(IntExpr::Var {
+                        right: Box::new(ScalarExpr::Var {
                             var: end,
                             ty: scalar_ty,
                         }),

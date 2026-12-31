@@ -24,7 +24,7 @@ pub fn emit(program: &LowerProgram) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kava_lower::{IntValue, Op, Stmt};
+    use kava_lower::{ValueId, Op, Stmt};
     use kava_vocab::{Id, IntegerType, ScalarType};
 
     #[test]
@@ -35,10 +35,10 @@ mod tests {
             funcs: vec![],
             main_value_types: vec![ScalarType::Int(IntegerType::I64)],
             stmts: vec![
-                Stmt::Def(IntValue::from_index(0), Op::ConstBits(11)),
+                Stmt::Def(ValueId::from_index(0), Op::ConstBits(11)),
                 Stmt::Print {
                     ty: ScalarType::Int(IntegerType::I64),
-                    value: IntValue::from_index(0),
+                    value: ValueId::from_index(0),
                     newline: true,
                 },
             ],
