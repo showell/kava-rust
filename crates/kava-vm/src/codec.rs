@@ -5,7 +5,7 @@ use kava_lower::{
 use kava_vocab::{BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType};
 
 const MAGIC: &[u8; 4] = b"KRVM";
-const VERSION: u8 = 11;
+const VERSION: u8 = 12;
 
 const TAG_VAR_GLOBAL: u8 = 1;
 const TAG_VAR_LOCAL: u8 = 2;
@@ -327,17 +327,24 @@ fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
     }
 }
 
+fn write_scalar_types(out: &mut Vec<u8>, types: &[ScalarType]) {
+    write_u32(out, u32::try_from(types.len()).expect("type count fits u32"));
+    for ty in types {
+        out.push(ty.tag());
+    }
+}
+
 pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(MAGIC);
     out.push(VERSION);
-    write_u32(&mut out, u32::try_from(program.global_count()).expect("globals fit u32"));
+    write_scalar_types(&mut out, &program.global_types);
     write_u32(&mut out, u32::try_from(program.array_count).expect("arrays fit u32"));
     write_u32(&mut out, u32::try_from(program.funcs.len()).expect("funcs fit u32"));
     for func in &program.funcs {
-        write_u32(&mut out, u32::try_from(func.local_count()).expect("locals fit u32"));
+        write_scalar_types(&mut out, &func.local_types);
         write_u32(&mut out, u32::try_from(func.array_param_count).expect("arr params fit u32"));
-        write_u32(&mut out, u32::try_from(func.value_count()).expect("values fit u32"));
+        write_scalar_types(&mut out, &func.value_types);
         out.push(u8::from(func.returns_value));
         write_u32(&mut out, u32::try_from(func.params.len()).expect("params fit u32"));
         for p in &func.params {
@@ -354,7 +361,7 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
         }
         write_stmts(&mut out, &func.body);
     }
-    write_u32(&mut out, u32::try_from(program.main_value_count()).expect("values fit u32"));
+    write_scalar_types(&mut out, &program.main_value_types);
     write_stmts(&mut out, &program.stmts);
     out
 }
@@ -389,6 +396,19 @@ impl<'a> Reader<'a> {
     fn scalar_type(&mut self) -> Result<ScalarType, DecodeError> {
         let at = self.pos;
         ScalarType::from_tag(self.byte()?).ok_or(DecodeError { at_byte: at })
+    }
+
+    fn read_scalar_types(&mut self, max_slots: usize) -> Result<Vec<ScalarType>, DecodeError> {
+        let at = self.pos;
+        let count = self.read_count(1)?;
+        if count > max_slots {
+            return Err(DecodeError { at_byte: at });
+        }
+        let mut out = Vec::with_capacity(count);
+        for _ in 0..count {
+            out.push(self.scalar_type()?);
+        }
+        Ok(out)
     }
 
     fn f64_op(&mut self) -> Result<F64Op, DecodeError> {
@@ -747,11 +767,8 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
     if reader.byte()? != VERSION {
         return Err(DecodeError { at_byte: 4 });
     }
-    let g_at = reader.pos;
-    let globals = reader.u32()? as usize;
-    if globals > MAX_SLOTS {
-        return Err(DecodeError { at_byte: g_at });
-    }
+    let global_types = reader.read_scalar_types(MAX_SLOTS)?;
+    let globals = global_types.len();
     let a_at = reader.pos;
     let arrays = reader.u32()? as usize;
     if arrays > MAX_SLOTS {
@@ -761,12 +778,15 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
     let mut funcs = Vec::with_capacity(func_count);
     for _ in 0..func_count {
         let l_at = reader.pos;
-        let locals = reader.u32()? as usize;
+        let local_types = reader.read_scalar_types(MAX_SLOTS)?;
+        let locals = local_types.len();
+        let ap_at = reader.pos;
         let array_params = reader.u32()? as usize;
-        let values = reader.u32()? as usize;
-        if locals > MAX_SLOTS || array_params > MAX_SLOTS || values > MAX_SLOTS {
-            return Err(DecodeError { at_byte: l_at });
+        if array_params > MAX_SLOTS {
+            return Err(DecodeError { at_byte: ap_at });
         }
+        let value_types = reader.read_scalar_types(MAX_SLOTS)?;
+        let values = value_types.len();
         let ret_at = reader.pos;
         let returns_value = match reader.byte()? {
             0 => false,
@@ -811,21 +831,17 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
             values,
         };
         let body = reader.read_stmts(c, 0)?;
-        let default_ty = ScalarType::Int(IntegerType::I64);
         funcs.push(LowerFunc {
             params,
-            local_types: vec![default_ty; locals],
+            local_types,
             array_param_count: array_params,
             returns_value,
-            value_types: vec![default_ty; values],
+            value_types,
             body,
         });
     }
-    let mv_at = reader.pos;
-    let main_values = reader.u32()? as usize;
-    if main_values > MAX_SLOTS {
-        return Err(DecodeError { at_byte: mv_at });
-    }
+    let main_value_types = reader.read_scalar_types(MAX_SLOTS)?;
+    let main_values = main_value_types.len();
     let main_c = Counts {
         globals,
         arrays,
@@ -842,12 +858,11 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
         validate_calls_in_stmts(&func.body, &funcs, bytes.len())?;
     }
     validate_calls_in_stmts(&stmts, &funcs, bytes.len())?;
-    let default_ty = ScalarType::Int(IntegerType::I64);
     Ok(LowerProgram {
-        global_types: vec![default_ty; globals],
+        global_types,
         array_count: arrays,
         funcs,
-        main_value_types: vec![default_ty; main_values],
+        main_value_types,
         stmts,
     })
 }
