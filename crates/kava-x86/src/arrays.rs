@@ -311,6 +311,7 @@ const UNMAP_ON_CLEAR_BYTES: u64 = 65536;
 // `sys_munmap` and resets `ptr`/`cap` to 0 when the buffer is large
 // (`cap * elem_size >= UNMAP_ON_CLEAR_BYTES`) and was mmap-allocated.
 pub(crate) fn emit_clear_unmap_if_large(buf: &mut CodeBuf, shift: u8) {
+    assert!(shift <= 3);
     let skip_unmap = buf.new_label();
     buf.mov_r_mbase(Gpr::Rdi, Gpr::Rbx, 0);
     buf.mov_r_mbase(Gpr::Rsi, Gpr::Rbx, 16); // cap

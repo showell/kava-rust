@@ -20,6 +20,7 @@ pub(crate) struct Parser<'a> {
     pub(crate) end_at: Position,
     pub(crate) pos: usize,
     pub(crate) stmt_depth: usize,
+    pub(crate) expr_depth: usize,
 }
 
 impl<'a> Parser<'a> {
@@ -856,6 +857,7 @@ pub(crate) fn run(tokens: &Tokens) -> Result<Program, Refusal> {
         end_at: tokens.end_at,
         pos: 0,
         stmt_depth: 0,
+        expr_depth: 0,
     };
     let mut items = Vec::new();
     while let Some(tok) = parser.peek() {

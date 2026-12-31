@@ -532,38 +532,78 @@ fn mut_op_info(stmt: &Stmt) -> Option<(MutKind, ArrayRef, Option<BoundsCheck>)> 
     }
 }
 
+struct LockstepCtx<'a> {
+    ctx: &'a str,
+    program: &'a LowerProgram,
+    func_param_groups: &'a [Vec<Vec<ArrayParamId>>],
+    groups: &'a [Vec<ArrayRef>],
+    lookup: &'a BTreeMap<ArrayRef, (usize, usize)>,
+}
+
 fn check_call_handle_groups(
-    ctx: &str,
+    lc: &LockstepCtx<'_>,
+    func: crate::FuncId,
     args: &[LowerArg],
     handles: &BTreeMap<ValueId, ArrayRef>,
-    groups: &[Vec<ArrayRef>],
-    lookup: &BTreeMap<ArrayRef, (usize, usize)>,
 ) -> Result<(), String> {
+    let callee = lc.program.funcs.get(func.index());
+    let callee_pgroups = lc
+        .func_param_groups
+        .get(func.index())
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let mut callee_param_len: BTreeMap<ArrayParamId, usize> = BTreeMap::new();
+    for g in callee_pgroups {
+        if let Some(&first) = g.first() {
+            callee_param_len.insert(first, g.len());
+        }
+    }
+
     let mut j = 0;
     while j < args.len() {
+        let expected_callee_len = callee
+            .and_then(|c| c.params.get(j))
+            .and_then(|p| match *p {
+                crate::ParamSlot::Array(pid) => Some(callee_param_len.get(&pid).copied().unwrap_or(1)),
+                crate::ParamSlot::Scalar(_) => None,
+            });
         if let LowerArg::ArrayHandle(v) = args[j] {
             if let Some(&arr) = handles.get(&v) {
-                if let Some(&(gidx, col)) = lookup.get(&arr) {
-                    let cols = &groups[gidx];
+                let caller_group = lc.lookup.get(&arr).copied();
+                let caller_len = caller_group.map_or(1, |(gidx, _)| lc.groups[gidx].len());
+                if let Some(k) = expected_callee_len {
+                    if caller_len != k {
+                        return Err(format!(
+                            "{}: SoA lockstep violated: call passes {caller_len}-column handle {arr:?} to {k}-column param",
+                            lc.ctx
+                        ));
+                    }
+                }
+                if let Some((gidx, col)) = caller_group {
+                    let cols = &lc.groups[gidx];
                     if col != 0 {
                         return Err(format!(
-                            "{ctx}: SoA lockstep violated: call passes non-leading column handle {arr:?} without column 0"
+                            "{}: SoA lockstep violated: call passes non-leading column handle {arr:?} without column 0",
+                            lc.ctx
                         ));
                     }
                     if j + cols.len() > args.len() {
                         return Err(format!(
-                            "{ctx}: SoA lockstep violated: call passes truncated column handles starting at {arr:?}"
+                            "{}: SoA lockstep violated: call passes truncated column handles starting at {arr:?}",
+                            lc.ctx
                         ));
                     }
                     for (c, &expected_arr) in cols.iter().enumerate() {
                         let LowerArg::ArrayHandle(av) = args[j + c] else {
                             return Err(format!(
-                                "{ctx}: SoA lockstep violated: expected ArrayHandle for {expected_arr:?} at arg column {c}"
+                                "{}: SoA lockstep violated: expected ArrayHandle for {expected_arr:?} at arg column {c}",
+                                lc.ctx
                             ));
                         };
                         if handles.get(&av) != Some(&expected_arr) {
                             return Err(format!(
-                                "{ctx}: SoA lockstep violated: call arg column {c} expected {expected_arr:?}, got {:?}",
+                                "{}: SoA lockstep violated: call arg column {c} expected {expected_arr:?}, got {:?}",
+                                lc.ctx,
                                 handles.get(&av)
                             ));
                         }
@@ -579,41 +619,44 @@ fn check_call_handle_groups(
 }
 
 fn check_lockstep_stmts(
-    ctx: &str,
+    lc: &LockstepCtx<'_>,
     stmts: &[Stmt],
-    groups: &[Vec<ArrayRef>],
-    lookup: &BTreeMap<ArrayRef, (usize, usize)>,
     handles: &mut BTreeMap<ValueId, ArrayRef>,
 ) -> Result<(), String> {
     let mut i = 0;
     while i < stmts.len() {
         if let Some((kind, arr, bounds)) = mut_op_info(&stmts[i]) {
-            if let Some(&(gidx, col)) = lookup.get(&arr) {
-                let cols = &groups[gidx];
+            if let Some(&(gidx, col)) = lc.lookup.get(&arr) {
+                let cols = &lc.groups[gidx];
                 if col != 0 {
                     return Err(format!(
-                        "{ctx}: SoA lockstep violated: non-leading column {arr:?} mutated without column 0"
+                        "{}: SoA lockstep violated: non-leading column {arr:?} mutated without column 0",
+                        lc.ctx
                     ));
                 }
                 if kind == MutKind::Pop && bounds != Some(BoundsCheck::Checked) {
                     return Err(format!(
-                        "{ctx}: SoA lockstep violated: leading column {arr:?} ArrayPop must be Checked"
+                        "{}: SoA lockstep violated: leading column {arr:?} ArrayPop must be Checked",
+                        lc.ctx
                     ));
                 }
                 if i + cols.len() > stmts.len() {
                     return Err(format!(
-                        "{ctx}: SoA lockstep violated: truncated column mutation at {arr:?}"
+                        "{}: SoA lockstep violated: truncated column mutation at {arr:?}",
+                        lc.ctx
                     ));
                 }
                 for (c, &expected_arr) in cols.iter().enumerate() {
                     let Some((k2, a2, _)) = mut_op_info(&stmts[i + c]) else {
                         return Err(format!(
-                            "{ctx}: SoA lockstep violated: missing column {c} mutation for {expected_arr:?}"
+                            "{}: SoA lockstep violated: missing column {c} mutation for {expected_arr:?}",
+                            lc.ctx
                         ));
                     };
                     if k2 != kind || a2 != expected_arr {
                         return Err(format!(
-                            "{ctx}: SoA lockstep violated: expected {expected_arr:?} at column {c}, got {a2:?}"
+                            "{}: SoA lockstep violated: expected {expected_arr:?} at column {c}, got {a2:?}",
+                            lc.ctx
                         ));
                     }
                 }
@@ -622,7 +665,8 @@ fn check_lockstep_stmts(
             }
             if kind == MutKind::Pop && bounds == Some(BoundsCheck::Proven) {
                 return Err(format!(
-                    "{ctx}: single-column ArrayPop on {arr:?} cannot be BoundsCheck::Proven"
+                    "{}: single-column ArrayPop on {arr:?} cannot be BoundsCheck::Proven",
+                    lc.ctx
                 ));
             }
         }
@@ -630,10 +674,10 @@ fn check_lockstep_stmts(
             Stmt::Def(v, Op::ArrayHandle(arr)) => {
                 handles.insert(*v, *arr);
             }
-            Stmt::Def(_, Op::Call { args, .. })
-            | Stmt::CallVoid { args, .. }
-            | Stmt::CallMulti { args, .. } => {
-                check_call_handle_groups(ctx, args, handles, groups, lookup)?;
+            Stmt::Def(_, Op::Call { func, args })
+            | Stmt::CallVoid { func, args }
+            | Stmt::CallMulti { func, args, .. } => {
+                check_call_handle_groups(lc, *func, args, handles)?;
             }
             Stmt::IfElse {
                 then_stmts,
@@ -646,17 +690,17 @@ fn check_lockstep_stmts(
                 ..
             } => {
                 let mut then_handles = handles.clone();
-                check_lockstep_stmts(ctx, then_stmts, groups, lookup, &mut then_handles)?;
+                check_lockstep_stmts(lc, then_stmts, &mut then_handles)?;
                 let mut else_handles = handles.clone();
-                check_lockstep_stmts(ctx, else_stmts, groups, lookup, &mut else_handles)?;
+                check_lockstep_stmts(lc, else_stmts, &mut else_handles)?;
             }
             Stmt::While {
                 cond_stmts, body, ..
             } => {
                 let mut cond_handles = handles.clone();
-                check_lockstep_stmts(ctx, cond_stmts, groups, lookup, &mut cond_handles)?;
+                check_lockstep_stmts(lc, cond_stmts, &mut cond_handles)?;
                 let mut body_handles = cond_handles;
-                check_lockstep_stmts(ctx, body, groups, lookup, &mut body_handles)?;
+                check_lockstep_stmts(lc, body, &mut body_handles)?;
             }
             Stmt::Def(_, _)
             | Stmt::InitArray { .. }
@@ -722,12 +766,26 @@ pub(crate) fn verify_soa_lockstep(
         let pgroups = func_param_groups.get(idx).map(Vec::as_slice).unwrap_or(&[]);
         let (groups, lookup) = build_lookup(pgroups);
         let ctx = format!("func#{idx}");
+        let lc = LockstepCtx {
+            ctx: &ctx,
+            program,
+            func_param_groups,
+            groups: &groups,
+            lookup: &lookup,
+        };
         let mut handles = BTreeMap::new();
-        check_lockstep_stmts(&ctx, &func.body, &groups, &lookup, &mut handles)?;
+        check_lockstep_stmts(&lc, &func.body, &mut handles)?;
     }
     let (groups, lookup) = build_lookup(&[]);
+    let lc = LockstepCtx {
+        ctx: "main",
+        program,
+        func_param_groups,
+        groups: &groups,
+        lookup: &lookup,
+    };
     let mut handles = BTreeMap::new();
-    check_lockstep_stmts("main", &program.stmts, &groups, &lookup, &mut handles)
+    check_lockstep_stmts(&lc, &program.stmts, &mut handles)
 }
 
 #[cfg(test)]
@@ -874,6 +932,39 @@ mod tests {
         let err = verify_soa_lockstep(&bad_call_handles, &[vec![g0, g1]], &[]).unwrap_err();
         assert!(
             err.contains("truncated column handles"),
+            "unexpected err: {err}"
+        );
+
+        // Passing two unrelated single-column globals to a 2-column SoA callee param must fail.
+        let p0 = ArrayParamId::from_index(0);
+        let p1 = ArrayParamId::from_index(1);
+        let v1 = ValueId::from_index(1);
+        let bad_callee_arity = LowerProgram {
+            enum_tables: vec![],
+            strings: vec![],
+            global_types: vec![],
+            array_count: 2,
+            funcs: vec![crate::LowerFunc {
+                params: vec![crate::ParamSlot::Array(p0), crate::ParamSlot::Array(p1)],
+                local_types: vec![],
+                array_param_count: 2,
+                ret_tys: vec![],
+                value_types: vec![],
+                body: vec![],
+            }],
+            main_value_types: vec![u64_ty, u64_ty],
+            stmts: vec![
+                Stmt::Def(v0, Op::ArrayHandle(ArrayRef::Global(g0))),
+                Stmt::Def(v1, Op::ArrayHandle(ArrayRef::Global(g1))),
+                Stmt::CallVoid {
+                    func: crate::FuncId::from_index(0),
+                    args: vec![LowerArg::ArrayHandle(v0), LowerArg::ArrayHandle(v1)],
+                },
+            ],
+        };
+        let err = verify_soa_lockstep(&bad_callee_arity, &[], &[vec![vec![p0, p1]]]).unwrap_err();
+        assert!(
+            err.contains("1-column handle") && err.contains("2-column param"),
             "unexpected err: {err}"
         );
     }

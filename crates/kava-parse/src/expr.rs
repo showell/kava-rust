@@ -406,6 +406,19 @@ impl<'a> Parser<'a> {
     }
 
     pub(crate) fn parse_expr(&mut self) -> Result<Expr, Refusal> {
+        const MAX_EXPR_NESTING: usize = 128;
+        if self.expr_depth >= MAX_EXPR_NESTING {
+            return Err(Refusal::TooDeeplyNested {
+                at: self.current_at(),
+            });
+        }
+        self.expr_depth += 1;
+        let res = self.parse_expr_inner();
+        self.expr_depth -= 1;
+        res
+    }
+
+    fn parse_expr_inner(&mut self) -> Result<Expr, Refusal> {
         let cond = self.parse_or()?;
         if let Some(Token {
             kind: Kind::Punctuation(Punctuation::Question),
