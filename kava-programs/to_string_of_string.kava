@@ -1,0 +1,2 @@
+const s: string = to_string("already");
+print_line(s);

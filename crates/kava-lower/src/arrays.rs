@@ -279,6 +279,27 @@ fn simplify_block(
                 Op::ConstString(idx) => {
                     out.push(Stmt::Def(v, Op::ConstString(idx)));
                 }
+                Op::StringConcat { left, right } => {
+                    out.push(Stmt::Def(
+                        v,
+                        Op::StringConcat {
+                            left: resolve(aliases, left),
+                            right: resolve(aliases, right),
+                        },
+                    ));
+                }
+                Op::StringLen(s) => {
+                    out.push(Stmt::Def(v, Op::StringLen(resolve(aliases, s))));
+                }
+                Op::ToString { fmt, value } => {
+                    out.push(Stmt::Def(
+                        v,
+                        Op::ToString {
+                            fmt,
+                            value: resolve(aliases, value),
+                        },
+                    ));
+                }
                 Op::LoadVar(var) => {
                     if let Some(&src) = var_vals.get(&var) {
                         let root = resolve(aliases, src);

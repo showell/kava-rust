@@ -199,10 +199,60 @@ fn binary_text(op: BinOp, ty: IntegerType, left: ValueId, right: ValueId) -> Str
     }
 }
 
-fn op_text(op: &Op) -> String {
+fn collect_enum_to_strings(stmts: &[Stmt], used: &mut [bool]) {
+    for stmt in stmts {
+        match stmt {
+            Stmt::Def(_, Op::ToString { fmt: ValueFmt::Enum(idx), .. }) => {
+                used[*idx as usize] = true;
+            }
+            Stmt::IfElse {
+                then_stmts,
+                else_stmts,
+                ..
+            }
+            | Stmt::IfStmt {
+                then_stmts,
+                else_stmts,
+                ..
+            } => {
+                collect_enum_to_strings(then_stmts, used);
+                collect_enum_to_strings(else_stmts, used);
+            }
+            Stmt::While {
+                cond_stmts, body, ..
+            } => {
+                collect_enum_to_strings(cond_stmts, used);
+                collect_enum_to_strings(body, used);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn op_text(op: &Op, enum_str_bases: &[Option<usize>]) -> String {
     match op {
         Op::ConstBits(b) => bits(*b),
         Op::ConstString(idx) => bits(u64::from(*idx)),
+        Op::StringConcat { left, right } => format!(
+            "Concat_string({}, {}, {})",
+            temp_name(*left),
+            temp_name(*right),
+            trap_args(Trap::OutOfMemory)
+        ),
+        Op::StringLen(s) => format!("String_length({})", temp_name(*s)),
+        Op::ToString { fmt, value } => match *fmt {
+            ValueFmt::Scalar(ty) => format!(
+                "To_string_{}({}, {})",
+                scalar_kind(ty),
+                temp_name(*value),
+                trap_args(Trap::OutOfMemory)
+            ),
+            ValueFmt::Enum(idx) => {
+                let base = enum_str_bases[idx as usize].expect("enum string base allocated");
+                format!("({} + {})", bits(base as u64), temp_name(*value))
+            }
+            ValueFmt::String => unreachable!("ToString cannot have ValueFmt::String"),
+        },
         Op::LoadVar(v) => var_name(*v),
         Op::Binary {
             op,
@@ -275,12 +325,24 @@ fn emit_enum_text(
     writeln!(out, "{indent}end;").expect("write");
 }
 
-fn emit_stmts(out: &mut String, indent: &str, stmts: &[Stmt], enum_tables: &[Vec<String>]) {
+fn emit_stmts(
+    out: &mut String,
+    indent: &str,
+    stmts: &[Stmt],
+    enum_tables: &[Vec<String>],
+    enum_str_bases: &[Option<usize>],
+) {
     let inner = format!("{indent}  ");
     for stmt in stmts {
         match stmt {
             Stmt::Def(val, op) => {
-                writeln!(out, "{indent}{} := {};", temp_name(*val), op_text(op)).expect("write");
+                writeln!(
+                    out,
+                    "{indent}{} := {};",
+                    temp_name(*val),
+                    op_text(op, enum_str_bases)
+                )
+                .expect("write");
             }
             Stmt::StoreVar(var, val) => {
                 writeln!(out, "{indent}{} := {};", var_name(*var), temp_name(*val)).expect("write");
@@ -342,10 +404,10 @@ fn emit_stmts(out: &mut String, indent: &str, stmts: &[Stmt], enum_tables: &[Vec
                 dst,
             } => {
                 writeln!(out, "{indent}if {} then begin", cond_text(cond)).expect("write");
-                emit_stmts(out, &inner, then_stmts, enum_tables);
+                emit_stmts(out, &inner, then_stmts, enum_tables, enum_str_bases);
                 writeln!(out, "{inner}{} := {};", temp_name(*dst), temp_name(*then_result)).expect("write");
                 writeln!(out, "{indent}end else begin").expect("write");
-                emit_stmts(out, &inner, else_stmts, enum_tables);
+                emit_stmts(out, &inner, else_stmts, enum_tables, enum_str_bases);
                 writeln!(out, "{inner}{} := {};", temp_name(*dst), temp_name(*else_result)).expect("write");
                 writeln!(out, "{indent}end;").expect("write");
             }
@@ -355,9 +417,9 @@ fn emit_stmts(out: &mut String, indent: &str, stmts: &[Stmt], enum_tables: &[Vec
                 else_stmts,
             } => {
                 writeln!(out, "{indent}if {} then begin", cond_text(cond)).expect("write");
-                emit_stmts(out, &inner, then_stmts, enum_tables);
+                emit_stmts(out, &inner, then_stmts, enum_tables, enum_str_bases);
                 writeln!(out, "{indent}end else begin").expect("write");
-                emit_stmts(out, &inner, else_stmts, enum_tables);
+                emit_stmts(out, &inner, else_stmts, enum_tables, enum_str_bases);
                 writeln!(out, "{indent}end;").expect("write");
             }
             Stmt::While {
@@ -367,9 +429,9 @@ fn emit_stmts(out: &mut String, indent: &str, stmts: &[Stmt], enum_tables: &[Vec
                 facts: _,
             } => {
                 writeln!(out, "{indent}while True do begin").expect("write");
-                emit_stmts(out, &inner, cond_stmts, enum_tables);
+                emit_stmts(out, &inner, cond_stmts, enum_tables, enum_str_bases);
                 writeln!(out, "{inner}if not ({}) then Break;", cond_text(cond)).expect("write");
-                emit_stmts(out, &inner, body, enum_tables);
+                emit_stmts(out, &inner, body, enum_tables, enum_str_bases);
                 writeln!(out, "{indent}end;").expect("write");
             }
             Stmt::Expect {
@@ -527,6 +589,20 @@ pub fn emit(program: &LowerProgram) -> String {
         writeln!(out).expect("write");
     }
 
+    let mut used_enum_to_str = vec![false; program.enum_tables.len()];
+    for func in &program.funcs {
+        collect_enum_to_strings(&func.body, &mut used_enum_to_str);
+    }
+    collect_enum_to_strings(&program.stmts, &mut used_enum_to_str);
+    let mut static_string_count = program.strings.len();
+    let mut enum_str_bases = vec![None; program.enum_tables.len()];
+    for (idx, &used) in used_enum_to_str.iter().enumerate() {
+        if used {
+            enum_str_bases[idx] = Some(static_string_count);
+            static_string_count += program.enum_tables[idx].len();
+        }
+    }
+
     for (i, func) in program.funcs.iter().enumerate() {
         writeln!(out, "{}", func_heading(i, func)).expect("write");
         let mut locals = Vec::new();
@@ -550,7 +626,7 @@ pub fn emit(program: &LowerProgram) -> String {
             trap_args(Trap::CallTooDeep)
         )
         .expect("write");
-        emit_stmts(&mut out, "  ", &func.body, &program.enum_tables);
+        emit_stmts(&mut out, "  ", &func.body, &program.enum_tables, &enum_str_bases);
         if func.ret_ty.is_none() {
             writeln!(out, "  Leave_call;").expect("write");
         }
@@ -563,13 +639,26 @@ pub fn emit(program: &LowerProgram) -> String {
     writeln!(out, "begin").expect("write");
     writeln!(out, "  Size_array_table({}, {HEAP_BUDGET});", program.array_count).expect("write");
     writeln!(out, "  Size_f64_limbs({LIMBS_OF_ANY_F64});").expect("write");
-    if !program.strings.is_empty() {
-        writeln!(out, "  Size_string_table({});", program.strings.len()).expect("write");
+    if static_string_count > 0 {
+        writeln!(out, "  Size_string_table({static_string_count});").expect("write");
         for (idx, s) in program.strings.iter().enumerate() {
             writeln!(out, "  Set_string_lit({idx}, {});", pascal_string(s)).expect("write");
         }
+        for (enum_idx, base) in enum_str_bases.iter().enumerate() {
+            if let Some(base) = base {
+                for (tag, name) in program.enum_tables[enum_idx].iter().enumerate() {
+                    writeln!(
+                        out,
+                        "  Set_string_lit({}, {});",
+                        base + tag,
+                        pascal_string(name)
+                    )
+                    .expect("write");
+                }
+            }
+        }
     }
-    emit_stmts(&mut out, "  ", &program.stmts, &program.enum_tables);
+    emit_stmts(&mut out, "  ", &program.stmts, &program.enum_tables, &enum_str_bases);
     writeln!(out, "end.").expect("write");
     out
 }

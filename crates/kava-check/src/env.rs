@@ -160,6 +160,7 @@ pub(crate) enum Builtin {
     RoundToI64,
     TruncateToI64,
     Widen(IntegerType),
+    ToString,
     Line,
     Background,
     Stroke,
@@ -177,6 +178,7 @@ impl Builtin {
             "to_u64" => Some(Builtin::Widen(IntegerType::U64)),
             "to_i32" => Some(Builtin::Widen(IntegerType::I32)),
             "to_i64" => Some(Builtin::Widen(IntegerType::I64)),
+            "to_string" => Some(Builtin::ToString),
             "line" => Some(Builtin::Line),
             "background" => Some(Builtin::Background),
             "stroke" => Some(Builtin::Stroke),
@@ -186,11 +188,14 @@ impl Builtin {
         }
     }
 
-    pub(crate) fn ret_ty(self) -> Option<ScalarType> {
+    pub(crate) fn ret_ty(self) -> Option<ValueType> {
         match self {
-            Builtin::Sqrt | Builtin::ToF64 => Some(ScalarType::F64),
-            Builtin::RoundToI64 | Builtin::TruncateToI64 => Some(ScalarType::Int(IntegerType::I64)),
-            Builtin::Widen(to) => Some(ScalarType::Int(to)),
+            Builtin::Sqrt | Builtin::ToF64 => Some(ValueType::Scalar(ScalarType::F64)),
+            Builtin::RoundToI64 | Builtin::TruncateToI64 => {
+                Some(ValueType::Scalar(ScalarType::Int(IntegerType::I64)))
+            }
+            Builtin::Widen(to) => Some(ValueType::Scalar(ScalarType::Int(to))),
+            Builtin::ToString => Some(ValueType::String),
             Builtin::Line | Builtin::Background | Builtin::Stroke | Builtin::Print { .. } => None,
         }
     }

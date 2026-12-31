@@ -29,6 +29,9 @@ pub(crate) enum Rhs {
 pub(crate) enum Instr {
     MovImm64 { dst: FrameSlot, bits: u64 },
     ConstString { dst: FrameSlot, idx: u32 },
+    StringConcat { dst: FrameSlot, lhs: FrameSlot, rhs: FrameSlot },
+    StringLen { dst: FrameSlot, src: FrameSlot },
+    ToString { dst: FrameSlot, fmt: ValueFmt, src: FrameSlot },
     Copy { dst: FrameSlot, src: FrameSlot },
     LoadGlobal { dst: FrameSlot, id: GlobalId },
     StoreGlobal { id: GlobalId, src: FrameSlot },
@@ -131,6 +134,9 @@ impl Instr {
         match self {
             Instr::MovImm64 { dst, .. }
             | Instr::ConstString { dst, .. }
+            | Instr::StringConcat { dst, .. }
+            | Instr::StringLen { dst, .. }
+            | Instr::ToString { dst, .. }
             | Instr::Copy { dst, .. }
             | Instr::LoadGlobal { dst, .. }
             | Instr::Select { dst, .. }
@@ -161,6 +167,9 @@ impl Instr {
         match self {
             Instr::MovImm64 { dst, .. }
             | Instr::ConstString { dst, .. }
+            | Instr::StringConcat { dst, .. }
+            | Instr::StringLen { dst, .. }
+            | Instr::ToString { dst, .. }
             | Instr::Copy { dst, .. }
             | Instr::LoadGlobal { dst, .. }
             | Instr::Select { dst, .. }
@@ -213,6 +222,7 @@ impl Instr {
             self,
             Instr::MovImm64 { .. }
                 | Instr::ConstString { .. }
+                | Instr::StringLen { .. }
                 | Instr::Copy { .. }
                 | Instr::LoadGlobal { .. }
                 | Instr::Select { .. }
@@ -242,7 +252,14 @@ impl Instr {
             | Instr::ArrayLen { .. }
             | Instr::ArrayHandle { .. }
             | Instr::HoistArray { .. } => {}
-            Instr::Copy { src, .. } | Instr::StoreGlobal { src, .. } => f(*src),
+            Instr::Copy { src, .. }
+            | Instr::StoreGlobal { src, .. }
+            | Instr::StringLen { src, .. }
+            | Instr::ToString { src, .. } => f(*src),
+            Instr::StringConcat { lhs, rhs, .. } => {
+                f(*lhs);
+                f(*rhs);
+            }
             Instr::Binary { lhs, rhs, .. } => {
                 f(*lhs);
                 if let Rhs::Slot(r) = *rhs {
@@ -319,7 +336,14 @@ impl Instr {
             | Instr::ArrayLen { .. }
             | Instr::ArrayHandle { .. }
             | Instr::HoistArray { .. } => {}
-            Instr::Copy { src, .. } | Instr::StoreGlobal { src, .. } => on_slot(src),
+            Instr::Copy { src, .. }
+            | Instr::StoreGlobal { src, .. }
+            | Instr::StringLen { src, .. }
+            | Instr::ToString { src, .. } => on_slot(src),
+            Instr::StringConcat { lhs, rhs, .. } => {
+                on_slot(lhs);
+                on_slot(rhs);
+            }
             Instr::Binary { lhs, rhs, .. } => {
                 on_slot(lhs);
                 on_rhs(rhs);

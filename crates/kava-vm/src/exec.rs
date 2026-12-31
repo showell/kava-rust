@@ -1,7 +1,8 @@
 use kava_lower::{ArrayRef, Cond, FuncId, LowerArg, LowerFunc, Op, ParamSlot, Stmt, ValueFmt, Var};
 use kava_vocab::{
     expect_prefix, f64_text, F64Op, Id, Relation, Rounding, ScalarType, Trap, BACKGROUND_PREFIX,
-    DEPTH_LIMIT, HEAP_BUDGET, I64_MIN_F64, I64_UPPER_F64, LINE_PREFIX, STROKE_PREFIX,
+    DEPTH_LIMIT, HEAP_BUDGET, I64_MIN_F64, I64_UPPER_F64, LINE_PREFIX, STRING_HEADER_BYTES,
+    STROKE_PREFIX,
 };
 
 use crate::codec::{decode, DecodeError};
@@ -23,7 +24,8 @@ enum Stop {
 
 struct State<'a> {
     enum_tables: &'a [Vec<String>],
-    strings: &'a [String],
+    enum_string_handles: Vec<Vec<u64>>,
+    strings: Vec<String>,
     funcs: &'a [LowerFunc],
     globals: Vec<u64>,
     arrays: Vec<Vec<u64>>,
@@ -210,6 +212,57 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                 let result = match op {
                     Op::ConstBits(bits) => *bits,
                     Op::ConstString(idx) => u64::from(*idx),
+                    Op::StringConcat { left, right } => {
+                        let lh = frame.values[left.index()];
+                        let rh = frame.values[right.index()];
+                        let ls = string_at(&st.strings, lh)?;
+                        let rs = string_at(&st.strings, rh)?;
+                        if ls.is_empty() {
+                            rh
+                        } else if rs.is_empty() {
+                            lh
+                        } else {
+                            let total = (ls.len() as u64)
+                                .checked_add(rs.len() as u64)
+                                .and_then(|n| n.checked_add(STRING_HEADER_BYTES))
+                                .ok_or(Stop::Trap(Trap::OutOfMemory))?;
+                            let joined = format!("{ls}{rs}");
+                            charge_heap(st, total).map_err(Stop::Trap)?;
+                            let handle = st.strings.len() as u64;
+                            st.strings.push(joined);
+                            handle
+                        }
+                    }
+                    Op::StringLen(s) => {
+                        let text = string_at(&st.strings, frame.values[s.index()])?;
+                        text.len() as u64
+                    }
+                    Op::ToString { fmt, value } => {
+                        let bits = frame.values[value.index()];
+                        match *fmt {
+                            ValueFmt::Enum(idx) => st
+                                .enum_string_handles
+                                .get(idx as usize)
+                                .and_then(|t| usize::try_from(bits).ok().and_then(|i| t.get(i)))
+                                .copied()
+                                .ok_or_else(|| {
+                                    Stop::Broken(format!("invalid enum value {idx}:{bits}"))
+                                })?,
+                            ValueFmt::Scalar(ty) => {
+                                let text = format_value(ty, bits);
+                                let cost = STRING_HEADER_BYTES + (text.len() as u64);
+                                charge_heap(st, cost).map_err(Stop::Trap)?;
+                                let handle = st.strings.len() as u64;
+                                st.strings.push(text);
+                                handle
+                            }
+                            ValueFmt::String => {
+                                return Err(Stop::Broken(
+                                    "ToString cannot have ValueFmt::String".to_owned(),
+                                ));
+                            }
+                        }
+                    }
                     Op::LoadVar(Var::Global(id)) => st.globals[id.index()],
                     Op::LoadVar(Var::Local(id)) => frame.locals[id.index()],
                     Op::Binary {
@@ -315,7 +368,7 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                 else_result,
                 dst,
             } => {
-                if eval_cond(cond, frame, st.strings)? {
+                if eval_cond(cond, frame, &st.strings)? {
                     exec_stmts(st, then_stmts, frame)?;
                     frame.values[dst.index()] = frame.values[then_result.index()];
                 } else {
@@ -328,7 +381,7 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                 then_stmts,
                 else_stmts,
             } => {
-                if eval_cond(cond, frame, st.strings)? {
+                if eval_cond(cond, frame, &st.strings)? {
                     exec_stmts(st, then_stmts, frame)?;
                 } else {
                     exec_stmts(st, else_stmts, frame)?;
@@ -341,7 +394,7 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                 facts: _,
             } => loop {
                 exec_stmts(st, cond_stmts, frame)?;
-                if !eval_cond(cond, frame, st.strings)? {
+                if !eval_cond(cond, frame, &st.strings)? {
                     break;
                 }
                 exec_stmts(st, body, frame)?;
@@ -358,7 +411,7 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                 let r = frame.values[right.index()];
                 let ok = match *fmt {
                     ValueFmt::String => {
-                        let eq = string_at(st.strings, l)? == string_at(st.strings, r)?;
+                        let eq = string_at(&st.strings, l)? == string_at(&st.strings, r)?;
                         if *rel == Relation::Equal { eq } else { !eq }
                     }
                     _ => eval_relation(*rel, fmt.scalar_type(), l, r),
@@ -367,9 +420,9 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                     return Err(Stop::ExpectFailed(format!(
                         "{}{}{}{}\n",
                         expect_prefix(*line, *column),
-                        format_fmt(*fmt, l, st.enum_tables, st.strings)?,
+                        format_fmt(*fmt, l, st.enum_tables, &st.strings)?,
                         rel.expect_middle(),
-                        format_fmt(*fmt, r, st.enum_tables, st.strings)?
+                        format_fmt(*fmt, r, st.enum_tables, &st.strings)?
                     )));
                 }
             }
@@ -391,7 +444,7 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                 newline,
             } => {
                 let text =
-                    format_fmt(*fmt, frame.values[value.index()], st.enum_tables, st.strings)?;
+                    format_fmt(*fmt, frame.values[value.index()], st.enum_tables, &st.strings)?;
                 if *newline {
                     (st.emit)(&format!("{text}\n"));
                 } else {
@@ -402,12 +455,12 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                 (st.emit)(&format_line(frame.values, *x1, *y1, *x2, *y2));
             }
             Stmt::Background { color } => {
-                let c = string_at(st.strings, frame.values[color.index()])?;
+                let c = string_at(&st.strings, frame.values[color.index()])?;
                 (st.emit)(&format!("{BACKGROUND_PREFIX}{c}\n"));
             }
             Stmt::Stroke { color, width } => {
                 let w = format_value(ScalarType::F64, frame.values[width.index()]);
-                let c = string_at(st.strings, frame.values[color.index()])?;
+                let c = string_at(&st.strings, frame.values[color.index()])?;
                 (st.emit)(&format!("{STROKE_PREFIX}{w} {c}\n"));
             }
         }
@@ -417,9 +470,21 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
 
 pub(crate) fn execute(bytes: &[u8], emit: &mut dyn FnMut(&str)) -> Result<Outcome, DecodeError> {
     let program = decode(bytes)?;
+    let mut strings = program.strings.clone();
+    let mut enum_string_handles = Vec::with_capacity(program.enum_tables.len());
+    for table in &program.enum_tables {
+        let mut handles = Vec::with_capacity(table.len());
+        for name in table {
+            let h = strings.len() as u64;
+            strings.push(name.clone());
+            handles.push(h);
+        }
+        enum_string_handles.push(handles);
+    }
     let mut st = State {
         enum_tables: &program.enum_tables,
-        strings: &program.strings,
+        enum_string_handles,
+        strings,
         funcs: &program.funcs,
         globals: vec![0u64; program.global_count()],
         arrays: vec![Vec::new(); program.array_count],

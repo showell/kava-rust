@@ -11,6 +11,7 @@ use crate::refusal::Refusal;
 enum ResolvedMember {
     EnumVariant { enum_id: EnumId, tag: u8 },
     ArrayLen(crate::ir::ArrayRef),
+    StringLen(crate::ir::Var),
 }
 
 fn resolve_name(name: &str, at: Position, env: ExprEnv<'_>) -> Result<VarInfo, Refusal> {
@@ -45,8 +46,23 @@ fn resolve_member(
         let tag = env.lookup_variant(enum_id, member, member_at)?;
         Ok(ResolvedMember::EnumVariant { enum_id, tag })
     } else if member == "length" {
-        let info = env.lookup_array(base, base_at)?;
-        Ok(ResolvedMember::ArrayLen(info.reference))
+        if let Some(info) = env.arrays.get(base).copied() {
+            Ok(ResolvedMember::ArrayLen(info.reference))
+        } else if let Some(info) = env.vars.get(base).copied() {
+            if info.ty == ValueType::String {
+                Ok(ResolvedMember::StringLen(info.var))
+            } else {
+                Err(Refusal::ExpectedArray {
+                    name: base.to_owned(),
+                    at: base_at,
+                })
+            }
+        } else {
+            Err(Refusal::ExpectedArray {
+                name: base.to_owned(),
+                at: base_at,
+            })
+        }
     } else if env.arrays.contains_key(base) || env.vars.contains_key(base) {
         Err(Refusal::UnknownMember {
             base: base.to_owned(),
@@ -91,7 +107,7 @@ pub(crate) fn infer_value_type(
             if let Some(builtin) = Builtin::from_name(name) {
                 return builtin
                     .ret_ty()
-                    .map(|s| Some(ValueType::Scalar(s)))
+                    .map(Some)
                     .ok_or_else(|| Refusal::VoidAsValue {
                         name: name.clone(),
                         at: *name_at,
@@ -117,7 +133,7 @@ pub(crate) fn infer_value_type(
             ..
         } => match resolve_member(base, *base_at, member, *member_at, env)? {
             ResolvedMember::EnumVariant { enum_id, .. } => Ok(Some(ValueType::Enum(enum_id))),
-            ResolvedMember::ArrayLen(_) => {
+            ResolvedMember::ArrayLen(_) | ResolvedMember::StringLen(_) => {
                 Ok(Some(ValueType::Scalar(ScalarType::Int(IntegerType::I64))))
             }
         },
@@ -207,12 +223,11 @@ fn check_builtin_call(
     expected: ValueType,
     env: ExprEnv<'_>,
 ) -> Result<ScalarExpr, Refusal> {
-    let ret_ty = builtin.ret_ty().ok_or_else(|| Refusal::VoidAsValue {
+    let ret_val_ty = builtin.ret_ty().ok_or_else(|| Refusal::VoidAsValue {
         name: name.to_owned(),
         at: name_at,
     })?;
     check_single_arg(name, name_at, args)?;
-    let ret_val_ty = ValueType::Scalar(ret_ty);
     if expected != ret_val_ty {
         return Err(Refusal::TypeMismatch {
             expected: env.type_name(expected),
@@ -303,6 +318,24 @@ fn check_builtin_call(
                     ValueType::Scalar(ScalarType::Int(from)),
                     env,
                 )?),
+            })
+        }
+        Builtin::ToString => {
+            let arg_ty = infer_value_type(&args[0], env)?.ok_or_else(|| {
+                Refusal::UntypedLiteral {
+                    at: expr_pos(&args[0]),
+                }
+            })?;
+            if arg_ty == ValueType::String {
+                return Err(Refusal::NoConversion {
+                    from: "string".to_owned(),
+                    to: "string".to_owned(),
+                    at: expr_pos(&args[0]),
+                });
+            }
+            Ok(ScalarExpr::ToString {
+                ty: arg_ty,
+                value: Box::new(check_val(&args[0], arg_ty, env)?),
             })
         }
         Builtin::Line | Builtin::Background | Builtin::Stroke | Builtin::Print { .. } => {
@@ -462,6 +495,10 @@ fn check_val_ctx(
                 enum_name: env.enum_defs.get(id).name.clone(),
                 at: *at,
             }),
+            ValueType::String if *op == BinOp::Add => Ok(ScalarExpr::StringConcat {
+                left: Box::new(check_val_ctx(left, ValueType::String, env, true)?),
+                right: Box::new(check_val_ctx(right, ValueType::String, env, true)?),
+            }),
             ValueType::String => Err(Refusal::StringArithmetic { at: *at }),
             ValueType::Scalar(ScalarType::F64) => Ok(ScalarExpr::F64Binary {
                 op: f64_op_of(*op, *at)?,
@@ -585,6 +622,20 @@ fn check_val_ctx(
                     });
                 }
                 Ok(ScalarExpr::ArrayLen { array })
+            }
+            ResolvedMember::StringLen(var) => {
+                let i64_ty = ValueType::Scalar(ScalarType::Int(IntegerType::I64));
+                if expected != i64_ty {
+                    return Err(Refusal::TypeMismatch {
+                        expected: env.type_name(expected),
+                        found: env.type_name(i64_ty),
+                        at: *at,
+                    });
+                }
+                Ok(ScalarExpr::StringLen(Box::new(ScalarExpr::Var {
+                    var,
+                    ty: ValueType::String,
+                })))
             }
         },
     }

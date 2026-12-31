@@ -3,37 +3,16 @@ use crate::emit::DataBlobs;
 use crate::encode::{Cc, CodeBuf};
 use crate::regs::Gpr;
 
-fn emit_write_lit_and_maybe_nl(
-    buf: &mut CodeBuf,
-    text: &[u8],
-    data_blobs: &mut DataBlobs,
-) {
-    // r10d = fd, [rsp+20] = nl
+fn emit_load_lit_span(buf: &mut CodeBuf, text: &[u8], data_blobs: &mut DataBlobs) {
     let lit = data_blobs.intern(buf, text);
-    let nl = data_blobs.intern(buf, b"\n");
-    let skip_nl = buf.new_label();
-    buf.emit_bytes(&[0xb8]);
-    buf.emit_u32(1); // sys_write
-    buf.emit_bytes(&[0x44, 0x89, 0xd7]); // mov edi, r10d
     buf.emit_rel32(&[0x48, 0x8d, 0x35], lit); // lea rsi, [rip + lit]
     buf.emit_bytes(&[0xba]);
-    buf.emit_u32(u32::try_from(text.len()).expect("lit fits u32"));
-    buf.emit_bytes(&[0x0f, 0x05]);
-
-    buf.emit_bytes(&[0x83, 0x7c, 0x24, 0x14, 0x00]); // cmp dword [rsp+20], 0 (nl)
-    buf.jcc(Cc::E, skip_nl);
-    buf.emit_bytes(&[0xb8]);
-    buf.emit_u32(1);
-    buf.emit_bytes(&[0x44, 0x89, 0xd7]);
-    buf.emit_rel32(&[0x48, 0x8d, 0x35], nl);
-    buf.emit_bytes(&[0xba]);
-    buf.emit_u32(1);
-    buf.emit_bytes(&[0x0f, 0x05]);
-    buf.bind_label(skip_nl);
+    buf.emit_u32(u32::try_from(text.len()).expect("lit fits u32")); // mov edx, len
 }
 
-// ABI: rax = f64 bits, edi = fd, r9d = nl (0 or 1). Preserves r12-r15 and rbx.
-pub(crate) fn emit_print_f64_body(buf: &mut CodeBuf, data_blobs: &mut DataBlobs) {
+// ABI: rax = f64 bits -> returns rsi = ptr, rdx = len.
+// Preserves r12-r15, rbx, r10, and r9.
+pub(crate) fn emit_format_f64_body(buf: &mut CodeBuf, data_blobs: &mut DataBlobs) {
     let done = buf.new_label();
     let not_inf_nan = buf.new_label();
     let is_inf = buf.new_label();
@@ -73,19 +52,14 @@ pub(crate) fn emit_print_f64_body(buf: &mut CodeBuf, data_blobs: &mut DataBlobs)
     let frac_done = buf.new_label();
     let exp_pos = buf.new_label();
     let exp_lt_100 = buf.new_label();
-    let no_nl_out = buf.new_label();
 
     // Save callee-saved regs (stack frame: 32 bytes for locals:
-    // [rsp] power, [rsp+4] sign, [rsp+8] overflowed, [rsp+12] used, [rsp+16] count, [rsp+20] nl)
+    // [rsp] power, [rsp+4] sign, [rsp+8] overflowed, [rsp+12] used, [rsp+16] count)
     buf.push_r(Gpr::Rbx);
     buf.push_r(Gpr::R12);
     buf.push_r(Gpr::R13);
     buf.push_r(Gpr::R14);
     buf.emit_bytes(&[0x48, 0x83, 0xec, 0x20]); // sub rsp, 32
-
-    // Save fd in r10d, nl in [rsp+20] (syscall clobbers r11 with RFLAGS).
-    buf.emit_bytes(&[0x41, 0x89, 0xfa]); // mov r10d, edi
-    buf.emit_bytes(&[0x44, 0x89, 0x4c, 0x24, 0x14]); // mov [rsp+20], r9d
 
     // sign = rax >> 63 -> r12d, [rsp+4]
     buf.mov_rr(Gpr::R12, Gpr::Rax);
@@ -109,15 +83,15 @@ pub(crate) fn emit_print_f64_body(buf: &mut CodeBuf, data_blobs: &mut DataBlobs)
     buf.jcc(Cc::Ne, not_inf_nan);
     buf.emit_bytes(&[0x4d, 0x85, 0xed]); // test r13, r13
     buf.jcc(Cc::E, is_inf);
-    emit_write_lit_and_maybe_nl(buf, b"nan", data_blobs);
+    emit_load_lit_span(buf, b"nan", data_blobs);
     buf.jmp(done);
     buf.bind_label(is_inf);
     buf.emit_bytes(&[0x45, 0x85, 0xe4]); // test r12d, r12d
     buf.jcc(Cc::E, is_pos_inf);
-    emit_write_lit_and_maybe_nl(buf, b"-inf", data_blobs);
+    emit_load_lit_span(buf, b"-inf", data_blobs);
     buf.jmp(done);
     buf.bind_label(is_pos_inf);
-    emit_write_lit_and_maybe_nl(buf, b"inf", data_blobs);
+    emit_load_lit_span(buf, b"inf", data_blobs);
     buf.jmp(done);
 
     buf.bind_label(not_inf_nan);
@@ -128,10 +102,10 @@ pub(crate) fn emit_print_f64_body(buf: &mut CodeBuf, data_blobs: &mut DataBlobs)
     buf.jcc(Cc::Ne, not_zero);
     buf.emit_bytes(&[0x45, 0x85, 0xe4]); // test r12d, r12d
     buf.jcc(Cc::E, is_pos_zero);
-    emit_write_lit_and_maybe_nl(buf, b"-0.0000000000000000e+00", data_blobs);
+    emit_load_lit_span(buf, b"-0.0000000000000000e+00", data_blobs);
     buf.jmp(done);
     buf.bind_label(is_pos_zero);
-    emit_write_lit_and_maybe_nl(buf, b"0.0000000000000000e+00", data_blobs);
+    emit_load_lit_span(buf, b"0.0000000000000000e+00", data_blobs);
     buf.jmp(done);
 
     buf.bind_label(not_zero);
@@ -407,19 +381,9 @@ pub(crate) fn emit_print_f64_body(buf: &mut CodeBuf, data_blobs: &mut DataBlobs)
     buf.emit_bytes(&[0x88, 0x07]);
     buf.emit_bytes(&[0x88, 0x57, 0x01]);
     buf.emit_bytes(&[0x48, 0x83, 0xc7, 0x02]);
-    // optional '\n'
-    buf.emit_bytes(&[0x83, 0x7c, 0x24, 0x14, 0x00]); // cmp dword [rsp+20], 0 (nl)
-    buf.jcc(Cc::E, no_nl_out);
-    buf.emit_bytes(&[0xc6, 0x07, b'\n']);
-    buf.emit_bytes(&[0x48, 0xff, 0xc7]);
-    buf.bind_label(no_nl_out);
-    // sys_write(r10d, rsi, rdi - rsi)
+    // rdx = rdi - rsi (len), rsi = F64_OUT_VADDR
     buf.mov_rr(Gpr::Rdx, Gpr::Rdi);
     buf.emit_bytes(&[0x48, 0x29, 0xf2]); // sub rdx, rsi
-    buf.emit_bytes(&[0xb8]);
-    buf.emit_u32(1);
-    buf.emit_bytes(&[0x44, 0x89, 0xd7]); // mov edi, r10d
-    buf.emit_bytes(&[0x0f, 0x05]);
 
     buf.bind_label(done);
     buf.emit_bytes(&[0x48, 0x83, 0xc4, 0x20]); // add rsp, 32
@@ -427,4 +391,39 @@ pub(crate) fn emit_print_f64_body(buf: &mut CodeBuf, data_blobs: &mut DataBlobs)
     buf.pop_r(Gpr::R13);
     buf.pop_r(Gpr::R12);
     buf.pop_r(Gpr::Rbx);
+}
+
+// ABI: rax = f64 bits, edi = fd, r9d = nl (0 or 1). Preserves r12-r15 and rbx.
+pub(crate) fn emit_print_f64_body(
+    buf: &mut CodeBuf,
+    format_f64: usize,
+    data_blobs: &mut DataBlobs,
+) {
+    let skip_nl = buf.new_label();
+    let nl = data_blobs.intern(buf, b"\n");
+    buf.emit_bytes(&[0x41, 0x89, 0xfa]); // mov r10d, edi
+    buf.push_r(Gpr::R9);
+    buf.call(format_f64); // returns rsi = ptr, rdx = len; preserves r10
+    buf.emit_bytes(&[0xb8]);
+    buf.emit_u32(1); // sys_write
+    buf.emit_bytes(&[0x44, 0x89, 0xd7]); // mov edi, r10d
+    buf.emit_bytes(&[0x0f, 0x05]);
+
+    buf.pop_r(Gpr::R9);
+    buf.emit_bytes(&[0x45, 0x85, 0xc9]); // test r9d, r9d
+    buf.jcc(Cc::E, skip_nl);
+    buf.emit_bytes(&[0xb8]);
+    buf.emit_u32(1);
+    buf.emit_bytes(&[0x44, 0x89, 0xd7]); // mov edi, r10d
+    buf.emit_rel32(&[0x48, 0x8d, 0x35], nl);
+    buf.emit_bytes(&[0xba]);
+    buf.emit_u32(1);
+    buf.emit_bytes(&[0x0f, 0x05]);
+    buf.bind_label(skip_nl);
+}
+
+// ABI: rax = f64 bits -> returns rax = heap string ptr. Preserves r12-r15 and rbx.
+pub(crate) fn emit_f64_to_str_body(buf: &mut CodeBuf, format_f64: usize, alloc_str: usize) {
+    buf.call(format_f64); // returns rsi = ptr, rdx = len
+    buf.jmp(alloc_str);
 }

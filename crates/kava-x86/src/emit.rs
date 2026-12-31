@@ -97,6 +97,13 @@ impl DataBlobs {
         label
     }
 
+    pub(crate) fn intern_string(&mut self, buf: &mut CodeBuf, text: &str) -> usize {
+        let mut blob = Vec::with_capacity(8 + text.len());
+        blob.extend_from_slice(&(text.len() as u64).to_le_bytes());
+        blob.extend_from_slice(text.as_bytes());
+        self.intern(buf, &blob)
+    }
+
     pub(crate) fn into_entries(self) -> Vec<(usize, Vec<u8>)> {
         self.entries
     }
@@ -104,7 +111,7 @@ impl DataBlobs {
 
 pub(crate) struct EmitCtx<'a> {
     pub(crate) enum_tables: &'a [Vec<String>],
-    pub(crate) strings: &'a [String],
+    pub(crate) string_labels: &'a [usize],
     pub(crate) global_count: usize,
     pub(crate) func_labels: &'a [usize],
     pub(crate) print_signed: usize,
@@ -112,6 +119,9 @@ pub(crate) struct EmitCtx<'a> {
     pub(crate) print_f64: usize,
     pub(crate) print_str: usize,
     pub(crate) str_eq: usize,
+    pub(crate) str_concat: usize,
+    pub(crate) int_to_str: usize,
+    pub(crate) f64_to_str: usize,
     pub(crate) alloc_label: usize,
     pub(crate) push_label: usize,
     pub(crate) trap_labels: &'a [usize],
@@ -229,15 +239,65 @@ fn emit_instrs(
                 st.kill_flags_for(*dst);
             }
             Instr::ConstString { dst, idx } => {
-                let s = &ctx.strings[*idx as usize];
-                let mut blob = Vec::with_capacity(8 + s.len());
-                blob.extend_from_slice(&(s.len() as u64).to_le_bytes());
-                blob.extend_from_slice(s.as_bytes());
-                let label = ctx.data_blobs.intern(buf, &blob);
+                let label = ctx.string_labels[*idx as usize];
                 buf.emit_rel32(&[0x48, 0x8d, 0x05], label); // lea rax, [rip + label]
                 emit_store_rax(buf, *dst, alloc);
                 st.set_rax(*dst);
                 st.kill_flags_for(*dst);
+            }
+            Instr::StringConcat { dst, lhs, rhs } => {
+                if st.rax_if_holds(*lhs).is_none() {
+                    emit_load_rax(buf, *lhs, alloc);
+                }
+                emit_load_rcx(buf, *rhs, alloc);
+                buf.call(ctx.str_concat);
+                emit_store_rax(buf, *dst, alloc);
+                st.set_rax(*dst);
+                st.clobber_flags();
+            }
+            Instr::StringLen { dst, src } => {
+                if st.rax_if_holds(*src).is_none() {
+                    emit_load_rax(buf, *src, alloc);
+                }
+                buf.emit_bytes(&[0x48, 0x8b, 0x00]); // mov rax, [rax]
+                emit_store_rax(buf, *dst, alloc);
+                st.set_rax(*dst);
+                st.kill_flags_for(*dst);
+            }
+            Instr::ToString { dst, fmt, src } => {
+                if st.rax_if_holds(*src).is_none() {
+                    emit_load_rax(buf, *src, alloc);
+                }
+                match *fmt {
+                    ValueFmt::Scalar(ScalarType::F64) => {
+                        buf.call(ctx.f64_to_str);
+                    }
+                    ValueFmt::Scalar(ScalarType::Int(it)) => {
+                        buf.emit_bytes(&[0x41, 0xb9]); // mov r9d, signed
+                        buf.emit_u32(u32::from(it.is_signed()));
+                        buf.call(ctx.int_to_str);
+                    }
+                    ValueFmt::Enum(idx) => {
+                        let done = buf.new_label();
+                        for (tag, name) in ctx.enum_tables[idx as usize].iter().enumerate() {
+                            let next = buf.new_label();
+                            buf.emit_bytes(&[0x48, 0x3d]); // cmp rax, imm32
+                            buf.emit_u32(u32::try_from(tag).expect("tag fits u32"));
+                            buf.jcc(Cc::Ne, next);
+                            let label = ctx.data_blobs.intern_string(buf, name);
+                            buf.emit_rel32(&[0x48, 0x8d, 0x05], label); // lea rax, [rip + label]
+                            buf.jmp(done);
+                            buf.bind_label(next);
+                        }
+                        buf.bind_label(done);
+                    }
+                    ValueFmt::String => {
+                        unreachable!("ToString cannot have ValueFmt::String");
+                    }
+                }
+                emit_store_rax(buf, *dst, alloc);
+                st.set_rax(*dst);
+                st.clobber_flags();
             }
             Instr::Copy { dst, src } => {
                 if src == dst {

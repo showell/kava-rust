@@ -141,8 +141,12 @@ fn summarize_loop(cond_stmts: &[Stmt], body: &[Stmt]) -> Option<(Vec<LoopArrayUs
                 can_grow = true;
                 pure_body = false;
             }
+            Op::StringConcat { .. } | Op::ToString { .. } => {
+                pure_body = false;
+            }
             Op::ConstBits(_)
             | Op::ConstString(_)
+            | Op::StringLen(_)
             | Op::LoadVar(_)
             | Op::Binary { .. }
             | Op::F64Binary { .. }
@@ -423,6 +427,9 @@ fn analyze_stmts(stmts: &mut [Stmt], value_types: &[ScalarType], state: &mut Bou
                     state.nonneg_vals.insert(*v);
                     state.len_vals.insert(*v, *arr);
                 }
+                Op::StringLen(_) => {
+                    state.nonneg_vals.insert(*v);
+                }
                 Op::LoadVar(var) => {
                     if state.nonneg_vars.contains(var) {
                         state.nonneg_vals.insert(*v);
@@ -450,6 +457,8 @@ fn analyze_stmts(stmts: &mut [Stmt], value_types: &[ScalarType], state: &mut Bou
                     state.invalidate_globals();
                 }
                 Op::ConstString(_)
+                | Op::StringConcat { .. }
+                | Op::ToString { .. }
                 | Op::Binary { .. }
                 | Op::F64Binary { .. }
                 | Op::F64Negate(_)

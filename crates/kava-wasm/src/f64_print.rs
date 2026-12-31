@@ -3,8 +3,8 @@ use crate::leb::{
     local_set, VAL_I32, VAL_I64, VOID,
 };
 use crate::routines::{
-    i32_load, F64_DIGITS_ADDR, F64_LIMBS_ADDR, F64_OUT_ADDR, FN_WRITE_BYTES, LIT_INF, LIT_NAN,
-    LIT_NEG_INF, LIT_NEG_ZERO, LIT_NL, LIT_ZERO,
+    i32_load, F64_DIGITS_ADDR, F64_LIMBS_ADDR, F64_OUT_ADDR, FN_ALLOC_STRING, FN_FORMAT_F64,
+    FN_WRITE_BYTES, IOVEC_ADDR, LIT_INF, LIT_NAN, LIT_NEG_INF, LIT_NEG_ZERO, LIT_NL, LIT_ZERO,
 };
 
 fn i32_load8_u(code: &mut Vec<u8>, offset: u32) {
@@ -13,49 +13,43 @@ fn i32_load8_u(code: &mut Vec<u8>, offset: u32) {
     leb_u32(code, offset);
 }
 
-fn emit_write_and_maybe_nl(code: &mut Vec<u8>, ptr: u32, len: u32, fd: u32, nl: u32) {
+fn emit_store_span_and_return(code: &mut Vec<u8>, ptr: u32, len: u32) {
+    i32_const(code, IOVEC_ADDR);
     i32_const(code, ptr);
+    i32_store(code, 0);
+    i32_const(code, IOVEC_ADDR);
     i32_const(code, len);
-    local_get(code, fd);
-    call(code, FN_WRITE_BYTES);
-    local_get(code, nl);
-    code.push(0x04);
-    code.push(VOID);
-    i32_const(code, LIT_NL);
-    i32_const(code, 1);
-    local_get(code, fd);
-    call(code, FN_WRITE_BYTES);
-    code.push(0x0b);
+    i32_store(code, 4);
     code.push(0x0f); // return
 }
 
-pub(crate) fn build_print_f64() -> Vec<u8> {
-    // params: 0 bits (i64), 1 fd (i32), 2 nl (i32)
+/// Formats an IEEE-754 `f64` (`param 0: bits: i64`) into static memory and
+/// stores `(ptr, len)` at `(IOVEC_ADDR, IOVEC_ADDR + 4)`.
+pub(crate) fn build_format_f64() -> Vec<u8> {
+    // param: 0 bits (i64)
     const BITS: u32 = 0;
-    const FD: u32 = 1;
-    const NL: u32 = 2;
-    // i32 locals (3..20 = 18 locals):
-    const SIGN: u32 = 3;
-    const BIASED: u32 = 4;
-    const POWER: u32 = 5;
-    const USED: u32 = 6;
-    const FACTOR: u32 = 7;
-    const I: u32 = 8;
-    const K: u32 = 9;
-    const CARRY: u32 = 10;
-    const V: u32 = 11;
-    const COUNT: u32 = 12;
-    const STICKY: u32 = 13;
-    const UP: u32 = 14;
-    const OVERFLOWED: u32 = 15;
-    const EXPONENT: u32 = 16;
-    const MAG: u32 = 17;
-    const POS: u32 = 18;
-    const LIMB: u32 = 19;
-    const D16: u32 = 20;
-    // i64 locals (21..22 = 2 locals):
-    const FRAC: u32 = 21;
-    const MANT: u32 = 22;
+    // i32 locals (1..18 = 18 locals):
+    const SIGN: u32 = 1;
+    const BIASED: u32 = 2;
+    const POWER: u32 = 3;
+    const USED: u32 = 4;
+    const FACTOR: u32 = 5;
+    const I: u32 = 6;
+    const K: u32 = 7;
+    const CARRY: u32 = 8;
+    const V: u32 = 9;
+    const COUNT: u32 = 10;
+    const STICKY: u32 = 11;
+    const UP: u32 = 12;
+    const OVERFLOWED: u32 = 13;
+    const EXPONENT: u32 = 14;
+    const MAG: u32 = 15;
+    const POS: u32 = 16;
+    const LIMB: u32 = 17;
+    const D16: u32 = 18;
+    // i64 locals (19..20 = 2 locals):
+    const FRAC: u32 = 19;
+    const MANT: u32 = 20;
 
     let mut c = Vec::new();
     // sign = bits >> 63
@@ -91,14 +85,14 @@ pub(crate) fn build_print_f64() -> Vec<u8> {
     c.push(0x52); // ne
     c.push(0x04);
     c.push(VOID);
-    emit_write_and_maybe_nl(&mut c, LIT_NAN, 3, FD, NL);
+    emit_store_span_and_return(&mut c, LIT_NAN, 3);
     c.push(0x0b);
     local_get(&mut c, SIGN);
     c.push(0x04);
     c.push(VOID);
-    emit_write_and_maybe_nl(&mut c, LIT_NEG_INF, 4, FD, NL);
+    emit_store_span_and_return(&mut c, LIT_NEG_INF, 4);
     c.push(0x0b);
-    emit_write_and_maybe_nl(&mut c, LIT_INF, 3, FD, NL);
+    emit_store_span_and_return(&mut c, LIT_INF, 3);
     c.push(0x0b);
 
     // if biased == 0 && frac == 0
@@ -112,9 +106,9 @@ pub(crate) fn build_print_f64() -> Vec<u8> {
     local_get(&mut c, SIGN);
     c.push(0x04);
     c.push(VOID);
-    emit_write_and_maybe_nl(&mut c, LIT_NEG_ZERO, 23, FD, NL);
+    emit_store_span_and_return(&mut c, LIT_NEG_ZERO, 23);
     c.push(0x0b);
-    emit_write_and_maybe_nl(&mut c, LIT_ZERO, 22, FD, NL);
+    emit_store_span_and_return(&mut c, LIT_ZERO, 22);
     c.push(0x0b);
 
     // if biased == 0 { mant = frac; power = -1074 } else { mant = frac | (1<<52); power = biased - 1075 }
@@ -672,25 +666,50 @@ pub(crate) fn build_print_f64() -> Vec<u8> {
     i32_const(&mut c, 2);
     c.push(0x6a);
     local_set(&mut c, POS);
-    // optional '\n'
-    local_get(&mut c, NL);
-    c.push(0x04);
-    c.push(VOID);
-    local_get(&mut c, POS);
-    i32_const(&mut c, u32::from(b'\n'));
-    i32_store8(&mut c, 0);
-    local_get(&mut c, POS);
-    i32_const(&mut c, 1);
-    c.push(0x6a);
-    local_set(&mut c, POS);
-    c.push(0x0b);
 
+    i32_const(&mut c, IOVEC_ADDR);
     i32_const(&mut c, F64_OUT_ADDR + 32);
+    i32_store(&mut c, 0);
+    i32_const(&mut c, IOVEC_ADDR);
     local_get(&mut c, POS);
     i32_const(&mut c, F64_OUT_ADDR + 32);
     c.push(0x6b);
-    local_get(&mut c, FD);
-    call(&mut c, FN_WRITE_BYTES);
+    i32_store(&mut c, 4);
 
     encode_func_body(&[(18, VAL_I32), (2, VAL_I64)], &c)
+}
+
+pub(crate) fn build_print_f64() -> Vec<u8> {
+    // params: 0 bits (i64), 1 fd (i32), 2 nl (i32)
+    let mut c = Vec::new();
+    local_get(&mut c, 0);
+    call(&mut c, FN_FORMAT_F64);
+    i32_const(&mut c, IOVEC_ADDR);
+    i32_load(&mut c, 0);
+    i32_const(&mut c, IOVEC_ADDR);
+    i32_load(&mut c, 4);
+    local_get(&mut c, 1);
+    call(&mut c, FN_WRITE_BYTES);
+    local_get(&mut c, 2);
+    c.push(0x04);
+    c.push(VOID);
+    i32_const(&mut c, LIT_NL);
+    i32_const(&mut c, 1);
+    local_get(&mut c, 1);
+    call(&mut c, FN_WRITE_BYTES);
+    c.push(0x0b);
+    encode_func_body(&[], &c)
+}
+
+pub(crate) fn build_f64_to_str() -> Vec<u8> {
+    // param: 0 bits (i64) -> i64 (string ptr)
+    let mut c = Vec::new();
+    local_get(&mut c, 0);
+    call(&mut c, FN_FORMAT_F64);
+    i32_const(&mut c, IOVEC_ADDR);
+    i32_load(&mut c, 0);
+    i32_const(&mut c, IOVEC_ADDR);
+    i32_load(&mut c, 4);
+    call(&mut c, FN_ALLOC_STRING);
+    encode_func_body(&[], &c)
 }

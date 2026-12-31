@@ -1,8 +1,8 @@
-use kava_vocab::{Trap, DEPTH_LIMIT};
+use kava_vocab::{Trap, DEPTH_LIMIT, HEAP_BUDGET, STRING_HEADER_BYTES};
 
 use crate::arith::emit_store_rax;
 use crate::arrays;
-use crate::elf::{heap_start_vaddr, DATA_VADDR};
+use crate::elf::{heap_start_vaddr, DATA_VADDR, HEAP_USED_VADDR};
 use crate::emit::{emit_blocks, emit_write_literal, DataBlobs, EmitCtx};
 use crate::encode::{Cc, CodeBuf};
 use crate::f64;
@@ -127,20 +127,183 @@ fn emit_str_eq_body(buf: &mut CodeBuf) {
     buf.emit_bytes(&[0xc3]);
 }
 
+/// Allocates a heap string `[len: u64][bytes...]` copied from `rsi` (`rdx` bytes),
+/// charging `STRING_HEADER_BYTES + rdx` against `HEAP_BUDGET`.
+/// Returns `rax = new_str_ptr`. Preserves `r12-r15` and `rbx`.
+fn emit_alloc_str_body(buf: &mut CodeBuf, alloc_label: usize, oom_label: usize) {
+    buf.push_r(Gpr::R12);
+    buf.push_r(Gpr::R13);
+    buf.push_r(Gpr::R14);
+
+    buf.mov_rr(Gpr::R12, Gpr::Rsi);
+    buf.mov_rr(Gpr::R13, Gpr::Rdx);
+    buf.mov_rr(Gpr::R14, Gpr::Rdx);
+    buf.emit_bytes(&[0x49, 0x83, 0xc6, STRING_HEADER_BYTES as u8]); // add r14, 8
+    buf.jcc(Cc::B, oom_label);
+
+    // Charge r14 against HEAP_USED_VADDR / HEAP_BUDGET
+    buf.mov_ri64(Gpr::Rcx, HEAP_USED_VADDR);
+    buf.mov_r_mbase(Gpr::Rax, Gpr::Rcx, 0);
+    buf.emit_bytes(&[0x4c, 0x01, 0xf0]); // add rax, r14
+    buf.jcc(Cc::B, oom_label);
+    buf.mov_ri64(Gpr::R8, HEAP_BUDGET);
+    buf.cmp_rr(Gpr::Rax, Gpr::R8);
+    buf.jcc(Cc::A, oom_label);
+    buf.mov_mbase_r(Gpr::Rcx, 0, Gpr::Rax);
+
+    buf.mov_rr(Gpr::Rdi, Gpr::R14);
+    buf.call(alloc_label); // rax = dst, preserves r12..r14, rbx
+    buf.mov_mbase_r(Gpr::Rax, 0, Gpr::R13); // [rax] = len
+
+    buf.emit_bytes(&[0x48, 0x8d, 0x78, 0x08]); // lea rdi, [rax + 8]
+    buf.mov_rr(Gpr::Rsi, Gpr::R12);
+    buf.mov_rr(Gpr::Rcx, Gpr::R13);
+    buf.emit_bytes(&[0xfc]); // cld
+    buf.emit_bytes(&[0xf3, 0xa4]); // rep movsb (preserves rax)
+
+    buf.pop_r(Gpr::R14);
+    buf.pop_r(Gpr::R13);
+    buf.pop_r(Gpr::R12);
+    buf.emit_bytes(&[0xc3]);
+}
+
+/// Concatenates two length-prefixed strings (`rax` and `rcx`).
+/// Returns `rax = new_str_ptr` (or the non-empty operand if one is empty).
+/// Preserves `r12-r15` and `rbx`.
+fn emit_str_concat_body(buf: &mut CodeBuf, alloc_label: usize, oom_label: usize) {
+    let a_nonempty = buf.new_label();
+    let both_nonempty = buf.new_label();
+
+    buf.emit_bytes(&[0x4c, 0x8b, 0x10]); // mov r10, [rax]
+    buf.emit_bytes(&[0x4d, 0x85, 0xd2]); // test r10, r10
+    buf.jcc(Cc::Ne, a_nonempty);
+    buf.mov_rr(Gpr::Rax, Gpr::Rcx);
+    buf.emit_bytes(&[0xc3]);
+
+    buf.bind_label(a_nonempty);
+    buf.emit_bytes(&[0x4c, 0x8b, 0x19]); // mov r11, [rcx]
+    buf.emit_bytes(&[0x4d, 0x85, 0xdb]); // test r11, r11
+    buf.jcc(Cc::Ne, both_nonempty);
+    buf.emit_bytes(&[0xc3]);
+
+    buf.bind_label(both_nonempty);
+    buf.push_r(Gpr::R12);
+    buf.push_r(Gpr::R13);
+    buf.push_r(Gpr::R14);
+    buf.push_r(Gpr::Rbx);
+
+    buf.mov_rr(Gpr::R12, Gpr::Rax); // a
+    buf.mov_rr(Gpr::R13, Gpr::Rcx); // b
+    buf.mov_rr(Gpr::R14, Gpr::R10); // r14 = a_len
+    buf.emit_bytes(&[0x4d, 0x01, 0xde]); // add r14, r11 (total = a_len + b_len)
+    buf.jcc(Cc::B, oom_label);
+
+    buf.mov_rr(Gpr::Rdi, Gpr::R14);
+    buf.emit_bytes(&[0x48, 0x83, 0xc7, STRING_HEADER_BYTES as u8]); // add rdi, 8
+    buf.jcc(Cc::B, oom_label);
+
+    buf.mov_ri64(Gpr::Rcx, HEAP_USED_VADDR);
+    buf.mov_r_mbase(Gpr::Rax, Gpr::Rcx, 0);
+    buf.emit_bytes(&[0x48, 0x01, 0xf8]); // add rax, rdi
+    buf.jcc(Cc::B, oom_label);
+    buf.mov_ri64(Gpr::R8, HEAP_BUDGET);
+    buf.cmp_rr(Gpr::Rax, Gpr::R8);
+    buf.jcc(Cc::A, oom_label);
+    buf.mov_mbase_r(Gpr::Rcx, 0, Gpr::Rax);
+
+    buf.call(alloc_label); // rax = dst, preserves rbx, r12..r14
+    buf.mov_rr(Gpr::Rbx, Gpr::Rax);
+    buf.mov_mbase_r(Gpr::Rbx, 0, Gpr::R14); // [rbx] = total
+
+    // Copy A bytes into [rbx + 8..]
+    buf.emit_bytes(&[0x48, 0x8d, 0x7b, 0x08]); // lea rdi, [rbx + 8]
+    buf.emit_bytes(&[0x49, 0x8d, 0x74, 0x24, 0x08]); // lea rsi, [r12 + 8]
+    buf.emit_bytes(&[0x49, 0x8b, 0x0c, 0x24]); // mov rcx, [r12]
+    buf.emit_bytes(&[0xfc]); // cld
+    buf.emit_bytes(&[0xf3, 0xa4]); // rep movsb
+
+    // Copy B bytes into [rdi..]
+    buf.emit_bytes(&[0x49, 0x8d, 0x75, 0x08]); // lea rsi, [r13 + 8]
+    buf.mov_r_mbase(Gpr::Rcx, Gpr::R13, 0);
+    buf.emit_bytes(&[0xf3, 0xa4]); // rep movsb
+
+    buf.mov_rr(Gpr::Rax, Gpr::Rbx);
+    buf.pop_r(Gpr::Rbx);
+    buf.pop_r(Gpr::R14);
+    buf.pop_r(Gpr::R13);
+    buf.pop_r(Gpr::R12);
+    buf.emit_bytes(&[0xc3]);
+}
+
+/// Formats an integer (`rax = value`, `r9d = signed ? 1 : 0`) into a new heap string.
+/// Returns `rax = new_str_ptr`. Preserves `r12-r15` and `rbx`.
+fn emit_int_to_str_body(buf: &mut CodeBuf, alloc_str: usize) {
+    let pos_label = buf.new_label();
+    let loop_label = buf.new_label();
+    let no_sign = buf.new_label();
+
+    buf.emit_bytes(&[0x48, 0x83, 0xec, 0x20]); // sub rsp, 32
+    buf.emit_bytes(&[0x49, 0x89, 0xc0]); // mov r8, rax
+    buf.emit_bytes(&[0x48, 0x8d, 0x74, 0x24, 0x20]); // lea rsi, [rsp + 32]
+
+    buf.emit_bytes(&[0x45, 0x85, 0xc9]); // test r9d, r9d
+    buf.jcc(Cc::E, pos_label);
+    buf.emit_bytes(&[0x48, 0x85, 0xc0]); // test rax, rax
+    buf.jcc(Cc::Ns, pos_label);
+    buf.emit_bytes(&[0x48, 0xf7, 0xd8]); // neg rax
+    buf.bind_label(pos_label);
+
+    buf.emit_bytes(&[0xb9]);
+    buf.emit_u32(10);
+    buf.bind_label(loop_label);
+    buf.emit_bytes(&[0x31, 0xd2]); // xor edx, edx
+    buf.emit_bytes(&[0x48, 0xf7, 0xf1]); // div rcx
+    buf.emit_bytes(&[0x80, 0xc2, b'0']); // add dl, '0'
+    buf.emit_bytes(&[0x48, 0xff, 0xce]); // dec rsi
+    buf.emit_bytes(&[0x88, 0x16]); // mov [rsi], dl
+    buf.emit_bytes(&[0x48, 0x85, 0xc0]); // test rax, rax
+    buf.jcc(Cc::Ne, loop_label);
+
+    buf.emit_bytes(&[0x45, 0x85, 0xc9]); // test r9d, r9d
+    buf.jcc(Cc::E, no_sign);
+    buf.emit_bytes(&[0x4d, 0x85, 0xc0]); // test r8, r8
+    buf.jcc(Cc::Ns, no_sign);
+    buf.emit_bytes(&[0x48, 0xff, 0xce]); // dec rsi
+    buf.emit_bytes(&[0xc6, 0x06, b'-']); // mov byte [rsi], '-'
+    buf.bind_label(no_sign);
+
+    buf.emit_bytes(&[0x48, 0x8d, 0x54, 0x24, 0x20]); // lea rdx, [rsp + 32]
+    buf.emit_bytes(&[0x48, 0x29, 0xf2]); // sub rdx, rsi
+    buf.call(alloc_str); // rsi = ptr, rdx = len -> rax = str_ptr
+    buf.emit_bytes(&[0x48, 0x83, 0xc4, 0x20]); // add rsp, 32
+    buf.emit_bytes(&[0xc3]);
+}
+
 pub(crate) fn encode(program: &Program) -> Vec<u8> {
     let mut buf = CodeBuf::new();
     let func_labels: Vec<usize> = (0..program.funcs.len()).map(|_| buf.new_label()).collect();
     let print_signed = buf.new_label();
     let print_unsigned = buf.new_label();
+    let format_f64 = buf.new_label();
     let print_f64 = buf.new_label();
     let print_str = buf.new_label();
     let str_eq = buf.new_label();
+    let alloc_str = buf.new_label();
+    let str_concat = buf.new_label();
+    let int_to_str = buf.new_label();
+    let f64_to_str = buf.new_label();
     let alloc_label = buf.new_label();
     let push_label = buf.new_label();
     let trap_labels: Vec<usize> = Trap::ALL.iter().map(|_| buf.new_label()).collect();
+    let mut data_blobs = DataBlobs::default();
+    let string_labels: Vec<usize> = program
+        .strings
+        .iter()
+        .map(|s| data_blobs.intern_string(&mut buf, s))
+        .collect();
     let mut ctx = EmitCtx {
         enum_tables: &program.enum_tables,
-        strings: &program.strings,
+        string_labels: &string_labels,
         global_count: program.global_count,
         func_labels: &func_labels,
         print_signed,
@@ -148,10 +311,13 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
         print_f64,
         print_str,
         str_eq,
+        str_concat,
+        int_to_str,
+        f64_to_str,
         alloc_label,
         push_label,
         trap_labels: &trap_labels,
-        data_blobs: DataBlobs::default(),
+        data_blobs,
     };
 
     buf.emit_bytes(&[0x45, 0x31, 0xff]); // xor r15d, r15d (depth = 0)
@@ -213,8 +379,12 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
     emit_print_int_body(&mut buf, false);
     buf.emit_bytes(&[0xc3]);
 
+    buf.bind_label(format_f64);
+    f64_print::emit_format_f64_body(&mut buf, &mut ctx.data_blobs);
+    buf.emit_bytes(&[0xc3]);
+
     buf.bind_label(print_f64);
-    f64_print::emit_print_f64_body(&mut buf, &mut ctx.data_blobs);
+    f64_print::emit_print_f64_body(&mut buf, format_f64, &mut ctx.data_blobs);
     buf.emit_bytes(&[0xc3]);
 
     buf.bind_label(print_str);
@@ -223,6 +393,19 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
 
     buf.bind_label(str_eq);
     emit_str_eq_body(&mut buf);
+
+    let oom_label = trap_labels[Trap::OutOfMemory.index()];
+    buf.bind_label(alloc_str);
+    emit_alloc_str_body(&mut buf, alloc_label, oom_label);
+
+    buf.bind_label(str_concat);
+    emit_str_concat_body(&mut buf, alloc_label, oom_label);
+
+    buf.bind_label(int_to_str);
+    emit_int_to_str_body(&mut buf, alloc_str);
+
+    buf.bind_label(f64_to_str);
+    f64_print::emit_f64_to_str_body(&mut buf, format_f64, alloc_str);
 
     buf.bind_label(alloc_label);
     arrays::emit_alloc_body(&mut buf, trap_labels[Trap::OutOfMemory.index()]);

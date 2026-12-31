@@ -169,6 +169,15 @@ pub enum ScalarExpr {
     ArrayLen {
         array: ArrayRef,
     },
+    StringConcat {
+        left: Box<ScalarExpr>,
+        right: Box<ScalarExpr>,
+    },
+    StringLen(Box<ScalarExpr>),
+    ToString {
+        ty: ValueType,
+        value: Box<ScalarExpr>,
+    },
 }
 
 impl ScalarExpr {
@@ -176,7 +185,9 @@ impl ScalarExpr {
         match self {
             ScalarExpr::Literal { ty, .. } => ValueType::Scalar(*ty),
             ScalarExpr::EnumVariant { enum_id, .. } => ValueType::Enum(*enum_id),
-            ScalarExpr::StringLiteral(_) => ValueType::String,
+            ScalarExpr::StringLiteral(_)
+            | ScalarExpr::StringConcat { .. }
+            | ScalarExpr::ToString { .. } => ValueType::String,
             ScalarExpr::Var { ty, .. }
             | ScalarExpr::If { ty, .. }
             | ScalarExpr::Call { ty, .. } => *ty,
@@ -189,7 +200,9 @@ impl ScalarExpr {
             | ScalarExpr::Sqrt(_)
             | ScalarExpr::ToF64 { .. } => ValueType::Scalar(ScalarType::F64),
             ScalarExpr::ArrayGet { elem_ty, .. } => *elem_ty,
-            ScalarExpr::ArrayLen { .. } => ValueType::Scalar(ScalarType::Int(IntegerType::I64)),
+            ScalarExpr::ArrayLen { .. } | ScalarExpr::StringLen(_) => {
+                ValueType::Scalar(ScalarType::Int(IntegerType::I64))
+            }
         }
     }
 }

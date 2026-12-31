@@ -496,7 +496,8 @@ impl CheckCtx<'_> {
                             | Builtin::ToF64
                             | Builtin::RoundToI64
                             | Builtin::TruncateToI64
-                            | Builtin::Widen(_) => {
+                            | Builtin::Widen(_)
+                            | Builtin::ToString => {
                                 return Err(Refusal::NonVoidAsStatement {
                                     name: name.clone(),
                                     at: *name_at,

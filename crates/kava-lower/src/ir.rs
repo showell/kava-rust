@@ -67,6 +67,15 @@ pub enum LowerArg {
 pub enum Op {
     ConstBits(u64),
     ConstString(u32),
+    StringConcat {
+        left: ValueId,
+        right: ValueId,
+    },
+    StringLen(ValueId),
+    ToString {
+        fmt: ValueFmt,
+        value: ValueId,
+    },
     LoadVar(Var),
     Binary {
         op: BinOp,

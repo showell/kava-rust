@@ -408,6 +408,31 @@ fn lower_val(
             out.push(Stmt::Def(id, Op::ArrayLen(*array)));
             id
         }
+        ScalarExpr::StringConcat { left, right } => {
+            let l = lower_val(left, strings, values, out);
+            let r = lower_val(right, strings, values, out);
+            let id = values.push(ScalarType::Int(IntegerType::U64));
+            out.push(Stmt::Def(id, Op::StringConcat { left: l, right: r }));
+            id
+        }
+        ScalarExpr::StringLen(inner) => {
+            let s = lower_val(inner, strings, values, out);
+            let id = values.push(ScalarType::Int(IntegerType::I64));
+            out.push(Stmt::Def(id, Op::StringLen(s)));
+            id
+        }
+        ScalarExpr::ToString { ty, value } => {
+            let v = lower_val(value, strings, values, out);
+            let id = values.push(ScalarType::Int(IntegerType::U64));
+            out.push(Stmt::Def(
+                id,
+                Op::ToString {
+                    fmt: lower_value_fmt(*ty),
+                    value: v,
+                },
+            ));
+            id
+        }
         ScalarExpr::If {
             ty,
             cond,

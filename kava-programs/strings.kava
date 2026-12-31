@@ -1,8 +1,15 @@
-// Static immutable strings, string[], comparisons, and canvas builtins.
+// Static and dynamic immutable strings, +, to_string, .length, string[], comparisons, and canvas builtins.
+enum Color {
+  Red,
+  Green,
+  Blue,
+}
+
 const GREET: string = "hello";
 const EMPTY: string = "";
-const ESCAPED: string = "a\tb\"c\\d";
+const ESCAPED: string = "a\tb\"c\\d'e";
 const UTF8: string = "café";
+const LONG_LIT: string = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghij";
 
 function pick(flag: i64, a: string, b: string): string {
   return flag == 1 ? a : b;
@@ -20,6 +27,8 @@ print_line("world");
 print_line(EMPTY);
 print_line(ESCAPED);
 print_line(UTF8);
+expect LONG_LIT.length == 268;
+print_line(to_string(LONG_LIT.length));
 
 let cur: string = GREET;
 expect cur == "hello";
@@ -28,12 +37,68 @@ expect EMPTY == "";
 expect EMPTY != "x";
 cur = pick(0, "one", "two");
 expect cur == "two";
+if (not (cur == "one")) {
+  print_line("not-eq-ok");
+}
+if (not (cur != "two")) {
+  print_line("not-ne-ok");
+}
 if (cur == "two" and not (cur == "one")) {
   print_line(cur);
 }
 
+// Dynamic concatenation & .length
+const joined: string = GREET + " " + "world";
+expect joined == "hello world";
+expect joined.length == 11;
+expect EMPTY.length == 0;
+expect UTF8.length == 5;
+expect (EMPTY + GREET) == GREET;
+expect (GREET + EMPTY) == GREET;
+print_line(joined);
+
+let built: string = "";
+while (built != "aaaa") {
+  built = built + "a";
+}
+expect built.length == 4;
+print_line(built);
+
+// to_string on integers, f64 (including special values), and enums
+const n_neg: i64 = -42;
+const n_min: i64 = -9223372036854775808;
+const u_max: u64 = 18446744073709551615;
+const small_u8: u8 = 255;
+const small_i32: i32 = -123;
+const small_u32: u32 = 456;
+const zero_f: f64 = 0.0;
+const neg_zero_f: f64 = -0.0;
+const one_f: f64 = 1.0;
+const inf_f: f64 = one_f / zero_f;
+const neg_inf_f: f64 = -one_f / zero_f;
+const nan_f: f64 = zero_f / zero_f;
+
+expect to_string(n_neg) == "-42";
+expect to_string(n_min) == "-9223372036854775808";
+expect to_string(u_max) == "18446744073709551615";
+expect to_string(small_u8) == "255";
+expect to_string(small_i32) == "-123";
+expect to_string(small_u32) == "456";
+expect to_string(zero_f) == "0.0000000000000000e+00";
+expect to_string(neg_zero_f) == "-0.0000000000000000e+00";
+expect to_string(inf_f) == "inf";
+expect to_string(neg_inf_f) == "-inf";
+expect to_string(nan_f) == "nan";
+
+const c: Color = Color.Green;
+const c_str: string = to_string(c);
+expect c_str == "Color.Green";
+expect c_str.length == 11;
+print_line(c_str + ":" + to_string(n_neg) + ":" + to_string(one_f));
+
+const HUE: i64 = 120;
 const palette: string[] = ["#6b4226", "#3a7d44"];
-palette.push("hsl(120, 70%, 45%)");
+palette.push("hsl(" + to_string(HUE) + ", 70%, 45%)");
 palette[0] = "white";
 showAll(palette);
 

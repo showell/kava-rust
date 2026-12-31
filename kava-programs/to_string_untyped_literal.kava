@@ -1,0 +1,2 @@
+const s: string = to_string(42);
+print_line(s);

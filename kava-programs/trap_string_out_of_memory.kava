@@ -1,0 +1,7 @@
+// Dynamic string allocations share the 64 MiB HEAP_BUDGET across all four backends.
+let s: string = "a";
+const LIMIT: i64 = 30;
+for (const i of range(0, LIMIT)) {
+  print_line(s.length);
+  s = s + s;
+}

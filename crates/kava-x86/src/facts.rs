@@ -153,6 +153,8 @@ fn clobbers_caller_saved(instr: &Instr) -> bool {
     match instr {
         Instr::Call { .. }
         | Instr::ArrayPush { .. }
+        | Instr::StringConcat { .. }
+        | Instr::ToString { .. }
         | Instr::CallPrint { .. }
         | Instr::Line { .. }
         | Instr::Background { .. }

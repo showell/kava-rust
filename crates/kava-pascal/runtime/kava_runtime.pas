@@ -71,6 +71,11 @@ function Equal_f64(a, b: Int64): Boolean;
 function Not_equal_f64(a, b: Int64): Boolean;
 function Equal_string(a, b: Int64): Boolean;
 function Not_equal_string(a, b: Int64): Boolean;
+function String_length(id: Int64): Int64;
+function Concat_string(a, b: Int64; const text: AnsiString; status: LongInt): Int64;
+function To_string_signed(value: Int64; const text: AnsiString; status: LongInt): Int64;
+function To_string_unsigned(value: Int64; const text: AnsiString; status: LongInt): Int64;
+function To_string_f64(value: Int64; const text: AnsiString; status: LongInt): Int64;
 
 implementation
 
@@ -85,6 +90,7 @@ var
   depth: Int64;
   arrays: array of Elements;
   strings: array of AnsiString;
+  string_count: Int64;
   limbs: array of LongInt;
   growing: Boolean;
   growing_text: AnsiString;
@@ -265,6 +271,8 @@ end;
 procedure Size_array_table(count, budget: Int64);
 begin
   SetLength(arrays, count);
+  SetLength(strings, 0);
+  string_count := 0;
   heap_used := 0;
   heap_budget := budget;
 end;
@@ -272,6 +280,7 @@ end;
 procedure Size_string_table(count: Int64);
 begin
   SetLength(strings, count);
+  string_count := count;
 end;
 
 procedure Set_string_lit(idx: Int64; const text: AnsiString);
@@ -303,6 +312,11 @@ end;
 function Not_equal_string(a, b: Int64): Boolean;
 begin
   Result := strings[a] <> strings[b];
+end;
+
+function String_length(id: Int64): Int64;
+begin
+  Result := System.Length(strings[id]);
 end;
 
 procedure Size_f64_limbs(count: Int64);
@@ -641,6 +655,49 @@ procedure Draw_stroke(color, width: Int64);
 begin
   Write(Output, 'stroke ', F64_text(width), ' ');
   WriteLn(Output, strings[color]);
+end;
+
+function Push_heap_string(const s: AnsiString; const text: AnsiString; status: LongInt): Int64;
+var
+  held: Int64;
+begin
+  Charge_heap(8 + System.Length(s), text, status);
+  held := System.Length(strings);
+  if string_count = held then begin
+    if held = 0 then SetLength(strings, 16)
+    else SetLength(strings, 2 * held);
+  end;
+  strings[string_count] := s;
+  Result := string_count;
+  Inc(string_count);
+end;
+
+function Concat_string(a, b: Int64; const text: AnsiString; status: LongInt): Int64;
+begin
+  if System.Length(strings[a]) = 0 then Exit(b);
+  if System.Length(strings[b]) = 0 then Exit(a);
+  Result := Push_heap_string(strings[a] + strings[b], text, status);
+end;
+
+function To_string_signed(value: Int64; const text: AnsiString; status: LongInt): Int64;
+var
+  s: AnsiString;
+begin
+  Str(value, s);
+  Result := Push_heap_string(s, text, status);
+end;
+
+function To_string_unsigned(value: Int64; const text: AnsiString; status: LongInt): Int64;
+var
+  s: AnsiString;
+begin
+  Str(QWord(value), s);
+  Result := Push_heap_string(s, text, status);
+end;
+
+function To_string_f64(value: Int64; const text: AnsiString; status: LongInt): Int64;
+begin
+  Result := Push_heap_string(F64_text(value), text, status);
 end;
 
 initialization

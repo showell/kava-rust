@@ -163,6 +163,21 @@ impl Scope<'_> {
                                 ));
                             }
                         }
+                        Op::StringConcat { left, right } => {
+                            self.check_val(*left, in_scope)?;
+                            self.check_val(*right, in_scope)?;
+                        }
+                        Op::StringLen(s) => self.check_val(*s, in_scope)?,
+                        Op::ToString { fmt, value } => {
+                            if *fmt == ValueFmt::String {
+                                return Err(format!(
+                                    "{}: ToString cannot have ValueFmt::String",
+                                    self.ctx
+                                ));
+                            }
+                            self.check_fmt(*fmt)?;
+                            self.check_val(*value, in_scope)?;
+                        }
                         Op::LoadVar(var) => self.check_var(*var)?,
                         Op::Binary { left, right, .. } | Op::F64Binary { left, right, .. } => {
                             self.check_val(*left, in_scope)?;

@@ -9,7 +9,7 @@ use kava_vocab::{BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType};
 use crate::validate::validate_program;
 
 const MAGIC: &[u8; 4] = b"KRVM";
-const VERSION: u8 = 14;
+const VERSION: u8 = 15;
 
 const TAG_FMT_SCALAR: u8 = 1;
 const TAG_FMT_ENUM: u8 = 2;
@@ -40,6 +40,9 @@ const TAG_OP_TO_F64: u8 = 10;
 const TAG_OP_ARRAY_HANDLE: u8 = 11;
 const TAG_OP_ROUND_TO_I64: u8 = 12;
 const TAG_OP_CONST_STRING: u8 = 13;
+const TAG_OP_STRING_CONCAT: u8 = 14;
+const TAG_OP_STRING_LEN: u8 = 15;
+const TAG_OP_TO_STRING: u8 = 16;
 
 const TAG_STMT_DEF: u8 = 1;
 const TAG_STMT_INIT_ARRAY: u8 = 2;
@@ -152,6 +155,20 @@ fn write_op(out: &mut Vec<u8>, op: &Op) {
         Op::ConstString(idx) => {
             out.push(TAG_OP_CONST_STRING);
             write_u32(out, *idx);
+        }
+        Op::StringConcat { left, right } => {
+            out.push(TAG_OP_STRING_CONCAT);
+            write_val(out, *left);
+            write_val(out, *right);
+        }
+        Op::StringLen(s) => {
+            out.push(TAG_OP_STRING_LEN);
+            write_val(out, *s);
+        }
+        Op::ToString { fmt, value } => {
+            out.push(TAG_OP_TO_STRING);
+            write_value_fmt(out, *fmt);
+            write_val(out, *value);
         }
         Op::LoadVar(var) => {
             out.push(TAG_OP_LOAD_VAR);
@@ -620,6 +637,15 @@ impl<'a> Reader<'a> {
                 let idx = self.read_index(c.strings)?;
                 Ok(Op::ConstString(u32::try_from(idx).expect("string idx fits u32")))
             }
+            TAG_OP_STRING_CONCAT => Ok(Op::StringConcat {
+                left: self.read_val(c)?,
+                right: self.read_val(c)?,
+            }),
+            TAG_OP_STRING_LEN => Ok(Op::StringLen(self.read_val(c)?)),
+            TAG_OP_TO_STRING => Ok(Op::ToString {
+                fmt: self.read_value_fmt(c.enums)?,
+                value: self.read_val(c)?,
+            }),
             TAG_OP_LOAD_VAR => Ok(Op::LoadVar(self.read_var(c)?)),
             TAG_OP_BINARY => Ok(Op::Binary {
                 op: self.read_tag(BinOp::from_tag)?,

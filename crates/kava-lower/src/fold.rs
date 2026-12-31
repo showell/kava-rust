@@ -77,10 +77,10 @@ fn rewrite_const_loads(stmts: &mut [Stmt], consts: &BTreeMap<GlobalId, ConstGlob
     }
 }
 
-/// Folds top-level globals initialized once from a `ConstBits` literal in
-/// straight-line `main` code before any call/branch/loop/array-init and never
-/// rewritten, replacing `LoadVar(Global(g))` with `ConstBits(bits)` for all
-/// downstream backends.
+/// Folds top-level globals initialized once from a `ConstBits` or `ConstString`
+/// literal in straight-line `main` code before any call/branch/loop/array-init
+/// and never rewritten, replacing `LoadVar(Global(g))` with the constant op for
+/// all downstream backends.
 pub(crate) fn fold_const_globals(program: &mut LowerProgram) {
     let mut write_counts: BTreeMap<GlobalId, usize> = BTreeMap::new();
     collect_written_globals(&program.stmts, &mut write_counts);

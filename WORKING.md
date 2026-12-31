@@ -50,18 +50,18 @@ The workspace is a strict dependency DAG mirroring the compiler pipeline:
 
 | Crate | Lines | Depends on | Role |
 |---|---:|---|---|
-| `kava-vocab` | 747 | *(none)* | `Id`/`PrimaryMap`, `IntegerType` (checked `eval_binary`/`bits_to_i128`/bounds), `ScalarType::byte_shift`, `BinOp`, `F64Op`, `Relation` (+ `invert`), `Rounding`, `Trap`, `HEAP_BUDGET`, `I64_MIN_F64`/`I64_UPPER_F64`, `LINE_PREFIX`/`BACKGROUND_PREFIX`/`STROKE_PREFIX`, `FAILURE_STATUS`, `f64_text`/`LIMBS_OF_ANY_F64` |
-| `kava-lex` | 682 | `kava-vocab` | Byte-level lexer (`Kind::Type(ScalarType)`, `Kind::{And,Or,Not,Enum,Match,StringType,StringLiteral}`, `Punctuation::FatArrow`, UTF-8 & escape validation) |
+| `kava-vocab` | 751 | *(none)* | `Id`/`PrimaryMap`, `IntegerType` (checked `eval_binary`/`bits_to_i128`/bounds), `ScalarType::byte_shift`, `BinOp`, `F64Op`, `Relation` (+ `invert`), `Rounding`, `Trap`, `HEAP_BUDGET`/`STRING_HEADER_BYTES`, `I64_MIN_F64`/`I64_UPPER_F64`, `LINE_PREFIX`/`BACKGROUND_PREFIX`/`STROKE_PREFIX`, `FAILURE_STATUS`, `f64_text`/`LIMBS_OF_ANY_F64` |
+| `kava-lex` | 690 | `kava-vocab` | Byte-level lexer (`Kind::Type(ScalarType)`, `Kind::{And,Or,Not,Enum,Match,StringType,StringLiteral}`, `Punctuation::FatArrow`, UTF-8, DEL, & escape validation) |
 | `kava-parse` | 1,228 | `kava-lex`, `kava-vocab` | `ast.rs`, `parser.rs`, `lib.rs` (`TopItem::{Enum,Func,Stmt}`, `TypeName::{Scalar,String,Named}`, `Expr::{String,Member}`, `Stmt::Match`, `not` > cmp > `and` > `or`, `DoubleNot`/`DoubleNegation`, block rules) |
-| `kava-check` | 2,794 | `kava-lex`, `kava-parse`, `kava-vocab` | `ir.rs` (`ValueType::{Scalar,Enum,String}`, `BoolExpr`, exhaustive `Stmt::Match`), `refusal.rs`, `env.rs` (`Builtin`, `ExprEnv`), `expr.rs`, `stmt.rs` (`CheckCtx`), `check.rs`, `library.rs` (`math.kava`, `is_public_name`) |
-| `kava-lower` | 5,295 | `kava-check`, `kava-vocab` | `ir.rs` (`ValueId`, `ValueFmt`, `LowerFunc::ret_ty`, `enum_tables`, interned `strings`, `Cond::StringEq`, `visit_stmts`, `collect_mutations`), `verify.rs` (SSA & dominance IR verifier), `LoopGuard::resolve_bounds`, short-circuit `BoolExpr` + `Match` lowering, post-inline proofs (`inline.rs`, `arrays.rs`, `facts.rs`, `range.rs`, `fold.rs`) |
-| `kava-vm` | 1,981 | `kava-lower`, `kava-vocab` | Hardened `.kvm` v14 codec (`codec.rs` + `validate.rs`, `strings` table, `ConstString`/enum/call validation) + reference executor (`Outcome::Broken` on invalid runtime handles, `opt-level = 2` in dev profile) |
-| `kava-wasm` | 3,130 | `kava-lower`, `kava-vocab` | `stmt.rs` (coalesced `DataPool` + 8-B aligned `[len: u64][bytes...]` strings, `ValueFmt`), `module.rs` (`LocalLayout`), `arith.rs`, `routines.rs` (`FN_PRINT_STR`, `FN_STR_EQ`, verified linear-memory layout), `f64_print.rs` |
-| `kava-x86` | 5,999 | `kava-lower`, `kava-vocab` | Explicit-`dst` CFG (`ir.rs`, `loops.rs` RPO, `facts.rs` / `opt.rs`), typed `Gpr`/`XmmReg`/`Cc` (`encode.rs`), `BlockState` + interned `DataBlobs` (`emit.rs`), `print_str`/`str_eq` (`routines.rs`), unified BSS (`elf.rs`), `f64_print.rs`, GPR + XMM coloring |
-| `kava-pascal` | 613 | `kava-lower`, `kava-vocab` | Free Pascal emitter (`ValueFmt::Enum` `case` dispatch, chunked `pascal_string` literals) + `runtime/kava_runtime.pas` |
+| `kava-check` | 2,864 | `kava-lex`, `kava-parse`, `kava-vocab` | `ir.rs` (`ValueType::{Scalar,Enum,String}`, `ScalarExpr::{StringConcat,StringLen,ToString}`, `BoolExpr`, exhaustive `Stmt::Match`), `refusal.rs`, `env.rs` (`Builtin`, `ExprEnv`), `expr.rs`, `stmt.rs` (`CheckCtx`), `check.rs`, `library.rs` (`math.kava`, `is_public_name`) |
+| `kava-lower` | 5,383 | `kava-check`, `kava-vocab` | `ir.rs` (`ValueId`, `ValueFmt`, `LowerFunc::ret_ty`, `enum_tables`, interned `strings`, `Cond::StringEq`, `Op::{StringConcat,StringLen,ToString}`, `visit_stmts`, `collect_mutations`), `verify.rs` (SSA & dominance IR verifier), `LoopGuard::resolve_bounds`, short-circuit `BoolExpr` + `Match` lowering, post-inline proofs (`inline.rs`, `arrays.rs`, `facts.rs`, `range.rs`, `fold.rs`) |
+| `kava-vm` | 2,145 | `kava-lower`, `kava-vocab` | Hardened `.kvm` v15 codec (`codec.rs` + `validate.rs`, `strings` table, exact string-handle & `ConstString`/enum/call validation) + reference executor (`Outcome::Broken` on invalid runtime handles, heap-charged dynamic strings, `opt-level = 2` in dev profile) |
+| `kava-wasm` | 3,549 | `kava-lower`, `kava-vocab` | `stmt.rs` (coalesced `DataPool` + 8-B aligned `[len: u64][bytes...]` strings, `ValueFmt`), `module.rs` (`LocalLayout`), `arith.rs`, `routines.rs` (`FN_PRINT_STR`, `FN_STR_EQ`, `FN_ALLOC_STRING`, `FN_STR_CONCAT`, `FN_INT_TO_STR`, `FN_F64_TO_STR`), `f64_print.rs` (shared `FN_FORMAT_F64`) |
+| `kava-x86` | 6,288 | `kava-lower`, `kava-vocab` | Explicit-`dst` CFG (`ir.rs`, `loops.rs` RPO, `facts.rs` / `opt.rs`), typed `Gpr`/`XmmReg`/`Cc` (`encode.rs`), `BlockState` + pre-interned `DataBlobs` (`emit.rs`), `print_str`/`str_eq`/`alloc_str`/`str_concat`/`int_to_str`/`f64_to_str` (`routines.rs`), unified BSS (`elf.rs`), shared `format_f64` (`f64_print.rs`), GPR + XMM coloring |
+| `kava-pascal` | 702 | `kava-lower`, `kava-vocab` | Free Pascal emitter (`ValueFmt::Enum` `case` dispatch, chunked `pascal_string` literals, static enum `to_string` table) + `runtime/kava_runtime.pas` |
 | `kava-cli` | 131 | all pipeline crates | `tokens`, `vm`, `wasm`, `x86`, `pascal`, `run-vm` |
 
-Total as of `03ea024`: **22,600 lines** across 10 crates (105 commits; updated again after Column 3B).
+Total as of Column 3B: **23,731 lines** across 10 crates (107 commits).
 
 ### Type and code conventions
 
@@ -97,10 +97,10 @@ compares emitted `.pas` byte-for-byte against `expected-pascal/`; any new
 program, changed `.pas`, or changed `kava_runtime.pas` automatically
 triggers `fpc` and executes the binary.
 
-Current measured timings (`03ea024`, 2-core box, **444 programs / 1,608 runs / 7.7 s warm**, 0 `fpc` builds):
-- `cargo build --offline`: 29 ms
-- `cargo test --offline --lib`: 57 ms
-- `tokens=3ms refused=512ms vm=2411ms wasm=2309ms x86=1640ms pascal=736ms`
+Current measured timings (Column 3B, 2-core box, **448 programs / 1,624 runs / 8.9 s warm**, 0 `fpc` builds):
+- `cargo build --offline`: 124 ms
+- `cargo test --offline --lib`: 104 ms
+- `tokens=4ms refused=635ms vm=2619ms wasm=2758ms x86=1889ms pascal=833ms`
 
 ### Optional helper scripts (`shale-testing-tools/`)
 
@@ -237,8 +237,8 @@ Built columns (all byte-for-byte on VM, `wasmtime`, ELF64 x86-64, and `fpc`):
 - Shared 64 MiB `HEAP_BUDGET` (`trap_out_of_memory_past_the_heap_budget`)
 - Short-circuit compound conditions (`and`, `or`, `not` in `if`/`while`/`?:`, NaN-safe `not`, no `bool` value type — **lean**, not a rigid rule; `logical_conditions`, `and_word`, `or_word`, `not_word`)
 - Simple `enum`s (`Enum.Variant`, exhaustive `match`, `Enum[]`, `==`/`!=`, `print`/`print_line`, `expect`, `.kvm` v13; `enums`, `enum_expect_fail`, 8 refusal tests)
-- Static immutable `string`s + canvas builtins (`string`, `string[]`, `==`/`!=`, `print`/`print_line`/`expect`, `background(color)`, `stroke(color, width)`, `.kvm` v14; `fractal_tree`, `strings`, `string_expect_fail`, 7 refusal tests)
-- Full refusal corpus (**251 `.refused`** programs with `kava-rust` diagnostics)
+- Immutable `string`s + canvas builtins (`string`, `string[]`, `+` concat, `to_string(...)`, `.length`, `==`/`!=`, `print`/`print_line`/`expect`, `background(color)`, `stroke(color, width)`, shared `HEAP_BUDGET` `STRING_HEADER_BYTES + len` accounting, `.kvm` v15; `fractal_tree`, `turtle_spiral`, `strings`, `string_expect_fail`, `trap_string_out_of_memory`, 10 refusal tests)
+- Full refusal corpus (**253 `.refused`** programs with `kava-rust` diagnostics)
 
 Completed phases:
 - **Phase 4 (`aad7ee2`):** basic-block CFG + typed `FrameSlot`/`FrameLayout` in `kava-x86`.
@@ -253,7 +253,7 @@ Completed phases:
 - **Phase 13 (`7ffe5d6`):** Column 1 — short-circuit compound conditions (`and`, `or`, `not`, `not` > cmp > `and` > `or`, `DoubleNot` refusal, NaN-safe `not` on `f64`, zero backend changes via `IfElse` lowering, **424 programs** across all 4 targets).
 - **Phase 14 (`8703933`..`63a85f8`):** Column 2 (simple `enum`s & exhaustive `match`) + 2-subagent cold review & tidying arc — added top-level `enum` (<=256 variants), qualified `Enum.Variant` via `Expr::Member`, exhaustive `Stmt::Match`, `ValueType::{Scalar,Enum}`, `ValueFmt` + `enum_tables` across all 4 backends and `.kvm` v13 (`8703933`); then ran 2 cold reviewers across `6c35130..8703933` and fixed every real bug found: stopped `LoopGuard::ArrayLen` from eliding bounds checks in `While::cond_stmts` (+ `trap_while_cond_inlined_oob` regression test), coalesced/deduplicated Wasm `DataPool` (1 active segment) and x86 `DataBlobs`, shared `LoopGuard::resolve_bounds` (`55fe9d1`); split `kava-vm/src/validate.rs`, fixed reversed `check_call` return assignability, range-checked `Op::ConstBits`, and hardened `enum_tables` bounds (`5e868fc`); refined `EnumAsValue` / misspelled-base diagnostics in `kava-check` and shared `ir::collect_mutations` + pre-loop step constants in `kava-lower` (`63a85f8`).
 
-- **Phase 15 (`03ea024`..):** Column 3A (`fractal_tree`: static immutable `string`s `[len: u64][utf8 bytes...]`, `background`, `stroke` across all 4 targets and `.kvm` v14) + SSA/dominance IR verifier (`kava-lower/src/verify.rs`), `InitArray` bounds invalidation, and `kava-vm` `Outcome::Broken` fail-hard hardening.
+- **Phase 15 (`03ea024`..):** Column 3A (`fractal_tree`: static immutable `string`s `[len: u64][utf8 bytes...]`, `background`, `stroke` across all 4 targets and `.kvm` v14) + hardening (`96434ed`: SSA/dominance IR verifier `kava-lower/src/verify.rs`, `InitArray` bounds invalidation, `kava-vm` `Outcome::Broken`, FPC >255-byte string chunking) + Column 3B (`turtle_spiral`: heap-backed dynamic `string` `+`, `to_string(...)`, `.length` under shared `HEAP_BUDGET`, `.kvm` v15, factored `format_f64` across Wasm & x86, cold-review lexer/validator fixes).
 
 Current language-design leans (not rigid rules):
 - **Anti-bool lean:** prefer conditions (`and`/`or`/`not` on comparisons) + lightweight domain `enum`s over a first-class `bool` value type (subject to revision as we build more real programs).
@@ -266,5 +266,5 @@ Tracked queued items / deferred tech debt:
 - **Roc benchmark fairness audit (done):** documented in Section 4 above — when we add Records to Kava, race `rocco` against *both* `roc` no-records (plain crash + const `nodes`/`points`) and idiomatic `roc` with records (`687 ms`), and compare `fibonacci_bignum` against `roc` `List.with_capacity` + `.append` (`19.3 s`).
 
 Next sequence:
-1. Column 3B (`turtle_spiral`: heap-backed dynamic `string` `+`, `to_string`, `.length` under `HEAP_BUDGET`) → `wasm32-unknown-unknown` browser playground shell (milestone).
+1. `wasm32-unknown-unknown` browser playground shell (`clock_face_drawing`, `fractal_tree`, `turtle_spiral` + `Run` / `Pascal` + Node verification) — milestone before shifting attention to OCaml `kava` help.
 2. Records (staged: primitives → records of arrays ↔ arrays of records) and re-racing `rocco` against both fair Roc twins.

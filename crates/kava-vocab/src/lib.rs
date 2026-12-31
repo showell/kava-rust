@@ -61,9 +61,13 @@ impl<K: Id, V> Default for PrimaryMap<K, V> {
     }
 }
 
-/// Shared logical heap budget (sum of every array's `length * elem_byte_size`),
+/// Shared logical heap budget (sum of every array's `length * elem_byte_size`
+/// plus every heap-allocated string's `STRING_HEADER_BYTES + byte_len`),
 /// enforced identically on all four backends.
 pub const HEAP_BUDGET: u64 = 64 * 1024 * 1024;
+
+/// Logical header bytes charged per heap-allocated string (`[len: u64][bytes...]`).
+pub const STRING_HEADER_BYTES: u64 = 8;
 
 /// Inclusive lower bound (`-2^63`) and exclusive upper bound (`+2^63`) for
 /// `round_to_i64` / `truncate_to_i64` before `Trap::NoI64`.

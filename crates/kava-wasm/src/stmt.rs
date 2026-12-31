@@ -16,8 +16,9 @@ use crate::leb::{
 };
 use crate::routines::{
     emit_elem_load, emit_elem_store, emit_trap_call, fn_print, i32_load, ARRAY_HEADERS_BASE,
-    ARRAY_HEADER_BYTES, FN_ALLOC_BYTES, FN_ARRAY_PUSH, FN_PRINT_STR, FN_PROC_EXIT, FN_STR_EQ,
-    FN_USER_BASE, FN_WRITE_BYTES, GLOBAL_DEPTH, GLOBAL_HEAP_USED, GLOBAL_USER_BASE,
+    ARRAY_HEADER_BYTES, FN_ALLOC_BYTES, FN_ARRAY_PUSH, FN_F64_TO_STR, FN_INT_TO_STR, FN_PRINT_STR,
+    FN_PROC_EXIT, FN_STR_CONCAT, FN_STR_EQ, FN_USER_BASE, FN_WRITE_BYTES, GLOBAL_DEPTH,
+    GLOBAL_HEAP_USED, GLOBAL_USER_BASE,
 };
 
 pub(crate) struct DataPool {
@@ -48,12 +49,25 @@ impl DataPool {
     }
 
     pub(crate) fn push_aligned_8(&mut self, data: &[u8]) -> u32 {
-        let cur = self.base_addr + u32::try_from(self.bytes.len()).expect("data fits u32");
+        let cur = self
+            .base_addr
+            .checked_add(u32::try_from(self.bytes.len()).expect("data fits u32"))
+            .expect("data fits u32");
         let pad = (8 - (cur % 8)) % 8;
         self.bytes.resize(self.bytes.len() + pad as usize, 0);
-        let addr = self.base_addr + u32::try_from(self.bytes.len()).expect("data fits u32");
+        let addr = self
+            .base_addr
+            .checked_add(u32::try_from(self.bytes.len()).expect("data fits u32"))
+            .expect("data fits u32");
         self.bytes.extend_from_slice(data);
         addr
+    }
+
+    pub(crate) fn push_length_prefixed(&mut self, text: &str) -> u32 {
+        let mut buf = Vec::with_capacity(8 + text.len());
+        buf.extend_from_slice(&(text.len() as u64).to_le_bytes());
+        buf.extend_from_slice(text.as_bytes());
+        self.push_aligned_8(&buf)
     }
 
     pub(crate) fn end_addr(&self) -> u32 {
@@ -153,6 +167,7 @@ fn is_pure_select_arm(stmts: &[Stmt]) -> bool {
                 _,
                 Op::ConstBits(_)
                     | Op::ConstString(_)
+                    | Op::StringLen(_)
                     | Op::LoadVar(_)
                     | Op::ArrayHandle(_)
                     | Op::F64Binary { .. }
@@ -415,6 +430,53 @@ fn emit_stmts_with(
                     Op::ConstString(idx) => {
                         i64_const(code, i64::from(ctx.string_addrs[*idx as usize]));
                         local_set(code, dst);
+                    }
+                    Op::StringConcat { left, right } => {
+                        local_get(code, ctx.val_loc(*left));
+                        local_get(code, ctx.val_loc(*right));
+                        call(code, FN_STR_CONCAT);
+                        local_set(code, dst);
+                    }
+                    Op::StringLen(s) => {
+                        local_get(code, ctx.val_loc(*s));
+                        code.push(0xa7); // i32.wrap_i64
+                        code.push(0x29); // i64.load align=3 offset=0
+                        leb_u32(code, 3);
+                        leb_u32(code, 0);
+                        local_set(code, dst);
+                    }
+                    Op::ToString { fmt, value } => {
+                        let vi = ctx.val_loc(*value);
+                        match *fmt {
+                            ValueFmt::Scalar(ScalarType::F64) => {
+                                local_get(code, vi);
+                                code.push(0xbd); // i64.reinterpret_f64
+                                call(code, FN_F64_TO_STR);
+                                local_set(code, dst);
+                            }
+                            ValueFmt::Scalar(ScalarType::Int(it)) => {
+                                local_get(code, vi);
+                                i32_const(code, u32::from(it.is_signed()));
+                                call(code, FN_INT_TO_STR);
+                                local_set(code, dst);
+                            }
+                            ValueFmt::Enum(idx) => {
+                                for (tag, name) in ctx.enum_tables[idx as usize].iter().enumerate() {
+                                    let addr = ctx.data.push_length_prefixed(name);
+                                    local_get(code, vi);
+                                    i64_const(code, tag as i64);
+                                    code.push(0x51); // i64.eq
+                                    code.push(0x04);
+                                    code.push(VOID);
+                                    i64_const(code, i64::from(addr));
+                                    local_set(code, dst);
+                                    code.push(0x0b);
+                                }
+                            }
+                            ValueFmt::String => {
+                                unreachable!("ToString cannot have ValueFmt::String");
+                            }
+                        }
                     }
                     Op::LoadVar(Var::Global(g)) => {
                         ctx.index_vars.insert(*id, Var::Global(*g));

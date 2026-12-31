@@ -229,7 +229,7 @@ fn analyze_stmts(
                         ranges.insert(*v, iv);
                     }
                 }
-                Op::ArrayLen(_) => {
+                Op::ArrayLen(_) | Op::StringLen(_) => {
                     ranges.insert(
                         *v,
                         Interval {

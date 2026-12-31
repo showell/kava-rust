@@ -142,6 +142,7 @@ fn is_pure_select_arm(stmts: &[Stmt]) -> bool {
                 _,
                 Op::ConstBits(_)
                     | Op::ConstString(_)
+                    | Op::StringLen(_)
                     | Op::LoadVar(_)
                     | Op::ArrayHandle(_)
                     | Op::Binary {
@@ -176,6 +177,26 @@ pub(crate) fn select_stmts(
                     }
                     Op::ConstString(idx) => {
                         b.push(Instr::ConstString { dst, idx: *idx });
+                    }
+                    Op::StringConcat { left, right } => {
+                        b.push(Instr::StringConcat {
+                            dst,
+                            lhs: layout.value(*left),
+                            rhs: layout.value(*right),
+                        });
+                    }
+                    Op::StringLen(s) => {
+                        b.push(Instr::StringLen {
+                            dst,
+                            src: layout.value(*s),
+                        });
+                    }
+                    Op::ToString { fmt, value } => {
+                        b.push(Instr::ToString {
+                            dst,
+                            fmt: *fmt,
+                            src: layout.value(*value),
+                        });
                     }
                     Op::LoadVar(Var::Global(g)) => {
                         index_vars.insert(*val, Var::Global(*g));

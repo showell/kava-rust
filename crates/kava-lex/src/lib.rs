@@ -267,10 +267,17 @@ impl Refusal {
                 refused_at("this f64 literal is past the largest f64", at)
             }
             Refusal::UnterminatedString(at) => refused_at("unterminated string literal", at),
-            Refusal::UnknownEscape(b, at) => refused_at(
-                &format!("unknown escape sequence `\\{}` in string literal", ocaml_char_escaped(b)),
-                at,
-            ),
+            Refusal::UnknownEscape(b, at) => {
+                let shown = if (32..=126).contains(&b) {
+                    (b as char).to_string()
+                } else {
+                    format!("x{b:02x}")
+                };
+                refused_at(
+                    &format!("unknown escape sequence `\\{shown}` in string literal"),
+                    at,
+                )
+            }
             Refusal::InvalidUtf8(at) => refused_at("string literal is not valid UTF-8", at),
         }
     }
@@ -522,13 +529,14 @@ pub fn run(source: &[u8]) -> Result<Tokens, Refusal> {
                                 b'n' => b'\n',
                                 b't' => b'\t',
                                 b'r' => b'\r',
+                                b'\n' | b'\r' => return Err(Refusal::UnterminatedString(at)),
                                 _ => return Err(Refusal::UnknownEscape(esc, esc_at)),
                             };
                             bytes.push(decoded);
                             j += 2;
                             col += 2;
                         }
-                        c if c < 0x20 => {
+                        c if c < 0x20 || c == 0x7f => {
                             return Err(Refusal::UnexpectedCharacter(
                                 c,
                                 Position { line, column: col },

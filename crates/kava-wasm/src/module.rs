@@ -5,17 +5,17 @@ use kava_vocab::{
     Id, Relation, ScalarType, Trap, BACKGROUND_PREFIX, DEPTH_LIMIT, LINE_PREFIX, STROKE_PREFIX,
 };
 
-use crate::f64_print::build_print_f64;
+use crate::f64_print::{build_f64_to_str, build_format_f64, build_print_f64};
 use crate::leb::{
     encode_func_body, f64_const, global_get, global_set, i32_const, i64_const, leb_u32, write_name,
     write_section, SEC_CODE, SEC_DATA, SEC_EXPORT, SEC_FUNCTION, SEC_GLOBAL, SEC_IMPORT,
     SEC_MEMORY, SEC_TYPE, VAL_F64, VAL_I32, VAL_I64, VOID, WASM_MAGIC,
 };
 use crate::routines::{
-    build_alloc_bytes, build_array_push, build_print_fn, build_print_str, build_str_eq,
-    build_trap_fn, build_write_bytes, emit_trap_call, fn_trap, trap_msg_addr, ARRAY_HEADERS_BASE,
-    ARRAY_HEADER_BYTES, F64_STATIC_LITERALS, FN_TRAP_BASE, FN_USER_BASE, GLOBAL_DEPTH,
-    GLOBAL_USER_BASE,
+    build_alloc_bytes, build_alloc_string, build_array_push, build_int_to_str, build_print_fn,
+    build_print_str, build_str_concat, build_str_eq, build_trap_fn, build_write_bytes,
+    emit_trap_call, fn_trap, trap_msg_addr, ARRAY_HEADERS_BASE, ARRAY_HEADER_BYTES,
+    F64_STATIC_LITERALS, FN_TRAP_BASE, FN_USER_BASE, GLOBAL_DEPTH, GLOBAL_USER_BASE,
 };
 use crate::stmt::{alloc_hoist_slots, emit_stmts, DataPool, EmitCtx};
 
@@ -268,15 +268,20 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
         .collect();
 
     // Fixed types:
-    //   0: fd_write    (i32,i32,i32,i32)->i32
-    //   1: proc_exit   (i32)->()
-    //   2: ()->()      [traps, _start]
-    //   3: write_bytes (i32,i32,i32)->()
-    //   4: print       (i64,i32,i32)->()
-    //   5: alloc_bytes (i32)->i32
-    //   6: array_push  (i32,i32,i64)->()
-    //   7: str_eq      (i64,i64)->i32
-    const FIRST_USER_TYPE: u32 = 8;
+    //   0: fd_write     (i32,i32,i32,i32)->i32
+    //   1: proc_exit    (i32)->()
+    //   2: ()->()       [traps, _start]
+    //   3: write_bytes  (i32,i32,i32)->()
+    //   4: print        (i64,i32,i32)->()
+    //   5: alloc_bytes  (i32)->i32
+    //   6: array_push   (i32,i32,i64)->()
+    //   7: str_eq       (i64,i64)->i32
+    //   8: format_f64   (i64)->()
+    //   9: alloc_string (i32,i32)->i64
+    //  10: str_concat   (i64,i64)->i64
+    //  11: int_to_str   (i64,i32)->i64
+    //  12: f64_to_str   (i64)->i64
+    const FIRST_USER_TYPE: u32 = 13;
     let mut sigs: Vec<(Vec<u8>, Option<u8>)> = Vec::new();
     let mut user_type_indices: Vec<u32> = Vec::with_capacity(program.funcs.len());
     for func in &program.funcs {
@@ -304,6 +309,11 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     types.extend_from_slice(&[0x60, 1, VAL_I32, 1, VAL_I32]);
     types.extend_from_slice(&[0x60, 3, VAL_I32, VAL_I32, VAL_I64, 0]);
     types.extend_from_slice(&[0x60, 2, VAL_I64, VAL_I64, 1, VAL_I32]);
+    types.extend_from_slice(&[0x60, 1, VAL_I64, 0]);
+    types.extend_from_slice(&[0x60, 2, VAL_I32, VAL_I32, 1, VAL_I64]);
+    types.extend_from_slice(&[0x60, 2, VAL_I64, VAL_I64, 1, VAL_I64]);
+    types.extend_from_slice(&[0x60, 2, VAL_I64, VAL_I32, 1, VAL_I64]);
+    types.extend_from_slice(&[0x60, 1, VAL_I64, 1, VAL_I64]);
     for (param_tys, ret_ty) in &sigs {
         types.push(0x60);
         leb_u32(
@@ -330,7 +340,7 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     imports.extend_from_slice(&[0x00, 1]);
     write_section(&mut out, SEC_IMPORT, &imports);
 
-    let defined_count = Trap::ALL.len() + 8 + program.funcs.len() + 1;
+    let defined_count = Trap::ALL.len() + 13 + program.funcs.len() + 1;
     let mut funcs = Vec::new();
     leb_u32(
         &mut funcs,
@@ -344,9 +354,14 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     funcs.push(4); // print_unsigned
     funcs.push(5); // alloc_bytes
     funcs.push(6); // array_push
+    funcs.push(8); // format_f64
     funcs.push(4); // print_f64
     funcs.push(4); // print_str
     funcs.push(7); // str_eq
+    funcs.push(9); // alloc_string
+    funcs.push(10); // str_concat
+    funcs.push(11); // int_to_str
+    funcs.push(12); // f64_to_str
     for &tidx in &user_type_indices {
         leb_u32(&mut funcs, tidx);
     }
@@ -368,9 +383,14 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     code.extend_from_slice(&build_print_fn(false));
     code.extend_from_slice(&build_alloc_bytes());
     code.extend_from_slice(&build_array_push());
+    code.extend_from_slice(&build_format_f64());
     code.extend_from_slice(&build_print_f64());
     code.extend_from_slice(&build_print_str());
     code.extend_from_slice(&build_str_eq());
+    code.extend_from_slice(&build_alloc_string());
+    code.extend_from_slice(&build_str_concat());
+    code.extend_from_slice(&build_int_to_str());
+    code.extend_from_slice(&build_f64_to_str());
     for func in &program.funcs {
         code.extend_from_slice(&build_user_func(
             func,

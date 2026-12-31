@@ -87,8 +87,10 @@ impl ValidateCtx<'_> {
             }
             Cond::StringEq { left, right, .. } => {
                 let u64_ty = ScalarType::Int(IntegerType::U64);
-                self.check_val(left, u64_ty)?;
-                self.check_val(right, u64_ty)
+                if self.val_ty(left) != u64_ty || self.val_ty(right) != u64_ty {
+                    return Err(self.err());
+                }
+                Ok(())
             }
         }
     }
@@ -141,6 +143,25 @@ impl ValidateCtx<'_> {
                         if self.val_ty(*v) != u64_ty || (*idx as usize) >= self.string_count {
                             return Err(self.err());
                         }
+                    }
+                    Op::StringConcat { left, right } => {
+                        if self.val_ty(*v) != u64_ty
+                            || self.val_ty(*left) != u64_ty
+                            || self.val_ty(*right) != u64_ty
+                        {
+                            return Err(self.err());
+                        }
+                    }
+                    Op::StringLen(s) => {
+                        if self.val_ty(*v) != i64_ty || self.val_ty(*s) != u64_ty {
+                            return Err(self.err());
+                        }
+                    }
+                    Op::ToString { fmt, value } => {
+                        if self.val_ty(*v) != u64_ty || *fmt == ValueFmt::String {
+                            return Err(self.err());
+                        }
+                        self.check_val(*value, fmt.scalar_type())?;
                     }
                     Op::LoadVar(var) => {
                         if !can_assign(self.var_ty(*var), self.val_ty(*v)) {
@@ -260,14 +281,18 @@ impl ValidateCtx<'_> {
                     right,
                     ..
                 } => {
-                    if *fmt == ValueFmt::String
-                        && !matches!(rel, Relation::Equal | Relation::NotEqual)
-                    {
-                        return Err(self.err());
+                    if *fmt == ValueFmt::String {
+                        if !matches!(rel, Relation::Equal | Relation::NotEqual)
+                            || self.val_ty(*left) != u64_ty
+                            || self.val_ty(*right) != u64_ty
+                        {
+                            return Err(self.err());
+                        }
+                    } else {
+                        let ty = fmt.scalar_type();
+                        self.check_val(*left, ty)?;
+                        self.check_val(*right, ty)?;
                     }
-                    let ty = fmt.scalar_type();
-                    self.check_val(*left, ty)?;
-                    self.check_val(*right, ty)?;
                 }
                 Stmt::StoreVar(var, val) => {
                     self.check_val(*val, self.var_ty(*var))?;
@@ -278,17 +303,29 @@ impl ValidateCtx<'_> {
                     _ => return Err(self.err()),
                 },
                 Stmt::CallVoid { func, args } => self.check_call(*func, args, None)?,
-                Stmt::Print { fmt, value, .. } => self.check_val(*value, fmt.scalar_type())?,
+                Stmt::Print { fmt, value, .. } => {
+                    if *fmt == ValueFmt::String {
+                        if self.val_ty(*value) != u64_ty {
+                            return Err(self.err());
+                        }
+                    } else {
+                        self.check_val(*value, fmt.scalar_type())?;
+                    }
+                }
                 Stmt::Line { x1, y1, x2, y2 } => {
                     for &v in [x1, y1, x2, y2].iter() {
                         self.check_val(*v, ScalarType::F64)?;
                     }
                 }
                 Stmt::Background { color } => {
-                    self.check_val(*color, u64_ty)?;
+                    if self.val_ty(*color) != u64_ty {
+                        return Err(self.err());
+                    }
                 }
                 Stmt::Stroke { color, width } => {
-                    self.check_val(*color, u64_ty)?;
+                    if self.val_ty(*color) != u64_ty {
+                        return Err(self.err());
+                    }
                     self.check_val(*width, ScalarType::F64)?;
                 }
             }

@@ -27,9 +27,9 @@ mod tests {
 
     #[test]
     fn rejects_untrusted_huge_counts_without_oom() {
-        // MAGIC + VERSION(14) + enums=0 + strings=0 + globals=0 + arrays=0 + func_count=u32::MAX
+        // MAGIC + VERSION(15) + enums=0 + strings=0 + globals=0 + arrays=0 + func_count=u32::MAX
         let bad =
-            b"KRVM\x0e\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff\xff\xff";
+            b"KRVM\x0f\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff\xff\xff";
         assert!(execute(bad, &mut |_| {}).is_err());
     }
 
@@ -76,7 +76,7 @@ mod tests {
 
         // 1. Tiny input claiming 1,000,000 global arrays -> rejected without allocating 24 MB.
         let mut huge_arrays = Vec::new();
-        huge_arrays.extend_from_slice(b"KRVM\x0e");
+        huge_arrays.extend_from_slice(b"KRVM\x0f");
         huge_arrays.extend_from_slice(&0u32.to_le_bytes()); // enums = 0
         huge_arrays.extend_from_slice(&0u32.to_le_bytes()); // strings = 0
         huge_arrays.extend_from_slice(&0u32.to_le_bytes()); // globals = 0
@@ -211,6 +211,42 @@ mod tests {
             stmts: vec![Stmt::Def(ValueId::from_index(0), Op::ConstString(1))],
         };
         assert!(codec::decode(&emit(&bad_str)).is_err());
+
+        // 5. Ordered Expect on ValueFmt::String and non-u64 ConstString must be rejected.
+        let bad_str_expect = LowerProgram {
+            enum_tables: vec![],
+            strings: vec!["a".to_owned()],
+            global_types: vec![],
+            array_count: 0,
+            funcs: vec![],
+            main_value_types: vec![ScalarType::Int(IntegerType::U64)],
+            stmts: vec![
+                Stmt::Def(ValueId::from_index(0), Op::ConstString(0)),
+                Stmt::Expect {
+                    rel: kava_vocab::Relation::Less,
+                    fmt: kava_lower::ValueFmt::String,
+                    left: ValueId::from_index(0),
+                    right: ValueId::from_index(0),
+                    line: 1,
+                    column: 1,
+                },
+            ],
+        };
+        assert!(codec::decode(&emit(&bad_str_expect)).is_err());
+
+        // 6. Invalid UTF-8 in `.kvm` string table must be rejected.
+        let mut bad_utf8 = Vec::new();
+        bad_utf8.extend_from_slice(b"KRVM\x0f");
+        bad_utf8.extend_from_slice(&0u32.to_le_bytes()); // enums = 0
+        bad_utf8.extend_from_slice(&1u32.to_le_bytes()); // strings = 1
+        bad_utf8.extend_from_slice(&2u32.to_le_bytes()); // len = 2
+        bad_utf8.extend_from_slice(&[0xff, 0xfe]); // invalid utf-8
+        bad_utf8.extend_from_slice(&0u32.to_le_bytes()); // globals = 0
+        bad_utf8.extend_from_slice(&0u32.to_le_bytes()); // arrays = 0
+        bad_utf8.extend_from_slice(&0u32.to_le_bytes()); // funcs = 0
+        bad_utf8.extend_from_slice(&0u32.to_le_bytes()); // main_values = 0
+        bad_utf8.extend_from_slice(&0u32.to_le_bytes()); // stmts = 0
+        assert!(codec::decode(&bad_utf8).is_err());
     }
 
     #[test]
@@ -250,7 +286,7 @@ mod tests {
             stmts: vec![
                 Stmt::Def(ValueId::from_index(0), Op::ConstBits(99)),
                 Stmt::Print {
-                    fmt: ValueFmt::String,
+                    fmt: kava_lower::ValueFmt::String,
                     value: ValueId::from_index(0),
                     newline: true,
                 },

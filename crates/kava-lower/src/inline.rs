@@ -129,6 +129,15 @@ impl Remap<'_> {
         match op {
             Op::ConstBits(b) => Op::ConstBits(*b),
             Op::ConstString(idx) => Op::ConstString(*idx),
+            Op::StringConcat { left, right } => Op::StringConcat {
+                left: self.val(*left),
+                right: self.val(*right),
+            },
+            Op::StringLen(s) => Op::StringLen(self.val(*s)),
+            Op::ToString { fmt, value } => Op::ToString {
+                fmt: *fmt,
+                value: self.val(*value),
+            },
             Op::LoadVar(v) => Op::LoadVar(self.var(*v)),
             Op::Binary {
                 op,
