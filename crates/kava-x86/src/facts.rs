@@ -81,16 +81,13 @@ pub(crate) fn visit_term_uses(term: &Term, on_use: impl FnMut(FrameSlot)) {
 fn compute_loop_weights(blocks: &PrimaryMap<BlockId, Block>) -> Vec<u64> {
     let n = blocks.len();
     let mut weights = vec![1u64; n];
-    let mut preds: Vec<Vec<usize>> = vec![Vec::new(); n];
-    let mut latches_by_header: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    let mut preds: Vec<Vec<BlockId>> = vec![Vec::new(); n];
+    let mut latches_by_header: BTreeMap<BlockId, Vec<BlockId>> = BTreeMap::new();
     for (id, block) in blocks.iter() {
         for succ in successors(&block.term) {
-            preds[succ.index()].push(id.index());
-            if succ.index() <= id.index() {
-                latches_by_header
-                    .entry(succ.index())
-                    .or_default()
-                    .push(id.index());
+            preds[succ.index()].push(id);
+            if succ <= id {
+                latches_by_header.entry(succ).or_default().push(id);
             }
         }
     }
@@ -100,7 +97,7 @@ fn compute_loop_weights(blocks: &PrimaryMap<BlockId, Block>) -> Vec<u64> {
         seen.insert(header);
         while let Some(cur) = stack.pop() {
             if seen.insert(cur) {
-                for &p in &preds[cur] {
+                for &p in &preds[cur.index()] {
                     if !seen.contains(&p) {
                         stack.push(p);
                     }
@@ -108,7 +105,7 @@ fn compute_loop_weights(blocks: &PrimaryMap<BlockId, Block>) -> Vec<u64> {
             }
         }
         for b in seen {
-            weights[b] = weights[b].saturating_mul(10);
+            weights[b.index()] = weights[b.index()].saturating_mul(10);
         }
     }
     weights

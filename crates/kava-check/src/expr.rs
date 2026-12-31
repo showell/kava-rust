@@ -25,6 +25,38 @@ enum ResolvedField {
     },
 }
 
+fn resolve_variant_call_enum(
+    enum_name: &str,
+    enum_at: Position,
+    variant: &str,
+    variant_at: Position,
+    env: ExprEnv<'_>,
+) -> Result<EnumId, Refusal> {
+    if let Some(&enum_id) = env.enums.get(enum_name) {
+        return Ok(enum_id);
+    }
+    if env.arrays.contains_key(enum_name) && matches!(variant, "push" | "pop" | "clear") {
+        return Err(Refusal::ArrayMethodAsValue {
+            method: variant.to_owned(),
+            at: variant_at,
+        });
+    }
+    if env.vars.contains_key(enum_name)
+        || env.arrays.contains_key(enum_name)
+        || env.records.contains_key(enum_name)
+        || env.funcs.contains_key(enum_name)
+    {
+        return Err(Refusal::NotAnEnum {
+            name: enum_name.to_owned(),
+            at: enum_at,
+        });
+    }
+    Err(Refusal::UnknownName {
+        name: enum_name.to_owned(),
+        at: enum_at,
+    })
+}
+
 fn resolve_name(name: &str, at: Position, env: ExprEnv<'_>) -> Result<VarInfo, Refusal> {
     if let Some(info) = env.vars.get(name).copied() {
         Ok(info)
@@ -202,22 +234,10 @@ pub(crate) fn infer_value_type(
             variant_at,
             ..
         } => {
-            if let Some(&enum_id) = env.enums.get(enum_name) {
-                let _ = env.lookup_variant(enum_id, variant, *variant_at)?;
-                return Ok(Some(ValueType::Enum(enum_id)));
-            }
-            if env.arrays.contains_key(enum_name)
-                && matches!(variant.as_str(), "push" | "pop" | "clear")
-            {
-                return Err(Refusal::ArrayMethodAsValue {
-                    method: variant.clone(),
-                    at: *variant_at,
-                });
-            }
-            Err(Refusal::NotAnEnum {
-                name: enum_name.clone(),
-                at: *enum_at,
-            })
+            let enum_id =
+                resolve_variant_call_enum(enum_name, *enum_at, variant, *variant_at, env)?;
+            let _ = env.lookup_variant(enum_id, variant, *variant_at)?;
+            Ok(Some(ValueType::Enum(enum_id)))
         }
         parse::Expr::RecordLit { name, name_at, .. } => {
             let record_id = *env.records.get(name).ok_or_else(|| Refusal::NotARecord {
@@ -721,6 +741,14 @@ fn check_val_ctx(
             at,
         } => match resolve_field(base, member, *member_at, env)? {
             ResolvedField::EnumVariant { enum_id, tag } => {
+                let found = ValueType::Enum(enum_id);
+                if expected != found {
+                    return Err(Refusal::TypeMismatch {
+                        expected: env.type_name(expected),
+                        found: env.type_name(found),
+                        at: expr_pos(base),
+                    });
+                }
                 let def = env.enum_defs.get(enum_id);
                 let vdef = &def.variants[usize::from(tag)];
                 if !vdef.fields.is_empty() {
@@ -729,14 +757,6 @@ fn check_val_ctx(
                         variant: vdef.name.clone(),
                         expected: vdef.fields.len(),
                         at: *member_at,
-                    });
-                }
-                let found = ValueType::Enum(enum_id);
-                if expected != found {
-                    return Err(Refusal::TypeMismatch {
-                        expected: env.type_name(expected),
-                        found: env.type_name(found),
-                        at: expr_pos(base),
                     });
                 }
                 Ok(ScalarExpr::EnumVariant {
@@ -797,20 +817,8 @@ fn check_val_ctx(
             args,
             at: _,
         } => {
-            let Some(&enum_id) = env.enums.get(enum_name) else {
-                if env.arrays.contains_key(enum_name)
-                    && matches!(variant.as_str(), "push" | "pop" | "clear")
-                {
-                    return Err(Refusal::ArrayMethodAsValue {
-                        method: variant.clone(),
-                        at: *variant_at,
-                    });
-                }
-                return Err(Refusal::NotAnEnum {
-                    name: enum_name.clone(),
-                    at: *enum_at,
-                });
-            };
+            let enum_id =
+                resolve_variant_call_enum(enum_name, *enum_at, variant, *variant_at, env)?;
             let tag = env.lookup_variant(enum_id, variant, *variant_at)?;
             let found = ValueType::Enum(enum_id);
             if expected != found {

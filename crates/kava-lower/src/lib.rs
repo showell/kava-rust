@@ -175,14 +175,16 @@ fn push_scalar_types(
         ValueType::Scalar(s) => out.push(s),
         ValueType::String => out.push(ScalarType::Int(IntegerType::U64)),
         ValueType::Record(id) => {
-            ensure_record_layout(id.index(), records, enums, rec_layouts, enum_layouts);
-            if let Some(layout) = &rec_layouts[id.index()] {
+            let idx = id.index();
+            ensure_record_layout(idx, records, enums, rec_layouts, enum_layouts);
+            if let Some(layout) = &rec_layouts[idx] {
                 out.extend_from_slice(&layout.leaves);
             }
         }
         ValueType::Enum(id) => {
-            ensure_enum_layout(id.index(), records, enums, rec_layouts, enum_layouts);
-            if let Some(layout) = &enum_layouts[id.index()] {
+            let idx = id.index();
+            ensure_enum_layout(idx, records, enums, rec_layouts, enum_layouts);
+            if let Some(layout) = &enum_layouts[idx] {
                 out.extend_from_slice(&layout.leaves);
             }
         }
@@ -198,16 +200,11 @@ fn build_layouts(records: &[RecordDef], enums: &[EnumDef]) -> (Vec<RecordLayout>
     for i in 0..enums.len() {
         ensure_enum_layout(i, records, enums, &mut rec_layouts, &mut enum_layouts);
     }
-    (
-        rec_layouts
-            .into_iter()
-            .map(|l| l.expect("record layout resolved"))
-            .collect(),
-        enum_layouts
-            .into_iter()
-            .map(|l| l.expect("enum layout resolved"))
-            .collect(),
-    )
+    let resolved_records: Vec<RecordLayout> = rec_layouts.into_iter().flatten().collect();
+    let resolved_enums: Vec<EnumLayout> = enum_layouts.into_iter().flatten().collect();
+    debug_assert_eq!(resolved_records.len(), records.len());
+    debug_assert_eq!(resolved_enums.len(), enums.len());
+    (resolved_records, resolved_enums)
 }
 
 fn leaf_scalar_types(

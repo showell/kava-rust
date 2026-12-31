@@ -96,46 +96,41 @@ fn lower_fields_eq_val(
     out: &mut Vec<Stmt>,
 ) -> ValueId {
     let u8_ty = ScalarType::Int(IntegerType::U8);
-    if fields.is_empty() {
+    let Some(((last_ty, last_l, last_r), init)) = fields.split_last() else {
         let val = ctx.values.push(u8_ty);
         out.push(Stmt::Def(val, Op::ConstBits(u64::from(equal))));
         return val;
-    }
+    };
     let mut cur_stmts = Vec::new();
-    let mut cur_val = ValueId::from_index(0);
-    for idx in (0..fields.len()).rev() {
-        let (fty, ref fl, ref fr) = fields[idx];
-        if idx == fields.len() - 1 {
-            cur_val = lower_value_eq_val(fty, equal, fl, fr, ctx, &mut cur_stmts);
+    let mut cur_val = lower_value_eq_val(*last_ty, equal, last_l, last_r, ctx, &mut cur_stmts);
+    for (fty, fl, fr) in init.iter().rev() {
+        let mut head_stmts = Vec::new();
+        let cond = lower_value_eq_cond(*fty, equal, fl, fr, ctx, &mut head_stmts);
+        let dst = ctx.values.push(u8_ty);
+        let rest_stmts = std::mem::take(&mut cur_stmts);
+        if equal {
+            let zero = ctx.values.push(u8_ty);
+            head_stmts.push(Stmt::IfElse {
+                cond,
+                then_stmts: rest_stmts,
+                then_result: cur_val,
+                else_stmts: vec![Stmt::Def(zero, Op::ConstBits(0))],
+                else_result: zero,
+                dst,
+            });
         } else {
-            let mut head_stmts = Vec::new();
-            let cond = lower_value_eq_cond(fty, equal, fl, fr, ctx, &mut head_stmts);
-            let dst = ctx.values.push(u8_ty);
-            let rest_stmts = std::mem::take(&mut cur_stmts);
-            if equal {
-                let zero = ctx.values.push(u8_ty);
-                head_stmts.push(Stmt::IfElse {
-                    cond,
-                    then_stmts: rest_stmts,
-                    then_result: cur_val,
-                    else_stmts: vec![Stmt::Def(zero, Op::ConstBits(0))],
-                    else_result: zero,
-                    dst,
-                });
-            } else {
-                let one = ctx.values.push(u8_ty);
-                head_stmts.push(Stmt::IfElse {
-                    cond,
-                    then_stmts: vec![Stmt::Def(one, Op::ConstBits(1))],
-                    then_result: one,
-                    else_stmts: rest_stmts,
-                    else_result: cur_val,
-                    dst,
-                });
-            }
-            cur_stmts = head_stmts;
-            cur_val = dst;
+            let one = ctx.values.push(u8_ty);
+            head_stmts.push(Stmt::IfElse {
+                cond,
+                then_stmts: vec![Stmt::Def(one, Op::ConstBits(1))],
+                then_result: one,
+                else_stmts: rest_stmts,
+                else_result: cur_val,
+                dst,
+            });
         }
+        cur_stmts = head_stmts;
+        cur_val = dst;
     }
     out.extend(cur_stmts);
     cur_val
@@ -195,9 +190,15 @@ fn lower_value_eq_val(
                 variant_branches.push((v_stmts, v_val));
             }
 
-            let (mut same_stmts, mut same_val) = variant_branches
-                .pop()
-                .expect("enum has at least one variant");
+            let Some((mut same_stmts, mut same_val)) = variant_branches.pop() else {
+                let val = ctx.values.push(u8_ty);
+                out.push(Stmt::Def(val, Op::ConstBits(u64::from(equal))));
+                return val;
+            };
+            if variant_branches.is_empty() {
+                out.extend(same_stmts);
+                return same_val;
+            }
             for (tag, (v_stmts, v_val)) in variant_branches.into_iter().enumerate().rev() {
                 let tag_c = ctx.values.push(u8_ty);
                 let dst = ctx.values.push(u8_ty);

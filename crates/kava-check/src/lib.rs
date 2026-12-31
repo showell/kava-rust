@@ -240,5 +240,13 @@ mod tests {
             check(b"enum E { A(i64) }\nconst e: E = E.A(1);\nexpect e == e;\n"),
             Err(Refusal::ExpectOnPayloadEnum { .. })
         ));
+        assert!(matches!(
+            check(b"const x: i64 = unknown_type.Foo(1);\nprint_line(x);\n"),
+            Err(Refusal::UnknownName { name, .. }) if name == "unknown_type"
+        ));
+        assert!(matches!(
+            check(b"record R { x: i64 }\nconst x: i64 = R.Foo(1);\nprint_line(x);\n"),
+            Err(Refusal::NotAnEnum { name, .. }) if name == "R"
+        ));
     }
 }
