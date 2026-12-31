@@ -18,6 +18,44 @@ impl FrameSlot {
     }
 }
 
+/// General-purpose x86-64 architectural registers, ordered by hardware
+/// encoding (`0..=15`).
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+#[repr(u8)]
+#[allow(dead_code)]
+pub(crate) enum Gpr {
+    Rax = 0,
+    Rcx = 1,
+    Rdx = 2,
+    Rbx = 3,
+    Rsp = 4,
+    Rbp = 5,
+    Rsi = 6,
+    Rdi = 7,
+    R8 = 8,
+    R9 = 9,
+    R10 = 10,
+    R11 = 11,
+    R12 = 12,
+    R13 = 13,
+    R14 = 14,
+    R15 = 15,
+}
+
+impl Gpr {
+    pub(crate) const fn code(self) -> u8 {
+        self as u8
+    }
+
+    pub(crate) const fn is_ext(self) -> bool {
+        self.code() >= 8
+    }
+
+    pub(crate) const fn low_bits(self) -> u8 {
+        self.code() & 7
+    }
+}
+
 /// General-purpose home registers allocated by interference-graph coloring.
 /// - `R12..R14` are callee-saved and preserved by every x86 runtime helper.
 /// - `R8`, `Rsi` are caller-saved scratch registers used only for slots that
@@ -36,18 +74,22 @@ pub(crate) enum HomeReg {
 impl HomeReg {
     pub(crate) const CALLEE_SAVED: [HomeReg; 3] = [HomeReg::R12, HomeReg::R13, HomeReg::R14];
 
+    pub(crate) const fn gpr(self) -> Gpr {
+        match self {
+            HomeReg::R8 => Gpr::R8,
+            HomeReg::R12 => Gpr::R12,
+            HomeReg::R13 => Gpr::R13,
+            HomeReg::R14 => Gpr::R14,
+            HomeReg::Rsi => Gpr::Rsi,
+        }
+    }
+
     pub(crate) const fn is_ext(self) -> bool {
-        !matches!(self, HomeReg::Rsi)
+        self.gpr().is_ext()
     }
 
     pub(crate) const fn low_bits(self) -> u8 {
-        match self {
-            HomeReg::R8 => 0,
-            HomeReg::R12 => 4,
-            HomeReg::R13 => 5,
-            HomeReg::R14 => 6,
-            HomeReg::Rsi => 6,
-        }
+        self.gpr().low_bits()
     }
 }
 
@@ -82,17 +124,21 @@ impl HoistReg {
         }
     }
 
+    pub(crate) const fn gpr(self) -> Gpr {
+        match self {
+            HoistReg::R9 => Gpr::R9,
+            HoistReg::R10 => Gpr::R10,
+            HoistReg::R11 => Gpr::R11,
+            HoistReg::Rsi => Gpr::Rsi,
+        }
+    }
+
     pub(crate) const fn is_ext(self) -> bool {
-        !matches!(self, HoistReg::Rsi)
+        self.gpr().is_ext()
     }
 
     pub(crate) const fn low_bits(self) -> u8 {
-        match self {
-            HoistReg::R9 => 1,
-            HoistReg::R10 => 2,
-            HoistReg::R11 => 3,
-            HoistReg::Rsi => 6,
-        }
+        self.gpr().low_bits()
     }
 }
 

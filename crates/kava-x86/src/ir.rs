@@ -27,12 +27,12 @@ pub(crate) enum Rhs {
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub(crate) enum Instr {
-    MovImm64 { bits: u64 },
-    LoadSlot { slot: FrameSlot },
-    StoreSlot { slot: FrameSlot },
-    LoadGlobal { id: GlobalId },
-    StoreGlobal { id: GlobalId },
+    MovImm64 { dst: FrameSlot, bits: u64 },
+    Copy { dst: FrameSlot, src: FrameSlot },
+    LoadGlobal { dst: FrameSlot, id: GlobalId },
+    StoreGlobal { id: GlobalId, src: FrameSlot },
     Binary {
+        dst: Option<FrameSlot>,
         op: BinOp,
         ty: IntegerType,
         lhs: FrameSlot,
@@ -40,6 +40,7 @@ pub(crate) enum Instr {
         overflow: OverflowCheck,
     },
     Select {
+        dst: FrameSlot,
         rel: Relation,
         ty: IntegerType,
         lhs: FrameSlot,
@@ -48,14 +49,15 @@ pub(crate) enum Instr {
         else_val: Rhs,
     },
     F64Binary {
+        dst: FrameSlot,
         op: F64Op,
         lhs: FrameSlot,
         rhs: FrameSlot,
     },
-    F64Negate { val: FrameSlot },
-    Sqrt { val: FrameSlot },
-    ToF64 { from: IntegerType, val: FrameSlot },
-    RoundToI64 { rounding: Rounding, val: FrameSlot },
+    F64Negate { dst: FrameSlot, val: FrameSlot },
+    Sqrt { dst: FrameSlot, val: FrameSlot },
+    ToF64 { dst: FrameSlot, from: IntegerType, val: FrameSlot },
+    RoundToI64 { dst: Option<FrameSlot>, rounding: Rounding, val: FrameSlot },
     InitArray {
         id: ArrayGlobalId,
         elem_ty: ScalarType,
@@ -67,6 +69,7 @@ pub(crate) enum Instr {
         len_reg: Option<HoistReg>,
     },
     ArrayGet {
+        dst: Option<FrameSlot>,
         array: ArrayRef,
         elem_ty: ScalarType,
         idx: FrameSlot,
@@ -75,10 +78,12 @@ pub(crate) enum Instr {
         hoisted_len: Option<HoistReg>,
     },
     ArrayLen {
+        dst: FrameSlot,
         array: ArrayRef,
         hoisted_len: Option<HoistReg>,
     },
     ArrayHandle {
+        dst: FrameSlot,
         array: ArrayRef,
     },
     ArraySet {
@@ -103,7 +108,7 @@ pub(crate) enum Instr {
         line: usize,
         column: usize,
     },
-    Call { func: FuncId, arg_slots: Vec<FrameSlot> },
+    Call { dst: Option<FrameSlot>, func: FuncId, arg_slots: Vec<FrameSlot> },
     CallPrint { ty: ScalarType, slot: FrameSlot, newline: bool },
     Line {
         x1: FrameSlot,
@@ -111,6 +116,107 @@ pub(crate) enum Instr {
         x2: FrameSlot,
         y2: FrameSlot,
     },
+}
+
+impl Instr {
+    pub(crate) fn dst(&self) -> Option<FrameSlot> {
+        match self {
+            Instr::MovImm64 { dst, .. }
+            | Instr::Copy { dst, .. }
+            | Instr::LoadGlobal { dst, .. }
+            | Instr::Select { dst, .. }
+            | Instr::F64Binary { dst, .. }
+            | Instr::F64Negate { dst, .. }
+            | Instr::Sqrt { dst, .. }
+            | Instr::ToF64 { dst, .. }
+            | Instr::ArrayLen { dst, .. }
+            | Instr::ArrayHandle { dst, .. } => Some(*dst),
+            Instr::Binary { dst, .. }
+            | Instr::RoundToI64 { dst, .. }
+            | Instr::ArrayGet { dst, .. }
+            | Instr::Call { dst, .. } => *dst,
+            Instr::StoreGlobal { .. }
+            | Instr::InitArray { .. }
+            | Instr::HoistArray { .. }
+            | Instr::ArraySet { .. }
+            | Instr::ArrayPush { .. }
+            | Instr::Expect { .. }
+            | Instr::CallPrint { .. }
+            | Instr::Line { .. } => None,
+        }
+    }
+
+    pub(crate) fn set_dst(&mut self, new_dst: FrameSlot) -> bool {
+        match self {
+            Instr::MovImm64 { dst, .. }
+            | Instr::Copy { dst, .. }
+            | Instr::LoadGlobal { dst, .. }
+            | Instr::Select { dst, .. }
+            | Instr::F64Binary { dst, .. }
+            | Instr::F64Negate { dst, .. }
+            | Instr::Sqrt { dst, .. }
+            | Instr::ToF64 { dst, .. }
+            | Instr::ArrayLen { dst, .. }
+            | Instr::ArrayHandle { dst, .. } => {
+                *dst = new_dst;
+                true
+            }
+            Instr::Binary { dst, .. }
+            | Instr::RoundToI64 { dst, .. }
+            | Instr::ArrayGet { dst, .. }
+            | Instr::Call { dst, .. } => {
+                *dst = Some(new_dst);
+                true
+            }
+            Instr::StoreGlobal { .. }
+            | Instr::InitArray { .. }
+            | Instr::HoistArray { .. }
+            | Instr::ArraySet { .. }
+            | Instr::ArrayPush { .. }
+            | Instr::Expect { .. }
+            | Instr::CallPrint { .. }
+            | Instr::Line { .. } => false,
+        }
+    }
+
+    pub(crate) fn clear_dst(&mut self) -> bool {
+        match self {
+            Instr::Binary { dst, .. }
+            | Instr::RoundToI64 { dst, .. }
+            | Instr::ArrayGet { dst, .. }
+            | Instr::Call { dst, .. } => {
+                *dst = None;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// True when the instruction cannot trap or produce side effects, so it
+    /// can be dropped completely when its `dst` is dead.
+    pub(crate) fn is_pure(&self) -> bool {
+        matches!(
+            self,
+            Instr::MovImm64 { .. }
+                | Instr::Copy { .. }
+                | Instr::LoadGlobal { .. }
+                | Instr::Select { .. }
+                | Instr::F64Binary { .. }
+                | Instr::F64Negate { .. }
+                | Instr::Sqrt { .. }
+                | Instr::ToF64 { .. }
+                | Instr::ArrayLen { .. }
+                | Instr::ArrayHandle { .. }
+                | Instr::Binary {
+                    overflow: OverflowCheck::Proven | OverflowCheck::NonNegDiv,
+                    ..
+                }
+                | Instr::ArrayGet {
+                    bounds: BoundsCheck::Proven,
+                    ..
+                }
+        )
+    }
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]

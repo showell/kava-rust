@@ -8,7 +8,7 @@ use crate::arrays;
 use crate::encode::CodeBuf;
 use crate::f64;
 use crate::ir::{Block, BlockId, Instr, Rhs, Term};
-use crate::regs::{rex, FrameSlot, RegAlloc};
+use crate::regs::{FrameSlot, Gpr, RegAlloc};
 
 pub(crate) struct EmitCtx<'a> {
     pub(crate) global_count: usize,
@@ -67,242 +67,111 @@ fn emit_instrs(
             }
         }
     };
-    let mut i = 0;
-    while i < instrs.len() {
-        let instr = &instrs[i];
-        if let Instr::F64Binary { op, lhs, rhs } = instr {
-            if let Some(Instr::StoreSlot { slot: dst }) = instrs.get(i + 1) {
-                f64::emit_f64_binary_direct(buf, *op, *lhs, *rhs, *dst, alloc);
-                rax_holds.retain(|s| s != dst);
-                kills_flags(&mut flags_cmp, *dst);
-                i += 2;
-                continue;
-            }
-        }
-        if let Instr::Sqrt { val } = instr {
-            if let Some(Instr::StoreSlot { slot: dst }) = instrs.get(i + 1) {
-                f64::emit_f64_sqrt_direct(buf, *val, *dst, alloc);
-                rax_holds.retain(|s| s != dst);
-                kills_flags(&mut flags_cmp, *dst);
-                i += 2;
-                continue;
-            }
-        }
-        if let Instr::MovImm64 { bits: 0 } = instr {
-            if let Some(Instr::StoreSlot { slot: dst }) = instrs.get(i + 1) {
-                if let Some(d) = alloc.xmm_of(*dst) {
-                    f64::emit_xorpd_zero(buf, d);
-                    rax_holds.retain(|s| s != dst);
-                    kills_flags(&mut flags_cmp, *dst);
-                    i += 2;
-                    continue;
-                }
-            }
-        }
-        if let Instr::LoadSlot { slot: src } = instr {
-            if let Some(Instr::StoreSlot { slot: dst }) = instrs.get(i + 1) {
-                if alloc.xmm_of(*src).is_some() || alloc.xmm_of(*dst).is_some() {
-                    if src != dst {
-                        if let Some(d) = alloc.xmm_of(*dst) {
-                            f64::emit_load_xmm(buf, d.num(), *src, alloc);
-                        } else if let Some(s) = alloc.xmm_of(*src) {
-                            f64::emit_store_xmm(buf, s.num(), *dst, alloc);
-                        }
-                    }
-                    rax_holds.retain(|s| s != dst);
-                    kills_flags(&mut flags_cmp, *dst);
-                    i += 2;
-                    continue;
-                }
-            }
-        }
-        if let Instr::ArrayGet {
-            array,
-            elem_ty,
-            idx,
-            bounds,
-            hoisted_ptr,
-            hoisted_len,
-        } = instr
-        {
-            if let Some(Instr::StoreSlot { slot: dst }) = instrs.get(i + 1) {
-                if let (Some(ptr_reg), Some(idx_reg)) = (*hoisted_ptr, alloc.home_of(*idx)) {
-                    let check_ok =
-                        *bounds == kava_lower::BoundsCheck::Proven || hoisted_len.is_some();
-                    if check_ok {
-                        if let Some(dst_reg) = alloc.home_of(*dst) {
-                            if *bounds == kava_lower::BoundsCheck::Checked {
-                                arrays::emit_direct_bounds_check(
-                                    buf,
-                                    idx_reg,
-                                    hoisted_len.unwrap(),
-                                    oob_label,
-                                );
-                            }
-                            arrays::emit_direct_elem_load(buf, dst_reg, *elem_ty, ptr_reg, idx_reg);
-                            rax_holds.retain(|s| s != dst);
-                            if *bounds == kava_lower::BoundsCheck::Checked {
-                                flags_cmp = None;
-                            } else {
-                                kills_flags(&mut flags_cmp, *dst);
-                            }
-                            i += 2;
-                            continue;
-                        } else if *elem_ty == ScalarType::F64 {
-                            if let Some(xr) = alloc.xmm_of(*dst) {
-                                if *bounds == kava_lower::BoundsCheck::Checked {
-                                    arrays::emit_direct_bounds_check(
-                                        buf,
-                                        idx_reg,
-                                        hoisted_len.unwrap(),
-                                        oob_label,
-                                    );
-                                }
-                                arrays::emit_direct_f64_load(buf, xr, ptr_reg, idx_reg);
-                                rax_holds.retain(|s| s != dst);
-                                if *bounds == kava_lower::BoundsCheck::Checked {
-                                    flags_cmp = None;
-                                } else {
-                                    kills_flags(&mut flags_cmp, *dst);
-                                }
-                                i += 2;
-                                continue;
-                            }
-                        }
-                    }
-                }
-                if *elem_ty == ScalarType::F64 {
-                    arrays::emit_elem_addr_rdi(
-                        buf,
-                        *array,
-                        *elem_ty,
-                        *idx,
-                        *bounds,
-                        *hoisted_ptr,
-                        *hoisted_len,
-                        ctx.global_count,
-                        arr_base,
-                        alloc,
-                        rax_holds.contains(idx).then_some(*idx),
-                        oob_label,
-                    );
-                    if let Some(xr) = alloc.xmm_of(*dst) {
-                        f64::emit_movsd_load_rdi(buf, xr.num());
-                    } else {
-                        f64::emit_movsd_load_rdi(buf, 0);
-                        f64::emit_store_xmm(buf, 0, *dst, alloc);
-                    }
-                    rax_holds.clear();
-                    rax_holds.push(*idx);
-                    if *bounds == kava_lower::BoundsCheck::Checked {
-                        flags_cmp = None;
-                    } else {
-                        kills_flags(&mut flags_cmp, *dst);
-                    }
-                    i += 2;
-                    continue;
-                }
-            }
-        }
-        if let Instr::Select {
-            rel,
-            ty,
-            lhs,
-            rhs,
-            then_val,
-            else_val,
-        } = instr
-        {
-            if let Some(Instr::StoreSlot { slot: dst }) = instrs.get(i + 1) {
-                let skip_cmp = flags_cmp == Some((*ty, *lhs, *rhs));
-                if try_emit_direct_select(
-                    buf, *rel, *ty, *lhs, *rhs, *then_val, *else_val, *dst, alloc, skip_cmp,
-                ) {
-                    rax_holds.retain(|s| s != dst);
-                    flags_cmp = Some((*ty, *lhs, *rhs));
-                    kills_flags(&mut flags_cmp, *dst);
-                    i += 2;
-                    continue;
-                }
-            }
-        }
-        if let Instr::Binary {
-            op,
-            ty,
-            lhs,
-            rhs,
-            overflow,
-        } = instr
-        {
-            if let Some(Instr::StoreSlot { slot: dst }) = instrs.get(i + 1) {
-                if try_emit_direct_add_sub(
-                    buf,
-                    *op,
-                    *ty,
-                    *lhs,
-                    *rhs,
-                    *dst,
-                    *overflow,
-                    alloc,
-                    ctx.trap_labels,
-                ) {
-                    rax_holds.retain(|s| s != dst);
-                    // `sub dst, imm` sets EFLAGS identically to `cmp lhs, imm`
-                    // when `lhs != dst` and `rhs` is a non-negative Imm32 or live slot.
-                    if *op == BinOp::Sub
-                        && *ty == IntegerType::U32
-                        && *lhs != *dst
-                        && *rhs != Rhs::Slot(*dst)
-                        && !matches!(*rhs, Rhs::Imm32(v) if v < 0)
-                    {
-                        flags_cmp = Some((*ty, *lhs, *rhs));
-                    } else {
-                        flags_cmp = None;
-                    }
-                    i += 2;
-                    continue;
-                }
-            }
-        }
+    for instr in instrs {
         match instr {
-            Instr::MovImm64 { bits } => {
+            Instr::MovImm64 { dst, bits } => {
+                if *bits == 0 {
+                    if let Some(d) = alloc.xmm_of(*dst) {
+                        f64::emit_xorpd_zero(buf, d);
+                        rax_holds.retain(|s| s != dst);
+                        kills_flags(&mut flags_cmp, *dst);
+                        continue;
+                    }
+                }
                 buf.emit_bytes(&[0x48, 0xb8]);
                 buf.emit_i64(*bits as i64);
+                emit_store_rax(buf, *dst, alloc);
                 rax_holds.clear();
+                rax_holds.push(*dst);
+                kills_flags(&mut flags_cmp, *dst);
             }
-            Instr::LoadSlot { slot } => {
-                if !rax_holds.contains(slot) {
-                    emit_load_rax(buf, *slot, alloc);
+            Instr::Copy { dst, src } => {
+                if src == dst {
+                    continue;
+                }
+                if alloc.xmm_of(*src).is_some() || alloc.xmm_of(*dst).is_some() {
+                    if let Some(d) = alloc.xmm_of(*dst) {
+                        f64::emit_load_xmm(buf, d.num(), *src, alloc);
+                    } else if let Some(s) = alloc.xmm_of(*src) {
+                        f64::emit_store_xmm(buf, s.num(), *dst, alloc);
+                    }
+                    rax_holds.retain(|s| s != dst);
+                    kills_flags(&mut flags_cmp, *dst);
+                    continue;
+                }
+                if let (Some(d), Some(s)) = (alloc.home_of(*dst), alloc.home_of(*src)) {
+                    buf.mov_rr(d.gpr(), s.gpr());
+                    rax_holds.retain(|x| x != dst);
+                    kills_flags(&mut flags_cmp, *dst);
+                    continue;
+                }
+                if !rax_holds.contains(src) {
+                    emit_load_rax(buf, *src, alloc);
                     rax_holds.clear();
-                    rax_holds.push(*slot);
+                    rax_holds.push(*src);
                 }
-            }
-            Instr::StoreSlot { slot } => {
-                emit_store_rax(buf, *slot, alloc);
-                if !rax_holds.contains(slot) {
-                    rax_holds.push(*slot);
+                emit_store_rax(buf, *dst, alloc);
+                if !rax_holds.contains(dst) {
+                    rax_holds.push(*dst);
                 }
-                kills_flags(&mut flags_cmp, *slot);
+                kills_flags(&mut flags_cmp, *dst);
             }
-            Instr::LoadGlobal { id } => {
+            Instr::LoadGlobal { dst, id } => {
                 buf.emit_bytes(&[0x48, 0xbb]); // mov rbx, global_vaddr
                 buf.emit_i64(arrays::global_vaddr(id.index()) as i64);
-                buf.emit_bytes(&[0x48, 0x8b, 0x03]); // mov rax, [rbx]
+                buf.mov_r_mbase(Gpr::Rax, Gpr::Rbx, 0);
+                emit_store_rax(buf, *dst, alloc);
                 rax_holds.clear();
+                rax_holds.push(*dst);
+                kills_flags(&mut flags_cmp, *dst);
             }
-            Instr::StoreGlobal { id } => {
+            Instr::StoreGlobal { id, src } => {
+                if !rax_holds.contains(src) {
+                    emit_load_rax(buf, *src, alloc);
+                    rax_holds.clear();
+                    rax_holds.push(*src);
+                }
                 buf.emit_bytes(&[0x48, 0xbb]); // mov rbx, global_vaddr
                 buf.emit_i64(arrays::global_vaddr(id.index()) as i64);
-                buf.emit_bytes(&[0x48, 0x89, 0x03]); // mov [rbx], rax
+                buf.mov_mbase_r(Gpr::Rbx, 0, Gpr::Rax);
                 // rax is untouched by StoreGlobal, so rax_holds stays valid.
             }
             Instr::Binary {
+                dst,
                 op,
                 ty,
                 lhs,
                 rhs,
                 overflow,
             } => {
+                if let Some(d) = *dst {
+                    if try_emit_direct_add_sub(
+                        buf,
+                        *op,
+                        *ty,
+                        *lhs,
+                        *rhs,
+                        d,
+                        *overflow,
+                        alloc,
+                        ctx.trap_labels,
+                    ) {
+                        rax_holds.retain(|s| *s != d);
+                        // `sub dst, imm` sets EFLAGS identically to `cmp lhs, imm`
+                        // when `lhs != dst` and `rhs` is a non-negative Imm32 or live slot.
+                        if *op == BinOp::Sub
+                            && *ty == IntegerType::U32
+                            && *lhs != d
+                            && *rhs != Rhs::Slot(d)
+                            && !matches!(*rhs, Rhs::Imm32(v) if v < 0)
+                        {
+                            flags_cmp = Some((*ty, *lhs, *rhs));
+                        } else {
+                            flags_cmp = None;
+                        }
+                        continue;
+                    }
+                }
                 emit_binary(
                     buf,
                     *op,
@@ -315,9 +184,14 @@ fn emit_instrs(
                     ctx.trap_labels,
                 );
                 rax_holds.clear();
+                if let Some(d) = *dst {
+                    emit_store_rax(buf, d, alloc);
+                    rax_holds.push(d);
+                }
                 flags_cmp = None;
             }
             Instr::Select {
+                dst,
                 rel,
                 ty,
                 lhs,
@@ -326,6 +200,14 @@ fn emit_instrs(
                 else_val,
             } => {
                 let skip_cmp = flags_cmp == Some((*ty, *lhs, *rhs));
+                if try_emit_direct_select(
+                    buf, *rel, *ty, *lhs, *rhs, *then_val, *else_val, *dst, alloc, skip_cmp,
+                ) {
+                    rax_holds.retain(|s| s != dst);
+                    flags_cmp = Some((*ty, *lhs, *rhs));
+                    kills_flags(&mut flags_cmp, *dst);
+                    continue;
+                }
                 emit_select(
                     buf,
                     *rel,
@@ -338,30 +220,37 @@ fn emit_instrs(
                     rax_holds.contains(lhs).then_some(*lhs),
                     skip_cmp,
                 );
+                emit_store_rax(buf, *dst, alloc);
                 rax_holds.clear();
+                rax_holds.push(*dst);
                 flags_cmp = Some((*ty, *lhs, *rhs));
+                kills_flags(&mut flags_cmp, *dst);
             }
-            Instr::F64Binary { op, lhs, rhs } => {
-                f64::emit_f64_binary(buf, *op, *lhs, *rhs, alloc);
-                rax_holds.clear();
-                flags_cmp = None;
+            Instr::F64Binary { dst, op, lhs, rhs } => {
+                f64::emit_f64_binary_direct(buf, *op, *lhs, *rhs, *dst, alloc);
+                rax_holds.retain(|s| s != dst);
+                kills_flags(&mut flags_cmp, *dst);
             }
-            Instr::F64Negate { val } => {
+            Instr::F64Negate { dst, val } => {
                 f64::emit_f64_negate(buf, *val, alloc);
+                emit_store_rax(buf, *dst, alloc);
                 rax_holds.clear();
+                rax_holds.push(*dst);
                 flags_cmp = None;
             }
-            Instr::Sqrt { val } => {
-                f64::emit_f64_sqrt(buf, *val, alloc);
-                rax_holds.clear();
-                flags_cmp = None;
+            Instr::Sqrt { dst, val } => {
+                f64::emit_f64_sqrt_direct(buf, *val, *dst, alloc);
+                rax_holds.retain(|s| s != dst);
+                kills_flags(&mut flags_cmp, *dst);
             }
-            Instr::ToF64 { from, val } => {
+            Instr::ToF64 { dst, from, val } => {
                 f64::emit_to_f64(buf, *from, *val, alloc);
+                emit_store_rax(buf, *dst, alloc);
                 rax_holds.clear();
+                rax_holds.push(*dst);
                 flags_cmp = None;
             }
-            Instr::RoundToI64 { rounding, val } => {
+            Instr::RoundToI64 { dst, rounding, val } => {
                 f64::emit_round_to_i64(
                     buf,
                     *rounding,
@@ -370,6 +259,10 @@ fn emit_instrs(
                     ctx.trap_labels[Trap::NoI64.index()],
                 );
                 rax_holds.clear();
+                if let Some(d) = *dst {
+                    emit_store_rax(buf, d, alloc);
+                    rax_holds.push(d);
+                }
                 flags_cmp = None;
             }
             Instr::InitArray {
@@ -441,6 +334,7 @@ fn emit_instrs(
                 // HoistArray only touches rbx/r9/r10/r11/rsi, never rax.
             }
             Instr::ArrayGet {
+                dst,
                 array,
                 elem_ty,
                 idx,
@@ -448,6 +342,83 @@ fn emit_instrs(
                 hoisted_ptr,
                 hoisted_len,
             } => {
+                if let Some(d) = *dst {
+                    if let (Some(ptr_reg), Some(idx_reg)) = (*hoisted_ptr, alloc.home_of(*idx)) {
+                        let check_ok =
+                            *bounds == kava_lower::BoundsCheck::Proven || hoisted_len.is_some();
+                        if check_ok {
+                            if let Some(dst_reg) = alloc.home_of(d) {
+                                if *bounds == kava_lower::BoundsCheck::Checked {
+                                    arrays::emit_direct_bounds_check(
+                                        buf,
+                                        idx_reg,
+                                        hoisted_len.unwrap(),
+                                        oob_label,
+                                    );
+                                }
+                                arrays::emit_direct_elem_load(
+                                    buf, dst_reg, *elem_ty, ptr_reg, idx_reg,
+                                );
+                                rax_holds.retain(|s| *s != d);
+                                if *bounds == kava_lower::BoundsCheck::Checked {
+                                    flags_cmp = None;
+                                } else {
+                                    kills_flags(&mut flags_cmp, d);
+                                }
+                                continue;
+                            } else if *elem_ty == ScalarType::F64 {
+                                if let Some(xr) = alloc.xmm_of(d) {
+                                    if *bounds == kava_lower::BoundsCheck::Checked {
+                                        arrays::emit_direct_bounds_check(
+                                            buf,
+                                            idx_reg,
+                                            hoisted_len.unwrap(),
+                                            oob_label,
+                                        );
+                                    }
+                                    arrays::emit_direct_f64_load(buf, xr, ptr_reg, idx_reg);
+                                    rax_holds.retain(|s| *s != d);
+                                    if *bounds == kava_lower::BoundsCheck::Checked {
+                                        flags_cmp = None;
+                                    } else {
+                                        kills_flags(&mut flags_cmp, d);
+                                    }
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                    if *elem_ty == ScalarType::F64 {
+                        arrays::emit_elem_addr_rdi(
+                            buf,
+                            *array,
+                            *elem_ty,
+                            *idx,
+                            *bounds,
+                            *hoisted_ptr,
+                            *hoisted_len,
+                            ctx.global_count,
+                            arr_base,
+                            alloc,
+                            rax_holds.contains(idx).then_some(*idx),
+                            oob_label,
+                        );
+                        if let Some(xr) = alloc.xmm_of(d) {
+                            f64::emit_movsd_load_rdi(buf, xr.num());
+                        } else {
+                            f64::emit_movsd_load_rdi(buf, 0);
+                            f64::emit_store_xmm(buf, 0, d, alloc);
+                        }
+                        rax_holds.clear();
+                        rax_holds.push(*idx);
+                        if *bounds == kava_lower::BoundsCheck::Checked {
+                            flags_cmp = None;
+                        } else {
+                            kills_flags(&mut flags_cmp, d);
+                        }
+                        continue;
+                    }
+                }
                 arrays::emit_elem_addr_rdi(
                     buf,
                     *array,
@@ -462,25 +433,46 @@ fn emit_instrs(
                     rax_holds.contains(idx).then_some(*idx),
                     oob_label,
                 );
-                arrays::emit_elem_load_rax(buf, *elem_ty);
                 rax_holds.clear();
-                if *bounds == kava_lower::BoundsCheck::Checked {
-                    flags_cmp = None;
+                if let Some(d) = *dst {
+                    arrays::emit_elem_load_rax(buf, *elem_ty);
+                    emit_store_rax(buf, d, alloc);
+                    rax_holds.push(d);
+                    if *bounds == kava_lower::BoundsCheck::Checked {
+                        flags_cmp = None;
+                    } else {
+                        kills_flags(&mut flags_cmp, d);
+                    }
+                } else {
+                    rax_holds.push(*idx);
+                    if *bounds == kava_lower::BoundsCheck::Checked {
+                        flags_cmp = None;
+                    }
                 }
             }
-            Instr::ArrayLen { array, hoisted_len } => {
+            Instr::ArrayLen {
+                dst,
+                array,
+                hoisted_len,
+            } => {
                 if let Some(lr) = *hoisted_len {
                     arrays::emit_load_hoisted_len_rax(buf, lr);
                 } else {
                     arrays::emit_load_header_rbx(buf, *array, ctx.global_count, arr_base);
-                    buf.emit_bytes(&[0x48, 0x8b, 0x43, 0x08]); // mov rax, [rbx + 8]
+                    buf.mov_r_mbase(Gpr::Rax, Gpr::Rbx, 8);
                 }
+                emit_store_rax(buf, *dst, alloc);
                 rax_holds.clear();
+                rax_holds.push(*dst);
+                kills_flags(&mut flags_cmp, *dst);
             }
-            Instr::ArrayHandle { array } => {
+            Instr::ArrayHandle { dst, array } => {
                 arrays::emit_load_header_rbx(buf, *array, ctx.global_count, arr_base);
-                buf.emit_bytes(&[0x48, 0x89, 0xd8]); // mov rax, rbx
+                buf.mov_rr(Gpr::Rax, Gpr::Rbx);
+                emit_store_rax(buf, *dst, alloc);
                 rax_holds.clear();
+                rax_holds.push(*dst);
+                kills_flags(&mut flags_cmp, *dst);
             }
             Instr::ArraySet {
                 array,
@@ -506,7 +498,6 @@ fn emit_instrs(
                             if *bounds == kava_lower::BoundsCheck::Checked {
                                 flags_cmp = None;
                             }
-                            i += 1;
                             continue;
                         } else if *elem_ty == ScalarType::F64 {
                             if let Some(xr) = alloc.xmm_of(*val) {
@@ -522,7 +513,6 @@ fn emit_instrs(
                                 if *bounds == kava_lower::BoundsCheck::Checked {
                                     flags_cmp = None;
                                 }
-                                i += 1;
                                 continue;
                             }
                         }
@@ -572,15 +562,12 @@ fn emit_instrs(
                 buf.emit_bytes(&[0xbf]); // mov edi, elem_size
                 buf.emit_u32(elem_ty.byte_size() as u32);
                 if let Some(reg) = alloc.home_of(*val) {
-                    let p = rex(true, reg.is_ext(), false, true);
-                    buf.emit_bytes(&[p, 0x89, 0xc2 | (reg.low_bits() << 3)]); // mov r10, home
+                    buf.mov_rr(Gpr::R10, reg.gpr());
                 } else if let Some(xr) = alloc.xmm_of(*val) {
-                    let p = rex(true, xr.is_ext(), false, true);
-                    buf.emit_bytes(&[0x66, p, 0x0f, 0x7e, 0xc2 | (xr.low_bits() << 3)]); // movq r10, xmm
+                    buf.movq_r_xmm(Gpr::R10, xr);
                 } else {
                     let disp = -i32::try_from(val.offset_bytes()).expect("slot fits i32");
-                    buf.emit_bytes(&[0x4c, 0x8b, 0x95]); // mov r10, [rbp - val_slot]
-                    buf.emit_bytes(&disp.to_le_bytes());
+                    buf.mov_r_mbase(Gpr::R10, Gpr::Rbp, disp);
                 }
                 buf.emit_rel32(&[0xe8], ctx.push_label);
                 rax_holds.clear();
@@ -636,18 +623,17 @@ fn emit_instrs(
                 rax_holds.clear();
                 flags_cmp = None;
             }
-            Instr::Call { func, arg_slots } => {
+            Instr::Call {
+                dst,
+                func,
+                arg_slots,
+            } => {
                 for slot in arg_slots {
                     if let Some(reg) = alloc.home_of(*slot) {
-                        if reg.is_ext() {
-                            buf.emit_bytes(&[0x41, 0x50 | reg.low_bits()]); // push r8/r12..r14
-                        } else {
-                            buf.emit_bytes(&[0x50 | reg.low_bits()]); // push rsi
-                        }
+                        buf.push_r(reg.gpr());
                     } else if let Some(xr) = alloc.xmm_of(*slot) {
-                        let p = rex(true, xr.is_ext(), false, false);
-                        buf.emit_bytes(&[0x66, p, 0x0f, 0x7e, 0xc0 | (xr.low_bits() << 3)]); // movq rax, xmm
-                        buf.emit_bytes(&[0x50]); // push rax
+                        buf.movq_r_xmm(Gpr::Rax, xr);
+                        buf.push_r(Gpr::Rax);
                     } else {
                         let disp = -i32::try_from(slot.offset_bytes()).expect("slot fits i32");
                         buf.emit_bytes(&[0xff, 0xb5]); // push qword [rbp - slot]
@@ -661,6 +647,10 @@ fn emit_instrs(
                     buf.emit_u32(bytes);
                 }
                 rax_holds.clear();
+                if let Some(d) = *dst {
+                    emit_store_rax(buf, d, alloc);
+                    rax_holds.push(d);
+                }
                 flags_cmp = None;
             }
             Instr::CallPrint { ty, slot, newline } => {
@@ -693,7 +683,6 @@ fn emit_instrs(
                 flags_cmp = None;
             }
         }
-        i += 1;
     }
     rax_holds
 }
@@ -795,7 +784,7 @@ pub(crate) fn emit_blocks(
                     }
                 }
                 for &reg in alloc.used_regs().iter().rev() {
-                    buf.emit_bytes(&[0x41, 0x58 | reg.low_bits()]); // pop r12..r14
+                    buf.pop_r(reg.gpr());
                 }
                 buf.emit_bytes(&[0x48, 0x89, 0xec]); // mov rsp, rbp
                 buf.emit_bytes(&[0x5d]); // pop rbp

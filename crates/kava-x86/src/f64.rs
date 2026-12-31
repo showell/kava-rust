@@ -148,28 +148,11 @@ pub(crate) fn emit_f64_sqrt_direct(
     }
 }
 
-pub(crate) fn emit_f64_binary(
-    buf: &mut CodeBuf,
-    op: F64Op,
-    lhs: FrameSlot,
-    rhs: FrameSlot,
-    alloc: &RegAlloc,
-) {
-    emit_load_xmm(buf, 0, lhs, alloc);
-    emit_sse_op_slot(buf, 0xf2, f64_opcode(op), 0, rhs, alloc);
-    buf.emit_bytes(&[0x66, 0x48, 0x0f, 0x7e, 0xc0]); // movq rax, xmm0
-}
-
 pub(crate) fn emit_f64_negate(buf: &mut CodeBuf, val: FrameSlot, alloc: &RegAlloc) {
     emit_load_rax(buf, val, alloc);
     buf.emit_bytes(&[0x48, 0xb9]); // mov rcx, 0x8000_0000_0000_0000
     buf.emit_i64(i64::MIN);
     buf.emit_bytes(&[0x48, 0x31, 0xc8]); // xor rax, rcx
-}
-
-pub(crate) fn emit_f64_sqrt(buf: &mut CodeBuf, val: FrameSlot, alloc: &RegAlloc) {
-    emit_sse_op_slot(buf, 0xf2, 0x51, 0, val, alloc); // sqrtsd xmm0, val
-    buf.emit_bytes(&[0x66, 0x48, 0x0f, 0x7e, 0xc0]); // movq rax, xmm0
 }
 
 pub(crate) fn emit_to_f64(buf: &mut CodeBuf, from: IntegerType, val: FrameSlot, alloc: &RegAlloc) {

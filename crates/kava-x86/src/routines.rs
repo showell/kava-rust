@@ -113,7 +113,7 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
         buf.emit_bytes(&[0x48, 0x81, 0xec]);
         buf.emit_u32(func.frame_bytes);
         for &reg in alloc.used_regs() {
-            buf.emit_bytes(&[0x41, 0x50 | reg.low_bits()]); // push r12..r14 (below frame_bytes)
+            buf.push_r(reg.gpr()); // push r12..r14 (below frame_bytes)
         }
         let n_params = func.param_slots.len();
         for (p, &dst_slot) in func.param_slots.iter().enumerate() {

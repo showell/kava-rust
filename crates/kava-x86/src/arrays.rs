@@ -5,7 +5,7 @@ use crate::arith::emit_load_rax;
 use crate::elf::{DATA_VADDR, HEAP_BYTES};
 use crate::encode::CodeBuf;
 use crate::f64::ARRAY_HEADERS_OFFSET;
-use crate::regs::{rex, FrameSlot, HoistReg, HomeReg, RegAlloc, XmmReg};
+use crate::regs::{rex, FrameSlot, Gpr, HoistReg, HomeReg, RegAlloc, XmmReg};
 
 pub(crate) const ARRAY_HEADER_BYTES: u64 = 24; // [ptr: u64, len: u64, cap: u64]
 pub(crate) const HEAP_USED_VADDR: u64 = DATA_VADDR + ARRAY_HEADERS_OFFSET - 8;
@@ -53,30 +53,15 @@ pub(crate) fn emit_hoist_array(
 ) {
     emit_load_header_rbx(buf, array, global_count, arr_base_slot);
     if let Some(pr) = ptr_reg {
-        match pr {
-            HoistReg::R9 => buf.emit_bytes(&[0x4c, 0x8b, 0x0b]),  // mov r9, [rbx]
-            HoistReg::R10 => buf.emit_bytes(&[0x4c, 0x8b, 0x13]), // mov r10, [rbx]
-            HoistReg::R11 => buf.emit_bytes(&[0x4c, 0x8b, 0x1b]), // mov r11, [rbx]
-            HoistReg::Rsi => buf.emit_bytes(&[0x48, 0x8b, 0x33]), // mov rsi, [rbx]
-        }
+        buf.mov_r_mbase(pr.gpr(), Gpr::Rbx, 0);
     }
     if let Some(lr) = len_reg {
-        match lr {
-            HoistReg::R9 => buf.emit_bytes(&[0x4c, 0x8b, 0x4b, 0x08]),  // mov r9, [rbx + 8]
-            HoistReg::R10 => buf.emit_bytes(&[0x4c, 0x8b, 0x53, 0x08]), // mov r10, [rbx + 8]
-            HoistReg::R11 => buf.emit_bytes(&[0x4c, 0x8b, 0x5b, 0x08]), // mov r11, [rbx + 8]
-            HoistReg::Rsi => buf.emit_bytes(&[0x48, 0x8b, 0x73, 0x08]), // mov rsi, [rbx + 8]
-        }
+        buf.mov_r_mbase(lr.gpr(), Gpr::Rbx, 8);
     }
 }
 
 pub(crate) fn emit_load_hoisted_len_rax(buf: &mut CodeBuf, lr: HoistReg) {
-    match lr {
-        HoistReg::R9 => buf.emit_bytes(&[0x4c, 0x89, 0xc8]),  // mov rax, r9
-        HoistReg::R10 => buf.emit_bytes(&[0x4c, 0x89, 0xd0]), // mov rax, r10
-        HoistReg::R11 => buf.emit_bytes(&[0x4c, 0x89, 0xd8]), // mov rax, r11
-        HoistReg::Rsi => buf.emit_bytes(&[0x48, 0x89, 0xf0]), // mov rax, rsi
-    }
+    buf.mov_rr(Gpr::Rax, lr.gpr());
 }
 
 // Computes element address in rdi = ptr + idx * elem_size, bounds-checked against len
@@ -108,38 +93,20 @@ pub(crate) fn emit_elem_addr_rdi(
     }
     if bounds == BoundsCheck::Checked {
         if let Some(lr) = hoisted_len {
-            match lr {
-                HoistReg::R9 => buf.emit_bytes(&[0x4c, 0x39, 0xc8]),  // cmp rax, r9
-                HoistReg::R10 => buf.emit_bytes(&[0x4c, 0x39, 0xd0]), // cmp rax, r10
-                HoistReg::R11 => buf.emit_bytes(&[0x4c, 0x39, 0xd8]), // cmp rax, r11
-                HoistReg::Rsi => buf.emit_bytes(&[0x48, 0x39, 0xf0]), // cmp rax, rsi
-            }
+            buf.cmp_rr(Gpr::Rax, lr.gpr());
         } else {
             debug_assert!(loaded_header);
             buf.emit_bytes(&[0x48, 0x3b, 0x43, 0x08]); // cmp rax, [rbx + 8] (len)
         }
         buf.emit_rel32(&[0x0f, 0x83], oob_label); // jae oob (catches negative + >= len)
     }
-    let scale_bits = match elem_ty.byte_size() {
-        1 => 0u8,
-        4 => 2u8,
-        8 => 3u8,
-        other => panic!("unsupported element byte size {other}"),
-    };
+    let scale_bits = elem_scale_bits(elem_ty);
     if let Some(pr) = hoisted_ptr {
-        let (rex, base_low) = match pr {
-            HoistReg::R9 => (0x49, 1),
-            HoistReg::R10 => (0x49, 2),
-            HoistReg::R11 => (0x49, 3),
-            HoistReg::Rsi => (0x48, 6),
-        };
-        let sib = (scale_bits << 6) | base_low;
-        buf.emit_bytes(&[rex, 0x8d, 0x3c, sib]); // lea rdi, [pr + rax*esz]
+        buf.lea_sib(Gpr::Rdi, pr.gpr(), Gpr::Rax, scale_bits);
     } else {
         debug_assert!(loaded_header);
-        buf.emit_bytes(&[0x48, 0x8b, 0x3b]); // mov rdi, [rbx] (ptr)
-        let sib = (scale_bits << 6) | 7;
-        buf.emit_bytes(&[0x48, 0x8d, 0x3c, sib]); // lea rdi, [rdi + rax*esz]
+        buf.mov_r_mbase(Gpr::Rdi, Gpr::Rbx, 0); // mov rdi, [rbx] (ptr)
+        buf.lea_sib(Gpr::Rdi, Gpr::Rdi, Gpr::Rax, scale_bits);
     }
 }
 
@@ -180,9 +147,7 @@ pub(crate) fn emit_direct_bounds_check(
     oob_label: usize,
 ) {
     let pair_start = buf.pos();
-    let prefix = rex(true, len_reg.is_ext(), false, idx_reg.is_ext());
-    let modrm = 0xc0 | (len_reg.low_bits() << 3) | idx_reg.low_bits();
-    buf.emit_bytes(&[prefix, 0x39, modrm]); // cmp idx_reg, len_reg
+    buf.cmp_rr(idx_reg.gpr(), len_reg.gpr());
     buf.emit_jcc_within_32b(pair_start, &[0x0f, 0x83], oob_label); // jae oob
 }
 

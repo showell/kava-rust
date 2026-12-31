@@ -247,20 +247,18 @@ fn select_stmts(
                 let dst = layout.value(*val);
                 match op {
                     Op::ConstBits(bits) => {
-                        b.push(Instr::MovImm64 { bits: *bits });
-                        b.push(Instr::StoreSlot { slot: dst });
+                        b.push(Instr::MovImm64 { dst, bits: *bits });
                     }
                     Op::LoadVar(Var::Global(g)) => {
                         index_vars.insert(*val, Var::Global(*g));
-                        b.push(Instr::LoadGlobal { id: *g });
-                        b.push(Instr::StoreSlot { slot: dst });
+                        b.push(Instr::LoadGlobal { dst, id: *g });
                     }
                     Op::LoadVar(Var::Local(l)) => {
                         index_vars.insert(*val, Var::Local(*l));
-                        b.push(Instr::LoadSlot {
-                            slot: layout.local(*l),
+                        b.push(Instr::Copy {
+                            dst,
+                            src: layout.local(*l),
                         });
-                        b.push(Instr::StoreSlot { slot: dst });
                     }
                     Op::Binary {
                         op,
@@ -270,47 +268,47 @@ fn select_stmts(
                         overflow,
                     } => {
                         b.push(Instr::Binary {
+                            dst: Some(dst),
                             op: *op,
                             ty: *ty,
                             lhs: layout.value(*left),
                             rhs: Rhs::Slot(layout.value(*right)),
                             overflow: *overflow,
                         });
-                        b.push(Instr::StoreSlot { slot: dst });
                     }
                     Op::F64Binary { op, left, right } => {
                         b.push(Instr::F64Binary {
+                            dst,
                             op: *op,
                             lhs: layout.value(*left),
                             rhs: layout.value(*right),
                         });
-                        b.push(Instr::StoreSlot { slot: dst });
                     }
                     Op::F64Negate(v) => {
                         b.push(Instr::F64Negate {
+                            dst,
                             val: layout.value(*v),
                         });
-                        b.push(Instr::StoreSlot { slot: dst });
                     }
                     Op::Sqrt(v) => {
                         b.push(Instr::Sqrt {
+                            dst,
                             val: layout.value(*v),
                         });
-                        b.push(Instr::StoreSlot { slot: dst });
                     }
                     Op::ToF64 { from, value } => {
                         b.push(Instr::ToF64 {
+                            dst,
                             from: *from,
                             val: layout.value(*value),
                         });
-                        b.push(Instr::StoreSlot { slot: dst });
                     }
                     Op::RoundToI64 { rounding, value } => {
                         b.push(Instr::RoundToI64 {
+                            dst: Some(dst),
                             rounding: *rounding,
                             val: layout.value(*value),
                         });
-                        b.push(Instr::StoreSlot { slot: dst });
                     }
                     Op::ArrayGet {
                         array,
@@ -320,6 +318,7 @@ fn select_stmts(
                     } => {
                         let (hoisted_ptr, hoisted_len) = hoist.get(*array);
                         b.push(Instr::ArrayGet {
+                            dst: Some(dst),
                             array: *array,
                             elem_ty: *elem_ty,
                             idx: layout.value(*index),
@@ -327,26 +326,24 @@ fn select_stmts(
                             hoisted_ptr,
                             hoisted_len,
                         });
-                        b.push(Instr::StoreSlot { slot: dst });
                     }
                     Op::ArrayLen(array) => {
                         let (_, hoisted_len) = hoist.get(*array);
                         b.push(Instr::ArrayLen {
+                            dst,
                             array: *array,
                             hoisted_len,
                         });
-                        b.push(Instr::StoreSlot { slot: dst });
                     }
                     Op::ArrayHandle(array) => {
-                        b.push(Instr::ArrayHandle { array: *array });
-                        b.push(Instr::StoreSlot { slot: dst });
+                        b.push(Instr::ArrayHandle { dst, array: *array });
                     }
                     Op::Call { func, args } => {
                         b.push(Instr::Call {
+                            dst: Some(dst),
                             func: *func,
                             arg_slots: select_args(args, layout),
                         });
-                        b.push(Instr::StoreSlot { slot: dst });
                     }
                 }
             }
@@ -420,15 +417,13 @@ fn select_stmts(
                             fallthrough_term.clone(),
                         );
                         b.push(Instr::Select {
+                            dst: layout.value(*dst),
                             rel,
                             ty: it,
                             lhs,
                             rhs: Rhs::Slot(rhs),
                             then_val: Rhs::Slot(layout.value(*then_result)),
                             else_val: Rhs::Slot(layout.value(*else_result)),
-                        });
-                        b.push(Instr::StoreSlot {
-                            slot: layout.value(*dst),
                         });
                         continue;
                     }
@@ -455,11 +450,9 @@ fn select_stmts(
                     allow_versioning,
                     fallthrough_term.clone(),
                 );
-                b.push(Instr::LoadSlot {
-                    slot: layout.value(*then_result),
-                });
-                b.push(Instr::StoreSlot {
-                    slot: layout.value(*dst),
+                b.push(Instr::Copy {
+                    dst: layout.value(*dst),
+                    src: layout.value(*then_result),
                 });
                 b.set_term(Term::Jump(join_bb));
 
@@ -473,11 +466,9 @@ fn select_stmts(
                     allow_versioning,
                     fallthrough_term.clone(),
                 );
-                b.push(Instr::LoadSlot {
-                    slot: layout.value(*else_result),
-                });
-                b.push(Instr::StoreSlot {
-                    slot: layout.value(*dst),
+                b.push(Instr::Copy {
+                    dst: layout.value(*dst),
+                    src: layout.value(*else_result),
                 });
                 b.set_term(Term::Jump(join_bb));
 
@@ -814,18 +805,16 @@ fn select_stmts(
             }
             Stmt::StoreVar(Var::Global(g), val) => {
                 index_vars.retain(|_, var| *var != Var::Global(*g));
-                b.push(Instr::LoadSlot {
-                    slot: layout.value(*val),
+                b.push(Instr::StoreGlobal {
+                    id: *g,
+                    src: layout.value(*val),
                 });
-                b.push(Instr::StoreGlobal { id: *g });
             }
             Stmt::StoreVar(Var::Local(l), val) => {
                 index_vars.retain(|_, var| *var != Var::Local(*l));
-                b.push(Instr::LoadSlot {
-                    slot: layout.value(*val),
-                });
-                b.push(Instr::StoreSlot {
-                    slot: layout.local(*l),
+                b.push(Instr::Copy {
+                    dst: layout.local(*l),
+                    src: layout.value(*val),
                 });
             }
             Stmt::Return(val) => {
@@ -836,6 +825,7 @@ fn select_stmts(
             }
             Stmt::CallVoid { func, args } => {
                 b.push(Instr::Call {
+                    dst: None,
                     func: *func,
                     arg_slots: select_args(args, layout),
                 });

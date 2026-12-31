@@ -1,4 +1,5 @@
 use crate::elf::HEADERS_SIZE;
+use crate::regs::{rex, Gpr, XmmReg};
 
 const NOPS: [&[u8]; 9] = [
     &[],
@@ -70,6 +71,99 @@ impl CodeBuf {
 
     pub(crate) fn emit_i64(&mut self, value: i64) {
         self.bytes.extend_from_slice(&value.to_le_bytes());
+    }
+
+    /// Emits 64-bit `mov dst, src`.
+    pub(crate) fn mov_rr(&mut self, dst: Gpr, src: Gpr) {
+        if dst == src {
+            return;
+        }
+        let p = rex(true, src.is_ext(), false, dst.is_ext());
+        self.emit_bytes(&[p, 0x89, 0xc0 | (src.low_bits() << 3) | dst.low_bits()]);
+    }
+
+    /// Emits 64-bit `cmp lhs, rhs`.
+    pub(crate) fn cmp_rr(&mut self, lhs: Gpr, rhs: Gpr) {
+        let p = rex(true, rhs.is_ext(), false, lhs.is_ext());
+        self.emit_bytes(&[p, 0x39, 0xc0 | (rhs.low_bits() << 3) | lhs.low_bits()]);
+    }
+
+    /// Emits 64-bit `mov dst, [base + disp]` (for non-RSP/R12 base registers).
+    pub(crate) fn mov_r_mbase(&mut self, dst: Gpr, base: Gpr, disp: i32) {
+        debug_assert!(!matches!(base, Gpr::Rsp | Gpr::R12));
+        let p = rex(true, dst.is_ext(), false, base.is_ext());
+        if disp == 0 && !matches!(base, Gpr::Rbp | Gpr::R13) {
+            self.emit_bytes(&[p, 0x8b, (dst.low_bits() << 3) | base.low_bits()]);
+        } else if (-128..=127).contains(&disp) {
+            self.emit_bytes(&[
+                p,
+                0x8b,
+                0x40 | (dst.low_bits() << 3) | base.low_bits(),
+                disp as u8,
+            ]);
+        } else {
+            self.emit_bytes(&[p, 0x8b, 0x80 | (dst.low_bits() << 3) | base.low_bits()]);
+            self.emit_bytes(&disp.to_le_bytes());
+        }
+    }
+
+    /// Emits 64-bit `mov [base + disp], src` (for non-RSP/R12 base registers).
+    pub(crate) fn mov_mbase_r(&mut self, base: Gpr, disp: i32, src: Gpr) {
+        debug_assert!(!matches!(base, Gpr::Rsp | Gpr::R12));
+        let p = rex(true, src.is_ext(), false, base.is_ext());
+        if disp == 0 && !matches!(base, Gpr::Rbp | Gpr::R13) {
+            self.emit_bytes(&[p, 0x89, (src.low_bits() << 3) | base.low_bits()]);
+        } else if (-128..=127).contains(&disp) {
+            self.emit_bytes(&[
+                p,
+                0x89,
+                0x40 | (src.low_bits() << 3) | base.low_bits(),
+                disp as u8,
+            ]);
+        } else {
+            self.emit_bytes(&[p, 0x89, 0x80 | (src.low_bits() << 3) | base.low_bits()]);
+            self.emit_bytes(&disp.to_le_bytes());
+        }
+    }
+
+    /// Emits `movq dst, src` (64-bit transfer from XMM to GPR).
+    pub(crate) fn movq_r_xmm(&mut self, dst: Gpr, src: XmmReg) {
+        let p = rex(true, src.is_ext(), false, dst.is_ext());
+        self.emit_bytes(&[0x66, p, 0x0f, 0x7e, 0xc0 | (src.low_bits() << 3) | dst.low_bits()]);
+    }
+
+    /// Emits `movq dst, src` (64-bit transfer from GPR to XMM).
+    pub(crate) fn movq_xmm_r(&mut self, dst: XmmReg, src: Gpr) {
+        let p = rex(true, dst.is_ext(), false, src.is_ext());
+        self.emit_bytes(&[0x66, p, 0x0f, 0x6e, 0xc0 | (dst.low_bits() << 3) | src.low_bits()]);
+    }
+
+    /// Emits `push reg`.
+    pub(crate) fn push_r(&mut self, reg: Gpr) {
+        if reg.is_ext() {
+            self.emit_bytes(&[0x41, 0x50 | reg.low_bits()]);
+        } else {
+            self.emit_bytes(&[0x50 | reg.low_bits()]);
+        }
+    }
+
+    /// Emits `pop reg`.
+    pub(crate) fn pop_r(&mut self, reg: Gpr) {
+        if reg.is_ext() {
+            self.emit_bytes(&[0x41, 0x58 | reg.low_bits()]);
+        } else {
+            self.emit_bytes(&[0x58 | reg.low_bits()]);
+        }
+    }
+
+    /// Emits `lea dst, [base + index * (1 << scale_bits)]` (non-RBP/R13 base, non-RSP index).
+    pub(crate) fn lea_sib(&mut self, dst: Gpr, base: Gpr, index: Gpr, scale_bits: u8) {
+        debug_assert!(!matches!(base, Gpr::Rbp | Gpr::R13));
+        debug_assert!(index != Gpr::Rsp);
+        let p = rex(true, dst.is_ext(), index.is_ext(), base.is_ext());
+        let modrm = 0x04 | (dst.low_bits() << 3);
+        let sib = (scale_bits << 6) | (index.low_bits() << 3) | base.low_bits();
+        self.emit_bytes(&[p, 0x8d, modrm, sib]);
     }
 
     pub(crate) fn emit_rel32(&mut self, op: &[u8], target: usize) {
@@ -190,5 +284,48 @@ mod tests {
         assert_eq!((HEADERS_SIZE + 16) % 32, 0);
         // Verify patch points to target right after the 9-byte pair: disp == 0.
         assert_eq!(&bytes[21..25], &0i32.to_le_bytes());
+    }
+
+    #[test]
+    fn encodes_mov_rr_and_cmp_rr_for_all_home_and_hoist_regs() {
+        use crate::regs::{HoistReg, HomeReg};
+
+        // Regression for the ArrayPush HomeReg::Rsi REX bug (`0x49 0x89 0xf2`, NOT `0x4c`).
+        let expected_mov_r10: [(HomeReg, [u8; 3]); 5] = [
+            (HomeReg::R12, [0x4d, 0x89, 0xe2]), // mov r10, r12
+            (HomeReg::R13, [0x4d, 0x89, 0xea]), // mov r10, r13
+            (HomeReg::R14, [0x4d, 0x89, 0xf2]), // mov r10, r14
+            (HomeReg::R8, [0x4d, 0x89, 0xc2]),  // mov r10, r8
+            (HomeReg::Rsi, [0x49, 0x89, 0xf2]), // mov r10, rsi
+        ];
+        for (hr, want) in expected_mov_r10 {
+            let mut buf = CodeBuf::new();
+            buf.mov_rr(Gpr::R10, hr.gpr());
+            assert_eq!(buf.finish(), want, "mov r10, {hr:?}");
+        }
+
+        let expected_cmp_rax: [(HoistReg, [u8; 3]); 4] = [
+            (HoistReg::R9, [0x4c, 0x39, 0xc8]),  // cmp rax, r9
+            (HoistReg::R10, [0x4c, 0x39, 0xd0]), // cmp rax, r10
+            (HoistReg::R11, [0x4c, 0x39, 0xd8]), // cmp rax, r11
+            (HoistReg::Rsi, [0x48, 0x39, 0xf0]), // cmp rax, rsi
+        ];
+        for (hr, want) in expected_cmp_rax {
+            let mut buf = CodeBuf::new();
+            buf.cmp_rr(Gpr::Rax, hr.gpr());
+            assert_eq!(buf.finish(), want, "cmp rax, {hr:?}");
+        }
+
+        let expected_lea_rdi: [(HoistReg, [u8; 4]); 4] = [
+            (HoistReg::R9, [0x49, 0x8d, 0x3c, 0xc1]),  // lea rdi, [r9 + rax*8]
+            (HoistReg::R10, [0x49, 0x8d, 0x3c, 0xc2]), // lea rdi, [r10 + rax*8]
+            (HoistReg::R11, [0x49, 0x8d, 0x3c, 0xc3]), // lea rdi, [r11 + rax*8]
+            (HoistReg::Rsi, [0x48, 0x8d, 0x3c, 0xc6]), // lea rdi, [rsi + rax*8]
+        ];
+        for (hr, want) in expected_lea_rdi {
+            let mut buf = CodeBuf::new();
+            buf.lea_sib(Gpr::Rdi, hr.gpr(), Gpr::Rax, 3);
+            assert_eq!(buf.finish(), want, "lea rdi, [{hr:?} + rax*8]");
+        }
     }
 }

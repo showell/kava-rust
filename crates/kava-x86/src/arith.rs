@@ -4,54 +4,44 @@ use kava_vocab::{BinOp, IntegerType, Relation, ScalarType, Trap};
 use crate::encode::CodeBuf;
 use crate::f64::emit_f64_branch_if_false;
 use crate::ir::Rhs;
-use crate::regs::{rex, FrameSlot, HomeReg, RegAlloc};
+use crate::regs::{rex, FrameSlot, Gpr, HomeReg, RegAlloc};
 
 pub(crate) fn emit_load_rax(buf: &mut CodeBuf, slot: FrameSlot, alloc: &RegAlloc) {
     if let Some(reg) = alloc.home_of(slot) {
-        let rex = if reg.is_ext() { 0x4c } else { 0x48 };
-        buf.emit_bytes(&[rex, 0x89, 0xc0 | (reg.low_bits() << 3)]); // mov rax, home
+        buf.mov_rr(Gpr::Rax, reg.gpr());
     } else if let Some(xr) = alloc.xmm_of(slot) {
-        let p = rex(true, xr.is_ext(), false, false);
-        buf.emit_bytes(&[0x66, p, 0x0f, 0x7e, 0xc0 | (xr.low_bits() << 3)]); // movq rax, xmm
+        buf.movq_r_xmm(Gpr::Rax, xr);
     } else {
         let disp = -i32::try_from(slot.offset_bytes()).expect("slot fits i32");
-        buf.emit_bytes(&[0x48, 0x8b, 0x85]); // mov rax, [rbp - slot]
-        buf.emit_bytes(&disp.to_le_bytes());
+        buf.mov_r_mbase(Gpr::Rax, Gpr::Rbp, disp);
     }
 }
 
 pub(crate) fn emit_load_rcx(buf: &mut CodeBuf, slot: FrameSlot, alloc: &RegAlloc) {
     if let Some(reg) = alloc.home_of(slot) {
-        let rex = if reg.is_ext() { 0x4c } else { 0x48 };
-        buf.emit_bytes(&[rex, 0x89, 0xc1 | (reg.low_bits() << 3)]); // mov rcx, home
+        buf.mov_rr(Gpr::Rcx, reg.gpr());
     } else if let Some(xr) = alloc.xmm_of(slot) {
-        let p = rex(true, xr.is_ext(), false, false);
-        buf.emit_bytes(&[0x66, p, 0x0f, 0x7e, 0xc1 | (xr.low_bits() << 3)]); // movq rcx, xmm
+        buf.movq_r_xmm(Gpr::Rcx, xr);
     } else {
         let disp = -i32::try_from(slot.offset_bytes()).expect("slot fits i32");
-        buf.emit_bytes(&[0x48, 0x8b, 0x8d]); // mov rcx, [rbp - slot]
-        buf.emit_bytes(&disp.to_le_bytes());
+        buf.mov_r_mbase(Gpr::Rcx, Gpr::Rbp, disp);
     }
 }
 
 pub(crate) fn emit_store_rax(buf: &mut CodeBuf, slot: FrameSlot, alloc: &RegAlloc) {
     if let Some(reg) = alloc.home_of(slot) {
-        let rex = if reg.is_ext() { 0x49 } else { 0x48 };
-        buf.emit_bytes(&[rex, 0x89, 0xc0 | reg.low_bits()]); // mov home, rax
+        buf.mov_rr(reg.gpr(), Gpr::Rax);
     } else if let Some(xr) = alloc.xmm_of(slot) {
-        let p = rex(true, xr.is_ext(), false, false);
-        buf.emit_bytes(&[0x66, p, 0x0f, 0x6e, 0xc0 | (xr.low_bits() << 3)]); // movq xmm, rax
+        buf.movq_xmm_r(xr, Gpr::Rax);
     } else {
         let disp = -i32::try_from(slot.offset_bytes()).expect("slot fits i32");
-        buf.emit_bytes(&[0x48, 0x89, 0x85]); // mov [rbp - slot], rax
-        buf.emit_bytes(&disp.to_le_bytes());
+        buf.mov_mbase_r(Gpr::Rbp, disp, Gpr::Rax);
     }
 }
 
 fn emit_cmp_rax(buf: &mut CodeBuf, slot: FrameSlot, alloc: &RegAlloc) {
     if let Some(reg) = alloc.home_of(slot) {
-        let rex = if reg.is_ext() { 0x4c } else { 0x48 };
-        buf.emit_bytes(&[rex, 0x39, 0xc0 | (reg.low_bits() << 3)]); // cmp rax, home
+        buf.cmp_rr(Gpr::Rax, reg.gpr());
     } else {
         let disp = -i32::try_from(slot.offset_bytes()).expect("slot fits i32");
         buf.emit_bytes(&[0x48, 0x3b, 0x85]); // cmp rax, [rbp - slot]
@@ -128,9 +118,7 @@ fn emit_cmp_home_rhs(buf: &mut CodeBuf, lhs_reg: HomeReg, rhs: Rhs, alloc: &RegA
             let Some(rhs_reg) = alloc.home_of(s) else {
                 return false;
             };
-            let prefix = rex(true, rhs_reg.is_ext(), false, lhs_reg.is_ext());
-            let modrm = 0xc0 | (rhs_reg.low_bits() << 3) | lhs_reg.low_bits();
-            buf.emit_bytes(&[prefix, 0x39, modrm]); // cmp lhs_reg, rhs_reg
+            buf.cmp_rr(lhs_reg.gpr(), rhs_reg.gpr());
             true
         }
         Rhs::Imm32(v) if (-128..=127).contains(&v) => {

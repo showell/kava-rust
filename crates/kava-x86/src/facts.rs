@@ -40,11 +40,15 @@ pub(crate) fn successors(term: &Term) -> Vec<BlockId> {
 }
 
 /// Calls `f(slot, is_def)` for every frame slot read or written by `instr`.
+/// Always visits uses before defs so liveness tracks `x = x + 1` accurately.
 pub(crate) fn visit_instr_slots(instr: &Instr, mut f: impl FnMut(FrameSlot, bool)) {
     match instr {
-        Instr::MovImm64 { .. } | Instr::LoadGlobal { .. } | Instr::StoreGlobal { .. } => {}
-        Instr::LoadSlot { slot } => f(*slot, false),
-        Instr::StoreSlot { slot } => f(*slot, true),
+        Instr::MovImm64 { .. }
+        | Instr::LoadGlobal { .. }
+        | Instr::ArrayLen { .. }
+        | Instr::ArrayHandle { .. }
+        | Instr::HoistArray { .. } => {}
+        Instr::Copy { src, .. } | Instr::StoreGlobal { src, .. } => f(*src, false),
         Instr::Binary { lhs, rhs, .. } => {
             f(*lhs, false);
             if let Rhs::Slot(r) = *rhs {
@@ -73,8 +77,8 @@ pub(crate) fn visit_instr_slots(instr: &Instr, mut f: impl FnMut(FrameSlot, bool
                 f(e, false);
             }
         }
-        Instr::F64Negate { val }
-        | Instr::Sqrt { val }
+        Instr::F64Negate { val, .. }
+        | Instr::Sqrt { val, .. }
         | Instr::ToF64 { val, .. }
         | Instr::RoundToI64 { val, .. }
         | Instr::ArrayPush { val, .. } => f(*val, false),
@@ -84,7 +88,6 @@ pub(crate) fn visit_instr_slots(instr: &Instr, mut f: impl FnMut(FrameSlot, bool
             }
         }
         Instr::ArrayGet { idx, .. } => f(*idx, false),
-        Instr::ArrayLen { .. } | Instr::ArrayHandle { .. } | Instr::HoistArray { .. } => {}
         Instr::ArraySet { idx, val, .. } => {
             f(*idx, false);
             f(*val, false);
@@ -101,6 +104,9 @@ pub(crate) fn visit_instr_slots(instr: &Instr, mut f: impl FnMut(FrameSlot, bool
             f(*x2, false);
             f(*y2, false);
         }
+    }
+    if let Some(dst) = instr.dst() {
+        f(dst, true);
     }
 }
 
@@ -357,11 +363,11 @@ mod tests {
         let s1 = FrameSlot::from_index(1);
         let mut blocks = PrimaryMap::new();
         let b0 = blocks.push(Block {
-            instrs: vec![Instr::StoreSlot { slot: s0 }],
+            instrs: vec![Instr::MovImm64 { dst: s0, bits: 0 }],
             term: Term::Jump(BlockId::from_index(1)),
         });
         let b1 = blocks.push(Block {
-            instrs: vec![Instr::LoadSlot { slot: s0 }],
+            instrs: vec![Instr::Copy { dst: s0, src: s0 }],
             term: Term::Branch {
                 rel: Relation::Less,
                 ty: kava_vocab::ScalarType::Int(kava_vocab::IntegerType::I64),
@@ -393,6 +399,7 @@ mod tests {
         let mut blocks = PrimaryMap::new();
         blocks.push(Block {
             instrs: vec![Instr::Binary {
+                dst: None,
                 op: BinOp::Add,
                 ty: kava_vocab::IntegerType::U8,
                 lhs: p0,
