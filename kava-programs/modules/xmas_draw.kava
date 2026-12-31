@@ -1,0 +1,388 @@
+// Shared 3D flat-shaded drawing primitives (quads, boxes, capsules, convex blobs, stars).
+
+import xmas_vec;
+import xmas_cam;
+
+const _HALF: f64 = 0.5;
+const _RIBBON_FRAC: f64 = 0.24;
+const _RIBBON_LIFT: f64 = 0.004;
+const _STAR_POINTS: f64 = 5.0;
+const _STAR_INNER: f64 = 0.42;
+const _STAR_HALO: f64 = 1.5;
+const _STAR_CORE: f64 = 0.3;
+const _STAR_VERTS: i64 = 10;
+const _RING_STEPS: i64 = 10;
+const _MIN_HULL_PTS: i64 = 3;
+const _MIN_CAPSULE_PX: f64 = 0.7;
+
+function paint_quad(
+  cam: xmas_cam.Camera,
+  p0: xmas_vec.Vec3,
+  p1: xmas_vec.Vec3,
+  p2: xmas_vec.Vec3,
+  p3: xmas_vec.Vec3,
+  fill_col: string,
+  edge_col: string,
+  edge_w: f64,
+  poly_x: f64[],
+  poly_y: f64[]
+): void {
+  const q0: xmas_vec.Vec2 = xmas_cam.project(cam, p0);
+  const q1: xmas_vec.Vec2 = xmas_cam.project(cam, p1);
+  const q2: xmas_vec.Vec2 = xmas_cam.project(cam, p2);
+  const q3: xmas_vec.Vec2 = xmas_cam.project(cam, p3);
+  poly_x.clear();
+  poly_y.clear();
+  poly_x.push(q0.x);
+  poly_y.push(q0.y);
+  poly_x.push(q1.x);
+  poly_y.push(q1.y);
+  poly_x.push(q2.x);
+  poly_y.push(q2.y);
+  poly_x.push(q3.x);
+  poly_y.push(q3.y);
+  fill(fill_col);
+  polygon(poly_x, poly_y);
+  if (edge_w > 0.0) {
+    stroke(edge_col, edge_w);
+    line(q0.x, q0.y, q1.x, q1.y);
+    line(q1.x, q1.y, q2.x, q2.y);
+    line(q2.x, q2.y, q3.x, q3.y);
+    line(q3.x, q3.y, q0.x, q0.y);
+  }
+}
+
+function paint_tri(
+  cam: xmas_cam.Camera,
+  p0: xmas_vec.Vec3,
+  p1: xmas_vec.Vec3,
+  p2: xmas_vec.Vec3,
+  fill_col: string,
+  edge_col: string,
+  poly_x: f64[],
+  poly_y: f64[]
+): void {
+  const q0: xmas_vec.Vec2 = xmas_cam.project(cam, p0);
+  const q1: xmas_vec.Vec2 = xmas_cam.project(cam, p1);
+  const q2: xmas_vec.Vec2 = xmas_cam.project(cam, p2);
+  poly_x.clear();
+  poly_y.clear();
+  poly_x.push(q0.x);
+  poly_y.push(q0.y);
+  poly_x.push(q1.x);
+  poly_y.push(q1.y);
+  poly_x.push(q2.x);
+  poly_y.push(q2.y);
+  fill(fill_col);
+  polygon(poly_x, poly_y);
+  if (edge_col != "") {
+    stroke(edge_col, 0.8);
+    line(q0.x, q0.y, q1.x, q1.y);
+    line(q1.x, q1.y, q2.x, q2.y);
+    line(q2.x, q2.y, q0.x, q0.y);
+  }
+}
+
+function _box_corner(
+  center: xmas_vec.Vec3,
+  ux: xmas_vec.Vec3,
+  uz: xmas_vec.Vec3,
+  lx: f64,
+  ly: f64,
+  lz: f64
+): xmas_vec.Vec3 {
+  return xmas_vec.v3(
+    center.x + ux.x * lx + uz.x * lz,
+    center.y + ly,
+    center.z + ux.z * lx + uz.z * lz
+  );
+}
+
+function paint_box(
+  cam: xmas_cam.Camera,
+  light_dir: xmas_vec.Vec3,
+  center: xmas_vec.Vec3,
+  half: xmas_vec.Vec3,
+  heading: f64,
+  color: xmas_vec.Rgb,
+  ribbon: string,
+  edge_col: string,
+  edge_w: f64,
+  poly_x: f64[],
+  poly_y: f64[]
+): void {
+  const c: f64 = cos(heading);
+  const s: f64 = sin(heading);
+  const ux: xmas_vec.Vec3 = xmas_vec.v3(c, 0.0, s);
+  const uy: xmas_vec.Vec3 = xmas_vec.v3(0.0, 1.0, 0.0);
+  const uz: xmas_vec.Vec3 = xmas_vec.v3(-s, 0.0, c);
+  const hx: f64 = half.x;
+  const hy: f64 = half.y;
+  const hz: f64 = half.z;
+
+  const p000: xmas_vec.Vec3 = _box_corner(center, ux, uz, -hx, -hy, -hz);
+  const p100: xmas_vec.Vec3 = _box_corner(center, ux, uz, hx, -hy, -hz);
+  const p110: xmas_vec.Vec3 = _box_corner(center, ux, uz, hx, hy, -hz);
+  const p010: xmas_vec.Vec3 = _box_corner(center, ux, uz, -hx, hy, -hz);
+  const p001: xmas_vec.Vec3 = _box_corner(center, ux, uz, -hx, -hy, hz);
+  const p101: xmas_vec.Vec3 = _box_corner(center, ux, uz, hx, -hy, hz);
+  const p111: xmas_vec.Vec3 = _box_corner(center, ux, uz, hx, hy, hz);
+  const p011: xmas_vec.Vec3 = _box_corner(center, ux, uz, -hx, hy, hz);
+
+  const to_eye: xmas_vec.Vec3 = xmas_vec.sub(cam.eye, center);
+  const rw: f64 = min(hx, hz) * _RIBBON_FRAC;
+  const top_y: f64 = hy + _RIBBON_LIFT;
+  const sx_pos: f64 = hx + _RIBBON_LIFT;
+  const sx_neg: f64 = -hx - _RIBBON_LIFT;
+  const sz_pos: f64 = hz + _RIBBON_LIFT;
+  const sz_neg: f64 = -hz - _RIBBON_LIFT;
+  const nx: xmas_vec.Vec3 = xmas_vec.scale(ux, -1.0);
+  const nz: xmas_vec.Vec3 = xmas_vec.scale(uz, -1.0);
+
+  // +Y top face
+  if (xmas_vec.dot(uy, to_eye) > hy) {
+    paint_quad(cam, p010, p110, p111, p011, xmas_vec.lit_color(color, uy, light_dir), edge_col, edge_w, poly_x, poly_y);
+    if (ribbon != "") {
+      paint_quad(
+        cam,
+        _box_corner(center, ux, uz, -rw, top_y, -hz),
+        _box_corner(center, ux, uz, rw, top_y, -hz),
+        _box_corner(center, ux, uz, rw, top_y, hz),
+        _box_corner(center, ux, uz, -rw, top_y, hz),
+        ribbon, "", 0.0, poly_x, poly_y
+      );
+      paint_quad(
+        cam,
+        _box_corner(center, ux, uz, -hx, top_y, -rw),
+        _box_corner(center, ux, uz, hx, top_y, -rw),
+        _box_corner(center, ux, uz, hx, top_y, rw),
+        _box_corner(center, ux, uz, -hx, top_y, rw),
+        ribbon, "", 0.0, poly_x, poly_y
+      );
+    }
+  }
+  // +X face
+  if (xmas_vec.dot(ux, to_eye) > hx) {
+    paint_quad(cam, p100, p101, p111, p110, xmas_vec.lit_color(color, ux, light_dir), edge_col, edge_w, poly_x, poly_y);
+    if (ribbon != "") {
+      paint_quad(
+        cam,
+        _box_corner(center, ux, uz, sx_pos, -hy, -rw),
+        _box_corner(center, ux, uz, sx_pos, -hy, rw),
+        _box_corner(center, ux, uz, sx_pos, hy, rw),
+        _box_corner(center, ux, uz, sx_pos, hy, -rw),
+        ribbon, "", 0.0, poly_x, poly_y
+      );
+    }
+  }
+  // -X face
+  if (xmas_vec.dot(nx, to_eye) > hx) {
+    paint_quad(cam, p001, p000, p010, p011, xmas_vec.lit_color(color, nx, light_dir), edge_col, edge_w, poly_x, poly_y);
+    if (ribbon != "") {
+      paint_quad(
+        cam,
+        _box_corner(center, ux, uz, sx_neg, -hy, rw),
+        _box_corner(center, ux, uz, sx_neg, -hy, -rw),
+        _box_corner(center, ux, uz, sx_neg, hy, -rw),
+        _box_corner(center, ux, uz, sx_neg, hy, rw),
+        ribbon, "", 0.0, poly_x, poly_y
+      );
+    }
+  }
+  // +Z face
+  if (xmas_vec.dot(uz, to_eye) > hz) {
+    paint_quad(cam, p001, p101, p111, p011, xmas_vec.lit_color(color, uz, light_dir), edge_col, edge_w, poly_x, poly_y);
+    if (ribbon != "") {
+      paint_quad(
+        cam,
+        _box_corner(center, ux, uz, -rw, -hy, sz_pos),
+        _box_corner(center, ux, uz, rw, -hy, sz_pos),
+        _box_corner(center, ux, uz, rw, hy, sz_pos),
+        _box_corner(center, ux, uz, -rw, hy, sz_pos),
+        ribbon, "", 0.0, poly_x, poly_y
+      );
+    }
+  }
+  // -Z face
+  if (xmas_vec.dot(nz, to_eye) > hz) {
+    paint_quad(cam, p100, p000, p010, p110, xmas_vec.lit_color(color, nz, light_dir), edge_col, edge_w, poly_x, poly_y);
+    if (ribbon != "") {
+      paint_quad(
+        cam,
+        _box_corner(center, ux, uz, rw, -hy, sz_neg),
+        _box_corner(center, ux, uz, -rw, -hy, sz_neg),
+        _box_corner(center, ux, uz, -rw, hy, sz_neg),
+        _box_corner(center, ux, uz, rw, hy, sz_neg),
+        ribbon, "", 0.0, poly_x, poly_y
+      );
+    }
+  }
+}
+
+function paint_capsule(
+  cam: xmas_cam.Camera,
+  a: xmas_vec.Vec3,
+  b: xmas_vec.Vec3,
+  radius_m: f64,
+  fill_col: string,
+  edge_col: string,
+  lw: f64
+): void {
+  const qa: xmas_vec.Vec2 = xmas_cam.project(cam, a);
+  const qb: xmas_vec.Vec2 = xmas_cam.project(cam, b);
+  const mid: xmas_vec.Vec3 = xmas_vec.scale(xmas_vec.add(a, b), _HALF);
+  const w: f64 = max(_MIN_CAPSULE_PX, xmas_cam.px_size(cam, mid, radius_m * 2.0));
+  if (lw > 0.0) {
+    stroke(edge_col, w + lw * 2.0);
+    line(qa.x, qa.y, qb.x, qb.y);
+  }
+  stroke(fill_col, w);
+  line(qa.x, qa.y, qb.x, qb.y);
+}
+
+function paint_shadow_disc(
+  cam: xmas_cam.Camera,
+  cx: f64,
+  cz: f64,
+  rx: f64,
+  rz: f64,
+  heading: f64,
+  color: string,
+  poly_x: f64[],
+  poly_y: f64[]
+): void {
+  const c: f64 = cos(heading);
+  const s: f64 = sin(heading);
+  const step: f64 = 2.0 * PI / to_f64(_RING_STEPS);
+  poly_x.clear();
+  poly_y.clear();
+  for (const i of range(0, _RING_STEPS)) {
+    const a: f64 = to_f64(i) * step;
+    const lx: f64 = rx * cos(a);
+    const lz: f64 = rz * sin(a);
+    const wp: xmas_vec.Vec3 = xmas_vec.v3(cx + c * lx + s * lz, 0.015, cz - s * lx + c * lz);
+    const q: xmas_vec.Vec2 = xmas_cam.project(cam, wp);
+    poly_x.push(q.x);
+    poly_y.push(q.y);
+  }
+  fill(color);
+  polygon(poly_x, poly_y);
+}
+
+function _cross2(o: xmas_vec.Vec2, a: xmas_vec.Vec2, b: xmas_vec.Vec2): f64 {
+  return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+}
+
+function add_circle_rim(pts: xmas_vec.Vec2[], cx: f64, cy: f64, r: f64): void {
+  const step: f64 = 2.0 * PI / to_f64(_RING_STEPS);
+  for (const i of range(0, _RING_STEPS)) {
+    const a: f64 = to_f64(i) * step;
+    pts.push(xmas_vec.v2(cx + r * cos(a), cy + r * sin(a)));
+  }
+}
+
+function paint_convex_blob(
+  pts: xmas_vec.Vec2[],
+  hull: xmas_vec.Vec2[],
+  fill_col: string,
+  edge_col: string,
+  lw: f64,
+  poly_x: f64[],
+  poly_y: f64[]
+): void {
+  if (pts.length < _MIN_HULL_PTS) {
+    return;
+  }
+  // Insertion sort lexicographically by (x, y)
+  let j: i64 = 0;
+  for (const i of range(1, pts.length)) {
+    const key: xmas_vec.Vec2 = pts[i];
+    j = i;
+    while (j > 0) {
+      const prev: xmas_vec.Vec2 = pts[j - 1];
+      if (prev.x < key.x or (prev.x == key.x and prev.y <= key.y)) {
+        break;
+      }
+      pts[j] = prev;
+      j = j - 1;
+    }
+    pts[j] = key;
+  }
+  // Andrew's monotone chain convex hull
+  hull.clear();
+  for (const i of range(0, pts.length)) {
+    const p: xmas_vec.Vec2 = pts[i];
+    while (hull.length >= 2) {
+      const n: i64 = hull.length;
+      if (_cross2(hull[n - 2], hull[n - 1], p) <= 0.0) {
+        hull.pop();
+      } else {
+        break;
+      }
+    }
+    hull.push(p);
+  }
+  const lower_len: i64 = hull.length;
+  let k: i64 = pts.length - 2;
+  while (k >= 0) {
+    const p: xmas_vec.Vec2 = pts[k];
+    while (hull.length > lower_len) {
+      const n: i64 = hull.length;
+      if (_cross2(hull[n - 2], hull[n - 1], p) <= 0.0) {
+        hull.pop();
+      } else {
+        break;
+      }
+    }
+    hull.push(p);
+    k = k - 1;
+  }
+  hull.pop();
+  if (hull.length < _MIN_HULL_PTS) {
+    return;
+  }
+  poly_x.clear();
+  poly_y.clear();
+  for (const i of range(0, hull.length)) {
+    poly_x.push(hull[i].x);
+    poly_y.push(hull[i].y);
+  }
+  fill(fill_col);
+  polygon(poly_x, poly_y);
+  if (lw > 0.0) {
+    stroke(edge_col, lw);
+    for (const i of range(0, hull.length)) {
+      const next: i64 = (i + 1) % hull.length;
+      line(hull[i].x, hull[i].y, hull[next].x, hull[next].y);
+    }
+  }
+}
+
+function paint_star(
+  cam: xmas_cam.Camera,
+  center: xmas_vec.Vec3,
+  outer_r: f64,
+  pulse: f64,
+  poly_x: f64[],
+  poly_y: f64[]
+): void {
+  const c2: xmas_vec.Vec2 = xmas_cam.project(cam, center);
+  const r_px: f64 = xmas_cam.px_size(cam, center, outer_r);
+  const inner_px: f64 = r_px * _STAR_INNER;
+
+  fill("rgba(253,224,71,0.26)");
+  circle(c2.x, c2.y, r_px * (_STAR_HALO + pulse));
+
+  poly_x.clear();
+  poly_y.clear();
+  for (const i of range(0, _STAR_VERTS)) {
+    const angle: f64 = -PI * _HALF + to_f64(i) * (PI / _STAR_POINTS);
+    const rad: f64 = (i % 2 == 0) ? r_px : inner_px;
+    poly_x.push(c2.x + rad * cos(angle));
+    poly_y.push(c2.y + rad * sin(angle));
+  }
+  fill("#facc15");
+  polygon(poly_x, poly_y);
+  fill("#fef9c3");
+  circle(c2.x, c2.y, r_px * _STAR_CORE);
+}

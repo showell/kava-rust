@@ -1,0 +1,494 @@
+// Articulated 3D flat-shaded robot actors (walking 2-bone IK + waving pose) for xmas_card.
+
+import xmas_vec;
+import xmas_cam;
+import xmas_draw;
+
+enum SpineEnd {
+  Hind,
+  Front,
+}
+
+enum RobotPoseKind {
+  Walk(f64),
+  Wave(f64),
+}
+
+record RobotStyle {
+  paint: xmas_vec.Rgb,
+  near_limb: string,
+  far_limb: string,
+  led_col: string,
+  accent: string,
+}
+
+record RobotActor {
+  x: f64,
+  z: f64,
+  heading: f64,
+  bend: f64,
+  pose: RobotPoseKind,
+  led_on: i64,
+  style: RobotStyle,
+}
+
+record _Foot {
+  dx: f64,
+  lift: f64,
+}
+
+record _WalkPose {
+  left: _Foot,
+  right: _Foot,
+  bob: f64,
+  arm_swing: f64,
+}
+
+record _PlanarIk {
+  joint: xmas_vec.Vec2,
+  end: xmas_vec.Vec2,
+}
+
+record _Ik3 {
+  joint: xmas_vec.Vec3,
+  end: xmas_vec.Vec3,
+}
+
+enum RobotPart {
+  LimbSeg(xmas_vec.Vec3, xmas_vec.Vec3, f64, string),
+  BootSeg(xmas_vec.Vec3, xmas_vec.Vec3, f64),
+  HandDot(xmas_vec.Vec3, f64),
+  TorsoBox(f64),
+  HeadBox(f64),
+}
+
+record DrawPart {
+  depth: f64,
+  part: RobotPart,
+}
+
+const _HALF: f64 = 0.5;
+const _THREE: f64 = 3.0;
+const _FOUR: f64 = 4.0;
+const _SIX: f64 = 6.0;
+const _IDLE_BOB: f64 = 1.2;
+const _TINY: f64 = 0.000000000001;
+const _MIN_DIST: f64 = 0.001;
+const _TWO_I: i64 = 2;
+
+// Robot dimensions in art units, scaled into living-room meters
+const _SCALE_M: f64 = 0.0112;
+const _THIGH: f64 = 27.0;
+const _SHIN: f64 = 27.0;
+const _TORSO: f64 = 46.0;
+const _TORSO_HW: f64 = 16.0;
+const _TORSO_HD: f64 = 10.0;
+const _NECK: f64 = 5.0;
+const _HEAD_H: f64 = 24.0;
+const _HEAD_HW: f64 = 14.0;
+const _HEAD_HD: f64 = 11.0;
+const _UPPER_ARM: f64 = 26.0;
+const _FOREARM: f64 = 26.0;
+const _SHOULDER_S: f64 = 18.0;
+const _SHOULDER_DROP: f64 = 8.0;
+const _HIP_SPREAD: f64 = 8.0;
+const _FOOT_LEN: f64 = 14.0;
+const _STANDING_HIP: f64 = 52.0;
+const _STRIDE: f64 = 24.0;
+const _LIFT: f64 = 7.0;
+const _BOB_AMP: f64 = 2.4;
+const _ARM_SWING: f64 = 14.0;
+const _HANG_SHORT: f64 = 4.0;
+const _KNEE_SPREAD: f64 = 1.1;
+const _LEG_R: f64 = 5.0;
+const _ARM_R: f64 = 4.0;
+const _BOOT_R: f64 = 3.8;
+const _HAND_R: f64 = 4.8;
+const _OUTLINE_U: f64 = 1.5;
+const _MIN_LW: f64 = 1.0;
+const _SHADOW_R: f64 = 0.25;
+const _BELT_H: f64 = 6.0;
+const _PANEL_W: f64 = 8.0;
+const _PANEL_BOT: f64 = 22.0;
+const _PANEL_TOP: f64 = 36.0;
+const _LIGHT_Y: f64 = 16.0;
+const _LIGHT_R: f64 = 2.6;
+const _EYE_Y: f64 = 15.0;
+const _EYE_S: f64 = 6.2;
+const _EYE_R: f64 = 4.2;
+const _PUPIL_R: f64 = 2.2;
+const _MOUTH_Y: f64 = 6.5;
+const _MOUTH_W: f64 = 5.5;
+const _ANT_H: f64 = 12.0;
+const _ANT_R: f64 = 3.2;
+const _FEAT_PAD: f64 = 0.6;
+const _PUPIL_PAD: f64 = 1.4;
+const _FRONT_BIAS: f64 = 0.015;
+const _FACE_SHOW: f64 = 0.24;
+const _WAVE_LIFT: f64 = 34.0;
+const _WAVE_SWAY: f64 = 12.0;
+
+const _TRIM: string = "#1f2e3d";
+const _SCREEN: string = "#d9e4ee";
+const _LED_DIM: string = "#334155";
+
+function _foot_at(p: f64): _Foot {
+  const phase: f64 = p - to_f64(truncate_to_i64(p));
+  const f: f64 = phase < 0.0 ? phase + 1.0 : phase;
+  if (f < _HALF) {
+    return _Foot { dx: _HALF * _STRIDE - (f * 2.0) * _STRIDE, lift: 0.0 };
+  }
+  const t: f64 = (f - _HALF) * 2.0;
+  const s: f64 = t * t * (_THREE - 2.0 * t);
+  return _Foot {
+    dx: -_HALF * _STRIDE + s * _STRIDE,
+    lift: _LIFT * sin(t * PI),
+  };
+}
+
+function _walk_pose(along: f64): _WalkPose {
+  return _WalkPose {
+    left: _foot_at(along),
+    right: _foot_at(along + _HALF),
+    bob: _BOB_AMP * cos(along * _FOUR * PI),
+    arm_swing: -sin(along * 2.0 * PI),
+  };
+}
+
+function _planar_ik(
+  start: xmas_vec.Vec2,
+  target: xmas_vec.Vec2,
+  l1: f64,
+  l2: f64,
+  bend_sign: f64
+): _PlanarIk {
+  const dx: f64 = target.x - start.x;
+  const dy: f64 = target.y - start.y;
+  const raw_d: f64 = sqrt(dx * dx + dy * dy);
+  const d: f64 = max(_MIN_DIST, min(raw_d, l1 + l2 - _MIN_DIST));
+  const ux: f64 = raw_d > _TINY ? dx / raw_d : 0.0;
+  const uy: f64 = raw_d > _TINY ? dy / raw_d : 1.0;
+  const along: f64 = (l1 * l1 + d * d - l2 * l2) / (2.0 * d);
+  const side: f64 = sqrt(max(0.0, l1 * l1 - along * along)) * bend_sign;
+  const joint: xmas_vec.Vec2 = xmas_vec.v2(
+    start.x + ux * along - uy * side,
+    start.y + uy * along + ux * side
+  );
+  const end: xmas_vec.Vec2 = xmas_vec.v2(start.x + ux * d, start.y + uy * d);
+  return _PlanarIk { joint: joint, end: end };
+}
+
+function _two_bone_3d(
+  start: xmas_vec.Vec3,
+  target: xmas_vec.Vec3,
+  l1: f64,
+  l2: f64,
+  hint: xmas_vec.Vec3
+): _Ik3 {
+  const diff: xmas_vec.Vec3 = xmas_vec.sub(target, start);
+  const raw_d: f64 = xmas_vec.length(diff);
+  const d: f64 = max(_MIN_DIST, min(raw_d, l1 + l2 - _MIN_DIST));
+  const axis: xmas_vec.Vec3 = raw_d > _TINY ? xmas_vec.scale(diff, 1.0 / raw_d) : xmas_vec.v3(0.0, -1.0, 0.0);
+  const perp_raw: xmas_vec.Vec3 = xmas_vec.sub(hint, xmas_vec.scale(axis, xmas_vec.dot(hint, axis)));
+  const perp_len: f64 = xmas_vec.length(perp_raw);
+  const perp: xmas_vec.Vec3 = perp_len > _TINY ? xmas_vec.scale(perp_raw, 1.0 / perp_len) : xmas_vec.v3(1.0, 0.0, 0.0);
+  const along: f64 = (l1 * l1 + d * d - l2 * l2) / (2.0 * d);
+  const side: f64 = sqrt(max(0.0, l1 * l1 - along * along));
+  const joint: xmas_vec.Vec3 = xmas_vec.add(
+    start,
+    xmas_vec.add(xmas_vec.scale(axis, along), xmas_vec.scale(perp, side))
+  );
+  const end: xmas_vec.Vec3 = xmas_vec.add(start, xmas_vec.scale(axis, d));
+  return _Ik3 { joint: joint, end: end };
+}
+
+function _match_yaw(heading: f64, bend: f64, end: SpineEnd): f64 {
+  match (end) {
+    SpineEnd.Hind => {
+      return heading;
+    }
+    SpineEnd.Front => {
+      return heading + bend;
+    }
+  }
+}
+
+function _body_point(
+  actor: RobotActor,
+  f_u: f64,
+  u_u: f64,
+  s_u: f64,
+  end: SpineEnd
+): xmas_vec.Vec3 {
+  const yaw: f64 = _match_yaw(actor.heading, actor.bend, end);
+  const fm: f64 = f_u * _SCALE_M;
+  const um: f64 = u_u * _SCALE_M;
+  const sm: f64 = s_u * _SCALE_M;
+  return xmas_vec.v3(
+    actor.x + sin(yaw) * fm + cos(yaw) * sm,
+    um,
+    actor.z + cos(yaw) * fm - sin(yaw) * sm
+  );
+}
+
+function _sort_parts(items: DrawPart[]): void {
+  let j: i64 = 0;
+  for (const i of range(1, items.length)) {
+    const key: DrawPart = items[i];
+    j = i;
+    while (j > 0) {
+      const prev: DrawPart = items[j - 1];
+      if (prev.depth >= key.depth) {
+        break;
+      }
+      items[j] = prev;
+      j = j - 1;
+    }
+    items[j] = key;
+  }
+}
+
+function _paint_torso_features(
+  cam: xmas_cam.Camera,
+  actor: RobotActor,
+  hip_u: f64,
+  poly_x: f64[],
+  poly_y: f64[]
+): void {
+  const yaw: f64 = actor.heading + actor.bend;
+  const fwd_n: xmas_vec.Vec3 = xmas_vec.v3(sin(yaw), 0.0, cos(yaw));
+  const front_c: xmas_vec.Vec3 = _body_point(actor, _TORSO_HD, hip_u + _TORSO * _HALF, 0.0, SpineEnd.Front);
+  if (xmas_vec.dot(fwd_n, xmas_vec.norm(xmas_vec.sub(cam.eye, front_c))) <= _FACE_SHOW) {
+    return;
+  }
+  const f: f64 = _TORSO_HD + _FEAT_PAD;
+  const belt_w: f64 = _TORSO_HW - 2.0;
+  xmas_draw.paint_quad(
+    cam,
+    _body_point(actor, f, hip_u, -belt_w, SpineEnd.Front),
+    _body_point(actor, f, hip_u, belt_w, SpineEnd.Front),
+    _body_point(actor, f, hip_u + _BELT_H, belt_w, SpineEnd.Front),
+    _body_point(actor, f, hip_u + _BELT_H, -belt_w, SpineEnd.Front),
+    _TRIM, "", 0.0, poly_x, poly_y
+  );
+  xmas_draw.paint_quad(
+    cam,
+    _body_point(actor, f, hip_u + _PANEL_BOT, -_PANEL_W, SpineEnd.Front),
+    _body_point(actor, f, hip_u + _PANEL_BOT, _PANEL_W, SpineEnd.Front),
+    _body_point(actor, f, hip_u + _PANEL_TOP, _PANEL_W, SpineEnd.Front),
+    _body_point(actor, f, hip_u + _PANEL_TOP, -_PANEL_W, SpineEnd.Front),
+    _SCREEN, _TRIM, 1.0, poly_x, poly_y
+  );
+  const lamp: xmas_vec.Vec3 = _body_point(actor, f + _FEAT_PAD, hip_u + _LIGHT_Y, 0.0, SpineEnd.Front);
+  const q: xmas_vec.Vec2 = xmas_cam.project(cam, lamp);
+  fill(actor.led_on == 1 ? actor.style.led_col : _LED_DIM);
+  circle(q.x, q.y, xmas_cam.px_size(cam, lamp, _LIGHT_R * _SCALE_M));
+}
+
+function _paint_head_features(
+  cam: xmas_cam.Camera,
+  actor: RobotActor,
+  neck_u: f64,
+  lw: f64
+): void {
+  const ant0: xmas_vec.Vec3 = _body_point(actor, -1.0, neck_u + _HEAD_H, 0.0, SpineEnd.Front);
+  const ant1: xmas_vec.Vec3 = _body_point(actor, -2.0, neck_u + _HEAD_H + _ANT_H, 0.0, SpineEnd.Front);
+  const qa0: xmas_vec.Vec2 = xmas_cam.project(cam, ant0);
+  const qa1: xmas_vec.Vec2 = xmas_cam.project(cam, ant1);
+  stroke(_TRIM, max(1.4, lw));
+  line(qa0.x, qa0.y, qa1.x, qa1.y);
+  fill(actor.style.accent);
+  circle(qa1.x, qa1.y, xmas_cam.px_size(cam, ant1, _ANT_R * _SCALE_M));
+
+  const yaw: f64 = actor.heading + actor.bend;
+  const fwd_n: xmas_vec.Vec3 = xmas_vec.v3(sin(yaw), 0.0, cos(yaw));
+  const face_c: xmas_vec.Vec3 = _body_point(actor, _HEAD_HD, neck_u + _HEAD_H * _HALF, 0.0, SpineEnd.Front);
+  if (xmas_vec.dot(fwd_n, xmas_vec.norm(xmas_vec.sub(cam.eye, face_c))) <= _FACE_SHOW) {
+    return;
+  }
+  const f: f64 = _HEAD_HD + _FEAT_PAD;
+  for (const ei of range(0, _TWO_I)) {
+    const side: f64 = ei == 0 ? -1.0 : 1.0;
+    const eye_w: xmas_vec.Vec3 = _body_point(actor, f, neck_u + _EYE_Y, side * _EYE_S, SpineEnd.Front);
+    const pup_w: xmas_vec.Vec3 = _body_point(actor, f + _PUPIL_PAD, neck_u + _EYE_Y, side * _EYE_S, SpineEnd.Front);
+    const qe: xmas_vec.Vec2 = xmas_cam.project(cam, eye_w);
+    const qp: xmas_vec.Vec2 = xmas_cam.project(cam, pup_w);
+    const er: f64 = xmas_cam.px_size(cam, eye_w, _EYE_R * _SCALE_M);
+    fill(_TRIM);
+    circle(qe.x, qe.y, er + lw * _HALF);
+    fill("#ffffff");
+    circle(qe.x, qe.y, er);
+    fill(_TRIM);
+    circle(qp.x, qp.y, xmas_cam.px_size(cam, pup_w, _PUPIL_R * _SCALE_M));
+  }
+  const m0: xmas_vec.Vec2 = xmas_cam.project(cam, _body_point(actor, f, neck_u + _MOUTH_Y, -_MOUTH_W, SpineEnd.Front));
+  const m1: xmas_vec.Vec2 = xmas_cam.project(cam, _body_point(actor, f, neck_u + _MOUTH_Y, _MOUTH_W, SpineEnd.Front));
+  stroke(_TRIM, max(1.4, lw));
+  line(m0.x, m0.y, m1.x, m1.y);
+}
+
+function actor_depth(cam: xmas_cam.Camera, actor: RobotActor): f64 {
+  return xmas_cam.depth(cam, xmas_vec.v3(actor.x, 0.72, actor.z));
+}
+
+function paint_robot(
+  cam: xmas_cam.Camera,
+  light_dir: xmas_vec.Vec3,
+  actor: RobotActor,
+  poly_x: f64[],
+  poly_y: f64[],
+  parts: DrawPart[]
+): void {
+  xmas_draw.paint_shadow_disc(
+    cam,
+    actor.x,
+    actor.z,
+    _SHADOW_R,
+    _SHADOW_R,
+    actor.heading,
+    "rgba(15,23,42,0.22)",
+    poly_x,
+    poly_y
+  );
+
+  let wp: _WalkPose = _WalkPose {
+    left: _Foot { dx: 0.0, lift: 0.0 },
+    right: _Foot { dx: 0.0, lift: 0.0 },
+    bob: 0.0,
+    arm_swing: 0.0,
+  };
+  let waving: i64 = 0;
+  let wave_t: f64 = 0.0;
+  match (actor.pose) {
+    RobotPoseKind.Walk(along) => {
+      wp = _walk_pose(along);
+    }
+    RobotPoseKind.Wave(t) => {
+      waving = 1;
+      wave_t = t;
+      wp = _WalkPose {
+        left: _Foot { dx: -2.0, lift: 0.0 },
+        right: _Foot { dx: 2.0, lift: 0.0 },
+        bob: sin(t * 2.0 * PI) * _IDLE_BOB,
+        arm_swing: 0.0,
+      };
+    }
+  }
+
+  parts.clear();
+  const hip_u: f64 = _STANDING_HIP + wp.bob;
+  const sh_u: f64 = hip_u + _TORSO - _SHOULDER_DROP;
+  const neck_u: f64 = hip_u + _TORSO + _NECK;
+  const torso_mid: xmas_vec.Vec3 = _body_point(actor, 0.0, hip_u + _TORSO * _HALF, 0.0, SpineEnd.Front);
+  const head_mid: xmas_vec.Vec3 = _body_point(actor, 0.0, neck_u + _HEAD_H * _HALF, 0.0, SpineEnd.Front);
+  const yaw: f64 = actor.heading + actor.bend;
+  const right_n: xmas_vec.Vec3 = xmas_vec.v3(cos(yaw), 0.0, -sin(yaw));
+  const to_eye: xmas_vec.Vec3 = xmas_vec.sub(cam.eye, torso_mid);
+
+  parts.push(DrawPart { depth: xmas_cam.depth(cam, torso_mid), part: RobotPart.TorsoBox(hip_u) });
+  parts.push(DrawPart { depth: xmas_cam.depth(cam, head_mid), part: RobotPart.HeadBox(neck_u) });
+
+  for (const leg_i of range(0, _TWO_I)) {
+    const side: f64 = leg_i == 0 ? -1.0 : 1.0;
+    const f: _Foot = leg_i == 0 ? wp.left : wp.right;
+    const is_far: f64 = xmas_vec.dot(to_eye, xmas_vec.scale(right_n, side));
+    const col: string = is_far < 0.0 ? actor.style.far_limb : actor.style.near_limb;
+    const ik: _PlanarIk = _planar_ik(
+      xmas_vec.v2(0.0, -hip_u),
+      xmas_vec.v2(f.dx, -f.lift),
+      _THIGH,
+      _SHIN,
+      -1.0
+    );
+    const hip_w: xmas_vec.Vec3 = _body_point(actor, 0.0, hip_u, side * _HIP_SPREAD, SpineEnd.Hind);
+    const knee_w: xmas_vec.Vec3 = _body_point(actor, ik.joint.x, -ik.joint.y, side * _HIP_SPREAD * _KNEE_SPREAD, SpineEnd.Hind);
+    const foot_w: xmas_vec.Vec3 = _body_point(actor, f.dx, f.lift, side * (_HIP_SPREAD + 1.0), SpineEnd.Hind);
+    const heel_w: xmas_vec.Vec3 = _body_point(actor, f.dx - _FOOT_LEN * _HALF, f.lift, side * (_HIP_SPREAD + 1.0), SpineEnd.Hind);
+    const toe_w: xmas_vec.Vec3 = _body_point(actor, f.dx + _FOOT_LEN * _HALF, f.lift, side * (_HIP_SPREAD + 1.0), SpineEnd.Hind);
+    parts.push(DrawPart {
+      depth: xmas_cam.depth(cam, xmas_vec.scale(xmas_vec.add(hip_w, knee_w), _HALF)),
+      part: RobotPart.LimbSeg(hip_w, knee_w, _LEG_R, col),
+    });
+    parts.push(DrawPart {
+      depth: xmas_cam.depth(cam, xmas_vec.scale(xmas_vec.add(knee_w, foot_w), _HALF)),
+      part: RobotPart.LimbSeg(knee_w, foot_w, _LEG_R, col),
+    });
+    parts.push(DrawPart {
+      depth: xmas_cam.depth(cam, foot_w) - _FRONT_BIAS,
+      part: RobotPart.BootSeg(heel_w, toe_w, _BOOT_R),
+    });
+  }
+
+  for (const arm_i of range(0, _TWO_I)) {
+    const side: f64 = arm_i == 0 ? -1.0 : 1.0;
+    const is_far: f64 = xmas_vec.dot(to_eye, xmas_vec.scale(right_n, side));
+    const col: string = is_far < 0.0 ? actor.style.far_limb : actor.style.near_limb;
+    const sh_local: xmas_vec.Vec3 = xmas_vec.v3(0.0, sh_u, side * _SHOULDER_S);
+    const swing: f64 = arm_i == 0 ? wp.arm_swing : -wp.arm_swing;
+    const is_wave_arm: i64 = (waving == 1 and arm_i == 0) ? 1 : 0;
+    const hand_local: xmas_vec.Vec3 = is_wave_arm == 1
+      ? xmas_vec.v3(
+          _WAVE_SWAY * _HALF + _WAVE_SWAY * sin(wave_t * _FOUR * PI),
+          sh_u + _WAVE_LIFT,
+          side * (_SHOULDER_S + _WAVE_SWAY + _SIX * cos(wave_t * _FOUR * PI))
+        )
+      : xmas_vec.v3(
+          swing * _ARM_SWING,
+          sh_u - (_UPPER_ARM + _FOREARM - _HANG_SHORT),
+          side * (_SHOULDER_S + _HANG_SHORT)
+        );
+    const hint: xmas_vec.Vec3 = is_wave_arm == 1
+      ? xmas_vec.v3(0.0, -1.0, side)
+      : xmas_vec.v3(-_HALF, -0.2, side);
+    const ik: _Ik3 = _two_bone_3d(sh_local, hand_local, _UPPER_ARM, _FOREARM, hint);
+    const sh_w: xmas_vec.Vec3 = _body_point(actor, sh_local.x, sh_local.y, sh_local.z, SpineEnd.Front);
+    const el_w: xmas_vec.Vec3 = _body_point(actor, ik.joint.x, ik.joint.y, ik.joint.z, SpineEnd.Front);
+    const ha_w: xmas_vec.Vec3 = _body_point(actor, ik.end.x, ik.end.y, ik.end.z, SpineEnd.Front);
+    parts.push(DrawPart {
+      depth: xmas_cam.depth(cam, xmas_vec.scale(xmas_vec.add(sh_w, el_w), _HALF)),
+      part: RobotPart.LimbSeg(sh_w, el_w, _ARM_R, col),
+    });
+    parts.push(DrawPart {
+      depth: xmas_cam.depth(cam, xmas_vec.scale(xmas_vec.add(el_w, ha_w), _HALF)),
+      part: RobotPart.LimbSeg(el_w, ha_w, _ARM_R, col),
+    });
+    parts.push(DrawPart {
+      depth: xmas_cam.depth(cam, ha_w) - _FRONT_BIAS,
+      part: RobotPart.HandDot(ha_w, _HAND_R),
+    });
+  }
+
+  const lw: f64 = max(_MIN_LW, xmas_cam.px_size(cam, torso_mid, _OUTLINE_U * _SCALE_M));
+  _sort_parts(parts);
+  for (const i of range(0, parts.length)) {
+    const item: DrawPart = parts[i];
+    match (item.part) {
+      RobotPart.LimbSeg(a, b, r_u, col) => {
+        xmas_draw.paint_capsule(cam, a, b, r_u * _SCALE_M, col, _TRIM, lw);
+      }
+      RobotPart.BootSeg(heel, toe, r_u) => {
+        xmas_draw.paint_capsule(cam, heel, toe, r_u * _SCALE_M, _TRIM, _TRIM, 0.0);
+      }
+      RobotPart.HandDot(pos, r_u) => {
+        const q: xmas_vec.Vec2 = xmas_cam.project(cam, pos);
+        fill(_TRIM);
+        circle(q.x, q.y, xmas_cam.px_size(cam, pos, r_u * _SCALE_M));
+      }
+      RobotPart.TorsoBox(hu) => {
+        const c_w: xmas_vec.Vec3 = _body_point(actor, 0.0, hu + _TORSO * _HALF, 0.0, SpineEnd.Front);
+        const h_m: xmas_vec.Vec3 = xmas_vec.v3(_TORSO_HW * _SCALE_M, _TORSO * _HALF * _SCALE_M, _TORSO_HD * _SCALE_M);
+        xmas_draw.paint_box(cam, light_dir, c_w, h_m, -(actor.heading + actor.bend), actor.style.paint, "", _TRIM, lw, poly_x, poly_y);
+        _paint_torso_features(cam, actor, hu, poly_x, poly_y);
+      }
+      RobotPart.HeadBox(nu) => {
+        const n0: xmas_vec.Vec3 = _body_point(actor, 0.0, nu - _NECK, 0.0, SpineEnd.Front);
+        const n1: xmas_vec.Vec3 = _body_point(actor, 0.0, nu + 1.0, 0.0, SpineEnd.Front);
+        xmas_draw.paint_capsule(cam, n0, n1, _ARM_R * _SCALE_M, _TRIM, _TRIM, 0.0);
+        const c_w: xmas_vec.Vec3 = _body_point(actor, 0.0, nu + _HEAD_H * _HALF, 0.0, SpineEnd.Front);
+        const h_m: xmas_vec.Vec3 = xmas_vec.v3(_HEAD_HW * _SCALE_M, _HEAD_H * _HALF * _SCALE_M, _HEAD_HD * _SCALE_M);
+        xmas_draw.paint_box(cam, light_dir, c_w, h_m, -(actor.heading + actor.bend), actor.style.paint, "", _TRIM, lw, poly_x, poly_y);
+        _paint_head_features(cam, actor, nu, lw);
+      }
+    }
+  }
+}

@@ -1,0 +1,198 @@
+// Multi-actor animated 3D Christmas living room scene in modular Kava.
+// Composes six static-import modules: vector math, pinhole camera, 3D drawing
+// primitives, living room props, articulated walking/waving robots, and a
+// trotting quadruped dog, compiled ahead-of-time to standalone WebAssembly.
+
+import xmas_vec;
+import xmas_cam;
+import xmas_room;
+import xmas_robot;
+import xmas_dog;
+
+enum DrawSlot {
+  RoomProp(i64),
+  WalkerRobot,
+  WaverRobot,
+  TrottingDog,
+}
+
+record SceneEntry {
+  depth: f64,
+  slot: DrawSlot,
+}
+
+const ANIM_FRAMES: i64 = 36;
+const FRAME_MS: f64 = 55.0;
+const CANVAS_CX: f64 = 320.0;
+const CANVAS_CY: f64 = 228.0;
+const FOCAL_PX: f64 = 505.0;
+const WALK_CYCLES: f64 = 3.0;
+const TROT_CYCLES: f64 = 4.0;
+const WAG_CYCLES: f64 = 6.0;
+const WAVE_CYCLES: f64 = 2.0;
+const BLINK_MOD: i64 = 9;
+const BLINK_ON: i64 = 5;
+const WALKER_CX: f64 = -0.08;
+const WALKER_CZ: f64 = 0.08;
+const WALKER_RX: f64 = 0.62;
+const WALKER_RZ: f64 = 0.36;
+const WALKER_BEND: f64 = 0.08;
+const WAVER_X: f64 = 1.02;
+const WAVER_Z: f64 = 0.92;
+const WAVER_BASE_YAW: f64 = -2.65;
+const WAVER_YAW_AMP: f64 = 0.22;
+const WAVER_BEND: f64 = 0.06;
+const DOG_CX: f64 = -0.52;
+const DOG_CZ: f64 = -0.42;
+const DOG_RX: f64 = 0.44;
+const DOG_RZ: f64 = 0.28;
+const DOG_PHASE_OFF: f64 = 1.1;
+
+// Reusable scratch buffers passed into pure library modules
+const poly_x: f64[] = [];
+const poly_y: f64[] = [];
+const hull_pts: xmas_vec.Vec2[] = [];
+const hull_buf: xmas_vec.Vec2[] = [];
+const room_items: xmas_room.RoomItem[] = [];
+const robot_parts: xmas_robot.DrawPart[] = [];
+const dog_parts: xmas_dog.DrawPart[] = [];
+const order: SceneEntry[] = [];
+
+function sort_scene_back_to_front(items: SceneEntry[]): void {
+  let j: i64 = 0;
+  for (const i of range(1, items.length)) {
+    const key: SceneEntry = items[i];
+    j = i;
+    while (j > 0) {
+      const prev: SceneEntry = items[j - 1];
+      if (prev.depth >= key.depth) {
+        break;
+      }
+      items[j] = prev;
+      j = j - 1;
+    }
+    items[j] = key;
+  }
+}
+
+const cam: xmas_cam.Camera = xmas_cam.make(
+  xmas_vec.v3(2.35, 1.88, -4.45),
+  xmas_vec.v3(-0.05, 1.02, 0.58),
+  FOCAL_PX,
+  CANVAS_CX,
+  CANVAS_CY
+);
+const light_dir: xmas_vec.Vec3 = xmas_vec.norm(xmas_vec.v3(0.28, 1.0, -0.45));
+
+const blue_style: xmas_robot.RobotStyle = xmas_robot.RobotStyle {
+  paint: xmas_vec.rgb(90, 142, 196),
+  near_limb: "#5a8ec4",
+  far_limb: "#3d556e",
+  led_col: "#4ade80",
+  accent: "#f59e0b",
+};
+
+const coral_style: xmas_robot.RobotStyle = xmas_robot.RobotStyle {
+  paint: xmas_vec.rgb(214, 96, 108),
+  near_limb: "#d6606c",
+  far_limb: "#96404a",
+  led_col: "#fde047",
+  accent: "#38bdf8",
+};
+
+for (const frame_i of range(0, ANIM_FRAMES)) {
+  const phase: f64 = to_f64(frame_i) / to_f64(ANIM_FRAMES);
+  const theta: f64 = phase * 2.0 * PI;
+
+  // 1. Room shell: floor, walls, animated fireplace flames, drifting snow outside window, rug
+  xmas_room.paint_shell(cam, light_dir, phase, poly_x, poly_y);
+
+  // 2. Actor 1 (Blue Robot): strolling along a smooth oval loop across the holiday rug
+  const r_x: f64 = WALKER_CX + WALKER_RX * cos(theta);
+  const r_z: f64 = WALKER_CZ + WALKER_RZ * sin(theta);
+  const r_vx: f64 = -WALKER_RX * sin(theta);
+  const r_vz: f64 = WALKER_RZ * cos(theta);
+  const r_heading: f64 = atan2(r_vx, r_vz);
+  const r_walk: f64 = phase * WALK_CYCLES;
+  const walker: xmas_robot.RobotActor = xmas_robot.RobotActor {
+    x: r_x,
+    z: r_z,
+    heading: r_heading,
+    bend: -WALKER_BEND * sin(r_walk * 2.0 * PI),
+    pose: xmas_robot.RobotPoseKind.Walk(r_walk),
+    led_on: (frame_i % BLINK_MOD) < BLINK_ON ? 1 : 0,
+    style: blue_style,
+  };
+
+  // 3. Actor 2 (Coral Robot): greeting warmly near the side table and tree
+  const w_heading: f64 = WAVER_BASE_YAW + WAVER_YAW_AMP * sin(theta);
+  const waver: xmas_robot.RobotActor = xmas_robot.RobotActor {
+    x: WAVER_X,
+    z: WAVER_Z,
+    heading: w_heading,
+    bend: WAVER_BEND * sin(theta * WAVE_CYCLES),
+    pose: xmas_robot.RobotPoseKind.Wave(phase * WAVE_CYCLES),
+    led_on: ((frame_i + 2) % BLINK_MOD) < BLINK_ON ? 1 : 0,
+    style: coral_style,
+  };
+
+  // 4. Actor 3 (Golden Dog): playfully trotting a counter-orbit in front, watching the Blue Robot
+  const d_a: f64 = -theta + DOG_PHASE_OFF;
+  const d_x: f64 = DOG_CX + DOG_RX * cos(d_a);
+  const d_z: f64 = DOG_CZ + DOG_RZ * sin(d_a);
+  const d_vx: f64 = DOG_RX * sin(d_a);
+  const d_vz: f64 = -DOG_RZ * cos(d_a);
+  const dog: xmas_dog.DogActor = xmas_dog.DogActor {
+    x: d_x,
+    z: d_z,
+    heading: atan2(d_vx, d_vz),
+    bend: 0.22,
+    trot_phase: phase * TROT_CYCLES,
+    wag_phase: phase * WAG_CYCLES,
+    gaze: xmas_dog.Gaze.LookAt(r_x, r_z),
+  };
+
+  // 5. Depth-sort all room props and all three actors together (back to front)
+  room_items.clear();
+  xmas_room.append_props(cam, phase, room_items);
+
+  order.clear();
+  for (const i of range(0, room_items.length)) {
+    order.push(SceneEntry {
+      depth: room_items[i].depth,
+      slot: DrawSlot.RoomProp(i),
+    });
+  }
+  order.push(SceneEntry {
+    depth: xmas_robot.actor_depth(cam, walker),
+    slot: DrawSlot.WalkerRobot,
+  });
+  order.push(SceneEntry {
+    depth: xmas_robot.actor_depth(cam, waver),
+    slot: DrawSlot.WaverRobot,
+  });
+  order.push(SceneEntry {
+    depth: xmas_dog.actor_depth(cam, dog),
+    slot: DrawSlot.TrottingDog,
+  });
+  sort_scene_back_to_front(order);
+
+  for (const i of range(0, order.length)) {
+    match (order[i].slot) {
+      DrawSlot.RoomProp(idx) => {
+        xmas_room.draw_item(cam, light_dir, room_items[idx], poly_x, poly_y);
+      }
+      DrawSlot.WalkerRobot => {
+        xmas_robot.paint_robot(cam, light_dir, walker, poly_x, poly_y, robot_parts);
+      }
+      DrawSlot.WaverRobot => {
+        xmas_robot.paint_robot(cam, light_dir, waver, poly_x, poly_y, robot_parts);
+      }
+      DrawSlot.TrottingDog => {
+        xmas_dog.paint_dog(cam, dog, poly_x, poly_y, hull_pts, hull_buf, dog_parts);
+      }
+    }
+  }
+
+  show_frame(FRAME_MS);
+}

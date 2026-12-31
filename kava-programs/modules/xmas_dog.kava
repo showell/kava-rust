@@ -1,0 +1,322 @@
+// Articulated 3D quadruped dog actor (spine bend, diagonal trot, gaze tracking,
+// tail wag, and convex-hull body/head silhouettes) for xmas_card.
+
+import xmas_vec;
+import xmas_cam;
+import xmas_draw;
+
+enum Gaze {
+  Straight,
+  LookAt(f64, f64),
+}
+
+record DogActor {
+  x: f64,
+  z: f64,
+  heading: f64,
+  bend: f64,
+  trot_phase: f64,
+  wag_phase: f64,
+  gaze: Gaze,
+}
+
+record _Leg3 {
+  p0: xmas_vec.Vec3,
+  p1: xmas_vec.Vec3,
+  p2: xmas_vec.Vec3,
+}
+
+enum DogPart {
+  Leg(_Leg3, string),
+  Tail(xmas_vec.Vec3, xmas_vec.Vec3, xmas_vec.Vec3, xmas_vec.Vec3),
+  Body(xmas_vec.Vec3, xmas_vec.Vec3, xmas_vec.Vec3, xmas_vec.Vec3),
+  Head(xmas_vec.Vec3, xmas_vec.Vec3, xmas_vec.Vec3, xmas_vec.Vec3, xmas_vec.Vec3),
+  Ear(xmas_vec.Vec3, xmas_vec.Vec3, xmas_vec.Vec3),
+}
+
+record DrawPart {
+  depth: f64,
+  part: DogPart,
+}
+
+const _HALF: f64 = 0.5;
+const _THIRD: f64 = 0.3333333333333333;
+const _THREE: f64 = 3.0;
+const _TWO_I: i64 = 2;
+const _STRIDE: f64 = 0.14;
+const _LIFT: f64 = 0.065;
+const _BOB_AMP: f64 = 0.018;
+const _WAG_AMP: f64 = 0.055;
+const _MAX_HEAD_YAW: f64 = 0.72;
+const _SPINE_HALF: f64 = 0.24;
+
+// Body sphere radii & limb radii (meters)
+const _HIP_R: f64 = 0.105;
+const _MID_R: f64 = 0.095;
+const _CHEST_R: f64 = 0.12;
+const _WITHERS_R: f64 = 0.10;
+const _SKULL_R: f64 = 0.095;
+const _MUZZLE_R: f64 = 0.055;
+const _NOSE_R: f64 = 0.024;
+const _EYE_R: f64 = 0.020;
+const _LEG_UPPER_R: f64 = 0.036;
+const _LEG_LOWER_R: f64 = 0.026;
+const _TAIL_R: f64 = 0.022;
+const _TAIL_TAPER_1: f64 = 0.85;
+const _TAIL_TAPER_2: f64 = 0.7;
+const _CHEST_PATCH: f64 = 0.46;
+const _EYE_SPEC_OFF: f64 = 0.3;
+const _EYE_SPEC_R: f64 = 0.35;
+const _KNEE_FWD: f64 = 0.045;
+const _KNEE_UP: f64 = 0.02;
+const _KNEE_OUT: f64 = 1.05;
+const _PAW_PAD: f64 = 0.02;
+const _HIP_U: f64 = 0.34;
+const _MID_U: f64 = 0.35;
+const _CHEST_U: f64 = 0.36;
+const _WITHERS_U: f64 = 0.42;
+const _PIVOT_U: f64 = 0.45;
+const _FL_HIP_U: f64 = 0.32;
+const _HL_HIP_U: f64 = 0.33;
+const _TAIL_U0: f64 = 0.38;
+const _TAIL_U1: f64 = 0.45;
+const _TAIL_U2: f64 = 0.54;
+const _TAIL_U3: f64 = 0.62;
+const _OUTLINE_M: f64 = 0.012;
+const _MIN_LW: f64 = 1.0;
+
+const _COL_FUR: string = "#c98b44";
+const _COL_FAR: string = "#9e6930";
+const _COL_CHEST: string = "#f1dcc0";
+const _COL_EAR: string = "#8c5624";
+const _COL_NOSE: string = "#1e1b18";
+const _COL_LINE: string = "#3d2612";
+
+function _wrap_angle(a: f64): f64 {
+  let out: f64 = a;
+  while (out > PI) {
+    out = out - 2.0 * PI;
+  }
+  while (out < -PI) {
+    out = out + 2.0 * PI;
+  }
+  return out;
+}
+
+function _body_pt(actor: DogActor, f: f64, u: f64, s: f64): xmas_vec.Vec3 {
+  const frac: f64 = xmas_vec.clamp(f / _SPINE_HALF, -1.0, 1.0);
+  const yaw: f64 = actor.heading + actor.bend * frac * _HALF;
+  return xmas_vec.v3(
+    actor.x + sin(yaw) * f + cos(yaw) * s,
+    u,
+    actor.z + cos(yaw) * f - sin(yaw) * s
+  );
+}
+
+function _head_yaw(actor: DogActor): f64 {
+  match (actor.gaze) {
+    Gaze.Straight => {
+      return 0.0;
+    }
+    Gaze.LookAt(tx, tz) => {
+      const target_a: f64 = atan2(tx - actor.x, tz - actor.z);
+      const front_yaw: f64 = actor.heading + actor.bend * _HALF;
+      return xmas_vec.clamp(_wrap_angle(target_a - front_yaw), -_MAX_HEAD_YAW, _MAX_HEAD_YAW);
+    }
+  }
+}
+
+function _head_pt(
+  actor: DogActor,
+  pivot: xmas_vec.Vec3,
+  rel: xmas_vec.Vec3,
+  hyaw: f64
+): xmas_vec.Vec3 {
+  const yaw: f64 = actor.heading + actor.bend * _HALF + hyaw;
+  return xmas_vec.v3(
+    pivot.x + sin(yaw) * rel.x + cos(yaw) * rel.z,
+    pivot.y + rel.y,
+    pivot.z + cos(yaw) * rel.x - sin(yaw) * rel.z
+  );
+}
+
+function _make_leg(
+  actor: DogActor,
+  hip_f: f64,
+  hip_u: f64,
+  side_s: f64,
+  phase: f64,
+  knee_dir: f64
+): _Leg3 {
+  const swing: f64 = sin(phase * 2.0 * PI);
+  const lift: f64 = max(0.0, cos(phase * 2.0 * PI)) * _LIFT;
+  const foot_f: f64 = hip_f + swing * _STRIDE;
+  const knee_f: f64 = (hip_f + foot_f) * _HALF + knee_dir * _KNEE_FWD;
+  const knee_u: f64 = (hip_u + lift) * _HALF + _KNEE_UP;
+  return _Leg3 {
+    p0: _body_pt(actor, hip_f, hip_u, side_s),
+    p1: _body_pt(actor, knee_f, knee_u, side_s * _KNEE_OUT),
+    p2: _body_pt(actor, foot_f, lift + _PAW_PAD, side_s),
+  };
+}
+
+function _sort_parts(items: DrawPart[]): void {
+  let j: i64 = 0;
+  for (const i of range(1, items.length)) {
+    const key: DrawPart = items[i];
+    j = i;
+    while (j > 0) {
+      const prev: DrawPart = items[j - 1];
+      if (prev.depth >= key.depth) {
+        break;
+      }
+      items[j] = prev;
+      j = j - 1;
+    }
+    items[j] = key;
+  }
+}
+
+function actor_depth(cam: xmas_cam.Camera, actor: DogActor): f64 {
+  return xmas_cam.depth(cam, xmas_vec.v3(actor.x, 0.34, actor.z));
+}
+
+function paint_dog(
+  cam: xmas_cam.Camera,
+  actor: DogActor,
+  poly_x: f64[],
+  poly_y: f64[],
+  pts: xmas_vec.Vec2[],
+  hull: xmas_vec.Vec2[],
+  parts: DrawPart[]
+): void {
+  xmas_draw.paint_shadow_disc(
+    cam,
+    actor.x,
+    actor.z,
+    0.16,
+    0.30,
+    actor.heading,
+    "rgba(15,23,42,0.22)",
+    poly_x,
+    poly_y
+  );
+
+  const bob: f64 = _BOB_AMP * abs(sin(actor.trot_phase * 2.0 * PI));
+  const hip: xmas_vec.Vec3 = _body_pt(actor, -0.22, _HIP_U + bob, 0.0);
+  const mid: xmas_vec.Vec3 = _body_pt(actor, -0.02, _MID_U + bob, 0.0);
+  const chest: xmas_vec.Vec3 = _body_pt(actor, 0.16, _CHEST_U + bob, 0.0);
+  const withers: xmas_vec.Vec3 = _body_pt(actor, 0.21, _WITHERS_U + bob, 0.0);
+  const pivot: xmas_vec.Vec3 = _body_pt(actor, 0.24, _PIVOT_U + bob, 0.0);
+
+  // Diagonal trot pairs: (FL + HR) in phase, (FR + HL) half-cycle opposite
+  const fl: _Leg3 = _make_leg(actor, 0.16, _FL_HIP_U + bob, -0.075, actor.trot_phase, -1.0);
+  const fr: _Leg3 = _make_leg(actor, 0.16, _FL_HIP_U + bob, 0.075, actor.trot_phase + _HALF, -1.0);
+  const hl: _Leg3 = _make_leg(actor, -0.22, _HL_HIP_U + bob, -0.08, actor.trot_phase + _HALF, 1.0);
+  const hr: _Leg3 = _make_leg(actor, -0.22, _HL_HIP_U + bob, 0.08, actor.trot_phase, 1.0);
+
+  const wag_w: f64 = sin(actor.wag_phase * 2.0 * PI) * _WAG_AMP;
+  const t0: xmas_vec.Vec3 = _body_pt(actor, -0.30, _TAIL_U0 + bob, 0.0);
+  const t1: xmas_vec.Vec3 = _body_pt(actor, -0.38, _TAIL_U1 + bob, wag_w);
+  const t2: xmas_vec.Vec3 = _body_pt(actor, -0.44, _TAIL_U2 + bob, wag_w * 2.0);
+  const t3: xmas_vec.Vec3 = _body_pt(actor, -0.47, _TAIL_U3 + bob, wag_w * _THREE);
+
+  const hyaw: f64 = _head_yaw(actor);
+  const skull: xmas_vec.Vec3 = _head_pt(actor, pivot, xmas_vec.v3(0.08, 0.08, 0.0), hyaw);
+  const muzzle: xmas_vec.Vec3 = _head_pt(actor, pivot, xmas_vec.v3(0.21, 0.04, 0.0), hyaw);
+  const nose: xmas_vec.Vec3 = _head_pt(actor, pivot, xmas_vec.v3(0.255, 0.048, 0.0), hyaw);
+  const eye_l: xmas_vec.Vec3 = _head_pt(actor, pivot, xmas_vec.v3(0.135, 0.105, -0.052), hyaw);
+  const eye_r: xmas_vec.Vec3 = _head_pt(actor, pivot, xmas_vec.v3(0.135, 0.105, 0.052), hyaw);
+  const ear_l0: xmas_vec.Vec3 = _head_pt(actor, pivot, xmas_vec.v3(0.08, 0.145, -0.068), hyaw);
+  const ear_l1: xmas_vec.Vec3 = _head_pt(actor, pivot, xmas_vec.v3(0.02, 0.095, -0.088), hyaw);
+  const ear_l2: xmas_vec.Vec3 = _head_pt(actor, pivot, xmas_vec.v3(0.04, -0.02, -0.105), hyaw);
+  const ear_r0: xmas_vec.Vec3 = _head_pt(actor, pivot, xmas_vec.v3(0.08, 0.145, 0.068), hyaw);
+  const ear_r1: xmas_vec.Vec3 = _head_pt(actor, pivot, xmas_vec.v3(0.02, 0.095, 0.088), hyaw);
+  const ear_r2: xmas_vec.Vec3 = _head_pt(actor, pivot, xmas_vec.v3(0.04, -0.02, 0.105), hyaw);
+
+  const mid_d: f64 = xmas_cam.depth(cam, mid);
+  const fl_d: f64 = xmas_cam.depth(cam, fl.p0);
+  const fr_d: f64 = xmas_cam.depth(cam, fr.p0);
+  const hl_d: f64 = xmas_cam.depth(cam, hl.p0);
+  const hr_d: f64 = xmas_cam.depth(cam, hr.p0);
+
+  parts.clear();
+  parts.push(DrawPart { depth: fl_d, part: DogPart.Leg(fl, fl_d > mid_d ? _COL_FAR : _COL_FUR) });
+  parts.push(DrawPart { depth: fr_d, part: DogPart.Leg(fr, fr_d > mid_d ? _COL_FAR : _COL_FUR) });
+  parts.push(DrawPart { depth: hl_d, part: DogPart.Leg(hl, hl_d > mid_d ? _COL_FAR : _COL_FUR) });
+  parts.push(DrawPart { depth: hr_d, part: DogPart.Leg(hr, hr_d > mid_d ? _COL_FAR : _COL_FUR) });
+  parts.push(DrawPart { depth: xmas_cam.depth(cam, t1), part: DogPart.Tail(t0, t1, t2, t3) });
+  parts.push(DrawPart { depth: mid_d, part: DogPart.Body(hip, mid, chest, withers) });
+  parts.push(DrawPart { depth: xmas_cam.depth(cam, skull), part: DogPart.Head(skull, muzzle, nose, eye_l, eye_r) });
+  const ear_l_c: xmas_vec.Vec3 = xmas_vec.v3(
+    (ear_l0.x + ear_l1.x + ear_l2.x) * _THIRD,
+    (ear_l0.y + ear_l1.y + ear_l2.y) * _THIRD,
+    (ear_l0.z + ear_l1.z + ear_l2.z) * _THIRD
+  );
+  const ear_r_c: xmas_vec.Vec3 = xmas_vec.v3(
+    (ear_r0.x + ear_r1.x + ear_r2.x) * _THIRD,
+    (ear_r0.y + ear_r1.y + ear_r2.y) * _THIRD,
+    (ear_r0.z + ear_r1.z + ear_r2.z) * _THIRD
+  );
+  parts.push(DrawPart { depth: xmas_cam.depth(cam, ear_l_c), part: DogPart.Ear(ear_l0, ear_l1, ear_l2) });
+  parts.push(DrawPart { depth: xmas_cam.depth(cam, ear_r_c), part: DogPart.Ear(ear_r0, ear_r1, ear_r2) });
+
+  const lw: f64 = max(_MIN_LW, xmas_cam.px_size(cam, mid, _OUTLINE_M));
+  _sort_parts(parts);
+  for (const i of range(0, parts.length)) {
+    const item: DrawPart = parts[i];
+    match (item.part) {
+      DogPart.Leg(leg, col) => {
+        xmas_draw.paint_capsule(cam, leg.p0, leg.p1, _LEG_UPPER_R, col, _COL_LINE, lw);
+        xmas_draw.paint_capsule(cam, leg.p1, leg.p2, _LEG_LOWER_R, col, _COL_LINE, lw);
+      }
+      DogPart.Tail(a, b, c, d) => {
+        xmas_draw.paint_capsule(cam, a, b, _TAIL_R, _COL_FUR, _COL_LINE, lw);
+        xmas_draw.paint_capsule(cam, b, c, _TAIL_R * _TAIL_TAPER_1, _COL_FUR, _COL_LINE, lw);
+        xmas_draw.paint_capsule(cam, c, d, _TAIL_R * _TAIL_TAPER_2, _COL_FUR, _COL_LINE, lw);
+      }
+      DogPart.Body(bh, bm, bc, bw) => {
+        pts.clear();
+        const ph: xmas_vec.Vec2 = xmas_cam.project(cam, bh);
+        const pm: xmas_vec.Vec2 = xmas_cam.project(cam, bm);
+        const pc: xmas_vec.Vec2 = xmas_cam.project(cam, bc);
+        const pw: xmas_vec.Vec2 = xmas_cam.project(cam, bw);
+        xmas_draw.add_circle_rim(pts, ph.x, ph.y, xmas_cam.px_size(cam, bh, _HIP_R));
+        xmas_draw.add_circle_rim(pts, pm.x, pm.y, xmas_cam.px_size(cam, bm, _MID_R));
+        xmas_draw.add_circle_rim(pts, pc.x, pc.y, xmas_cam.px_size(cam, bc, _CHEST_R));
+        xmas_draw.add_circle_rim(pts, pw.x, pw.y, xmas_cam.px_size(cam, bw, _WITHERS_R));
+        xmas_draw.paint_convex_blob(pts, hull, _COL_FUR, _COL_LINE, lw, poly_x, poly_y);
+        if (xmas_cam.depth(cam, bc) < xmas_cam.depth(cam, bm)) {
+          fill(_COL_CHEST);
+          circle(pc.x, pc.y, xmas_cam.px_size(cam, bc, _CHEST_R * _CHEST_PATCH));
+        }
+      }
+      DogPart.Head(hs, hm, hn, el, er) => {
+        pts.clear();
+        const ps: xmas_vec.Vec2 = xmas_cam.project(cam, hs);
+        const pmz: xmas_vec.Vec2 = xmas_cam.project(cam, hm);
+        xmas_draw.add_circle_rim(pts, ps.x, ps.y, xmas_cam.px_size(cam, hs, _SKULL_R));
+        xmas_draw.add_circle_rim(pts, pmz.x, pmz.y, xmas_cam.px_size(cam, hm, _MUZZLE_R));
+        xmas_draw.paint_convex_blob(pts, hull, _COL_FUR, _COL_LINE, lw, poly_x, poly_y);
+        const pn: xmas_vec.Vec2 = xmas_cam.project(cam, hn);
+        fill(_COL_NOSE);
+        circle(pn.x, pn.y, max(2.0, xmas_cam.px_size(cam, hn, _NOSE_R)));
+        const sd: f64 = xmas_cam.depth(cam, hs);
+        for (const ei of range(0, _TWO_I)) {
+          const ep: xmas_vec.Vec3 = ei == 0 ? el : er;
+          const pe: xmas_vec.Vec2 = xmas_cam.project(cam, ep);
+          const r_px: f64 = max(1.8, xmas_cam.px_size(cam, ep, _EYE_R));
+          if (xmas_cam.depth(cam, ep) < sd) {
+            fill(_COL_NOSE);
+            circle(pe.x, pe.y, r_px);
+            fill("#ffffff");
+            circle(pe.x - r_px * _EYE_SPEC_OFF, pe.y - r_px * _EYE_SPEC_OFF, r_px * _EYE_SPEC_R);
+          }
+        }
+      }
+      DogPart.Ear(e0, e1, e2) => {
+        xmas_draw.paint_tri(cam, e0, e1, e2, _COL_EAR, _COL_LINE, poly_x, poly_y);
+      }
+    }
+  }
+}

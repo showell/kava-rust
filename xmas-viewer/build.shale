@@ -1,0 +1,140 @@
+-- budget: steps=20000000 arena_bytes=268435456 programs=50
+-- xmas-viewer/build.shale: compiles xmas-viewer/xmas_card.kava (plus its 6
+-- shared modules in kava-programs/modules/xmas_*.kava) ahead-of-time to
+-- standalone WASI WebAssembly, assembles target/xmas-card-site/ with the
+-- read-only Kava source browser, and verifies parity against native x86 under Node.js.
+
+const SITE = "target/xmas-card-site"
+const RUST_ENV = {
+  CARGO_HOME = real("cargo:"),
+  RUSTUP_HOME = real("rustup:"),
+}
+const RUSTUP = real("cargo:bin/rustup")
+
+const FILES = {
+  {
+    id = "xmas_card",
+    label = "xmas_card.kava",
+    role = "entry",
+    path = "xmas_card.kava",
+    src = "xmas-viewer/xmas_card.kava",
+    description = "Top-level 36-frame animation choreography: actor paths, depth-sorting room props and all three actors together, and show_frame() pacing.",
+  },
+  {
+    id = "xmas_vec",
+    label = "xmas_vec",
+    role = "math",
+    path = "modules/xmas_vec.kava",
+    src = "kava-programs/modules/xmas_vec.kava",
+    description = "3D vector records (Vec2, Vec3, Rgb), vector algebra, and Lambertian flat-shading colors.",
+  },
+  {
+    id = "xmas_cam",
+    label = "xmas_cam",
+    role = "camera",
+    path = "modules/xmas_cam.kava",
+    src = "kava-programs/modules/xmas_cam.kava",
+    description = "Perspective pinhole camera basis, camera-space depth, world-to-screen projection, and perspective pixel sizing.",
+  },
+  {
+    id = "xmas_draw",
+    label = "xmas_draw",
+    role = "3D draw",
+    path = "modules/xmas_draw.kava",
+    src = "kava-programs/modules/xmas_draw.kava",
+    description = "Shared 3D drawing primitives: lit quads, triangles, oriented boxes with gift ribbons, capsules, Andrew's monotone-chain convex hulls, and the glowing star.",
+  },
+  {
+    id = "xmas_room",
+    label = "xmas_room",
+    role = "room",
+    path = "modules/xmas_room.kava",
+    src = "kava-programs/modules/xmas_room.kava",
+    description = "Living room shell, brick fireplace with animated flames & stockings, moonlit snowy window, festive rug, 4-tier Christmas tree, twinkling ornaments, side table, and gifts.",
+  },
+  {
+    id = "xmas_robot",
+    label = "xmas_robot",
+    role = "robots",
+    path = "modules/xmas_robot.kava",
+    src = "kava-programs/modules/xmas_robot.kava",
+    description = "Articulated flat-shaded robot actors with 2-bone planar leg IK, 3D arm IK, walking & waving poses, blinking chest LED, and style palettes.",
+  },
+  {
+    id = "xmas_dog",
+    label = "xmas_dog",
+    role = "dog",
+    path = "modules/xmas_dog.kava",
+    src = "kava-programs/modules/xmas_dog.kava",
+    description = "Articulated quadruped dog actor with spine bend, diagonal trot gait, gaze tracking toward the walking robot, wagging tail, and convex-hull body/head silhouettes.",
+  },
+}
+
+-- 1. Build kava-rust CLI binary
+const build = must(run(
+  {RUSTUP, "run", "stable", "cargo", "build", "--offline"},
+  {timeout_ms = 120000, tail = 40, env = RUST_ENV}
+))
+print("ok cargo build --offline (" .. build.ms .. " ms)")
+const bin = real("target/debug/kava-rust")
+
+-- 2. Stage entry + shared modules in scratch and compile to Wasm + native x86 reference
+const work = fresh_dir("scratch:", "xmas-card-build")
+mkdir(work .. "/modules")
+copy("xmas-viewer/xmas_card.kava", work .. "/xmas_card.kava")
+for entry in FILES do
+  if entry.id ~= "xmas_card" then
+    copy(entry.src, work .. "/" .. entry.path)
+  end
+end
+
+if exists(SITE) then remove_tree(SITE) end
+mkdir(SITE)
+
+const wasm_out = SITE .. "/xmas_card.wasm"
+const c_wasm = must(run(
+  {bin, "wasm", real(work .. "/xmas_card.kava"), real(wasm_out)},
+  {timeout_ms = 30000, tail = 40, want = "xmas-viewer: compile xmas_card.kava to standalone Wasm"}
+))
+print("ok compiled xmas_card.wasm (" .. c_wasm.ms .. " ms, " .. #read(wasm_out) .. " bytes)")
+
+const x86_bin = work .. "/xmas_card.x86"
+must(run(
+  {bin, "x86", real(work .. "/xmas_card.kava"), real(x86_bin)},
+  {timeout_ms = 30000, tail = 40, want = "xmas-viewer: compile xmas_card.kava to native x86 reference"}
+))
+const x86_run = must(run(
+  {real(x86_bin)},
+  {timeout_ms = 30000, whole = 4000000, want = "xmas-viewer: run native x86 reference for parity check"}
+))
+const ref_out = work .. "/xmas_card.ref.out"
+create(ref_out, x86_run.out)
+
+-- 3. Assemble static site files and bundled Kava sources
+copy("xmas-viewer/index.html", SITE .. "/index.html")
+copy("xmas-viewer/viewer.js", SITE .. "/viewer.js")
+copy("browser-playground/canvas_protocol.mjs", SITE .. "/canvas_protocol.mjs")
+
+local items = {}
+for entry in FILES do
+  local text = read(entry.src)
+  push(
+    items,
+    "  { id: " .. json_write(entry.id)
+      .. ", label: " .. json_write(entry.label)
+      .. ", role: " .. json_write(entry.role)
+      .. ", path: " .. json_write(entry.path)
+      .. ", description: " .. json_write(entry.description)
+      .. ", source: " .. json_write(text)
+      .. " },"
+  )
+end
+create(SITE .. "/sources.js", "export const SOURCES = [\n" .. join(items, "\n") .. "\n];\n")
+
+-- 4. Verify compiled Wasm + sources bundle under Node.js
+const verify = must(run(
+  {"node", real("xmas-viewer/verify_under_node.mjs"), real(SITE), real(ref_out)},
+  {timeout_ms = 60000, whole = 65536, want = "xmas-viewer: verify compiled Wasm bundle under Node.js"}
+))
+print(trim(verify.out))
+print("ok assembled " .. SITE .. "/ (serve with any static HTTP server)")
