@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use kava_lower::{
-    visit_stmts, ArrayRef, BoundsCheck, Cond, LoopGuard, LowerArg, Op, OverflowCheck, Stmt,
-    ToStringFmt, ValueFmt, ValueId, Var,
+    visit_stmts, ArrayGlobalId, ArrayRef, BoundsCheck, Cond, LoopGuard, LowerArg, Op,
+    OverflowCheck, Stmt, ToStringFmt, ValueFmt, ValueId, Var,
 };
 use kava_vocab::{
     expect_prefix, BinOp, F64Op, Id, Rounding, ScalarType, Trap, FAILURE_STATUS, HEAP_BUDGET,
@@ -352,8 +352,8 @@ fn emit_while_loop(
             i32_load(code, 0);
             local_set(code, ptr_loc);
         }
-        let loaded_len = if needs_len {
-            let l = len_loc.expect("allocated len local");
+        debug_assert!(!needs_len || len_loc.is_some(), "allocated len local");
+        let loaded_len = if let (true, Some(l)) = (needs_len, len_loc) {
             push_header_addr(code, u.array, ctx);
             i32_load(code, 4);
             local_set(code, l);
@@ -416,6 +416,418 @@ pub(crate) fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'
     );
 }
 
+fn emit_def(
+    code: &mut Vec<u8>,
+    id: ValueId,
+    op: &Op,
+    guard: Option<&LoopGuard>,
+    ctx: &mut EmitCtx<'_>,
+) {
+    let dst = ctx.val_loc(id);
+    let is_f64 = ctx.val_is_f64(id);
+    match op {
+        Op::ConstBits(bits) => {
+            if is_f64 {
+                f64_const(code, *bits);
+            } else {
+                i64_const(code, *bits as i64);
+            }
+            local_set(code, dst);
+        }
+        Op::ConstString(idx) => {
+            i64_const(code, i64::from(ctx.string_addrs[*idx as usize]));
+            local_set(code, dst);
+        }
+        Op::StringConcat { left, right } => {
+            local_get(code, ctx.val_loc(*left));
+            local_get(code, ctx.val_loc(*right));
+            call(code, FN_STR_CONCAT);
+            local_set(code, dst);
+        }
+        Op::StringLen(s) => {
+            local_get(code, ctx.val_loc(*s));
+            code.push(0xa7); // i32.wrap_i64
+            code.push(0x29); // i64.load align=3 offset=0
+            leb_u32(code, 3);
+            leb_u32(code, 0);
+            local_set(code, dst);
+        }
+        Op::ToString { fmt, value } => {
+            let vi = ctx.val_loc(*value);
+            match *fmt {
+                ToStringFmt::Scalar(ScalarType::F64) => {
+                    local_get(code, vi);
+                    code.push(0xbd); // i64.reinterpret_f64
+                    call(code, FN_F64_TO_STR);
+                    local_set(code, dst);
+                }
+                ToStringFmt::Scalar(ScalarType::Int(it)) => {
+                    local_get(code, vi);
+                    i32_const(code, u32::from(it.is_signed()));
+                    call(code, FN_INT_TO_STR);
+                    local_set(code, dst);
+                }
+                ToStringFmt::Enum(idx) => {
+                    for (tag, name) in ctx.enum_tables[idx as usize].iter().enumerate() {
+                        let addr = ctx.data.push_length_prefixed(name);
+                        local_get(code, vi);
+                        i64_const(code, tag as i64);
+                        code.push(0x51); // i64.eq
+                        code.push(0x04);
+                        code.push(VOID);
+                        i64_const(code, i64::from(addr));
+                        local_set(code, dst);
+                        code.push(0x0b);
+                    }
+                }
+            }
+        }
+        Op::LoadVar(Var::Global(g)) => {
+            ctx.index_vars.insert(id, Var::Global(*g));
+            global_get(
+                code,
+                GLOBAL_USER_BASE + u32::try_from(g.index()).expect("global id fits u32"),
+            );
+            local_set(code, dst);
+        }
+        Op::LoadVar(Var::Local(l)) => {
+            ctx.index_vars.insert(id, Var::Local(*l));
+            local_get(code, ctx.local_var_locals[l.index()]);
+            local_set(code, dst);
+        }
+        Op::Binary {
+            op,
+            ty,
+            left,
+            right,
+            overflow,
+        } => {
+            let li = ctx.val_loc(*left);
+            let ri = ctx.val_loc(*right);
+            emit_binary(
+                code,
+                BinaryOp {
+                    op: *op,
+                    ty: *ty,
+                    overflow: *overflow,
+                },
+                dst,
+                li,
+                ri,
+            );
+        }
+        Op::F64Binary { op, left, right } => {
+            local_get(code, ctx.val_loc(*left));
+            local_get(code, ctx.val_loc(*right));
+            code.push(match op {
+                F64Op::Add => 0xa0,
+                F64Op::Sub => 0xa1,
+                F64Op::Mul => 0xa2,
+                F64Op::Div => 0xa3,
+            });
+            local_set(code, dst);
+        }
+        Op::F64Negate(v) => {
+            local_get(code, ctx.val_loc(*v));
+            code.push(0x9a); // f64.neg
+            local_set(code, dst);
+        }
+        Op::Sqrt(v) => {
+            local_get(code, ctx.val_loc(*v));
+            code.push(0x9f); // f64.sqrt
+            local_set(code, dst);
+        }
+        Op::ToF64 { from, value } => {
+            local_get(code, ctx.val_loc(*value));
+            code.push(if from.is_signed() { 0xb9 } else { 0xba }); // f64.convert_i64_s/u
+            local_set(code, dst);
+        }
+        Op::RoundToI64 { rounding, value } => {
+            let vi = ctx.val_loc(*value);
+            local_get(code, vi);
+            f64_const(code, I64_MIN_F64.to_bits());
+            code.push(0x66); // f64.ge
+            local_get(code, vi);
+            f64_const(code, I64_UPPER_F64.to_bits());
+            code.push(0x63); // f64.lt
+            code.push(0x71); // i32.and
+            code.push(0x45); // i32.eqz
+            code.push(0x04);
+            code.push(VOID);
+            emit_trap_call(code, Trap::NoI64);
+            code.push(0x0b);
+            local_get(code, vi);
+            if matches!(rounding, Rounding::TiesToEven) {
+                code.push(0x9e); // f64.nearest
+            }
+            code.push(0xb0); // i64.trunc_f64_s
+            local_set(code, dst);
+        }
+        Op::ArrayGet {
+            array,
+            elem_ty,
+            index,
+            bounds,
+        } => {
+            let idx_local = ctx.val_loc(*index);
+            let eff = LoopGuard::resolve_bounds(guard, *array, *index, *bounds, &ctx.index_vars);
+            emit_array_addr(code, *array, *elem_ty, idx_local, eff, ctx);
+            emit_elem_load(code, *elem_ty);
+            local_set(code, dst);
+        }
+        Op::ArrayLen(array) => {
+            emit_array_len_i32(code, *array, ctx);
+            code.push(0xad); // i64.extend_i32_u
+            local_set(code, dst);
+        }
+        Op::ArrayHandle(array) => {
+            push_header_addr(code, *array, ctx);
+            code.push(0xad); // i64.extend_i32_u
+            local_set(code, dst);
+        }
+        Op::Call { func, args } => {
+            emit_args(code, args, ctx);
+            call(
+                code,
+                FN_USER_BASE + u32::try_from(func.index()).expect("func id fits u32"),
+            );
+            local_set(code, dst);
+        }
+    }
+}
+
+fn emit_init_array(
+    code: &mut Vec<u8>,
+    id: ArrayGlobalId,
+    elem_ty: ScalarType,
+    elements: &[ValueId],
+    ctx: &mut EmitCtx<'_>,
+) {
+    let hdr = ARRAY_HEADERS_BASE
+        + u32::try_from(id.index()).expect("array id fits u32") * ARRAY_HEADER_BYTES;
+    let len = u32::try_from(elements.len()).expect("len fits u32");
+    let cap = if len < 4 { 4 } else { len };
+    let esz = elem_ty.byte_size();
+    let data_bytes = len * esz;
+    if data_bytes > 0 {
+        let budget = u32::try_from(HEAP_BUDGET).expect("heap budget fits u32");
+        if data_bytes > budget {
+            emit_trap_call(code, Trap::OutOfMemory);
+        } else {
+            global_get(code, GLOBAL_HEAP_USED);
+            i32_const(code, budget - data_bytes);
+            code.push(0x4b); // i32.gt_u
+            code.push(0x04);
+            code.push(VOID);
+            emit_trap_call(code, Trap::OutOfMemory);
+            code.push(0x0b);
+            global_get(code, GLOBAL_HEAP_USED);
+            i32_const(code, data_bytes);
+            code.push(0x6a); // i32.add
+            global_set(code, GLOBAL_HEAP_USED);
+        }
+    }
+    i32_const(code, cap * esz);
+    call(code, FN_ALLOC_BYTES);
+    local_set(code, ctx.init_ptr_tmp);
+    i32_const(code, hdr);
+    local_get(code, ctx.init_ptr_tmp);
+    i32_store(code, 0);
+    i32_const(code, hdr);
+    i32_const(code, len);
+    i32_store(code, 4);
+    i32_const(code, hdr);
+    i32_const(code, cap);
+    i32_store(code, 8);
+    for (i, elem) in elements.iter().enumerate() {
+        local_get(code, ctx.init_ptr_tmp);
+        i32_const(code, u32::try_from(i).expect("idx fits u32") * esz);
+        code.push(0x6a);
+        local_get(code, ctx.val_loc(*elem));
+        emit_elem_store(code, elem_ty);
+    }
+}
+
+fn emit_while_stmt(
+    code: &mut Vec<u8>,
+    parts: WhileParts<'_>,
+    scope: LoopScope<'_>,
+    ctx: &mut EmitCtx<'_>,
+) {
+    if scope.allow_versioning {
+        if let Some(loop_guard) = &parts.facts.guard {
+            match loop_guard {
+                LoopGuard::ArrayLen(bg) => {
+                    for (idx, &other) in bg.guarded_arrays.iter().enumerate() {
+                        emit_array_len_i32(code, other, ctx);
+                        emit_array_len_i32(code, bg.limit, ctx);
+                        code.push(0x4f); // i32.ge_u
+                        if idx > 0 {
+                            code.push(0x71); // i32.and
+                        }
+                    }
+                }
+                LoopGuard::ConstLens(cgs) => {
+                    for (idx, cg) in cgs.iter().enumerate() {
+                        if let Ok(min_u32) = u32::try_from(cg.min_len) {
+                            emit_array_len_i32(code, cg.array, ctx);
+                            i32_const(code, min_u32);
+                            code.push(0x4f); // i32.ge_u
+                        } else {
+                            i32_const(code, 0);
+                        }
+                        if idx > 0 {
+                            code.push(0x71); // i32.and
+                        }
+                    }
+                }
+            }
+            code.push(0x04);
+            code.push(VOID);
+            emit_while_loop(
+                code,
+                WhileParts {
+                    cond_stmts: parts.cond_stmts,
+                    cond: parts.cond,
+                    body: parts.body,
+                    facts: parts.facts,
+                },
+                LoopScope {
+                    guard: Some(loop_guard),
+                    allow_versioning: false,
+                },
+                ctx,
+            );
+            code.push(0x05);
+            emit_while_loop(
+                code,
+                parts,
+                LoopScope {
+                    guard: scope.guard,
+                    allow_versioning: false,
+                },
+                ctx,
+            );
+            code.push(0x0b);
+            return;
+        }
+    }
+    emit_while_loop(code, parts, scope, ctx);
+}
+
+struct ExpectArgs {
+    rel: kava_vocab::Relation,
+    fmt: ValueFmt,
+    left: ValueId,
+    right: ValueId,
+    line: usize,
+    column: usize,
+}
+
+fn emit_expect(code: &mut Vec<u8>, args: ExpectArgs, ctx: &mut EmitCtx<'_>) {
+    let li = ctx.val_loc(args.left);
+    let ri = ctx.val_loc(args.right);
+    match args.fmt {
+        ValueFmt::String => {
+            local_get(code, li);
+            local_get(code, ri);
+            call(code, FN_STR_EQ);
+            if args.rel == kava_vocab::Relation::NotEqual {
+                code.push(0x45); // i32.eqz
+            }
+        }
+        ValueFmt::Scalar(_) | ValueFmt::Enum(_) => {
+            let ty = args.fmt.scalar_type();
+            local_get(code, li);
+            local_get(code, ri);
+            code.push(compare_opcode(args.rel, ty));
+        }
+    }
+    code.push(0x45);
+    code.push(0x04);
+    code.push(VOID);
+    let prefix = expect_prefix(args.line, args.column);
+    let (paddr, plen) = ctx.data.push(prefix.as_bytes());
+    i32_const(code, paddr);
+    i32_const(code, plen);
+    i32_const(code, 2);
+    call(code, FN_WRITE_BYTES);
+    emit_print_value(code, args.fmt, li, 2, false, ctx);
+    let mid = ctx.expect_mids[args.rel.index()];
+    i32_const(code, mid.0);
+    i32_const(code, mid.1);
+    i32_const(code, 2);
+    call(code, FN_WRITE_BYTES);
+    emit_print_value(code, args.fmt, ri, 2, false, ctx);
+    i32_const(code, ctx.newline.0);
+    i32_const(code, ctx.newline.1);
+    i32_const(code, 2);
+    call(code, FN_WRITE_BYTES);
+    i32_const(
+        code,
+        u32::try_from(FAILURE_STATUS).expect("status fits u32"),
+    );
+    call(code, FN_PROC_EXIT);
+    code.push(0x00);
+    code.push(0x0b);
+}
+
+fn emit_draw_line(code: &mut Vec<u8>, coords: [ValueId; 4], ctx: &EmitCtx<'_>) {
+    let (laddr, llen) = ctx.line_prefix;
+    let (saddr, slen) = ctx.space;
+    i32_const(code, laddr);
+    i32_const(code, llen);
+    i32_const(code, 1);
+    call(code, FN_WRITE_BYTES);
+    for (i, v) in coords.iter().enumerate() {
+        local_get(code, ctx.val_loc(*v));
+        code.push(0xbd); // i64.reinterpret_f64
+        i32_const(code, 1);
+        i32_const(code, u32::from(i == 3));
+        call(code, fn_print(ScalarType::F64));
+        if i < 3 {
+            i32_const(code, saddr);
+            i32_const(code, slen);
+            i32_const(code, 1);
+            call(code, FN_WRITE_BYTES);
+        }
+    }
+}
+
+fn emit_draw_background(code: &mut Vec<u8>, color: ValueId, ctx: &EmitCtx<'_>) {
+    let (baddr, blen) = ctx.background_prefix;
+    i32_const(code, baddr);
+    i32_const(code, blen);
+    i32_const(code, 1);
+    call(code, FN_WRITE_BYTES);
+    local_get(code, ctx.val_loc(color));
+    i32_const(code, 1);
+    i32_const(code, 1);
+    call(code, FN_PRINT_STR);
+}
+
+fn emit_draw_stroke(code: &mut Vec<u8>, color: ValueId, width: ValueId, ctx: &EmitCtx<'_>) {
+    let (staddr, stlen) = ctx.stroke_prefix;
+    let (saddr, slen) = ctx.space;
+    i32_const(code, staddr);
+    i32_const(code, stlen);
+    i32_const(code, 1);
+    call(code, FN_WRITE_BYTES);
+    local_get(code, ctx.val_loc(width));
+    code.push(0xbd); // i64.reinterpret_f64
+    i32_const(code, 1);
+    i32_const(code, 0);
+    call(code, fn_print(ScalarType::F64));
+    i32_const(code, saddr);
+    i32_const(code, slen);
+    i32_const(code, 1);
+    call(code, FN_WRITE_BYTES);
+    local_get(code, ctx.val_loc(color));
+    i32_const(code, 1);
+    i32_const(code, 1);
+    call(code, FN_PRINT_STR);
+}
+
 fn emit_stmts_with(
     code: &mut Vec<u8>,
     stmts: &[Stmt],
@@ -423,238 +835,14 @@ fn emit_stmts_with(
     ctx: &mut EmitCtx<'_>,
 ) {
     let guard = scope.guard;
-    let allow_versioning = scope.allow_versioning;
     for stmt in stmts {
         match stmt {
-            Stmt::Def(id, op) => {
-                let dst = ctx.val_loc(*id);
-                let is_f64 = ctx.val_is_f64(*id);
-                match op {
-                    Op::ConstBits(bits) => {
-                        if is_f64 {
-                            f64_const(code, *bits);
-                        } else {
-                            i64_const(code, *bits as i64);
-                        }
-                        local_set(code, dst);
-                    }
-                    Op::ConstString(idx) => {
-                        i64_const(code, i64::from(ctx.string_addrs[*idx as usize]));
-                        local_set(code, dst);
-                    }
-                    Op::StringConcat { left, right } => {
-                        local_get(code, ctx.val_loc(*left));
-                        local_get(code, ctx.val_loc(*right));
-                        call(code, FN_STR_CONCAT);
-                        local_set(code, dst);
-                    }
-                    Op::StringLen(s) => {
-                        local_get(code, ctx.val_loc(*s));
-                        code.push(0xa7); // i32.wrap_i64
-                        code.push(0x29); // i64.load align=3 offset=0
-                        leb_u32(code, 3);
-                        leb_u32(code, 0);
-                        local_set(code, dst);
-                    }
-                    Op::ToString { fmt, value } => {
-                        let vi = ctx.val_loc(*value);
-                        match *fmt {
-                            ToStringFmt::Scalar(ScalarType::F64) => {
-                                local_get(code, vi);
-                                code.push(0xbd); // i64.reinterpret_f64
-                                call(code, FN_F64_TO_STR);
-                                local_set(code, dst);
-                            }
-                            ToStringFmt::Scalar(ScalarType::Int(it)) => {
-                                local_get(code, vi);
-                                i32_const(code, u32::from(it.is_signed()));
-                                call(code, FN_INT_TO_STR);
-                                local_set(code, dst);
-                            }
-                            ToStringFmt::Enum(idx) => {
-                                for (tag, name) in ctx.enum_tables[idx as usize].iter().enumerate()
-                                {
-                                    let addr = ctx.data.push_length_prefixed(name);
-                                    local_get(code, vi);
-                                    i64_const(code, tag as i64);
-                                    code.push(0x51); // i64.eq
-                                    code.push(0x04);
-                                    code.push(VOID);
-                                    i64_const(code, i64::from(addr));
-                                    local_set(code, dst);
-                                    code.push(0x0b);
-                                }
-                            }
-                        }
-                    }
-                    Op::LoadVar(Var::Global(g)) => {
-                        ctx.index_vars.insert(*id, Var::Global(*g));
-                        global_get(
-                            code,
-                            GLOBAL_USER_BASE + u32::try_from(g.index()).expect("global id fits u32"),
-                        );
-                        local_set(code, dst);
-                    }
-                    Op::LoadVar(Var::Local(l)) => {
-                        ctx.index_vars.insert(*id, Var::Local(*l));
-                        local_get(code, ctx.local_var_locals[l.index()]);
-                        local_set(code, dst);
-                    }
-                    Op::Binary {
-                        op,
-                        ty,
-                        left,
-                        right,
-                        overflow,
-                    } => {
-                        let li = ctx.val_loc(*left);
-                        let ri = ctx.val_loc(*right);
-                        emit_binary(
-                            code,
-                            BinaryOp {
-                                op: *op,
-                                ty: *ty,
-                                overflow: *overflow,
-                            },
-                            dst,
-                            li,
-                            ri,
-                        );
-                    }
-                    Op::F64Binary { op, left, right } => {
-                        local_get(code, ctx.val_loc(*left));
-                        local_get(code, ctx.val_loc(*right));
-                        code.push(match op {
-                            F64Op::Add => 0xa0,
-                            F64Op::Sub => 0xa1,
-                            F64Op::Mul => 0xa2,
-                            F64Op::Div => 0xa3,
-                        });
-                        local_set(code, dst);
-                    }
-                    Op::F64Negate(v) => {
-                        local_get(code, ctx.val_loc(*v));
-                        code.push(0x9a); // f64.neg
-                        local_set(code, dst);
-                    }
-                    Op::Sqrt(v) => {
-                        local_get(code, ctx.val_loc(*v));
-                        code.push(0x9f); // f64.sqrt
-                        local_set(code, dst);
-                    }
-                    Op::ToF64 { from, value } => {
-                        local_get(code, ctx.val_loc(*value));
-                        code.push(if from.is_signed() { 0xb9 } else { 0xba }); // f64.convert_i64_s/u
-                        local_set(code, dst);
-                    }
-                    Op::RoundToI64 { rounding, value } => {
-                        let vi = ctx.val_loc(*value);
-                        local_get(code, vi);
-                        f64_const(code, I64_MIN_F64.to_bits());
-                        code.push(0x66); // f64.ge
-                        local_get(code, vi);
-                        f64_const(code, I64_UPPER_F64.to_bits());
-                        code.push(0x63); // f64.lt
-                        code.push(0x71); // i32.and
-                        code.push(0x45); // i32.eqz
-                        code.push(0x04);
-                        code.push(VOID);
-                        emit_trap_call(code, Trap::NoI64);
-                        code.push(0x0b);
-                        local_get(code, vi);
-                        if matches!(rounding, Rounding::TiesToEven) {
-                            code.push(0x9e); // f64.nearest
-                        }
-                        code.push(0xb0); // i64.trunc_f64_s
-                        local_set(code, dst);
-                    }
-                    Op::ArrayGet {
-                        array,
-                        elem_ty,
-                        index,
-                        bounds,
-                    } => {
-                        let idx_local = ctx.val_loc(*index);
-                        let eff = LoopGuard::resolve_bounds(
-                            guard,
-                            *array,
-                            *index,
-                            *bounds,
-                            &ctx.index_vars,
-                        );
-                        emit_array_addr(code, *array, *elem_ty, idx_local, eff, ctx);
-                        emit_elem_load(code, *elem_ty);
-                        local_set(code, dst);
-                    }
-                    Op::ArrayLen(array) => {
-                        emit_array_len_i32(code, *array, ctx);
-                        code.push(0xad); // i64.extend_i32_u
-                        local_set(code, dst);
-                    }
-                    Op::ArrayHandle(array) => {
-                        push_header_addr(code, *array, ctx);
-                        code.push(0xad); // i64.extend_i32_u
-                        local_set(code, dst);
-                    }
-                    Op::Call { func, args } => {
-                        emit_args(code, args, ctx);
-                        call(
-                            code,
-                            FN_USER_BASE + u32::try_from(func.index()).expect("func id fits u32"),
-                        );
-                        local_set(code, dst);
-                    }
-                }
-            }
+            Stmt::Def(id, op) => emit_def(code, *id, op, guard, ctx),
             Stmt::InitArray {
                 id,
                 elem_ty,
                 elements,
-            } => {
-                let hdr = ARRAY_HEADERS_BASE
-                    + u32::try_from(id.index()).expect("array id fits u32") * ARRAY_HEADER_BYTES;
-                let len = u32::try_from(elements.len()).expect("len fits u32");
-                let cap = if len < 4 { 4 } else { len };
-                let esz = elem_ty.byte_size();
-                let data_bytes = len * esz;
-                if data_bytes > 0 {
-                    let budget = u32::try_from(HEAP_BUDGET).expect("heap budget fits u32");
-                    if data_bytes > budget {
-                        emit_trap_call(code, Trap::OutOfMemory);
-                    } else {
-                        global_get(code, GLOBAL_HEAP_USED);
-                        i32_const(code, budget - data_bytes);
-                        code.push(0x4b); // i32.gt_u
-                        code.push(0x04);
-                        code.push(VOID);
-                        emit_trap_call(code, Trap::OutOfMemory);
-                        code.push(0x0b);
-                        global_get(code, GLOBAL_HEAP_USED);
-                        i32_const(code, data_bytes);
-                        code.push(0x6a); // i32.add
-                        global_set(code, GLOBAL_HEAP_USED);
-                    }
-                }
-                i32_const(code, cap * esz);
-                call(code, FN_ALLOC_BYTES);
-                local_set(code, ctx.init_ptr_tmp);
-                i32_const(code, hdr);
-                local_get(code, ctx.init_ptr_tmp);
-                i32_store(code, 0);
-                i32_const(code, hdr);
-                i32_const(code, len);
-                i32_store(code, 4);
-                i32_const(code, hdr);
-                i32_const(code, cap);
-                i32_store(code, 8);
-                for (i, elem) in elements.iter().enumerate() {
-                    local_get(code, ctx.init_ptr_tmp);
-                    i32_const(code, u32::try_from(i).expect("idx fits u32") * esz);
-                    code.push(0x6a);
-                    local_get(code, ctx.val_loc(*elem));
-                    emit_elem_store(code, *elem_ty);
-                }
-            }
+            } => emit_init_array(code, *id, *elem_ty, elements, ctx),
             Stmt::ArraySet {
                 array,
                 elem_ty,
@@ -731,73 +919,17 @@ fn emit_stmts_with(
                 cond,
                 body,
                 facts,
-            } => {
-                let parts = WhileParts {
+            } => emit_while_stmt(
+                code,
+                WhileParts {
                     cond_stmts,
                     cond,
                     body,
                     facts,
-                };
-                if allow_versioning {
-                    if let Some(loop_guard) = &facts.guard {
-                        match loop_guard {
-                            LoopGuard::ArrayLen(bg) => {
-                                for (idx, &other) in bg.guarded_arrays.iter().enumerate() {
-                                    emit_array_len_i32(code, other, ctx);
-                                    emit_array_len_i32(code, bg.limit, ctx);
-                                    code.push(0x4f); // i32.ge_u
-                                    if idx > 0 {
-                                        code.push(0x71); // i32.and
-                                    }
-                                }
-                            }
-                            LoopGuard::ConstLens(cgs) => {
-                                for (idx, cg) in cgs.iter().enumerate() {
-                                    if let Ok(min_u32) = u32::try_from(cg.min_len) {
-                                        emit_array_len_i32(code, cg.array, ctx);
-                                        i32_const(code, min_u32);
-                                        code.push(0x4f); // i32.ge_u
-                                    } else {
-                                        i32_const(code, 0);
-                                    }
-                                    if idx > 0 {
-                                        code.push(0x71); // i32.and
-                                    }
-                                }
-                            }
-                        }
-                        code.push(0x04);
-                        code.push(VOID);
-                        emit_while_loop(
-                            code,
-                            WhileParts {
-                                cond_stmts,
-                                cond,
-                                body,
-                                facts,
-                            },
-                            LoopScope {
-                                guard: Some(loop_guard),
-                                allow_versioning: false,
-                            },
-                            ctx,
-                        );
-                        code.push(0x05);
-                        emit_while_loop(
-                            code,
-                            parts,
-                            LoopScope {
-                                guard,
-                                allow_versioning: false,
-                            },
-                            ctx,
-                        );
-                        code.push(0x0b);
-                        continue;
-                    }
-                }
-                emit_while_loop(code, parts, scope, ctx);
-            }
+                },
+                scope,
+                ctx,
+            ),
             Stmt::Expect {
                 rel,
                 fmt,
@@ -805,53 +937,18 @@ fn emit_stmts_with(
                 right,
                 line,
                 column,
-            } => {
-                let li = ctx.val_loc(*left);
-                let ri = ctx.val_loc(*right);
-                match *fmt {
-                    ValueFmt::String => {
-                        local_get(code, li);
-                        local_get(code, ri);
-                        call(code, FN_STR_EQ);
-                        if *rel == kava_vocab::Relation::NotEqual {
-                            code.push(0x45); // i32.eqz
-                        }
-                    }
-                    ValueFmt::Scalar(_) | ValueFmt::Enum(_) => {
-                        let ty = fmt.scalar_type();
-                        local_get(code, li);
-                        local_get(code, ri);
-                        code.push(compare_opcode(*rel, ty));
-                    }
-                }
-                code.push(0x45);
-                code.push(0x04);
-                code.push(VOID);
-                let prefix = expect_prefix(*line, *column);
-                let (paddr, plen) = ctx.data.push(prefix.as_bytes());
-                i32_const(code, paddr);
-                i32_const(code, plen);
-                i32_const(code, 2);
-                call(code, FN_WRITE_BYTES);
-                emit_print_value(code, *fmt, li, 2, false, ctx);
-                let mid = ctx.expect_mids[rel.index()];
-                i32_const(code, mid.0);
-                i32_const(code, mid.1);
-                i32_const(code, 2);
-                call(code, FN_WRITE_BYTES);
-                emit_print_value(code, *fmt, ri, 2, false, ctx);
-                i32_const(code, ctx.newline.0);
-                i32_const(code, ctx.newline.1);
-                i32_const(code, 2);
-                call(code, FN_WRITE_BYTES);
-                i32_const(
-                    code,
-                    u32::try_from(FAILURE_STATUS).expect("status fits u32"),
-                );
-                call(code, FN_PROC_EXIT);
-                code.push(0x00);
-                code.push(0x0b);
-            }
+            } => emit_expect(
+                code,
+                ExpectArgs {
+                    rel: *rel,
+                    fmt: *fmt,
+                    left: *left,
+                    right: *right,
+                    line: *line,
+                    column: *column,
+                },
+                ctx,
+            ),
             Stmt::StoreVar(Var::Global(g), v) => {
                 ctx.index_vars.retain(|_, var| *var != Var::Global(*g));
                 local_get(code, ctx.val_loc(*v));
@@ -899,59 +996,9 @@ fn emit_stmts_with(
             } => {
                 emit_print_value(code, *fmt, ctx.val_loc(*value), 1, *newline, ctx);
             }
-            Stmt::Line { x1, y1, x2, y2 } => {
-                let (laddr, llen) = ctx.line_prefix;
-                let (saddr, slen) = ctx.space;
-                i32_const(code, laddr);
-                i32_const(code, llen);
-                i32_const(code, 1);
-                call(code, FN_WRITE_BYTES);
-                for (i, v) in [x1, y1, x2, y2].iter().enumerate() {
-                    local_get(code, ctx.val_loc(**v));
-                    code.push(0xbd); // i64.reinterpret_f64
-                    i32_const(code, 1);
-                    i32_const(code, u32::from(i == 3));
-                    call(code, fn_print(ScalarType::F64));
-                    if i < 3 {
-                        i32_const(code, saddr);
-                        i32_const(code, slen);
-                        i32_const(code, 1);
-                        call(code, FN_WRITE_BYTES);
-                    }
-                }
-            }
-            Stmt::Background { color } => {
-                let (baddr, blen) = ctx.background_prefix;
-                i32_const(code, baddr);
-                i32_const(code, blen);
-                i32_const(code, 1);
-                call(code, FN_WRITE_BYTES);
-                local_get(code, ctx.val_loc(*color));
-                i32_const(code, 1);
-                i32_const(code, 1);
-                call(code, FN_PRINT_STR);
-            }
-            Stmt::Stroke { color, width } => {
-                let (staddr, stlen) = ctx.stroke_prefix;
-                let (saddr, slen) = ctx.space;
-                i32_const(code, staddr);
-                i32_const(code, stlen);
-                i32_const(code, 1);
-                call(code, FN_WRITE_BYTES);
-                local_get(code, ctx.val_loc(*width));
-                code.push(0xbd); // i64.reinterpret_f64
-                i32_const(code, 1);
-                i32_const(code, 0);
-                call(code, fn_print(ScalarType::F64));
-                i32_const(code, saddr);
-                i32_const(code, slen);
-                i32_const(code, 1);
-                call(code, FN_WRITE_BYTES);
-                local_get(code, ctx.val_loc(*color));
-                i32_const(code, 1);
-                i32_const(code, 1);
-                call(code, FN_PRINT_STR);
-            }
+            Stmt::Line { x1, y1, x2, y2 } => emit_draw_line(code, [*x1, *y1, *x2, *y2], ctx),
+            Stmt::Background { color } => emit_draw_background(code, *color, ctx),
+            Stmt::Stroke { color, width } => emit_draw_stroke(code, *color, *width, ctx),
         }
     }
 }
