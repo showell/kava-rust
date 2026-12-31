@@ -9,6 +9,7 @@ name = "kava-rust"
 path = "src/main.rs"
 
 [dependencies]
+kava-vocab = { path = "../kava-vocab" }
 kava-lex = { path = "../kava-lex" }
 kava-parse = { path = "../kava-parse" }
 kava-check = { path = "../kava-check" }

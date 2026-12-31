@@ -185,37 +185,10 @@ fn rewrite_args(args: &mut [LowerArg], aliases: &BTreeMap<ValueId, ValueId>) {
 }
 
 fn checked_const_binop(ty: IntegerType, op: BinOp, l: u64, r: u64) -> Option<u64> {
-    if ty.is_signed() {
-        let sl = match ty {
-            IntegerType::I32 => i128::from(l as i32),
-            IntegerType::I64 => i128::from(l as i64),
-            _ => unreachable!(),
-        };
-        let sr = match ty {
-            IntegerType::I32 => i128::from(r as i32),
-            IntegerType::I64 => i128::from(r as i64),
-            _ => unreachable!(),
-        };
-        let res = match op {
-            BinOp::Add => sl.checked_add(sr)?,
-            BinOp::Sub => sl.checked_sub(sr)?,
-            BinOp::Mul => sl.checked_mul(sr)?,
-            BinOp::Div | BinOp::Rem => return None,
-        };
-        let min = i128::from(ty.min_bits() as i64);
-        let max = i128::from(ty.max_unsigned());
-        (res >= min && res <= max).then_some(res as i64 as u64)
-    } else {
-        let ul = u128::from(l);
-        let ur = u128::from(r);
-        let res = match op {
-            BinOp::Add => ul.checked_add(ur)?,
-            BinOp::Sub => ul.checked_sub(ur)?,
-            BinOp::Mul => ul.checked_mul(ur)?,
-            BinOp::Div | BinOp::Rem => return None,
-        };
-        (res <= u128::from(ty.max_unsigned())).then_some(res as u64)
+    if matches!(op, BinOp::Div | BinOp::Rem) {
+        return None;
     }
+    ty.eval_binary(op, l, r).ok()
 }
 
 #[derive(Default)]

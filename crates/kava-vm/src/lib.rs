@@ -68,19 +68,19 @@ mod tests {
     #[test]
     fn handles_signed_least_rem_and_div_by_zero() {
         assert_eq!(
-            exec::eval_binary(BinOp::Rem, IntegerType::I64, i64::MIN as u64, (-1i64) as u64),
+            IntegerType::I64.eval_binary(BinOp::Rem, i64::MIN as u64, (-1i64) as u64),
             Ok(0)
         );
         assert_eq!(
-            exec::eval_binary(BinOp::Div, IntegerType::I64, i64::MIN as u64, (-1i64) as u64),
+            IntegerType::I64.eval_binary(BinOp::Div, i64::MIN as u64, (-1i64) as u64),
             Err(Trap::Overflow(IntegerType::I64))
         );
         assert_eq!(
-            exec::eval_binary(BinOp::Div, IntegerType::I32, i64::MIN as u64, (-1i64) as u64),
+            IntegerType::I32.eval_binary(BinOp::Div, i64::MIN as u64, (-1i64) as u64),
             Err(Trap::Overflow(IntegerType::I32))
         );
         assert_eq!(
-            exec::eval_binary(BinOp::Div, IntegerType::U64, 7, 0),
+            IntegerType::U64.eval_binary(BinOp::Div, 7, 0),
             Err(Trap::DivisionByZero)
         );
     }

@@ -4,7 +4,10 @@ use kava_lower::{
     ArrayRef, BoundsCheck, Cond, ValueId, LoopBoundGuard, LoopConstGuard, LowerArg, Op,
     OverflowCheck, Stmt, Var,
 };
-use kava_vocab::{expect_prefix, BinOp, F64Op, Id, Rounding, ScalarType, Trap, HEAP_BUDGET};
+use kava_vocab::{
+    expect_prefix, BinOp, F64Op, Id, Rounding, ScalarType, Trap, FAILURE_STATUS, HEAP_BUDGET,
+    I64_MIN_F64, I64_UPPER_F64,
+};
 
 use crate::arith::{compare_opcode, emit_binary};
 use crate::leb::{
@@ -232,12 +235,7 @@ fn emit_array_addr(
     }
     local_get(code, idx_local);
     code.push(0xa7); // i32.wrap_i64
-    let shift = match elem_ty.byte_size() {
-        1 => 0,
-        4 => 2,
-        8 => 3,
-        other => panic!("unsupported element byte size {other}"),
-    };
+    let shift = elem_ty.byte_shift();
     if shift > 0 {
         i32_const(code, shift);
         code.push(0x74); // i32.shl
@@ -416,10 +414,10 @@ fn emit_stmts_with(
                     Op::RoundToI64 { rounding, value } => {
                         let vi = ctx.val_loc(*value);
                         local_get(code, vi);
-                        f64_const(code, (-9223372036854775808.0f64).to_bits());
+                        f64_const(code, I64_MIN_F64.to_bits());
                         code.push(0x66); // f64.ge
                         local_get(code, vi);
-                        f64_const(code, 9223372036854775808.0f64.to_bits());
+                        f64_const(code, I64_UPPER_F64.to_bits());
                         code.push(0x63); // f64.lt
                         code.push(0x71); // i32.and
                         code.push(0x45); // i32.eqz
@@ -705,7 +703,10 @@ fn emit_stmts_with(
                 i32_const(code, ctx.newline.1);
                 i32_const(code, 2);
                 call(code, FN_WRITE_BYTES);
-                i32_const(code, 1);
+                i32_const(
+                    code,
+                    u32::try_from(FAILURE_STATUS).expect("status fits u32"),
+                );
                 call(code, FN_PROC_EXIT);
                 code.push(0x00);
                 code.push(0x0b);

@@ -6,7 +6,7 @@ use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::process;
 
-const REFUSED_STATUS: i32 = 1;
+const REFUSED_STATUS: i32 = kava_vocab::FAILURE_STATUS;
 const UNDECODABLE_STATUS: i32 = 2;
 const USAGE_STATUS: i32 = 2;
 

@@ -1,7 +1,7 @@
 use kava_lower::{ArrayRef, Cond, FuncId, LowerArg, LowerFunc, Op, ParamSlot, Stmt, Var};
 use kava_vocab::{
-    expect_prefix, f64_text, BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType, Trap,
-    DEPTH_LIMIT, HEAP_BUDGET,
+    expect_prefix, f64_text, F64Op, Id, Relation, Rounding, ScalarType, Trap, DEPTH_LIMIT,
+    HEAP_BUDGET, I64_MIN_F64, I64_UPPER_F64, LINE_PREFIX,
 };
 
 use crate::codec::{decode, DecodeError};
@@ -44,7 +44,7 @@ fn charge_heap(st: &mut State<'_>, bytes: u64) -> Result<(), Trap> {
 
 fn format_line(values: &[u64], x1: kava_lower::ValueId, y1: kava_lower::ValueId, x2: kava_lower::ValueId, y2: kava_lower::ValueId) -> String {
     let f = |v: kava_lower::ValueId| format_value(ScalarType::F64, values[v.index()]);
-    format!("line {} {} {} {}\n", f(x1), f(y1), f(x2), f(y2))
+    format!("{LINE_PREFIX}{} {} {} {}\n", f(x1), f(y1), f(x2), f(y2))
 }
 
 fn format_value(ty: ScalarType, bits: u64) -> String {
@@ -65,65 +65,6 @@ fn eval_f64_binary(op: F64Op, l: u64, r: u64) -> u64 {
         F64Op::Div => lf / rf,
     };
     res.to_bits()
-}
-
-pub(crate) fn eval_binary(op: BinOp, ty: IntegerType, l: u64, r: u64) -> Result<u64, Trap> {
-    if ty.is_signed() {
-        let li = l as i64;
-        let ri = r as i64;
-        let min_v = ty.min_bits() as i64;
-        let max_v = ty.max_unsigned() as i64;
-        let res = match op {
-            BinOp::Add => li.checked_add(ri).ok_or(Trap::Overflow(ty))?,
-            BinOp::Sub => li.checked_sub(ri).ok_or(Trap::Overflow(ty))?,
-            BinOp::Mul => li.checked_mul(ri).ok_or(Trap::Overflow(ty))?,
-            BinOp::Div => {
-                if ri == 0 {
-                    return Err(Trap::DivisionByZero);
-                }
-                if (li == min_v || li == i64::MIN) && ri == -1 {
-                    return Err(Trap::Overflow(ty));
-                }
-                li / ri
-            }
-            BinOp::Rem => {
-                if ri == 0 {
-                    return Err(Trap::DivisionByZero);
-                }
-                if ri == -1 {
-                    0
-                } else {
-                    li % ri
-                }
-            }
-        };
-        if res < min_v || res > max_v {
-            return Err(Trap::Overflow(ty));
-        }
-        Ok(res as u64)
-    } else {
-        let res = match op {
-            BinOp::Add => l.checked_add(r).ok_or(Trap::Overflow(ty))?,
-            BinOp::Sub => l.checked_sub(r).ok_or(Trap::Overflow(ty))?,
-            BinOp::Mul => l.checked_mul(r).ok_or(Trap::Overflow(ty))?,
-            BinOp::Div => {
-                if r == 0 {
-                    return Err(Trap::DivisionByZero);
-                }
-                l / r
-            }
-            BinOp::Rem => {
-                if r == 0 {
-                    return Err(Trap::DivisionByZero);
-                }
-                l % r
-            }
-        };
-        if res > ty.max_unsigned() {
-            return Err(Trap::Overflow(ty));
-        }
-        Ok(res)
-    }
 }
 
 fn eval_relation(rel: Relation, ty: ScalarType, l: u64, r: u64) -> bool {
@@ -237,13 +178,9 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                         left,
                         right,
                         overflow: _,
-                    } => eval_binary(
-                        *op,
-                        *ty,
-                        frame.values[left.index()],
-                        frame.values[right.index()],
-                    )
-                    .map_err(Stop::Trap)?,
+                    } => ty
+                        .eval_binary(*op, frame.values[left.index()], frame.values[right.index()])
+                        .map_err(Stop::Trap)?,
                     Op::F64Binary { op, left, right } => eval_f64_binary(
                         *op,
                         frame.values[left.index()],
@@ -261,7 +198,7 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                     }
                     Op::RoundToI64 { rounding, value } => {
                         let x = f64::from_bits(frame.values[value.index()]);
-                        if !((x >= -9223372036854775808.0) && (x < 9223372036854775808.0)) {
+                        if !((x >= I64_MIN_F64) && (x < I64_UPPER_F64)) {
                             return Err(Stop::Trap(Trap::NoI64));
                         }
                         let rounded = match rounding {

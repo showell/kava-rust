@@ -120,25 +120,7 @@ pub(crate) fn fold_const_globals(program: &mut LowerProgram) {
 }
 
 fn checked_mul_ty(ty: IntegerType, a: u64, b: u64) -> Option<u64> {
-    if ty.is_signed() {
-        let sa = match ty {
-            IntegerType::I32 => i128::from(a as i32),
-            IntegerType::I64 => i128::from(a as i64),
-            _ => unreachable!(),
-        };
-        let sb = match ty {
-            IntegerType::I32 => i128::from(b as i32),
-            IntegerType::I64 => i128::from(b as i64),
-            _ => unreachable!(),
-        };
-        let p = sa.checked_mul(sb)?;
-        let min = i128::from(ty.min_bits() as i64);
-        let max = i128::from(ty.max_unsigned());
-        (p >= min && p <= max).then_some(p as i64 as u64)
-    } else {
-        let p = u128::from(a).checked_mul(u128::from(b))?;
-        (p <= u128::from(ty.max_unsigned())).then_some(p as u64)
-    }
+    ty.eval_binary(BinOp::Mul, a, b).ok()
 }
 
 fn same_source(a: ValueId, b: ValueId, load_of: &BTreeMap<ValueId, Var>) -> bool {

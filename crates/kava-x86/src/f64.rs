@@ -1,4 +1,4 @@
-use kava_vocab::{F64Op, IntegerType, Relation, Rounding};
+use kava_vocab::{F64Op, IntegerType, Relation, Rounding, I64_MIN_F64, I64_UPPER_F64};
 
 use crate::arith::emit_load_rax;
 use crate::elf::DATA_VADDR;
@@ -189,13 +189,13 @@ pub(crate) fn emit_round_to_i64(
     emit_load_xmm(buf, 0, val, alloc);
     // Check x >= -2^63 (jb traps both < -2^63 and NaN since NaN sets CF=1).
     buf.emit_bytes(&[0x48, 0xb9]);
-    buf.emit_i64((-9223372036854775808.0f64).to_bits() as i64);
+    buf.emit_i64(I64_MIN_F64.to_bits() as i64);
     buf.emit_bytes(&[0x66, 0x48, 0x0f, 0x6e, 0xc9]); // movq xmm1, rcx
     buf.emit_bytes(&[0x66, 0x0f, 0x2e, 0xc1]); // ucomisd xmm0, xmm1
     buf.emit_rel32(&[0x0f, 0x82], no_i64_label); // jb no_i64
     // Check x < 2^63 (jae traps >= 2^63 and +inf).
     buf.emit_bytes(&[0x48, 0xb9]);
-    buf.emit_i64(9223372036854775808.0f64.to_bits() as i64);
+    buf.emit_i64(I64_UPPER_F64.to_bits() as i64);
     buf.emit_bytes(&[0x66, 0x48, 0x0f, 0x6e, 0xc9]); // movq xmm1, rcx
     buf.emit_bytes(&[0x66, 0x0f, 0x2e, 0xc1]); // ucomisd xmm0, xmm1
     buf.emit_rel32(&[0x0f, 0x83], no_i64_label); // jae no_i64

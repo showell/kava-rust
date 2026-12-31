@@ -1,4 +1,7 @@
-use kava_vocab::{expect_prefix, BinOp, Id, IntegerType, PrimaryMap, ScalarType, Trap, HEAP_BUDGET};
+use kava_vocab::{
+    expect_prefix, BinOp, Id, IntegerType, PrimaryMap, ScalarType, Trap, FAILURE_STATUS,
+    HEAP_BUDGET, LINE_PREFIX,
+};
 
 use crate::arith::{
     emit_binary, emit_branch_if_false, emit_load_rax, emit_select, emit_store_rax,
@@ -616,7 +619,7 @@ fn emit_instrs(
                 buf.emit_bytes(&[0xb8]);
                 buf.emit_u32(60);
                 buf.emit_bytes(&[0xbf]);
-                buf.emit_u32(1);
+                buf.emit_u32(u32::try_from(FAILURE_STATUS).expect("status fits u32"));
                 buf.emit_bytes(&[0x0f, 0x05]);
 
                 buf.bind_label(ok_label);
@@ -667,7 +670,7 @@ fn emit_instrs(
                 flags_cmp = None;
             }
             Instr::Line { x1, y1, x2, y2 } => {
-                emit_write_literal(buf, 1, b"line ", &mut ctx.data_blobs);
+                emit_write_literal(buf, 1, LINE_PREFIX.as_bytes(), &mut ctx.data_blobs);
                 for (k, slot) in [x1, y1, x2, y2].iter().enumerate() {
                     emit_load_rax(buf, **slot, alloc);
                     buf.emit_bytes(&[0xbf]);

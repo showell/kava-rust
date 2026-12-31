@@ -65,6 +65,14 @@ impl<K: Id, V> Default for PrimaryMap<K, V> {
 /// enforced identically on all four backends.
 pub const HEAP_BUDGET: u64 = 64 * 1024 * 1024;
 
+/// Inclusive lower bound (`-2^63`) and exclusive upper bound (`+2^63`) for
+/// `round_to_i64` / `truncate_to_i64` before `Trap::NoI64`.
+pub const I64_MIN_F64: f64 = -9_223_372_036_854_775_808.0;
+pub const I64_UPPER_F64: f64 = 9_223_372_036_854_775_808.0;
+
+/// Prefix emitted by `line(x1, y1, x2, y2)` across every backend.
+pub const LINE_PREFIX: &str = "line ";
+
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum IntegerType {
     U8,
@@ -126,6 +134,84 @@ impl IntegerType {
         }
     }
 
+    pub fn bits_to_i128(self, bits: u64) -> i128 {
+        match self {
+            IntegerType::U8 | IntegerType::U32 | IntegerType::U64 => i128::from(bits),
+            IntegerType::I32 => i128::from(bits as i32),
+            IntegerType::I64 => i128::from(bits as i64),
+        }
+    }
+
+    pub fn min_i128(self) -> i128 {
+        if self.is_signed() {
+            i128::from(self.min_bits() as i64)
+        } else {
+            0
+        }
+    }
+
+    pub fn max_i128(self) -> i128 {
+        i128::from(self.max_unsigned())
+    }
+
+    /// Evaluates a checked kava integer binary op, returning canonical 64-bit
+    /// sign/zero-extended bits or the exact kava `Trap`.
+    pub fn eval_binary(self, op: BinOp, l: u64, r: u64) -> Result<u64, Trap> {
+        if self.is_signed() {
+            // Canonical signed values are sign-extended in 64 bits; reading as `i64`
+            // also prevents untrusted bytecode from silently truncating out-of-range I32 bits.
+            let li = i128::from(l as i64);
+            let ri = i128::from(r as i64);
+            let res = match op {
+                BinOp::Add => li + ri,
+                BinOp::Sub => li - ri,
+                BinOp::Mul => li * ri,
+                BinOp::Div => {
+                    if ri == 0 {
+                        return Err(Trap::DivisionByZero);
+                    }
+                    li / ri
+                }
+                BinOp::Rem => {
+                    if ri == 0 {
+                        return Err(Trap::DivisionByZero);
+                    }
+                    if ri == -1 {
+                        0
+                    } else {
+                        li % ri
+                    }
+                }
+            };
+            if res < self.min_i128() || res > self.max_i128() {
+                return Err(Trap::Overflow(self));
+            }
+            Ok((res as i64) as u64)
+        } else {
+            let res = match op {
+                BinOp::Add => l.checked_add(r).ok_or(Trap::Overflow(self))?,
+                BinOp::Sub => l.checked_sub(r).ok_or(Trap::Overflow(self))?,
+                BinOp::Mul => l.checked_mul(r).ok_or(Trap::Overflow(self))?,
+                BinOp::Div => {
+                    if r == 0 {
+                        return Err(Trap::DivisionByZero);
+                    }
+                    l / r
+                }
+                BinOp::Rem => {
+                    if r == 0 {
+                        return Err(Trap::DivisionByZero);
+                    }
+                    l % r
+                }
+            };
+            if res > self.max_unsigned() {
+                return Err(Trap::Overflow(self));
+            }
+            Ok(res)
+        }
+    }
+
     pub fn fits_literal(self, bits: u64) -> bool {
         bits <= self.max_unsigned()
     }
@@ -183,6 +269,16 @@ impl ScalarType {
         match self {
             ScalarType::Int(ty) => ty.byte_size(),
             ScalarType::F64 => 8,
+        }
+    }
+
+    /// Log2 of `byte_size` (`0` for 1B, `2` for 4B, `3` for 8B) for SIB/shift indexing.
+    pub fn byte_shift(self) -> u32 {
+        match self.byte_size() {
+            1 => 0,
+            4 => 2,
+            8 => 3,
+            other => unreachable!("unsupported scalar byte size {other}"),
         }
     }
 
@@ -469,5 +565,37 @@ mod tests {
             assert_eq!(Relation::from_tag(rel.tag()), Some(*rel));
             assert_eq!(rel.index(), i);
         }
+    }
+
+    #[test]
+    fn eval_binary_checks_signed_and_unsigned_edges() {
+        assert_eq!(
+            IntegerType::I64.eval_binary(BinOp::Rem, i64::MIN as u64, (-1i64) as u64),
+            Ok(0)
+        );
+        assert_eq!(
+            IntegerType::I64.eval_binary(BinOp::Div, i64::MIN as u64, (-1i64) as u64),
+            Err(Trap::Overflow(IntegerType::I64))
+        );
+        assert_eq!(
+            IntegerType::I32.eval_binary(BinOp::Div, i64::from(i32::MIN) as u64, (-1i64) as u64),
+            Err(Trap::Overflow(IntegerType::I32))
+        );
+        assert_eq!(
+            IntegerType::U64.eval_binary(BinOp::Div, 7, 0),
+            Err(Trap::DivisionByZero)
+        );
+        assert_eq!(
+            IntegerType::U8.eval_binary(BinOp::Add, 255, 1),
+            Err(Trap::Overflow(IntegerType::U8))
+        );
+        assert_eq!(
+            IntegerType::U32.eval_binary(BinOp::Mul, 100_000, 100_000),
+            Err(Trap::Overflow(IntegerType::U32))
+        );
+        assert_eq!(
+            IntegerType::I32.eval_binary(BinOp::Add, (-5i64) as u64, 3),
+            Ok((-2i64) as u64)
+        );
     }
 }

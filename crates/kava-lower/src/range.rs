@@ -15,24 +15,12 @@ struct Interval {
 
 impl Interval {
     fn const_val(ty: IntegerType, bits: u64) -> Self {
-        let v = if ty.is_signed() {
-            match ty {
-                IntegerType::I32 => i128::from(bits as i32),
-                IntegerType::I64 => i128::from(bits as i64),
-                _ => unreachable!(),
-            }
-        } else {
-            i128::from(bits)
-        };
+        let v = ty.bits_to_i128(bits);
         Self { lo: v, hi: v }
     }
 
     fn type_bounds(ty: IntegerType) -> (i128, i128) {
-        if ty.is_signed() {
-            (i128::from(ty.min_bits() as i64), i128::from(ty.max_unsigned()))
-        } else {
-            (0, i128::from(ty.max_unsigned()))
-        }
+        (ty.min_i128(), ty.max_i128())
     }
 }
 

@@ -100,7 +100,7 @@ pub(crate) fn emit_elem_addr_rdi(
         }
         buf.emit_rel32(&[0x0f, 0x83], oob_label); // jae oob (catches negative + >= len)
     }
-    let scale_bits = elem_scale_bits(elem_ty);
+    let scale_bits = elem_ty.byte_shift() as u8;
     if let Some(pr) = hoisted_ptr {
         buf.lea_sib(Gpr::Rdi, pr.gpr(), Gpr::Rax, scale_bits);
     } else {
@@ -132,12 +132,7 @@ pub(crate) fn emit_elem_store_rax(buf: &mut CodeBuf, elem_ty: ScalarType) {
 }
 
 fn elem_scale_bits(elem_ty: ScalarType) -> u8 {
-    match elem_ty.byte_size() {
-        1 => 0,
-        4 => 2,
-        8 => 3,
-        other => panic!("unsupported element byte size {other}"),
-    }
+    elem_ty.byte_shift() as u8
 }
 
 pub(crate) fn emit_direct_bounds_check(
