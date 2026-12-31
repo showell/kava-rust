@@ -367,8 +367,64 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn parse_not(&mut self) -> Result<Expr, Refusal> {
+        if let Some(Token {
+            kind: Kind::Not,
+            at,
+        }) = self.peek()
+        {
+            let at = *at;
+            self.pos += 1;
+            if let Some(Token {
+                kind: Kind::Not,
+                at: second_at,
+            }) = self.peek()
+            {
+                return Err(Refusal::DoubleNot { at: *second_at });
+            }
+            let inner = self.parse_comparison()?;
+            Ok(Expr::Not(Box::new(inner), at))
+        } else {
+            self.parse_comparison()
+        }
+    }
+
+    fn parse_and(&mut self) -> Result<Expr, Refusal> {
+        let mut left = self.parse_not()?;
+        while let Some(Token {
+            kind: Kind::And,
+            at,
+        }) = self.peek()
+        {
+            let at = *at;
+            self.pos += 1;
+            let right = self.parse_not()?;
+            left = Expr::And {
+                left: Box::new(left),
+                right: Box::new(right),
+                at,
+            };
+        }
+        Ok(left)
+    }
+
+    fn parse_or(&mut self) -> Result<Expr, Refusal> {
+        let mut left = self.parse_and()?;
+        while let Some(Token { kind: Kind::Or, at }) = self.peek() {
+            let at = *at;
+            self.pos += 1;
+            let right = self.parse_and()?;
+            left = Expr::Or {
+                left: Box::new(left),
+                right: Box::new(right),
+                at,
+            };
+        }
+        Ok(left)
+    }
+
     fn parse_expr(&mut self) -> Result<Expr, Refusal> {
-        let cond = self.parse_comparison()?;
+        let cond = self.parse_or()?;
         if let Some(Token {
             kind: Kind::Punctuation(Punctuation::Question),
             at,

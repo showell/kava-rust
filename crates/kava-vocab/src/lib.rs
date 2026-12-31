@@ -502,6 +502,19 @@ impl Relation {
         usize::from(self.tag() - 1)
     }
 
+    /// Logical inverse for total orders (integers only; never valid for IEEE
+    /// `f64`, where `NaN` makes both `x < y` and `x >= y` false).
+    pub fn invert(self) -> Self {
+        match self {
+            Relation::Less => Relation::GreaterEqual,
+            Relation::LessEqual => Relation::Greater,
+            Relation::Greater => Relation::LessEqual,
+            Relation::GreaterEqual => Relation::Less,
+            Relation::Equal => Relation::NotEqual,
+            Relation::NotEqual => Relation::Equal,
+        }
+    }
+
     pub fn expect_middle(self) -> &'static str {
         match self {
             Relation::Less => ", expected < ",

@@ -31,6 +31,17 @@ pub enum Expr {
         right: Box<Expr>,
         at: Position,
     },
+    Not(Box<Expr>, Position),
+    And {
+        left: Box<Expr>,
+        right: Box<Expr>,
+        at: Position,
+    },
+    Or {
+        left: Box<Expr>,
+        right: Box<Expr>,
+        at: Position,
+    },
     Ternary {
         cond: Box<Expr>,
         then_expr: Box<Expr>,
@@ -167,6 +178,7 @@ pub enum Refusal {
     ConstInIf { at: Position },
     LetInBlock { at: Position },
     DoubleNegation { at: Position },
+    DoubleNot { at: Position },
     SubtractNegation { at: Position },
 }
 
@@ -191,6 +203,10 @@ impl Refusal {
             ),
             Refusal::DoubleNegation { at } => format!(
                 "kava: refused: double negation (`--x` or `- -x`) is not allowed; write `x` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::DoubleNot { at } => format!(
+                "kava: refused: double `not` (`not not x`) is not allowed; write `x` (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::SubtractNegation { at } => format!(

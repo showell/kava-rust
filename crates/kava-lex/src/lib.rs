@@ -138,6 +138,9 @@ pub enum Kind {
     Of,
     If,
     Else,
+    And,
+    Or,
+    Not,
     Expect,
     Void,
     Type(ScalarType),
@@ -159,6 +162,9 @@ impl Kind {
             Kind::Of => "of".to_owned(),
             Kind::If => "if".to_owned(),
             Kind::Else => "else".to_owned(),
+            Kind::And => "and".to_owned(),
+            Kind::Or => "or".to_owned(),
+            Kind::Not => "not".to_owned(),
             Kind::Expect => "expect".to_owned(),
             Kind::Void => "void".to_owned(),
             Kind::Type(w) => w.as_str().to_owned(),
@@ -183,25 +189,7 @@ pub struct Tokens {
 }
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
-pub enum Unbuilt {
-    And,
-    Or,
-    Not,
-}
-
-impl Unbuilt {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Unbuilt::And => "and",
-            Unbuilt::Or => "or",
-            Unbuilt::Not => "not",
-        }
-    }
-}
-
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum Refusal {
-    UnbuiltWord(Unbuilt, Position),
     UnexpectedCharacter(u8, Position),
     IntegerTooLarge(Position),
     LeadingZero(Position),
@@ -231,9 +219,6 @@ fn refused_at(what: &str, at: Position) -> String {
 impl Refusal {
     pub fn text(self) -> String {
         match self {
-            Refusal::UnbuiltWord(word, at) => {
-                refused_at(&format!("`{}` is not in kava yet", word.as_str()), at)
-            }
             Refusal::UnexpectedCharacter(b, at) => refused_at(
                 &format!("the character `{}` is not in kava", ocaml_char_escaped(b)),
                 at,
@@ -281,32 +266,32 @@ fn line_end(source: &[u8], mut i: usize) -> usize {
     i
 }
 
-fn word(spelling: &[u8], at: Position) -> Result<Kind, Refusal> {
+fn word(spelling: &[u8]) -> Kind {
     match spelling {
-        b"let" => Ok(Kind::Let),
-        b"const" => Ok(Kind::Const),
-        b"function" => Ok(Kind::Function),
-        b"return" => Ok(Kind::Return),
-        b"while" => Ok(Kind::While),
-        b"for" => Ok(Kind::For),
-        b"of" => Ok(Kind::Of),
-        b"if" => Ok(Kind::If),
-        b"else" => Ok(Kind::Else),
-        b"and" => Err(Refusal::UnbuiltWord(Unbuilt::And, at)),
-        b"or" => Err(Refusal::UnbuiltWord(Unbuilt::Or, at)),
-        b"not" => Err(Refusal::UnbuiltWord(Unbuilt::Not, at)),
-        b"expect" => Ok(Kind::Expect),
-        b"void" => Ok(Kind::Void),
-        b"u8" => Ok(Kind::Type(ScalarType::Int(IntegerType::U8))),
-        b"u32" => Ok(Kind::Type(ScalarType::Int(IntegerType::U32))),
-        b"u64" => Ok(Kind::Type(ScalarType::Int(IntegerType::U64))),
-        b"i32" => Ok(Kind::Type(ScalarType::Int(IntegerType::I32))),
-        b"i64" => Ok(Kind::Type(ScalarType::Int(IntegerType::I64))),
-        b"f64" => Ok(Kind::Type(ScalarType::F64)),
+        b"let" => Kind::Let,
+        b"const" => Kind::Const,
+        b"function" => Kind::Function,
+        b"return" => Kind::Return,
+        b"while" => Kind::While,
+        b"for" => Kind::For,
+        b"of" => Kind::Of,
+        b"if" => Kind::If,
+        b"else" => Kind::Else,
+        b"and" => Kind::And,
+        b"or" => Kind::Or,
+        b"not" => Kind::Not,
+        b"expect" => Kind::Expect,
+        b"void" => Kind::Void,
+        b"u8" => Kind::Type(ScalarType::Int(IntegerType::U8)),
+        b"u32" => Kind::Type(ScalarType::Int(IntegerType::U32)),
+        b"u64" => Kind::Type(ScalarType::Int(IntegerType::U64)),
+        b"i32" => Kind::Type(ScalarType::Int(IntegerType::I32)),
+        b"i64" => Kind::Type(ScalarType::Int(IntegerType::I64)),
+        b"f64" => Kind::Type(ScalarType::F64),
         _ => {
             // is_word guarantees ASCII bytes.
             let owned = String::from_utf8(spelling.to_vec()).expect("word bytes are ASCII");
-            Ok(Kind::Name(owned))
+            Kind::Name(owned)
         }
     }
 }
@@ -494,7 +479,7 @@ pub fn run(source: &[u8]) -> Result<Tokens, Refusal> {
             }
             (c, _) if is_word_start(c) => {
                 let stop = scan(source, i, is_word);
-                let kind = word(&source[i..stop], at)?;
+                let kind = word(&source[i..stop]);
                 tokens.push(Token { kind, at });
                 column += stop - i;
                 i = stop;
@@ -579,18 +564,9 @@ mod tests {
     }
 
     #[test]
-    fn refuses_unbuilt_words() {
-        assert_eq!(
-            run(b"and").unwrap_err().text(),
-            "kava: refused: `and` is not in kava yet (line 1, column 1)\n"
-        );
-        assert_eq!(
-            run(b"or").unwrap_err().text(),
-            "kava: refused: `or` is not in kava yet (line 1, column 1)\n"
-        );
-        assert_eq!(
-            run(b"not").unwrap_err().text(),
-            "kava: refused: `not` is not in kava yet (line 1, column 1)\n"
-        );
+    fn lexes_logical_keywords() {
+        let res = run(b"and or not").unwrap();
+        let kinds: Vec<Kind> = res.tokens.into_iter().map(|t| t.kind).collect();
+        assert_eq!(kinds, vec![Kind::And, Kind::Or, Kind::Not]);
     }
 }

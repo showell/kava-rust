@@ -1,0 +1,90 @@
+// Compound conditions: and, or, not with short-circuiting, precedence,
+// while-loop guards, ternary expressions, and IEEE f64 NaN behavior.
+const log: i64[] = [];
+
+function emit(n: i64): void {
+  print_line(n);
+}
+
+function record(tag: i64): i64 {
+  log.push(tag);
+  return tag;
+}
+
+function find_index(xs: i64[], target: i64): i64 {
+  let i: i64 = 0;
+  while (i < xs.length and xs[i] != target) {
+    i = i + 1;
+  }
+  return i;
+}
+
+// Precedence: `and` binds tighter than `or`, `not` binds tighter than `and`.
+const A: i64 = 1;
+const B: i64 = 2;
+const C: i64 = 3;
+if (A == 1 or B == 0 and C == 0) {
+  emit(101);
+}
+if (not A == 2 and B == 2) {
+  emit(102);
+}
+if (not (A == 2 or B == 3)) {
+  emit(103);
+}
+
+// Short-circuit division by zero in `if` and `?:`.
+const ZERO: i64 = 0;
+const TEN: i64 = 10;
+if (ZERO != 0 and TEN / ZERO > 1) {
+  emit(999);
+} else {
+  emit(201);
+}
+if (ZERO == 0 or TEN / ZERO > 1) {
+  emit(202);
+}
+const safe_div: i64 = (ZERO != 0 and TEN / ZERO > 1) ? 999 : 203;
+print_line(safe_div);
+const safe_or: i64 = (ZERO == 0 or TEN / ZERO > 1) ? 204 : 999;
+print_line(safe_or);
+
+// Short-circuit side effects: RHS function call must not run when LHS decides.
+const ONE: i64 = 1;
+if (ZERO == 1 and record(ONE) == 1) {
+  emit(999);
+}
+if (ONE == 1 or record(B) == 2) {
+  emit(301);
+}
+if (ONE == 1 and record(C) == 3) {
+  emit(302);
+}
+if (ZERO == 1 or record(TEN) == 10) {
+  emit(303);
+}
+print_line(log.length);
+print_line(log[0]);
+print_line(log[1]);
+
+// Short-circuit array bounds in `while` loop (both found and not-found).
+const items: i64[] = [4, 8, 15, 16, 23, 42];
+const SIXTEEN: i64 = 16;
+const NINETY: i64 = 90;
+print_line(find_index(items, SIXTEEN));
+print_line(find_index(items, NINETY));
+
+// IEEE f64 NaN with `not`: `not (nan < 1.0)` must be true, never `nan >= 1.0`.
+const FZERO: f64 = 0.0;
+const nan: f64 = FZERO / FZERO;
+if (not (nan < 1.0)) {
+  emit(401);
+}
+if (not (nan == nan)) {
+  emit(402);
+}
+if (not (nan != nan)) {
+  emit(999);
+} else {
+  emit(403);
+}

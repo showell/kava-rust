@@ -1,0 +1,4 @@
+const a: i64 = 1;
+if (not a) {
+  print_line(a);
+}

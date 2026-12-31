@@ -1,0 +1,5 @@
+const a: i64 = 1;
+const b: i64 = 2;
+if (a and b < 3) {
+  print_line(a);
+}

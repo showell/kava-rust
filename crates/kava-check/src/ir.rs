@@ -170,6 +170,9 @@ pub enum BoolExpr {
         left: Box<ScalarExpr>,
         right: Box<ScalarExpr>,
     },
+    Not(Box<BoolExpr>),
+    And(Box<BoolExpr>, Box<BoolExpr>),
+    Or(Box<BoolExpr>, Box<BoolExpr>),
 }
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]

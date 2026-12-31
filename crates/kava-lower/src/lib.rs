@@ -39,6 +39,78 @@ impl VarFrame<'_> {
     }
 }
 
+fn lower_bool_val(
+    cond: &BoolExpr,
+    values: &mut PrimaryMap<ValueId, ScalarType>,
+    out: &mut Vec<Stmt>,
+) -> ValueId {
+    let u8_ty = ScalarType::Int(IntegerType::U8);
+    match cond {
+        BoolExpr::Compare { .. } => {
+            let c = lower_cond(cond, values, out);
+            let one = values.push(u8_ty);
+            let zero = values.push(u8_ty);
+            let dst = values.push(u8_ty);
+            out.push(Stmt::IfElse {
+                cond: c,
+                then_stmts: vec![Stmt::Def(one, Op::ConstBits(1))],
+                then_result: one,
+                else_stmts: vec![Stmt::Def(zero, Op::ConstBits(0))],
+                else_result: zero,
+                dst,
+            });
+            dst
+        }
+        BoolExpr::Not(inner) => {
+            let c = lower_cond(inner, values, out);
+            let zero = values.push(u8_ty);
+            let one = values.push(u8_ty);
+            let dst = values.push(u8_ty);
+            out.push(Stmt::IfElse {
+                cond: c,
+                then_stmts: vec![Stmt::Def(zero, Op::ConstBits(0))],
+                then_result: zero,
+                else_stmts: vec![Stmt::Def(one, Op::ConstBits(1))],
+                else_result: one,
+                dst,
+            });
+            dst
+        }
+        BoolExpr::And(lhs, rhs) => {
+            let c = lower_cond(lhs, values, out);
+            let mut then_stmts = Vec::new();
+            let then_result = lower_bool_val(rhs, values, &mut then_stmts);
+            let zero = values.push(u8_ty);
+            let dst = values.push(u8_ty);
+            out.push(Stmt::IfElse {
+                cond: c,
+                then_stmts,
+                then_result,
+                else_stmts: vec![Stmt::Def(zero, Op::ConstBits(0))],
+                else_result: zero,
+                dst,
+            });
+            dst
+        }
+        BoolExpr::Or(lhs, rhs) => {
+            let c = lower_cond(lhs, values, out);
+            let one = values.push(u8_ty);
+            let mut else_stmts = Vec::new();
+            let else_result = lower_bool_val(rhs, values, &mut else_stmts);
+            let dst = values.push(u8_ty);
+            out.push(Stmt::IfElse {
+                cond: c,
+                then_stmts: vec![Stmt::Def(one, Op::ConstBits(1))],
+                then_result: one,
+                else_stmts,
+                else_result,
+                dst,
+            });
+            dst
+        }
+    }
+}
+
 fn lower_cond(
     cond: &BoolExpr,
     values: &mut PrimaryMap<ValueId, ScalarType>,
@@ -56,6 +128,43 @@ fn lower_cond(
             left: lower_val(left, values, out),
             right: lower_val(right, values, out),
         },
+        BoolExpr::Not(inner) => match inner.as_ref() {
+            BoolExpr::Compare {
+                rel,
+                ty: ScalarType::Int(it),
+                left,
+                right,
+            } => Cond::Compare {
+                rel: rel.invert(),
+                ty: ScalarType::Int(*it),
+                left: lower_val(left, values, out),
+                right: lower_val(right, values, out),
+            },
+            _ => {
+                let u8_ty = ScalarType::Int(IntegerType::U8);
+                let val = lower_bool_val(inner, values, out);
+                let zero = values.push(u8_ty);
+                out.push(Stmt::Def(zero, Op::ConstBits(0)));
+                Cond::Compare {
+                    rel: Relation::Equal,
+                    ty: u8_ty,
+                    left: val,
+                    right: zero,
+                }
+            }
+        },
+        BoolExpr::And(_, _) | BoolExpr::Or(_, _) => {
+            let u8_ty = ScalarType::Int(IntegerType::U8);
+            let val = lower_bool_val(cond, values, out);
+            let zero = values.push(u8_ty);
+            out.push(Stmt::Def(zero, Op::ConstBits(0)));
+            Cond::Compare {
+                rel: Relation::NotEqual,
+                ty: u8_ty,
+                left: val,
+                right: zero,
+            }
+        }
     }
 }
 

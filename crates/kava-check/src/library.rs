@@ -22,14 +22,18 @@ fn mangle_private(name: &str) -> String {
 fn rewrite_expr_names(expr: &mut parse::Expr, private_names: &BTreeSet<String>) {
     match expr {
         parse::Expr::Integer(_, _) | parse::Expr::F64(_, _) => {}
-        parse::Expr::Negate(inner, _) => rewrite_expr_names(inner, private_names),
+        parse::Expr::Negate(inner, _) | parse::Expr::Not(inner, _) => {
+            rewrite_expr_names(inner, private_names)
+        }
         parse::Expr::Name(name, _) => {
             if private_names.contains(name) {
                 *name = mangle_private(name);
             }
         }
         parse::Expr::Binary { left, right, .. }
-        | parse::Expr::Compare { left, right, .. } => {
+        | parse::Expr::Compare { left, right, .. }
+        | parse::Expr::And { left, right, .. }
+        | parse::Expr::Or { left, right, .. } => {
             rewrite_expr_names(left, private_names);
             rewrite_expr_names(right, private_names);
         }
@@ -149,12 +153,16 @@ fn rewrite_stmt_names(stmt: &mut parse::Stmt, private_names: &BTreeSet<String>) 
 fn collect_expr_refs(expr: &parse::Expr, vars: &mut BTreeSet<String>, calls: &mut BTreeSet<String>) {
     match expr {
         parse::Expr::Integer(_, _) | parse::Expr::F64(_, _) => {}
-        parse::Expr::Negate(inner, _) => collect_expr_refs(inner, vars, calls),
+        parse::Expr::Negate(inner, _) | parse::Expr::Not(inner, _) => {
+            collect_expr_refs(inner, vars, calls)
+        }
         parse::Expr::Name(name, _) => {
             vars.insert(name.clone());
         }
         parse::Expr::Binary { left, right, .. }
-        | parse::Expr::Compare { left, right, .. } => {
+        | parse::Expr::Compare { left, right, .. }
+        | parse::Expr::And { left, right, .. }
+        | parse::Expr::Or { left, right, .. } => {
             collect_expr_refs(left, vars, calls);
             collect_expr_refs(right, vars, calls);
         }

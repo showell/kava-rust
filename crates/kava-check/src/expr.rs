@@ -12,7 +12,10 @@ pub(crate) fn infer_scalar_type(
 ) -> Result<Option<ScalarType>, Refusal> {
     match expr {
         parse::Expr::Integer(_, _) => Ok(None),
-        parse::Expr::Compare { at, .. } => Err(Refusal::ExpectedScalar { at: *at }),
+        parse::Expr::Compare { at, .. }
+        | parse::Expr::Not(_, at)
+        | parse::Expr::And { at, .. }
+        | parse::Expr::Or { at, .. } => Err(Refusal::ExpectedScalar { at: *at }),
         parse::Expr::F64(_, _) => Ok(Some(ScalarType::F64)),
         parse::Expr::Negate(inner, _) => infer_scalar_type(inner, env),
         parse::Expr::Name(name, at) => {
@@ -394,7 +397,10 @@ fn check_val_ctx(
                 })
             }
         },
-        parse::Expr::Compare { at, .. } => Err(Refusal::ExpectedScalar { at: *at }),
+        parse::Expr::Compare { at, .. }
+        | parse::Expr::Not(_, at)
+        | parse::Expr::And { at, .. }
+        | parse::Expr::Or { at, .. } => Err(Refusal::ExpectedScalar { at: *at }),
         parse::Expr::Ternary {
             cond,
             then_expr,
@@ -512,6 +518,19 @@ pub(crate) fn check_bool(
                 right: Box::new(cr),
             })
         }
+        parse::Expr::Not(inner, _) => Ok(BoolExpr::Not(Box::new(check_bool(
+            inner,
+            env,
+            expr_pos(inner),
+        )?))),
+        parse::Expr::And { left, right, .. } => Ok(BoolExpr::And(
+            Box::new(check_bool(left, env, expr_pos(left))?),
+            Box::new(check_bool(right, env, expr_pos(right))?),
+        )),
+        parse::Expr::Or { left, right, .. } => Ok(BoolExpr::Or(
+            Box::new(check_bool(left, env, expr_pos(left))?),
+            Box::new(check_bool(right, env, expr_pos(right))?),
+        )),
         _ => Err(Refusal::ExpectedBool { at }),
     }
 }

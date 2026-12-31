@@ -97,6 +97,9 @@ pub(crate) fn expr_pos(expr: &parse::Expr) -> Position {
         | parse::Expr::Name(_, at)
         | parse::Expr::Binary { at, .. }
         | parse::Expr::Compare { at, .. }
+        | parse::Expr::Not(_, at)
+        | parse::Expr::And { at, .. }
+        | parse::Expr::Or { at, .. }
         | parse::Expr::Ternary { at, .. }
         | parse::Expr::Call { name_at: at, .. }
         | parse::Expr::Index { at, .. }
