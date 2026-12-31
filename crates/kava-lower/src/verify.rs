@@ -1,6 +1,11 @@
+use std::collections::BTreeMap;
+
 use kava_vocab::{Id, MAX_STMT_NESTING};
 
-use crate::{ArrayRef, Cond, LowerArg, LowerProgram, Op, Stmt, ValueFmt, ValueId, Var};
+use crate::{
+    ArrayGlobalId, ArrayParamId, ArrayRef, BoundsCheck, Cond, LowerArg, LowerProgram, Op, Stmt,
+    ValueFmt, ValueId, Var,
+};
 
 struct Scope<'a> {
     ctx: &'a str,
@@ -488,6 +493,184 @@ pub fn verify(program: &LowerProgram) -> Result<(), String> {
     main_scope.check_stmts(&program.stmts, &mut in_scope, 0)
 }
 
+#[derive(Copy, Clone, Eq, PartialEq)]
+enum MutKind {
+    Init(usize),
+    Push,
+    Pop,
+    Clear,
+}
+
+fn mut_op_info(stmt: &Stmt) -> Option<(MutKind, ArrayRef, Option<BoundsCheck>)> {
+    match stmt {
+        Stmt::InitArray { id, elements, .. } => {
+            Some((MutKind::Init(elements.len()), ArrayRef::Global(*id), None))
+        }
+        Stmt::ArrayPush { array, .. } => Some((MutKind::Push, *array, None)),
+        Stmt::ArrayPop { array, bounds, .. } => Some((MutKind::Pop, *array, Some(*bounds))),
+        Stmt::ArrayClear { array, .. } => Some((MutKind::Clear, *array, None)),
+        Stmt::Def(_, _)
+        | Stmt::ArraySet { .. }
+        | Stmt::IfElse { .. }
+        | Stmt::IfStmt { .. }
+        | Stmt::While { .. }
+        | Stmt::Expect { .. }
+        | Stmt::StoreVar(_, _)
+        | Stmt::Return(_)
+        | Stmt::Break
+        | Stmt::Continue
+        | Stmt::CallVoid { .. }
+        | Stmt::CallMulti { .. }
+        | Stmt::Print { .. }
+        | Stmt::Line { .. }
+        | Stmt::Background { .. }
+        | Stmt::Stroke { .. }
+        | Stmt::Fill { .. }
+        | Stmt::Circle { .. }
+        | Stmt::Polygon { .. }
+        | Stmt::Frame { .. } => None,
+    }
+}
+
+fn check_lockstep_stmts(
+    ctx: &str,
+    stmts: &[Stmt],
+    groups: &[Vec<ArrayRef>],
+    lookup: &BTreeMap<ArrayRef, (usize, usize)>,
+) -> Result<(), String> {
+    let mut i = 0;
+    while i < stmts.len() {
+        if let Some((kind, arr, bounds)) = mut_op_info(&stmts[i]) {
+            if let Some(&(gidx, col)) = lookup.get(&arr) {
+                let cols = &groups[gidx];
+                if col != 0 {
+                    return Err(format!(
+                        "{ctx}: SoA lockstep violated: non-leading column {arr:?} mutated without column 0"
+                    ));
+                }
+                if kind == MutKind::Pop && bounds != Some(BoundsCheck::Checked) {
+                    return Err(format!(
+                        "{ctx}: SoA lockstep violated: leading column {arr:?} ArrayPop must be Checked"
+                    ));
+                }
+                if i + cols.len() > stmts.len() {
+                    return Err(format!(
+                        "{ctx}: SoA lockstep violated: truncated column mutation at {arr:?}"
+                    ));
+                }
+                for (c, &expected_arr) in cols.iter().enumerate() {
+                    let Some((k2, a2, _)) = mut_op_info(&stmts[i + c]) else {
+                        return Err(format!(
+                            "{ctx}: SoA lockstep violated: missing column {c} mutation for {expected_arr:?}"
+                        ));
+                    };
+                    if k2 != kind || a2 != expected_arr {
+                        return Err(format!(
+                            "{ctx}: SoA lockstep violated: expected {expected_arr:?} at column {c}, got {a2:?}"
+                        ));
+                    }
+                }
+                i += cols.len();
+                continue;
+            }
+            if kind == MutKind::Pop && bounds == Some(BoundsCheck::Proven) {
+                return Err(format!(
+                    "{ctx}: single-column ArrayPop on {arr:?} cannot be BoundsCheck::Proven"
+                ));
+            }
+        }
+        match &stmts[i] {
+            Stmt::IfElse {
+                then_stmts,
+                else_stmts,
+                ..
+            }
+            | Stmt::IfStmt {
+                then_stmts,
+                else_stmts,
+                ..
+            } => {
+                check_lockstep_stmts(ctx, then_stmts, groups, lookup)?;
+                check_lockstep_stmts(ctx, else_stmts, groups, lookup)?;
+            }
+            Stmt::While {
+                cond_stmts, body, ..
+            } => {
+                check_lockstep_stmts(ctx, cond_stmts, groups, lookup)?;
+                check_lockstep_stmts(ctx, body, groups, lookup)?;
+            }
+            Stmt::Def(_, _)
+            | Stmt::InitArray { .. }
+            | Stmt::ArraySet { .. }
+            | Stmt::ArrayPush { .. }
+            | Stmt::ArrayPop { .. }
+            | Stmt::ArrayClear { .. }
+            | Stmt::Expect { .. }
+            | Stmt::StoreVar(_, _)
+            | Stmt::Return(_)
+            | Stmt::Break
+            | Stmt::Continue
+            | Stmt::CallVoid { .. }
+            | Stmt::CallMulti { .. }
+            | Stmt::Print { .. }
+            | Stmt::Line { .. }
+            | Stmt::Background { .. }
+            | Stmt::Stroke { .. }
+            | Stmt::Fill { .. }
+            | Stmt::Circle { .. }
+            | Stmt::Polygon { .. }
+            | Stmt::Frame { .. } => {}
+        }
+        i += 1;
+    }
+    Ok(())
+}
+
+/// Verifies that every multi-column SoA `Record[]`/`Enum[]` array group keeps
+/// all length-mutating operations (`InitArray`, `ArrayPush`, `ArrayPop`,
+/// `ArrayClear`) in strict adjacent lockstep, justifying `BoundsCheck::Proven`
+/// on trailing SoA columns after column 0 is checked.
+pub(crate) fn verify_soa_lockstep(
+    program: &LowerProgram,
+    global_groups: &[Vec<ArrayGlobalId>],
+    func_param_groups: &[Vec<Vec<ArrayParamId>>],
+) -> Result<(), String> {
+    let build_lookup = |param_groups: &[Vec<ArrayParamId>]| {
+        let mut groups: Vec<Vec<ArrayRef>> = Vec::new();
+        let mut lookup: BTreeMap<ArrayRef, (usize, usize)> = BTreeMap::new();
+        for g in global_groups {
+            if g.len() >= 2 {
+                let gidx = groups.len();
+                let refs: Vec<ArrayRef> = g.iter().map(|&id| ArrayRef::Global(id)).collect();
+                for (c, &r) in refs.iter().enumerate() {
+                    lookup.insert(r, (gidx, c));
+                }
+                groups.push(refs);
+            }
+        }
+        for g in param_groups {
+            if g.len() >= 2 {
+                let gidx = groups.len();
+                let refs: Vec<ArrayRef> = g.iter().map(|&id| ArrayRef::Param(id)).collect();
+                for (c, &r) in refs.iter().enumerate() {
+                    lookup.insert(r, (gidx, c));
+                }
+                groups.push(refs);
+            }
+        }
+        (groups, lookup)
+    };
+
+    for (idx, func) in program.funcs.iter().enumerate() {
+        let pgroups = func_param_groups.get(idx).map(Vec::as_slice).unwrap_or(&[]);
+        let (groups, lookup) = build_lookup(pgroups);
+        let ctx = format!("func#{idx}");
+        check_lockstep_stmts(&ctx, &func.body, &groups, &lookup)?;
+    }
+    let (groups, lookup) = build_lookup(&[]);
+    check_lockstep_stmts("main", &program.stmts, &groups, &lookup)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -581,5 +764,41 @@ mod tests {
         let prog = empty_program(vec![i64_ty], stmts);
         let err = verify(&prog).unwrap_err();
         assert!(err.contains("nesting depth"), "unexpected err: {err}");
+    }
+
+    #[test]
+    fn rejects_broken_soa_lockstep_mutations() {
+        let g0 = ArrayGlobalId::from_index(0);
+        let g1 = ArrayGlobalId::from_index(1);
+        let i64_ty = ScalarType::Int(IntegerType::I64);
+        let v0 = ValueId::from_index(0);
+
+        let bad_push = empty_program(
+            vec![i64_ty],
+            vec![
+                Stmt::Def(v0, Op::ConstBits(1)),
+                Stmt::ArrayPush {
+                    array: ArrayRef::Global(g0),
+                    elem_ty: i64_ty,
+                    value: v0,
+                },
+            ],
+        );
+        let err = verify_soa_lockstep(&bad_push, &[vec![g0, g1]], &[]).unwrap_err();
+        assert!(err.contains("SoA lockstep violated"), "unexpected err: {err}");
+
+        let bad_solo_pop = empty_program(
+            vec![],
+            vec![Stmt::ArrayPop {
+                array: ArrayRef::Global(g0),
+                elem_ty: i64_ty,
+                bounds: BoundsCheck::Proven,
+            }],
+        );
+        let err = verify_soa_lockstep(&bad_solo_pop, &[], &[]).unwrap_err();
+        assert!(
+            err.contains("single-column ArrayPop"),
+            "unexpected err: {err}"
+        );
     }
 }

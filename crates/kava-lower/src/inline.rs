@@ -8,8 +8,44 @@ use crate::{
     ArrayRef, FuncId, LocalId, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, ValueId, Var,
 };
 
-const MAX_CALLEE_STMTS: usize = 300;
+const SMALL_CALLEE_STMTS: usize = 40;
+const SMALL_LEAF_STMTS: usize = 85;
+const MAX_SINGLE_USE_STMTS: usize = 160;
+const MAX_LOOP_CALLEE_STMTS: usize = 300;
+const MAX_LOOP_TOTAL_STMTS: usize = 1800;
 const MAX_CALLER_STMTS: usize = 2500;
+
+fn is_straight_line_leaf(stmts: &[Stmt]) -> bool {
+    let mut ok = true;
+    visit_stmts(stmts, &mut |stmt| match stmt {
+        Stmt::While { .. }
+        | Stmt::Def(_, Op::Call { .. })
+        | Stmt::CallVoid { .. }
+        | Stmt::CallMulti { .. } => ok = false,
+        Stmt::Def(_, _)
+        | Stmt::InitArray { .. }
+        | Stmt::ArraySet { .. }
+        | Stmt::ArrayPush { .. }
+        | Stmt::ArrayPop { .. }
+        | Stmt::ArrayClear { .. }
+        | Stmt::IfElse { .. }
+        | Stmt::IfStmt { .. }
+        | Stmt::Expect { .. }
+        | Stmt::StoreVar(_, _)
+        | Stmt::Return(_)
+        | Stmt::Break
+        | Stmt::Continue
+        | Stmt::Print { .. }
+        | Stmt::Line { .. }
+        | Stmt::Background { .. }
+        | Stmt::Stroke { .. }
+        | Stmt::Fill { .. }
+        | Stmt::Circle { .. }
+        | Stmt::Polygon { .. }
+        | Stmt::Frame { .. } => {}
+    });
+    ok
+}
 
 fn stmt_count(stmts: &[Stmt]) -> usize {
     let mut n = 0;
@@ -333,23 +369,37 @@ fn reachable_from(start: FuncId, adj: &[BTreeSet<FuncId>]) -> Vec<bool> {
 struct CallerCtx<'a> {
     funcs: &'a [LowerFunc],
     can_inline_callee: &'a [bool],
+    call_counts: &'a [usize],
     caller_id: FuncId,
     local_types: Vec<ScalarType>,
     value_types: Vec<ScalarType>,
     size: usize,
     depth: usize,
+    loop_depth: usize,
 }
 
 fn try_inline_call(
-    callee: &LowerFunc,
+    callee_id: FuncId,
     args: &[LowerArg],
     ret_dsts: &[ValueId],
     array_handles: &BTreeMap<ValueId, ArrayRef>,
     caller: &mut CallerCtx<'_>,
     out: &mut Vec<Stmt>,
 ) -> bool {
+    let callee = &caller.funcs[callee_id.index()];
     let callee_size = stmt_count(&callee.body);
-    if callee_size > MAX_CALLEE_STMTS || caller.size + callee_size > MAX_CALLER_STMTS {
+    let call_count = caller.call_counts[callee_id.index()].max(1);
+    let within_budget = if callee_size <= SMALL_CALLEE_STMTS
+        || (callee_size <= SMALL_LEAF_STMTS && is_straight_line_leaf(&callee.body))
+    {
+        true
+    } else if caller.loop_depth > 0 {
+        callee_size <= MAX_LOOP_CALLEE_STMTS
+            && callee_size.saturating_mul(call_count) <= MAX_LOOP_TOTAL_STMTS
+    } else {
+        call_count == 1 && callee_size <= MAX_SINGLE_USE_STMTS
+    };
+    if !within_budget || caller.size + callee_size > MAX_CALLER_STMTS {
         return false;
     }
     if ret_dsts.len() != callee.ret_tys.len() || callee.params.len() != args.len() {
@@ -500,42 +550,21 @@ fn inline_stmts(
             Stmt::Def(dst, Op::Call { func, args })
                 if func != caller.caller_id && caller.can_inline_callee[func.index()] =>
             {
-                if !try_inline_call(
-                    &caller.funcs[func.index()],
-                    &args,
-                    &[dst],
-                    array_handles,
-                    caller,
-                    &mut out,
-                ) {
+                if !try_inline_call(func, &args, &[dst], array_handles, caller, &mut out) {
                     out.push(Stmt::Def(dst, Op::Call { func, args }));
                 }
             }
             Stmt::CallVoid { func, args }
                 if func != caller.caller_id && caller.can_inline_callee[func.index()] =>
             {
-                if !try_inline_call(
-                    &caller.funcs[func.index()],
-                    &args,
-                    &[],
-                    array_handles,
-                    caller,
-                    &mut out,
-                ) {
+                if !try_inline_call(func, &args, &[], array_handles, caller, &mut out) {
                     out.push(Stmt::CallVoid { func, args });
                 }
             }
             Stmt::CallMulti { dsts, func, args }
                 if func != caller.caller_id && caller.can_inline_callee[func.index()] =>
             {
-                if !try_inline_call(
-                    &caller.funcs[func.index()],
-                    &args,
-                    &dsts,
-                    array_handles,
-                    caller,
-                    &mut out,
-                ) {
+                if !try_inline_call(func, &args, &dsts, array_handles, caller, &mut out) {
                     out.push(Stmt::CallMulti { dsts, func, args });
                 }
             }
@@ -586,9 +615,11 @@ fn inline_stmts(
                 facts,
             } => {
                 caller.depth += 1;
+                caller.loop_depth += 1;
                 let cs = inline_stmts(cond_stmts, array_handles, caller);
                 let mut body_handles = array_handles.clone();
                 let bs = inline_stmts(body, &mut body_handles, caller);
+                caller.loop_depth -= 1;
                 caller.depth -= 1;
                 out.push(Stmt::While {
                     cond_stmts: cs,
@@ -662,16 +693,55 @@ pub(crate) fn inline_small_funcs(program: &mut LowerProgram) {
         }
     }
 
+    let mut call_counts = vec![0usize; n];
+    let mut count_calls_in = |stmts: &[Stmt]| {
+        visit_stmts(stmts, &mut |stmt| match stmt {
+            Stmt::Def(_, Op::Call { func, .. })
+            | Stmt::CallVoid { func, .. }
+            | Stmt::CallMulti { func, .. } => {
+                call_counts[func.index()] += 1;
+            }
+            Stmt::Def(_, _)
+            | Stmt::InitArray { .. }
+            | Stmt::ArraySet { .. }
+            | Stmt::ArrayPush { .. }
+            | Stmt::ArrayPop { .. }
+            | Stmt::ArrayClear { .. }
+            | Stmt::IfElse { .. }
+            | Stmt::IfStmt { .. }
+            | Stmt::While { .. }
+            | Stmt::Expect { .. }
+            | Stmt::StoreVar(_, _)
+            | Stmt::Return(_)
+            | Stmt::Break
+            | Stmt::Continue
+            | Stmt::Print { .. }
+            | Stmt::Line { .. }
+            | Stmt::Background { .. }
+            | Stmt::Stroke { .. }
+            | Stmt::Fill { .. }
+            | Stmt::Circle { .. }
+            | Stmt::Polygon { .. }
+            | Stmt::Frame { .. } => {}
+        });
+    };
+    for func in &program.funcs {
+        count_calls_in(&func.body);
+    }
+    count_calls_in(&program.stmts);
+
     for func_id in order {
         let body = std::mem::take(&mut program.funcs[func_id.index()].body);
         let mut caller = CallerCtx {
             funcs: &program.funcs,
             can_inline_callee: &can_inline_callee,
+            call_counts: &call_counts,
             caller_id: func_id,
             local_types: program.funcs[func_id.index()].local_types.clone(),
             value_types: program.funcs[func_id.index()].value_types.clone(),
             size: stmt_count(&body),
             depth: 0,
+            loop_depth: 0,
         };
         let mut handles = BTreeMap::new();
         let new_body = inline_stmts(body, &mut handles, &mut caller);

@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use kava_vocab::{BinOp, Id, IntegerType, Relation, ScalarType};
 
 use crate::ir::{collect_mutations, visit_stmts};
-use crate::{ArrayRef, BoundsCheck, Cond, LowerProgram, Op, Stmt, ValueId, Var};
+use crate::{ArrayRef, BoundsCheck, Cond, FuncId, LowerProgram, Op, Stmt, ValueId, Var};
 
 /// Records a proven range loop shape: `index` starts non-negative, is never
 /// mutated by the loop body (except the trailing step `index = index + k`),
@@ -309,9 +309,11 @@ impl BoundsState {
         self.proven_index_vars.clear();
     }
 
-    fn invalidate_globals(&mut self) {
+    fn invalidate_global_vars(&mut self) {
         self.nonneg_vars.retain(|v| !matches!(v, Var::Global(_)));
-        self.invalidate_all_arrays();
+        self.len_vars.retain(|v, _| !matches!(v, Var::Global(_)));
+        self.proven_index_vars
+            .retain(|v, _| !matches!(v, Var::Global(_)));
     }
 
     fn invalidate_array(&mut self, array: ArrayRef) {
@@ -321,27 +323,82 @@ impl BoundsState {
         self.proven_index_vars.retain(|_, a| *a != array);
     }
 
-    fn invalidate_mutated(&mut self, mutated: &BTreeSet<Var>, has_call: bool) {
+    fn invalidate_mutated(&mut self, mutated: &BTreeSet<Var>, has_call: bool, shrinks_arrays: bool) {
         for v in mutated {
             self.nonneg_vars.remove(v);
             self.len_vars.remove(v);
             self.proven_index_vars.remove(v);
         }
         if has_call {
-            self.invalidate_globals();
+            self.invalidate_global_vars();
+        }
+        if shrinks_arrays {
+            self.invalidate_all_arrays();
         }
     }
 }
 
-fn can_shrink_arrays(stmts: &[Stmt]) -> bool {
+fn compute_may_shrink_arrays(program: &LowerProgram) -> Vec<bool> {
+    let n = program.funcs.len();
+    let mut may_shrink = vec![false; n];
+    let mut callees: Vec<BTreeSet<FuncId>> = vec![BTreeSet::new(); n];
+    for (i, func) in program.funcs.iter().enumerate() {
+        visit_stmts(&func.body, &mut |stmt| match stmt {
+            Stmt::InitArray { .. } | Stmt::ArrayPop { .. } | Stmt::ArrayClear { .. } => {
+                may_shrink[i] = true;
+            }
+            Stmt::Def(_, Op::Call { func: f, .. })
+            | Stmt::CallVoid { func: f, .. }
+            | Stmt::CallMulti { func: f, .. } => {
+                callees[i].insert(*f);
+            }
+            Stmt::Def(_, _)
+            | Stmt::ArraySet { .. }
+            | Stmt::ArrayPush { .. }
+            | Stmt::IfElse { .. }
+            | Stmt::IfStmt { .. }
+            | Stmt::While { .. }
+            | Stmt::Expect { .. }
+            | Stmt::StoreVar(_, _)
+            | Stmt::Return(_)
+            | Stmt::Break
+            | Stmt::Continue
+            | Stmt::Print { .. }
+            | Stmt::Line { .. }
+            | Stmt::Background { .. }
+            | Stmt::Stroke { .. }
+            | Stmt::Fill { .. }
+            | Stmt::Circle { .. }
+            | Stmt::Polygon { .. }
+            | Stmt::Frame { .. } => {}
+        });
+    }
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for i in 0..n {
+            if !may_shrink[i] && callees[i].iter().any(|c| may_shrink[c.index()]) {
+                may_shrink[i] = true;
+                changed = true;
+            }
+        }
+    }
+    may_shrink
+}
+
+fn can_shrink_arrays(stmts: &[Stmt], may_shrink: &[bool]) -> bool {
     let mut shrinks = false;
     visit_stmts(stmts, &mut |stmt| match stmt {
-        Stmt::InitArray { .. }
-        | Stmt::ArrayPop { .. }
-        | Stmt::ArrayClear { .. }
-        | Stmt::Def(_, Op::Call { .. })
-        | Stmt::CallVoid { .. }
-        | Stmt::CallMulti { .. } => shrinks = true,
+        Stmt::InitArray { .. } | Stmt::ArrayPop { .. } | Stmt::ArrayClear { .. } => {
+            shrinks = true;
+        }
+        Stmt::Def(_, Op::Call { func, .. })
+        | Stmt::CallVoid { func, .. }
+        | Stmt::CallMulti { func, .. } => {
+            if may_shrink[func.index()] {
+                shrinks = true;
+            }
+        }
         Stmt::Def(_, _)
         | Stmt::ArraySet { .. }
         | Stmt::ArrayPush { .. }
@@ -397,6 +454,12 @@ fn invalidate_reinit_arrays(stmts: &[Stmt], state: &mut BoundsState) {
     });
 }
 
+struct LoopEffect<'a> {
+    mutated: &'a BTreeSet<Var>,
+    has_call: bool,
+    shrinks_arrays: bool,
+}
+
 /// Detects an `i64` range loop `cur < limit.length` (via `end = limit.length`
 /// or inline `ArrayLen(limit)`) where `cur` starts non-negative and only
 /// increments by a positive constant at the end of `body`.
@@ -405,8 +468,7 @@ fn detect_array_range_bound(
     cond: &Cond,
     body: &[Stmt],
     state: &BoundsState,
-    loop_mutated: &BTreeSet<Var>,
-    loop_has_call: bool,
+    effect: &LoopEffect<'_>,
 ) -> Option<RangeBound> {
     let Cond::Compare {
         rel: Relation::Less,
@@ -417,7 +479,7 @@ fn detect_array_range_bound(
     else {
         return None;
     };
-    if can_shrink_arrays(cond_stmts) || can_shrink_arrays(body) {
+    if effect.shrinks_arrays {
         return None;
     }
 
@@ -439,14 +501,16 @@ fn detect_array_range_bound(
     if !state.nonneg_vars.contains(&cur) {
         return None;
     }
-    if matches!(cur, Var::Global(_)) && loop_has_call {
+    if matches!(cur, Var::Global(_)) && effect.has_call {
         return None;
     }
 
     let limit = if let Some(&arr) = cond_lens.get(&right).or_else(|| state.len_vals.get(&right)) {
         arr
     } else if let Some(&end_var) = cond_loads.get(&right) {
-        if loop_mutated.contains(&end_var) || (loop_has_call && matches!(end_var, Var::Global(_))) {
+        if effect.mutated.contains(&end_var)
+            || (effect.has_call && matches!(end_var, Var::Global(_)))
+        {
             return None;
         }
         *state.len_vars.get(&end_var)?
@@ -502,7 +566,12 @@ fn detect_array_range_bound(
     step_ok.then_some(RangeBound { index: cur, limit })
 }
 
-fn analyze_stmts(stmts: &mut [Stmt], value_types: &[ScalarType], state: &mut BoundsState) {
+fn analyze_stmts(
+    stmts: &mut [Stmt],
+    value_types: &[ScalarType],
+    may_shrink: &[bool],
+    state: &mut BoundsState,
+) {
     for stmt in stmts.iter_mut() {
         match stmt {
             Stmt::Def(v, op) => match op {
@@ -547,8 +616,11 @@ fn analyze_stmts(stmts: &mut [Stmt], value_types: &[ScalarType], state: &mut Bou
                         *bounds = BoundsCheck::Proven;
                     }
                 }
-                Op::Call { .. } => {
-                    state.invalidate_globals();
+                Op::Call { func, .. } => {
+                    state.invalidate_global_vars();
+                    if may_shrink[func.index()] {
+                        state.invalidate_all_arrays();
+                    }
                 }
                 Op::ConstString(_)
                 | Op::StringConcat { .. }
@@ -590,8 +662,11 @@ fn analyze_stmts(stmts: &mut [Stmt], value_types: &[ScalarType], state: &mut Bou
                     *bounds = BoundsCheck::Proven;
                 }
             }
-            Stmt::CallVoid { .. } | Stmt::CallMulti { .. } => {
-                state.invalidate_globals();
+            Stmt::CallVoid { func, .. } | Stmt::CallMulti { func, .. } => {
+                state.invalidate_global_vars();
+                if may_shrink[func.index()] {
+                    state.invalidate_all_arrays();
+                }
             }
             Stmt::IfElse {
                 then_stmts,
@@ -604,14 +679,16 @@ fn analyze_stmts(stmts: &mut [Stmt], value_types: &[ScalarType], state: &mut Bou
                 ..
             } => {
                 let mut then_state = state.clone();
-                analyze_stmts(then_stmts, value_types, &mut then_state);
+                analyze_stmts(then_stmts, value_types, may_shrink, &mut then_state);
                 let mut else_state = state.clone();
-                analyze_stmts(else_stmts, value_types, &mut else_state);
+                analyze_stmts(else_stmts, value_types, may_shrink, &mut else_state);
                 let mut mutated = BTreeSet::new();
                 let mut has_call = false;
                 collect_mutations(then_stmts, &mut mutated, &mut has_call);
                 collect_mutations(else_stmts, &mut mutated, &mut has_call);
-                state.invalidate_mutated(&mutated, has_call);
+                let shrinks =
+                    can_shrink_arrays(then_stmts, may_shrink) || can_shrink_arrays(else_stmts, may_shrink);
+                state.invalidate_mutated(&mutated, has_call, shrinks);
                 invalidate_reinit_arrays(then_stmts, state);
                 invalidate_reinit_arrays(else_stmts, state);
             }
@@ -625,24 +702,30 @@ fn analyze_stmts(stmts: &mut [Stmt], value_types: &[ScalarType], state: &mut Bou
                 let mut has_call = false;
                 collect_mutations(cond_stmts, &mut mutated, &mut has_call);
                 collect_mutations(body, &mut mutated, &mut has_call);
+                let shrinks =
+                    can_shrink_arrays(cond_stmts, may_shrink) || can_shrink_arrays(body, may_shrink);
+                let effect = LoopEffect {
+                    mutated: &mutated,
+                    has_call,
+                    shrinks_arrays: shrinks,
+                };
 
-                let rb =
-                    detect_array_range_bound(cond_stmts, cond, body, state, &mutated, has_call);
+                let rb = detect_array_range_bound(cond_stmts, cond, body, state, &effect);
 
                 let mut inner = state.clone();
-                inner.invalidate_mutated(&mutated, has_call);
+                inner.invalidate_mutated(&mutated, has_call, shrinks);
                 invalidate_reinit_arrays(cond_stmts, &mut inner);
                 invalidate_reinit_arrays(body, &mut inner);
-                analyze_stmts(cond_stmts, value_types, &mut inner.clone());
+                analyze_stmts(cond_stmts, value_types, may_shrink, &mut inner.clone());
 
                 if let Some(rb) = rb {
                     inner.nonneg_vars.insert(rb.index);
                     inner.proven_index_vars.insert(rb.index, rb.limit);
                 }
-                analyze_stmts(body, value_types, &mut inner);
+                analyze_stmts(body, value_types, may_shrink, &mut inner);
 
                 *facts = analyze_loop(cond_stmts, body, rb);
-                state.invalidate_mutated(&mutated, has_call);
+                state.invalidate_mutated(&mutated, has_call, shrinks);
                 invalidate_reinit_arrays(cond_stmts, state);
                 invalidate_reinit_arrays(body, state);
             }
@@ -674,12 +757,18 @@ fn analyze_stmts(stmts: &mut [Stmt], value_types: &[ScalarType], state: &mut Bou
 /// and populate every loop's `LoopFacts` (`stable_arrays`, `pure_body`, and
 /// `LoopGuard::ArrayLen`).
 pub(crate) fn analyze_program(program: &mut LowerProgram) {
+    let may_shrink = compute_may_shrink_arrays(program);
     for func in &mut program.funcs {
         let mut state = BoundsState::default();
-        analyze_stmts(&mut func.body, &func.value_types, &mut state);
+        analyze_stmts(&mut func.body, &func.value_types, &may_shrink, &mut state);
     }
     let mut state = BoundsState::default();
-    analyze_stmts(&mut program.stmts, &program.main_value_types, &mut state);
+    analyze_stmts(
+        &mut program.stmts,
+        &program.main_value_types,
+        &may_shrink,
+        &mut state,
+    );
 }
 
 #[cfg(test)]
@@ -749,5 +838,137 @@ mod tests {
         assert!(push_facts.stable_arrays.is_empty());
         assert!(!push_facts.pure_body);
         assert!(push_facts.guard.is_none());
+    }
+
+    #[test]
+    fn preserves_loop_bounds_across_non_shrinking_calls_and_invalidates_across_shrinking_calls() {
+        use crate::{ArrayGlobalId, LowerFunc, ParamSlot};
+
+        let i64_ty = ScalarType::Int(IntegerType::I64);
+        let arr = ArrayRef::Global(ArrayGlobalId::from_index(0));
+
+        // func#0: pure helper (does not shrink arrays)
+        let pure_fn = LowerFunc {
+            params: vec![],
+            local_types: vec![],
+            array_param_count: 0,
+            ret_tys: vec![],
+            value_types: vec![],
+            body: vec![],
+        };
+        // func#1: shrinking helper (calls ArrayPop)
+        let shrink_fn = LowerFunc {
+            params: vec![],
+            local_types: vec![],
+            array_param_count: 0,
+            ret_tys: vec![],
+            value_types: vec![],
+            body: vec![Stmt::ArrayPop {
+                array: arr,
+                elem_ty: i64_ty,
+                bounds: BoundsCheck::Checked,
+            }],
+        };
+        // func#2: transitively shrinking helper (calls func#1)
+        let trans_shrink_fn = LowerFunc {
+            params: vec![],
+            local_types: vec![],
+            array_param_count: 0,
+            ret_tys: vec![],
+            value_types: vec![],
+            body: vec![Stmt::CallVoid {
+                func: FuncId::from_index(1),
+                args: vec![],
+            }],
+        };
+
+        let make_loop_fn = |callee: FuncId| -> LowerFunc {
+            let i_var = Var::Local(LocalId::from_index(0));
+            let end_var = Var::Local(LocalId::from_index(1));
+            LowerFunc {
+                params: vec![ParamSlot::Scalar(LocalId::from_index(0))],
+                local_types: vec![i64_ty, i64_ty],
+                array_param_count: 0,
+                ret_tys: vec![],
+                value_types: vec![i64_ty; 9],
+                body: vec![
+                    Stmt::Def(ValueId::from_index(0), Op::ConstBits(0)),
+                    Stmt::StoreVar(i_var, ValueId::from_index(0)),
+                    Stmt::Def(ValueId::from_index(1), Op::ArrayLen(arr)),
+                    Stmt::StoreVar(end_var, ValueId::from_index(1)),
+                    Stmt::While {
+                        cond_stmts: vec![
+                            Stmt::Def(ValueId::from_index(2), Op::LoadVar(i_var)),
+                            Stmt::Def(ValueId::from_index(3), Op::LoadVar(end_var)),
+                        ],
+                        cond: Cond::Compare {
+                            rel: Relation::Less,
+                            ty: i64_ty,
+                            left: ValueId::from_index(2),
+                            right: ValueId::from_index(3),
+                        },
+                        body: vec![
+                            Stmt::CallVoid {
+                                func: callee,
+                                args: vec![],
+                            },
+                            Stmt::Def(ValueId::from_index(4), Op::LoadVar(i_var)),
+                            Stmt::Def(
+                                ValueId::from_index(5),
+                                Op::ArrayGet {
+                                    array: arr,
+                                    elem_ty: i64_ty,
+                                    index: ValueId::from_index(4),
+                                    bounds: BoundsCheck::Checked,
+                                },
+                            ),
+                            Stmt::Def(ValueId::from_index(6), Op::LoadVar(i_var)),
+                            Stmt::Def(ValueId::from_index(7), Op::ConstBits(1)),
+                            Stmt::Def(
+                                ValueId::from_index(8),
+                                Op::Binary {
+                                    op: BinOp::Add,
+                                    ty: IntegerType::I64,
+                                    left: ValueId::from_index(6),
+                                    right: ValueId::from_index(7),
+                                    overflow: crate::OverflowCheck::Proven,
+                                },
+                            ),
+                            Stmt::StoreVar(i_var, ValueId::from_index(8)),
+                        ],
+                        facts: LoopFacts::empty(),
+                    },
+                ],
+            }
+        };
+
+        let mut prog = LowerProgram {
+            enum_tables: vec![],
+            strings: vec![],
+            global_types: vec![],
+            array_count: 1,
+            funcs: vec![
+                pure_fn,
+                shrink_fn,
+                trans_shrink_fn,
+                make_loop_fn(FuncId::from_index(0)),
+                make_loop_fn(FuncId::from_index(2)),
+            ],
+            main_value_types: vec![],
+            stmts: vec![],
+        };
+        analyze_program(&mut prog);
+
+        let get_bounds = |fidx: usize| -> BoundsCheck {
+            let Stmt::While { body, .. } = &prog.funcs[fidx].body[4] else {
+                panic!("expected while");
+            };
+            let Stmt::Def(_, Op::ArrayGet { bounds, .. }) = body[2] else {
+                panic!("expected ArrayGet");
+            };
+            bounds
+        };
+        assert_eq!(get_bounds(3), BoundsCheck::Proven);
+        assert_eq!(get_bounds(4), BoundsCheck::Checked);
     }
 }

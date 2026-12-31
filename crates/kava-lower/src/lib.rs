@@ -1036,6 +1036,8 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
         funcs: Vec::new(),
     };
     let mut funcs = Vec::with_capacity(program.funcs.len());
+    let mut func_array_param_slots: Vec<Vec<Vec<ArrayParamId>>> =
+        Vec::with_capacity(program.funcs.len());
     for func in &program.funcs {
         let mut local_types: Vec<ScalarType> = Vec::new();
         let mut local_slots: Vec<Vec<LocalId>> = Vec::with_capacity(func.local_types.len());
@@ -1111,6 +1113,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
             value_types: values.iter().map(|(_, &ty)| ty).collect(),
             body,
         });
+        func_array_param_slots.push(array_param_slots);
     }
 
     let main_tables = LowerTables {
@@ -1154,5 +1157,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
     range::prove_ranges(&mut lowered);
     fold::fold_select_arith(&mut lowered);
     verify::verify(&lowered).unwrap_or_else(|e| panic!("kava-lower IR verification failed: {e}"));
+    verify::verify_soa_lockstep(&lowered, &array_global_slots, &func_array_param_slots)
+        .unwrap_or_else(|e| panic!("kava-lower SoA lockstep verification failed: {e}"));
     lowered
 }
