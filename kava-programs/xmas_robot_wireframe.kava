@@ -149,8 +149,7 @@ function build_camera(
   cam[UX] = ux;
   cam[UY] = uy;
   cam[UZ] = uz;
-  const half_fov: f64 = (FOV_DEG * PI) / FULL_FOV_DIV;
-  cam[FOCAL] = (CANVAS_W / 2.0) / (sin(half_fov) / cos(half_fov));
+  cam[FOCAL] = (CANVAS_W / 2.0) / tan((FOV_DEG * PI) / FULL_FOV_DIV);
   cam[WIDTH] = CANVAS_W;
   cam[HEIGHT] = CANVAS_H;
 }

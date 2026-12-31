@@ -129,24 +129,24 @@ var
   g123: Int64;
   g124: Int64;
 function f0(l0: Int64): Int64; forward;
-function f1(l0: Int64): Int64; forward;
-function f2(l0: Int64): Int64; forward;
-function f3(l0: Int64; l1: Int64): Int64; forward;
-function f4(l0: Int64; l1: Int64): Int64; forward;
-function f5(l0: Int64; l1: Int64; l2: Int64): Int64; forward;
-function f6(l0: Int64; l1: Int64; l2: Int64): Int64; forward;
+function f1(l0: Int64; l1: Int64): Int64; forward;
+function f2(l0: Int64; l1: Int64): Int64; forward;
+function f3(l0: Int64): Int64; forward;
+function f4(l0: Int64): Int64; forward;
+function f5(l0: Int64; l1: Int64): Int64; forward;
+function f6(l0: Int64; l1: Int64): Int64; forward;
 function f7(l0: Int64; l1: Int64; l2: Int64): Int64; forward;
-function f8(l0: Int64): Int64; forward;
-function f9(l0: Int64): Int64; forward;
+function f8(l0: Int64; l1: Int64; l2: Int64): Int64; forward;
+function f9(l0: Int64; l1: Int64; l2: Int64): Int64; forward;
 function f10(l0: Int64): Int64; forward;
-function f11(l0: Int64; l1: Int64; l2: Int64; l3: Int64): Int64; forward;
+function f11(l0: Int64): Int64; forward;
 function f12(l0: Int64): Int64; forward;
-function f13(l0: Int64; l1: Int64): Int64; forward;
-function f14(l0: Int64; l1: Int64; l2: Int64): Int64; forward;
-function f15(l0: Int64; l1: Int64; l2: Int64): Int64; forward;
-function f16(l0: Int64; l1: Int64; l2: Int64; l3: Int64): Int64; forward;
-function f17(l0: Int64; l1: Int64): Int64; forward;
-function f18(l0: Int64; l1: Int64): Int64; forward;
+function f13(l0: Int64; l1: Int64; l2: Int64; l3: Int64): Int64; forward;
+function f14(l0: Int64): Int64; forward;
+function f15(l0: Int64; l1: Int64): Int64; forward;
+function f16(l0: Int64; l1: Int64; l2: Int64): Int64; forward;
+function f17(l0: Int64; l1: Int64; l2: Int64): Int64; forward;
+function f18(l0: Int64; l1: Int64; l2: Int64; l3: Int64): Int64; forward;
 function f19(l0: Int64; l1: Int64): Int64; forward;
 function f20(l0: Int64; l1: Int64; l2: Int64): Int64; forward;
 function f21(l0: Int64; l1: Int64; l2: Int64): Int64; forward;
@@ -187,7 +187,213 @@ begin
   Exit;
 end;
 
-function f1(l0: Int64): Int64;
+function f1(l0: Int64; l1: Int64): Int64;
+var
+  t0: Int64;
+  t1: Int64;
+  t2: Int64;
+  t3: Int64;
+  t4: Int64;
+  t5: Int64;
+  t6: Int64;
+  t7: Int64;
+  t8: Int64;
+  t9: Int64;
+  t10: Int64;
+  t11: Int64;
+  t12: Int64;
+  t13: Int64;
+  t14: Int64;
+  t15: Int64;
+  t16: Int64;
+  t17: Int64;
+  t18: Int64;
+  t19: Int64;
+  t20: Int64;
+  t21: Int64;
+  t22: Int64;
+  t23: Int64;
+  t24: Int64;
+  t25: Int64;
+  t26: Int64;
+  t27: Int64;
+  t28: Int64;
+  t29: Int64;
+begin
+  Enter_call(1000, 'kava: call stack too deep'#10, 1);
+  t0 := l0;
+  t1 := l0;
+  if Not_equal_f64(t0, t1) then begin
+    t2 := Int64($0000000000000001);
+    t8 := t2;
+  end else begin
+    t3 := l1;
+    t4 := l1;
+    if Not_equal_f64(t3, t4) then begin
+      t5 := Int64($0000000000000001);
+      t7 := t5;
+    end else begin
+      t6 := Int64($0000000000000000);
+      t7 := t6;
+    end;
+    t8 := t7;
+  end;
+  t9 := Int64($0000000000000000);
+  if Not_equal_integer(t8, t9) then begin
+    t10 := l0;
+    t11 := l1;
+    t12 := Add_f64(t10, t11);
+    Leave_call;
+    Result := t12;
+    Exit;
+  end else begin
+  end;
+  t13 := l0;
+  t14 := l1;
+  if Equal_f64(t13, t14) then begin
+    t15 := l0;
+    t16 := Int64($0000000000000000);
+    if Equal_f64(t15, t16) then begin
+      t17 := Int64($3FF0000000000000);
+      t18 := l0;
+      t19 := Divide_f64(t17, t18);
+      t20 := Int64($0000000000000000);
+      if Less_f64(t19, t20) then begin
+        t21 := l0;
+        t23 := t21;
+      end else begin
+        t22 := l1;
+        t23 := t22;
+      end;
+      Leave_call;
+      Result := t23;
+      Exit;
+    end else begin
+    end;
+    t24 := l0;
+    Leave_call;
+    Result := t24;
+    Exit;
+  end else begin
+  end;
+  t25 := l0;
+  t26 := l1;
+  if Less_f64(t25, t26) then begin
+    t27 := l0;
+    t29 := t27;
+  end else begin
+    t28 := l1;
+    t29 := t28;
+  end;
+  Leave_call;
+  Result := t29;
+  Exit;
+end;
+
+function f2(l0: Int64; l1: Int64): Int64;
+var
+  t0: Int64;
+  t1: Int64;
+  t2: Int64;
+  t3: Int64;
+  t4: Int64;
+  t5: Int64;
+  t6: Int64;
+  t7: Int64;
+  t8: Int64;
+  t9: Int64;
+  t10: Int64;
+  t11: Int64;
+  t12: Int64;
+  t13: Int64;
+  t14: Int64;
+  t15: Int64;
+  t16: Int64;
+  t17: Int64;
+  t18: Int64;
+  t19: Int64;
+  t20: Int64;
+  t21: Int64;
+  t22: Int64;
+  t23: Int64;
+  t24: Int64;
+  t25: Int64;
+  t26: Int64;
+  t27: Int64;
+  t28: Int64;
+  t29: Int64;
+begin
+  Enter_call(1000, 'kava: call stack too deep'#10, 1);
+  t0 := l0;
+  t1 := l0;
+  if Not_equal_f64(t0, t1) then begin
+    t2 := Int64($0000000000000001);
+    t8 := t2;
+  end else begin
+    t3 := l1;
+    t4 := l1;
+    if Not_equal_f64(t3, t4) then begin
+      t5 := Int64($0000000000000001);
+      t7 := t5;
+    end else begin
+      t6 := Int64($0000000000000000);
+      t7 := t6;
+    end;
+    t8 := t7;
+  end;
+  t9 := Int64($0000000000000000);
+  if Not_equal_integer(t8, t9) then begin
+    t10 := l0;
+    t11 := l1;
+    t12 := Add_f64(t10, t11);
+    Leave_call;
+    Result := t12;
+    Exit;
+  end else begin
+  end;
+  t13 := l0;
+  t14 := l1;
+  if Equal_f64(t13, t14) then begin
+    t15 := l0;
+    t16 := Int64($0000000000000000);
+    if Equal_f64(t15, t16) then begin
+      t17 := Int64($3FF0000000000000);
+      t18 := l0;
+      t19 := Divide_f64(t17, t18);
+      t20 := Int64($0000000000000000);
+      if Greater_f64(t19, t20) then begin
+        t21 := l0;
+        t23 := t21;
+      end else begin
+        t22 := l1;
+        t23 := t22;
+      end;
+      Leave_call;
+      Result := t23;
+      Exit;
+    end else begin
+    end;
+    t24 := l0;
+    Leave_call;
+    Result := t24;
+    Exit;
+  end else begin
+  end;
+  t25 := l0;
+  t26 := l1;
+  if Greater_f64(t25, t26) then begin
+    t27 := l0;
+    t29 := t27;
+  end else begin
+    t28 := l1;
+    t29 := t28;
+  end;
+  Leave_call;
+  Result := t29;
+  Exit;
+end;
+
+function f3(l0: Int64): Int64;
 var
   l1: Int64;
   t0: Int64;
@@ -241,7 +447,7 @@ begin
   Exit;
 end;
 
-function f2(l0: Int64): Int64;
+function f4(l0: Int64): Int64;
 var
   l1: Int64;
   l2: Int64;
@@ -324,7 +530,7 @@ begin
   Exit;
 end;
 
-function f3(l0: Int64; l1: Int64): Int64;
+function f5(l0: Int64; l1: Int64): Int64;
 var
   l2: Int64;
   l3: Int64;
@@ -422,7 +628,7 @@ begin
   Exit;
 end;
 
-function f4(l0: Int64; l1: Int64): Int64;
+function f6(l0: Int64; l1: Int64): Int64;
 var
   l2: Int64;
   l3: Int64;
@@ -528,7 +734,7 @@ begin
   Exit;
 end;
 
-function f5(l0: Int64; l1: Int64; l2: Int64): Int64;
+function f7(l0: Int64; l1: Int64; l2: Int64): Int64;
 var
   l3: Int64;
   l4: Int64;
@@ -955,7 +1161,7 @@ begin
   Exit;
 end;
 
-function f6(l0: Int64; l1: Int64; l2: Int64): Int64;
+function f8(l0: Int64; l1: Int64; l2: Int64): Int64;
 var
   l3: Int64;
   l4: Int64;
@@ -1009,13 +1215,13 @@ begin
   t21 := Subtract_f64(t5, t17);
   t23 := Subtract_f64(t21, t14);
   t24 := l2;
-  t25 := f5(t17, t23, t24);
+  t25 := f7(t17, t23, t24);
   Leave_call;
   Result := t25;
   Exit;
 end;
 
-function f7(l0: Int64; l1: Int64; l2: Int64): Int64;
+function f9(l0: Int64; l1: Int64; l2: Int64): Int64;
 var
   l3: Int64;
   l4: Int64;
@@ -1189,7 +1395,7 @@ begin
     l19 := t79;
     t83 := Subtract_f64(t67, t79);
     t85 := Subtract_f64(t83, t76);
-    t47 := f5(t79, t85, t37);
+    t47 := f7(t79, t85, t37);
     Leave_call;
     Result := t47;
     Exit;
@@ -1197,13 +1403,13 @@ begin
   end;
   t51 := Subtract_f64(t16, t28);
   t53 := Subtract_f64(t51, t25);
-  t55 := f5(t28, t53, t37);
+  t55 := f7(t28, t53, t37);
   Leave_call;
   Result := t55;
   Exit;
 end;
 
-function f8(l0: Int64): Int64;
+function f10(l0: Int64): Int64;
 var
   l1: Int64;
   l2: Int64;
@@ -1356,13 +1562,13 @@ begin
   end;
   t18 := l0;
   t20 := Int64($0000000000000000);
-  t21 := f7(t18, t7, t20);
+  t21 := f9(t18, t7, t20);
   Leave_call;
   Result := t21;
   Exit;
 end;
 
-function f9(l0: Int64): Int64;
+function f11(l0: Int64): Int64;
 var
   l1: Int64;
   l2: Int64;
@@ -1542,13 +1748,13 @@ begin
   end;
   t19 := l0;
   t21 := Int64($0000000000000001);
-  t22 := f7(t19, t7, t21);
+  t22 := f9(t19, t7, t21);
   Leave_call;
   Result := t22;
   Exit;
 end;
 
-function f10(l0: Int64): Int64;
+function f12(l0: Int64): Int64;
 var
   l1: Int64;
   l2: Int64;
@@ -1652,7 +1858,7 @@ begin
   Exit;
 end;
 
-function f11(l0: Int64; l1: Int64; l2: Int64; l3: Int64): Int64;
+function f13(l0: Int64; l1: Int64; l2: Int64; l3: Int64): Int64;
 var
   l4: Int64;
   l5: Int64;
@@ -1790,7 +1996,7 @@ begin
   Exit;
 end;
 
-function f12(l0: Int64): Int64;
+function f14(l0: Int64): Int64;
 var
   l1: Int64;
   l2: Int64;
@@ -2602,7 +2808,7 @@ begin
   Exit;
 end;
 
-function f13(l0: Int64; l1: Int64): Int64;
+function f15(l0: Int64; l1: Int64): Int64;
 var
   l2: Int64;
   t0: Int64;
@@ -2662,7 +2868,7 @@ begin
   Exit;
 end;
 
-function f14(l0: Int64; l1: Int64; l2: Int64): Int64;
+function f16(l0: Int64; l1: Int64; l2: Int64): Int64;
 var
   t0: Int64;
   t1: Int64;
@@ -2763,7 +2969,7 @@ begin
   Exit;
 end;
 
-function f15(l0: Int64; l1: Int64; l2: Int64): Int64;
+function f17(l0: Int64; l1: Int64; l2: Int64): Int64;
 var
   t0: Int64;
   t1: Int64;
@@ -2828,7 +3034,7 @@ begin
   Exit;
 end;
 
-function f16(l0: Int64; l1: Int64; l2: Int64; l3: Int64): Int64;
+function f18(l0: Int64; l1: Int64; l2: Int64; l3: Int64): Int64;
 var
   l4: Int64;
   t0: Int64;
@@ -2902,7 +3108,7 @@ begin
       t23 := l0;
       t24 := l2;
       t25 := Int64($0000000000000000);
-      t26 := f15(t23, t24, t25);
+      t26 := f17(t23, t24, t25);
       Leave_call;
       Result := t26;
       Exit;
@@ -2912,14 +3118,14 @@ begin
   end;
   t27 := l0;
   t28 := l2;
-  t30 := f12(t2);
-  t31 := f15(t27, t28, t30);
+  t30 := f14(t2);
+  t31 := f17(t27, t28, t30);
   Leave_call;
   Result := t31;
   Exit;
 end;
 
-function f17(l0: Int64; l1: Int64): Int64;
+function f19(l0: Int64; l1: Int64): Int64;
 var
   l2: Int64;
   l3: Int64;
@@ -3015,7 +3221,7 @@ begin
   t11 := Int64($3FF0000000000000);
   if Equal_f64(t10, t11) then begin
     t12 := l0;
-    t13 := f12(t12);
+    t13 := f14(t12);
     Leave_call;
     Result := t13;
     Exit;
@@ -3026,7 +3232,7 @@ begin
   if Equal_f64(t14, t15) then begin
     t16 := l0;
     t17 := l1;
-    t18 := f13(t16, t17);
+    t18 := f15(t16, t17);
     Leave_call;
     Result := t18;
     Exit;
@@ -3076,7 +3282,7 @@ begin
   if Equal_f64(t28, t32) then begin
     t33 := l0;
     t35 := l1;
-    t36 := f14(t33, t30, t35);
+    t36 := f16(t33, t30, t35);
     Leave_call;
     Result := t36;
     Exit;
@@ -3101,96 +3307,26 @@ begin
   end;
   t45 := l0;
   t47 := l1;
-  t49 := f16(t45, t30, t47, t28);
+  t49 := f18(t45, t30, t47, t28);
   Leave_call;
   Result := t49;
   Exit;
 end;
 
-function f18(l0: Int64; l1: Int64): Int64;
-var
-  t0: Int64;
-  t1: Int64;
-  t2: Int64;
-  t3: Int64;
-  t4: Int64;
-begin
-  Enter_call(1000, 'kava: call stack too deep'#10, 1);
-  t0 := l0;
-  t1 := l1;
-  if Less_f64(t0, t1) then begin
-    t2 := l0;
-    t4 := t2;
-  end else begin
-    t3 := l1;
-    t4 := t3;
-  end;
-  Leave_call;
-  Result := t4;
-  Exit;
-end;
-
-function f19(l0: Int64; l1: Int64): Int64;
-var
-  t0: Int64;
-  t1: Int64;
-  t2: Int64;
-  t3: Int64;
-  t4: Int64;
-begin
-  Enter_call(1000, 'kava: call stack too deep'#10, 1);
-  t0 := l0;
-  t1 := l1;
-  if Greater_f64(t0, t1) then begin
-    t2 := l0;
-    t4 := t2;
-  end else begin
-    t3 := l1;
-    t4 := t3;
-  end;
-  Leave_call;
-  Result := t4;
-  Exit;
-end;
-
 function f20(l0: Int64; l1: Int64; l2: Int64): Int64;
 var
-  l3: Int64;
-  l4: Int64;
-  l5: Int64;
-  l6: Int64;
   t0: Int64;
   t1: Int64;
   t2: Int64;
   t3: Int64;
   t4: Int64;
-  t5: Int64;
-  t6: Int64;
-  t7: Int64;
-  t8: Int64;
-  t9: Int64;
-  t10: Int64;
-  t11: Int64;
-  t12: Int64;
 begin
   Enter_call(1000, 'kava: call stack too deep'#10, 1);
   t0 := l1;
   t1 := l2;
   t2 := l0;
-  l3 := t1;
-  l4 := t2;
-  if Less_f64(t1, t2) then begin
-    t3 := t1;
-  end else begin
-    t3 := t2;
-  end;
-  l5 := t0;
-  l6 := t3;
-  if Greater_f64(t0, t3) then begin
-    t4 := t0;
-  end else begin
-    t4 := t3;
-  end;
+  t3 := f1(t1, t2);
+  t4 := f2(t0, t3);
   Leave_call;
   Result := t4;
   Exit;
@@ -3198,10 +3334,6 @@ end;
 
 function f21(l0: Int64; l1: Int64; l2: Int64): Int64;
 var
-  l3: Int64;
-  l4: Int64;
-  l5: Int64;
-  l6: Int64;
   t0: Int64;
   t1: Int64;
   t2: Int64;
@@ -3214,14 +3346,6 @@ var
   t9: Int64;
   t10: Int64;
   t11: Int64;
-  t12: Int64;
-  t13: Int64;
-  t14: Int64;
-  t15: Int64;
-  t16: Int64;
-  t17: Int64;
-  t18: Int64;
-  t19: Int64;
 begin
   Enter_call(1000, 'kava: call stack too deep'#10, 1);
   t0 := l0;
@@ -3231,13 +3355,7 @@ begin
     t3 := l0;
     t4 := l2;
     t5 := Add_f64(t3, t4);
-    l3 := t2;
-    l4 := t5;
-    if Less_f64(t2, t5) then begin
-      t6 := t2;
-    end else begin
-      t6 := t5;
-    end;
+    t6 := f1(t2, t5);
     Leave_call;
     Result := t6;
     Exit;
@@ -3247,13 +3365,7 @@ begin
   t8 := l0;
   t9 := l2;
   t10 := Subtract_f64(t8, t9);
-  l5 := t7;
-  l6 := t10;
-  if Greater_f64(t7, t10) then begin
-    t11 := t7;
-  end else begin
-    t11 := t10;
-  end;
+  t11 := f2(t7, t10);
   Leave_call;
   Result := t11;
   Exit;
@@ -3269,10 +3381,10 @@ var
 begin
   Enter_call(1000, 'kava: call stack too deep'#10, 1);
   t0 := l0;
-  t1 := f8(t0);
+  t1 := f10(t0);
   t2 := l0;
-  t3 := f9(t2);
-  t4 := f17(t1, t3);
+  t3 := f11(t2);
+  t4 := f19(t1, t3);
   Leave_call;
   Result := t4;
   Exit;
@@ -3345,10 +3457,6 @@ var
   l8: Int64;
   l9: Int64;
   l10: Int64;
-  l11: Int64;
-  l12: Int64;
-  l13: Int64;
-  l14: Int64;
   t0: Int64;
   t1: Int64;
   t2: Int64;
@@ -3395,14 +3503,6 @@ var
   t43: Int64;
   t44: Int64;
   t45: Int64;
-  t46: Int64;
-  t47: Int64;
-  t48: Int64;
-  t49: Int64;
-  t50: Int64;
-  t51: Int64;
-  t52: Int64;
-  t53: Int64;
 begin
   Enter_call(1000, 'kava: call stack too deep'#10, 1);
   t0 := l1;
@@ -3450,20 +3550,8 @@ begin
   t16 := Sqrt_f64(t45);
   t18 := g58;
   t19 := Divide_f64(t1, t18);
-  l11 := t16;
-  l12 := t19;
-  if Less_f64(t16, t19) then begin
-    t20 := t16;
-  end else begin
-    t20 := t19;
-  end;
-  l13 := t12;
-  l14 := t20;
-  if Less_f64(t12, t20) then begin
-    t21 := t12;
-  end else begin
-    t21 := t20;
-  end;
+  t20 := f1(t16, t19);
+  t21 := f1(t12, t20);
   t22 := Multiply_f64(t10, t21);
   l6 := t22;
   t23 := l0;
@@ -3516,7 +3604,7 @@ begin
   t4 := l5;
   t5 := l2;
   t6 := Subtract_f64(t4, t5);
-  t7 := f17(t3, t6);
+  t7 := f19(t3, t6);
   Assign_index(a0, t0, t7, 'kava: index out of bounds'#10, 1);
   t8 := Int64($0000000000000001);
   t9 := l4;
@@ -3534,7 +3622,7 @@ begin
   t25 := Multiply_f64(t17, t17);
   t26 := Add_f64(t22, t25);
   t18 := Sqrt_f64(t26);
-  t19 := f17(t11, t18);
+  t19 := f19(t11, t18);
   Assign_index(a0, t8, t19, 'kava: index out of bounds'#10, 1);
   Leave_call;
 end;
@@ -3566,25 +3654,25 @@ var
 begin
   Enter_call(1000, 'kava: call stack too deep'#10, 1);
   t0 := l4;
-  t1 := f9(t0);
+  t1 := f11(t0);
   l5 := t1;
   t2 := Int64($0000000000000000);
   t3 := l0;
   t4 := l3;
-  t5 := f8(t4);
+  t5 := f10(t4);
   t7 := Multiply_f64(t5, t1);
   t8 := Add_f64(t3, t7);
   Assign_index(a0, t2, t8, 'kava: index out of bounds'#10, 1);
   t9 := Int64($0000000000000001);
   t10 := l1;
   t11 := l4;
-  t12 := f8(t11);
+  t12 := f10(t11);
   t13 := Add_f64(t10, t12);
   Assign_index(a0, t9, t13, 'kava: index out of bounds'#10, 1);
   t14 := Int64($0000000000000002);
   t15 := l2;
   t16 := l3;
-  t17 := f9(t16);
+  t17 := f11(t16);
   t19 := Multiply_f64(t17, t1);
   t20 := Add_f64(t15, t19);
   Assign_index(a0, t14, t20, 'kava: index out of bounds'#10, 1);
@@ -3701,9 +3789,9 @@ begin
   t1 := l2;
   t2 := Subtract_f64(t0, t1);
   l9 := t2;
-  t57 := f8(t2);
-  t59 := f9(t2);
-  t3 := f17(t57, t59);
+  t57 := f10(t2);
+  t59 := f11(t2);
+  t3 := f19(t57, t59);
   l4 := t3;
   t4 := l1;
   l5 := t4;
@@ -3732,9 +3820,9 @@ begin
     end;
     t16 := Add_f64(t9, t15);
     l11 := t16;
-    t67 := f8(t16);
-    t69 := f9(t16);
-    t17 := f17(t67, t69);
+    t67 := f10(t16);
+    t69 := f11(t16);
+    t17 := f19(t67, t69);
     l5 := t17;
     t18 := Int64($0000000000000001);
     l6 := t18;
@@ -3747,17 +3835,17 @@ begin
   t22 := l2;
   t23 := Subtract_f64(t21, t22);
   l12 := t23;
-  t71 := f8(t23);
-  t73 := f9(t23);
-  t24 := f17(t71, t73);
+  t71 := f10(t23);
+  t73 := f11(t23);
+  t24 := f19(t71, t73);
   l7 := t24;
   t25 := l5;
   t26 := l2;
   t27 := Subtract_f64(t25, t26);
   l13 := t27;
-  t75 := f8(t27);
-  t77 := f9(t27);
-  t28 := f17(t75, t77);
+  t75 := f10(t27);
+  t77 := f11(t27);
+  t28 := f19(t75, t77);
   l8 := t28;
   l14 := t24;
   t79 := Int64($0000000000000000);
@@ -3890,7 +3978,7 @@ begin
   t6 := Multiply_f64(t4, t5);
   t7 := l1;
   t8 := Add_f64(t6, t7);
-  t9 := f8(t8);
+  t9 := f10(t8);
   l2 := t9;
   t10 := Int64($4000000000000000);
   t11 := Int64($400921FB54442D18);
@@ -3903,7 +3991,7 @@ begin
   t18 := Add_f64(t16, t17);
   t19 := Int64($4000CCCCCCCCCCCD);
   t20 := Add_f64(t18, t19);
-  t21 := f8(t20);
+  t21 := f10(t20);
   l3 := t21;
   t22 := Int64($4000000000000000);
   t23 := Int64($400921FB54442D18);
@@ -3918,7 +4006,7 @@ begin
   t32 := Int64($4000CCCCCCCCCCCD);
   t33 := Multiply_f64(t31, t32);
   t34 := Add_f64(t30, t33);
-  t35 := f8(t34);
+  t35 := f10(t34);
   l4 := t35;
   t38 := Add_f64(t9, t21);
   t40 := Add_f64(t38, t35);
@@ -3970,18 +4058,6 @@ var
   l40: Int64;
   l41: Int64;
   l42: Int64;
-  l43: Int64;
-  l44: Int64;
-  l45: Int64;
-  l46: Int64;
-  l47: Int64;
-  l48: Int64;
-  l49: Int64;
-  l50: Int64;
-  l51: Int64;
-  l52: Int64;
-  l53: Int64;
-  l54: Int64;
   t0: Int64;
   t1: Int64;
   t2: Int64;
@@ -4206,30 +4282,6 @@ var
   t221: Int64;
   t222: Int64;
   t223: Int64;
-  t224: Int64;
-  t225: Int64;
-  t226: Int64;
-  t227: Int64;
-  t228: Int64;
-  t229: Int64;
-  t230: Int64;
-  t231: Int64;
-  t232: Int64;
-  t233: Int64;
-  t234: Int64;
-  t235: Int64;
-  t236: Int64;
-  t237: Int64;
-  t238: Int64;
-  t239: Int64;
-  t240: Int64;
-  t241: Int64;
-  t242: Int64;
-  t243: Int64;
-  t244: Int64;
-  t245: Int64;
-  t246: Int64;
-  t247: Int64;
 begin
   Enter_call(1000, 'kava: call stack too deep'#10, 1);
   t0 := Int64($0000000000000000);
@@ -4373,20 +4425,8 @@ begin
   t105 := Sqrt_f64(t133);
   t107 := g58;
   t108 := Divide_f64(t90, t107);
-  l21 := t105;
-  l22 := t108;
-  if Less_f64(t105, t108) then begin
-    t109 := t105;
-  end else begin
-    t109 := t108;
-  end;
-  l23 := t60;
-  l24 := t109;
-  if Less_f64(t60, t109) then begin
-    t110 := t60;
-  end else begin
-    t110 := t109;
-  end;
+  t109 := f1(t105, t108);
+  t110 := f1(t60, t109);
   t111 := Multiply_f64(t99, t110);
   l16 := t111;
   t115 := g58;
@@ -4406,69 +4446,57 @@ begin
   t75 := l7;
   t76 := g60;
   t77 := Multiply_f64(t75, t76);
-  l25 := t67;
-  l26 := t71;
-  l27 := t74;
-  l28 := t77;
-  l32 := t71;
-  t171 := Int64($0000000000000000);
-  if Less_equal_f64(t71, t171) then begin
-    t172 := Int64($0000000000000000);
-    t174 := Subtract_f64(t172, t71);
-    t143 := t174;
+  l21 := t67;
+  l22 := t71;
+  l23 := t74;
+  l24 := t77;
+  l28 := t71;
+  t163 := Int64($0000000000000000);
+  if Less_equal_f64(t71, t163) then begin
+    t164 := Int64($0000000000000000);
+    t166 := Subtract_f64(t164, t71);
+    t135 := t166;
   end else begin
-    t143 := t71;
+    t135 := t71;
   end;
-  l29 := t143;
-  t145 := Int64($0000000000000000);
-  if Greater_f64(t71, t145) then begin
-    t146 := Int64($3FF0000000000000);
-    t152 := t146;
+  l25 := t135;
+  t137 := Int64($0000000000000000);
+  if Greater_f64(t71, t137) then begin
+    t138 := Int64($3FF0000000000000);
+    t144 := t138;
   end else begin
-    t148 := Int64($0000000000000000);
-    if Less_f64(t71, t148) then begin
-      t149 := Int64($BFF0000000000000);
-      t151 := t149;
+    t140 := Int64($0000000000000000);
+    if Less_f64(t71, t140) then begin
+      t141 := Int64($BFF0000000000000);
+      t143 := t141;
     end else begin
-      t150 := Int64($0000000000000000);
-      t151 := t150;
+      t142 := Int64($0000000000000000);
+      t143 := t142;
     end;
-    t152 := t151;
+    t144 := t143;
   end;
-  l30 := t152;
-  t157 := Int64($0000000000000000);
-  l33 := t77;
-  l34 := t143;
-  l35 := t157;
-  t178 := Multiply_f64(t157, t157);
-  t179 := Int64($4000000000000000);
-  t181 := Multiply_f64(t179, t77);
-  t182 := Int64($3FE999999999999A);
-  t183 := Multiply_f64(t181, t182);
-  t185 := Multiply_f64(t183, t143);
-  t186 := Add_f64(t178, t185);
-  t158 := Sqrt_f64(t186);
+  l26 := t144;
+  t149 := Int64($0000000000000000);
+  l29 := t77;
+  l30 := t135;
+  l31 := t149;
+  t170 := Multiply_f64(t149, t149);
+  t171 := Int64($4000000000000000);
+  t173 := Multiply_f64(t171, t77);
+  t174 := Int64($3FE999999999999A);
+  t175 := Multiply_f64(t173, t174);
+  t177 := Multiply_f64(t175, t135);
+  t178 := Add_f64(t170, t177);
+  t150 := Sqrt_f64(t178);
+  t152 := g58;
+  t153 := Divide_f64(t135, t152);
+  t154 := f1(t150, t153);
+  t155 := f1(t74, t154);
+  t156 := Multiply_f64(t144, t155);
+  l27 := t156;
   t160 := g58;
-  t161 := Divide_f64(t143, t160);
-  l36 := t158;
-  l37 := t161;
-  if Less_f64(t158, t161) then begin
-    t162 := t158;
-  end else begin
-    t162 := t161;
-  end;
-  l38 := t74;
-  l39 := t162;
-  if Less_f64(t74, t162) then begin
-    t163 := t74;
-  end else begin
-    t163 := t162;
-  end;
-  t164 := Multiply_f64(t152, t163);
-  l31 := t164;
-  t168 := g58;
-  t169 := Multiply_f64(t77, t168);
-  t78 := f21(t67, t164, t169);
+  t161 := Multiply_f64(t77, t160);
+  t78 := f21(t67, t156, t161);
   Assign_index(a0, t65, t78, 'kava: index out of bounds'#10, 1);
   t79 := Int64($0000000000000005);
   t80 := Int64($0000000000000005);
@@ -4479,69 +4507,57 @@ begin
   t85 := Subtract_f64(t82, t84);
   t86 := l8;
   t87 := l9;
-  l40 := t81;
-  l41 := t85;
-  l42 := t86;
-  l43 := t87;
-  l47 := t85;
-  t224 := Int64($0000000000000000);
-  if Less_equal_f64(t85, t224) then begin
-    t225 := Int64($0000000000000000);
-    t227 := Subtract_f64(t225, t85);
-    t196 := t227;
+  l32 := t81;
+  l33 := t85;
+  l34 := t86;
+  l35 := t87;
+  l39 := t85;
+  t208 := Int64($0000000000000000);
+  if Less_equal_f64(t85, t208) then begin
+    t209 := Int64($0000000000000000);
+    t211 := Subtract_f64(t209, t85);
+    t180 := t211;
   end else begin
-    t196 := t85;
+    t180 := t85;
   end;
-  l44 := t196;
-  t198 := Int64($0000000000000000);
-  if Greater_f64(t85, t198) then begin
-    t199 := Int64($3FF0000000000000);
-    t205 := t199;
+  l36 := t180;
+  t182 := Int64($0000000000000000);
+  if Greater_f64(t85, t182) then begin
+    t183 := Int64($3FF0000000000000);
+    t189 := t183;
   end else begin
-    t201 := Int64($0000000000000000);
-    if Less_f64(t85, t201) then begin
-      t202 := Int64($BFF0000000000000);
-      t204 := t202;
+    t185 := Int64($0000000000000000);
+    if Less_f64(t85, t185) then begin
+      t186 := Int64($BFF0000000000000);
+      t188 := t186;
     end else begin
-      t203 := Int64($0000000000000000);
-      t204 := t203;
+      t187 := Int64($0000000000000000);
+      t188 := t187;
     end;
-    t205 := t204;
+    t189 := t188;
   end;
-  l45 := t205;
-  t210 := Int64($0000000000000000);
-  l48 := t87;
-  l49 := t196;
-  l50 := t210;
-  t231 := Multiply_f64(t210, t210);
-  t232 := Int64($4000000000000000);
-  t234 := Multiply_f64(t232, t87);
-  t235 := Int64($3FE999999999999A);
-  t236 := Multiply_f64(t234, t235);
-  t238 := Multiply_f64(t236, t196);
-  t239 := Add_f64(t231, t238);
-  t211 := Sqrt_f64(t239);
-  t213 := g58;
-  t214 := Divide_f64(t196, t213);
-  l51 := t211;
-  l52 := t214;
-  if Less_f64(t211, t214) then begin
-    t215 := t211;
-  end else begin
-    t215 := t214;
-  end;
-  l53 := t86;
-  l54 := t215;
-  if Less_f64(t86, t215) then begin
-    t216 := t86;
-  end else begin
-    t216 := t215;
-  end;
-  t217 := Multiply_f64(t205, t216);
-  l46 := t217;
-  t221 := g58;
-  t222 := Multiply_f64(t87, t221);
-  t88 := f21(t81, t217, t222);
+  l37 := t189;
+  t194 := Int64($0000000000000000);
+  l40 := t87;
+  l41 := t180;
+  l42 := t194;
+  t215 := Multiply_f64(t194, t194);
+  t216 := Int64($4000000000000000);
+  t218 := Multiply_f64(t216, t87);
+  t219 := Int64($3FE999999999999A);
+  t220 := Multiply_f64(t218, t219);
+  t222 := Multiply_f64(t220, t180);
+  t223 := Add_f64(t215, t222);
+  t195 := Sqrt_f64(t223);
+  t197 := g58;
+  t198 := Divide_f64(t180, t197);
+  t199 := f1(t195, t198);
+  t200 := f1(t86, t199);
+  t201 := Multiply_f64(t189, t200);
+  l38 := t201;
+  t205 := g58;
+  t206 := Multiply_f64(t87, t205);
+  t88 := f21(t81, t201, t206);
   Assign_index(a0, t79, t88, 'kava: index out of bounds'#10, 1);
   Leave_call;
 end;
@@ -5119,7 +5135,7 @@ begin
   t145 := f0(t144);
   t146 := Int64($3DDB7CDFD9D7BDBB);
   if not (Less_f64(t145, t146)) then begin
-    Diagnostic_text('kava: expect failed (line 232, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 224, column 1): got ');
     Diagnostic_f64(t145);
     Diagnostic_text(', expected < ');
     Diagnostic_f64(t146);
@@ -5134,7 +5150,7 @@ begin
   t152 := f0(t151);
   t153 := Int64($3DDB7CDFD9D7BDBB);
   if not (Less_f64(t152, t153)) then begin
-    Diagnostic_text('kava: expect failed (line 233, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 225, column 1): got ');
     Diagnostic_f64(t152);
     Diagnostic_text(', expected < ');
     Diagnostic_f64(t153);
@@ -5160,7 +5176,7 @@ begin
   g101 := t167;
   t169 := Int64($0000000000000000);
   if not (Equal_integer(t167, t169)) then begin
-    Diagnostic_text('kava: expect failed (line 243, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 235, column 1): got ');
     case t167 of
       0: Diagnostic_text('GazeCheat.Clear');
       1: Diagnostic_text('GazeCheat.Clamped');
@@ -5182,7 +5198,7 @@ begin
   t174 := f0(t173);
   t175 := Int64($3DDB7CDFD9D7BDBB);
   if not (Less_f64(t174, t175)) then begin
-    Diagnostic_text('kava: expect failed (line 244, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 236, column 1): got ');
     Diagnostic_f64(t174);
     Diagnostic_text(', expected < ');
     Diagnostic_f64(t175);
@@ -5205,7 +5221,7 @@ begin
   g103 := t183;
   t185 := Int64($0000000000000001);
   if not (Equal_integer(t183, t185)) then begin
-    Diagnostic_text('kava: expect failed (line 249, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 241, column 1): got ');
     case t183 of
       0: Diagnostic_text('GazeCheat.Clear');
       1: Diagnostic_text('GazeCheat.Clamped');
@@ -5227,7 +5243,7 @@ begin
   t190 := f0(t189);
   t191 := Int64($3DDB7CDFD9D7BDBB);
   if not (Less_f64(t190, t191)) then begin
-    Diagnostic_text('kava: expect failed (line 250, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 242, column 1): got ');
     Diagnostic_f64(t190);
     Diagnostic_text(', expected < ');
     Diagnostic_f64(t191);
@@ -5251,7 +5267,7 @@ begin
   g106 := t200;
   t202 := Int64($0000000000000002);
   if not (Equal_integer(t200, t202)) then begin
-    Diagnostic_text('kava: expect failed (line 256, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 248, column 1): got ');
     case t200 of
       0: Diagnostic_text('GazeCheat.Clear');
       1: Diagnostic_text('GazeCheat.Clamped');
@@ -5273,7 +5289,7 @@ begin
   t207 := f0(t206);
   t208 := Int64($3DDB7CDFD9D7BDBB);
   if not (Less_f64(t207, t208)) then begin
-    Diagnostic_text('kava: expect failed (line 257, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 249, column 1): got ');
     Diagnostic_f64(t207);
     Diagnostic_text(', expected < ');
     Diagnostic_f64(t208);
@@ -5351,7 +5367,7 @@ begin
     t256 := g111;
     t258 := Add_f64(t256, t252);
     if not (Less_equal_f64(t255, t258)) then begin
-      Diagnostic_text('kava: expect failed (line 282, column 3): got ');
+      Diagnostic_text('kava: expect failed (line 274, column 3): got ');
       Diagnostic_f64(t255);
       Diagnostic_text(', expected <= ');
       Diagnostic_f64(t258);
@@ -5363,7 +5379,7 @@ begin
     t261 := g110;
     t263 := Subtract_f64(t261, t253);
     if not (Greater_equal_f64(t260, t263)) then begin
-      Diagnostic_text('kava: expect failed (line 283, column 3): got ');
+      Diagnostic_text('kava: expect failed (line 275, column 3): got ');
       Diagnostic_f64(t260);
       Diagnostic_text(', expected >= ');
       Diagnostic_f64(t263);
@@ -5396,7 +5412,7 @@ begin
   t279 := Int64($3DDB7CDFD9D7BDBB);
   t280 := Add_f64(t278, t279);
   if not (Less_equal_f64(t275, t280)) then begin
-    Diagnostic_text('kava: expect failed (line 290, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 282, column 1): got ');
     Diagnostic_f64(t275);
     Diagnostic_text(', expected <= ');
     Diagnostic_f64(t280);
@@ -5410,7 +5426,7 @@ begin
   t285 := f0(t284);
   t286 := Int64($3F1A36E2EB1C432D);
   if not (Less_f64(t285, t286)) then begin
-    Diagnostic_text('kava: expect failed (line 291, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 283, column 1): got ');
     Diagnostic_f64(t285);
     Diagnostic_text(', expected < ');
     Diagnostic_f64(t286);
@@ -5424,7 +5440,7 @@ begin
   t291 := f0(t290);
   t292 := Int64($3F1A36E2EB1C432D);
   if not (Less_f64(t291, t292)) then begin
-    Diagnostic_text('kava: expect failed (line 292, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 284, column 1): got ');
     Diagnostic_f64(t291);
     Diagnostic_text(', expected < ');
     Diagnostic_f64(t292);
@@ -5438,7 +5454,7 @@ begin
   t297 := f0(t296);
   t298 := Int64($3F1A36E2EB1C432D);
   if not (Less_f64(t297, t298)) then begin
-    Diagnostic_text('kava: expect failed (line 293, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 285, column 1): got ');
     Diagnostic_f64(t297);
     Diagnostic_text(', expected < ');
     Diagnostic_f64(t298);
@@ -5468,7 +5484,7 @@ begin
   t313 := g122;
   t314 := Int64($BFF0000000000000);
   if not (Greater_equal_f64(t313, t314)) then begin
-    Diagnostic_text('kava: expect failed (line 303, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 295, column 1): got ');
     Diagnostic_f64(t313);
     Diagnostic_text(', expected >= ');
     Diagnostic_f64(t314);
@@ -5478,7 +5494,7 @@ begin
   t315 := g122;
   t316 := Int64($3FF0000000000000);
   if not (Less_equal_f64(t315, t316)) then begin
-    Diagnostic_text('kava: expect failed (line 304, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 296, column 1): got ');
     Diagnostic_f64(t315);
     Diagnostic_text(', expected <= ');
     Diagnostic_f64(t316);
@@ -5487,7 +5503,7 @@ begin
   end;
   t318 := Int64($BFF0000000000000);
   if not (Greater_equal_f64(t312, t318)) then begin
-    Diagnostic_text('kava: expect failed (line 305, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 297, column 1): got ');
     Diagnostic_f64(t312);
     Diagnostic_text(', expected >= ');
     Diagnostic_f64(t318);
@@ -5496,7 +5512,7 @@ begin
   end;
   t320 := Int64($3FF0000000000000);
   if not (Less_equal_f64(t312, t320)) then begin
-    Diagnostic_text('kava: expect failed (line 306, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 298, column 1): got ');
     Diagnostic_f64(t312);
     Diagnostic_text(', expected <= ');
     Diagnostic_f64(t320);

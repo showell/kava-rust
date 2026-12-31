@@ -214,32 +214,33 @@ function f7(l0: Int64; l1: Int64; l2: Int64): Int64; forward;
 function f8(l0: Int64): Int64; forward;
 function f9(l0: Int64): Int64; forward;
 function f10(l0: Int64): Int64; forward;
-function f11(l0: Int64; l1: Int64; l2: Int64; l3: Int64): Int64; forward;
-function f12(l0: Int64): Int64; forward;
-function f13(l0: Int64; l1: Int64): Int64; forward;
-function f14(l0: Int64; l1: Int64; l2: Int64): Int64; forward;
+function f11(l0: Int64): Int64; forward;
+function f12(l0: Int64; l1: Int64; l2: Int64; l3: Int64): Int64; forward;
+function f13(l0: Int64): Int64; forward;
+function f14(l0: Int64; l1: Int64): Int64; forward;
 function f15(l0: Int64; l1: Int64; l2: Int64): Int64; forward;
-function f16(l0: Int64; l1: Int64; l2: Int64; l3: Int64): Int64; forward;
-function f17(l0: Int64; l1: Int64): Int64; forward;
-function f18(l0: Int64): Int64; forward;
+function f16(l0: Int64; l1: Int64; l2: Int64): Int64; forward;
+function f17(l0: Int64; l1: Int64; l2: Int64; l3: Int64): Int64; forward;
+function f18(l0: Int64; l1: Int64): Int64; forward;
 function f19(l0: Int64): Int64; forward;
 function f20(l0: Int64): Int64; forward;
 function f21(l0: Int64): Int64; forward;
 function f22(l0: Int64): Int64; forward;
-function f23(l0: Int64; l1: Int64; l2: Int64): Int64; forward;
-function f24(l0: Int64; l1: Int64): Int64; forward;
-function f25(l0: Int64; l1: Int64; l2: Int64): Int64; forward;
-function f26(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64): Int64; forward;
-function f27(l0: Int64): Int64; forward;
+function f23(l0: Int64): Int64; forward;
+function f24(l0: Int64; l1: Int64; l2: Int64): Int64; forward;
+function f25(l0: Int64; l1: Int64): Int64; forward;
+function f26(l0: Int64; l1: Int64; l2: Int64): Int64; forward;
+function f27(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64): Int64; forward;
 function f28(l0: Int64): Int64; forward;
-procedure f29(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; a0: Int64); forward;
-procedure f30(a0: Int64; l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64); forward;
-procedure f31(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; a0: Int64); forward;
-procedure f32(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; a0: Int64); forward;
-procedure f33(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; a0: Int64); forward;
-procedure f34(a0: Int64; a1: Int64; a2: Int64; a3: Int64; a4: Int64; a5: Int64); forward;
-procedure f35(l0: Int64; l1: Int64; l2: Int64; l3: Int64; a0: Int64); forward;
-procedure f36(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; a0: Int64); forward;
+function f29(l0: Int64): Int64; forward;
+procedure f30(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; a0: Int64); forward;
+procedure f31(a0: Int64; l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64); forward;
+procedure f32(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; a0: Int64); forward;
+procedure f33(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; a0: Int64); forward;
+procedure f34(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; a0: Int64); forward;
+procedure f35(a0: Int64; a1: Int64; a2: Int64; a3: Int64; a4: Int64; a5: Int64); forward;
+procedure f36(l0: Int64; l1: Int64; l2: Int64; l3: Int64; a0: Int64); forward;
+procedure f37(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; a0: Int64); forward;
 
 function f0(l0: Int64): Int64;
 var
@@ -1631,6 +1632,25 @@ end;
 
 function f10(l0: Int64): Int64;
 var
+  t0: Int64;
+  t1: Int64;
+  t2: Int64;
+  t3: Int64;
+  t4: Int64;
+begin
+  Enter_call(1000, 'kava: call stack too deep'#10, 1);
+  t0 := l0;
+  t1 := f8(t0);
+  t2 := l0;
+  t3 := f9(t2);
+  t4 := Divide_f64(t1, t3);
+  Leave_call;
+  Result := t4;
+  Exit;
+end;
+
+function f11(l0: Int64): Int64;
+var
   l1: Int64;
   l2: Int64;
   l3: Int64;
@@ -1733,7 +1753,7 @@ begin
   Exit;
 end;
 
-function f11(l0: Int64; l1: Int64; l2: Int64; l3: Int64): Int64;
+function f12(l0: Int64; l1: Int64; l2: Int64; l3: Int64): Int64;
 var
   l4: Int64;
   l5: Int64;
@@ -1871,7 +1891,7 @@ begin
   Exit;
 end;
 
-function f12(l0: Int64): Int64;
+function f13(l0: Int64): Int64;
 var
   l1: Int64;
   l2: Int64;
@@ -2683,7 +2703,7 @@ begin
   Exit;
 end;
 
-function f13(l0: Int64; l1: Int64): Int64;
+function f14(l0: Int64; l1: Int64): Int64;
 var
   l2: Int64;
   t0: Int64;
@@ -2743,7 +2763,7 @@ begin
   Exit;
 end;
 
-function f14(l0: Int64; l1: Int64; l2: Int64): Int64;
+function f15(l0: Int64; l1: Int64; l2: Int64): Int64;
 var
   t0: Int64;
   t1: Int64;
@@ -2844,7 +2864,7 @@ begin
   Exit;
 end;
 
-function f15(l0: Int64; l1: Int64; l2: Int64): Int64;
+function f16(l0: Int64; l1: Int64; l2: Int64): Int64;
 var
   t0: Int64;
   t1: Int64;
@@ -2909,7 +2929,7 @@ begin
   Exit;
 end;
 
-function f16(l0: Int64; l1: Int64; l2: Int64; l3: Int64): Int64;
+function f17(l0: Int64; l1: Int64; l2: Int64; l3: Int64): Int64;
 var
   l4: Int64;
   t0: Int64;
@@ -2983,7 +3003,7 @@ begin
       t23 := l0;
       t24 := l2;
       t25 := Int64($0000000000000000);
-      t26 := f15(t23, t24, t25);
+      t26 := f16(t23, t24, t25);
       Leave_call;
       Result := t26;
       Exit;
@@ -2993,14 +3013,14 @@ begin
   end;
   t27 := l0;
   t28 := l2;
-  t30 := f12(t2);
-  t31 := f15(t27, t28, t30);
+  t30 := f13(t2);
+  t31 := f16(t27, t28, t30);
   Leave_call;
   Result := t31;
   Exit;
 end;
 
-function f17(l0: Int64; l1: Int64): Int64;
+function f18(l0: Int64; l1: Int64): Int64;
 var
   l2: Int64;
   l3: Int64;
@@ -3096,7 +3116,7 @@ begin
   t11 := Int64($3FF0000000000000);
   if Equal_f64(t10, t11) then begin
     t12 := l0;
-    t13 := f12(t12);
+    t13 := f13(t12);
     Leave_call;
     Result := t13;
     Exit;
@@ -3107,7 +3127,7 @@ begin
   if Equal_f64(t14, t15) then begin
     t16 := l0;
     t17 := l1;
-    t18 := f13(t16, t17);
+    t18 := f14(t16, t17);
     Leave_call;
     Result := t18;
     Exit;
@@ -3157,7 +3177,7 @@ begin
   if Equal_f64(t28, t32) then begin
     t33 := l0;
     t35 := l1;
-    t36 := f14(t33, t30, t35);
+    t36 := f15(t33, t30, t35);
     Leave_call;
     Result := t36;
     Exit;
@@ -3182,13 +3202,13 @@ begin
   end;
   t45 := l0;
   t47 := l1;
-  t49 := f16(t45, t30, t47, t28);
+  t49 := f17(t45, t30, t47, t28);
   Leave_call;
   Result := t49;
   Exit;
 end;
 
-function f18(l0: Int64): Int64;
+function f19(l0: Int64): Int64;
 var
   l1: Int64;
   l2: Int64;
@@ -3285,7 +3305,7 @@ begin
   Exit;
 end;
 
-function f19(l0: Int64): Int64;
+function f20(l0: Int64): Int64;
 var
   l1: Int64;
   l2: Int64;
@@ -3399,7 +3419,7 @@ begin
   Exit;
 end;
 
-function f20(l0: Int64): Int64;
+function f21(l0: Int64): Int64;
 var
   l1: Int64;
   l2: Int64;
@@ -3530,7 +3550,7 @@ begin
   Exit;
 end;
 
-function f21(l0: Int64): Int64;
+function f22(l0: Int64): Int64;
 var
   l1: Int64;
   l2: Int64;
@@ -3687,7 +3707,7 @@ begin
   Exit;
 end;
 
-function f22(l0: Int64): Int64;
+function f23(l0: Int64): Int64;
 var
   l1: Int64;
   l2: Int64;
@@ -4187,7 +4207,7 @@ begin
   Exit;
 end;
 
-function f23(l0: Int64; l1: Int64; l2: Int64): Int64;
+function f24(l0: Int64; l1: Int64; l2: Int64): Int64;
 var
   t0: Int64;
   t1: Int64;
@@ -4222,7 +4242,7 @@ begin
   Exit;
 end;
 
-function f24(l0: Int64; l1: Int64): Int64;
+function f25(l0: Int64; l1: Int64): Int64;
 var
   t0: Int64;
   t1: Int64;
@@ -4247,7 +4267,7 @@ begin
   Exit;
 end;
 
-function f25(l0: Int64; l1: Int64; l2: Int64): Int64;
+function f26(l0: Int64; l1: Int64; l2: Int64): Int64;
 var
   t0: Int64;
   t1: Int64;
@@ -4280,7 +4300,7 @@ begin
   Exit;
 end;
 
-function f26(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64): Int64;
+function f27(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64): Int64;
 var
   t0: Int64;
   t1: Int64;
@@ -4311,7 +4331,7 @@ begin
   Exit;
 end;
 
-function f27(l0: Int64): Int64;
+function f28(l0: Int64): Int64;
 var
   t0: Int64;
   t1: Int64;
@@ -4338,7 +4358,7 @@ begin
   Exit;
 end;
 
-function f28(l0: Int64): Int64;
+function f29(l0: Int64): Int64;
 var
   l1: Int64;
   l2: Int64;
@@ -4390,7 +4410,7 @@ begin
   Exit;
 end;
 
-procedure f29(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; a0: Int64);
+procedure f30(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; a0: Int64);
 var
   l6: Int64;
   l7: Int64;
@@ -4539,15 +4559,15 @@ begin
   t7 := l2;
   t8 := Subtract_f64(t6, t7);
   l8 := t8;
-  l21 := t2;
-  l22 := t5;
-  l23 := t8;
-  t97 := Multiply_f64(t2, t2);
-  t100 := Multiply_f64(t5, t5);
+  l20 := t2;
+  l21 := t5;
+  l22 := t8;
+  t93 := Multiply_f64(t2, t2);
+  t96 := Multiply_f64(t5, t5);
+  t97 := Add_f64(t93, t96);
+  t100 := Multiply_f64(t8, t8);
   t101 := Add_f64(t97, t100);
-  t104 := Multiply_f64(t8, t8);
-  t105 := Add_f64(t101, t104);
-  t12 := Sqrt_f64(t105);
+  t12 := Sqrt_f64(t101);
   l9 := t12;
   t15 := Divide_f64(t2, t12);
   l10 := t15;
@@ -4556,12 +4576,12 @@ begin
   t21 := Divide_f64(t8, t12);
   l12 := t21;
   t24 := Negate_f64(t15);
-  l24 := t21;
-  l25 := t24;
-  t108 := Multiply_f64(t21, t21);
-  t111 := Multiply_f64(t24, t24);
-  t112 := Add_f64(t108, t111);
-  t25 := Sqrt_f64(t112);
+  l23 := t21;
+  l24 := t24;
+  t104 := Multiply_f64(t21, t21);
+  t107 := Multiply_f64(t24, t24);
+  t108 := Add_f64(t104, t107);
+  t25 := Sqrt_f64(t108);
   l13 := t25;
   t27 := Int64($0000000000000000);
   if Greater_f64(t25, t27) then begin
@@ -4613,31 +4633,31 @@ begin
   Assign_index(a0, t72, t47, 'kava: index out of bounds'#10, 1);
   t74 := Int64($000000000000000B);
   Assign_index(a0, t74, t51, 'kava: index out of bounds'#10, 1);
-  t76 := Int64($4043000000000000);
-  t77 := Int64($400921FB54442D18);
-  t78 := Multiply_f64(t76, t77);
-  t79 := Int64($4076800000000000);
-  t80 := Divide_f64(t78, t79);
-  l20 := t80;
-  t81 := Int64($000000000000000C);
-  t82 := Int64($4079000000000000);
-  t83 := Int64($4000000000000000);
+  t76 := Int64($000000000000000C);
+  t77 := Int64($4079000000000000);
+  t78 := Int64($4000000000000000);
+  t79 := Divide_f64(t77, t78);
+  t80 := Int64($4043000000000000);
+  t81 := Int64($400921FB54442D18);
+  t82 := Multiply_f64(t80, t81);
+  t83 := Int64($4076800000000000);
   t84 := Divide_f64(t82, t83);
-  t86 := f8(t80);
-  t88 := f9(t80);
-  t89 := Divide_f64(t86, t88);
-  t90 := Divide_f64(t84, t89);
-  Assign_index(a0, t81, t90, 'kava: index out of bounds'#10, 1);
-  t91 := Int64($000000000000000D);
-  t92 := Int64($4079000000000000);
-  Assign_index(a0, t91, t92, 'kava: index out of bounds'#10, 1);
-  t93 := Int64($000000000000000E);
-  t94 := Int64($4079000000000000);
-  Assign_index(a0, t93, t94, 'kava: index out of bounds'#10, 1);
+  l25 := t84;
+  t110 := f8(t84);
+  t112 := f9(t84);
+  t85 := Divide_f64(t110, t112);
+  t86 := Divide_f64(t79, t85);
+  Assign_index(a0, t76, t86, 'kava: index out of bounds'#10, 1);
+  t87 := Int64($000000000000000D);
+  t88 := Int64($4079000000000000);
+  Assign_index(a0, t87, t88, 'kava: index out of bounds'#10, 1);
+  t89 := Int64($000000000000000E);
+  t90 := Int64($4079000000000000);
+  Assign_index(a0, t89, t90, 'kava: index out of bounds'#10, 1);
   Leave_call;
 end;
 
-procedure f30(a0: Int64; l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64);
+procedure f31(a0: Int64; l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64);
 var
   l6: Int64;
   l7: Int64;
@@ -5093,7 +5113,7 @@ begin
   Leave_call;
 end;
 
-procedure f31(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; a0: Int64);
+procedure f32(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; a0: Int64);
 var
   l7: Int64;
   l8: Int64;
@@ -5277,7 +5297,7 @@ begin
   Leave_call;
 end;
 
-procedure f32(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; a0: Int64);
+procedure f33(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; a0: Int64);
 var
   l8: Int64;
   l9: Int64;
@@ -5371,11 +5391,11 @@ begin
   t40 := l7;
   t41 := Int64($0000000000000001);
   t42 := a0;
-  f31(t19, t20, t21, t30, t39, t40, t41, t42);
+  f32(t19, t20, t21, t30, t39, t40, t41, t42);
   Leave_call;
 end;
 
-procedure f33(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; a0: Int64);
+procedure f34(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; a0: Int64);
 var
   l10: Int64;
   l11: Int64;
@@ -5514,11 +5534,11 @@ begin
   t64 := Add_f64(t60, t63);
   t65 := Int64($0000000000000001);
   t66 := a0;
-  f31(t43, t44, t45, t54, t57, t64, t65, t66);
+  f32(t43, t44, t45, t54, t57, t64, t65, t66);
   Leave_call;
 end;
 
-procedure f34(a0: Int64; a1: Int64; a2: Int64; a3: Int64; a4: Int64; a5: Int64);
+procedure f35(a0: Int64; a1: Int64; a2: Int64; a3: Int64; a4: Int64; a5: Int64);
 var
   l0: Int64;
   l1: Int64;
@@ -5570,7 +5590,7 @@ begin
     t16 := Index(a1, t7, 'kava: index out of bounds'#10, 1);
     t18 := Index(a2, t7, 'kava: index out of bounds'#10, 1);
     t20 := Index(a3, t7, 'kava: index out of bounds'#10, 1);
-    f30(t8, t10, t12, t14, t16, t18, t20);
+    f31(t8, t10, t12, t14, t16, t18, t20);
     t21 := l0;
     t22 := Int64($0000000000000001);
     t23 := Add_i64(t21, t22, 'kava: i64 overflow'#10, 1);
@@ -5579,7 +5599,7 @@ begin
   Leave_call;
 end;
 
-procedure f35(l0: Int64; l1: Int64; l2: Int64; l3: Int64; a0: Int64);
+procedure f36(l0: Int64; l1: Int64; l2: Int64; l3: Int64; a0: Int64);
 var
   l4: Int64;
   l5: Int64;
@@ -5731,12 +5751,12 @@ begin
   t48 := Divide_f64(t42, t47);
   t49 := Int64($BFF0000000000000);
   t50 := Int64($3FF0000000000000);
-  t51 := f23(t48, t49, t50);
+  t51 := f24(t48, t49, t50);
   l8 := t51;
   t52 := l5;
   t53 := l4;
-  t54 := f17(t52, t53);
-  t56 := f22(t51);
+  t54 := f18(t52, t53);
+  t56 := f23(t51);
   t57 := Subtract_f64(t54, t56);
   l9 := t57;
   t58 := Int64($0000000000000000);
@@ -5758,7 +5778,7 @@ begin
   Leave_call;
 end;
 
-procedure f36(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; a0: Int64);
+procedure f37(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; a0: Int64);
 var
   l9: Int64;
   l10: Int64;
@@ -7634,7 +7654,7 @@ begin
   t156 := Int64($0000000000000000);
   t158 := Int64($0000000000000000);
   t159 := Int64($0000000000000000);
-  f29(t149, t150, t151, t156, t152, t158, t159);
+  f30(t149, t150, t151, t156, t152, t158, t159);
   t160 := Int64($0000000000000001);
   t161 := Int64($3FF0000000000000);
   Draw_stroke(t160, t161);
@@ -7665,7 +7685,7 @@ begin
     t181 := Negate_f64(t180);
     t183 := Int64($0000000000000000);
     t184 := g135;
-    f30(t177, t176, t179, t181, t176, t183, t184);
+    f31(t177, t176, t179, t181, t176, t183, t184);
     t185 := Int64($0000000000000000);
     t186 := g135;
     t187 := Negate_f64(t186);
@@ -7674,7 +7694,7 @@ begin
     t190 := g135;
     t191 := Int64($0000000000000000);
     t192 := g137;
-    f30(t185, t187, t188, t189, t190, t191, t192);
+    f31(t185, t187, t188, t189, t190, t191, t192);
     t193 := g136;
     t194 := Int64($0000000000000001);
     t195 := Add_i64(t193, t194, 'kava: i64 overflow'#10, 1);
@@ -7697,12 +7717,12 @@ begin
   t205 := Multiply_f64(t203, t204);
   t206 := Divide_f64(t201, t205);
   g144 := t206;
-  t208 := f28(t206);
+  t208 := f29(t206);
   g145 := t208;
   t209 := g144;
   t210 := Int64($3FE0000000000000);
   t211 := Add_f64(t209, t210);
-  t212 := f28(t211);
+  t212 := f29(t211);
   g146 := t212;
   t213 := g145;
   t214 := Int64($3FE0000000000000);
@@ -7748,7 +7768,7 @@ begin
     t243 := Negate_f64(t242);
     t244 := Int64($3FE0000000000000);
     t245 := Multiply_f64(t243, t244);
-    t247 := f27(t221);
+    t247 := f28(t221);
     t248 := Int64($403A000000000000);
     t249 := Multiply_f64(t247, t248);
     t250 := Add_f64(t245, t249);
@@ -7789,7 +7809,7 @@ begin
     t275 := Int64($3FE0000000000000);
     t276 := Multiply_f64(t274, t275);
     t277 := g148;
-    t278 := f27(t277);
+    t278 := f28(t277);
     t279 := Int64($403A000000000000);
     t280 := Multiply_f64(t278, t279);
     t281 := Add_f64(t276, t280);
@@ -7878,7 +7898,7 @@ begin
   t348 := Multiply_f64(t346, t347);
   t349 := Int64($0000000000000000);
   t350 := Int64($0000000000000001);
-  f32(t340, t341, t342, t343, t344, t345, t348, t349, t350);
+  f33(t340, t341, t342, t343, t344, t345, t348, t349, t350);
   t351 := g138;
   t352 := g140;
   t353 := g154;
@@ -7890,7 +7910,7 @@ begin
   t359 := Multiply_f64(t357, t358);
   t360 := Int64($3FF0000000000000);
   t361 := Int64($0000000000000002);
-  f32(t351, t352, t353, t354, t355, t356, t359, t360, t361);
+  f33(t351, t352, t353, t354, t355, t356, t359, t360, t361);
   t362 := Int64($0000000000000000);
   t363 := Index(Int64($0000000000000002), t362, 'kava: index out of bounds'#10, 1);
   t364 := Int64($0000000000000000);
@@ -7921,7 +7941,7 @@ begin
   t389 := Int64($0000000000000002);
   t390 := Index(Int64($0000000000000001), t389, 'kava: index out of bounds'#10, 1);
   t391 := Subtract_f64(t388, t390);
-  t392 := f26(t366, t371, t376, t383, t387, t391);
+  t392 := f27(t366, t371, t376, t383, t387, t391);
   g162 := t392;
   t394 := Int64($0000000000000000);
   if Greater_f64(t392, t394) then begin
@@ -7953,7 +7973,7 @@ begin
   t410 := g149;
   t411 := g150;
   t412 := Int64($0000000000000006);
-  f35(t408, t409, t410, t411, t412);
+  f36(t408, t409, t410, t411, t412);
   t413 := g138;
   t414 := g140;
   t415 := g154;
@@ -7963,7 +7983,7 @@ begin
   t419 := Negate_f64(t418);
   t420 := Int64($0000000000000000);
   t421 := Int64($0000000000000001);
-  f31(t413, t414, t415, t416, t417, t419, t420, t421);
+  f32(t413, t414, t415, t416, t417, t419, t420, t421);
   t422 := g138;
   t423 := g140;
   t424 := g154;
@@ -7977,7 +7997,7 @@ begin
   t432 := Multiply_f64(t430, t431);
   t433 := Int64($0000000000000000);
   t434 := Int64($0000000000000002);
-  f31(t422, t423, t424, t426, t428, t432, t433, t434);
+  f32(t422, t423, t424, t426, t428, t432, t433, t434);
   t435 := g138;
   t436 := g140;
   t437 := g154;
@@ -7989,7 +8009,7 @@ begin
   t443 := Negate_f64(t442);
   t444 := Int64($0000000000000000);
   t445 := Int64($0000000000000003);
-  f31(t435, t436, t437, t438, t439, t443, t444, t445);
+  f32(t435, t436, t437, t438, t439, t443, t444, t445);
   t446 := Int64($0000000000000000);
   t447 := Int64($0000000000000000);
   t448 := Index(Int64($0000000000000001), t447, 'kava: index out of bounds'#10, 1);
@@ -8003,7 +8023,7 @@ begin
   t456 := Index(Int64($0000000000000002), t455, 'kava: index out of bounds'#10, 1);
   t457 := Int64($0000000000000002);
   t458 := Index(Int64($0000000000000002), t457, 'kava: index out of bounds'#10, 1);
-  f30(t446, t448, t450, t452, t454, t456, t458);
+  f31(t446, t448, t450, t452, t454, t456, t458);
   t459 := Int64($0000000000000000);
   t460 := Int64($0000000000000000);
   t461 := Index(Int64($0000000000000002), t460, 'kava: index out of bounds'#10, 1);
@@ -8017,7 +8037,7 @@ begin
   t469 := Index(Int64($0000000000000003), t468, 'kava: index out of bounds'#10, 1);
   t470 := Int64($0000000000000002);
   t471 := Index(Int64($0000000000000003), t470, 'kava: index out of bounds'#10, 1);
-  f30(t459, t461, t463, t465, t467, t469, t471);
+  f31(t459, t461, t463, t465, t467, t469, t471);
   t472 := Int64($0000000000000004);
   t473 := Int64($4014000000000000);
   Draw_stroke(t472, t473);
@@ -8036,7 +8056,7 @@ begin
   t486 := Negate_f64(t485);
   t487 := Int64($0000000000000000);
   t488 := Int64($0000000000000004);
-  f31(t474, t475, t476, t481, t482, t486, t487, t488);
+  f32(t474, t475, t476, t481, t482, t486, t487, t488);
   t489 := g138;
   t490 := g140;
   t491 := g154;
@@ -8052,7 +8072,7 @@ begin
   t501 := Negate_f64(t500);
   t502 := Int64($0000000000000000);
   t503 := Int64($0000000000000005);
-  f31(t489, t490, t491, t496, t497, t501, t502, t503);
+  f32(t489, t490, t491, t496, t497, t501, t502, t503);
   t504 := Int64($0000000000000000);
   t505 := Int64($0000000000000000);
   t506 := Index(Int64($0000000000000004), t505, 'kava: index out of bounds'#10, 1);
@@ -8066,7 +8086,7 @@ begin
   t514 := Index(Int64($0000000000000005), t513, 'kava: index out of bounds'#10, 1);
   t515 := Int64($0000000000000002);
   t516 := Index(Int64($0000000000000005), t515, 'kava: index out of bounds'#10, 1);
-  f30(t504, t506, t508, t510, t512, t514, t516);
+  f31(t504, t506, t508, t510, t512, t514, t516);
   t517 := g164;
   t518 := Int64($4018000000000000);
   Draw_stroke(t517, t518);
@@ -8075,7 +8095,7 @@ begin
   t521 := g151;
   t522 := g152;
   t523 := Int64($0000000000000006);
-  f35(t519, t520, t521, t522, t523);
+  f36(t519, t520, t521, t522, t523);
   t524 := g138;
   t525 := g140;
   t526 := g154;
@@ -8084,7 +8104,7 @@ begin
   t529 := Int64($4020000000000000);
   t530 := Int64($0000000000000000);
   t531 := Int64($0000000000000001);
-  f31(t524, t525, t526, t527, t528, t529, t530, t531);
+  f32(t524, t525, t526, t527, t528, t529, t530, t531);
   t532 := g138;
   t533 := g140;
   t534 := g154;
@@ -8097,7 +8117,7 @@ begin
   t541 := Multiply_f64(t539, t540);
   t542 := Int64($0000000000000000);
   t543 := Int64($0000000000000002);
-  f31(t532, t533, t534, t536, t538, t541, t542, t543);
+  f32(t532, t533, t534, t536, t538, t541, t542, t543);
   t544 := g138;
   t545 := g140;
   t546 := g154;
@@ -8108,7 +8128,7 @@ begin
   t551 := Add_f64(t549, t550);
   t552 := Int64($0000000000000000);
   t553 := Int64($0000000000000003);
-  f31(t544, t545, t546, t547, t548, t551, t552, t553);
+  f32(t544, t545, t546, t547, t548, t551, t552, t553);
   t554 := Int64($0000000000000000);
   t555 := Int64($0000000000000000);
   t556 := Index(Int64($0000000000000001), t555, 'kava: index out of bounds'#10, 1);
@@ -8122,7 +8142,7 @@ begin
   t564 := Index(Int64($0000000000000002), t563, 'kava: index out of bounds'#10, 1);
   t565 := Int64($0000000000000002);
   t566 := Index(Int64($0000000000000002), t565, 'kava: index out of bounds'#10, 1);
-  f30(t554, t556, t558, t560, t562, t564, t566);
+  f31(t554, t556, t558, t560, t562, t564, t566);
   t567 := Int64($0000000000000000);
   t568 := Int64($0000000000000000);
   t569 := Index(Int64($0000000000000002), t568, 'kava: index out of bounds'#10, 1);
@@ -8136,7 +8156,7 @@ begin
   t577 := Index(Int64($0000000000000003), t576, 'kava: index out of bounds'#10, 1);
   t578 := Int64($0000000000000002);
   t579 := Index(Int64($0000000000000003), t578, 'kava: index out of bounds'#10, 1);
-  f30(t567, t569, t571, t573, t575, t577, t579);
+  f31(t567, t569, t571, t573, t575, t577, t579);
   t580 := Int64($0000000000000004);
   t581 := Int64($4014000000000000);
   Draw_stroke(t580, t581);
@@ -8154,7 +8174,7 @@ begin
   t593 := Add_f64(t591, t592);
   t594 := Int64($0000000000000000);
   t595 := Int64($0000000000000004);
-  f31(t582, t583, t584, t589, t590, t593, t594, t595);
+  f32(t582, t583, t584, t589, t590, t593, t594, t595);
   t596 := g138;
   t597 := g140;
   t598 := g154;
@@ -8169,7 +8189,7 @@ begin
   t607 := Add_f64(t605, t606);
   t608 := Int64($0000000000000000);
   t609 := Int64($0000000000000005);
-  f31(t596, t597, t598, t603, t604, t607, t608, t609);
+  f32(t596, t597, t598, t603, t604, t607, t608, t609);
   t610 := Int64($0000000000000000);
   t611 := Int64($0000000000000000);
   t612 := Index(Int64($0000000000000004), t611, 'kava: index out of bounds'#10, 1);
@@ -8183,7 +8203,7 @@ begin
   t620 := Index(Int64($0000000000000005), t619, 'kava: index out of bounds'#10, 1);
   t621 := Int64($0000000000000002);
   t622 := Index(Int64($0000000000000005), t621, 'kava: index out of bounds'#10, 1);
-  f30(t610, t612, t614, t616, t618, t620, t622);
+  f31(t610, t612, t614, t616, t618, t620, t622);
   t623 := Int64($0000000000000000);
   t624 := Int64($0000000000000000);
   t625 := Int64($0000000000000000);
@@ -8295,7 +8315,7 @@ begin
         t696 := g168;
         t697 := g169;
         t699 := Int64($0000000000000001);
-        f32(t691, t692, t693, t694, t695, t696, t697, t690, t699);
+        f33(t691, t692, t693, t694, t695, t696, t697, t690, t699);
         t700 := g167;
         t701 := Int64($0000000000000000);
         t702 := Index(Int64($0000000000000001), t701, 'kava: index out of bounds'#10, 1);
@@ -8362,7 +8382,7 @@ begin
   t750 := Int64($0000000000000009);
   t751 := Int64($000000000000000A);
   t752 := Int64($000000000000000B);
-  f34(t747, t748, t749, t750, t751, t752);
+  f35(t747, t748, t749, t750, t751, t752);
   t753 := g138;
   t754 := g140;
   t755 := g154;
@@ -8374,7 +8394,7 @@ begin
   t761 := Int64($0000000000000000);
   t762 := Int64($0000000000000000);
   t763 := Int64($0000000000000001);
-  f33(t753, t754, t755, t756, t757, t758, t759, t760, t761, t762, t763);
+  f34(t753, t754, t755, t756, t757, t758, t759, t760, t761, t762, t763);
   t764 := g138;
   t765 := g140;
   t766 := g154;
@@ -8386,7 +8406,7 @@ begin
   t772 := Int64($4014000000000000);
   t773 := Int64($0000000000000000);
   t774 := Int64($0000000000000002);
-  f33(t764, t765, t766, t767, t768, t769, t770, t771, t772, t773, t774);
+  f34(t764, t765, t766, t767, t768, t769, t770, t771, t772, t773, t774);
   t775 := Int64($0000000000000000);
   t776 := Int64($0000000000000000);
   t777 := Index(Int64($0000000000000001), t776, 'kava: index out of bounds'#10, 1);
@@ -8400,7 +8420,7 @@ begin
   t785 := Index(Int64($0000000000000002), t784, 'kava: index out of bounds'#10, 1);
   t786 := Int64($0000000000000002);
   t787 := Index(Int64($0000000000000002), t786, 'kava: index out of bounds'#10, 1);
-  f30(t775, t777, t779, t781, t783, t785, t787);
+  f31(t775, t777, t779, t781, t783, t785, t787);
   t788 := Int64($0000000000000000);
   g167 := t788;
   t789 := Int64($0000000000000000);
@@ -8479,7 +8499,7 @@ begin
         t835 := g168;
         t836 := g169;
         t838 := Int64($0000000000000001);
-        f33(t828, t829, t830, t831, t832, t833, t834, t835, t836, t827, t838);
+        f34(t828, t829, t830, t831, t832, t833, t834, t835, t836, t827, t838);
         t839 := g167;
         t840 := Int64($0000000000000000);
         t841 := Index(Int64($0000000000000001), t840, 'kava: index out of bounds'#10, 1);
@@ -8517,7 +8537,7 @@ begin
   t863 := Int64($0000000000000009);
   t864 := Int64($000000000000000A);
   t865 := Int64($000000000000000B);
-  f34(t860, t861, t862, t863, t864, t865);
+  f35(t860, t861, t862, t863, t864, t865);
   t866 := Int64($C010000000000000);
   g177 := t866;
   t867 := Int64($C000000000000000);
@@ -8537,7 +8557,7 @@ begin
   t880 := Add_f64(t878, t879);
   t881 := Int64($0000000000000000);
   t882 := Int64($0000000000000001);
-  f33(t870, t871, t872, t873, t874, t875, t876, t867, t880, t881, t882);
+  f34(t870, t871, t872, t873, t874, t875, t876, t867, t880, t881, t882);
   t883 := g138;
   t884 := g140;
   t885 := g154;
@@ -8553,7 +8573,7 @@ begin
   t895 := Add_f64(t893, t894);
   t896 := Int64($0000000000000000);
   t897 := Int64($0000000000000002);
-  f33(t883, t884, t885, t886, t887, t888, t889, t890, t895, t896, t897);
+  f34(t883, t884, t885, t886, t887, t888, t889, t890, t895, t896, t897);
   t898 := Int64($0000000000000000);
   t899 := Int64($0000000000000000);
   t900 := Index(Int64($0000000000000001), t899, 'kava: index out of bounds'#10, 1);
@@ -8567,7 +8587,7 @@ begin
   t908 := Index(Int64($0000000000000002), t907, 'kava: index out of bounds'#10, 1);
   t909 := Int64($0000000000000002);
   t910 := Index(Int64($0000000000000002), t909, 'kava: index out of bounds'#10, 1);
-  f30(t898, t900, t902, t904, t906, t908, t910);
+  f31(t898, t900, t902, t904, t906, t908, t910);
   t911 := Int64($402E000000000000);
   g179 := t911;
   t912 := Int64($401C000000000000);
@@ -8595,7 +8615,7 @@ begin
   t933 := Subtract_f64(t931, t913);
   t935 := Negate_f64(t912);
   t936 := Int64($0000000000000001);
-  f33(t921, t922, t923, t924, t925, t926, t927, t918, t933, t935, t936);
+  f34(t921, t922, t923, t924, t925, t926, t927, t918, t933, t935, t936);
   t937 := g138;
   t938 := g140;
   t939 := g154;
@@ -8612,7 +8632,7 @@ begin
   t950 := g180;
   t951 := Negate_f64(t950);
   t952 := Int64($0000000000000002);
-  f33(t937, t938, t939, t940, t941, t942, t943, t944, t949, t951, t952);
+  f34(t937, t938, t939, t940, t941, t942, t943, t944, t949, t951, t952);
   t953 := Int64($0000000000000000);
   t954 := Int64($0000000000000000);
   t955 := Index(Int64($0000000000000001), t954, 'kava: index out of bounds'#10, 1);
@@ -8626,7 +8646,7 @@ begin
   t963 := Index(Int64($0000000000000002), t962, 'kava: index out of bounds'#10, 1);
   t964 := Int64($0000000000000002);
   t965 := Index(Int64($0000000000000002), t964, 'kava: index out of bounds'#10, 1);
-  f30(t953, t955, t957, t959, t961, t963, t965);
+  f31(t953, t955, t957, t959, t961, t963, t965);
   t966 := g138;
   t967 := g140;
   t968 := g154;
@@ -8642,7 +8662,7 @@ begin
   t978 := Subtract_f64(t976, t977);
   t979 := g180;
   t980 := Int64($0000000000000001);
-  f33(t966, t967, t968, t969, t970, t971, t972, t973, t978, t979, t980);
+  f34(t966, t967, t968, t969, t970, t971, t972, t973, t978, t979, t980);
   t981 := g138;
   t982 := g140;
   t983 := g154;
@@ -8658,7 +8678,7 @@ begin
   t993 := Add_f64(t991, t992);
   t994 := g180;
   t995 := Int64($0000000000000002);
-  f33(t981, t982, t983, t984, t985, t986, t987, t988, t993, t994, t995);
+  f34(t981, t982, t983, t984, t985, t986, t987, t988, t993, t994, t995);
   t996 := Int64($0000000000000000);
   t997 := Int64($0000000000000000);
   t998 := Index(Int64($0000000000000001), t997, 'kava: index out of bounds'#10, 1);
@@ -8672,7 +8692,7 @@ begin
   t1006 := Index(Int64($0000000000000002), t1005, 'kava: index out of bounds'#10, 1);
   t1007 := Int64($0000000000000002);
   t1008 := Index(Int64($0000000000000002), t1007, 'kava: index out of bounds'#10, 1);
-  f30(t996, t998, t1000, t1002, t1004, t1006, t1008);
+  f31(t996, t998, t1000, t1002, t1004, t1006, t1008);
   t1009 := Int64($0000000000000000);
   t1010 := Int64($0000000000000000);
   t1011 := Int64($0000000000000000);
@@ -8707,7 +8727,7 @@ begin
   t1035 := Subtract_f64(t1029, t1034);
   t1039 := Int64($BFF0000000000000);
   t1040 := Int64($000000000000000C);
-  f36(t1022, t1023, t1025, t1028, t1035, t1017, t1018, t1019, t1039, t1040);
+  f37(t1022, t1023, t1025, t1028, t1035, t1017, t1018, t1019, t1039, t1040);
   t1041 := g138;
   t1042 := g140;
   t1043 := g154;
@@ -8717,7 +8737,7 @@ begin
   t1047 := Negate_f64(t1046);
   t1048 := Int64($0000000000000001);
   t1049 := Int64($0000000000000001);
-  f31(t1041, t1042, t1043, t1044, t1045, t1047, t1048, t1049);
+  f32(t1041, t1042, t1043, t1044, t1045, t1047, t1048, t1049);
   t1050 := g138;
   t1051 := g140;
   t1052 := g154;
@@ -8729,7 +8749,7 @@ begin
   t1058 := Index(Int64($000000000000000C), t1057, 'kava: index out of bounds'#10, 1);
   t1059 := Int64($0000000000000001);
   t1060 := Int64($0000000000000002);
-  f31(t1050, t1051, t1052, t1054, t1056, t1058, t1059, t1060);
+  f32(t1050, t1051, t1052, t1054, t1056, t1058, t1059, t1060);
   t1061 := g138;
   t1062 := g140;
   t1063 := g154;
@@ -8741,7 +8761,7 @@ begin
   t1069 := Index(Int64($000000000000000C), t1068, 'kava: index out of bounds'#10, 1);
   t1070 := Int64($0000000000000001);
   t1071 := Int64($0000000000000003);
-  f31(t1061, t1062, t1063, t1065, t1067, t1069, t1070, t1071);
+  f32(t1061, t1062, t1063, t1065, t1067, t1069, t1070, t1071);
   t1072 := Int64($0000000000000000);
   t1073 := Int64($0000000000000000);
   t1074 := Index(Int64($0000000000000001), t1073, 'kava: index out of bounds'#10, 1);
@@ -8755,7 +8775,7 @@ begin
   t1082 := Index(Int64($0000000000000002), t1081, 'kava: index out of bounds'#10, 1);
   t1083 := Int64($0000000000000002);
   t1084 := Index(Int64($0000000000000002), t1083, 'kava: index out of bounds'#10, 1);
-  f30(t1072, t1074, t1076, t1078, t1080, t1082, t1084);
+  f31(t1072, t1074, t1076, t1078, t1080, t1082, t1084);
   t1085 := Int64($0000000000000000);
   t1086 := Int64($0000000000000000);
   t1087 := Index(Int64($0000000000000002), t1086, 'kava: index out of bounds'#10, 1);
@@ -8769,7 +8789,7 @@ begin
   t1095 := Index(Int64($0000000000000003), t1094, 'kava: index out of bounds'#10, 1);
   t1096 := Int64($0000000000000002);
   t1097 := Index(Int64($0000000000000003), t1096, 'kava: index out of bounds'#10, 1);
-  f30(t1085, t1087, t1089, t1091, t1093, t1095, t1097);
+  f31(t1085, t1087, t1089, t1091, t1093, t1095, t1097);
   t1098 := Int64($402C000000000000);
   g188 := t1098;
   t1099 := Int64($4060000000000000);
@@ -8788,7 +8808,7 @@ begin
   t1107 := Int64($4032000000000000);
   t1113 := Int64($3FF0000000000000);
   t1114 := Int64($000000000000000C);
-  f36(t1105, t1106, t1107, t1098, t1099, t1100, t1101, t1102, t1113, t1114);
+  f37(t1105, t1106, t1107, t1098, t1099, t1100, t1101, t1102, t1113, t1114);
   t1115 := g138;
   t1116 := g140;
   t1117 := g154;
@@ -8797,7 +8817,7 @@ begin
   t1120 := Int64($4032000000000000);
   t1121 := Int64($0000000000000001);
   t1122 := Int64($0000000000000001);
-  f31(t1115, t1116, t1117, t1118, t1119, t1120, t1121, t1122);
+  f32(t1115, t1116, t1117, t1118, t1119, t1120, t1121, t1122);
   t1123 := g138;
   t1124 := g140;
   t1125 := g154;
@@ -8809,7 +8829,7 @@ begin
   t1131 := Index(Int64($000000000000000C), t1130, 'kava: index out of bounds'#10, 1);
   t1132 := Int64($0000000000000001);
   t1133 := Int64($0000000000000002);
-  f31(t1123, t1124, t1125, t1127, t1129, t1131, t1132, t1133);
+  f32(t1123, t1124, t1125, t1127, t1129, t1131, t1132, t1133);
   t1134 := g138;
   t1135 := g140;
   t1136 := g154;
@@ -8821,7 +8841,7 @@ begin
   t1142 := Index(Int64($000000000000000C), t1141, 'kava: index out of bounds'#10, 1);
   t1143 := Int64($0000000000000001);
   t1144 := Int64($0000000000000003);
-  f31(t1134, t1135, t1136, t1138, t1140, t1142, t1143, t1144);
+  f32(t1134, t1135, t1136, t1138, t1140, t1142, t1143, t1144);
   t1145 := Int64($0000000000000000);
   t1146 := Int64($0000000000000000);
   t1147 := Index(Int64($0000000000000001), t1146, 'kava: index out of bounds'#10, 1);
@@ -8835,7 +8855,7 @@ begin
   t1155 := Index(Int64($0000000000000002), t1154, 'kava: index out of bounds'#10, 1);
   t1156 := Int64($0000000000000002);
   t1157 := Index(Int64($0000000000000002), t1156, 'kava: index out of bounds'#10, 1);
-  f30(t1145, t1147, t1149, t1151, t1153, t1155, t1157);
+  f31(t1145, t1147, t1149, t1151, t1153, t1155, t1157);
   t1158 := Int64($0000000000000000);
   t1159 := Int64($0000000000000000);
   t1160 := Index(Int64($0000000000000002), t1159, 'kava: index out of bounds'#10, 1);
@@ -8849,5 +8869,5 @@ begin
   t1168 := Index(Int64($0000000000000003), t1167, 'kava: index out of bounds'#10, 1);
   t1169 := Int64($0000000000000002);
   t1170 := Index(Int64($0000000000000003), t1169, 'kava: index out of bounds'#10, 1);
-  f30(t1158, t1160, t1162, t1164, t1166, t1168, t1170);
+  f31(t1158, t1160, t1162, t1164, t1166, t1168, t1170);
 end.

@@ -50,28 +50,12 @@ const FOCAL: i64 = 12;
 const WIDTH: i64 = 13;
 const HEIGHT: i64 = 14;
 
-function tan_f(x: f64): f64 {
-  return sin(x) / cos(x);
-}
-
-function atan_f(x: f64): f64 {
-  return atan2(x, 1.0);
-}
-
 function hypot2(a: f64, b: f64): f64 {
   return sqrt(a * a + b * b);
 }
 
 function hypot3(a: f64, b: f64, c: f64): f64 {
   return sqrt(a * a + b * b + c * c);
-}
-
-function min_f(a: f64, b: f64): f64 {
-  return a < b ? a : b;
-}
-
-function max_f(a: f64, b: f64): f64 {
-  return a > b ? a : b;
 }
 
 function dot3(ax: f64, ay: f64, az: f64, bx: f64, by: f64, bz: f64): f64 {
@@ -147,7 +131,7 @@ function build_camera(
   cam[UX] = ux;
   cam[UY] = uy;
   cam[UZ] = uz;
-  cam[FOCAL] = (w / 2.0) / tan_f((fov_deg * PI) / FULL_FOV_DIV);
+  cam[FOCAL] = (w / 2.0) / tan((fov_deg * PI) / FULL_FOV_DIV);
   cam[WIDTH] = w;
   cam[HEIGHT] = h;
 }
@@ -208,7 +192,7 @@ function fit_frame(
   out_fit: f64[]
 ): FitStatus {
   const inside: f64 = 1.0 - 2.0 * side_m;
-  const most: f64 = tan_f((WIDEST_DEG * RAD) / 2.0);
+  const most: f64 = tan((WIDEST_DEG * RAD) / 2.0);
 
   // middleBearing(C, keep)
   let sx: f64 = 0.0;
@@ -265,10 +249,10 @@ function fit_frame(
       }
       const px: f64 = (dx * rx + dz * rz) / z_cam;
       const py: f64 = dot3(dx, dy, dz, ux, uy, uz) / z_cam;
-      min_x = min_f(min_x, px);
-      max_x = max_f(max_x, px);
-      min_y = min_f(min_y, py);
-      max_y = max_f(max_y, py);
+      min_x = min(min_x, px);
+      max_x = max(max_x, px);
+      min_y = min(min_y, py);
+      max_y = max(max_y, py);
     }
     const mid_x: f64 = (min_x + max_x) / 2.0;
 
@@ -286,8 +270,8 @@ function fit_frame(
         lpx = (dx * rx + dz * rz) / z_cam;
         leave_sum = leave_sum + lpx;
         leave_count = leave_count + 1;
-        leave_min = min_f(leave_min, lpx);
-        leave_max = max_f(leave_max, lpx);
+        leave_min = min(leave_min, lpx);
+        leave_max = max(leave_max, lpx);
       }
     }
     bound_r = HUGE;
@@ -301,23 +285,23 @@ function fit_frame(
       }
     }
 
-    const t_fov: f64 = tan_f((min_fov_deg * RAD) / 2.0);
+    const t_fov: f64 = tan((min_fov_deg * RAD) / 2.0);
     const t_w: f64 = (max_x - min_x) / (2.0 * inside);
     const t_h: f64 = (max_y - min_y) / (2.0 * ASPECT * (1.0 - top_m - bottom_m));
-    half_t = max_f(t_fov, max_f(t_w, t_h));
+    half_t = max(t_fov, max(t_w, t_h));
     if (half_t > most * (1.0 + EPS)) {
       return FitStatus.TooWide;
     }
 
     c_x = mid_x;
     const edge_scale: f64 = 1.0 + EDGE;
-    c_x = max_f(min_f(c_x, bound_r - half_t * edge_scale), bound_l + half_t * edge_scale);
+    c_x = max(min(c_x, bound_r - half_t * edge_scale), bound_l + half_t * edge_scale);
     const keep_lo: f64 = max_x - inside * half_t;
     const keep_hi: f64 = min_x + inside * half_t;
     if (pass == FIT_PASSES - 1 and (c_x < keep_lo - EPS or c_x > keep_hi + EPS)) {
       return FitStatus.Infeasible;
     }
-    c_x = min_f(max_f(c_x, keep_lo), keep_hi);
+    c_x = min(max(c_x, keep_lo), keep_hi);
 
     // Hold tilt within top/bottom margins
     const v_half: f64 = half_t * ASPECT;
@@ -330,7 +314,7 @@ function fit_frame(
     const gy: f64 = sin(held_tilt);
     const gz: f64 = cos(yw) * cos(held_tilt);
     c_y = dot3(gx, gy, gz, ux, uy, uz) / dot3(gx, gy, gz, fx, fy, fz);
-    c_y = min_f(max_f(c_y, highest), lowest);
+    c_y = min(max(c_y, highest), lowest);
 
     const dir_x: f64 = fx + c_x * rx + c_y * ux;
     const dir_y: f64 = fy + c_y * uy;
@@ -341,7 +325,7 @@ function fit_frame(
 
   out_fit[0] = init_yaw + atan2(sin(yaw - init_yaw), cos(yaw - init_yaw));
   out_fit[1] = tilt;
-  out_fit[2] = (2.0 * atan_f(half_t)) / RAD;
+  out_fit[2] = (2.0 * atan(half_t)) / RAD;
   return FitStatus.Fitted;
 }
 

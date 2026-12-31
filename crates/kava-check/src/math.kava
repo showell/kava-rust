@@ -1,6 +1,6 @@
-// kava's math library: PI, abs, sin, cos, atan2 and acos, compiled with each
-// program that names them. A name starting with _ is the library's own,
-// invisible to programs.
+// kava's math library: PI, abs, min, max, sin, cos, tan, atan, atan2 and acos,
+// compiled with each program that names them. A name starting with _ is the
+// library's own, invisible to programs.
 //
 // sin and cos are FreeBSD msun's (fdlibm's maintained descendant). Its
 // kernels, __kernel_sin and __kernel_cos (k_sin.c, k_cos.c), are msun's
@@ -53,6 +53,34 @@ const PI: f64 = 3.141592653589793;
 // passes through.
 function abs(x: f64): f64 {
   return x <= 0.0 ? 0.0 - x : x;
+}
+
+// Minimum of two f64 values: propagates NaN, orders -0.0 below +0.0.
+function min(a: f64, b: f64): f64 {
+  if (a != a or b != b) {
+    return a + b;
+  }
+  if (a == b) {
+    if (a == 0.0) {
+      return 1.0 / a < 0.0 ? a : b;
+    }
+    return a;
+  }
+  return a < b ? a : b;
+}
+
+// Maximum of two f64 values: propagates NaN, orders +0.0 above -0.0.
+function max(a: f64, b: f64): f64 {
+  if (a != a or b != b) {
+    return a + b;
+  }
+  if (a == b) {
+    if (a == 0.0) {
+      return 1.0 / a > 0.0 ? a : b;
+    }
+    return a;
+  }
+  return a > b ? a : b;
 }
 
 // The f64 nearest pi/4, 0x3FE921FB54442D18: no reduction at or below it.
@@ -224,6 +252,11 @@ function cos(x: f64): f64 {
   return _reduced(x, a, 1);
 }
 
+// tan(x) via sin(x) / cos(x): preserves +-0.0, gives NaN for NaN/inf/|x| >= _MEDIUM.
+function tan(x: f64): f64 {
+  return sin(x) / cos(x);
+}
+
 // pio2_hi, 0x3FF921FB54442D18, the f64 nearest pi/2: e_atan2.c's pi_o_2,
 // s_atan.c's atanhi[3] and e_acos.c's pio2_hi.
 const _PIO2_HI: f64 = 1.5707963267948966;
@@ -354,6 +387,14 @@ function _atan(x: f64): f64 {
     return _atan_reduced((a - _THREE_HALVES) / (1.0 + _THREE_HALVES * a), _ATANHI_2, _ATANLO_2, x);
   }
   return _atan_reduced(-1.0 / a, _PIO2_HI, _PIO2_LO, x);
+}
+
+// s_atan.c: atan(x), screening NaN at entry before delegating to _atan.
+function atan(x: f64): f64 {
+  if (x != x) {
+    return x;
+  }
+  return _atan(x);
 }
 
 // e_atan2.c with y = +-0: atan2(+-0, x) is +-0 for x = +0 or x > 0, and

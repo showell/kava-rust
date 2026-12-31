@@ -5,7 +5,7 @@ use kava_parse as parse;
 const MATH_SOURCE: &str = include_str!("math.kava");
 const PRIVATE_PREFIX: &str = "\0lib:";
 const PUBLIC_VARS: &[&str] = &["PI"];
-const PUBLIC_FUNCS: &[&str] = &["abs", "sin", "cos", "atan2", "acos"];
+const PUBLIC_FUNCS: &[&str] = &["abs", "min", "max", "sin", "cos", "tan", "atan", "atan2", "acos"];
 
 pub(crate) fn is_public_name(name: &str) -> bool {
     PUBLIC_VARS.contains(&name) || PUBLIC_FUNCS.contains(&name)

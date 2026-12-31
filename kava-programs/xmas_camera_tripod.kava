@@ -61,23 +61,15 @@ const CAM_YAW_RATE: i64 = 3;
 const CAM_TILT_RATE: i64 = 4;
 const CAM_FOV_RATE: i64 = 5;
 
-function min_f(a: f64, b: f64): f64 {
-  return a < b ? a : b;
-}
-
-function max_f(a: f64, b: f64): f64 {
-  return a > b ? a : b;
-}
-
 function clamp(v: f64, lo: f64, hi: f64): f64 {
-  return max_f(lo, min_f(hi, v));
+  return max(lo, min(hi, v));
 }
 
 function approach(v: f64, target: f64, step: f64): f64 {
   if (v < target) {
-    return min_f(target, v + step);
+    return min(target, v + step);
   }
-  return max_f(target, v - step);
+  return max(target, v - step);
 }
 
 function wrap_angle(a: f64): f64 {
@@ -97,7 +89,7 @@ function braking_speed(decel: f64, distance: f64, arriving: f64): f64 {
 function eased_rate(rate: f64, gap: f64, top: f64, accel: f64): f64 {
   const ag: f64 = abs(gap);
   const sign: f64 = gap > 0.0 ? 1.0 : (gap < 0.0 ? -1.0 : 0.0);
-  const desired: f64 = sign * min_f(top, min_f(braking_speed(accel, ag, 0.0), ag / DT));
+  const desired: f64 = sign * min(top, min(braking_speed(accel, ag, 0.0), ag / DT));
   return approach(rate, desired, accel * DT);
 }
 

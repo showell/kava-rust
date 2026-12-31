@@ -1,0 +1,73 @@
+// math.kava additions: tan, atan, min, and max across normal values, +-0.0,
+// +-inf, and NaN.
+
+const EPS: f64 = 0.00000000000001;
+const HALF_PI: f64 = PI / 2.0;
+const QUARTER_PI: f64 = HALF_PI / 2.0;
+const POS_INF: f64 = 1.0 / 0.0;
+const NEG_INF: f64 = -1.0 / 0.0;
+const NAN_VAL: f64 = 0.0 / 0.0;
+const NEG_ZERO: f64 = -0.0;
+const POS_ZERO: f64 = 0.0;
+
+// 1. tan & atan on normal values, round-trip, signed zero, inf, and NaN
+expect abs(tan(0.0)) == 0.0;
+expect 1.0 / tan(NEG_ZERO) < 0.0;
+expect abs(tan(QUARTER_PI) - 1.0) < EPS;
+expect abs(tan(-QUARTER_PI) + 1.0) < EPS;
+const sample_a: f64 = 0.65;
+const sample_b: f64 = -1.2;
+expect abs(atan(tan(sample_a)) - sample_a) < EPS;
+expect abs(atan(tan(sample_b)) - sample_b) < EPS;
+expect abs(atan(1.0) - QUARTER_PI) < EPS;
+expect abs(atan(-1.0) + QUARTER_PI) < EPS;
+expect abs(atan(POS_INF) - HALF_PI) < EPS;
+expect abs(atan(NEG_INF) + HALF_PI) < EPS;
+expect 1.0 / atan(NEG_ZERO) < 0.0;
+
+const tan_nan: f64 = tan(NAN_VAL);
+expect tan_nan != tan_nan;
+const tan_inf: f64 = tan(POS_INF);
+expect tan_inf != tan_inf;
+const atan_nan: f64 = atan(NAN_VAL);
+expect atan_nan != atan_nan;
+
+print_line(tan(sample_a));
+print_line(atan(sample_b));
+print_line(atan(POS_INF));
+
+// 2. min & max on normal values, signed zero, inf, and NaN
+const three: f64 = 3.5;
+const neg_two: f64 = -2.25;
+expect min(three, neg_two) == neg_two;
+expect max(three, neg_two) == three;
+expect min(POS_INF, three) == three;
+expect max(NEG_INF, neg_two) == neg_two;
+expect min(NEG_INF, POS_INF) == NEG_INF;
+expect max(NEG_INF, POS_INF) == POS_INF;
+
+// Signed zero ordering: -0.0 < +0.0
+const min_z1: f64 = min(NEG_ZERO, POS_ZERO);
+const min_z2: f64 = min(POS_ZERO, NEG_ZERO);
+expect 1.0 / min_z1 < 0.0;
+expect 1.0 / min_z2 < 0.0;
+
+const max_z1: f64 = max(NEG_ZERO, POS_ZERO);
+const max_z2: f64 = max(POS_ZERO, NEG_ZERO);
+expect 1.0 / max_z1 > 0.0;
+expect 1.0 / max_z2 > 0.0;
+
+// NaN propagation in either argument
+const mn1: f64 = min(NAN_VAL, three);
+const mn2: f64 = min(three, NAN_VAL);
+const mx1: f64 = max(NAN_VAL, three);
+const mx2: f64 = max(three, NAN_VAL);
+expect mn1 != mn1;
+expect mn2 != mn2;
+expect mx1 != mx1;
+expect mx2 != mx2;
+
+print_line(min(three, neg_two));
+print_line(max(three, neg_two));
+print_line(min_z2);
+print_line(max_z1);
