@@ -1,0 +1,514 @@
+-- Finds structural seams inside a Rust file (or inside a single `impl Type`
+-- block), walking rustc's AST via `rust-ast --flat`.
+--
+-- Modeled on Shale's `cookbook/zig/find_seams.shale`: reads the file's
+-- declarations as a dependency graph, sets hubs aside (shared types/helpers
+-- with high fan-in, and orchestrators with high fan-out), and reports:
+--   - declaration counts (production vs tests, remaining nodes and edges)
+--   - largest declarations (150+ lines; seams inside one are below top level)
+--   - hubs with fan-in / fan-out
+--   - cut profile in file order (lowest-crossing gaps with >= `min` lines per side)
+--   - caller-hub groupings (each non-hub grouped by the hubs that reach it)
+--
+-- Usage:
+--   cd ~/showell_repos/kava-rust && shale shale-testing-tools/rust_find_seams.shale path=crates/kava-lower/src/lib.rs
+--   shale shale-testing-tools/rust_find_seams.shale path=crates/kava-parse/src/parser.rs impl=Parser
+--   shale shale-testing-tools/rust_find_seams.shale path=crates/kava-lower/src/lib.rs flat=1
+--   shale shale-testing-tools/rust_find_seams.shale self_test=1
+--
+-- Options:
+--   path=FILE   Rust file to inspect (required unless self_test=1).
+--   impl=Name   Inspect methods/assoc items inside `impl Name` (matching base type
+--               name, ignoring generics), using `self.m()` / `Self::m` edges.
+--   flat=1      Expand top-level `impl Type` blocks into `Type::method` items
+--               alongside top-level free items, showing cross-calls in one graph.
+--   hub=N       Fan-in threshold for a hub (default: max(4, #prod // 8)).
+--   out=N       Fan-out threshold for a hub (default: max(6, #prod // 6)).
+--   min=N       Minimum lines on each side of a cut gap (default: 120).
+--   show=N      Maximum gaps to print in cut profile (default: 10).
+--   names=N     Maximum declaration names to print per hub group (default: 12).
+--   self_test=1 Run built-in assertions against plants/rust_find_seams/*.rs.
+--
+-- budget: steps=200000000 arena_bytes=536870912 output_bytes=2000000
+
+const SELF_TEST = arg("self_test", "") == "1"
+const P = arg("path", "")
+const IMPL_FILTER = arg("impl", "")
+const FLAT = arg("flat", "0") == "1"
+const SHOW = parse_int(arg("show", "10"))
+const NAMES_SHOWN = parse_int(arg("names", "12"))
+const HUB_ARG = arg("hub", "")
+const OUT_ARG = arg("out", "")
+const MIN_ARG = arg("min", "120")
+
+use("./rust_parsed.shale")
+
+function lines_of(d)
+  return d.last - d.first + 1
+end
+
+function member(l, x)
+  for y in l do
+    if y == x then return true end
+  end
+  return false
+end
+
+function base_type_name(ty_str)
+  local s = trim(ty_str)
+  -- Strip leading `&`, `mut `, `dyn `
+  local m = re_find(s, "([A-Za-z_][A-Za-z0-9_]*)(?:<|$)")
+  -- Prefer the last path segment before `<`
+  local lt = find(s, "<")
+  local head = lt ~= nil and sub(s, 1, lt - 1) or s
+  local segs = split(head, "::")
+  local last = trim(segs[#segs])
+  local id = re_find(last, "([A-Za-z_][A-Za-z0-9_]*)$")
+  if id ~= nil then return id.group end
+  if m ~= nil then return m.group end
+  return s
+end
+
+function is_test_item(n)
+  local attrs = get(n, "attrs", "")
+  if attrs == "" then return false end
+  if find(attrs, "cfg(test)") ~= nil then return true end
+  if n.kind == "ItemFn" or n.kind == "AssocFn" then
+    for part in split(attrs, ";") do
+      local t = trim(part)
+      if t == "test" or ends_with(t, "::test") then return true end
+    end
+  end
+  return false
+end
+
+function add_use(raw, seen, u)
+  if u ~= "" and not has_key(seen, u) then
+    seen[u] = true
+    push(raw, u)
+  end
+end
+
+function collect_raw_uses(nodes, root_id, impl_ty, mode)
+  local raw = {}
+  local seen = {}
+
+  local stack = {root_id}
+  while #stack > 0 do
+    local cur = stack[#stack]
+    stack = take(stack, #stack - 1)
+    local n = nodes[cur]
+    -- Skip nested #[cfg(test)] items inside a non-test container
+    if cur ~= root_id and (n.kind == "ItemMod" or n.kind == "ItemFn") and is_test_item(n) then
+      -- skip subtree
+    else
+      if n.kind == "ExprPath" or n.kind == "TyPath" or n.kind == "ExprStruct" or n.kind == "PatPath" or n.kind == "PatTupleStruct" or n.kind == "PatStruct" then
+        local p = get(n, "path", "")
+        if p ~= "" then
+          local segs = split(p, "::")
+          if #segs == 1 then
+            add_use(raw, seen, segs[1])
+          else
+            local seg1 = segs[1]
+            local seg2 = segs[2]
+            if seg1 == "Self" and impl_ty ~= "" then
+              if mode == "impl" then
+                add_use(raw, seen, seg2)
+              elseif mode == "flat" then
+                add_use(raw, seen, impl_ty .. "::" .. seg2)
+              else
+                add_use(raw, seen, impl_ty)
+              end
+            else
+              add_use(raw, seen, seg1)
+              if mode == "impl" and seg1 == impl_ty then
+                add_use(raw, seen, seg2)
+              elseif mode == "flat" then
+                add_use(raw, seen, seg1 .. "::" .. seg2)
+              end
+            end
+          end
+        end
+      elseif n.kind == "ExprMethodCall" then
+        local recv = kid_in(nodes, cur, "receiver")
+        if recv > 0 and nodes[recv].kind == "ExprPath" and get(nodes[recv], "path", "") == "self" then
+          local m = get(n, "method", "")
+          if impl_ty ~= "" then
+            if mode == "impl" then
+              add_use(raw, seen, m)
+            elseif mode == "flat" then
+              add_use(raw, seen, impl_ty .. "::" .. m)
+            end
+          end
+        end
+      end
+      for k in n.kids do push(stack, k) end
+    end
+  end
+  return raw
+end
+
+function extract_decls(nodes, impl_filter, flat_mode)
+  local prod = {}
+  local tests = {}
+  local impl_counts = {}
+  local crate_id = 1
+  local mode = impl_filter ~= "" and "impl" or (flat_mode and "flat" or "file")
+
+  if #nodes == 0 then return {prod = prod, tests = tests, mode = mode} end
+  local top_kids = nodes[crate_id].kids
+
+  for id in top_kids do
+    local n = nodes[id]
+    if is_test_item(n) then
+      push(tests, {name = get(n, "name", n.kind), kind = n.kind, first = n.line, last = n.end_line, raw_uses = {}})
+    elseif n.kind == "ItemUse" or n.kind == "ItemMacCall" or (n.kind == "ItemMod" and #n.kids == 0) then
+      -- imports, macro calls, and out-of-line `mod foo;` decls are not structural definitions
+    elseif n.kind == "ItemImpl" then
+      local sty = base_type_name(get(n, "self_ty", ""))
+      local trait_ref = get(n, "trait_ref", "")
+      if mode == "impl" then
+        if sty == impl_filter then
+          for aid in n.kids do
+            local an = nodes[aid]
+            if an.kind == "AssocFn" or an.kind == "AssocConst" or an.kind == "AssocType" then
+              local aname = get(an, "name", "")
+              if aname ~= "" then
+                if is_test_item(an) then
+                  push(tests, {name = aname, kind = an.kind, first = an.line, last = an.end_line, raw_uses = {}})
+                else
+                  push(prod, {
+                    name = aname,
+                    kind = an.kind,
+                    first = an.line,
+                    last = an.end_line,
+                    raw_uses = collect_raw_uses(nodes, aid, sty, "impl"),
+                    impl_ty = sty,
+                  })
+                end
+              end
+            end
+          end
+        end
+      elseif mode == "flat" then
+        for aid in n.kids do
+          local an = nodes[aid]
+          if an.kind == "AssocFn" or an.kind == "AssocConst" or an.kind == "AssocType" then
+            local aname = get(an, "name", "")
+            if aname ~= "" then
+              local prefix = trait_ref ~= "" and (trait_ref .. " for " .. sty) or sty
+              local full = prefix .. "::" .. aname
+              if is_test_item(an) then
+                push(tests, {name = full, kind = an.kind, first = an.line, last = an.end_line, raw_uses = {}})
+              else
+                push(prod, {
+                  name = full,
+                  kind = an.kind,
+                  first = an.line,
+                  last = an.end_line,
+                  raw_uses = collect_raw_uses(nodes, aid, sty, "flat"),
+                  impl_ty = sty,
+                })
+              end
+            end
+          end
+        end
+      else
+        local base_label = trait_ref ~= "" and ("impl " .. trait_ref .. " for " .. sty) or ("impl " .. sty)
+        local cnt = get(impl_counts, base_label, 0) + 1
+        impl_counts[base_label] = cnt
+        local label = cnt == 1 and base_label or (base_label .. "#" .. cnt)
+        push(prod, {
+          name = label,
+          kind = n.kind,
+          first = n.line,
+          last = n.end_line,
+          raw_uses = collect_raw_uses(nodes, id, sty, "file"),
+          impl_ty = sty,
+        })
+      end
+    elseif mode ~= "impl" then
+      local nm = get(n, "name", "")
+      if nm ~= "" then
+        push(prod, {
+          name = nm,
+          kind = n.kind,
+          first = n.line,
+          last = n.end_line,
+          raw_uses = collect_raw_uses(nodes, id, "", mode),
+          impl_ty = "",
+        })
+      end
+    end
+  end
+
+  return {prod = prod, tests = tests, mode = mode}
+end
+
+function analyze_file(path, opts)
+  local parsed = parse_rust_files({path})
+  fail_if_rust_refused("rust_find_seams", parsed.refused)
+  local f = parsed.files[1]
+  local extracted = extract_decls(f.nodes, opts.impl_filter, opts.flat)
+  local prod = extracted.prod
+  local tests = extracted.tests
+
+  local by_name = {}
+  for d in prod do by_name[d.name] = d end
+
+  -- Filter raw_uses down to intra-graph edges (excluding self-edges).
+  local used_by = {}
+  local uses_n = {}
+  for d in prod do
+    local filtered = {}
+    for u in d.raw_uses do
+      if u ~= d.name and has_key(by_name, u) then
+        push(filtered, u)
+        used_by[u] = get(used_by, u, 0) + 1
+      end
+    end
+    d.uses = filtered
+    uses_n[d.name] = #filtered
+  end
+
+  local in_at = opts.hub ~= "" and parse_int(opts.hub) or max(4, #prod // 8)
+  local out_at = opts.out ~= "" and parse_int(opts.out) or max(6, #prod // 6)
+  local hubs = {}
+  local hub_names = {}
+  local hub_set_list = {}
+  for d in prod do
+    local fin = get(used_by, d.name, 0)
+    local fout = uses_n[d.name]
+    if fin >= in_at or fout >= out_at then
+      hubs[d.name] = true
+      push(hub_set_list, d.name)
+      push(hub_names, d.name .. " (in " .. fin .. ", out " .. fout .. ")")
+    end
+  end
+
+  local rest = {}
+  local at = {}
+  for d in prod do
+    if not has_key(hubs, d.name) then
+      push(rest, d)
+      at[d.name] = #rest
+    end
+  end
+
+  local edges = {}
+  for d in rest do
+    for u in d.uses do
+      if has_key(at, u) then
+        push(edges, {a = at[d.name], b = at[u], text = d.name .. "->" .. u})
+      end
+    end
+  end
+
+  local before = {}
+  local sum = 0
+  for i = 1, #rest do
+    sum = sum + lines_of(rest[i])
+    before[i] = sum
+  end
+
+  local min_lines = parse_int(opts.min_lines)
+  local gaps = {}
+  for i = 1, #rest - 1 do
+    local left = before[i]
+    local right = sum - left
+    if left >= min_lines and right >= min_lines then
+      local crossing = {}
+      for e in edges do
+        local lo = min(e.a, e.b)
+        local hi = max(e.a, e.b)
+        if lo <= i and hi > i then push(crossing, e.text) end
+      end
+      push(gaps, {
+        i = i,
+        n = #crossing,
+        crossing = crossing,
+        left = left,
+        right = right,
+        after_name = rest[i].name,
+        after_line = rest[i].last,
+        before_name = rest[i + 1].name,
+        before_line = rest[i + 1].first,
+      })
+    end
+  end
+
+  -- Select top `show` non-adjacent lowest-crossing gaps.
+  local best_gaps = {}
+  local taken = {}
+  while #best_gaps < opts.show and count(taken) < #gaps do
+    local best = 0
+    for k = 1, #gaps do
+      if not has_key(taken, tostring(k)) then
+        if best == 0 or gaps[k].n < gaps[best].n then best = k end
+      end
+    end
+    taken[tostring(best)] = true
+    local g = gaps[best]
+    local near = false
+    for k in keys(taken) do
+      local o = gaps[parse_int(k)]
+      if o.i ~= g.i and o.i >= g.i - 2 and o.i <= g.i + 2 and get(o, "shown", false) then
+        near = true
+      end
+    end
+    if not near then
+      g.shown = true
+      push(best_gaps, g)
+    end
+  end
+
+  -- Caller-hub reachability (through non-hubs only).
+  local reached = {}
+  for d in rest do reached[d.name] = {} end
+  for h in prod do
+    if has_key(hubs, h.name) then
+      local todo = {}
+      for u in h.uses do
+        if has_key(at, u) then push(todo, u) end
+      end
+      local seen = {}
+      while #todo > 0 do
+        local x = todo[#todo]
+        todo = take(todo, #todo - 1)
+        if not has_key(seen, x) then
+          seen[x] = true
+          push(reached[x], h.name)
+          for u in rest[at[x]].uses do
+            if has_key(at, u) and not has_key(seen, u) then push(todo, u) end
+          end
+        end
+      end
+    end
+  end
+
+  local by_sig = {}
+  local sigs = {}
+  for d in rest do
+    local hs = reached[d.name]
+    sort(hs)
+    local sig = join(hs, " + ")
+    if sig == "" then sig = "(no hub: tests' or unused)" end
+    if not has_key(by_sig, sig) then
+      by_sig[sig] = {lines = 0, names = {}, raw_names = {}}
+      push(sigs, sig)
+    end
+    by_sig[sig].lines = by_sig[sig].lines + lines_of(d)
+    push(by_sig[sig].names, d.name .. ":" .. d.first .. "(" .. lines_of(d) .. ")")
+    push(by_sig[sig].raw_names, d.name)
+  end
+
+  return {
+    path = path,
+    mode = extracted.mode,
+    prod = prod,
+    tests = tests,
+    hubs = hubs,
+    hub_set_list = hub_set_list,
+    hub_names = hub_names,
+    rest = rest,
+    edges = edges,
+    min_lines = min_lines,
+    best_gaps = best_gaps,
+    by_sig = by_sig,
+    sigs = sigs,
+  }
+end
+
+function print_report(res, impl_filter)
+  local label = res.path .. (impl_filter ~= "" and (" [impl " .. impl_filter .. "]") or (res.mode == "flat" and " [flat]" or ""))
+  print(label .. ": " .. (#res.prod + #res.tests) .. " declarations; " .. #res.prod .. " production, " .. #res.tests .. " tests; " .. #res.rest .. " left once " .. #res.hub_names .. " hubs are set aside, " .. #res.edges .. " edges among them")
+
+  local big = {}
+  local big_impls = {}
+  for d in res.prod do
+    if lines_of(d) >= 150 then
+      push(big, d.name .. ":" .. d.first .. "(" .. lines_of(d) .. ")")
+      if d.kind == "ItemImpl" and d.impl_ty ~= "" and not member(big_impls, d.impl_ty) then
+        push(big_impls, d.impl_ty)
+      end
+    end
+  end
+  if #big > 0 then
+    print("largest (150+ lines; a seam inside one is below the top level): " .. join(big, ", "))
+  end
+  if #big_impls > 0 and res.mode == "file" then
+    print("hint: rerun with impl=" .. big_impls[1] .. " or flat=1 to inspect methods inside large impl block(s)")
+  end
+  print("hubs: " .. (#res.hub_names > 0 and join(res.hub_names, ", ") or "(none)"))
+
+  print("")
+  print("the gaps fewest edges cross (each side at least " .. res.min_lines .. " lines):")
+  if #res.best_gaps == 0 then
+    print("  (none meet min=" .. res.min_lines .. " lines on both sides)")
+  else
+    for g in res.best_gaps do
+      print("  after " .. g.after_name .. ":" .. g.after_line .. ", before " .. g.before_name .. ":" .. g.before_line .. ": " .. g.n .. " cross (" .. g.left .. " lines above, " .. g.right .. " below)" .. (g.n > 0 and (": " .. join(take(g.crossing, 6), ", ")) or ""))
+    end
+  end
+
+  print("")
+  print("by the hubs that reach them:")
+  for s in res.sigs do
+    local g = res.by_sig[s]
+    print("  " .. s .. ": " .. #g.names .. " declarations, " .. g.lines .. " lines: " .. join(take(g.names, NAMES_SHOWN), ", ") .. (#g.names > NAMES_SHOWN and (", ... " .. (#g.names - NAMES_SHOWN) .. " more") or ""))
+  end
+end
+
+function assert_eq(label, got, want)
+  if got ~= want then
+    fail("rust_find_seams self_test FAIL [" .. label .. "]: got '" .. tostring(got) .. "', want '" .. tostring(want) .. "'")
+  end
+end
+
+if SELF_TEST then
+  -- Plant 1: file-level two halves with 1 fan-in hub (SharedState), 2 orchestrator hubs
+  -- (run_alpha, run_beta), and 1 #[cfg(test)] module.
+  local r1 = analyze_file("shale-testing-tools/plants/rust_find_seams/two_halves.rs", {
+    impl_filter = "",
+    flat = false,
+    hub = "4",
+    out = "3",
+    min_lines = "10",
+    show = 5,
+  })
+  assert_eq("two_halves tests", #r1.tests, 1)
+  local h1 = sort(r1.hub_set_list)
+  assert_eq("two_halves hubs", join(h1, ","), "SharedState,run_alpha,run_beta")
+  assert_eq("two_halves top gap crosses", #r1.best_gaps > 0 and r1.best_gaps[1].n or -1, 0)
+  assert_eq("two_halves top gap boundary", r1.best_gaps[1].after_name .. "->" .. r1.best_gaps[1].before_name, "alpha_leaf->beta_entry")
+  assert_eq("two_halves alpha group", join(sort(r1.by_sig["run_alpha"].raw_names), ","), "alpha_entry,alpha_leaf,alpha_step")
+  assert_eq("two_halves beta group", join(sort(r1.by_sig["run_beta"].raw_names), ","), "beta_entry,beta_leaf,beta_step")
+
+  -- Plant 2: impl-level method clusters inside `impl Worker<'a>`.
+  local r2 = analyze_file("shale-testing-tools/plants/rust_find_seams/impl_methods.rs", {
+    impl_filter = "Worker",
+    flat = false,
+    hub = "4",
+    out = "3",
+    min_lines = "8",
+    show = 5,
+  })
+  local h2 = sort(r2.hub_set_list)
+  assert_eq("impl_methods hubs", join(h2, ","), "bump,dispatch")
+  assert_eq("impl_methods top gap crosses", #r2.best_gaps > 0 and r2.best_gaps[1].n or -1, 0)
+  assert_eq("impl_methods top gap boundary", r2.best_gaps[1].after_name .. "->" .. r2.best_gaps[1].before_name, "lex_leaf->parse_entry")
+
+  print("rust_find_seams (Rust) self_test: PASS (2 plants: file-level + impl-level seams verified)")
+else
+  if P == "" then fail("rust_find_seams: give path=crates/.../src/foo.rs (or self_test=1)") end
+  if not exists(P) then fail("rust_find_seams: no file " .. P) end
+  local res = analyze_file(P, {
+    impl_filter = IMPL_FILTER,
+    flat = FLAT,
+    hub = HUB_ARG,
+    out = OUT_ARG,
+    min_lines = MIN_ARG,
+    show = SHOW,
+  })
+  print_report(res, IMPL_FILTER)
+end

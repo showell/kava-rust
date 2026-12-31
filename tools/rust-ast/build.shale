@@ -1,0 +1,44 @@
+-- Builds kava-rust's native `rust-ast` binary against the installed `rustc-dev`
+-- component (zero external crates), writing `target/rust-ast/rust-ast`.
+--
+--   cd ~/showell_repos/kava-rust && shale tools/rust-ast/build.shale
+
+const RUSTC = real("cargo:bin") .. "/rustc"
+const SYSROOT = trim(must(run({RUSTC, "--print", "sysroot"}, {timeout_ms = 5000, whole = 4096})).out)
+const VER_LINE = trim(must(run({RUSTC, "--version"}, {timeout_ms = 5000, whole = 4096})).out)
+const VER_PARTS = split(VER_LINE, " ")
+const VER = #VER_PARTS >= 2 and VER_PARTS[2] or VER_LINE
+
+const OUT_DIR = "target/rust-ast"
+if not exists(OUT_DIR) then mkdir(OUT_DIR) end
+const OUT_BIN = real(OUT_DIR) .. "/rust-ast"
+
+const built = run({
+  RUSTC,
+  "--edition=2021",
+  "-O",
+  "-L", "dependency=" .. SYSROOT .. "/lib/rustlib/x86_64-unknown-linux-gnu/lib",
+  "-L", SYSROOT .. "/lib",
+  "-C", "link-arg=-Wl,--disable-new-dtags,-rpath," .. SYSROOT .. "/lib:" .. SYSROOT .. "/lib/rustlib/x86_64-unknown-linux-gnu/lib",
+  real("tools/rust-ast/main.rs"),
+  "-o", OUT_BIN,
+}, {
+  timeout_ms = 60000,
+  whole = 65536,
+  env = { RUSTC_BOOTSTRAP = "1", RUST_AST_VERSION = VER },
+})
+if built.code ~= 0 then
+  print(built.out)
+  fail("rust-ast: build exited " .. built.code)
+end
+
+const head = must(run({OUT_BIN, "--flat"}, {
+  timeout_ms = 10000,
+  stdin = "",
+  head = 1,
+  want = "rust-ast: smoke-test freshly built binary header",
+}))
+if not starts_with(head.out, "rust-ast flat 1 ") then
+  fail("rust-ast: unexpected header: " .. head.out)
+end
+print("ok built " .. OUT_DIR .. "/rust-ast (" .. built.ms .. " ms): " .. trim(head.out))

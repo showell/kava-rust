@@ -1,0 +1,310 @@
+-- Census of architectural seam symptoms in Rust code, walking rustc's own AST
+-- via `rust-ast --flat` (zero regex guesswork over comments/strings).
+--
+-- Modeled on Shale's `cookbook/ocaml/survey_symptoms.shale`: a census, not a
+-- hard lint — every line is a lead to trace back to the type or seam that caused it.
+--
+-- Usage:
+--   cd ~/showell_repos/kava-rust && shale shale-testing-tools/rust_survey_symptoms.shale
+--   shale shale-testing-tools/rust_survey_symptoms.shale paths=crates/kava-lower/src/*.rs
+--   shale shale-testing-tools/rust_survey_symptoms.shale group=1
+--   shale shale-testing-tools/rust_survey_symptoms.shale save=target/symptoms.before
+--   shale shale-testing-tools/rust_survey_symptoms.shale baseline=target/symptoms.before
+--   shale shale-testing-tools/rust_survey_symptoms.shale self_test=1
+--
+-- Checks:
+-- - `guard_arm`: match arm whose tail expression is `unreachable!`, `panic!`,
+--   `todo!`, or `unimplemented!` (type admitted a state the consumer refuses).
+-- - `ir_wildcard`: `_ =>` wildcard arm inside a `match` whose sibling arms name
+--   qualified `Enum::Variant` paths (risks silently swallowing newly added IR variants).
+-- - `raw_int_table`: `BTreeMap`/`BTreeSet`/`HashMap`/`HashSet` keyed by a raw
+--   integer (`usize`/`u32`/`u64`/`i64`/`i32`/`isize`) where a typed ID may belong.
+-- - `id_escape`: `.index()` call whose parent is not dense indexing (`slice[id.index()]`),
+--   integer conversion (`try_from`), or formatting/assertions.
+-- - `partial_unwrap`: `.unwrap()` or `.expect()` whose receiver is not infallible
+--   `write!`/`writeln!` or `try_from`.
+-- - `param_bloat`: function/method with >= 7 parameters or `#[allow(clippy::too_many_arguments)]`.
+--
+-- budget: steps=200000000 arena_bytes=536870912 output_bytes=2000000
+
+const SELF_TEST = arg("self_test", "") == "1"
+const INCLUDE_TESTS = arg("tests", "0") == "1"
+const PATHS = SELF_TEST and "shale-testing-tools/plants/rust_survey_symptoms/*.rs" or arg("paths", "crates/*/src/*.rs")
+const SAVE = arg("save", "")
+const BASELINE = arg("baseline", "")
+const GROUP = arg("group", "") == "1"
+
+use("cookbook:findings.shale")
+use("./rust_parsed.shale")
+
+const KINDS = {"guard_arm", "ir_wildcard", "raw_int_table", "id_escape", "partial_unwrap", "param_bloat"}
+const GUARD_MACROS = {unreachable = true, panic = true, todo = true, unimplemented = true}
+const MAP_TYPES = {BTreeMap = true, BTreeSet = true, HashMap = true, HashSet = true}
+const RAW_INT_TYPES = {usize = true, isize = true, u32 = true, u64 = true, i32 = true, i64 = true}
+const SAFE_UNWRAP_MACROS = {write = true, writeln = true}
+
+function tail_node(nodes, i)
+  local cur = i
+  while cur > 0 do
+    local n = nodes[cur]
+    if n.kind == "ExprBlock" or n.kind == "ExprParen" then
+      if #n.kids == 0 then return cur end
+      cur = n.kids[#n.kids]
+    else
+      return cur
+    end
+  end
+  return cur
+end
+
+function pat_has_enum_variant(nodes, i)
+  local stack = {i}
+  while #stack > 0 do
+    local cur = stack[#stack]
+    stack = take(stack, #stack - 1)
+    local n = nodes[cur]
+    if n.kind == "PatPath" or n.kind == "PatTupleStruct" or n.kind == "PatStruct" then
+      local p = get(n, "path", "")
+      if find(p, "::") ~= nil then return true end
+    end
+    for k in n.kids do push(stack, k) end
+  end
+  return false
+end
+
+function pat_is_bare_wild(nodes, i)
+  local n = nodes[i]
+  if n.kind == "PatWild" then return true end
+  if n.kind == "PatParen" and #n.kids == 1 then return pat_is_bare_wild(nodes, n.kids[1]) end
+  return false
+end
+
+function is_safe_unwrap_receiver(nodes, recv)
+  if recv == 0 then return false end
+  local n = nodes[recv]
+  if n.kind == "ExprMacCall" then
+    return has_key(SAFE_UNWRAP_MACROS, get(n, "macro", ""))
+  end
+  if n.kind == "ExprCall" then
+    local callee = get(n, "callee", "")
+    if ends_with(callee, "::try_from") or callee == "try_from" then return true end
+  end
+  if n.kind == "ExprMethodCall" then
+    local m = get(n, "method", "")
+    if m == "try_into" then return true end
+  end
+  return false
+end
+
+function is_safe_index_parent(nodes, i)
+  local p = nodes[i].parent
+  if p == 0 then return false end
+  local pn = nodes[p]
+  -- Dense slice/Vec indexing: `arr[id.index()]` or `arr[base + id.index()]`
+  if pn.kind == "ExprIndex" and get(nodes[i], "role", "") == "index" then return true end
+  if pn.kind == "ExprBinary" then
+    local gp = pn.parent
+    if gp > 0 and nodes[gp].kind == "ExprIndex" then return true end
+    -- Offset arithmetic like `id.index() * 8` or `base + id.index()` inside layout/encoding
+    local op = get(pn, "op", "")
+    if op == "+" or op == "-" or op == "*" then return true end
+  end
+  if pn.kind == "ExprCall" then
+    local callee = get(pn, "callee", "")
+    if ends_with(callee, "::try_from") or callee == "try_from" then return true end
+  end
+  if pn.kind == "ExprCast" then return true end
+  return false
+end
+
+function signs_of_file(f)
+  local nodes = f.nodes
+  local source_lines = split(read(f.path), "\n")
+  local found = {}
+
+  for i = 1, #nodes do
+    local n = nodes[i]
+    if INCLUDE_TESTS or not in_test_code(nodes, i) then
+      if n.kind == "ExprMatch" then
+        local scrut = kid_in(nodes, i, "scrutinee")
+        local scrut_txt = scrut > 0 and cut(source_of(source_lines, nodes[scrut]), 50) or "?"
+        local arms = kids_in(nodes, i, "arm")
+        local has_enum = false
+        for a in arms do
+          local pat = kid_in(nodes, a, "pat")
+          if pat > 0 and pat_has_enum_variant(nodes, pat) then has_enum = true end
+        end
+        for a in arms do
+          local pat = kid_in(nodes, a, "pat")
+          local guard = kid_in(nodes, a, "guard")
+          local body = kid_in(nodes, a, "body")
+          local pat_txt = pat > 0 and cut(source_of(source_lines, nodes[pat]), 45) or "_"
+          if body > 0 then
+            local tail = tail_node(nodes, body)
+            if nodes[tail].kind == "ExprMacCall" and has_key(GUARD_MACROS, get(nodes[tail], "macro", "")) then
+              push(found, {
+                line = nodes[tail].line,
+                kind = "guard_arm",
+                where = enclosing_item(nodes, i),
+                text = pat_txt .. " <- " .. scrut_txt .. " (" .. get(nodes[tail], "macro", "") .. "!)",
+              })
+            end
+          end
+          if has_enum and pat > 0 and guard == 0 and pat_is_bare_wild(nodes, pat) then
+            local is_guard = false
+            if body > 0 then
+              local tail = tail_node(nodes, body)
+              if nodes[tail].kind == "ExprMacCall" and has_key(GUARD_MACROS, get(nodes[tail], "macro", "")) then
+                is_guard = true
+              end
+            end
+            if not is_guard then
+              push(found, {
+                line = nodes[pat].line,
+                kind = "ir_wildcard",
+                where = enclosing_item(nodes, i),
+                text = "_ <- " .. scrut_txt,
+              })
+            end
+          end
+        end
+      elseif n.kind == "TyPath" then
+        local path = get(n, "path", "")
+        local parts = split(path, "::")
+        local last = parts[#parts]
+        if has_key(MAP_TYPES, last) then
+          local targs = kids_in(nodes, i, "type_arg")
+          if #targs >= 1 and nodes[targs[1]].kind == "TyPath" then
+            local key_ty = get(nodes[targs[1]], "path", "")
+            if has_key(RAW_INT_TYPES, key_ty) then
+              push(found, {
+                line = n.line,
+                kind = "raw_int_table",
+                where = enclosing_item(nodes, i),
+                text = cut(source_of(source_lines, n), 60),
+              })
+            end
+          end
+        end
+      elseif n.kind == "ExprMethodCall" then
+        local m = get(n, "method", "")
+        if m == "index" and #kids_in(nodes, i, "arg") == 0 then
+          if not is_safe_index_parent(nodes, i) then
+            push(found, {
+              line = n.line,
+              kind = "id_escape",
+              where = enclosing_item(nodes, i),
+              text = cut(source_of(source_lines, n), 60),
+            })
+          end
+        elseif m == "unwrap" or m == "expect" then
+          local recv = kid_in(nodes, i, "receiver")
+          if not is_safe_unwrap_receiver(nodes, recv) then
+            push(found, {
+              line = n.line,
+              kind = "partial_unwrap",
+              where = enclosing_item(nodes, i),
+              text = cut(source_of(source_lines, n), 60),
+            })
+          end
+        end
+      elseif n.kind == "ItemFn" or n.kind == "AssocFn" then
+        local pcount = parse_int(get(n, "params", "0"))
+        local attrs = get(n, "attrs", "")
+        local has_allow = find(attrs, "too_many_arguments") ~= nil
+        if pcount >= 7 or has_allow then
+          local note = pcount .. " params" .. (has_allow and " (allow too_many_arguments)" or "")
+          push(found, {
+            line = n.line,
+            kind = "param_bloat",
+            where = enclosing_item(nodes, i),
+            text = note,
+          })
+        end
+      end
+    end
+  end
+
+  local by_line = {}
+  local order = {}
+  for k = 1, #found do
+    local key = padded(found[k].line) .. ":" .. padded(k)
+    by_line[key] = found[k]
+    push(order, key)
+  end
+  local sorted = {}
+  for key in sort(order) do push(sorted, by_line[key]) end
+  return sorted
+end
+
+function grouped(groups)
+  local order = {}
+  for g in keys(groups) do push(order, padded(9999999 - groups[g]) .. "\t" .. g) end
+  local got = {}
+  for k in sort(order) do
+    local g = split(k, "\t")[2]
+    local colon = re_find(g, "^(.*): ([a-z_]+)$")
+    push(got, colon.groups[1] .. ": " .. groups[g] .. " " .. colon.groups[2])
+  end
+  return got
+end
+
+function changes(before_keys, now_keys)
+  local before = {}
+  for k in before_keys do
+    if k ~= "" then before[k] = get(before, k, 0) + 1 end
+  end
+  local now = {}
+  for k in now_keys do now[k] = get(now, k, 0) + 1 end
+  local changed = {}
+  for k in sort(keys(before)) do
+    for c = get(now, k, 0) + 1, before[k] do push(changed, "- " .. k) end
+  end
+  for k in sort(keys(now)) do
+    for c = get(before, k, 0) + 1, now[k] do push(changed, "+ " .. k) end
+  end
+  return changed
+end
+
+const paths = rust_paths("rust_survey_symptoms", PATHS)
+const parsed = parse_rust_files(paths)
+local shown = {}
+local keys_now = {}
+const found_at = {}
+const groups = {}
+const counts = {}
+for kind in KINDS do counts[kind] = 0 end
+
+for f in parsed.files do
+  for x in signs_of_file(f) do
+    counts[x.kind] = counts[x.kind] + 1
+    local rest = x.kind .. ": " .. x.where .. ": " .. x.text
+    push(shown, f.path .. ":" .. x.line .. ": " .. rest)
+    push(keys_now, f.path .. ": " .. rest)
+    push_at(found_at, f.path .. ":" .. x.line, x.kind)
+    local group = f.path .. " " .. x.where .. ": " .. x.kind
+    groups[group] = get(groups, group, 0) + 1
+  end
+end
+
+local tally = {}
+for kind in KINDS do push(tally, counts[kind] .. " " .. kind) end
+local summary = "rust_survey_symptoms: " .. #paths .. " files; " .. join(tally, ", ")
+local before_keys = BASELINE ~= "" and lines(read(BASELINE)) or {}
+if SAVE ~= "" then
+  if exists(SAVE) then remove(SAVE) end
+  create(SAVE, join(keys_now, "\n") .. "\n")
+end
+if BASELINE ~= "" then
+  local changed = changes(before_keys, keys_now)
+  print_findings(summary .. "; since " .. BASELINE .. ": " .. #changed .. " changed", changed)
+elseif GROUP then
+  print_findings(summary .. "; " .. count(groups) .. " groups", grouped(groups))
+else
+  print_findings(summary, shown)
+end
+fail_if_rust_refused("rust_survey_symptoms", parsed.refused)
+
+if SELF_TEST then
+  check_want_marks("rust_survey_symptoms", paths, found_at, KINDS)
+end

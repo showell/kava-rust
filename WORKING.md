@@ -125,6 +125,16 @@ Current measured timings (Column 3B, 2-core box, **448 programs / 1,624 runs / 8
   and V8 via `shale-testing-tools/wasm_under_node.mjs`) + micro-benchmark
   (`cross_scratch_arrays`, `range_loop_two_arrays`) comparison against
   `roc-benchmark-twins/cross_scratch_arrays.roc` and optional OCaml `kava`.
+- `shale tools/rust-ast/build.shale` — builds `target/rust-ast/rust-ast`
+  against the installed `rustc-dev` component (`rustc_parse` + `rustc_ast`,
+  zero external crates), emitting Shale's `--flat` v1 tree format (~150 ms
+  across all 51 `.rs` files in `kava-rust`).
+- `shale shale-testing-tools/rust_survey_symptoms.shale [group=1] [save=F] [baseline=F] [self_test=1]` —
+  AST-driven census of seam symptoms (`guard_arm`, `ir_wildcard`,
+  `raw_int_table`, `id_escape`, `partial_unwrap`, `param_bloat`).
+- `shale shale-testing-tools/rust_find_seams.shale path=FILE [impl=Type] [flat=1] [self_test=1]` —
+  AST-driven intra-file (or `impl`-level) dependency graph, hub detector,
+  lowest-crossing cut profile, and caller-hub grouping.
 
 Phase 4–5 `bench_fib.shale` progression at `F(50,000)` (1,493 limbs):
 
