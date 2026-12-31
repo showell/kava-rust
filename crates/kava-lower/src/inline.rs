@@ -51,6 +51,113 @@ fn contains_return(stmts: &[Stmt]) -> bool {
     found
 }
 
+/// Returns `true` if every path through `stmts` terminates in a `Stmt::Return`.
+fn always_returns_in_block(stmts: &[Stmt]) -> bool {
+    for s in stmts {
+        match s {
+            Stmt::Return(_) => return true,
+            Stmt::IfStmt {
+                then_stmts,
+                else_stmts,
+                ..
+            } if always_returns_in_block(then_stmts) && always_returns_in_block(else_stmts) => {
+                return true;
+            }
+            Stmt::Def(_, _)
+            | Stmt::InitArray { .. }
+            | Stmt::ArraySet { .. }
+            | Stmt::ArrayPush { .. }
+            | Stmt::IfElse { .. }
+            | Stmt::IfStmt { .. }
+            | Stmt::While { .. }
+            | Stmt::Expect { .. }
+            | Stmt::StoreVar(_, _)
+            | Stmt::CallVoid { .. }
+            | Stmt::CallMulti { .. }
+            | Stmt::Print { .. }
+            | Stmt::Line { .. }
+            | Stmt::Background { .. }
+            | Stmt::Stroke { .. } => {}
+        }
+    }
+    false
+}
+
+/// Returns `true` if `stmts` can be inlined via structured return-to-local
+/// lowering: no `Return` inside `While`/`IfElse`, every `Return` matches
+/// `expected_ret_len`, and every `IfStmt` branch that contains a `Return`
+/// always returns on that branch so trailing statements fold cleanly into the
+/// non-returning branch.
+fn can_inline_branch_returns(stmts: &[Stmt], expected_ret_len: usize) -> bool {
+    if !contains_return(stmts) {
+        return expected_ret_len == 0;
+    }
+    for (i, s) in stmts.iter().enumerate() {
+        match s {
+            Stmt::Return(vals) => {
+                return i + 1 == stmts.len() && vals.len() == expected_ret_len;
+            }
+            Stmt::While {
+                cond_stmts, body, ..
+            } => {
+                if contains_return(cond_stmts) || contains_return(body) {
+                    return false;
+                }
+            }
+            Stmt::IfElse {
+                then_stmts,
+                else_stmts,
+                ..
+            } => {
+                if contains_return(then_stmts) || contains_return(else_stmts) {
+                    return false;
+                }
+            }
+            Stmt::IfStmt {
+                then_stmts,
+                else_stmts,
+                ..
+            } => {
+                let then_has = contains_return(then_stmts);
+                let else_has = contains_return(else_stmts);
+                match (then_has, else_has) {
+                    (false, false) => {}
+                    (true, true) => {
+                        return i + 1 == stmts.len()
+                            && always_returns_in_block(then_stmts)
+                            && always_returns_in_block(else_stmts)
+                            && can_inline_branch_returns(then_stmts, expected_ret_len)
+                            && can_inline_branch_returns(else_stmts, expected_ret_len);
+                    }
+                    (true, false) => {
+                        return always_returns_in_block(then_stmts)
+                            && can_inline_branch_returns(then_stmts, expected_ret_len)
+                            && can_inline_branch_returns(&stmts[i + 1..], expected_ret_len);
+                    }
+                    (false, true) => {
+                        return always_returns_in_block(else_stmts)
+                            && can_inline_branch_returns(else_stmts, expected_ret_len)
+                            && can_inline_branch_returns(&stmts[i + 1..], expected_ret_len);
+                    }
+                }
+            }
+            Stmt::Def(_, _)
+            | Stmt::InitArray { .. }
+            | Stmt::ArraySet { .. }
+            | Stmt::ArrayPush { .. }
+            | Stmt::Expect { .. }
+            | Stmt::StoreVar(_, _)
+            | Stmt::CallVoid { .. }
+            | Stmt::CallMulti { .. }
+            | Stmt::Print { .. }
+            | Stmt::Line { .. }
+            | Stmt::Background { .. }
+            | Stmt::Stroke { .. } => {}
+        }
+    }
+    false
+}
+
 /// Returns `Some(ret_vals)` if `func` has no early returns inside control flow
 /// and at most one `Stmt::Return` as its final top-level statement.
 fn single_tail_return(func: &LowerFunc) -> Option<Vec<ValueId>> {
@@ -340,6 +447,84 @@ impl Remap<'_> {
             }
         }
     }
+
+    fn stmts_with_ret(&self, stmts: &[Stmt], ret_vars: &[LocalId], out: &mut Vec<Stmt>) {
+        for (i, s) in stmts.iter().enumerate() {
+            match s {
+                Stmt::Return(vals) => {
+                    for (&rv, &v) in ret_vars.iter().zip(vals.iter()) {
+                        out.push(Stmt::StoreVar(Var::Local(rv), self.val(v)));
+                    }
+                    return;
+                }
+                Stmt::IfStmt {
+                    cond,
+                    then_stmts,
+                    else_stmts,
+                } => {
+                    let then_has = contains_return(then_stmts);
+                    let else_has = contains_return(else_stmts);
+                    match (then_has, else_has) {
+                        (false, false) => {
+                            self.stmts(std::slice::from_ref(s), out);
+                        }
+                        (true, true) => {
+                            let mut ts = Vec::with_capacity(then_stmts.len());
+                            self.stmts_with_ret(then_stmts, ret_vars, &mut ts);
+                            let mut es = Vec::with_capacity(else_stmts.len());
+                            self.stmts_with_ret(else_stmts, ret_vars, &mut es);
+                            out.push(Stmt::IfStmt {
+                                cond: self.cond(cond),
+                                then_stmts: ts,
+                                else_stmts: es,
+                            });
+                            return;
+                        }
+                        (true, false) => {
+                            let mut ts = Vec::with_capacity(then_stmts.len());
+                            self.stmts_with_ret(then_stmts, ret_vars, &mut ts);
+                            let mut es = Vec::with_capacity(else_stmts.len() + stmts.len() - i - 1);
+                            self.stmts(else_stmts, &mut es);
+                            self.stmts_with_ret(&stmts[i + 1..], ret_vars, &mut es);
+                            out.push(Stmt::IfStmt {
+                                cond: self.cond(cond),
+                                then_stmts: ts,
+                                else_stmts: es,
+                            });
+                            return;
+                        }
+                        (false, true) => {
+                            let mut ts = Vec::with_capacity(then_stmts.len() + stmts.len() - i - 1);
+                            self.stmts(then_stmts, &mut ts);
+                            self.stmts_with_ret(&stmts[i + 1..], ret_vars, &mut ts);
+                            let mut es = Vec::with_capacity(else_stmts.len());
+                            self.stmts_with_ret(else_stmts, ret_vars, &mut es);
+                            out.push(Stmt::IfStmt {
+                                cond: self.cond(cond),
+                                then_stmts: ts,
+                                else_stmts: es,
+                            });
+                            return;
+                        }
+                    }
+                }
+                Stmt::Def(_, _)
+                | Stmt::InitArray { .. }
+                | Stmt::ArraySet { .. }
+                | Stmt::ArrayPush { .. }
+                | Stmt::IfElse { .. }
+                | Stmt::While { .. }
+                | Stmt::Expect { .. }
+                | Stmt::StoreVar(_, _)
+                | Stmt::CallVoid { .. }
+                | Stmt::CallMulti { .. }
+                | Stmt::Print { .. }
+                | Stmt::Line { .. }
+                | Stmt::Background { .. }
+                | Stmt::Stroke { .. } => self.stmts(std::slice::from_ref(s), out),
+            }
+        }
+    }
 }
 
 struct CallerCtx<'a> {
@@ -363,13 +548,11 @@ fn try_inline_call(
     if callee_size > MAX_CALLEE_STMTS || caller.size + callee_size > MAX_CALLER_STMTS {
         return false;
     }
-    let Some(ret_vals) = single_tail_return(callee) else {
-        return false;
-    };
-    if ret_dsts.len() != ret_vals.len() {
+    if ret_dsts.len() != callee.ret_tys.len() || callee.params.len() != args.len() {
         return false;
     }
-    if callee.params.len() != args.len() {
+    let single_ret = single_tail_return(callee);
+    if single_ret.is_none() && !can_inline_branch_returns(&callee.body, ret_dsts.len()) {
         return false;
     }
 
@@ -399,6 +582,36 @@ fn try_inline_call(
         caller.local_types.push(ty);
         local_map.push(id);
     }
+
+    let Some(ret_vals) = single_ret else {
+        let mut val_map = Vec::with_capacity(callee.value_types.len());
+        for &ty in &callee.value_types {
+            let id = ValueId::from_index(caller.value_types.len());
+            caller.value_types.push(ty);
+            val_map.push(id);
+        }
+        let mut ret_vars = Vec::with_capacity(callee.ret_tys.len());
+        for &ty in &callee.ret_tys {
+            let id = LocalId::from_index(caller.local_types.len());
+            caller.local_types.push(ty);
+            ret_vars.push(id);
+        }
+        for (lid, arg_val) in scalar_binds {
+            out.push(Stmt::StoreVar(Var::Local(local_map[lid.index()]), arg_val));
+        }
+        let remap = Remap {
+            val_map: &val_map,
+            local_map: &local_map,
+            arr_map: &arr_map,
+        };
+        let before = out.len();
+        remap.stmts_with_ret(&callee.body, &ret_vars, out);
+        for (&dst, &rv) in ret_dsts.iter().zip(&ret_vars) {
+            out.push(Stmt::Def(dst, Op::LoadVar(Var::Local(rv))));
+        }
+        caller.size += stmt_count(&out[before..]);
+        return true;
+    };
 
     // Map the first return occurrence of each callee ValueId directly to its
     // caller destination; any duplicate ValueId in `ret_vals` (e.g. `Pair { a: x, b: x }`)
@@ -835,5 +1048,70 @@ mod tests {
             .iter()
             .all(|s| !matches!(s, Stmt::CallMulti { .. })));
         crate::verify::verify(&prog).expect("inlined duplicate multi-return verifies cleanly");
+    }
+
+    #[test]
+    fn inlines_acyclic_branch_returns_preserving_ssa() {
+        let f64_ty = ScalarType::F64;
+        let x_local = LocalId::from_index(0);
+        // func 0: fn clamp_pair(x: f64) -> (f64, f64) { if x == 0.0 { return (0.0, 1.0); } return (x, x); }
+        let clamp_pair = LowerFunc {
+            params: vec![ParamSlot::Scalar(x_local)],
+            local_types: vec![f64_ty],
+            array_param_count: 0,
+            ret_tys: vec![f64_ty, f64_ty],
+            value_types: vec![f64_ty, f64_ty, f64_ty, f64_ty],
+            body: vec![
+                Stmt::Def(ValueId::from_index(0), Op::LoadVar(Var::Local(x_local))),
+                Stmt::Def(ValueId::from_index(1), Op::ConstBits(0.0f64.to_bits())),
+                Stmt::IfStmt {
+                    cond: Cond::Compare {
+                        rel: kava_vocab::Relation::Equal,
+                        ty: f64_ty,
+                        left: ValueId::from_index(0),
+                        right: ValueId::from_index(1),
+                    },
+                    then_stmts: vec![
+                        Stmt::Def(ValueId::from_index(2), Op::ConstBits(1.0f64.to_bits())),
+                        Stmt::Return(vec![ValueId::from_index(1), ValueId::from_index(2)]),
+                    ],
+                    else_stmts: vec![],
+                },
+                Stmt::Def(ValueId::from_index(3), Op::LoadVar(Var::Local(x_local))),
+                Stmt::Return(vec![ValueId::from_index(3), ValueId::from_index(3)]),
+            ],
+        };
+        let a_local = LocalId::from_index(0);
+        let caller = LowerFunc {
+            params: vec![ParamSlot::Scalar(a_local)],
+            local_types: vec![f64_ty],
+            array_param_count: 0,
+            ret_tys: vec![f64_ty, f64_ty],
+            value_types: vec![f64_ty, f64_ty, f64_ty],
+            body: vec![
+                Stmt::Def(ValueId::from_index(0), Op::LoadVar(Var::Local(a_local))),
+                Stmt::CallMulti {
+                    dsts: vec![ValueId::from_index(1), ValueId::from_index(2)],
+                    func: FuncId::from_index(0),
+                    args: vec![LowerArg::Scalar(ValueId::from_index(0))],
+                },
+                Stmt::Return(vec![ValueId::from_index(1), ValueId::from_index(2)]),
+            ],
+        };
+        let mut prog = LowerProgram {
+            enum_tables: vec![],
+            strings: vec![],
+            global_types: vec![],
+            array_count: 0,
+            funcs: vec![clamp_pair, caller],
+            main_value_types: vec![],
+            stmts: vec![],
+        };
+        inline_small_funcs(&mut prog);
+        assert!(prog.funcs[1]
+            .body
+            .iter()
+            .all(|s| !matches!(s, Stmt::CallMulti { .. })));
+        crate::verify::verify(&prog).expect("inlined branch multi-return verifies cleanly");
     }
 }
