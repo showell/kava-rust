@@ -1,0 +1,204 @@
+-- race_rocco_records_roc.shale: fair apples-to-apples rocco race comparing
+-- kava-rust (records SoA on x86 and wasm, plus parallel arrays on x86)
+-- against Roc (records twin + no-records twin) with Callgrind counts,
+-- CPU-1 pinned interleaved wall/cpu medians, and /proc/stat steal checks.
+--
+--   cd ~/showell_repos/kava-rust && shale shale-testing-tools/race_rocco_records_roc.shale
+--   ... rounds=60000 runs=5 cg_rounds=1000 settle=1
+--
+-- budget: steps=30000000 arena_bytes=268435456 programs=500
+
+const KAVA_RUST_BIN = "target/debug/kava-rust"
+const ROCCO_REC_SOURCE = "kava-programs/rocco_records.kava"
+const ROCCO_ARR_SOURCE = "kava-programs/rocco.kava"
+const ROCCO_ROUNDS_LINE = "const ROUNDS: i64 = 40;"
+const ROC_REC_SOURCE = "roc-benchmark-twins/rocco_records.roc"
+const ROC_ARR_SOURCE = "roc-benchmark-twins/rocco.roc"
+const ROC_BIN = "tools:roc-0.1.0_RC1/roc"
+const FULL_ROUNDS = 60000
+const FULL_CHECKSUM = "-42564921633626"
+const TIMEOUT_MS = 600000
+const SETTLE_PERCENT = 10
+const SETTLE_MEDIANS = 4
+
+function sized_source(path, rounds)
+  local text = read(path)
+  local at = find(text, ROCCO_ROUNDS_LINE)
+  if at == nil then fail("race_rocco_records_roc: could not find " .. ROCCO_ROUNDS_LINE .. " in " .. path) end
+  return sub(text, 1, at - 1) .. "const ROUNDS: i64 = " .. rounds .. ";" .. sub(text, at + #ROCCO_ROUNDS_LINE, #text)
+end
+
+function first_line(text)
+  local at = find(text, "\n")
+  if at == nil then return text end
+  return sub(text, 1, at - 1)
+end
+
+function median(xs)
+  local rows = {}
+  for x in xs do push(rows, {v = x}) end
+  sort(rows, "v")
+  return rows[(#rows + 1) // 2].v
+end
+
+function cpu1_jiffies()
+  local r = must(run({"cat", "/proc/stat"}, {timeout_ms = 10000, whole = 200000, want = "race: read CPU 1 steal from /proc/stat"}))
+  for l in lines(r.out) do
+    local f = split(l, " ")
+    if f[1] == "cpu1" then
+      local total = 0
+      for k = 2, 9 do total = total + tonumber(f[k]) end
+      return {steal = tonumber(f[9]), total = total}
+    end
+  end
+  fail("race_rocco_records_roc: /proc/stat has no cpu1 line")
+end
+
+function steal_pct(before, after)
+  if after.total <= before.total then return "unknown" end
+  return "" .. ((after.steal - before.steal) * 100 // (after.total - before.total)) .. "%"
+end
+
+function medians_agree(ms)
+  for i = 1, #ms do
+    for j = i + 1, #ms do
+      local lo = ms[i]
+      local hi = ms[j]
+      if lo > hi then
+        lo = ms[j]
+        hi = ms[i]
+      end
+      if hi * 100 <= lo * (100 + SETTLE_PERCENT) then return true end
+    end
+  end
+  return false
+end
+
+function map_text(xs)
+  local out = {}
+  for x in xs do push(out, "" .. x) end
+  return out
+end
+
+function build_contestants(dir, rounds, roc_rec_out, roc_arr_out, include_wasm)
+  local rec_src = dir .. "/rocco_rec_" .. rounds .. ".kava"
+  local arr_src = dir .. "/rocco_arr_" .. rounds .. ".kava"
+  create(rec_src, sized_source(ROCCO_REC_SOURCE, rounds))
+  create(arr_src, sized_source(ROCCO_ARR_SOURCE, rounds))
+  local kr_rec_x86 = real(dir) .. "/rocco_rec_" .. rounds .. ".x86"
+  local kr_arr_x86 = real(dir) .. "/rocco_arr_" .. rounds .. ".x86"
+  must(run({real(KAVA_RUST_BIN), "x86", real(rec_src), kr_rec_x86}, {timeout_ms = 60000, tail = 20, want = "race: compile rocco_records x86"}))
+  must(run({real(KAVA_RUST_BIN), "x86", real(arr_src), kr_arr_x86}, {timeout_ms = 60000, tail = 20, want = "race: compile rocco arrays x86"}))
+  local cs = {
+    {name = "kava-rust-x86-records", argv = {kr_rec_x86}, want = "race: kava-rust x86 records"},
+    {name = "roc-records", argv = {roc_rec_out, "" .. rounds}, want = "race: Roc records"},
+    {name = "kava-rust-x86-arrays", argv = {kr_arr_x86}, want = "race: kava-rust x86 arrays"},
+    {name = "roc-arrays", argv = {roc_arr_out, "" .. rounds}, want = "race: Roc arrays"},
+  }
+  if include_wasm then
+    local kr_rec_wasm = real(dir) .. "/rocco_rec_" .. rounds .. ".wasm"
+    must(run({real(KAVA_RUST_BIN), "wasm", real(rec_src), kr_rec_wasm}, {timeout_ms = 60000, tail = 20, want = "race: compile rocco_records wasm"}))
+    push(cs, {name = "kava-rust-wasm-records", argv = {"wasmtime", kr_rec_wasm}, want = "race: kava-rust wasm records"})
+  end
+  return cs
+end
+
+function callgrind_summary(argv, out_shale, want)
+  local a = {"valgrind", "--tool=callgrind", "--dump-instr=yes", "--branch-sim=yes", "--callgrind-out-file=" .. real(out_shale)}
+  for x in argv do push(a, x) end
+  must(run(a, {timeout_ms = TIMEOUT_MS, whole = 4000000, want = want}))
+  local text = read(out_shale)
+  local ev = re_find(text, "\nevents: ([^\n]+)")
+  local sm = re_find(text, "\nsummary: ([^\n]+)")
+  if ev == nil or sm == nil then fail("race_rocco_records_roc: missing callgrind summary") end
+  local names = words(ev.groups[1])
+  local vals = words(sm.groups[1])
+  local map = {}
+  for i = 1, #names do
+    if i <= #vals then
+      map[names[i]] = tonumber(vals[i])
+    else
+      map[names[i]] = 0
+    end
+  end
+  return map
+end
+
+local rounds = arg("rounds", FULL_ROUNDS)
+local runs = arg("runs", 5)
+local cg_rounds = arg("cg_rounds", 1000)
+local settle = arg("settle", 1) == 1
+
+local work = fresh_dir("target", "race-rocco-records")
+local roc_rec_out = real(work) .. "/rocco_records_roc"
+local roc_arr_out = real(work) .. "/rocco_arrays_roc"
+must(run({real(ROC_BIN), "build", "--opt=speed", "--output=" .. roc_rec_out, real(ROC_REC_SOURCE)}, {timeout_ms = TIMEOUT_MS, tail = 40, want = "race: build Roc rocco_records twin"}))
+must(run({real(ROC_BIN), "build", "--opt=speed", "--output=" .. roc_arr_out, real(ROC_ARR_SOURCE)}, {timeout_ms = TIMEOUT_MS, tail = 40, want = "race: build Roc rocco arrays twin"}))
+
+local cs = build_contestants(work, rounds, roc_rec_out, roc_arr_out, true)
+local wanted = FULL_CHECKSUM
+if rounds ~= FULL_ROUNDS then
+  local r = must(run({roc_rec_out, "" .. rounds}, {timeout_ms = TIMEOUT_MS, whole = 10000, want = "race: Roc records checksum oracle"}))
+  wanted = first_line(r.out)
+end
+print("=== rocco records race: " .. rounds .. " rounds, checksum " .. wanted .. ", " .. runs .. " interleaved run(s) ===")
+
+if cg_rounds > 0 then
+  print("=== callgrind exact counts at " .. cg_rounds .. " rounds ===")
+  local cg_cs = build_contestants(work, cg_rounds, roc_rec_out, roc_arr_out, false)
+  for c in cg_cs do
+    local out_f = work .. "/cg_" .. c.name .. ".out"
+    local m = callgrind_summary(c.argv, out_f, "race: callgrind " .. c.name)
+    local ir = get(m, "Ir", 0)
+    local bc = get(m, "Bc", 0)
+    local bcm = get(m, "Bcm", 0)
+    local bi = get(m, "Bi", 0)
+    print(c.name .. ": Ir=" .. ir .. ", Bc=" .. bc .. ", Bcm=" .. bcm .. ", Bi=" .. bi)
+  end
+end
+
+print("=== interleaved race (" .. rounds .. " rounds) ===")
+local before = cpu1_jiffies()
+local all_walls = {}
+local all_cpus = {}
+for c in cs do
+  all_walls[c.name] = {}
+  all_cpus[c.name] = {}
+end
+for run_i = 1, runs do
+  for c in cs do
+    local r = must(run(c.argv, {timeout_ms = TIMEOUT_MS, whole = 10000, timing = true, want = c.want}))
+    if first_line(r.out) ~= wanted then fail("race_rocco_records_roc: " .. c.name .. " checksum WRONG: got " .. first_line(r.out)) end
+    push(all_walls[c.name], r.ms)
+    push(all_cpus[c.name], r.cpu_ms)
+    print("run " .. run_i .. " " .. c.name .. ": " .. r.ms .. " ms wall, " .. r.cpu_ms .. " ms cpu")
+  end
+end
+
+if settle then
+  for c in cs do
+    local meds = {median(all_walls[c.name])}
+    while not medians_agree(meds) and #meds < SETTLE_MEDIANS do
+      print(c.name .. ": settling medians " .. join(map_text(meds), ", ") .. " ms -> running " .. runs .. " more")
+      local batch = {}
+      for run_i = 1, runs do
+        local r = must(run(c.argv, {timeout_ms = TIMEOUT_MS, whole = 10000, timing = true, want = c.want}))
+        if first_line(r.out) ~= wanted then fail("race_rocco_records_roc: " .. c.name .. " checksum WRONG") end
+        push(all_walls[c.name], r.ms)
+        push(all_cpus[c.name], r.cpu_ms)
+        push(batch, r.ms)
+      end
+      push(meds, median(batch))
+    end
+    local status = "UNSETTLED"
+    if medians_agree(meds) then status = "settled" end
+    print("summary " .. c.name .. ": " .. status .. ", median=" .. median(all_walls[c.name]) .. " ms wall (" .. median(all_cpus[c.name]) .. " ms cpu), batches=" .. join(map_text(meds), ","))
+  end
+else
+  for c in cs do
+    print("summary " .. c.name .. ": median=" .. median(all_walls[c.name]) .. " ms wall (" .. median(all_cpus[c.name]) .. " ms cpu)")
+  end
+end
+local after = cpu1_jiffies()
+print("cpu1 steal during race: " .. steal_pct(before, after))
+remove_tree(work)
