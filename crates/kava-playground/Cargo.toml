@@ -1,0 +1,18 @@
+[package]
+name = "kava-playground"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+kava-vocab = { path = "../kava-vocab" }
+kava-lex = { path = "../kava-lex" }
+kava-parse = { path = "../kava-parse" }
+kava-check = { path = "../kava-check" }
+kava-lower = { path = "../kava-lower" }
+kava-vm = { path = "../kava-vm" }
+kava-wasm = { path = "../kava-wasm" }
+kava-pascal = { path = "../kava-pascal" }

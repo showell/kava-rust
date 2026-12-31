@@ -1,0 +1,100 @@
+// Automated end-to-end Node verifier for the assembled browser playground site.
+// Checks VM, browser-hosted Wasm JIT, Pascal emitter, and canvas protocol parsing
+// against kava-programs/ and expected-pascal/ goldens.
+
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const [siteArg] = process.argv.slice(2);
+if (!siteArg) {
+  console.error("usage: node browser-playground/verify_under_node.mjs <site-dir>");
+  process.exit(2);
+}
+
+const siteDir = resolve(siteArg);
+const { loadPlayground } = await import(pathToFileURL(join(siteDir, "loader.mjs")).href);
+const { parseOutput } = await import(pathToFileURL(join(siteDir, "canvas_protocol.mjs")).href);
+const { PROGRAMS } = await import(pathToFileURL(join(siteDir, "programs.js")).href);
+
+const wasmBytes = readFileSync(join(siteDir, "kava_playground.wasm"));
+const kava = await loadPlayground(wasmBytes);
+
+function assertEq(label, got, want) {
+  if (got !== want) {
+    console.error(`FAIL ${label}:`);
+    console.error(`  want (${want.length} B): ${JSON.stringify(want.slice(0, 200))}`);
+    console.error(`  got  (${got.length} B): ${JSON.stringify(got.slice(0, 200))}`);
+    process.exit(1);
+  }
+}
+
+let drawnPrograms = 0;
+let totalCommands = 0;
+
+for (const prog of PROGRAMS) {
+  const wantOut = readFileSync(join("kava-programs", `${prog.name}.out`), "utf8");
+  const wantPas = readFileSync(join("expected-pascal", `${prog.name}.pas`), "utf8");
+
+  const vm = kava.runVm(prog.source);
+  assertEq(`${prog.name} (vm status)`, String(vm.status), "0");
+  assertEq(`${prog.name} (vm out)`, vm.text, wantOut);
+
+  const wasm = await kava.runWasm(prog.source);
+  assertEq(`${prog.name} (wasm status)`, String(wasm.status), "0");
+  assertEq(`${prog.name} (wasm out)`, wasm.text, wantOut);
+
+  const pas = kava.compilePascal(prog.source);
+  assertEq(`${prog.name} (pascal status)`, String(pas.status), "0");
+  assertEq(`${prog.name} (pascal source)`, pas.text, wantPas);
+
+  const parsed = parseOutput(wasm.text);
+  if (parsed.drew) {
+    drawnPrograms += 1;
+    totalCommands += parsed.commands.length;
+    for (const cmd of parsed.commands) {
+      if (cmd.kind === "stroke" && !Number.isFinite(cmd.width)) {
+        throw new Error(`${prog.name}: non-finite stroke width`);
+      }
+      if (
+        cmd.kind === "line" &&
+        (!Number.isFinite(cmd.x1) ||
+          !Number.isFinite(cmd.y1) ||
+          !Number.isFinite(cmd.x2) ||
+          !Number.isFinite(cmd.y2))
+      ) {
+        throw new Error(`${prog.name}: non-finite line coordinate`);
+      }
+    }
+  }
+}
+
+// Verify compile-time refusal on VM, Wasm, and Pascal.
+const refusedSrc = readFileSync("kava-programs/string_arithmetic.kava", "utf8");
+const wantRefused = readFileSync("kava-programs/string_arithmetic.refused", "utf8");
+for (const [label, res] of [
+  ["refusal (vm)", kava.runVm(refusedSrc)],
+  ["refusal (wasm)", await kava.runWasm(refusedSrc)],
+  ["refusal (pascal)", kava.compilePascal(refusedSrc)],
+]) {
+  assertEq(`${label} status`, String(res.status), "1");
+  assertEq(`${label} text`, res.text, wantRefused);
+}
+
+// Verify runtime expect failure & OOM trap on both VM and browser-hosted Wasm.
+for (const trapName of ["string_expect_fail", "trap_string_out_of_memory"]) {
+  const src = readFileSync(`kava-programs/${trapName}.kava`, "utf8");
+  const want =
+    readFileSync(`kava-programs/${trapName}.out`, "utf8") +
+    readFileSync(`kava-programs/${trapName}.trap`, "utf8");
+  const vm = kava.runVm(src);
+  assertEq(`${trapName} (vm status)`, String(vm.status), "1");
+  assertEq(`${trapName} (vm out)`, vm.text, want);
+  const wasm = await kava.runWasm(src);
+  assertEq(`${trapName} (wasm status)`, String(wasm.status), "1");
+  assertEq(`${trapName} (wasm out)`, wasm.text, want);
+}
+
+console.log(
+  `ok playground verified under node: ${PROGRAMS.length} showcase programs (${drawnPrograms} canvas / ${totalCommands} draw cmds), 1 refusal, 2 traps across VM + browser Wasm + Pascal`
+);

@@ -58,6 +58,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "kava-playground"
+version = "0.1.0"
+dependencies = [
+ "kava-check",
+ "kava-lex",
+ "kava-lower",
+ "kava-parse",
+ "kava-pascal",
+ "kava-vm",
+ "kava-vocab",
+ "kava-wasm",
+]
+
+[[package]]
 name = "kava-vm"
 version = "0.1.0"
 dependencies = [

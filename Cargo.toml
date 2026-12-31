@@ -11,6 +11,7 @@ members = [
     "crates/kava-x86",
     "crates/kava-pascal",
     "crates/kava-cli",
+    "crates/kava-playground",
 ]
 
 [workspace.package]

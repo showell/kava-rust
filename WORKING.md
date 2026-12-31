@@ -42,7 +42,7 @@ built column or measured benchmark forces it.
 
 **Clear, descriptive directory names.** Name folders specifically for
 what they hold (`kava-programs/`, `expected-pascal/`,
-`roc-benchmark-twins/`, `shale-testing-tools/`).
+`browser-playground/`, `roc-benchmark-twins/`, `shale-testing-tools/`).
 
 ## 3. Architecture and Rust rules
 
@@ -60,8 +60,9 @@ The workspace is a strict dependency DAG mirroring the compiler pipeline:
 | `kava-x86` | 6,288 | `kava-lower`, `kava-vocab` | Explicit-`dst` CFG (`ir.rs`, `loops.rs` RPO, `facts.rs` / `opt.rs`), typed `Gpr`/`XmmReg`/`Cc` (`encode.rs`), `BlockState` + pre-interned `DataBlobs` (`emit.rs`), `print_str`/`str_eq`/`alloc_str`/`str_concat`/`int_to_str`/`f64_to_str` (`routines.rs`), unified BSS (`elf.rs`), shared `format_f64` (`f64_print.rs`), GPR + XMM coloring |
 | `kava-pascal` | 702 | `kava-lower`, `kava-vocab` | Free Pascal emitter (`ValueFmt::Enum` `case` dispatch, chunked `pascal_string` literals, static enum `to_string` table) + `runtime/kava_runtime.pas` |
 | `kava-cli` | 131 | all pipeline crates | `tokens`, `vm`, `wasm`, `x86`, `pascal`, `run-vm` |
+| `kava-playground` | 165 | `kava-vocab`..`kava-pascal` | Zero-dependency `cdylib` (`wasm32-unknown-unknown`) exporting `run_vm`, `compile_wasm`, `compile_pascal` for `browser-playground/` |
 
-Total as of Column 3B: **23,731 lines** across 10 crates (107 commits).
+Total as of playground milestone: **23,896 lines** across 11 crates (108 commits).
 
 ### Type and code conventions
 
@@ -81,6 +82,7 @@ Total as of Column 3B: **23,731 lines** across 10 crates (107 commits).
 cd ~/showell_repos/kava-rust && shale gate.shale
 cd ~/showell_repos/kava-rust && shale gate.shale pascal=full
 cd ~/showell_repos/kava-rust && shale gate.shale pascal=update
+cd ~/showell_repos/kava-rust && shale browser-playground/build.shale
 ```
 
 `kava-programs/` is flat; file extensions are the contract:
@@ -253,7 +255,7 @@ Completed phases:
 - **Phase 13 (`7ffe5d6`):** Column 1 — short-circuit compound conditions (`and`, `or`, `not`, `not` > cmp > `and` > `or`, `DoubleNot` refusal, NaN-safe `not` on `f64`, zero backend changes via `IfElse` lowering, **424 programs** across all 4 targets).
 - **Phase 14 (`8703933`..`63a85f8`):** Column 2 (simple `enum`s & exhaustive `match`) + 2-subagent cold review & tidying arc — added top-level `enum` (<=256 variants), qualified `Enum.Variant` via `Expr::Member`, exhaustive `Stmt::Match`, `ValueType::{Scalar,Enum}`, `ValueFmt` + `enum_tables` across all 4 backends and `.kvm` v13 (`8703933`); then ran 2 cold reviewers across `6c35130..8703933` and fixed every real bug found: stopped `LoopGuard::ArrayLen` from eliding bounds checks in `While::cond_stmts` (+ `trap_while_cond_inlined_oob` regression test), coalesced/deduplicated Wasm `DataPool` (1 active segment) and x86 `DataBlobs`, shared `LoopGuard::resolve_bounds` (`55fe9d1`); split `kava-vm/src/validate.rs`, fixed reversed `check_call` return assignability, range-checked `Op::ConstBits`, and hardened `enum_tables` bounds (`5e868fc`); refined `EnumAsValue` / misspelled-base diagnostics in `kava-check` and shared `ir::collect_mutations` + pre-loop step constants in `kava-lower` (`63a85f8`).
 
-- **Phase 15 (`03ea024`..):** Column 3A (`fractal_tree`: static immutable `string`s `[len: u64][utf8 bytes...]`, `background`, `stroke` across all 4 targets and `.kvm` v14) + hardening (`96434ed`: SSA/dominance IR verifier `kava-lower/src/verify.rs`, `InitArray` bounds invalidation, `kava-vm` `Outcome::Broken`, FPC >255-byte string chunking) + Column 3B (`turtle_spiral`: heap-backed dynamic `string` `+`, `to_string(...)`, `.length` under shared `HEAP_BUDGET`, `.kvm` v15, factored `format_f64` across Wasm & x86, cold-review lexer/validator fixes).
+- **Phase 15 (`03ea024`..):** Column 3A (`fractal_tree`: static immutable `string`s `[len: u64][utf8 bytes...]`, `background`, `stroke` across all 4 targets and `.kvm` v14) + hardening (`96434ed`: SSA/dominance IR verifier `kava-lower/src/verify.rs`, `InitArray` bounds invalidation, `kava-vm` `Outcome::Broken`, FPC >255-byte string chunking) + Column 3B (`ff95fdd`: `turtle_spiral`, heap-backed dynamic `string` `+`, `to_string(...)`, `.length` under shared `HEAP_BUDGET`, `.kvm` v15, factored `format_f64` across Wasm & x86) + **Browser Playground milestone** (`kava-playground` `wasm32-unknown-unknown` crate + `browser-playground/` zero-dep UI running VM, browser-hosted Wasm JIT, Pascal modal, and full canvas protocol, verified under Node.js).
 
 Current language-design leans (not rigid rules):
 - **Anti-bool lean:** prefer conditions (`and`/`or`/`not` on comparisons) + lightweight domain `enum`s over a first-class `bool` value type (subject to revision as we build more real programs).
@@ -266,5 +268,5 @@ Tracked queued items / deferred tech debt:
 - **Roc benchmark fairness audit (done):** documented in Section 4 above — when we add Records to Kava, race `rocco` against *both* `roc` no-records (plain crash + const `nodes`/`points`) and idiomatic `roc` with records (`687 ms`), and compare `fibonacci_bignum` against `roc` `List.with_capacity` + `.append` (`19.3 s`).
 
 Next sequence:
-1. `wasm32-unknown-unknown` browser playground shell (`clock_face_drawing`, `fractal_tree`, `turtle_spiral` + `Run` / `Pascal` + Node verification) — milestone before shifting attention to OCaml `kava` help.
+1. Pause `kava-rust` feature work to assist Claude on OCaml `kava` as requested.
 2. Records (staged: primitives → records of arrays ↔ arrays of records) and re-racing `rocco` against both fair Roc twins.

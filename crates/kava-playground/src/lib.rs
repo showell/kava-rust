@@ -1,0 +1,165 @@
+#![deny(dead_code, unused, unreachable_patterns)]
+
+use std::cell::RefCell;
+
+const REFUSED_STATUS: i32 = kava_vocab::FAILURE_STATUS;
+const BROKEN_STATUS: i32 = 2;
+
+thread_local! {
+    static RESULT_BUF: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+fn store_result(bytes: Vec<u8>) {
+    RESULT_BUF.with(|buf| {
+        *buf.borrow_mut() = bytes;
+    });
+}
+
+fn compile_lowered(source: &[u8]) -> Result<kava_lower::LowerProgram, String> {
+    let tokens = kava_lex::run(source).map_err(|r| r.text())?;
+    let ast = kava_parse::run(&tokens).map_err(|r| r.text())?;
+    let checked = kava_check::run(&ast).map_err(|r| r.text())?;
+    Ok(kava_lower::run(&checked))
+}
+
+/// Compiles `source` and runs it on `kava-vm`, returning `(exit_status, combined_output)`.
+pub fn run_vm_source(source: &[u8]) -> (i32, Vec<u8>) {
+    let lowered = match compile_lowered(source) {
+        Ok(p) => p,
+        Err(refusal) => return (REFUSED_STATUS, refusal.into_bytes()),
+    };
+    let kvm = kava_vm::emit(&lowered);
+    let mut out = String::new();
+    match kava_vm::execute(&kvm, &mut |piece| out.push_str(piece)) {
+        Ok(kava_vm::Outcome::Finished) => (0, out.into_bytes()),
+        Ok(kava_vm::Outcome::Trapped(trap)) => {
+            out.push_str(trap.text());
+            (trap.status(), out.into_bytes())
+        }
+        Ok(kava_vm::Outcome::Failed(msg)) => {
+            out.push_str(&msg);
+            (REFUSED_STATUS, out.into_bytes())
+        }
+        Ok(kava_vm::Outcome::Broken(msg)) => {
+            out.push_str(&format!("kava-rust: {msg}\n"));
+            (BROKEN_STATUS, out.into_bytes())
+        }
+        Err(err) => (
+            BROKEN_STATUS,
+            format!("kava-rust: invalid VM code (byte {})\n", err.at_byte).into_bytes(),
+        ),
+    }
+}
+
+/// Compiles `source` to standalone WASI WebAssembly bytes (`status == 0`),
+/// or returns `(1, refusal_utf8)` on a compile-time refusal.
+pub fn compile_wasm_source(source: &[u8]) -> (i32, Vec<u8>) {
+    match compile_lowered(source) {
+        Ok(lowered) => (0, kava_wasm::emit(&lowered)),
+        Err(refusal) => (REFUSED_STATUS, refusal.into_bytes()),
+    }
+}
+
+/// Compiles `source` to Free Pascal source (`status == 0`),
+/// or returns `(1, refusal_utf8)` on a compile-time refusal.
+pub fn compile_pascal_source(source: &[u8]) -> (i32, Vec<u8>) {
+    match compile_lowered(source) {
+        Ok(lowered) => (0, kava_pascal::emit(&lowered).into_bytes()),
+        Err(refusal) => (REFUSED_STATUS, refusal.into_bytes()),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn alloc(len: usize) -> *mut u8 {
+    let mut buf = Vec::<u8>::with_capacity(len);
+    let ptr = buf.as_mut_ptr();
+    std::mem::forget(buf);
+    ptr
+}
+
+/// # Safety
+/// `ptr` and `len` must match an earlier allocation returned by `alloc`.
+#[no_mangle]
+pub unsafe extern "C" fn dealloc(ptr: *mut u8, len: usize) {
+    if !ptr.is_null() {
+        drop(Vec::from_raw_parts(ptr, 0, len));
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn result_ptr() -> *const u8 {
+    RESULT_BUF.with(|buf| buf.borrow().as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn result_len() -> usize {
+    RESULT_BUF.with(|buf| buf.borrow().len())
+}
+
+unsafe fn slice_from_raw<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
+    if len == 0 {
+        &[]
+    } else {
+        std::slice::from_raw_parts(ptr, len)
+    }
+}
+
+/// # Safety
+/// `src_ptr` must be valid for reads of `src_len` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn run_vm(src_ptr: *const u8, src_len: usize) -> i32 {
+    let (status, out) = run_vm_source(slice_from_raw(src_ptr, src_len));
+    store_result(out);
+    status
+}
+
+/// # Safety
+/// `src_ptr` must be valid for reads of `src_len` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn compile_wasm(src_ptr: *const u8, src_len: usize) -> i32 {
+    let (status, out) = compile_wasm_source(slice_from_raw(src_ptr, src_len));
+    store_result(out);
+    status
+}
+
+/// # Safety
+/// `src_ptr` must be valid for reads of `src_len` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn compile_pascal(src_ptr: *const u8, src_len: usize) -> i32 {
+    let (status, out) = compile_pascal_source(slice_from_raw(src_ptr, src_len));
+    store_result(out);
+    status
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn runs_vm_and_compiles_wasm_and_pascal() {
+        let src = br#"
+            const x: i64 = 6;
+            const y: i64 = 7;
+            print_line("ans=" + to_string(x * y));
+        "#;
+        let (status, out) = run_vm_source(src);
+        assert_eq!(status, 0);
+        assert_eq!(String::from_utf8(out).unwrap(), "ans=42\n");
+
+        let (wstatus, wasm) = compile_wasm_source(src);
+        assert_eq!(wstatus, 0);
+        assert_eq!(&wasm[0..4], b"\0asm");
+
+        let (pstatus, pas) = compile_pascal_source(src);
+        assert_eq!(pstatus, 0);
+        assert!(String::from_utf8(pas).unwrap().contains("program kava_program;"));
+    }
+
+    #[test]
+    fn reports_refusal_consistently() {
+        let src = b"const s: string = \"a\" - \"b\";\n";
+        let (status, out) = run_vm_source(src);
+        assert_eq!(status, 1);
+        assert!(String::from_utf8(out).unwrap().contains("kava: refused:"));
+    }
+}
