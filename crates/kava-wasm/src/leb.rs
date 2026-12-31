@@ -11,6 +11,7 @@ pub(crate) const SEC_DATA: u8 = 11;
 
 pub(crate) const VAL_I32: u8 = 0x7f;
 pub(crate) const VAL_I64: u8 = 0x7e;
+pub(crate) const VAL_F64: u8 = 0x7c;
 pub(crate) const VOID: u8 = 0x40;
 
 pub(crate) fn leb_u32(out: &mut Vec<u8>, mut value: u32) {
@@ -64,6 +65,11 @@ pub(crate) fn i32_const(out: &mut Vec<u8>, value: u32) {
 pub(crate) fn i64_const(out: &mut Vec<u8>, value: i64) {
     out.push(0x42);
     leb_i64(out, value);
+}
+
+pub(crate) fn f64_const(out: &mut Vec<u8>, bits: u64) {
+    out.push(0x44);
+    out.extend_from_slice(&bits.to_le_bytes());
 }
 
 pub(crate) fn local_get(out: &mut Vec<u8>, idx: u32) {

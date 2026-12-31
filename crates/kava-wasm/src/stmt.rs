@@ -1,12 +1,15 @@
 use std::collections::BTreeMap;
 
-use kava_lower::{ArrayRef, BoundsCheck, Cond, LowerArg, Op, Stmt, Var};
-use kava_vocab::{expect_prefix, F64Op, Id, Rounding, ScalarType, Trap, HEAP_BUDGET};
+use kava_lower::{
+    ArrayRef, BoundsCheck, Cond, IntValue, LoopBoundGuard, LoopConstGuard, LowerArg, Op,
+    OverflowCheck, Stmt, Var,
+};
+use kava_vocab::{expect_prefix, BinOp, F64Op, Id, Rounding, ScalarType, Trap, HEAP_BUDGET};
 
 use crate::arith::{compare_opcode, emit_binary};
 use crate::leb::{
-    call, global_get, global_set, i32_const, i32_store, i64_const, leb_u32, local_get, local_set,
-    VOID,
+    call, f64_const, global_get, global_set, i32_const, i32_store, i64_const, leb_u32, local_get,
+    local_set, VOID,
 };
 use crate::routines::{
     emit_elem_load, emit_elem_store, fn_print, fn_trap, i32_load, ARRAY_HEADERS_BASE,
@@ -32,23 +35,89 @@ impl DataPool {
         let len = u32::try_from(bytes.len()).expect("data fits u32");
         self.segments.push((addr, bytes.to_vec()));
         self.next_addr = self.next_addr.checked_add(len).expect("data fits u32");
-        debug_assert!(self.next_addr <= ARRAY_HEADERS_BASE, "static data overflowed header region");
+        debug_assert!(
+            self.next_addr <= ARRAY_HEADERS_BASE,
+            "static data overflowed header region"
+        );
         (addr, len)
     }
 }
 
 pub(crate) struct EmitCtx<'a> {
-    pub(crate) val_base: u32,
-    pub(crate) lhs_tmp: u32,
-    pub(crate) rhs_tmp: u32,
-    pub(crate) res_tmp: u32,
+    pub(crate) val_locals: Vec<u32>,
+    pub(crate) val_types: &'a [ScalarType],
+    pub(crate) init_ptr_tmp: u32,
     pub(crate) array_param_locals: Vec<u32>,
     pub(crate) local_var_locals: Vec<u32>,
     pub(crate) hoist_slots: BTreeMap<ArrayRef, (u32, Option<u32>)>,
     pub(crate) active_hoists: BTreeMap<ArrayRef, (u32, Option<u32>)>,
+    pub(crate) index_vars: BTreeMap<IntValue, Var>,
     pub(crate) data: &'a mut DataPool,
     pub(crate) expect_mids: [(u32, u32); 6],
     pub(crate) newline: (u32, u32),
+}
+
+impl EmitCtx<'_> {
+    fn val_loc(&self, v: IntValue) -> u32 {
+        self.val_locals[v.index()]
+    }
+
+    fn val_is_f64(&self, v: IntValue) -> bool {
+        self.val_types[v.index()].is_f64()
+    }
+}
+
+#[derive(Copy, Clone)]
+pub(crate) enum LoopGuard<'a> {
+    ArrayLen(&'a LoopBoundGuard),
+    ConstLens(&'a [LoopConstGuard]),
+}
+
+fn effective_bounds(
+    array: ArrayRef,
+    index: IntValue,
+    bounds: BoundsCheck,
+    guard: Option<LoopGuard<'_>>,
+    index_vars: &BTreeMap<IntValue, Var>,
+) -> BoundsCheck {
+    if bounds == BoundsCheck::Proven {
+        return BoundsCheck::Proven;
+    }
+    match guard {
+        Some(LoopGuard::ArrayLen(g)) => {
+            if index_vars.get(&index) == Some(&g.index) && g.guarded_arrays.contains(&array) {
+                return BoundsCheck::Proven;
+            }
+        }
+        Some(LoopGuard::ConstLens(gs)) => {
+            if gs.iter().any(|g| g.array == array) {
+                return BoundsCheck::Proven;
+            }
+        }
+        None => {}
+    }
+    BoundsCheck::Checked
+}
+
+fn is_pure_select_arm(stmts: &[Stmt]) -> bool {
+    stmts.iter().all(|s| {
+        matches!(
+            s,
+            Stmt::Def(
+                _,
+                Op::ConstBits(_)
+                    | Op::LoadVar(_)
+                    | Op::ArrayHandle(_)
+                    | Op::F64Binary { .. }
+                    | Op::F64Negate(_)
+                    | Op::Binary {
+                        op: BinOp::Add | BinOp::Sub | BinOp::Mul,
+                        overflow: OverflowCheck::Proven,
+                        ..
+                    }
+            )
+        )
+    })
 }
 
 fn collect_hoist_needs(stmts: &[Stmt], out: &mut BTreeMap<ArrayRef, bool>) {
@@ -111,12 +180,25 @@ pub(crate) fn alloc_hoist_slots(
 fn push_header_addr(code: &mut Vec<u8>, array: ArrayRef, ctx: &EmitCtx<'_>) {
     match array {
         ArrayRef::Global(id) => {
-            i32_const(code, ARRAY_HEADERS_BASE + u32::try_from(id.index()).expect("id fits u32") * ARRAY_HEADER_BYTES);
+            i32_const(
+                code,
+                ARRAY_HEADERS_BASE
+                    + u32::try_from(id.index()).expect("id fits u32") * ARRAY_HEADER_BYTES,
+            );
         }
         ArrayRef::Param(id) => {
             local_get(code, ctx.array_param_locals[id.index()]);
             code.push(0xa7); // i32.wrap_i64
         }
+    }
+}
+
+fn emit_array_len_i32(code: &mut Vec<u8>, array: ArrayRef, ctx: &EmitCtx<'_>) {
+    if let Some((_, Some(len_loc))) = ctx.active_hoists.get(&array).copied() {
+        local_get(code, len_loc);
+    } else {
+        push_header_addr(code, array, ctx);
+        i32_load(code, 4);
     }
 }
 
@@ -130,14 +212,8 @@ fn emit_array_addr(
 ) {
     let hoisted = ctx.active_hoists.get(&array).copied();
     if bounds == BoundsCheck::Checked {
-        // Check unsigned idx >= u64(len) -> catches negative and >= len in one test
         local_get(code, idx_local);
-        if let Some((_, Some(len_loc))) = hoisted {
-            local_get(code, len_loc);
-        } else {
-            push_header_addr(code, array, ctx);
-            i32_load(code, 4); // len (i32)
-        }
+        emit_array_len_i32(code, array, ctx);
         code.push(0xad); // i64.extend_i32_u
         code.push(0x5a); // i64.ge_u
         code.push(0x04);
@@ -154,16 +230,24 @@ fn emit_array_addr(
     }
     local_get(code, idx_local);
     code.push(0xa7); // i32.wrap_i64
-    i32_const(code, elem_ty.byte_size());
-    code.push(0x6c); // mul
-    code.push(0x6a); // add
+    let shift = match elem_ty.byte_size() {
+        1 => 0,
+        4 => 2,
+        8 => 3,
+        other => panic!("unsupported element byte size {other}"),
+    };
+    if shift > 0 {
+        i32_const(code, shift);
+        code.push(0x74); // i32.shl
+    }
+    code.push(0x6a); // i32.add
 }
 
 fn emit_args(code: &mut Vec<u8>, args: &[LowerArg], ctx: &EmitCtx<'_>) {
     for arg in args {
         match arg {
             LowerArg::Scalar(v) | LowerArg::ArrayHandle(v) => {
-                local_get(code, ctx.val_base + u32::try_from(v.index()).expect("local fits u32"));
+                local_get(code, ctx.val_loc(*v));
             }
         }
     }
@@ -177,30 +261,108 @@ fn emit_cond(code: &mut Vec<u8>, cond: &Cond, ctx: &EmitCtx<'_>) {
             left,
             right,
         } => {
-            local_get(code, ctx.val_base + u32::try_from(left.index()).expect("local fits u32"));
-            if ty.is_f64() {
-                code.push(0xbf); // f64.reinterpret_i64
-            }
-            local_get(code, ctx.val_base + u32::try_from(right.index()).expect("local fits u32"));
-            if ty.is_f64() {
-                code.push(0xbf); // f64.reinterpret_i64
-            }
+            local_get(code, ctx.val_loc(*left));
+            local_get(code, ctx.val_loc(*right));
             code.push(compare_opcode(*rel, *ty));
         }
     }
 }
 
+fn emit_while_loop(
+    code: &mut Vec<u8>,
+    cond_stmts: &[Stmt],
+    cond: &Cond,
+    body: &[Stmt],
+    facts: &kava_lower::LoopFacts,
+    guard: Option<LoopGuard<'_>>,
+    allow_versioning: bool,
+    ctx: &mut EmitCtx<'_>,
+) {
+    let mut saved: Vec<(ArrayRef, Option<(u32, Option<u32>)>)> = Vec::new();
+    for u in &facts.stable_arrays {
+        let guarded = match guard {
+            Some(LoopGuard::ConstLens(gs)) => gs.iter().any(|g| g.array == u.array),
+            _ => false,
+        };
+        let needs_len = u.needs_len && !guarded;
+        let prev = ctx.active_hoists.get(&u.array).copied();
+        let already_ok = matches!(prev, Some((_, len)) if !needs_len || len.is_some());
+        if already_ok {
+            continue;
+        }
+        let (ptr_loc, len_loc) = ctx.hoist_slots[&u.array];
+        if prev.is_none() {
+            push_header_addr(code, u.array, ctx);
+            i32_load(code, 0);
+            local_set(code, ptr_loc);
+        }
+        let loaded_len = if needs_len {
+            let l = len_loc.expect("allocated len local");
+            push_header_addr(code, u.array, ctx);
+            i32_load(code, 4);
+            local_set(code, l);
+            Some(l)
+        } else {
+            prev.and_then(|(_, l)| l)
+        };
+        saved.push((u.array, prev));
+        ctx.active_hoists.insert(u.array, (ptr_loc, loaded_len));
+    }
+
+    code.push(0x02);
+    code.push(VOID);
+    code.push(0x03);
+    code.push(VOID);
+    emit_stmts_with(code, cond_stmts, guard, allow_versioning, ctx);
+    emit_cond(code, cond, ctx);
+    code.push(0x45);
+    code.push(0x0d);
+    leb_u32(code, 1);
+    emit_stmts_with(code, body, guard, allow_versioning, ctx);
+    code.push(0x0c);
+    leb_u32(code, 0);
+    code.push(0x0b);
+    code.push(0x0b);
+
+    for (arr, prev) in saved.into_iter().rev() {
+        match prev {
+            Some(p) => {
+                ctx.active_hoists.insert(arr, p);
+            }
+            None => {
+                ctx.active_hoists.remove(&arr);
+            }
+        }
+    }
+}
+
 pub(crate) fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'_>) {
+    emit_stmts_with(code, stmts, None, true, ctx);
+}
+
+fn emit_stmts_with(
+    code: &mut Vec<u8>,
+    stmts: &[Stmt],
+    guard: Option<LoopGuard<'_>>,
+    allow_versioning: bool,
+    ctx: &mut EmitCtx<'_>,
+) {
     for stmt in stmts {
         match stmt {
             Stmt::Def(id, op) => {
-                let dst = ctx.val_base + u32::try_from(id.index()).expect("local id fits u32");
+                let dst = ctx.val_loc(*id);
+                let is_f64 = ctx.val_is_f64(*id);
                 match op {
                     Op::ConstBits(bits) => {
-                        i64_const(code, *bits as i64);
+                        if is_f64 {
+                            f64_const(code, *bits);
+                        } else {
+                            i64_const(code, *bits as i64);
+                        }
                         local_set(code, dst);
                     }
                     Op::LoadVar(Var::Global(g)) => {
+                        ctx.index_vars.insert(*id, Var::Global(*g));
                         global_get(
                             code,
                             GLOBAL_USER_BASE + u32::try_from(g.index()).expect("global id fits u32"),
@@ -208,6 +370,7 @@ pub(crate) fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'
                         local_set(code, dst);
                     }
                     Op::LoadVar(Var::Local(l)) => {
+                        ctx.index_vars.insert(*id, Var::Local(*l));
                         local_get(code, ctx.local_var_locals[l.index()]);
                         local_set(code, dst);
                     }
@@ -216,58 +379,45 @@ pub(crate) fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'
                         ty,
                         left,
                         right,
-                        overflow: _,
+                        overflow,
                     } => {
-                        let li = ctx.val_base + u32::try_from(left.index()).expect("local fits u32");
-                        let ri = ctx.val_base + u32::try_from(right.index()).expect("local fits u32");
-                        emit_binary(code, *op, *ty, dst, li, ri, ctx.lhs_tmp, ctx.rhs_tmp, ctx.res_tmp);
+                        let li = ctx.val_loc(*left);
+                        let ri = ctx.val_loc(*right);
+                        emit_binary(code, *op, *ty, *overflow, dst, li, ri);
                     }
                     Op::F64Binary { op, left, right } => {
-                        let li = ctx.val_base + u32::try_from(left.index()).expect("local fits u32");
-                        let ri = ctx.val_base + u32::try_from(right.index()).expect("local fits u32");
-                        local_get(code, li);
-                        code.push(0xbf); // f64.reinterpret_i64
-                        local_get(code, ri);
-                        code.push(0xbf);
+                        local_get(code, ctx.val_loc(*left));
+                        local_get(code, ctx.val_loc(*right));
                         code.push(match op {
                             F64Op::Add => 0xa0,
                             F64Op::Sub => 0xa1,
                             F64Op::Mul => 0xa2,
                             F64Op::Div => 0xa3,
                         });
-                        code.push(0xbd); // i64.reinterpret_f64
                         local_set(code, dst);
                     }
                     Op::F64Negate(v) => {
-                        local_get(code, ctx.val_base + u32::try_from(v.index()).expect("local fits u32"));
-                        i64_const(code, i64::MIN);
-                        code.push(0x85); // i64.xor
+                        local_get(code, ctx.val_loc(*v));
+                        code.push(0x9a); // f64.neg
                         local_set(code, dst);
                     }
                     Op::Sqrt(v) => {
-                        local_get(code, ctx.val_base + u32::try_from(v.index()).expect("local fits u32"));
-                        code.push(0xbf);
+                        local_get(code, ctx.val_loc(*v));
                         code.push(0x9f); // f64.sqrt
-                        code.push(0xbd);
                         local_set(code, dst);
                     }
                     Op::ToF64 { from, value } => {
-                        local_get(code, ctx.val_base + u32::try_from(value.index()).expect("local fits u32"));
+                        local_get(code, ctx.val_loc(*value));
                         code.push(if from.is_signed() { 0xb9 } else { 0xba }); // f64.convert_i64_s/u
-                        code.push(0xbd);
                         local_set(code, dst);
                     }
                     Op::RoundToI64 { rounding, value } => {
-                        let vi = ctx.val_base + u32::try_from(value.index()).expect("local fits u32");
+                        let vi = ctx.val_loc(*value);
                         local_get(code, vi);
-                        code.push(0xbf);
-                        i64_const(code, (-9223372036854775808.0f64).to_bits() as i64);
-                        code.push(0xbf);
+                        f64_const(code, (-9223372036854775808.0f64).to_bits());
                         code.push(0x66); // f64.ge
                         local_get(code, vi);
-                        code.push(0xbf);
-                        i64_const(code, 9223372036854775808.0f64.to_bits() as i64);
-                        code.push(0xbf);
+                        f64_const(code, 9223372036854775808.0f64.to_bits());
                         code.push(0x63); // f64.lt
                         code.push(0x71); // i32.and
                         code.push(0x45); // i32.eqz
@@ -276,7 +426,6 @@ pub(crate) fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'
                         call(code, fn_trap(Trap::NoI64));
                         code.push(0x0b);
                         local_get(code, vi);
-                        code.push(0xbf);
                         if matches!(rounding, Rounding::TiesToEven) {
                             code.push(0x9e); // f64.nearest
                         }
@@ -289,18 +438,14 @@ pub(crate) fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'
                         index,
                         bounds,
                     } => {
-                        let idx_local = ctx.val_base + u32::try_from(index.index()).expect("local fits u32");
-                        emit_array_addr(code, *array, *elem_ty, idx_local, *bounds, ctx);
+                        let idx_local = ctx.val_loc(*index);
+                        let eff = effective_bounds(*array, *index, *bounds, guard, &ctx.index_vars);
+                        emit_array_addr(code, *array, *elem_ty, idx_local, eff, ctx);
                         emit_elem_load(code, *elem_ty);
                         local_set(code, dst);
                     }
                     Op::ArrayLen(array) => {
-                        if let Some((_, Some(len_loc))) = ctx.active_hoists.get(array).copied() {
-                            local_get(code, len_loc);
-                        } else {
-                            push_header_addr(code, *array, ctx);
-                            i32_load(code, 4);
-                        }
+                        emit_array_len_i32(code, *array, ctx);
                         code.push(0xad); // i64.extend_i32_u
                         local_set(code, dst);
                     }
@@ -348,14 +493,11 @@ pub(crate) fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'
                         global_set(code, GLOBAL_HEAP_USED);
                     }
                 }
-                // ptr = alloc_bytes(cap * esz)
                 i32_const(code, cap * esz);
                 call(code, FN_ALLOC_BYTES);
-                code.push(0xad); // extend_i32_u
-                local_set(code, ctx.res_tmp);
+                local_set(code, ctx.init_ptr_tmp);
                 i32_const(code, hdr);
-                local_get(code, ctx.res_tmp);
-                code.push(0xa7);
+                local_get(code, ctx.init_ptr_tmp);
                 i32_store(code, 0);
                 i32_const(code, hdr);
                 i32_const(code, len);
@@ -364,14 +506,10 @@ pub(crate) fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'
                 i32_const(code, cap);
                 i32_store(code, 8);
                 for (i, elem) in elements.iter().enumerate() {
-                    local_get(code, ctx.res_tmp);
-                    code.push(0xa7);
+                    local_get(code, ctx.init_ptr_tmp);
                     i32_const(code, u32::try_from(i).expect("idx fits u32") * esz);
                     code.push(0x6a);
-                    local_get(
-                        code,
-                        ctx.val_base + u32::try_from(elem.index()).expect("local fits u32"),
-                    );
+                    local_get(code, ctx.val_loc(*elem));
                     emit_elem_store(code, *elem_ty);
                 }
             }
@@ -382,12 +520,10 @@ pub(crate) fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'
                 value,
                 bounds,
             } => {
-                let idx_local = ctx.val_base + u32::try_from(index.index()).expect("local fits u32");
-                emit_array_addr(code, *array, *elem_ty, idx_local, *bounds, ctx);
-                local_get(
-                    code,
-                    ctx.val_base + u32::try_from(value.index()).expect("local fits u32"),
-                );
+                let idx_local = ctx.val_loc(*index);
+                let eff = effective_bounds(*array, *index, *bounds, guard, &ctx.index_vars);
+                emit_array_addr(code, *array, *elem_ty, idx_local, eff, ctx);
+                local_get(code, ctx.val_loc(*value));
                 emit_elem_store(code, *elem_ty);
             }
             Stmt::ArrayPush {
@@ -397,10 +533,10 @@ pub(crate) fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'
             } => {
                 push_header_addr(code, *array, ctx);
                 i32_const(code, elem_ty.byte_size());
-                local_get(
-                    code,
-                    ctx.val_base + u32::try_from(value.index()).expect("local fits u32"),
-                );
+                local_get(code, ctx.val_loc(*value));
+                if *elem_ty == ScalarType::F64 {
+                    code.push(0xbd); // i64.reinterpret_f64
+                }
                 call(code, FN_ARRAY_PUSH);
             }
             Stmt::IfElse {
@@ -411,24 +547,28 @@ pub(crate) fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'
                 else_result,
                 dst,
             } => {
-                emit_cond(code, cond, ctx);
-                let dst_local = ctx.val_base + u32::try_from(dst.index()).expect("local fits u32");
-                code.push(0x04);
-                code.push(VOID);
-                emit_stmts(code, then_stmts, ctx);
-                local_get(
-                    code,
-                    ctx.val_base + u32::try_from(then_result.index()).expect("local fits u32"),
-                );
-                local_set(code, dst_local);
-                code.push(0x05);
-                emit_stmts(code, else_stmts, ctx);
-                local_get(
-                    code,
-                    ctx.val_base + u32::try_from(else_result.index()).expect("local fits u32"),
-                );
-                local_set(code, dst_local);
-                code.push(0x0b);
+                let dst_local = ctx.val_loc(*dst);
+                if is_pure_select_arm(then_stmts) && is_pure_select_arm(else_stmts) {
+                    emit_stmts_with(code, then_stmts, guard, allow_versioning, ctx);
+                    emit_stmts_with(code, else_stmts, guard, allow_versioning, ctx);
+                    local_get(code, ctx.val_loc(*then_result));
+                    local_get(code, ctx.val_loc(*else_result));
+                    emit_cond(code, cond, ctx);
+                    code.push(0x1b); // select
+                    local_set(code, dst_local);
+                } else {
+                    emit_cond(code, cond, ctx);
+                    code.push(0x04);
+                    code.push(VOID);
+                    emit_stmts_with(code, then_stmts, guard, allow_versioning, ctx);
+                    local_get(code, ctx.val_loc(*then_result));
+                    local_set(code, dst_local);
+                    code.push(0x05);
+                    emit_stmts_with(code, else_stmts, guard, allow_versioning, ctx);
+                    local_get(code, ctx.val_loc(*else_result));
+                    local_set(code, dst_local);
+                    code.push(0x0b);
+                }
             }
             Stmt::IfStmt {
                 cond,
@@ -438,9 +578,9 @@ pub(crate) fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'
                 emit_cond(code, cond, ctx);
                 code.push(0x04);
                 code.push(VOID);
-                emit_stmts(code, then_stmts, ctx);
+                emit_stmts_with(code, then_stmts, guard, allow_versioning, ctx);
                 code.push(0x05);
-                emit_stmts(code, else_stmts, ctx);
+                emit_stmts_with(code, else_stmts, guard, allow_versioning, ctx);
                 code.push(0x0b);
             }
             Stmt::While {
@@ -449,55 +589,74 @@ pub(crate) fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'
                 body,
                 facts,
             } => {
-                let mut saved: Vec<(ArrayRef, Option<(u32, Option<u32>)>)> = Vec::new();
-                for u in &facts.stable_arrays {
-                    let prev = ctx.active_hoists.get(&u.array).copied();
-                    let already_ok = matches!(prev, Some((_, len)) if !u.needs_len || len.is_some());
-                    if already_ok {
+                if allow_versioning {
+                    if let Some(bg) = &facts.bound_guard {
+                        for (idx, &other) in bg.guarded_arrays.iter().enumerate() {
+                            emit_array_len_i32(code, other, ctx);
+                            emit_array_len_i32(code, bg.limit, ctx);
+                            code.push(0x4f); // i32.ge_u
+                            if idx > 0 {
+                                code.push(0x71); // i32.and
+                            }
+                        }
+                        code.push(0x04);
+                        code.push(VOID);
+                        emit_while_loop(
+                            code,
+                            cond_stmts,
+                            cond,
+                            body,
+                            facts,
+                            Some(LoopGuard::ArrayLen(bg)),
+                            false,
+                            ctx,
+                        );
+                        code.push(0x05);
+                        emit_while_loop(code, cond_stmts, cond, body, facts, guard, false, ctx);
+                        code.push(0x0b);
                         continue;
                     }
-                    let (ptr_loc, len_loc) = ctx.hoist_slots[&u.array];
-                    if prev.is_none() {
-                        push_header_addr(code, u.array, ctx);
-                        i32_load(code, 0);
-                        local_set(code, ptr_loc);
-                    }
-                    let loaded_len = if u.needs_len {
-                        let l = len_loc.expect("allocated len local");
-                        push_header_addr(code, u.array, ctx);
-                        i32_load(code, 4);
-                        local_set(code, l);
-                        Some(l)
-                    } else {
-                        prev.and_then(|(_, l)| l)
-                    };
-                    saved.push((u.array, prev));
-                    ctx.active_hoists.insert(u.array, (ptr_loc, loaded_len));
-                }
-                code.push(0x02);
-                code.push(VOID);
-                code.push(0x03);
-                code.push(VOID);
-                emit_stmts(code, cond_stmts, ctx);
-                emit_cond(code, cond, ctx);
-                code.push(0x45);
-                code.push(0x0d);
-                leb_u32(code, 1);
-                emit_stmts(code, body, ctx);
-                code.push(0x0c);
-                leb_u32(code, 0);
-                code.push(0x0b);
-                code.push(0x0b);
-                for (arr, prev) in saved.into_iter().rev() {
-                    match prev {
-                        Some(p) => {
-                            ctx.active_hoists.insert(arr, p);
+                    if !facts.const_guards.is_empty() {
+                        for (idx, cg) in facts.const_guards.iter().enumerate() {
+                            if let Ok(min_u32) = u32::try_from(cg.min_len) {
+                                emit_array_len_i32(code, cg.array, ctx);
+                                i32_const(code, min_u32);
+                                code.push(0x4f); // i32.ge_u
+                            } else {
+                                i32_const(code, 0);
+                            }
+                            if idx > 0 {
+                                code.push(0x71); // i32.and
+                            }
                         }
-                        None => {
-                            ctx.active_hoists.remove(&arr);
-                        }
+                        code.push(0x04);
+                        code.push(VOID);
+                        emit_while_loop(
+                            code,
+                            cond_stmts,
+                            cond,
+                            body,
+                            facts,
+                            Some(LoopGuard::ConstLens(&facts.const_guards)),
+                            false,
+                            ctx,
+                        );
+                        code.push(0x05);
+                        emit_while_loop(code, cond_stmts, cond, body, facts, guard, false, ctx);
+                        code.push(0x0b);
+                        continue;
                     }
                 }
+                emit_while_loop(
+                    code,
+                    cond_stmts,
+                    cond,
+                    body,
+                    facts,
+                    guard,
+                    allow_versioning,
+                    ctx,
+                );
             }
             Stmt::Expect {
                 rel,
@@ -507,16 +666,10 @@ pub(crate) fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'
                 line,
                 column,
             } => {
-                let li = ctx.val_base + u32::try_from(left.index()).expect("local fits u32");
-                let ri = ctx.val_base + u32::try_from(right.index()).expect("local fits u32");
+                let li = ctx.val_loc(*left);
+                let ri = ctx.val_loc(*right);
                 local_get(code, li);
-                if ty.is_f64() {
-                    code.push(0xbf);
-                }
                 local_get(code, ri);
-                if ty.is_f64() {
-                    code.push(0xbf);
-                }
                 code.push(compare_opcode(*rel, *ty));
                 code.push(0x45);
                 code.push(0x04);
@@ -528,6 +681,9 @@ pub(crate) fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'
                 i32_const(code, 2);
                 call(code, FN_WRITE_BYTES);
                 local_get(code, li);
+                if ty.is_f64() {
+                    code.push(0xbd); // i64.reinterpret_f64
+                }
                 i32_const(code, 2);
                 i32_const(code, 0);
                 call(code, fn_print(*ty));
@@ -537,6 +693,9 @@ pub(crate) fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'
                 i32_const(code, 2);
                 call(code, FN_WRITE_BYTES);
                 local_get(code, ri);
+                if ty.is_f64() {
+                    code.push(0xbd); // i64.reinterpret_f64
+                }
                 i32_const(code, 2);
                 i32_const(code, 0);
                 call(code, fn_print(*ty));
@@ -550,20 +709,16 @@ pub(crate) fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'
                 code.push(0x0b);
             }
             Stmt::StoreVar(Var::Global(g), v) => {
-                local_get(
-                    code,
-                    ctx.val_base + u32::try_from(v.index()).expect("local fits u32"),
-                );
+                ctx.index_vars.retain(|_, var| *var != Var::Global(*g));
+                local_get(code, ctx.val_loc(*v));
                 global_set(
                     code,
                     GLOBAL_USER_BASE + u32::try_from(g.index()).expect("global id fits u32"),
                 );
             }
             Stmt::StoreVar(Var::Local(l), v) => {
-                local_get(
-                    code,
-                    ctx.val_base + u32::try_from(v.index()).expect("local fits u32"),
-                );
+                ctx.index_vars.retain(|_, var| *var != Var::Local(*l));
+                local_get(code, ctx.val_loc(*v));
                 local_set(code, ctx.local_var_locals[l.index()]);
             }
             Stmt::Return(val) => {
@@ -572,10 +727,7 @@ pub(crate) fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'
                 code.push(0x6b);
                 global_set(code, GLOBAL_DEPTH);
                 if let Some(v) = val {
-                    local_get(
-                        code,
-                        ctx.val_base + u32::try_from(v.index()).expect("local fits u32"),
-                    );
+                    local_get(code, ctx.val_loc(*v));
                 }
                 code.push(0x0f);
             }
@@ -587,10 +739,10 @@ pub(crate) fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'
                 );
             }
             Stmt::Print { ty, value, newline } => {
-                local_get(
-                    code,
-                    ctx.val_base + u32::try_from(value.index()).expect("local fits u32"),
-                );
+                local_get(code, ctx.val_loc(*value));
+                if ty.is_f64() {
+                    code.push(0xbd); // i64.reinterpret_f64
+                }
                 i32_const(code, 1);
                 i32_const(code, u32::from(*newline));
                 call(code, fn_print(*ty));
@@ -603,10 +755,8 @@ pub(crate) fn emit_stmts(code: &mut Vec<u8>, stmts: &[Stmt], ctx: &mut EmitCtx<'
                 i32_const(code, 1);
                 call(code, FN_WRITE_BYTES);
                 for (i, v) in [x1, y1, x2, y2].iter().enumerate() {
-                    local_get(
-                        code,
-                        ctx.val_base + u32::try_from(v.index()).expect("local fits u32"),
-                    );
+                    local_get(code, ctx.val_loc(**v));
+                    code.push(0xbd); // i64.reinterpret_f64
                     i32_const(code, 1);
                     i32_const(code, u32::from(i == 3));
                     call(code, fn_print(ScalarType::F64));

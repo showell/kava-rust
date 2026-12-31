@@ -1,13 +1,13 @@
 use std::collections::BTreeMap;
 
-use kava_lower::{LowerFunc, LowerProgram, ParamSlot};
-use kava_vocab::{Id, Relation, Trap, DEPTH_LIMIT};
+use kava_lower::{LowerFunc, LowerProgram, ParamSlot, Stmt};
+use kava_vocab::{Id, Relation, ScalarType, Trap, DEPTH_LIMIT};
 
 use crate::f64_print::{build_print_f64, F64_STATIC_LITERALS};
 use crate::leb::{
-    call, encode_func_body, global_get, global_set, i32_const, i64_const, leb_u32, write_name,
-    write_section, SEC_CODE, SEC_DATA, SEC_EXPORT, SEC_FUNCTION, SEC_GLOBAL, SEC_IMPORT,
-    SEC_MEMORY, SEC_TYPE, VAL_I32, VAL_I64, VOID, WASM_MAGIC,
+    call, encode_func_body, f64_const, global_get, global_set, i32_const, i64_const, leb_u32,
+    write_name, write_section, SEC_CODE, SEC_DATA, SEC_EXPORT, SEC_FUNCTION, SEC_GLOBAL,
+    SEC_IMPORT, SEC_MEMORY, SEC_TYPE, VAL_F64, VAL_I32, VAL_I64, VOID, WASM_MAGIC,
 };
 use crate::routines::{
     build_alloc_bytes, build_array_push, build_print_fn, build_trap_fn, build_write_bytes, fn_trap,
@@ -15,6 +15,66 @@ use crate::routines::{
     FN_USER_BASE, GLOBAL_DEPTH, GLOBAL_USER_BASE,
 };
 use crate::stmt::{alloc_hoist_slots, emit_stmts, DataPool, EmitCtx};
+
+fn wasm_val_type(ty: ScalarType) -> u8 {
+    if ty.is_f64() {
+        VAL_F64
+    } else {
+        VAL_I64
+    }
+}
+
+fn find_return_val(stmts: &[Stmt]) -> Option<kava_lower::IntValue> {
+    for s in stmts {
+        match s {
+            Stmt::Return(Some(v)) => return Some(*v),
+            Stmt::IfElse {
+                then_stmts,
+                else_stmts,
+                ..
+            }
+            | Stmt::IfStmt {
+                then_stmts,
+                else_stmts,
+                ..
+            } => {
+                if let Some(v) = find_return_val(then_stmts).or_else(|| find_return_val(else_stmts))
+                {
+                    return Some(v);
+                }
+            }
+            Stmt::While {
+                cond_stmts, body, ..
+            } => {
+                if let Some(v) = find_return_val(cond_stmts).or_else(|| find_return_val(body)) {
+                    return Some(v);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn func_return_wasm_type(func: &LowerFunc) -> Option<u8> {
+    if !func.returns_value {
+        return None;
+    }
+    let ty = find_return_val(&func.body)
+        .map(|v| func.value_types[v.index()])
+        .unwrap_or(ScalarType::Int(kava_vocab::IntegerType::I64));
+    Some(wasm_val_type(ty))
+}
+
+fn func_param_wasm_types(func: &LowerFunc) -> Vec<u8> {
+    func.params
+        .iter()
+        .map(|p| match p {
+            ParamSlot::Scalar(id) => wasm_val_type(func.local_types[id.index()]),
+            ParamSlot::Array(_) => VAL_I64,
+        })
+        .collect()
+}
 
 fn build_user_func(
     func: &LowerFunc,
@@ -24,41 +84,65 @@ fn build_user_func(
 ) -> Vec<u8> {
     let mut local_var_locals = vec![0u32; func.local_count()];
     let mut array_param_locals = vec![0u32; func.array_param_count];
+    let mut is_param_local = vec![false; func.local_count()];
     for (pos, p) in func.params.iter().enumerate() {
         let widx = u32::try_from(pos).expect("param fits u32");
         match p {
-            ParamSlot::Scalar(id) => local_var_locals[id.index()] = widx,
+            ParamSlot::Scalar(id) => {
+                local_var_locals[id.index()] = widx;
+                is_param_local[id.index()] = true;
+            }
             ParamSlot::Array(id) => array_param_locals[id.index()] = widx,
         }
     }
+
     let mut next_local = u32::try_from(func.params.len()).expect("params fit u32");
-    for (i, slot) in local_var_locals.iter_mut().enumerate() {
-        let is_param = func
-            .params
-            .iter()
-            .any(|p| matches!(p, ParamSlot::Scalar(id) if id.index() == i));
-        if !is_param {
-            *slot = next_local;
+    let mut val_locals = vec![0u32; func.value_count()];
+
+    // Group extra locals by Wasm type: VAL_I64, then VAL_F64, then VAL_I32.
+    let i64_start = next_local;
+    for (i, &ty) in func.local_types.iter().enumerate() {
+        if !is_param_local[i] && !ty.is_f64() {
+            local_var_locals[i] = next_local;
             next_local += 1;
         }
     }
-    let val_base = next_local;
-    let lhs_tmp = val_base + u32::try_from(func.value_count()).expect("locals fit u32");
-    let extra_locals = (next_local - u32::try_from(func.params.len()).expect("params fit u32"))
-        + u32::try_from(func.value_count() + 3).expect("locals fit u32");
+    for (i, &ty) in func.value_types.iter().enumerate() {
+        if !ty.is_f64() {
+            val_locals[i] = next_local;
+            next_local += 1;
+        }
+    }
+    let n_i64 = next_local - i64_start;
 
-    let first_i32 = u32::try_from(func.params.len()).expect("params fit u32") + extra_locals;
-    let (hoist_slots, i32_count) = alloc_hoist_slots(&func.body, first_i32);
+    let f64_start = next_local;
+    for (i, &ty) in func.local_types.iter().enumerate() {
+        if !is_param_local[i] && ty.is_f64() {
+            local_var_locals[i] = next_local;
+            next_local += 1;
+        }
+    }
+    for (i, &ty) in func.value_types.iter().enumerate() {
+        if ty.is_f64() {
+            val_locals[i] = next_local;
+            next_local += 1;
+        }
+    }
+    let n_f64 = next_local - f64_start;
+
+    let init_ptr_tmp = next_local;
+    let (hoist_slots, hoist_i32) = alloc_hoist_slots(&func.body, init_ptr_tmp + 1);
+    let n_i32 = 1 + hoist_i32;
 
     let mut ctx = EmitCtx {
-        val_base,
-        lhs_tmp,
-        rhs_tmp: lhs_tmp + 1,
-        res_tmp: lhs_tmp + 2,
+        val_locals,
+        val_types: &func.value_types,
+        init_ptr_tmp,
         array_param_locals,
         local_var_locals,
         hoist_slots,
         active_hoists: BTreeMap::new(),
+        index_vars: BTreeMap::new(),
         data,
         expect_mids,
         newline,
@@ -88,11 +172,17 @@ fn build_user_func(
         global_set(&mut code, GLOBAL_DEPTH);
     }
 
-    if i32_count > 0 {
-        encode_func_body(&[(extra_locals, VAL_I64), (i32_count, VAL_I32)], &code)
-    } else {
-        encode_func_body(&[(extra_locals, VAL_I64)], &code)
+    let mut groups = Vec::new();
+    if n_i64 > 0 {
+        groups.push((n_i64, VAL_I64));
     }
+    if n_f64 > 0 {
+        groups.push((n_f64, VAL_F64));
+    }
+    if n_i32 > 0 {
+        groups.push((n_i32, VAL_I32));
+    }
+    encode_func_body(&groups, &code)
 }
 
 fn build_start(
@@ -101,29 +191,56 @@ fn build_start(
     expect_mids: [(u32, u32); 6],
     newline: (u32, u32),
 ) -> Vec<u8> {
-    let lhs_tmp = u32::try_from(program.main_value_count()).expect("locals fit u32");
-    let total_locals = u32::try_from(program.main_value_count() + 3).expect("locals fit u32");
-    let (hoist_slots, i32_count) = alloc_hoist_slots(&program.stmts, total_locals);
+    let mut next_local = 0u32;
+    let mut val_locals = vec![0u32; program.main_value_count()];
+
+    for (i, &ty) in program.main_value_types.iter().enumerate() {
+        if !ty.is_f64() {
+            val_locals[i] = next_local;
+            next_local += 1;
+        }
+    }
+    let n_i64 = next_local;
+
+    let f64_start = next_local;
+    for (i, &ty) in program.main_value_types.iter().enumerate() {
+        if ty.is_f64() {
+            val_locals[i] = next_local;
+            next_local += 1;
+        }
+    }
+    let n_f64 = next_local - f64_start;
+
+    let init_ptr_tmp = next_local;
+    let (hoist_slots, hoist_i32) = alloc_hoist_slots(&program.stmts, init_ptr_tmp + 1);
+    let n_i32 = 1 + hoist_i32;
+
     let mut ctx = EmitCtx {
-        val_base: 0,
-        lhs_tmp,
-        rhs_tmp: lhs_tmp + 1,
-        res_tmp: lhs_tmp + 2,
+        val_locals,
+        val_types: &program.main_value_types,
+        init_ptr_tmp,
         array_param_locals: Vec::new(),
         local_var_locals: Vec::new(),
         hoist_slots,
         active_hoists: BTreeMap::new(),
+        index_vars: BTreeMap::new(),
         data,
         expect_mids,
         newline,
     };
     let mut code = Vec::new();
     emit_stmts(&mut code, &program.stmts, &mut ctx);
-    if i32_count > 0 {
-        encode_func_body(&[(total_locals, VAL_I64), (i32_count, VAL_I32)], &code)
-    } else {
-        encode_func_body(&[(total_locals, VAL_I64)], &code)
+    let mut groups = Vec::new();
+    if n_i64 > 0 {
+        groups.push((n_i64, VAL_I64));
     }
+    if n_f64 > 0 {
+        groups.push((n_f64, VAL_F64));
+    }
+    if n_i32 > 0 {
+        groups.push((n_i32, VAL_I32));
+    }
+    encode_func_body(&groups, &code)
 }
 
 pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
@@ -143,10 +260,10 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     //   5: alloc_bytes (i32)->i32
     //   6: array_push  (i32,i32,i64)->()
     const FIRST_USER_TYPE: u32 = 7;
-    let mut sigs: Vec<(usize, bool)> = Vec::new();
+    let mut sigs: Vec<(Vec<u8>, Option<u8>)> = Vec::new();
     let mut user_type_indices: Vec<u32> = Vec::with_capacity(program.funcs.len());
     for func in &program.funcs {
-        let key = (func.params.len(), func.returns_value);
+        let key = (func_param_wasm_types(func), func_return_wasm_type(func));
         let idx = if let Some(pos) = sigs.iter().position(|s| *s == key) {
             pos
         } else {
@@ -169,15 +286,16 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     types.extend_from_slice(&[0x60, 3, VAL_I64, VAL_I32, VAL_I32, 0]);
     types.extend_from_slice(&[0x60, 1, VAL_I32, 1, VAL_I32]);
     types.extend_from_slice(&[0x60, 3, VAL_I32, VAL_I32, VAL_I64, 0]);
-    for (param_count, returns_value) in &sigs {
+    for (param_tys, ret_ty) in &sigs {
         types.push(0x60);
-        leb_u32(&mut types, u32::try_from(*param_count).expect("params fit u32"));
-        for _ in 0..*param_count {
-            types.push(VAL_I64);
-        }
-        if *returns_value {
+        leb_u32(
+            &mut types,
+            u32::try_from(param_tys.len()).expect("params fit u32"),
+        );
+        types.extend_from_slice(param_tys);
+        if let Some(rt) = ret_ty {
             types.push(1);
-            types.push(VAL_I64);
+            types.push(*rt);
         } else {
             types.push(0);
         }
@@ -227,14 +345,30 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
         &mut globals,
         GLOBAL_USER_BASE + u32::try_from(program.global_count()).expect("globals fit u32"),
     );
-    globals.push(VAL_I32); globals.push(0x01); i32_const(&mut globals, 0); globals.push(0x0b);
-    globals.push(VAL_I32); globals.push(0x01); i32_const(&mut globals, heap_start); globals.push(0x0b);
-    globals.push(VAL_I32); globals.push(0x01); i32_const(&mut globals, 0); globals.push(0x0b);
-    for _ in 0..program.global_count() {
-        globals.push(VAL_I64);
-        globals.push(0x01);
-        i64_const(&mut globals, 0);
-        globals.push(0x0b);
+    globals.push(VAL_I32);
+    globals.push(0x01);
+    i32_const(&mut globals, 0);
+    globals.push(0x0b);
+    globals.push(VAL_I32);
+    globals.push(0x01);
+    i32_const(&mut globals, heap_start);
+    globals.push(0x0b);
+    globals.push(VAL_I32);
+    globals.push(0x01);
+    i32_const(&mut globals, 0);
+    globals.push(0x0b);
+    for &ty in &program.global_types {
+        if ty.is_f64() {
+            globals.push(VAL_F64);
+            globals.push(0x01);
+            f64_const(&mut globals, 0);
+            globals.push(0x0b);
+        } else {
+            globals.push(VAL_I64);
+            globals.push(0x01);
+            i64_const(&mut globals, 0);
+            globals.push(0x0b);
+        }
     }
     write_section(&mut out, SEC_GLOBAL, &globals);
 

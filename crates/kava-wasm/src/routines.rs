@@ -68,27 +68,27 @@ pub(crate) fn i32_load(code: &mut Vec<u8>, offset: u32) {
 }
 
 pub(crate) fn emit_elem_load(code: &mut Vec<u8>, ty: ScalarType) {
-    match ty {
-        ScalarType::Int(kava_vocab::IntegerType::U8) => code.push(0x31), // i64.load8_u
-        ScalarType::Int(kava_vocab::IntegerType::U32) => code.push(0x35), // i64.load32_u
-        ScalarType::Int(kava_vocab::IntegerType::I32) => code.push(0x34), // i64.load32_s
-        ScalarType::Int(kava_vocab::IntegerType::U64 | kava_vocab::IntegerType::I64)
-        | ScalarType::F64 => code.push(0x29), // i64.load
-    }
-    leb_u32(code, 0); // align 1 (always safe)
+    let (op, align) = match ty {
+        ScalarType::Int(kava_vocab::IntegerType::U8) => (0x31, 0), // i64.load8_u
+        ScalarType::Int(kava_vocab::IntegerType::U32) => (0x35, 2), // i64.load32_u
+        ScalarType::Int(kava_vocab::IntegerType::I32) => (0x34, 2), // i64.load32_s
+        ScalarType::Int(kava_vocab::IntegerType::U64 | kava_vocab::IntegerType::I64) => (0x29, 3), // i64.load
+        ScalarType::F64 => (0x2b, 3), // f64.load
+    };
+    code.push(op);
+    leb_u32(code, align);
     leb_u32(code, 0);
 }
 
 pub(crate) fn emit_elem_store(code: &mut Vec<u8>, ty: ScalarType) {
-    match ty {
-        ScalarType::Int(kava_vocab::IntegerType::U8) => code.push(0x3c), // i64.store8
-        ScalarType::Int(kava_vocab::IntegerType::U32 | kava_vocab::IntegerType::I32) => {
-            code.push(0x3e)
-        } // i64.store32
-        ScalarType::Int(kava_vocab::IntegerType::U64 | kava_vocab::IntegerType::I64)
-        | ScalarType::F64 => code.push(0x37), // i64.store
-    }
-    leb_u32(code, 0);
+    let (op, align) = match ty {
+        ScalarType::Int(kava_vocab::IntegerType::U8) => (0x3c, 0), // i64.store8
+        ScalarType::Int(kava_vocab::IntegerType::U32 | kava_vocab::IntegerType::I32) => (0x3e, 2), // i64.store32
+        ScalarType::Int(kava_vocab::IntegerType::U64 | kava_vocab::IntegerType::I64) => (0x37, 3), // i64.store
+        ScalarType::F64 => (0x39, 3), // f64.store
+    };
+    code.push(op);
+    leb_u32(code, align);
     leb_u32(code, 0);
 }
 
