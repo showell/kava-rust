@@ -1,0 +1,450 @@
+// Idiomatic xmas_card/v4 depth-order stack using Stage 2 Record[], .clear(),
+// .pop(), break, and continue:
+//   - world/boxes.mjs: oriented 3D Box3, SAT separations()
+//   - draw/polygons.mjs: near-plane screenPoly() clipping, monotone-chain convexHull()
+//   - draw/cover_order.mjs: covers(), 2D outline separation, Kahn sortCovers()
+
+enum CoverRelation {
+  ACoversB,
+  BCoversA,
+  Neither,
+  Overlap,
+}
+
+enum SortStatus {
+  Ordered,
+  Cycle,
+}
+
+record Vec3 { x: f64, y: f64, z: f64 }
+record Pt2 { x: f64, y: f64 }
+record Plane { axis: Vec3, a_max: f64, b_min: f64 }
+record Box3 {
+  name: string,
+  center: Vec3,
+  u0: Vec3,
+  u1: Vec3,
+  u2: Vec3,
+  half: Vec3,
+}
+record Camera {
+  eye: Vec3,
+  fwd: Vec3,
+  right: Vec3,
+  up: Vec3,
+  focal: f64,
+  near: f64,
+  half_w: f64,
+  half_h: f64,
+}
+record Edge { under: i64, over: i64 }
+
+const CONTACT: f64 = 0.01;
+const TINY: f64 = 0.000000000001;
+const HUGE: f64 = 1000000000.0;
+const EPS: f64 = 0.0000000001;
+const FULL_FOV_DIV: f64 = 360.0;
+const FOV_DEG: f64 = 45.0;
+const CANVAS_W: f64 = 400.0;
+const CANVAS_H: f64 = 400.0;
+const NEAR_Z: f64 = 0.2;
+const CORNERS_COUNT: i64 = 8;
+const AXES_COUNT: i64 = 3;
+const THREE_I: i64 = 3;
+const FOUR_I: i64 = 4;
+
+const scene_boxes: Box3[] = [];
+const sat_planes: Plane[] = [];
+const clip_in: Vec3[] = [];
+const clip_out: Vec3[] = [];
+const screen_pts: Pt2[] = [];
+const hull_lo: Pt2[] = [];
+const hull_hi: Pt2[] = [];
+const hull_out: Pt2[] = [];
+const edges: Edge[] = [];
+const indeg: i64[] = [];
+const done: i64[] = [];
+const dists: f64[] = [];
+const order_out: i64[] = [];
+
+function vec_add(a: Vec3, b: Vec3): Vec3 {
+  return Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z };
+}
+
+function vec_sub(a: Vec3, b: Vec3): Vec3 {
+  return Vec3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z };
+}
+
+function vec_scale(v: Vec3, s: f64): Vec3 {
+  return Vec3 { x: v.x * s, y: v.y * s, z: v.z * s };
+}
+
+function vec_dot(a: Vec3, b: Vec3): f64 {
+  return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+function vec_cross(a: Vec3, b: Vec3): Vec3 {
+  return Vec3 {
+    x: a.y * b.z - a.z * b.y,
+    y: a.z * b.x - a.x * b.z,
+    z: a.x * b.y - a.y * b.x,
+  };
+}
+
+function vec_len(v: Vec3): f64 {
+  return sqrt(vec_dot(v, v));
+}
+
+function vec_neg(v: Vec3): Vec3 {
+  return Vec3 { x: -v.x, y: -v.y, z: -v.z };
+}
+
+function make_box(name: string, center: Vec3, yaw: f64, half: Vec3): Box3 {
+  const c: f64 = cos(yaw);
+  const s: f64 = sin(yaw);
+  return Box3 {
+    name: name,
+    center: center,
+    u0: Vec3 { x: c, y: 0.0, z: -s },
+    u1: Vec3 { x: 0.0, y: 1.0, z: 0.0 },
+    u2: Vec3 { x: s, y: 0.0, z: c },
+    half: half,
+  };
+}
+
+function box_axis(b: Box3, idx: i64): Vec3 {
+  if (idx == 0) {
+    return b.u0;
+  }
+  if (idx == 1) {
+    return b.u1;
+  }
+  return b.u2;
+}
+
+function box_corner(b: Box3, k: i64): Vec3 {
+  const si: f64 = (k / FOUR_I) == 0 ? -1.0 : 1.0;
+  const sj: f64 = ((k / 2) % 2) == 0 ? -1.0 : 1.0;
+  const sk: f64 = (k % 2) == 0 ? -1.0 : 1.0;
+  return vec_add(
+    b.center,
+    vec_add(
+      vec_scale(b.u0, b.half.x * si),
+      vec_add(vec_scale(b.u1, b.half.y * sj), vec_scale(b.u2, b.half.z * sk))
+    )
+  );
+}
+
+// Analytical OBB projection interval along axis: center_dot +/- sum(|u_i . axis| * half_i).
+function box_proj_min(b: Box3, axis: Vec3): f64 {
+  const c: f64 = vec_dot(b.center, axis);
+  const r: f64 = abs(vec_dot(b.u0, axis)) * b.half.x
+    + abs(vec_dot(b.u1, axis)) * b.half.y
+    + abs(vec_dot(b.u2, axis)) * b.half.z;
+  return c - r;
+}
+
+function box_proj_max(b: Box3, axis: Vec3): f64 {
+  const c: f64 = vec_dot(b.center, axis);
+  const r: f64 = abs(vec_dot(b.u0, axis)) * b.half.x
+    + abs(vec_dot(b.u1, axis)) * b.half.y
+    + abs(vec_dot(b.u2, axis)) * b.half.z;
+  return c + r;
+}
+
+function try_sep_axis(a: Box3, b: Box3, between: Vec3, raw_n: Vec3): void {
+  const len: f64 = vec_len(raw_n);
+  if (len <= TINY) {
+    return;
+  }
+  const n: Vec3 = vec_scale(raw_n, 1.0 / len);
+  const axis: Vec3 = vec_dot(between, n) >= 0.0 ? n : vec_neg(n);
+  const a_max: f64 = box_proj_max(a, axis);
+  const b_min: f64 = box_proj_min(b, axis);
+  if (b_min - a_max > -CONTACT) {
+    sat_planes.push(Plane { axis: axis, a_max: a_max, b_min: b_min });
+  }
+}
+
+// world/boxes.mjs separations(a, b) + draw/cover_order.mjs covers(eye, a, b).
+function covers(eye: Vec3, a: Box3, b: Box3): CoverRelation {
+  sat_planes.clear();
+  const between: Vec3 = vec_sub(b.center, a.center);
+  try_sep_axis(a, b, between, between);
+  for (const i of range(0, AXES_COUNT)) {
+    try_sep_axis(a, b, between, box_axis(a, i));
+  }
+  for (const i of range(0, AXES_COUNT)) {
+    try_sep_axis(a, b, between, box_axis(b, i));
+  }
+  for (const i of range(0, AXES_COUNT)) {
+    for (const j of range(0, AXES_COUNT)) {
+      try_sep_axis(a, b, between, vec_cross(box_axis(a, i), box_axis(b, j)));
+    }
+  }
+  if (sat_planes.length == 0) {
+    return CoverRelation.Overlap;
+  }
+  let a_side: i64 = 0;
+  let b_side: i64 = 0;
+  for (const k of range(0, sat_planes.length)) {
+    const p: Plane = sat_planes[k];
+    const e: f64 = vec_dot(eye, p.axis);
+    if (e < p.b_min) {
+      a_side = 1;
+    }
+    if (e > p.a_max) {
+      b_side = 1;
+    }
+    if (a_side == 1 and b_side == 1) {
+      break;
+    }
+  }
+  if (a_side == 1 and b_side == 1) {
+    return CoverRelation.Neither;
+  }
+  if (a_side == 1) {
+    return CoverRelation.ACoversB;
+  }
+  return CoverRelation.BCoversA;
+}
+
+// crew/projection.mjs camera + draw/polygons.mjs near-plane clipping screenPoly().
+function build_camera(eye: Vec3, at: Vec3): Camera {
+  const df: Vec3 = vec_sub(at, eye);
+  const fwd: Vec3 = vec_scale(df, 1.0 / vec_len(df));
+  const rx_raw: f64 = fwd.z;
+  const rz_raw: f64 = -fwd.x;
+  const rlen: f64 = sqrt(rx_raw * rx_raw + rz_raw * rz_raw);
+  const right: Vec3 = rlen > TINY
+    ? Vec3 { x: rx_raw / rlen, y: 0.0, z: rz_raw / rlen }
+    : Vec3 { x: 1.0, y: 0.0, z: 0.0 };
+  const up: Vec3 = vec_cross(fwd, right);
+  const focal: f64 = (CANVAS_W / 2.0) / tan((FOV_DEG * PI) / FULL_FOV_DIV);
+  return Camera {
+    eye: eye,
+    fwd: fwd,
+    right: right,
+    up: up,
+    focal: focal,
+    near: NEAR_Z,
+    half_w: CANVAS_W / 2.0,
+    half_h: CANVAS_H / 2.0,
+  };
+}
+
+function cam_view(cam: Camera, p: Vec3): Vec3 {
+  const d: Vec3 = vec_sub(p, cam.eye);
+  return Vec3 {
+    x: vec_dot(d, cam.right),
+    y: vec_dot(d, cam.up),
+    z: vec_dot(d, cam.fwd),
+  };
+}
+
+function cam_screen(cam: Camera, v: Vec3): Pt2 {
+  return Pt2 {
+    x: cam.half_w + (v.x * cam.focal) / v.z,
+    y: cam.half_h - (v.y * cam.focal) / v.z,
+  };
+}
+
+// Sutherland-Hodgman near-plane clip on clip_in -> screen_pts (draw/polygons.mjs screenPoly).
+function clip_poly_to_screen(cam: Camera): i64 {
+  clip_out.clear();
+  screen_pts.clear();
+  const n: i64 = clip_in.length;
+  for (const i of range(0, n)) {
+    const a: Vec3 = cam_view(cam, clip_in[i]);
+    const b: Vec3 = cam_view(cam, clip_in[(i + 1) % n]);
+    const a_in: i64 = a.z > cam.near ? 1 : 0;
+    const b_in: i64 = b.z > cam.near ? 1 : 0;
+    if (a_in == 1) {
+      clip_out.push(a);
+    }
+    if (a_in != b_in) {
+      clip_out.push(Vec3 {
+        x: a.x + (b.x - a.x) * ((cam.near - a.z) / (b.z - a.z)),
+        y: a.y + (b.y - a.y) * ((cam.near - a.z) / (b.z - a.z)),
+        z: cam.near,
+      });
+    }
+  }
+  if (clip_out.length < THREE_I) {
+    return 0;
+  }
+  for (const i of range(0, clip_out.length)) {
+    screen_pts.push(cam_screen(cam, clip_out[i]));
+  }
+  return screen_pts.length;
+}
+
+// draw/polygons.mjs monotone-chain convexHull using .clear() and .pop().
+function cross2(o: Pt2, a: Pt2, b: Pt2): f64 {
+  return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+}
+
+function pt_less(a: Pt2, b: Pt2): i64 {
+  if (a.x < b.x - EPS) {
+    return 1;
+  }
+  if (a.x > b.x + EPS) {
+    return 0;
+  }
+  return a.y < b.y ? 1 : 0;
+}
+
+function convex_hull(pts: Pt2[]): void {
+  // Insertion sort in place by (x, y).
+  let j: i64 = 0;
+  for (const i of range(1, pts.length)) {
+    const key: Pt2 = pts[i];
+    j = i;
+    while (j > 0 and pt_less(key, pts[j - 1]) == 1) {
+      pts[j] = pts[j - 1];
+      j = j - 1;
+    }
+    pts[j] = key;
+  }
+
+  hull_lo.clear();
+  for (const i of range(0, pts.length)) {
+    const p: Pt2 = pts[i];
+    while (hull_lo.length >= 2 and cross2(hull_lo[hull_lo.length - 2], hull_lo[hull_lo.length - 1], p) <= 0.0) {
+      hull_lo.pop();
+    }
+    hull_lo.push(p);
+  }
+
+  hull_hi.clear();
+  let k: i64 = pts.length - 1;
+  while (k >= 0) {
+    const p: Pt2 = pts[k];
+    while (hull_hi.length >= 2 and cross2(hull_hi[hull_hi.length - 2], hull_hi[hull_hi.length - 1], p) <= 0.0) {
+      hull_hi.pop();
+    }
+    hull_hi.push(p);
+    k = k - 1;
+  }
+
+  hull_out.clear();
+  for (const i of range(0, hull_lo.length - 1)) {
+    hull_out.push(hull_lo[i]);
+  }
+  for (const i of range(0, hull_hi.length - 1)) {
+    hull_out.push(hull_hi[i]);
+  }
+}
+
+// Kahn topological sort with farthest-first tie-breaking (draw/cover_order.mjs sortCovers).
+function sort_covers(n: i64): SortStatus {
+  indeg.clear();
+  done.clear();
+  order_out.clear();
+  for (const i of range(0, n)) {
+    indeg.push(0);
+    done.push(0);
+  }
+  for (const e of range(0, edges.length)) {
+    const over: i64 = edges[e].over;
+    indeg[over] = indeg[over] + 1;
+  }
+  let pick: i64 = -1;
+  let best_d: f64 = -HUGE;
+  for (const step of range(0, n)) {
+    pick = -1;
+    best_d = -HUGE;
+    for (const i of range(0, n)) {
+      if (done[i] == 1 or indeg[i] != 0) {
+        continue;
+      }
+      if (dists[i] > best_d) {
+        best_d = dists[i];
+        pick = i;
+      }
+    }
+    if (pick < 0) {
+      return SortStatus.Cycle;
+    }
+    done[pick] = 1;
+    order_out.push(pick);
+    for (const e of range(0, edges.length)) {
+      if (edges[e].under == pick) {
+        indeg[edges[e].over] = indeg[edges[e].over] - 1;
+      }
+    }
+  }
+  return SortStatus.Ordered;
+}
+
+// Build a 4-object living-room scene viewed from eye = (0, 1.4, -3.5) looking at (0, 0.7, 2.0).
+const cam: Camera = build_camera(
+  Vec3 { x: 0.0, y: 1.4, z: -3.5 },
+  Vec3 { x: 0.0, y: 0.7, z: 2.0 }
+);
+
+const WALL_Z: f64 = 4.0;
+const SOFA_Z: f64 = 2.2;
+const TABLE_Z: f64 = 0.8;
+const ROBOT_Z: f64 = -0.6;
+const HALF_ONE: f64 = 1.0;
+const HALF_HALF: f64 = 0.5;
+const QUARTER: f64 = 0.25;
+const THREE_TENTHS: f64 = 0.3;
+const SIX_TENTHS: f64 = 0.6;
+const WALL_W: f64 = 3.0;
+const WALL_H: f64 = 1.5;
+const TEN: f64 = 10.0;
+
+scene_boxes.push(make_box("robot", Vec3 { x: 0.1, y: SIX_TENTHS, z: ROBOT_Z }, THREE_TENTHS, Vec3 { x: QUARTER, y: SIX_TENTHS, z: QUARTER }));
+scene_boxes.push(make_box("wall", Vec3 { x: 0.0, y: WALL_H, z: WALL_Z }, 0.0, Vec3 { x: WALL_W, y: WALL_H, z: QUARTER }));
+scene_boxes.push(make_box("table", Vec3 { x: 0.0, y: THREE_TENTHS, z: TABLE_Z }, 0.0, Vec3 { x: HALF_ONE, y: THREE_TENTHS, z: HALF_HALF }));
+scene_boxes.push(make_box("sofa", Vec3 { x: 0.0, y: HALF_HALF, z: SOFA_Z }, 0.0, Vec3 { x: WALL_H, y: HALF_HALF, z: HALF_HALF }));
+
+// Compute pairwise cover relations and topological paint order (far to near).
+edges.clear();
+dists.clear();
+for (const i of range(0, scene_boxes.length)) {
+  dists.push(vec_len(vec_sub(scene_boxes[i].center, cam.eye)));
+}
+for (const i of range(0, scene_boxes.length)) {
+  for (const j of range(i + 1, scene_boxes.length)) {
+    const rel: CoverRelation = covers(cam.eye, scene_boxes[i], scene_boxes[j]);
+    match (rel) {
+      CoverRelation.ACoversB => { edges.push(Edge { under: j, over: i }); }
+      CoverRelation.BCoversA => { edges.push(Edge { under: i, over: j }); }
+      CoverRelation.Neither => { continue; }
+      CoverRelation.Overlap => { print_line("OVERLAP"); }
+    }
+  }
+}
+
+const status: SortStatus = sort_covers(scene_boxes.length);
+print_line(status);
+for (const k of range(0, order_out.length)) {
+  print_line(scene_boxes[order_out[k]].name);
+}
+
+// Verify overlap detection on two intersecting boxes.
+const box_a: Box3 = make_box("a", Vec3 { x: 0.0, y: 0.0, z: 0.0 }, 0.0, Vec3 { x: HALF_ONE, y: HALF_ONE, z: HALF_ONE });
+const box_b: Box3 = make_box("b", Vec3 { x: HALF_HALF, y: 0.0, z: 0.0 }, THREE_TENTHS, Vec3 { x: HALF_ONE, y: HALF_ONE, z: HALF_ONE });
+print_line(covers(cam.eye, box_a, box_b));
+
+// Verify near-plane polygon clipping: a wall quad extending behind the camera (-4.5 to +2.0)
+// clips cleanly from 4 corners to 4 clipped vertices in front of z = NEAR_Z.
+clip_in.clear();
+clip_in.push(Vec3 { x: -HALF_ONE, y: 0.0, z: -4.5 });
+clip_in.push(Vec3 { x: HALF_ONE, y: 0.0, z: 2.0 });
+clip_in.push(Vec3 { x: HALF_ONE, y: 2.0, z: 2.0 });
+clip_in.push(Vec3 { x: -HALF_ONE, y: 2.0, z: -4.5 });
+print_line(clip_poly_to_screen(cam));
+
+// Project all 8 corners of the rotated robot box and compute its 2D convex hull.
+screen_pts.clear();
+for (const k of range(0, CORNERS_COUNT)) {
+  screen_pts.push(cam_screen(cam, cam_view(cam, box_corner(scene_boxes[0], k))));
+}
+convex_hull(screen_pts);
+print_line(hull_out.length);
+print_line(round_to_i64(hull_out[0].x * TEN));
+print_line(round_to_i64(hull_out[0].y * TEN));
