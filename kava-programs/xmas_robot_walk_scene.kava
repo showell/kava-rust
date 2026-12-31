@@ -1,16 +1,18 @@
-// Idiomatic xmas_card/v4 multi-frame walking robot scene using Stage 2 Record[],
-// .clear(), and continue:
+// Idiomatic xmas_card/v4 walking robot scene using filled 3D primitives,
+// Records, Tagged Unions, .clear(), and painter's depth order:
 //   - world/robot_walk.mjs: walkFeet() stride/lift/bob cycle
 //   - world/spine.mjs + world/limb.mjs: 2D planar leg IK + 3D twoBone arm IK
-//   - crew/projection.mjs: pinhole Camera + 3D wireframe Segment3[] rendering
+//   - draw/robot/{figure,torso,head,limbs}.mjs: flat-shaded 3D torso & head boxes,
+//     chest panel & green status light, antenna bobble, eyes, and outlined limbs
 //
 // Evaluates 4 walk keyframes along a path, logs deterministic kinematic totals,
-// and draws the final stride frame onto the 400x400 canvas.
+// and renders the final stride frame onto the 400x400 canvas.
 
 enum SpineEnd { Hind, Front }
 
 record Vec3 { x: f64, y: f64, z: f64 }
 record Vec2 { x: f64, y: f64 }
+record Rgb { r: i64, g: i64, b: i64 }
 record Foot { dx: f64, lift: f64 }
 record WalkPose { left: Foot, right: Foot, bob: f64, arm_swing: f64 }
 record PlanarIk { joint: Vec2, end: Vec2 }
@@ -26,7 +28,19 @@ record Camera {
   half_w: f64,
   half_h: f64,
 }
-record Segment3 { a: Vec3, b: Vec3, color: string, width: f64 }
+
+enum RobotPart {
+  LimbSeg(Vec3, Vec3, f64, string),
+  BootSeg(Vec3, Vec3, f64),
+  HandDot(Vec3, f64),
+  TorsoBox(BodyPlace, f64),
+  HeadBox(BodyPlace, f64)
+}
+
+record DrawPart {
+  depth: f64,
+  part: RobotPart
+}
 
 const CANVAS_W: f64 = 400.0;
 const CANVAS_H: f64 = 400.0;
@@ -35,17 +49,24 @@ const FULL_FOV_DIV: f64 = 360.0;
 const NEAR_Z: f64 = 0.2;
 const HALF: f64 = 0.5;
 const THREE: f64 = 3.0;
+const QUARTER: f64 = 0.25;
 const MIN_DIST: f64 = 0.001;
 const TINY: f64 = 0.000000000001;
 const THOUSAND: f64 = 1000.0;
+const AMBIENT_LIGHT: f64 = 0.72;
+const DIFFUSE_LIGHT: f64 = 0.28;
 
 // Robot dimensions in art units (world/robot_body.mjs SIZE, scale k = 1.365)
 const SCALE_M: f64 = 0.01365;
 const THIGH: f64 = 27.0;
 const SHIN: f64 = 27.0;
 const TORSO: f64 = 46.0;
+const TORSO_HALF_W: f64 = 16.0;
+const TORSO_HALF_D: f64 = 10.0;
 const NECK: f64 = 5.0;
 const HEAD_H: f64 = 24.0;
+const HEAD_HALF_W: f64 = 14.0;
+const HEAD_HALF_D: f64 = 11.0;
 const UPPER_ARM: f64 = 26.0;
 const FOREARM: f64 = 26.0;
 const SHOULDER_S: f64 = 18.0;
@@ -59,20 +80,47 @@ const BOB_AMP: f64 = 2.5;
 const ARM_SWING_AMP: f64 = 14.0;
 const HANG_SHORT: f64 = 4.0;
 const KNEE_SPREAD_MUL: f64 = 1.1;
+const LEG_UNIT_W: f64 = 10.0;
+const ARM_UNIT_W: f64 = 8.0;
+const FOOT_UNIT_H: f64 = 7.5;
+const HAND_UNIT_R: f64 = 5.0;
+const OUTLINE_UNITS: f64 = 1.6;
+const MIN_OUTLINE_PX: f64 = 1.2;
+const SHADOW_STEPS: i64 = 18;
+const SHADOW_R: f64 = 22.0;
 const KEYFRAMES: i64 = 4;
 const TWO_I: i64 = 2;
 const STEP_X: f64 = 13.0;
+const BELT_H: f64 = 6.0;
+const PANEL_W: f64 = 8.0;
+const PANEL_BOT: f64 = 22.0;
+const PANEL_TOP: f64 = 36.0;
+const LIGHT_Y: f64 = 16.0;
+const LIGHT_R: f64 = 2.6;
+const EYE_Y: f64 = 15.0;
+const EYE_S: f64 = 6.2;
+const EYE_R: f64 = 4.2;
+const PUPIL_R: f64 = 2.2;
+const MOUTH_Y: f64 = 6.5;
+const MOUTH_W: f64 = 5.5;
+const ANT_H: f64 = 12.0;
+const ANT_BOBBLE_R: f64 = 3.2;
+const FEATURE_PAD: f64 = 0.6;
+const PUPIL_PAD: f64 = 1.4;
+const FRONT_BIAS: f64 = 0.01;
+const FACE_SHOW_MIN: f64 = 0.05;
 
 const BG_COLOR: string = "#eef4f8";
 const FAR_LIMB: string = "#3d556e";
 const NEAR_LIMB: string = "#5a8ec4";
-const BODY_COLOR: string = "#1f2e3d";
-const ACCENT: string = "#e8b422";
-const LIMB_W: f64 = 6.0;
-const BODY_W: f64 = 3.0;
-const FOOT_W: f64 = 5.0;
+const TRIM_COLOR: string = "#1f2e3d";
+const SCREEN_COLOR: string = "#d9e4ee";
+const STATUS_GREEN: string = "#5fc96a";
+const ACCENT_GOLD: string = "#f2c230";
 
-const segments: Segment3[] = [];
+const parts: DrawPart[] = [];
+const poly_x: f64[] = [];
+const poly_y: f64[] = [];
 
 function vec_add(a: Vec3, b: Vec3): Vec3 {
   return Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z };
@@ -102,6 +150,14 @@ function vec_len(v: Vec3): f64 {
   return sqrt(vec_dot(v, v));
 }
 
+function vec_norm(v: Vec3): Vec3 {
+  const n: f64 = vec_len(v);
+  if (n < TINY) {
+    return Vec3 { x: 0.0, y: 1.0, z: 0.0 };
+  }
+  return vec_scale(v, 1.0 / n);
+}
+
 function clamp(v: f64, lo: f64, hi: f64): f64 {
   return min(hi, max(lo, v));
 }
@@ -120,6 +176,15 @@ function frac_pos(x: f64): f64 {
     f = f - 1.0;
   }
   return f;
+}
+
+function lit_rgb(base: Rgb, normal: Vec3, light_dir: Vec3): string {
+  const ndl: f64 = max(0.0, vec_dot(normal, light_dir));
+  const k: f64 = AMBIENT_LIGHT + DIFFUSE_LIGHT * ndl;
+  const rr: i64 = truncate_to_i64(clamp(to_f64(base.r) * k, 0.0, 255.0));
+  const gg: i64 = truncate_to_i64(clamp(to_f64(base.g) * k, 0.0, 255.0));
+  const bb: i64 = truncate_to_i64(clamp(to_f64(base.b) * k, 0.0, 255.0));
+  return "rgb(" + to_string(rr) + "," + to_string(gg) + "," + to_string(bb) + ")";
 }
 
 // world/robot_walk.mjs walkFeet()
@@ -226,19 +291,174 @@ function build_camera(eye: Vec3, at: Vec3): Camera {
   };
 }
 
-function build_robot_frame(body: BodyPlace, wp: WalkPose): f64 {
-  segments.clear();
+function cam_depth(cam: Camera, p: Vec3): f64 {
+  return vec_dot(vec_sub(p, cam.eye), cam.fwd);
+}
+
+function px_units(cam: Camera, p: Vec3, units: f64): f64 {
+  const z: f64 = max(cam.near, cam_depth(cam, p));
+  return (units * SCALE_M * cam.focal) / z;
+}
+
+function project(cam: Camera, p: Vec3): Vec2 {
+  const d: Vec3 = vec_sub(p, cam.eye);
+  const z: f64 = max(cam.near, vec_dot(d, cam.fwd));
+  return Vec2 {
+    x: cam.half_w + (vec_dot(d, cam.right) * cam.focal) / z,
+    y: cam.half_h - (vec_dot(d, cam.up) * cam.focal) / z,
+  };
+}
+
+function paint_quad_3d(
+  cam: Camera,
+  p0: Vec3,
+  p1: Vec3,
+  p2: Vec3,
+  p3: Vec3,
+  fill_col: string,
+  edge_col: string,
+  lw: f64
+): void {
+  const q0: Vec2 = project(cam, p0);
+  const q1: Vec2 = project(cam, p1);
+  const q2: Vec2 = project(cam, p2);
+  const q3: Vec2 = project(cam, p3);
+  poly_x.clear();
+  poly_y.clear();
+  poly_x.push(q0.x);
+  poly_y.push(q0.y);
+  poly_x.push(q1.x);
+  poly_y.push(q1.y);
+  poly_x.push(q2.x);
+  poly_y.push(q2.y);
+  poly_x.push(q3.x);
+  poly_y.push(q3.y);
+  fill(fill_col);
+  polygon(poly_x, poly_y);
+  if (lw > 0.0) {
+    stroke(edge_col, lw);
+    line(q0.x, q0.y, q1.x, q1.y);
+    line(q1.x, q1.y, q2.x, q2.y);
+    line(q2.x, q2.y, q3.x, q3.y);
+    line(q3.x, q3.y, q0.x, q0.y);
+  }
+}
+
+function paint_face_if_shown(
+  cam: Camera,
+  light_dir: Vec3,
+  p0: Vec3,
+  p1: Vec3,
+  p2: Vec3,
+  p3: Vec3,
+  normal: Vec3,
+  base: Rgb,
+  lw: f64
+): void {
+  const c: Vec3 = vec_scale(vec_add(vec_add(p0, p1), vec_add(p2, p3)), QUARTER);
+  if (vec_dot(normal, vec_sub(cam.eye, c)) <= 0.0) {
+    return;
+  }
+  paint_quad_3d(cam, p0, p1, p2, p3, lit_rgb(base, normal, light_dir), TRIM_COLOR, lw);
+}
+
+function paint_robot_box(
+  cam: Camera,
+  light_dir: Vec3,
+  body: BodyPlace,
+  base_u: f64,
+  half_d: f64,
+  height: f64,
+  half_w: f64,
+  base_rgb: Rgb,
+  lw: f64
+): void {
+  const b0: Vec3 = body_point(body, -half_d, base_u, -half_w, SpineEnd.Front);
+  const b1: Vec3 = body_point(body, half_d, base_u, -half_w, SpineEnd.Front);
+  const b2: Vec3 = body_point(body, half_d, base_u, half_w, SpineEnd.Front);
+  const b3: Vec3 = body_point(body, -half_d, base_u, half_w, SpineEnd.Front);
+  const t0: Vec3 = body_point(body, -half_d, base_u + height, -half_w, SpineEnd.Front);
+  const t1: Vec3 = body_point(body, half_d, base_u + height, -half_w, SpineEnd.Front);
+  const t2: Vec3 = body_point(body, half_d, base_u + height, half_w, SpineEnd.Front);
+  const t3: Vec3 = body_point(body, -half_d, base_u + height, half_w, SpineEnd.Front);
+
+  const yaw: f64 = body.heading + body.bend;
+  const fwd_n: Vec3 = Vec3 { x: sin(yaw), y: 0.0, z: cos(yaw) };
+  const right_n: Vec3 = Vec3 { x: cos(yaw), y: 0.0, z: -sin(yaw) };
+  const up_n: Vec3 = Vec3 { x: 0.0, y: 1.0, z: 0.0 };
+
+  paint_face_if_shown(cam, light_dir, b0, b3, t3, t0, vec_scale(fwd_n, -1.0), base_rgb, lw);
+  paint_face_if_shown(cam, light_dir, b1, b2, t2, t1, fwd_n, base_rgb, lw);
+  paint_face_if_shown(cam, light_dir, b0, b1, t1, t0, vec_scale(right_n, -1.0), base_rgb, lw);
+  paint_face_if_shown(cam, light_dir, b3, b2, t2, t3, right_n, base_rgb, lw);
+  paint_face_if_shown(cam, light_dir, t0, t1, t2, t3, up_n, base_rgb, lw);
+  paint_face_if_shown(cam, light_dir, b0, b1, b2, b3, vec_scale(up_n, -1.0), base_rgb, lw);
+}
+
+function paint_limb_capsule(
+  cam: Camera,
+  a: Vec3,
+  b: Vec3,
+  units: f64,
+  fill_col: string,
+  line_col: string,
+  lw: f64
+): void {
+  const qa: Vec2 = project(cam, a);
+  const qb: Vec2 = project(cam, b);
+  const wa: f64 = px_units(cam, a, units);
+  const wb: f64 = px_units(cam, b, units);
+  const wmid: f64 = (wa + wb) * HALF;
+  // Outline pass
+  fill(line_col);
+  circle(qa.x, qa.y, wa * HALF + lw);
+  circle(qb.x, qb.y, wb * HALF + lw);
+  stroke(line_col, wmid + 2.0 * lw);
+  line(qa.x, qa.y, qb.x, qb.y);
+  // Fill pass
+  fill(fill_col);
+  circle(qa.x, qa.y, wa * HALF);
+  circle(qb.x, qb.y, wb * HALF);
+  stroke(fill_col, wmid);
+  line(qa.x, qa.y, qb.x, qb.y);
+}
+
+function sort_parts_back_to_front(items: DrawPart[]): void {
+  let j: i64 = 0;
+  for (const i of range(1, items.length)) {
+    const key: DrawPart = items[i];
+    j = i;
+    while (j > 0) {
+      const prev: DrawPart = items[j - 1];
+      if (prev.depth >= key.depth) {
+        break;
+      }
+      items[j] = prev;
+      j = j - 1;
+    }
+    items[j] = key;
+  }
+}
+
+function build_robot_frame(cam: Camera, body: BodyPlace, wp: WalkPose): f64 {
+  parts.clear();
   const hip_u: f64 = STANDING_HIP + wp.bob;
   const sh_u: f64 = hip_u + TORSO - SHOULDER_DROP;
   const neck_u: f64 = hip_u + TORSO + NECK;
   const head_top_u: f64 = neck_u + HEAD_H;
 
-  // Spine & head axis
   const hip_mid: Vec3 = body_point(body, 0.0, hip_u, 0.0, SpineEnd.Hind);
   const neck_pt: Vec3 = body_point(body, 0.0, neck_u, 0.0, SpineEnd.Front);
   const head_top: Vec3 = body_point(body, 0.0, head_top_u, 0.0, SpineEnd.Front);
-  segments.push(Segment3 { a: hip_mid, b: neck_pt, color: BODY_COLOR, width: BODY_W });
-  segments.push(Segment3 { a: neck_pt, b: head_top, color: ACCENT, width: BODY_W });
+  const torso_mid: Vec3 = body_point(body, 0.0, hip_u + TORSO * HALF, 0.0, SpineEnd.Front);
+  const head_mid: Vec3 = body_point(body, 0.0, neck_u + HEAD_H * HALF, 0.0, SpineEnd.Front);
+
+  const yaw: f64 = body.heading + body.bend;
+  const right_n: Vec3 = Vec3 { x: cos(yaw), y: 0.0, z: -sin(yaw) };
+  const to_eye: Vec3 = vec_sub(cam.eye, torso_mid);
+
+  parts.push(DrawPart { depth: cam_depth(cam, torso_mid), part: RobotPart.TorsoBox(body, hip_u) });
+  parts.push(DrawPart { depth: cam_depth(cam, head_mid), part: RobotPart.HeadBox(body, neck_u) });
 
   let checksum: f64 = hip_mid.y + neck_pt.y + head_top.y;
 
@@ -246,7 +466,8 @@ function build_robot_frame(body: BodyPlace, wp: WalkPose): f64 {
   for (const leg_i of range(0, TWO_I)) {
     const side: f64 = leg_i == 0 ? -1.0 : 1.0;
     const f: Foot = leg_i == 0 ? wp.left : wp.right;
-    const color: string = leg_i == 0 ? FAR_LIMB : NEAR_LIMB;
+    const is_far: f64 = vec_dot(to_eye, vec_scale(right_n, side));
+    const color: string = is_far < 0.0 ? FAR_LIMB : NEAR_LIMB;
     const ik: PlanarIk = planar_ik(
       Vec2 { x: 0.0, y: -hip_u },
       Vec2 { x: f.dx, y: -f.lift },
@@ -259,9 +480,12 @@ function build_robot_frame(body: BodyPlace, wp: WalkPose): f64 {
     const foot_w: Vec3 = body_point(body, f.dx, f.lift, side * (HIP_SPREAD + 1.0), SpineEnd.Hind);
     const heel_w: Vec3 = body_point(body, f.dx - FOOT_LEN / 2.0, f.lift, side * (HIP_SPREAD + 1.0), SpineEnd.Hind);
     const toe_w: Vec3 = body_point(body, f.dx + FOOT_LEN / 2.0, f.lift, side * (HIP_SPREAD + 1.0), SpineEnd.Hind);
-    segments.push(Segment3 { a: hip_w, b: knee_w, color: color, width: LIMB_W });
-    segments.push(Segment3 { a: knee_w, b: foot_w, color: color, width: LIMB_W });
-    segments.push(Segment3 { a: heel_w, b: toe_w, color: color, width: FOOT_W });
+
+    const thigh_mid: Vec3 = vec_scale(vec_add(hip_w, knee_w), HALF);
+    const shin_mid: Vec3 = vec_scale(vec_add(knee_w, foot_w), HALF);
+    parts.push(DrawPart { depth: cam_depth(cam, thigh_mid), part: RobotPart.LimbSeg(hip_w, knee_w, LEG_UNIT_W, color) });
+    parts.push(DrawPart { depth: cam_depth(cam, shin_mid), part: RobotPart.LimbSeg(knee_w, foot_w, LEG_UNIT_W, color) });
+    parts.push(DrawPart { depth: cam_depth(cam, foot_w) - FRONT_BIAS, part: RobotPart.BootSeg(heel_w, toe_w, FOOT_UNIT_H) });
     checksum = checksum + knee_w.x + knee_w.y + foot_w.x + foot_w.y;
   }
 
@@ -269,7 +493,8 @@ function build_robot_frame(body: BodyPlace, wp: WalkPose): f64 {
   for (const arm_i of range(0, TWO_I)) {
     const side: f64 = arm_i == 0 ? -1.0 : 1.0;
     const swing: f64 = arm_i == 0 ? wp.arm_swing : -wp.arm_swing;
-    const color: string = arm_i == 0 ? FAR_LIMB : NEAR_LIMB;
+    const is_far: f64 = vec_dot(to_eye, vec_scale(right_n, side));
+    const color: string = is_far < 0.0 ? FAR_LIMB : NEAR_LIMB;
     const sh_local: Vec3 = Vec3 { x: 0.0, y: sh_u, z: side * SHOULDER_S };
     const hand_local: Vec3 = Vec3 {
       x: swing * ARM_SWING_AMP,
@@ -281,45 +506,152 @@ function build_robot_frame(body: BodyPlace, wp: WalkPose): f64 {
     const sh_w: Vec3 = body_point(body, sh_local.x, sh_local.y, sh_local.z, SpineEnd.Front);
     const el_w: Vec3 = body_point(body, ik.joint.x, ik.joint.y, ik.joint.z, SpineEnd.Front);
     const ha_w: Vec3 = body_point(body, ik.end.x, ik.end.y, ik.end.z, SpineEnd.Front);
-    segments.push(Segment3 { a: sh_w, b: el_w, color: color, width: LIMB_W });
-    segments.push(Segment3 { a: el_w, b: ha_w, color: color, width: LIMB_W });
+
+    const upper_mid: Vec3 = vec_scale(vec_add(sh_w, el_w), HALF);
+    const fore_mid: Vec3 = vec_scale(vec_add(el_w, ha_w), HALF);
+    parts.push(DrawPart { depth: cam_depth(cam, upper_mid), part: RobotPart.LimbSeg(sh_w, el_w, ARM_UNIT_W, color) });
+    parts.push(DrawPart { depth: cam_depth(cam, fore_mid), part: RobotPart.LimbSeg(el_w, ha_w, ARM_UNIT_W, color) });
+    parts.push(DrawPart { depth: cam_depth(cam, ha_w) - FRONT_BIAS, part: RobotPart.HandDot(ha_w, HAND_UNIT_R) });
     checksum = checksum + el_w.x + el_w.y + ha_w.x + ha_w.y;
   }
 
   return checksum;
 }
 
-function draw_segments(cam: Camera): i64 {
-  background(BG_COLOR);
-  let drawn: i64 = 0;
-  for (const i of range(0, segments.length)) {
-    const s: Segment3 = segments[i];
-    const da: Vec3 = vec_sub(s.a, cam.eye);
-    const db: Vec3 = vec_sub(s.b, cam.eye);
-    const za: f64 = vec_dot(da, cam.fwd);
-    const zb: f64 = vec_dot(db, cam.fwd);
-    if (za <= cam.near or zb <= cam.near) {
-      continue;
-    }
-    const ax: f64 = cam.half_w + (vec_dot(da, cam.right) * cam.focal) / za;
-    const ay: f64 = cam.half_h - (vec_dot(da, cam.up) * cam.focal) / za;
-    const bx: f64 = cam.half_w + (vec_dot(db, cam.right) * cam.focal) / zb;
-    const by: f64 = cam.half_h - (vec_dot(db, cam.up) * cam.focal) / zb;
-    stroke(s.color, s.width);
-    line(ax, ay, bx, by);
-    drawn = drawn + 1;
+function paint_torso_features(cam: Camera, body: BodyPlace, hip_u: f64): void {
+  const yaw: f64 = body.heading + body.bend;
+  const fwd_n: Vec3 = Vec3 { x: sin(yaw), y: 0.0, z: cos(yaw) };
+  const front_c: Vec3 = body_point(body, TORSO_HALF_D, hip_u + TORSO * HALF, 0.0, SpineEnd.Front);
+  if (vec_dot(fwd_n, vec_norm(vec_sub(cam.eye, front_c))) <= FACE_SHOW_MIN) {
+    return;
   }
-  return drawn;
+  const f: f64 = TORSO_HALF_D + FEATURE_PAD;
+  const belt_w: f64 = TORSO_HALF_W - 2.0;
+  paint_quad_3d(
+    cam,
+    body_point(body, f, hip_u, -belt_w, SpineEnd.Front),
+    body_point(body, f, hip_u, belt_w, SpineEnd.Front),
+    body_point(body, f, hip_u + BELT_H, belt_w, SpineEnd.Front),
+    body_point(body, f, hip_u + BELT_H, -belt_w, SpineEnd.Front),
+    TRIM_COLOR,
+    "",
+    0.0
+  );
+  paint_quad_3d(
+    cam,
+    body_point(body, f, hip_u + PANEL_BOT, -PANEL_W, SpineEnd.Front),
+    body_point(body, f, hip_u + PANEL_BOT, PANEL_W, SpineEnd.Front),
+    body_point(body, f, hip_u + PANEL_TOP, PANEL_W, SpineEnd.Front),
+    body_point(body, f, hip_u + PANEL_TOP, -PANEL_W, SpineEnd.Front),
+    SCREEN_COLOR,
+    TRIM_COLOR,
+    1.0
+  );
+  const lamp: Vec3 = body_point(body, f + FEATURE_PAD, hip_u + LIGHT_Y, 0.0, SpineEnd.Front);
+  const q: Vec2 = project(cam, lamp);
+  fill(STATUS_GREEN);
+  circle(q.x, q.y, px_units(cam, lamp, LIGHT_R));
+}
+
+function paint_head_features(cam: Camera, body: BodyPlace, neck_u: f64, lw: f64): void {
+  // Antenna + golden bobble
+  const ant0: Vec3 = body_point(body, -1.0, neck_u + HEAD_H, 0.0, SpineEnd.Front);
+  const ant1: Vec3 = body_point(body, -2.0, neck_u + HEAD_H + ANT_H, 0.0, SpineEnd.Front);
+  const qa0: Vec2 = project(cam, ant0);
+  const qa1: Vec2 = project(cam, ant1);
+  stroke(TRIM_COLOR, max(1.5, lw));
+  line(qa0.x, qa0.y, qa1.x, qa1.y);
+  fill(ACCENT_GOLD);
+  circle(qa1.x, qa1.y, px_units(cam, ant1, ANT_BOBBLE_R));
+
+  const yaw: f64 = body.heading + body.bend;
+  const fwd_n: Vec3 = Vec3 { x: sin(yaw), y: 0.0, z: cos(yaw) };
+  const face_c: Vec3 = body_point(body, HEAD_HALF_D, neck_u + HEAD_H * HALF, 0.0, SpineEnd.Front);
+  if (vec_dot(fwd_n, vec_norm(vec_sub(cam.eye, face_c))) <= FACE_SHOW_MIN) {
+    return;
+  }
+  const f: f64 = HEAD_HALF_D + FEATURE_PAD;
+  for (const ei of range(0, TWO_I)) {
+    const side: f64 = ei == 0 ? -1.0 : 1.0;
+    const eye_w: Vec3 = body_point(body, f, neck_u + EYE_Y, side * EYE_S, SpineEnd.Front);
+    const pup_w: Vec3 = body_point(body, f + PUPIL_PAD, neck_u + EYE_Y, side * EYE_S, SpineEnd.Front);
+    const qe: Vec2 = project(cam, eye_w);
+    const qp: Vec2 = project(cam, pup_w);
+    fill(TRIM_COLOR);
+    circle(qe.x, qe.y, px_units(cam, eye_w, EYE_R) + lw * HALF);
+    fill("#ffffff");
+    circle(qe.x, qe.y, px_units(cam, eye_w, EYE_R));
+    fill(TRIM_COLOR);
+    circle(qp.x, qp.y, px_units(cam, pup_w, PUPIL_R));
+  }
+  const m0: Vec2 = project(cam, body_point(body, f, neck_u + MOUTH_Y, -MOUTH_W, SpineEnd.Front));
+  const m1: Vec2 = project(cam, body_point(body, f, neck_u + MOUTH_Y, MOUTH_W, SpineEnd.Front));
+  stroke(TRIM_COLOR, max(1.5, lw));
+  line(m0.x, m0.y, m1.x, m1.y);
+}
+
+function draw_robot(cam: Camera, body: BodyPlace): i64 {
+  background(BG_COLOR);
+
+  // Soft elliptical floor shadow under robot
+  poly_x.clear();
+  poly_y.clear();
+  const step: f64 = 2.0 * PI / to_f64(SHADOW_STEPS);
+  for (const i of range(0, SHADOW_STEPS)) {
+    const a: f64 = to_f64(i) * step;
+    const p: Vec3 = body_point(body, SHADOW_R * cos(a), 0.0, SHADOW_R * sin(a), SpineEnd.Hind);
+    const q: Vec2 = project(cam, p);
+    poly_x.push(q.x);
+    poly_y.push(q.y);
+  }
+  fill("rgba(31,46,61,0.14)");
+  polygon(poly_x, poly_y);
+
+  const mid: Vec3 = body_point(body, 0.0, STANDING_HIP + TORSO * HALF, 0.0, SpineEnd.Front);
+  const lw: f64 = max(MIN_OUTLINE_PX, px_units(cam, mid, OUTLINE_UNITS));
+  const light_dir: Vec3 = vec_norm(Vec3 { x: 0.25, y: 1.0, z: -0.45 });
+  const paint_rgb: Rgb = Rgb { r: 90, g: 142, b: 196 };
+
+  sort_parts_back_to_front(parts);
+  for (const i of range(0, parts.length)) {
+    const item: DrawPart = parts[i];
+    match (item.part) {
+      RobotPart.LimbSeg(a, b, units, col) => {
+        paint_limb_capsule(cam, a, b, units, col, TRIM_COLOR, lw);
+      }
+      RobotPart.BootSeg(heel, toe, units) => {
+        paint_limb_capsule(cam, heel, toe, units, TRIM_COLOR, TRIM_COLOR, 0.0);
+      }
+      RobotPart.HandDot(pos, units) => {
+        const q: Vec2 = project(cam, pos);
+        fill(TRIM_COLOR);
+        circle(q.x, q.y, px_units(cam, pos, units));
+      }
+      RobotPart.TorsoBox(b, hip_u) => {
+        paint_robot_box(cam, light_dir, b, hip_u, TORSO_HALF_D, TORSO, TORSO_HALF_W, paint_rgb, lw);
+        paint_torso_features(cam, b, hip_u);
+      }
+      RobotPart.HeadBox(b, neck_u) => {
+        const n0: Vec3 = body_point(b, 0.0, neck_u - NECK, 0.0, SpineEnd.Front);
+        const n1: Vec3 = body_point(b, 0.0, neck_u + 1.0, 0.0, SpineEnd.Front);
+        paint_limb_capsule(cam, n0, n1, ARM_UNIT_W, TRIM_COLOR, TRIM_COLOR, 0.0);
+        paint_robot_box(cam, light_dir, b, neck_u, HEAD_HALF_D, HEAD_H, HEAD_HALF_W, paint_rgb, lw);
+        paint_head_features(cam, b, neck_u, lw);
+      }
+    }
+  }
+  return parts.length;
 }
 
 const cam: Camera = build_camera(
-  Vec3 { x: 1.8, y: 1.2, z: -2.6 },
-  Vec3 { x: 0.25, y: 0.85, z: 0.0 }
+  Vec3 { x: 2.1, y: 1.3, z: -3.2 },
+  Vec3 { x: 0.45, y: 0.95, z: 0.0 }
 );
 
 const HEADING: f64 = 1.2;
 const TWIST_AMP: f64 = 0.08;
 let total_kinematics: f64 = 0.0;
+let last_body: BodyPlace = BodyPlace { x: 0.0, z: 0.0, heading: HEADING, bend: 0.0 };
 for (const frame_i of range(0, KEYFRAMES)) {
   const walk_x: f64 = to_f64(frame_i) * STEP_X;
   const wp: WalkPose = walk_pose(walk_x);
@@ -329,11 +661,12 @@ for (const frame_i of range(0, KEYFRAMES)) {
     heading: HEADING,
     bend: wp.arm_swing * TWIST_AMP,
   };
-  const ck: f64 = build_robot_frame(body, wp);
+  const ck: f64 = build_robot_frame(cam, body, wp);
   total_kinematics = total_kinematics + ck;
+  last_body = body;
 }
 
-const drawn_count: i64 = draw_segments(cam);
-print_line(segments.length);
+const drawn_count: i64 = draw_robot(cam, last_body);
+print_line(parts.length);
 print_line(drawn_count);
 print_line(round_to_i64(total_kinematics * THOUSAND));
