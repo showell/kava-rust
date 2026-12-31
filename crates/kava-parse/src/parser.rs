@@ -2,8 +2,8 @@ use kava_lex::{Kind, Position, Punctuation, Token, Tokens};
 use kava_vocab::{BinOp, Relation};
 
 use crate::ast::{
-    EnumDef, Expr, FuncDef, MatchArm, Param, Program, Refusal, ReturnType, Stmt, TopItem,
-    TypeName, TypeSpec,
+    EnumDef, Expr, FuncDef, MatchArm, Param, Program, RecordDef, RecordFieldDef, Refusal,
+    ReturnType, Stmt, TopItem, TypeName, TypeSpec,
 };
 
 #[derive(Copy, Clone, Eq, PartialEq)]
@@ -239,19 +239,11 @@ impl<'a> Parser<'a> {
                             })
                         }
                         Some(Token {
-                            kind: Kind::Punctuation(Punctuation::Dot),
+                            kind: Kind::Punctuation(Punctuation::OpenBrace),
                             at,
                         }) => {
                             let at = *at;
-                            self.pos += 1;
-                            let (member, member_at) = self.expect_name("a member name")?;
-                            Ok(Expr::Member {
-                                base: name,
-                                base_at: name_at,
-                                member,
-                                member_at,
-                                at,
-                            })
+                            self.parse_record_lit(name, name_at, at)
                         }
                         _ => Ok(Expr::Name(name, name_at)),
                     }
@@ -266,6 +258,106 @@ impl<'a> Parser<'a> {
                 at: self.end_at,
             }),
         }
+    }
+
+    fn parse_record_lit(
+        &mut self,
+        name: String,
+        name_at: Position,
+        at: Position,
+    ) -> Result<Expr, Refusal> {
+        self.expect_punct(Punctuation::OpenBrace, "`{`")?;
+        let mut base = None;
+        if matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::DotDotDot),
+                ..
+            })
+        ) {
+            self.pos += 1;
+            let base_expr = self.parse_expr()?;
+            base = Some(Box::new(base_expr));
+            if matches!(
+                self.peek(),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::CloseBrace),
+                    ..
+                })
+            ) {
+                return Err(Refusal::EmptyRecordUpdate {
+                    at: self.current_at(),
+                });
+            }
+            self.expect_punct(Punctuation::Comma, "`,`")?;
+        }
+
+        let mut fields = Vec::new();
+        while !matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::CloseBrace),
+                ..
+            })
+        ) {
+            if self.peek().is_none() {
+                return Err(Refusal::Expected {
+                    expected: "`}`",
+                    at: self.end_at,
+                });
+            }
+            let (fname, fname_at) = self.expect_name("a field name")?;
+            self.expect_punct(Punctuation::Colon, "`:`")?;
+            let fval = self.parse_expr()?;
+            fields.push((fname, fname_at, fval));
+            if matches!(
+                self.peek(),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::Comma),
+                    ..
+                })
+            ) {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+        let close_at = self.current_at();
+        self.expect_punct(Punctuation::CloseBrace, "`}`")?;
+        if fields.is_empty() {
+            return Err(if base.is_some() {
+                Refusal::EmptyRecordUpdate { at: close_at }
+            } else {
+                Refusal::EmptyRecord { at: close_at }
+            });
+        }
+        Ok(Expr::RecordLit {
+            name,
+            name_at,
+            base,
+            fields,
+            at,
+        })
+    }
+
+    fn parse_postfix(&mut self) -> Result<Expr, Refusal> {
+        let mut expr = self.parse_atom()?;
+        while let Some(Token {
+            kind: Kind::Punctuation(Punctuation::Dot),
+            at,
+        }) = self.peek()
+        {
+            let at = *at;
+            self.pos += 1;
+            let (member, member_at) = self.expect_name("a member name")?;
+            expr = Expr::Field {
+                base: Box::new(expr),
+                member,
+                member_at,
+                at,
+            };
+        }
+        Ok(expr)
     }
 
     fn parse_unary(&mut self) -> Result<Expr, Refusal> {
@@ -283,10 +375,10 @@ impl<'a> Parser<'a> {
             {
                 return Err(Refusal::DoubleNegation { at: *second_at });
             }
-            let inner = self.parse_atom()?;
+            let inner = self.parse_postfix()?;
             Ok(Expr::Negate(Box::new(inner), at))
         } else {
-            self.parse_atom()
+            self.parse_postfix()
         }
     }
 
@@ -638,6 +730,63 @@ impl<'a> Parser<'a> {
         })
     }
 
+    fn parse_record(&mut self) -> Result<RecordDef, Refusal> {
+        self.expect_kind(Kind::Record, "`record`")?;
+        let (name, name_at) = self.expect_name("a record name")?;
+        self.expect_punct(Punctuation::OpenBrace, "`{`")?;
+        let mut fields = Vec::new();
+        while !matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::CloseBrace),
+                ..
+            })
+        ) {
+            if self.peek().is_none() {
+                return Err(Refusal::Expected {
+                    expected: "`}`",
+                    at: self.end_at,
+                });
+            }
+            let (fname, fname_at) = self.expect_name("a field name")?;
+            self.expect_punct(Punctuation::Colon, "`:`")?;
+            let ty = self.expect_type_name()?;
+            if let Some(Token {
+                kind: Kind::Punctuation(Punctuation::OpenBracket),
+                at,
+            }) = self.peek()
+            {
+                return Err(Refusal::ArrayFieldInRecord { at: *at });
+            }
+            fields.push(RecordFieldDef {
+                name: fname,
+                name_at: fname_at,
+                ty,
+            });
+            if matches!(
+                self.peek(),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::Comma),
+                    ..
+                })
+            ) {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+        let close_at = self.current_at();
+        self.expect_punct(Punctuation::CloseBrace, "`}`")?;
+        if fields.is_empty() {
+            return Err(Refusal::EmptyRecord { at: close_at });
+        }
+        Ok(RecordDef {
+            name,
+            name_at,
+            fields,
+        })
+    }
+
     fn parse_func(&mut self) -> Result<FuncDef, Refusal> {
         self.expect_kind(Kind::Function, "`function`")?;
         let (name, name_at) = self.expect_name("a function name")?;
@@ -838,22 +987,56 @@ impl<'a> Parser<'a> {
                             let at = *at;
                             self.pos += 1;
                             let (method, method_at) = self.expect_name("`push`")?;
-                            if method != "push" {
+                            if method == "push"
+                                && matches!(
+                                    self.peek(),
+                                    Some(Token {
+                                        kind: Kind::Punctuation(Punctuation::OpenParen),
+                                        ..
+                                    })
+                                )
+                            {
+                                self.expect_punct(Punctuation::OpenParen, "`(`")?;
+                                let value = self.parse_expr()?;
+                                self.expect_punct(Punctuation::CloseParen, "`)`")?;
+                                self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                                Ok(Stmt::Push {
+                                    array: name,
+                                    array_at: name_at,
+                                    value,
+                                    at,
+                                })
+                            } else {
+                                let after_method_at = self.current_at();
+                                // Check for chained `.field = ...` to give a clean immutability refusal.
+                                while matches!(
+                                    self.peek(),
+                                    Some(Token {
+                                        kind: Kind::Punctuation(Punctuation::Dot),
+                                        ..
+                                    })
+                                ) {
+                                    self.pos += 1;
+                                    let _ = self.expect_name("a field name")?;
+                                }
+                                if let Some(Token {
+                                    kind: Kind::Punctuation(Punctuation::Equals),
+                                    at: eq_at,
+                                }) = self.peek()
+                                {
+                                    return Err(Refusal::ImmutableRecordField { at: *eq_at });
+                                }
+                                if method != "push" {
+                                    return Err(Refusal::Expected {
+                                        expected: "`push`",
+                                        at: method_at,
+                                    });
+                                }
                                 return Err(Refusal::Expected {
-                                    expected: "`push`",
-                                    at: method_at,
+                                    expected: "`(`",
+                                    at: after_method_at,
                                 });
                             }
-                            self.expect_punct(Punctuation::OpenParen, "`(`")?;
-                            let value = self.parse_expr()?;
-                            self.expect_punct(Punctuation::CloseParen, "`)`")?;
-                            self.expect_punct(Punctuation::Semicolon, "`;`")?;
-                            Ok(Stmt::Push {
-                                array: name,
-                                array_at: name_at,
-                                value,
-                                at,
-                            })
                         }
                         _ => {
                             self.expect_punct(Punctuation::Equals, "`=`")?;
@@ -890,6 +1073,8 @@ pub(crate) fn run(tokens: &Tokens) -> Result<Program, Refusal> {
     while let Some(tok) = parser.peek() {
         if tok.kind == Kind::Enum {
             items.push(TopItem::Enum(parser.parse_enum()?));
+        } else if tok.kind == Kind::Record {
+            items.push(TopItem::Record(parser.parse_record()?));
         } else if tok.kind == Kind::Function {
             items.push(TopItem::Func(parser.parse_func()?));
         } else {

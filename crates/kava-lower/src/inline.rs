@@ -19,7 +19,9 @@ fn stmt_count(stmts: &[Stmt]) -> usize {
 
 fn collect_calls(stmts: &[Stmt], out: &mut BTreeSet<usize>) {
     visit_stmts(stmts, &mut |s| match s {
-        Stmt::Def(_, Op::Call { func, .. }) | Stmt::CallVoid { func, .. } => {
+        Stmt::Def(_, Op::Call { func, .. })
+        | Stmt::CallVoid { func, .. }
+        | Stmt::CallMulti { func, .. } => {
             out.insert(func.index());
         }
         _ => {}
@@ -36,22 +38,21 @@ fn contains_return(stmts: &[Stmt]) -> bool {
     found
 }
 
-/// Returns `Some(ret_val)` if `func` has no early returns inside control flow
+/// Returns `Some(ret_vals)` if `func` has no early returns inside control flow
 /// and at most one `Stmt::Return` as its final top-level statement.
-fn single_tail_return(func: &LowerFunc) -> Option<Option<ValueId>> {
-    let returns_value = func.ret_ty.is_some();
+fn single_tail_return(func: &LowerFunc) -> Option<Vec<ValueId>> {
+    let returns_value = !func.ret_tys.is_empty();
     if func.body.is_empty() {
-        return (!returns_value).then_some(None);
+        return (!returns_value).then_some(Vec::new());
     }
     let last_idx = func.body.len() - 1;
     if contains_return(&func.body[..last_idx]) {
         return None;
     }
     match &func.body[last_idx] {
-        Stmt::Return(Some(v)) if returns_value => Some(Some(*v)),
-        Stmt::Return(None) if !returns_value => Some(None),
+        Stmt::Return(vals) if vals.len() == func.ret_tys.len() => Some(vals.clone()),
         Stmt::Return(_) => None,
-        last if !returns_value && !contains_return(std::slice::from_ref(last)) => Some(None),
+        last if !returns_value && !contains_return(std::slice::from_ref(last)) => Some(Vec::new()),
         _ => None,
     }
 }
@@ -296,6 +297,11 @@ impl Remap<'_> {
                     func: *func,
                     args: args.iter().map(|a| self.arg(a)).collect(),
                 }),
+                Stmt::CallMulti { dsts, func, args } => out.push(Stmt::CallMulti {
+                    dsts: dsts.iter().map(|&v| self.val(v)).collect(),
+                    func: *func,
+                    args: args.iter().map(|a| self.arg(a)).collect(),
+                }),
                 Stmt::Print {
                     fmt,
                     value,
@@ -327,7 +333,7 @@ impl Remap<'_> {
 fn try_inline_call(
     callee: &LowerFunc,
     args: &[LowerArg],
-    ret_dst: Option<ValueId>,
+    ret_dsts: &[ValueId],
     array_handles: &BTreeMap<ValueId, ArrayRef>,
     caller_local_types: &mut Vec<ScalarType>,
     caller_value_types: &mut Vec<ScalarType>,
@@ -338,10 +344,10 @@ fn try_inline_call(
     if callee_size > MAX_CALLEE_STMTS || *caller_size + callee_size > MAX_CALLER_STMTS {
         return false;
     }
-    let Some(ret_val_opt) = single_tail_return(callee) else {
+    let Some(ret_vals) = single_tail_return(callee) else {
         return false;
     };
-    if ret_dst.is_some() != ret_val_opt.is_some() {
+    if ret_dsts.len() != ret_vals.len() {
         return false;
     }
     if callee.params.len() != args.len() {
@@ -374,13 +380,24 @@ fn try_inline_call(
         local_map.push(id);
     }
 
+    // Map the first return occurrence of each callee ValueId directly to its
+    // caller destination; any duplicate ValueId in `ret_vals` (e.g. `Pair { a: x, b: x }`)
+    // is copied through a fresh temp local to preserve SSA single-def.
+    let mut direct_alias: BTreeMap<usize, ValueId> = BTreeMap::new();
+    let mut dup_copies: Vec<(ValueId, usize)> = Vec::new();
+    for (&ret_v, &dst) in ret_vals.iter().zip(ret_dsts.iter()) {
+        if direct_alias.contains_key(&ret_v.index()) {
+            dup_copies.push((dst, ret_v.index()));
+        } else {
+            direct_alias.insert(ret_v.index(), dst);
+        }
+    }
+
     let mut val_map = Vec::with_capacity(callee.value_types.len());
     for (idx, &ty) in callee.value_types.iter().enumerate() {
-        if let (Some(ret_val), Some(dst)) = (ret_val_opt, ret_dst) {
-            if ret_val.index() == idx {
-                val_map.push(dst);
-                continue;
-            }
+        if let Some(&dst) = direct_alias.get(&idx) {
+            val_map.push(dst);
+            continue;
         }
         let id = ValueId::from_index(caller_value_types.len());
         caller_value_types.push(ty);
@@ -401,7 +418,24 @@ fn try_inline_call(
         _ => &callee.body[..],
     };
     remap.stmts(body_slice, out);
-    *caller_size += callee_size;
+
+    let mut dup_temps: BTreeMap<usize, LocalId> = BTreeMap::new();
+    let mut extra_stmts = 0usize;
+    for (dup_dst, orig_idx) in dup_copies {
+        let tmp = *dup_temps.entry(orig_idx).or_insert_with(|| {
+            let src_val = val_map[orig_idx];
+            let ty = callee.value_types[orig_idx];
+            let id = LocalId::from_index(caller_local_types.len());
+            caller_local_types.push(ty);
+            out.push(Stmt::StoreVar(Var::Local(id), src_val));
+            extra_stmts += 1;
+            id
+        });
+        out.push(Stmt::Def(dup_dst, Op::LoadVar(Var::Local(tmp))));
+        extra_stmts += 1;
+    }
+
+    *caller_size += callee_size + extra_stmts;
     true
 }
 
@@ -429,7 +463,7 @@ fn inline_stmts(
                 if !try_inline_call(
                     &funcs[func.index()],
                     &args,
-                    Some(dst),
+                    &[dst],
                     array_handles,
                     caller_local_types,
                     caller_value_types,
@@ -445,7 +479,7 @@ fn inline_stmts(
                 if !try_inline_call(
                     &funcs[func.index()],
                     &args,
-                    None,
+                    &[],
                     array_handles,
                     caller_local_types,
                     caller_value_types,
@@ -453,6 +487,22 @@ fn inline_stmts(
                     &mut out,
                 ) {
                     out.push(Stmt::CallVoid { func, args });
+                }
+            }
+            Stmt::CallMulti { dsts, func, args }
+                if func.index() != caller_idx && can_inline_callee[func.index()] =>
+            {
+                if !try_inline_call(
+                    &funcs[func.index()],
+                    &args,
+                    &dsts,
+                    array_handles,
+                    caller_local_types,
+                    caller_value_types,
+                    caller_size,
+                    &mut out,
+                ) {
+                    out.push(Stmt::CallMulti { dsts, func, args });
                 }
             }
             Stmt::IfElse {
@@ -659,7 +709,7 @@ mod tests {
             params: vec![ParamSlot::Array(p_arr)],
             local_types: vec![],
             array_param_count: 1,
-            ret_ty: Some(f64_ty),
+            ret_tys: vec![f64_ty],
             value_types: vec![i64_ty, f64_ty],
             body: vec![
                 Stmt::Def(ValueId::from_index(0), Op::ConstBits(0)),
@@ -672,7 +722,7 @@ mod tests {
                         bounds: BoundsCheck::Checked,
                     },
                 ),
-                Stmt::Return(Some(ValueId::from_index(1))),
+                Stmt::Return(vec![ValueId::from_index(1)]),
             ],
         };
         // func 1: fn caller(): f64 { return load0(g_arr); }
@@ -680,7 +730,7 @@ mod tests {
             params: vec![],
             local_types: vec![],
             array_param_count: 0,
-            ret_ty: Some(f64_ty),
+            ret_tys: vec![f64_ty],
             value_types: vec![u64_ty, f64_ty],
             body: vec![
                 Stmt::Def(
@@ -694,7 +744,7 @@ mod tests {
                         args: vec![LowerArg::ArrayHandle(ValueId::from_index(0))],
                     },
                 ),
-                Stmt::Return(Some(ValueId::from_index(1))),
+                Stmt::Return(vec![ValueId::from_index(1)]),
             ],
         };
         let mut prog = LowerProgram {
@@ -732,7 +782,7 @@ mod tests {
             params: vec![],
             local_types: vec![],
             array_param_count: 0,
-            ret_ty: None,
+            ret_tys: vec![],
             value_types: vec![],
             body: vec![],
         };
@@ -741,7 +791,7 @@ mod tests {
             params: vec![],
             local_types: vec![],
             array_param_count: 0,
-            ret_ty: None,
+            ret_tys: vec![],
             value_types: vec![],
             body: vec![
                 Stmt::CallVoid {
@@ -769,5 +819,56 @@ mod tests {
             prog.funcs[1].body[0],
             Stmt::CallVoid { func, .. } if func == FuncId::from_index(0)
         ));
+    }
+
+    #[test]
+    fn inlines_multi_return_with_duplicate_return_values_preserving_ssa() {
+        let f64_ty = ScalarType::F64;
+        let x_local = LocalId::from_index(0);
+        // func 0: dup(x) -> (x, x)
+        let dup = LowerFunc {
+            params: vec![ParamSlot::Scalar(x_local)],
+            local_types: vec![f64_ty],
+            array_param_count: 0,
+            ret_tys: vec![f64_ty, f64_ty],
+            value_types: vec![f64_ty],
+            body: vec![
+                Stmt::Def(ValueId::from_index(0), Op::LoadVar(Var::Local(x_local))),
+                Stmt::Return(vec![ValueId::from_index(0), ValueId::from_index(0)]),
+            ],
+        };
+        // func 1: caller(a) -> dup(a)
+        let a_local = LocalId::from_index(0);
+        let caller = LowerFunc {
+            params: vec![ParamSlot::Scalar(a_local)],
+            local_types: vec![f64_ty],
+            array_param_count: 0,
+            ret_tys: vec![f64_ty, f64_ty],
+            value_types: vec![f64_ty, f64_ty, f64_ty],
+            body: vec![
+                Stmt::Def(ValueId::from_index(0), Op::LoadVar(Var::Local(a_local))),
+                Stmt::CallMulti {
+                    dsts: vec![ValueId::from_index(1), ValueId::from_index(2)],
+                    func: FuncId::from_index(0),
+                    args: vec![LowerArg::Scalar(ValueId::from_index(0))],
+                },
+                Stmt::Return(vec![ValueId::from_index(1), ValueId::from_index(2)]),
+            ],
+        };
+        let mut prog = LowerProgram {
+            enum_tables: vec![],
+            strings: vec![],
+            global_types: vec![],
+            array_count: 0,
+            funcs: vec![dup, caller],
+            main_value_types: vec![],
+            stmts: vec![],
+        };
+        inline_small_funcs(&mut prog);
+        assert!(prog.funcs[1]
+            .body
+            .iter()
+            .all(|s| !matches!(s, Stmt::CallMulti { .. })));
+        crate::verify::verify(&prog).expect("inlined duplicate multi-return verifies cleanly");
     }
 }

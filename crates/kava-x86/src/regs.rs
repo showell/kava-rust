@@ -222,30 +222,42 @@ impl RegAlloc {
 }
 
 /// Typed stack-frame layout separating locals, array-param header pointers,
-/// and SSA temporaries.
+/// SSA temporaries, and a contiguous multi-return scratch buffer.
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub(crate) struct FrameLayout {
     arr_base: usize,
     val_base: usize,
+    ret_base: usize,
+    max_multi_ret: usize,
     total_slots: usize,
 }
 
 impl FrameLayout {
-    pub(crate) fn for_func(local_count: usize, array_param_count: usize, value_count: usize) -> Self {
+    pub(crate) fn for_func(
+        local_count: usize,
+        array_param_count: usize,
+        value_count: usize,
+        max_multi_ret: usize,
+    ) -> Self {
         let arr_base = local_count;
         let val_base = local_count + array_param_count;
+        let ret_base = val_base + value_count;
         Self {
             arr_base,
             val_base,
-            total_slots: val_base + value_count,
+            ret_base,
+            max_multi_ret,
+            total_slots: ret_base + max_multi_ret,
         }
     }
 
-    pub(crate) fn for_main(value_count: usize) -> Self {
+    pub(crate) fn for_main(value_count: usize, max_multi_ret: usize) -> Self {
         Self {
             arr_base: 0,
             val_base: 0,
-            total_slots: value_count,
+            ret_base: value_count,
+            max_multi_ret,
+            total_slots: value_count + max_multi_ret,
         }
     }
 
@@ -263,6 +275,17 @@ impl FrameLayout {
 
     pub(crate) fn arr_base_slot(self) -> FrameSlot {
         FrameSlot::from_index(self.arr_base)
+    }
+
+    /// Signed displacement from `rbp` to element 0 of the multi-return scratch
+    /// buffer. Because the stack grows downward, element `0..max_multi_ret`
+    /// spans `[rbp + ret_buf_disp .. rbp - ret_base * 8)`, staying strictly
+    /// inside the reserved scratch slots.
+    pub(crate) fn ret_buf_disp(self) -> i32 {
+        debug_assert!(self.max_multi_ret >= 2);
+        let bottom_bytes = i32::try_from((self.ret_base + self.max_multi_ret) * 8)
+            .expect("ret buffer fits i32");
+        -bottom_bytes
     }
 
     pub(crate) fn frame_bytes(self) -> u32 {

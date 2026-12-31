@@ -1,0 +1,277 @@
+// Stage 1 immutable value records: flat, nested, 1-leaf, enum/string fields,
+// chained `.field` reads, `{ ...base, ... }` updates, evaluation order,
+// structural `==`/`!=` with NaN, ternaries in functions & main, duplicate
+// return-value inlining, recursive multi-return ABI, and dead return fields.
+
+enum TagKind {
+  Alpha,
+  Beta,
+}
+
+record Meters {
+  v: f64,
+}
+
+record Label {
+  text: string,
+}
+
+record Vec3 {
+  x: f64,
+  y: f64,
+  z: f64,
+}
+
+record Span {
+  start: f64,
+  length: f64,
+}
+
+record Segment {
+  start: Vec3,
+  end: Vec3,
+}
+
+record Marker {
+  name: string,
+  kind: TagKind,
+  count: i64,
+  weight: f64,
+  level: u8,
+}
+
+const HALF: f64 = 0.5;
+const TEN_F: f64 = 10.0;
+const trace_log: i64[] = [];
+
+function trace_f64(tag: i64, v: f64): f64 {
+  trace_log.push(tag);
+  return v;
+}
+
+function trace_vec(tag: i64, v: Vec3): Vec3 {
+  trace_log.push(tag);
+  return v;
+}
+
+// 1-leaf record functions (ret_tys.len() == 1 path)
+function add_meters(a: Meters, b: Meters): Meters {
+  return Meters { v: a.v + b.v };
+}
+
+function greet_label(l: Label): Label {
+  return Label { text: l.text + "!" };
+}
+
+// Duplicate ValueId in return (tests inliner SSA single-def preservation)
+function splat(v: f64): Vec3 {
+  return Vec3 { x: v, y: v, z: v };
+}
+
+function vec_add(a: Vec3, b: Vec3): Vec3 {
+  return Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z };
+}
+
+function pick_vec(use_first: i64, a: Vec3, b: Vec3): Vec3 {
+  const chosen: Vec3 = use_first == 1 ? a : b;
+  return chosen;
+}
+
+// Recursive multi-value return (cannot be inlined -> exercises real CallMulti/ReturnMulti ABI)
+function walk_vec(steps: i64, v: Vec3, delta: Vec3): Vec3 {
+  if (steps == 0) {
+    return v;
+  }
+  const next: Vec3 = walk_vec(steps - 1, vec_add(v, delta), delta);
+  return next;
+}
+
+// Recursive mixed-type multi-value return (string + enum + i64 + f64 + u8)
+function step_marker(steps: i64, m: Marker): Marker {
+  if (steps == 0) {
+    return m;
+  }
+  const flipped: TagKind = m.kind == TagKind.Alpha ? TagKind.Beta : TagKind.Alpha;
+  const next_level: u8 = m.level + 1;
+  return step_marker(
+    steps - 1,
+    Marker {
+      ...m,
+      name: m.name + ".",
+      kind: flipped,
+      count: m.count + 2,
+      weight: m.weight + HALF,
+      level: next_level,
+    }
+  );
+}
+
+// Exercises dead-def clearing + live values across a recursive CallMulti in a function
+function call_multi_keep_only_y(steps: i64, base: Vec3, delta: Vec3, keep_i: i64, keep_f: f64): f64 {
+  const only_y: f64 = walk_vec(steps, base, delta).y;
+  return only_y + to_f64(keep_i) + keep_f;
+}
+
+// 1. 1-leaf records
+const m1: Meters = Meters { v: 12.5 };
+const m2: Meters = Meters { v: 7.5 };
+const m3: Meters = add_meters(m1, m2);
+expect m3.v == 20.0;
+if (m1 != m2 and m3 == Meters { v: 20.0 } and not (m1 == m2)) {
+  print_line(m3.v);
+}
+
+const lb1: Label = Label { text: "hi" };
+const lb2: Label = greet_label(lb1);
+if (lb2 == Label { text: "hi!" } and lb1 != lb2) {
+  expect lb2.text.length == 3;
+  print_line(lb2.text);
+}
+
+// 2. Field named `length` works cleanly on records
+const sp: Span = Span { start: 3.0, length: 9.5 };
+expect sp.length == 9.5;
+print_line(sp.length);
+
+// 3. Flat, nested, splat (duplicate ValueId), chained `.field`, and `{ ...base }` updates
+const origin: Vec3 = splat(0.0);
+const ones: Vec3 = splat(1.0);
+const seg: Segment = Segment {
+  start: origin,
+  end: Vec3 { x: 3.0, y: 4.0, z: 5.0 },
+};
+if (seg.start != origin) {
+  print_line("BUG_SEG_START");
+}
+expect seg.end.z == 5.0;
+expect Vec3 { x: 10.0, y: 20.0, z: 30.0 }.y == 20.0;
+
+const seg2: Segment = Segment {
+  ...seg,
+  end: Vec3 { ...seg.end, y: seg.end.y + TEN_F },
+};
+if (seg2.start != seg.start or seg == seg2) {
+  print_line("BUG_SEG_UPD");
+}
+expect seg2.end.x == 3.0;
+expect seg2.end.y == 14.0;
+expect seg2.end.z == 5.0;
+print_line(seg2.end.y);
+
+// 4. Evaluation order: RecordLit in written order; RecordUpdate evaluates base ONCE first, then overrides in written order
+const t10: i64 = 10;
+const t20: i64 = 20;
+const t30: i64 = 30;
+const ordered_lit: Vec3 = Vec3 {
+  z: trace_f64(t30, 3.0),
+  x: trace_f64(t10, 1.0),
+  y: trace_f64(t20, 2.0),
+};
+expect ordered_lit.x == 1.0;
+expect ordered_lit.y == 2.0;
+expect ordered_lit.z == 3.0;
+
+const t40: i64 = 40;
+const t50: i64 = 50;
+const t60: i64 = 60;
+const ordered_upd: Vec3 = Vec3 {
+  ...trace_vec(t40, ordered_lit),
+  z: trace_f64(t60, 6.0),
+  x: trace_f64(t50, 4.0),
+};
+expect ordered_upd.x == 4.0;
+expect ordered_upd.y == 2.0;
+expect ordered_upd.z == 6.0;
+expect trace_log.length == 6;
+expect trace_log[0] == 30;
+expect trace_log[1] == 10;
+expect trace_log[2] == 20;
+expect trace_log[3] == 40;
+expect trace_log[4] == 60;
+expect trace_log[5] == 50;
+print_line(trace_log.length);
+
+// 5. Ternary in both function and top-level main
+const flag_one: i64 = 1;
+const flag_zero: i64 = 0;
+const fn_pick: Vec3 = pick_vec(flag_zero, origin, ones);
+if (fn_pick != ones) {
+  print_line("BUG_FN_PICK");
+}
+const main_pick: Vec3 = flag_one == 1 ? ordered_upd : origin;
+if (main_pick != ordered_upd) {
+  print_line("BUG_MAIN_PICK");
+}
+expect (flag_zero == 1 ? origin : ones).z == 1.0;
+
+// 6. Mutable `let` record variable updated in a loop
+let acc: Vec3 = origin;
+const step_delta: Vec3 = Vec3 { x: 1.5, y: 2.5, z: -0.5 };
+const FOUR: i64 = 4;
+for (const i of range(0, FOUR)) {
+  acc = vec_add(acc, step_delta);
+}
+if (acc != Vec3 { x: 6.0, y: 10.0, z: -2.0 }) {
+  print_line("BUG_ACC");
+}
+print_line(acc.x);
+print_line(acc.y);
+print_line(acc.z);
+
+// 7. Recursive multi-value return + unused fields + mixed types
+const walked: Vec3 = walk_vec(FOUR, origin, step_delta);
+if (walked != acc) {
+  print_line("BUG_WALKED");
+}
+
+const kept: f64 = call_multi_keep_only_y(FOUR, origin, step_delta, t10, 0.25);
+expect kept == 20.25;
+print_line(kept);
+
+const THREE: i64 = 3;
+const init_marker: Marker = Marker {
+  name: "go",
+  kind: TagKind.Alpha,
+  count: 1,
+  weight: 2.0,
+  level: 5,
+};
+const final_marker: Marker = step_marker(THREE, init_marker);
+expect final_marker.name == "go...";
+expect final_marker.kind == TagKind.Beta;
+expect final_marker.count == 7;
+expect final_marker.weight == 3.5;
+expect final_marker.level == 8;
+if (final_marker == init_marker) {
+  print_line("BUG_MARKER_EQ");
+}
+print_line(final_marker.name);
+print_line(final_marker.kind);
+print_line(final_marker.count);
+print_line(final_marker.weight);
+print_line(final_marker.level);
+
+// 8. Structural equality with IEEE NaN and `not`
+const fzero: f64 = 0.0;
+const nan_v: f64 = fzero / fzero;
+const nan_vec: Vec3 = Vec3 { x: 1.0, y: nan_v, z: 3.0 };
+if (nan_vec == nan_vec) {
+  print_line("BUG_EQ");
+} else {
+  print_line("NAN_EQ_FALSE");
+}
+if (nan_vec != nan_vec) {
+  print_line("NAN_NE_TRUE");
+} else {
+  print_line("BUG_NE");
+}
+if (not (nan_vec == nan_vec)) {
+  print_line("NOT_NAN_EQ_TRUE");
+} else {
+  print_line("BUG_NOT_EQ");
+}
+if (not (nan_vec != nan_vec)) {
+  print_line("BUG_NOT_NE");
+} else {
+  print_line("NOT_NAN_NE_FALSE");
+}

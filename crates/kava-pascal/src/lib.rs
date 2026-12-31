@@ -484,15 +484,30 @@ fn emit_stmts(
                 writeln!(out, "{inner}Diagnostic_end({FAILURE_STATUS});").expect("write");
                 writeln!(out, "{indent}end;").expect("write");
             }
-            Stmt::Return(val) => {
-                writeln!(out, "{indent}Leave_call;").expect("write");
-                if let Some(v) = val {
-                    writeln!(out, "{indent}Result := {};", temp_name(*v)).expect("write");
+            Stmt::Return(vals) => {
+                if vals.len() >= 2 {
+                    for (i, v) in vals.iter().enumerate() {
+                        writeln!(out, "{indent}r{i} := {};", temp_name(*v)).expect("write");
+                    }
+                    writeln!(out, "{indent}Leave_call;").expect("write");
+                    writeln!(out, "{indent}Exit;").expect("write");
+                } else {
+                    writeln!(out, "{indent}Leave_call;").expect("write");
+                    if let Some(&v) = vals.first() {
+                        writeln!(out, "{indent}Result := {};", temp_name(v)).expect("write");
+                    }
+                    writeln!(out, "{indent}Exit;").expect("write");
                 }
-                writeln!(out, "{indent}Exit;").expect("write");
             }
             Stmt::CallVoid { func, args } => {
                 let rendered: Vec<String> = args.iter().map(arg_text).collect();
+                writeln!(out, "{indent}{}({});", func_name(func.index()), rendered.join(", ")).expect("write");
+            }
+            Stmt::CallMulti { dsts, func, args } => {
+                let mut rendered: Vec<String> = args.iter().map(arg_text).collect();
+                for d in dsts {
+                    rendered.push(temp_name(*d));
+                }
                 writeln!(out, "{indent}{}({});", func_name(func.index()), rendered.join(", ")).expect("write");
             }
             Stmt::Print {
@@ -546,7 +561,7 @@ fn emit_stmts(
 }
 
 fn func_heading(index: usize, func: &LowerFunc) -> String {
-    let params: Vec<String> = func
+    let mut params: Vec<String> = func
         .params
         .iter()
         .map(|slot| match slot {
@@ -554,10 +569,14 @@ fn func_heading(index: usize, func: &LowerFunc) -> String {
             ParamSlot::Array(id) => format!("a{}: Int64", id.index()),
         })
         .collect();
-    let param_list = params.join("; ");
-    if func.ret_ty.is_some() {
+    if func.ret_tys.len() == 1 {
+        let param_list = params.join("; ");
         format!("function {}({param_list}): Int64;", func_name(index))
     } else {
+        for r in 0..func.ret_tys.len() {
+            params.push(format!("var r{r}: Int64"));
+        }
+        let param_list = params.join("; ");
         format!("procedure {}({param_list});", func_name(index))
     }
 }
@@ -627,7 +646,7 @@ pub fn emit(program: &LowerProgram) -> String {
         )
         .expect("write");
         emit_stmts(&mut out, "  ", &func.body, &program.enum_tables, &enum_str_bases);
-        if func.ret_ty.is_none() {
+        if func.ret_tys.is_empty() {
             writeln!(out, "  Leave_call;").expect("write");
         }
         writeln!(out, "end;").expect("write");

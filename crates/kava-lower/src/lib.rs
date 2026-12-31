@@ -20,7 +20,8 @@ pub use kava_check::{
 use std::collections::BTreeMap;
 
 use kava_check::{
-    ArgExpr, ArrayExpr, BoolExpr, CheckedProgram, ScalarExpr, Stmt as CheckedStmt, ValueType,
+    ArgExpr, ArrayExpr, BoolExpr, CheckedProgram, RecordDef, RecordId, ScalarExpr,
+    Stmt as CheckedStmt, ValueType,
 };
 use kava_vocab::{BinOp, Id, IntegerType, PrimaryMap, Relation, ScalarType};
 
@@ -42,11 +43,52 @@ impl StringPool {
     }
 }
 
+struct RecordLayout {
+    leaves: Vec<ValueFmt>,
+    field_ranges: Vec<(usize, usize)>,
+}
+
+fn build_record_layouts(records: &[RecordDef]) -> Vec<RecordLayout> {
+    let mut layouts: Vec<RecordLayout> = Vec::with_capacity(records.len());
+    for def in records {
+        let mut leaves = Vec::new();
+        let mut field_ranges = Vec::with_capacity(def.fields.len());
+        for field in &def.fields {
+            let start = leaves.len();
+            push_value_fmts(field.ty, &layouts, &mut leaves);
+            field_ranges.push((start, leaves.len()));
+        }
+        layouts.push(RecordLayout {
+            leaves,
+            field_ranges,
+        });
+    }
+    layouts
+}
+
+fn push_value_fmts(ty: ValueType, layouts: &[RecordLayout], out: &mut Vec<ValueFmt>) {
+    match ty {
+        ValueType::Scalar(s) => out.push(ValueFmt::Scalar(s)),
+        ValueType::Enum(id) => {
+            out.push(ValueFmt::Enum(u32::try_from(id.index()).expect("enum id fits u32")));
+        }
+        ValueType::String => out.push(ValueFmt::String),
+        ValueType::Record(id) => out.extend_from_slice(&layouts[id.index()].leaves),
+    }
+}
+
+fn leaf_scalar_types(ty: ValueType, layouts: &[RecordLayout]) -> Vec<ScalarType> {
+    let mut fmts = Vec::new();
+    push_value_fmts(ty, layouts, &mut fmts);
+    fmts.into_iter().map(ValueFmt::scalar_type).collect()
+}
+
 fn lower_value_type(ty: ValueType) -> ScalarType {
     match ty {
         ValueType::Scalar(s) => s,
         ValueType::Enum(_) => ScalarType::Int(IntegerType::U8),
         ValueType::String => ScalarType::Int(IntegerType::U64),
+        ValueType::Record(_) => unreachable!("record types are flattened via RecordLayout"),
     }
 }
 
@@ -55,6 +97,48 @@ fn lower_value_fmt(ty: ValueType) -> ValueFmt {
         ValueType::Scalar(s) => ValueFmt::Scalar(s),
         ValueType::Enum(id) => ValueFmt::Enum(u32::try_from(id.index()).expect("enum id fits u32")),
         ValueType::String => ValueFmt::String,
+        ValueType::Record(_) => unreachable!("records cannot be formatted directly"),
+    }
+}
+
+struct LowerTables<'a> {
+    layouts: &'a [RecordLayout],
+    global_slots: &'a [Vec<GlobalId>],
+    local_slots: &'a [Vec<LocalId>],
+}
+
+impl LowerTables<'_> {
+    fn var_slots(&self, var: Var) -> Vec<Var> {
+        match var {
+            Var::Global(g) => self.global_slots[g.index()]
+                .iter()
+                .map(|&id| Var::Global(id))
+                .collect(),
+            Var::Local(l) => self.local_slots[l.index()]
+                .iter()
+                .map(|&id| Var::Local(id))
+                .collect(),
+        }
+    }
+}
+
+fn pure_var_field_range(
+    expr: &ScalarExpr,
+    layouts: &[RecordLayout],
+) -> Option<(Var, usize, Vec<ScalarType>)> {
+    match expr {
+        ScalarExpr::Var { var, ty } => Some((*var, 0, leaf_scalar_types(*ty, layouts))),
+        ScalarExpr::FieldGet {
+            base,
+            record_id,
+            field_index,
+            field_ty,
+        } => {
+            let (var, base_offset, _) = pure_var_field_range(base, layouts)?;
+            let (start, _) = layouts[record_id.index()].field_ranges[*field_index];
+            Some((var, base_offset + start, leaf_scalar_types(*field_ty, layouts)))
+        }
+        _ => None,
     }
 }
 
@@ -80,16 +164,115 @@ impl VarFrame<'_> {
     }
 }
 
+fn leaf_eq_cond(fmt: ValueFmt, equal: bool, left: ValueId, right: ValueId) -> Cond {
+    match fmt {
+        ValueFmt::String => Cond::StringEq { equal, left, right },
+        _ => Cond::Compare {
+            rel: if equal {
+                Relation::Equal
+            } else {
+                Relation::NotEqual
+            },
+            ty: fmt.scalar_type(),
+            left,
+            right,
+        },
+    }
+}
+
+fn lower_record_eq_val(
+    equal: bool,
+    record_id: RecordId,
+    left: &ScalarExpr,
+    right: &ScalarExpr,
+    tables: &LowerTables<'_>,
+    strings: &mut StringPool,
+    frame: &mut VarFrame<'_>,
+    values: &mut PrimaryMap<ValueId, ScalarType>,
+    out: &mut Vec<Stmt>,
+) -> ValueId {
+    let lvals = lower_expr(left, tables, strings, frame, values, out);
+    let rvals = lower_expr(right, tables, strings, frame, values, out);
+    let leaves = &tables.layouts[record_id.index()].leaves;
+    debug_assert_eq!(lvals.len(), leaves.len());
+    debug_assert_eq!(rvals.len(), leaves.len());
+    let u8_ty = ScalarType::Int(IntegerType::U8);
+
+    let mut cur_stmts = Vec::new();
+    let mut cur_val = ValueId::from_index(0);
+    for idx in (0..leaves.len()).rev() {
+        let cond = leaf_eq_cond(leaves[idx], equal, lvals[idx], rvals[idx]);
+        let dst = values.push(u8_ty);
+        if idx == leaves.len() - 1 {
+            let one = values.push(u8_ty);
+            let zero = values.push(u8_ty);
+            cur_stmts = vec![Stmt::IfElse {
+                cond,
+                then_stmts: vec![Stmt::Def(one, Op::ConstBits(1))],
+                then_result: one,
+                else_stmts: vec![Stmt::Def(zero, Op::ConstBits(0))],
+                else_result: zero,
+                dst,
+            }];
+            cur_val = dst;
+        } else if equal {
+            let zero = values.push(u8_ty);
+            let rest_stmts = std::mem::take(&mut cur_stmts);
+            cur_stmts = vec![Stmt::IfElse {
+                cond,
+                then_stmts: rest_stmts,
+                then_result: cur_val,
+                else_stmts: vec![Stmt::Def(zero, Op::ConstBits(0))],
+                else_result: zero,
+                dst,
+            }];
+            cur_val = dst;
+        } else {
+            let one = values.push(u8_ty);
+            let rest_stmts = std::mem::take(&mut cur_stmts);
+            cur_stmts = vec![Stmt::IfElse {
+                cond,
+                then_stmts: vec![Stmt::Def(one, Op::ConstBits(1))],
+                then_result: one,
+                else_stmts: rest_stmts,
+                else_result: cur_val,
+                dst,
+            }];
+            cur_val = dst;
+        }
+    }
+    out.extend(cur_stmts);
+    cur_val
+}
+
 fn lower_bool_val(
     cond: &BoolExpr,
+    tables: &LowerTables<'_>,
     strings: &mut StringPool,
+    frame: &mut VarFrame<'_>,
     values: &mut PrimaryMap<ValueId, ScalarType>,
     out: &mut Vec<Stmt>,
 ) -> ValueId {
     let u8_ty = ScalarType::Int(IntegerType::U8);
     match cond {
+        BoolExpr::Compare {
+            rel,
+            ty: ValueType::Record(record_id),
+            left,
+            right,
+        } => lower_record_eq_val(
+            *rel == Relation::Equal,
+            *record_id,
+            left,
+            right,
+            tables,
+            strings,
+            frame,
+            values,
+            out,
+        ),
         BoolExpr::Compare { .. } => {
-            let c = lower_cond(cond, strings, values, out);
+            let c = lower_cond(cond, tables, strings, frame, values, out);
             let one = values.push(u8_ty);
             let zero = values.push(u8_ty);
             let dst = values.push(u8_ty);
@@ -104,7 +287,26 @@ fn lower_bool_val(
             dst
         }
         BoolExpr::Not(inner) => {
-            let c = lower_cond(inner, strings, values, out);
+            if let BoolExpr::Compare {
+                rel,
+                ty: ValueType::Record(record_id),
+                left,
+                right,
+            } = inner.as_ref()
+            {
+                return lower_record_eq_val(
+                    *rel == Relation::NotEqual,
+                    *record_id,
+                    left,
+                    right,
+                    tables,
+                    strings,
+                    frame,
+                    values,
+                    out,
+                );
+            }
+            let c = lower_cond(inner, tables, strings, frame, values, out);
             let zero = values.push(u8_ty);
             let one = values.push(u8_ty);
             let dst = values.push(u8_ty);
@@ -119,9 +321,9 @@ fn lower_bool_val(
             dst
         }
         BoolExpr::And(lhs, rhs) => {
-            let c = lower_cond(lhs, strings, values, out);
+            let c = lower_cond(lhs, tables, strings, frame, values, out);
             let mut then_stmts = Vec::new();
-            let then_result = lower_bool_val(rhs, strings, values, &mut then_stmts);
+            let then_result = lower_bool_val(rhs, tables, strings, frame, values, &mut then_stmts);
             let zero = values.push(u8_ty);
             let dst = values.push(u8_ty);
             out.push(Stmt::IfElse {
@@ -135,10 +337,10 @@ fn lower_bool_val(
             dst
         }
         BoolExpr::Or(lhs, rhs) => {
-            let c = lower_cond(lhs, strings, values, out);
+            let c = lower_cond(lhs, tables, strings, frame, values, out);
             let one = values.push(u8_ty);
             let mut else_stmts = Vec::new();
-            let else_result = lower_bool_val(rhs, strings, values, &mut else_stmts);
+            let else_result = lower_bool_val(rhs, tables, strings, frame, values, &mut else_stmts);
             let dst = values.push(u8_ty);
             out.push(Stmt::IfElse {
                 cond: c,
@@ -153,13 +355,63 @@ fn lower_bool_val(
     }
 }
 
+fn lower_record_cond(
+    equal: bool,
+    record_id: RecordId,
+    left: &ScalarExpr,
+    right: &ScalarExpr,
+    tables: &LowerTables<'_>,
+    strings: &mut StringPool,
+    frame: &mut VarFrame<'_>,
+    values: &mut PrimaryMap<ValueId, ScalarType>,
+    out: &mut Vec<Stmt>,
+) -> Cond {
+    let leaves = &tables.layouts[record_id.index()].leaves;
+    if leaves.len() == 1 {
+        let l = lower_expr(left, tables, strings, frame, values, out)[0];
+        let r = lower_expr(right, tables, strings, frame, values, out)[0];
+        leaf_eq_cond(leaves[0], equal, l, r)
+    } else {
+        let u8_ty = ScalarType::Int(IntegerType::U8);
+        let val = lower_record_eq_val(
+            equal, record_id, left, right, tables, strings, frame, values, out,
+        );
+        let zero = values.push(u8_ty);
+        out.push(Stmt::Def(zero, Op::ConstBits(0)));
+        Cond::Compare {
+            rel: Relation::NotEqual,
+            ty: u8_ty,
+            left: val,
+            right: zero,
+        }
+    }
+}
+
 fn lower_cond(
     cond: &BoolExpr,
+    tables: &LowerTables<'_>,
     strings: &mut StringPool,
+    frame: &mut VarFrame<'_>,
     values: &mut PrimaryMap<ValueId, ScalarType>,
     out: &mut Vec<Stmt>,
 ) -> Cond {
     match cond {
+        BoolExpr::Compare {
+            rel,
+            ty: ValueType::Record(record_id),
+            left,
+            right,
+        } => lower_record_cond(
+            *rel == Relation::Equal,
+            *record_id,
+            left,
+            right,
+            tables,
+            strings,
+            frame,
+            values,
+            out,
+        ),
         BoolExpr::Compare {
             rel,
             ty: ValueType::String,
@@ -167,8 +419,8 @@ fn lower_cond(
             right,
         } => Cond::StringEq {
             equal: *rel == Relation::Equal,
-            left: lower_val(left, strings, values, out),
-            right: lower_val(right, strings, values, out),
+            left: lower_val(left, tables, strings, frame, values, out),
+            right: lower_val(right, tables, strings, frame, values, out),
         },
         BoolExpr::Compare {
             rel,
@@ -178,10 +430,26 @@ fn lower_cond(
         } => Cond::Compare {
             rel: *rel,
             ty: lower_value_type(*ty),
-            left: lower_val(left, strings, values, out),
-            right: lower_val(right, strings, values, out),
+            left: lower_val(left, tables, strings, frame, values, out),
+            right: lower_val(right, tables, strings, frame, values, out),
         },
         BoolExpr::Not(inner) => match inner.as_ref() {
+            BoolExpr::Compare {
+                rel,
+                ty: ValueType::Record(record_id),
+                left,
+                right,
+            } => lower_record_cond(
+                *rel == Relation::NotEqual,
+                *record_id,
+                left,
+                right,
+                tables,
+                strings,
+                frame,
+                values,
+                out,
+            ),
             BoolExpr::Compare {
                 rel,
                 ty: ValueType::String,
@@ -189,8 +457,8 @@ fn lower_cond(
                 right,
             } => Cond::StringEq {
                 equal: *rel == Relation::NotEqual,
-                left: lower_val(left, strings, values, out),
-                right: lower_val(right, strings, values, out),
+                left: lower_val(left, tables, strings, frame, values, out),
+                right: lower_val(right, tables, strings, frame, values, out),
             },
             BoolExpr::Compare {
                 rel,
@@ -200,12 +468,12 @@ fn lower_cond(
             } if !lower_value_type(*ty).is_f64() => Cond::Compare {
                 rel: rel.invert(),
                 ty: lower_value_type(*ty),
-                left: lower_val(left, strings, values, out),
-                right: lower_val(right, strings, values, out),
+                left: lower_val(left, tables, strings, frame, values, out),
+                right: lower_val(right, tables, strings, frame, values, out),
             },
             _ => {
                 let u8_ty = ScalarType::Int(IntegerType::U8);
-                let val = lower_bool_val(inner, strings, values, out);
+                let val = lower_bool_val(inner, tables, strings, frame, values, out);
                 let zero = values.push(u8_ty);
                 out.push(Stmt::Def(zero, Op::ConstBits(0)));
                 Cond::Compare {
@@ -218,7 +486,7 @@ fn lower_cond(
         },
         BoolExpr::And(_, _) | BoolExpr::Or(_, _) => {
             let u8_ty = ScalarType::Int(IntegerType::U8);
-            let val = lower_bool_val(cond, strings, values, out);
+            let val = lower_bool_val(cond, tables, strings, frame, values, out);
             let zero = values.push(u8_ty);
             out.push(Stmt::Def(zero, Op::ConstBits(0)));
             Cond::Compare {
@@ -233,7 +501,9 @@ fn lower_cond(
 
 fn lower_array_expr(
     expr: &ArrayExpr,
+    tables: &LowerTables<'_>,
     strings: &mut StringPool,
+    frame: &mut VarFrame<'_>,
     values: &mut PrimaryMap<ValueId, ScalarType>,
     out: &mut Vec<Stmt>,
 ) -> ValueId {
@@ -249,11 +519,13 @@ fn lower_array_expr(
             then_arr,
             else_arr,
         } => {
-            let lowered_cond = lower_cond(cond, strings, values, out);
+            let lowered_cond = lower_cond(cond, tables, strings, frame, values, out);
             let mut then_stmts = Vec::new();
-            let then_result = lower_array_expr(then_arr, strings, values, &mut then_stmts);
+            let then_result =
+                lower_array_expr(then_arr, tables, strings, frame, values, &mut then_stmts);
             let mut else_stmts = Vec::new();
-            let else_result = lower_array_expr(else_arr, strings, values, &mut else_stmts);
+            let else_result =
+                lower_array_expr(else_arr, tables, strings, frame, values, &mut else_stmts);
             let dst = values.push(ptr_ty);
             out.push(Stmt::IfElse {
                 cond: lowered_cond,
@@ -270,47 +542,81 @@ fn lower_array_expr(
 
 fn lower_args(
     args: &[ArgExpr],
+    tables: &LowerTables<'_>,
     strings: &mut StringPool,
+    frame: &mut VarFrame<'_>,
     values: &mut PrimaryMap<ValueId, ScalarType>,
     out: &mut Vec<Stmt>,
 ) -> Vec<LowerArg> {
-    args.iter()
-        .map(|arg| match arg {
-            ArgExpr::Scalar(expr) => LowerArg::Scalar(lower_val(expr, strings, values, out)),
-            ArgExpr::Array(arr_expr) => {
-                LowerArg::ArrayHandle(lower_array_expr(arr_expr, strings, values, out))
+    let mut lowered = Vec::new();
+    for arg in args {
+        match arg {
+            ArgExpr::Scalar(expr) => {
+                for v in lower_expr(expr, tables, strings, frame, values, out) {
+                    lowered.push(LowerArg::Scalar(v));
+                }
             }
-        })
-        .collect()
+            ArgExpr::Array(arr_expr) => {
+                lowered.push(LowerArg::ArrayHandle(lower_array_expr(
+                    arr_expr, tables, strings, frame, values, out,
+                )));
+            }
+        }
+    }
+    lowered
 }
 
 fn lower_val(
     expr: &ScalarExpr,
+    tables: &LowerTables<'_>,
     strings: &mut StringPool,
+    frame: &mut VarFrame<'_>,
     values: &mut PrimaryMap<ValueId, ScalarType>,
     out: &mut Vec<Stmt>,
 ) -> ValueId {
+    let vals = lower_expr(expr, tables, strings, frame, values, out);
+    debug_assert_eq!(vals.len(), 1, "expected 1-leaf scalar expression");
+    vals[0]
+}
+
+fn lower_expr(
+    expr: &ScalarExpr,
+    tables: &LowerTables<'_>,
+    strings: &mut StringPool,
+    frame: &mut VarFrame<'_>,
+    values: &mut PrimaryMap<ValueId, ScalarType>,
+    out: &mut Vec<Stmt>,
+) -> Vec<ValueId> {
     match expr {
         ScalarExpr::Literal { ty, bits } => {
             let id = values.push(*ty);
             out.push(Stmt::Def(id, Op::ConstBits(*bits)));
-            id
+            vec![id]
         }
         ScalarExpr::EnumVariant { tag, .. } => {
             let id = values.push(ScalarType::Int(IntegerType::U8));
             out.push(Stmt::Def(id, Op::ConstBits(u64::from(*tag))));
-            id
+            vec![id]
         }
         ScalarExpr::StringLiteral(s) => {
             let idx = strings.intern(s);
             let id = values.push(ScalarType::Int(IntegerType::U64));
             out.push(Stmt::Def(id, Op::ConstString(idx)));
-            id
+            vec![id]
         }
         ScalarExpr::Var { var, ty } => {
-            let id = values.push(lower_value_type(*ty));
-            out.push(Stmt::Def(id, Op::LoadVar(*var)));
-            id
+            let slots = tables.var_slots(*var);
+            let leaf_tys = leaf_scalar_types(*ty, tables.layouts);
+            debug_assert_eq!(slots.len(), leaf_tys.len());
+            slots
+                .into_iter()
+                .zip(leaf_tys)
+                .map(|(slot, sty)| {
+                    let id = values.push(sty);
+                    out.push(Stmt::Def(id, Op::LoadVar(slot)));
+                    id
+                })
+                .collect()
         }
         ScalarExpr::Binary {
             op,
@@ -318,8 +624,8 @@ fn lower_val(
             left,
             right,
         } => {
-            let l = lower_val(left, strings, values, out);
-            let r = lower_val(right, strings, values, out);
+            let l = lower_val(left, tables, strings, frame, values, out);
+            let r = lower_val(right, tables, strings, frame, values, out);
             let id = values.push(ScalarType::Int(*ty));
             out.push(Stmt::Def(
                 id,
@@ -331,11 +637,11 @@ fn lower_val(
                     overflow: OverflowCheck::Checked,
                 },
             ));
-            id
+            vec![id]
         }
         ScalarExpr::F64Binary { op, left, right } => {
-            let l = lower_val(left, strings, values, out);
-            let r = lower_val(right, strings, values, out);
+            let l = lower_val(left, tables, strings, frame, values, out);
+            let r = lower_val(right, tables, strings, frame, values, out);
             let id = values.push(ScalarType::F64);
             out.push(Stmt::Def(
                 id,
@@ -345,22 +651,22 @@ fn lower_val(
                     right: r,
                 },
             ));
-            id
+            vec![id]
         }
         ScalarExpr::F64Negate(inner) => {
-            let v = lower_val(inner, strings, values, out);
+            let v = lower_val(inner, tables, strings, frame, values, out);
             let id = values.push(ScalarType::F64);
             out.push(Stmt::Def(id, Op::F64Negate(v)));
-            id
+            vec![id]
         }
         ScalarExpr::Sqrt(inner) => {
-            let v = lower_val(inner, strings, values, out);
+            let v = lower_val(inner, tables, strings, frame, values, out);
             let id = values.push(ScalarType::F64);
             out.push(Stmt::Def(id, Op::Sqrt(v)));
-            id
+            vec![id]
         }
         ScalarExpr::ToF64 { from, value } => {
-            let v = lower_val(value, strings, values, out);
+            let v = lower_val(value, tables, strings, frame, values, out);
             let id = values.push(ScalarType::F64);
             out.push(Stmt::Def(
                 id,
@@ -369,10 +675,10 @@ fn lower_val(
                     value: v,
                 },
             ));
-            id
+            vec![id]
         }
         ScalarExpr::RoundToI64 { rounding, value } => {
-            let v = lower_val(value, strings, values, out);
+            let v = lower_val(value, tables, strings, frame, values, out);
             let id = values.push(ScalarType::Int(IntegerType::I64));
             out.push(Stmt::Def(
                 id,
@@ -381,16 +687,18 @@ fn lower_val(
                     value: v,
                 },
             ));
-            id
+            vec![id]
         }
-        ScalarExpr::Widen { to: _, value } => lower_val(value, strings, values, out),
+        ScalarExpr::Widen { to: _, value } => {
+            vec![lower_val(value, tables, strings, frame, values, out)]
+        }
         ScalarExpr::ArrayGet {
             array,
             elem_ty,
             index,
         } => {
             let elem_ty = lower_value_type(*elem_ty);
-            let idx = lower_val(index, strings, values, out);
+            let idx = lower_val(index, tables, strings, frame, values, out);
             let id = values.push(elem_ty);
             out.push(Stmt::Def(
                 id,
@@ -401,28 +709,28 @@ fn lower_val(
                     bounds: BoundsCheck::Checked,
                 },
             ));
-            id
+            vec![id]
         }
         ScalarExpr::ArrayLen { array } => {
             let id = values.push(ScalarType::Int(IntegerType::I64));
             out.push(Stmt::Def(id, Op::ArrayLen(*array)));
-            id
+            vec![id]
         }
         ScalarExpr::StringConcat { left, right } => {
-            let l = lower_val(left, strings, values, out);
-            let r = lower_val(right, strings, values, out);
+            let l = lower_val(left, tables, strings, frame, values, out);
+            let r = lower_val(right, tables, strings, frame, values, out);
             let id = values.push(ScalarType::Int(IntegerType::U64));
             out.push(Stmt::Def(id, Op::StringConcat { left: l, right: r }));
-            id
+            vec![id]
         }
         ScalarExpr::StringLen(inner) => {
-            let s = lower_val(inner, strings, values, out);
+            let s = lower_val(inner, tables, strings, frame, values, out);
             let id = values.push(ScalarType::Int(IntegerType::I64));
             out.push(Stmt::Def(id, Op::StringLen(s)));
-            id
+            vec![id]
         }
         ScalarExpr::ToString { ty, value } => {
-            let v = lower_val(value, strings, values, out);
+            let v = lower_val(value, tables, strings, frame, values, out);
             let id = values.push(ScalarType::Int(IntegerType::U64));
             out.push(Stmt::Def(
                 id,
@@ -431,7 +739,61 @@ fn lower_val(
                     value: v,
                 },
             ));
-            id
+            vec![id]
+        }
+        ScalarExpr::RecordLit { record_id, fields } => {
+            let layout = &tables.layouts[record_id.index()];
+            let mut result: Vec<Option<ValueId>> = vec![None; layout.leaves.len()];
+            for (field_idx, fexpr) in fields {
+                let vals = lower_expr(fexpr, tables, strings, frame, values, out);
+                let (start, end) = layout.field_ranges[*field_idx];
+                debug_assert_eq!(vals.len(), end - start);
+                for (slot, val) in result[start..end].iter_mut().zip(vals) {
+                    *slot = Some(val);
+                }
+            }
+            result
+                .into_iter()
+                .map(|v| v.expect("all record fields initialized"))
+                .collect()
+        }
+        ScalarExpr::RecordUpdate {
+            record_id,
+            base,
+            updates,
+        } => {
+            let mut result = lower_expr(base, tables, strings, frame, values, out);
+            let layout = &tables.layouts[record_id.index()];
+            for (field_idx, fexpr) in updates {
+                let vals = lower_expr(fexpr, tables, strings, frame, values, out);
+                let (start, end) = layout.field_ranges[*field_idx];
+                debug_assert_eq!(vals.len(), end - start);
+                result[start..end].copy_from_slice(&vals);
+            }
+            result
+        }
+        ScalarExpr::FieldGet {
+            base,
+            record_id,
+            field_index,
+            ..
+        } => {
+            if let Some((var, offset, leaf_tys)) = pure_var_field_range(expr, tables.layouts) {
+                let slots = tables.var_slots(var);
+                return slots[offset..offset + leaf_tys.len()]
+                    .iter()
+                    .copied()
+                    .zip(leaf_tys)
+                    .map(|(slot, sty)| {
+                        let id = values.push(sty);
+                        out.push(Stmt::Def(id, Op::LoadVar(slot)));
+                        id
+                    })
+                    .collect();
+            }
+            let base_vals = lower_expr(base, tables, strings, frame, values, out);
+            let (start, end) = tables.layouts[record_id.index()].field_ranges[*field_index];
+            base_vals[start..end].to_vec()
         }
         ScalarExpr::If {
             ty,
@@ -439,39 +801,84 @@ fn lower_val(
             then_expr,
             else_expr,
         } => {
-            let lowered_cond = lower_cond(cond, strings, values, out);
-            let mut then_stmts = Vec::new();
-            let then_result = lower_val(then_expr, strings, values, &mut then_stmts);
-            let mut else_stmts = Vec::new();
-            let else_result = lower_val(else_expr, strings, values, &mut else_stmts);
-            let dst = values.push(lower_value_type(*ty));
-            out.push(Stmt::IfElse {
-                cond: lowered_cond,
-                then_stmts,
-                then_result,
-                else_stmts,
-                else_result,
-                dst,
-            });
-            dst
+            let leaf_tys = leaf_scalar_types(*ty, tables.layouts);
+            let lowered_cond = lower_cond(cond, tables, strings, frame, values, out);
+            if leaf_tys.len() == 1 {
+                let mut then_stmts = Vec::new();
+                let then_result =
+                    lower_val(then_expr, tables, strings, frame, values, &mut then_stmts);
+                let mut else_stmts = Vec::new();
+                let else_result =
+                    lower_val(else_expr, tables, strings, frame, values, &mut else_stmts);
+                let dst = values.push(leaf_tys[0]);
+                out.push(Stmt::IfElse {
+                    cond: lowered_cond,
+                    then_stmts,
+                    then_result,
+                    else_stmts,
+                    else_result,
+                    dst,
+                });
+                vec![dst]
+            } else {
+                let tmp_vars: Vec<Var> = leaf_tys.iter().map(|&sty| frame.mint(sty)).collect();
+                let mut then_stmts = Vec::new();
+                let then_vals =
+                    lower_expr(then_expr, tables, strings, frame, values, &mut then_stmts);
+                for (&tv, val) in tmp_vars.iter().zip(then_vals) {
+                    then_stmts.push(Stmt::StoreVar(tv, val));
+                }
+                let mut else_stmts = Vec::new();
+                let else_vals =
+                    lower_expr(else_expr, tables, strings, frame, values, &mut else_stmts);
+                for (&tv, val) in tmp_vars.iter().zip(else_vals) {
+                    else_stmts.push(Stmt::StoreVar(tv, val));
+                }
+                out.push(Stmt::IfStmt {
+                    cond: lowered_cond,
+                    then_stmts,
+                    else_stmts,
+                });
+                tmp_vars
+                    .into_iter()
+                    .zip(leaf_tys)
+                    .map(|(tv, sty)| {
+                        let id = values.push(sty);
+                        out.push(Stmt::Def(id, Op::LoadVar(tv)));
+                        id
+                    })
+                    .collect()
+            }
         }
         ScalarExpr::Call { func, ty, args } => {
-            let lowered_args = lower_args(args, strings, values, out);
-            let id = values.push(lower_value_type(*ty));
-            out.push(Stmt::Def(
-                id,
-                Op::Call {
+            let lowered_args = lower_args(args, tables, strings, frame, values, out);
+            let leaf_tys = leaf_scalar_types(*ty, tables.layouts);
+            if leaf_tys.len() == 1 {
+                let id = values.push(leaf_tys[0]);
+                out.push(Stmt::Def(
+                    id,
+                    Op::Call {
+                        func: *func,
+                        args: lowered_args,
+                    },
+                ));
+                vec![id]
+            } else {
+                let dsts: Vec<ValueId> = leaf_tys.iter().map(|&sty| values.push(sty)).collect();
+                out.push(Stmt::CallMulti {
+                    dsts: dsts.clone(),
                     func: *func,
                     args: lowered_args,
-                },
-            ));
-            id
+                });
+                dsts
+            }
         }
     }
 }
 
 fn lower_stmts(
     stmts_in: &[CheckedStmt],
+    tables: &LowerTables<'_>,
     strings: &mut StringPool,
     frame: &mut VarFrame<'_>,
     values: &mut PrimaryMap<ValueId, ScalarType>,
@@ -480,8 +887,12 @@ fn lower_stmts(
     for stmt in stmts_in {
         match stmt {
             CheckedStmt::Bind(var, expr) | CheckedStmt::Assign(var, expr) => {
-                let value = lower_val(expr, strings, values, out);
-                out.push(Stmt::StoreVar(*var, value));
+                let vals = lower_expr(expr, tables, strings, frame, values, out);
+                let slots = tables.var_slots(*var);
+                debug_assert_eq!(vals.len(), slots.len());
+                for (slot, val) in slots.into_iter().zip(vals) {
+                    out.push(Stmt::StoreVar(slot, val));
+                }
             }
             CheckedStmt::InitArray {
                 id,
@@ -490,7 +901,7 @@ fn lower_stmts(
             } => {
                 let elems: Vec<ValueId> = elements
                     .iter()
-                    .map(|e| lower_val(e, strings, values, out))
+                    .map(|e| lower_val(e, tables, strings, frame, values, out))
                     .collect();
                 out.push(Stmt::InitArray {
                     id: *id,
@@ -504,8 +915,8 @@ fn lower_stmts(
                 index,
                 value,
             } => {
-                let idx = lower_val(index, strings, values, out);
-                let val = lower_val(value, strings, values, out);
+                let idx = lower_val(index, tables, strings, frame, values, out);
+                let val = lower_val(value, tables, strings, frame, values, out);
                 out.push(Stmt::ArraySet {
                     array: *array,
                     elem_ty: lower_value_type(*elem_ty),
@@ -519,7 +930,7 @@ fn lower_stmts(
                 elem_ty,
                 value,
             } => {
-                let val = lower_val(value, strings, values, out);
+                let val = lower_val(value, tables, strings, frame, values, out);
                 out.push(Stmt::ArrayPush {
                     array: *array,
                     elem_ty: lower_value_type(*elem_ty),
@@ -528,9 +939,10 @@ fn lower_stmts(
             }
             CheckedStmt::While { cond, body } => {
                 let mut cond_stmts = Vec::new();
-                let lowered_cond = lower_cond(cond, strings, values, &mut cond_stmts);
+                let lowered_cond =
+                    lower_cond(cond, tables, strings, frame, values, &mut cond_stmts);
                 let mut lowered_body = Vec::new();
-                lower_stmts(body, strings, frame, values, &mut lowered_body);
+                lower_stmts(body, tables, strings, frame, values, &mut lowered_body);
                 out.push(Stmt::While {
                     cond_stmts,
                     cond: lowered_cond,
@@ -546,15 +958,16 @@ fn lower_stmts(
                 body,
             } => {
                 let scalar_ty = ScalarType::Int(*ty);
+                let idx_var = tables.var_slots(*index)[0];
                 let end = frame.mint(scalar_ty);
-                let lo_val = lower_val(lo, strings, values, out);
-                out.push(Stmt::StoreVar(*index, lo_val));
-                let hi_val = lower_val(hi, strings, values, out);
+                let lo_val = lower_val(lo, tables, strings, frame, values, out);
+                out.push(Stmt::StoreVar(idx_var, lo_val));
+                let hi_val = lower_val(hi, tables, strings, frame, values, out);
                 out.push(Stmt::StoreVar(end, hi_val));
 
                 let mut cond_stmts = Vec::new();
                 let cur_cond = values.push(scalar_ty);
-                cond_stmts.push(Stmt::Def(cur_cond, Op::LoadVar(*index)));
+                cond_stmts.push(Stmt::Def(cur_cond, Op::LoadVar(idx_var)));
                 let end_cond = values.push(scalar_ty);
                 cond_stmts.push(Stmt::Def(end_cond, Op::LoadVar(end)));
                 let lowered_cond = Cond::Compare {
@@ -565,9 +978,9 @@ fn lower_stmts(
                 };
 
                 let mut lowered_body = Vec::new();
-                lower_stmts(body, strings, frame, values, &mut lowered_body);
+                lower_stmts(body, tables, strings, frame, values, &mut lowered_body);
                 let cur_step = values.push(scalar_ty);
-                lowered_body.push(Stmt::Def(cur_step, Op::LoadVar(*index)));
+                lowered_body.push(Stmt::Def(cur_step, Op::LoadVar(idx_var)));
                 let one_step = values.push(scalar_ty);
                 lowered_body.push(Stmt::Def(one_step, Op::ConstBits(1)));
                 let next_step = values.push(scalar_ty);
@@ -582,7 +995,7 @@ fn lower_stmts(
                         overflow: OverflowCheck::Proven,
                     },
                 ));
-                lowered_body.push(Stmt::StoreVar(*index, next_step));
+                lowered_body.push(Stmt::StoreVar(idx_var, next_step));
 
                 out.push(Stmt::While {
                     cond_stmts,
@@ -596,11 +1009,11 @@ fn lower_stmts(
                 then_body,
                 else_body,
             } => {
-                let lowered_cond = lower_cond(cond, strings, values, out);
+                let lowered_cond = lower_cond(cond, tables, strings, frame, values, out);
                 let mut then_stmts = Vec::new();
-                lower_stmts(then_body, strings, frame, values, &mut then_stmts);
+                lower_stmts(then_body, tables, strings, frame, values, &mut then_stmts);
                 let mut else_stmts = Vec::new();
-                lower_stmts(else_body, strings, frame, values, &mut else_stmts);
+                lower_stmts(else_body, tables, strings, frame, values, &mut else_stmts);
                 out.push(Stmt::IfStmt {
                     cond: lowered_cond,
                     then_stmts,
@@ -612,12 +1025,12 @@ fn lower_stmts(
                 scrutinee,
                 arms,
             } => {
-                let scrut_val = lower_val(scrutinee, strings, values, out);
+                let scrut_val = lower_val(scrutinee, tables, strings, frame, values, out);
                 let u8_ty = ScalarType::Int(IntegerType::U8);
                 let mut lowered_arms: Vec<Vec<Stmt>> = Vec::with_capacity(arms.len());
                 for arm in arms {
                     let mut body = Vec::new();
-                    lower_stmts(arm, strings, frame, values, &mut body);
+                    lower_stmts(arm, tables, strings, frame, values, &mut body);
                     lowered_arms.push(body);
                 }
                 if lowered_arms.len() == 1 {
@@ -650,8 +1063,8 @@ fn lower_stmts(
                 line,
                 column,
             } => {
-                let l = lower_val(left, strings, values, out);
-                let r = lower_val(right, strings, values, out);
+                let l = lower_val(left, tables, strings, frame, values, out);
+                let r = lower_val(right, tables, strings, frame, values, out);
                 out.push(Stmt::Expect {
                     rel: *rel,
                     fmt: lower_value_fmt(*ty),
@@ -662,11 +1075,14 @@ fn lower_stmts(
                 });
             }
             CheckedStmt::Return(expr) => {
-                let val = expr.as_ref().map(|e| lower_val(e, strings, values, out));
-                out.push(Stmt::Return(val));
+                let vals = match expr {
+                    Some(e) => lower_expr(e, tables, strings, frame, values, out),
+                    None => Vec::new(),
+                };
+                out.push(Stmt::Return(vals));
             }
             CheckedStmt::CallVoid { func, args } => {
-                let lowered_args = lower_args(args, strings, values, out);
+                let lowered_args = lower_args(args, tables, strings, frame, values, out);
                 out.push(Stmt::CallVoid {
                     func: *func,
                     args: lowered_args,
@@ -674,7 +1090,7 @@ fn lower_stmts(
             }
             CheckedStmt::Print { value, newline } => {
                 let fmt = lower_value_fmt(value.ty());
-                let lowered_val = lower_val(value, strings, values, out);
+                let lowered_val = lower_val(value, tables, strings, frame, values, out);
                 out.push(Stmt::Print {
                     fmt,
                     value: lowered_val,
@@ -682,19 +1098,19 @@ fn lower_stmts(
                 });
             }
             CheckedStmt::Line { x1, y1, x2, y2 } => {
-                let x1 = lower_val(x1, strings, values, out);
-                let y1 = lower_val(y1, strings, values, out);
-                let x2 = lower_val(x2, strings, values, out);
-                let y2 = lower_val(y2, strings, values, out);
+                let x1 = lower_val(x1, tables, strings, frame, values, out);
+                let y1 = lower_val(y1, tables, strings, frame, values, out);
+                let x2 = lower_val(x2, tables, strings, frame, values, out);
+                let y2 = lower_val(y2, tables, strings, frame, values, out);
                 out.push(Stmt::Line { x1, y1, x2, y2 });
             }
             CheckedStmt::Background { color } => {
-                let color = lower_val(color, strings, values, out);
+                let color = lower_val(color, tables, strings, frame, values, out);
                 out.push(Stmt::Background { color });
             }
             CheckedStmt::Stroke { color, width } => {
-                let color = lower_val(color, strings, values, out);
-                let width = lower_val(width, strings, values, out);
+                let color = lower_val(color, tables, strings, frame, values, out);
+                let width = lower_val(width, tables, strings, frame, values, out);
                 out.push(Stmt::Stroke { color, width });
             }
         }
@@ -712,40 +1128,86 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
                 .collect()
         })
         .collect();
+    let layouts = build_record_layouts(&program.records);
+
+    let mut global_types: Vec<ScalarType> = Vec::new();
+    let mut global_slots: Vec<Vec<GlobalId>> = Vec::with_capacity(program.global_types.len());
+    for &ty in &program.global_types {
+        let leaf_tys = leaf_scalar_types(ty, &layouts);
+        let mut slots = Vec::with_capacity(leaf_tys.len());
+        for sty in leaf_tys {
+            let id = GlobalId::from_index(global_types.len());
+            global_types.push(sty);
+            slots.push(id);
+        }
+        global_slots.push(slots);
+    }
+
     let mut strings = StringPool::default();
     let mut funcs = Vec::with_capacity(program.funcs.len());
     for func in &program.funcs {
-        let mut local_types: Vec<ScalarType> =
-            func.local_types.iter().copied().map(lower_value_type).collect();
+        let mut local_types: Vec<ScalarType> = Vec::new();
+        let mut local_slots: Vec<Vec<LocalId>> = Vec::with_capacity(func.local_types.len());
+        for &ty in &func.local_types {
+            let leaf_tys = leaf_scalar_types(ty, &layouts);
+            let mut slots = Vec::with_capacity(leaf_tys.len());
+            for sty in leaf_tys {
+                let id = LocalId::from_index(local_types.len());
+                local_types.push(sty);
+                slots.push(id);
+            }
+            local_slots.push(slots);
+        }
+        let mut params = Vec::new();
+        for &p in &func.params {
+            match p {
+                ParamSlot::Scalar(lid) => {
+                    for &slot in &local_slots[lid.index()] {
+                        params.push(ParamSlot::Scalar(slot));
+                    }
+                }
+                ParamSlot::Array(aid) => params.push(ParamSlot::Array(aid)),
+            }
+        }
+        let ret_tys = match func.ret_ty {
+            Some(ty) => leaf_scalar_types(ty, &layouts),
+            None => Vec::new(),
+        };
+        let tables = LowerTables {
+            layouts: &layouts,
+            global_slots: &global_slots,
+            local_slots: &local_slots,
+        };
         let mut values: PrimaryMap<ValueId, ScalarType> = PrimaryMap::new();
         let mut body = Vec::new();
         lower_stmts(
             &func.body,
+            &tables,
             &mut strings,
             &mut VarFrame::Local(&mut local_types),
             &mut values,
             &mut body,
         );
         funcs.push(LowerFunc {
-            params: func.params.clone(),
+            params,
             local_types,
             array_param_count: func.array_param_count,
-            ret_ty: func.ret_ty.map(lower_value_type),
+            ret_tys,
             value_types: values.iter().map(|(_, &ty)| ty).collect(),
             body,
         });
     }
 
-    let mut global_types: Vec<ScalarType> = program
-        .global_types
-        .iter()
-        .copied()
-        .map(lower_value_type)
-        .collect();
+    let main_tables = LowerTables {
+        layouts: &layouts,
+        global_slots: &global_slots,
+        local_slots: &[],
+    };
     let mut main_values: PrimaryMap<ValueId, ScalarType> = PrimaryMap::new();
     let mut stmts = Vec::new();
     lower_stmts(
         &program.stmts,
+        &main_tables,
         &mut strings,
         &mut VarFrame::Global(&mut global_types),
         &mut main_values,
@@ -780,6 +1242,7 @@ mod tests {
     fn lowers_void_return_and_statement_call() {
         let checked = CheckedProgram {
             enums: vec![],
+            records: vec![],
             global_types: vec![],
             array_count: 0,
             funcs: vec![kava_check::FuncDef {
@@ -795,7 +1258,7 @@ mod tests {
             }],
         };
         let lowered = run(&checked);
-        assert_eq!(lowered.funcs[0].ret_ty, None);
+        assert!(lowered.funcs[0].ret_tys.is_empty());
         assert!(matches!(lowered.stmts[0], Stmt::CallVoid { .. }));
     }
 
@@ -820,6 +1283,7 @@ mod tests {
         };
         let checked = CheckedProgram {
             enums: vec![],
+            records: vec![],
             global_types: vec![ValueType::Scalar(ScalarType::Int(IntegerType::I64))],
             array_count: 0,
             funcs: vec![f],
@@ -917,6 +1381,7 @@ mod tests {
         };
         let checked = CheckedProgram {
             enums: vec![],
+            records: vec![],
             global_types: vec![],
             array_count: 0,
             funcs: vec![func],
@@ -1058,6 +1523,7 @@ mod tests {
 
         let checked = CheckedProgram {
             enums: vec![],
+            records: vec![],
             global_types: vec![i64_vt],
             array_count: 0,
             funcs: vec![helper, caller],

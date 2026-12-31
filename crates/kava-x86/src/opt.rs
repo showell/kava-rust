@@ -82,10 +82,10 @@ pub(crate) fn optimize_blocks(blocks: &mut PrimaryMap<BlockId, Block>) {
                         |s| *s = resolve_copy(&copies, *s),
                         |r| *r = resolve_rhs(&copies, &imms, *r, true),
                     );
-                    if let Some(dst) = instr.dst() {
+                    instr.visit_defs(|dst| {
                         invalidate_slot(&mut copies, dst);
                         imms.remove(&dst);
-                    }
+                    });
                     out.push(instr);
                 }
             }
@@ -131,6 +131,35 @@ pub(crate) fn optimize_blocks(blocks: &mut PrimaryMap<BlockId, Block>) {
                         continue;
                     }
                 }
+            }
+            if let Instr::CallMulti {
+                dsts,
+                func,
+                arg_slots,
+            } = instr
+            {
+                let mut new_dsts = Vec::with_capacity(dsts.len());
+                for &d_opt in dsts {
+                    if let Some(d) = d_opt {
+                        if live.remove(&d) {
+                            new_dsts.push(Some(d));
+                        } else {
+                            new_dsts.push(None);
+                        }
+                    } else {
+                        new_dsts.push(None);
+                    }
+                }
+                for &arg in arg_slots {
+                    live.insert(arg);
+                }
+                rev.push(Instr::CallMulti {
+                    dsts: new_dsts,
+                    func: *func,
+                    arg_slots: arg_slots.clone(),
+                });
+                i -= 1;
+                continue;
             }
             if let Some(dst) = instr.dst() {
                 if !live.contains(&dst) {
@@ -340,7 +369,7 @@ mod tests {
             param_slots: vec![f_keep, f_tmp, i_slot],
             array_param_slots: BTreeSet::new(),
             f64_slots: [f_keep, f_tmp].into_iter().collect(),
-            layout: FrameLayout::for_func(3, 0, 0),
+            layout: FrameLayout::for_func(3, 0, 0, 0),
             blocks,
         };
         let alloc = allocate_func(&func);

@@ -7,18 +7,20 @@ struct Scope<'a> {
     program: &'a LowerProgram,
     local_count: Option<usize>,
     array_param_count: usize,
-    ret_ty: Option<Option<kava_vocab::ScalarType>>,
-    value_count: usize,
+    ret_tys: Option<&'a [kava_vocab::ScalarType]>,
+    value_types: &'a [kava_vocab::ScalarType],
     defined_ever: Vec<bool>,
 }
 
 impl Scope<'_> {
     fn check_val(&self, v: ValueId, in_scope: &[bool]) -> Result<(), String> {
         let i = v.index();
-        if i >= self.value_count {
+        if i >= self.value_types.len() {
             return Err(format!(
                 "{}: ValueId {} out of range (count {})",
-                self.ctx, i, self.value_count
+                self.ctx,
+                i,
+                self.value_types.len()
             ));
         }
         if !in_scope[i] {
@@ -32,10 +34,12 @@ impl Scope<'_> {
 
     fn define_val(&mut self, v: ValueId, in_scope: &mut [bool]) -> Result<(), String> {
         let i = v.index();
-        if i >= self.value_count {
+        if i >= self.value_types.len() {
             return Err(format!(
                 "{}: defined ValueId {} out of range (count {})",
-                self.ctx, i, self.value_count
+                self.ctx,
+                i,
+                self.value_types.len()
             ));
         }
         if self.defined_ever[i] {
@@ -130,13 +134,22 @@ impl Scope<'_> {
         func: crate::FuncId,
         args: &[LowerArg],
         in_scope: &[bool],
-    ) -> Result<(), String> {
-        if func.index() >= self.program.funcs.len() {
+    ) -> Result<&crate::LowerFunc, String> {
+        let Some(callee) = self.program.funcs.get(func.index()) else {
             return Err(format!(
                 "{}: FuncId {} out of range (count {})",
                 self.ctx,
                 func.index(),
                 self.program.funcs.len()
+            ));
+        };
+        if args.len() != callee.params.len() {
+            return Err(format!(
+                "{}: call to func#{} has {} args, expected {}",
+                self.ctx,
+                func.index(),
+                args.len(),
+                callee.params.len()
             ));
         }
         for arg in args {
@@ -144,7 +157,7 @@ impl Scope<'_> {
                 LowerArg::Scalar(v) | LowerArg::ArrayHandle(v) => self.check_val(v, in_scope)?,
             }
         }
-        Ok(())
+        Ok(callee)
     }
 
     fn check_stmts(&mut self, stmts: &[Stmt], in_scope: &mut [bool]) -> Result<(), String> {
@@ -196,7 +209,29 @@ impl Scope<'_> {
                         Op::ArrayLen(array) | Op::ArrayHandle(array) => {
                             self.check_array(*array)?;
                         }
-                        Op::Call { func, args } => self.check_call_args(*func, args, in_scope)?,
+                        Op::Call { func, args } => {
+                            let callee = self.check_call_args(*func, args, in_scope)?;
+                            if callee.ret_tys.len() != 1 {
+                                return Err(format!(
+                                    "{}: Op::Call to func#{} expects 1 return value, got {}",
+                                    self.ctx,
+                                    func.index(),
+                                    callee.ret_tys.len()
+                                ));
+                            }
+                            let expected_ty = callee.ret_tys[0];
+                            if v.index() < self.value_types.len()
+                                && self.value_types[v.index()] != expected_ty
+                            {
+                                return Err(format!(
+                                    "{}: Op::Call dst {:?} type {:?} mismatches callee return {:?}",
+                                    self.ctx,
+                                    v,
+                                    self.value_types[v.index()],
+                                    expected_ty
+                                ));
+                            }
+                        }
                     }
                     self.define_val(*v, in_scope)?;
                 }
@@ -272,20 +307,75 @@ impl Scope<'_> {
                     self.check_var(*var)?;
                     self.check_val(*val, in_scope)?;
                 }
-                Stmt::Return(val) => match (self.ret_ty, *val) {
-                    (Some(Some(_)), Some(v)) => self.check_val(v, in_scope)?,
-                    (Some(None), None) => {}
-                    (None, _) => {
+                Stmt::Return(vals) => match self.ret_tys {
+                    None => {
                         return Err(format!("{}: Return not allowed in main", self.ctx));
                     }
-                    _ => {
-                        return Err(format!(
-                            "{}: Return value presence mismatches function signature",
-                            self.ctx
-                        ));
+                    Some(expected) => {
+                        if vals.len() != expected.len() {
+                            return Err(format!(
+                                "{}: Return arity {} mismatches function signature {}",
+                                self.ctx,
+                                vals.len(),
+                                expected.len()
+                            ));
+                        }
+                        for (&v, &ty) in vals.iter().zip(expected.iter()) {
+                            self.check_val(v, in_scope)?;
+                            if self.value_types[v.index()] != ty {
+                                return Err(format!(
+                                    "{}: Return value type {:?} mismatches signature {:?}",
+                                    self.ctx,
+                                    self.value_types[v.index()],
+                                    ty
+                                ));
+                            }
+                        }
                     }
                 },
-                Stmt::CallVoid { func, args } => self.check_call_args(*func, args, in_scope)?,
+                Stmt::CallVoid { func, args } => {
+                    let callee = self.check_call_args(*func, args, in_scope)?;
+                    if !callee.ret_tys.is_empty() {
+                        return Err(format!(
+                            "{}: CallVoid to func#{} expects void callee, got {} returns",
+                            self.ctx,
+                            func.index(),
+                            callee.ret_tys.len()
+                        ));
+                    }
+                }
+                Stmt::CallMulti { dsts, func, args } => {
+                    let callee = self.check_call_args(*func, args, in_scope)?;
+                    if callee.ret_tys.len() < 2 {
+                        return Err(format!(
+                            "{}: CallMulti to func#{} expects >= 2 returns, got {}",
+                            self.ctx,
+                            func.index(),
+                            callee.ret_tys.len()
+                        ));
+                    }
+                    if dsts.len() != callee.ret_tys.len() {
+                        return Err(format!(
+                            "{}: CallMulti dst count {} mismatches callee return count {}",
+                            self.ctx,
+                            dsts.len(),
+                            callee.ret_tys.len()
+                        ));
+                    }
+                    let expected_tys = callee.ret_tys.clone();
+                    for (&d, ty) in dsts.iter().zip(expected_tys) {
+                        self.define_val(d, in_scope)?;
+                        if self.value_types[d.index()] != ty {
+                            return Err(format!(
+                                "{}: CallMulti dst {:?} type {:?} mismatches callee return {:?}",
+                                self.ctx,
+                                d,
+                                self.value_types[d.index()],
+                                ty
+                            ));
+                        }
+                    }
+                }
                 Stmt::Print { fmt, value, .. } => {
                     self.check_fmt(*fmt)?;
                     self.check_val(*value, in_scope)?;
@@ -318,8 +408,8 @@ pub fn verify(program: &LowerProgram) -> Result<(), String> {
             program,
             local_count: Some(func.local_count()),
             array_param_count: func.array_param_count,
-            ret_ty: Some(func.ret_ty),
-            value_count: func.value_count(),
+            ret_tys: Some(&func.ret_tys),
+            value_types: &func.value_types,
             defined_ever: vec![false; func.value_count()],
         };
         let mut in_scope = vec![false; func.value_count()];
@@ -330,8 +420,8 @@ pub fn verify(program: &LowerProgram) -> Result<(), String> {
         program,
         local_count: None,
         array_param_count: 0,
-        ret_ty: None,
-        value_count: program.main_value_count(),
+        ret_tys: None,
+        value_types: &program.main_value_types,
         defined_ever: vec![false; program.main_value_count()],
     };
     let mut in_scope = vec![false; program.main_value_count()];

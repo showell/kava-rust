@@ -346,7 +346,7 @@ mod tests {
                 params: vec![],
                 local_types: vec![],
                 array_param_count: 0,
-                ret_ty: None,
+                ret_tys: vec![],
                 value_types: vec![i64_ty; 3],
                 body: vec![Stmt::While {
                     cond_stmts: vec![Stmt::Def(v0, Op::ConstBits(0)), Stmt::Def(v1, Op::ConstBits(1))],

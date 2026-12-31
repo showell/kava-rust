@@ -1,0 +1,293 @@
+// Idiomatic xmas_card/v4 camera + 3D limb IK written with Stage 1 immutable records.
+// Zero scratch `out: f64[]` arrays: pure `Vec3`, `Aim`, `TripodState`, and `IkResult`
+// values returned directly and updated functionally via `{ ...cam, ... }`.
+
+enum CameraRig {
+  Tripod,
+  Indoors,
+  Handheld,
+}
+
+enum ReachMode {
+  Exact,
+  Clamped,
+}
+
+enum ReachStatus {
+  Reached,
+  Clamped,
+  OutOfReach,
+}
+
+record Vec3 {
+  x: f64,
+  y: f64,
+  z: f64,
+}
+
+record Aim {
+  heading: f64,
+  pitch: f64,
+}
+
+record RigLimits {
+  yaw_rate: f64,
+  yaw_accel: f64,
+  tilt_rate: f64,
+  tilt_accel: f64,
+  fov_rate: f64,
+  fov_accel: f64,
+}
+
+record TripodState {
+  yaw: f64,
+  tilt: f64,
+  fov: f64,
+  yaw_rate: f64,
+  tilt_rate: f64,
+  fov_rate: f64,
+}
+
+record TripodTarget {
+  yaw: f64,
+  tilt: f64,
+  fov: f64,
+}
+
+record IkResult {
+  joint: Vec3,
+  end: Vec3,
+  status: ReachStatus,
+}
+
+const EPS: f64 = 0.0000000001;
+const SETTLE_EPS: f64 = 0.0001;
+const MIN_DIST: f64 = 0.001;
+const HALF: f64 = 0.5;
+const FPS: f64 = 30.0;
+const DT: f64 = 1.0 / FPS;
+const HALF_TURN_DEG: f64 = 180.0;
+const RAD: f64 = PI / HALF_TURN_DEG;
+const BRAKE_RESERVE: f64 = 0.8;
+
+const UPPER_ARM: f64 = 26.0;
+const FOREARM: f64 = 26.0;
+
+function vec_sub(a: Vec3, b: Vec3): Vec3 {
+  return Vec3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z };
+}
+
+function vec_add(a: Vec3, b: Vec3): Vec3 {
+  return Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z };
+}
+
+function vec_scale(v: Vec3, s: f64): Vec3 {
+  return Vec3 { x: v.x * s, y: v.y * s, z: v.z * s };
+}
+
+function vec_dot(a: Vec3, b: Vec3): f64 {
+  return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+function vec_len(v: Vec3): f64 {
+  return sqrt(vec_dot(v, v));
+}
+
+function hypot2(a: f64, b: f64): f64 {
+  return sqrt(a * a + b * b);
+}
+
+function approach(v: f64, target: f64, step: f64): f64 {
+  return v < target ? min(target, v + step) : max(target, v - step);
+}
+
+function braking_speed(decel: f64, distance: f64): f64 {
+  return sqrt(2.0 * decel * BRAKE_RESERVE * distance);
+}
+
+function eased_rate(rate: f64, gap: f64, top: f64, accel: f64): f64 {
+  const ag: f64 = abs(gap);
+  const sign: f64 = gap > 0.0 ? 1.0 : (gap < 0.0 ? -1.0 : 0.0);
+  const desired: f64 = sign * min(top, min(braking_speed(accel, ag), ag / DT));
+  return approach(rate, desired, accel * DT);
+}
+
+function aim_at(from: Vec3, to: Vec3): Aim {
+  const d: Vec3 = vec_sub(to, from);
+  return Aim {
+    heading: atan2(d.x, d.z),
+    pitch: atan2(d.y, hypot2(d.x, d.z)),
+  };
+}
+
+function point_along(from: Vec3, aim: Aim): Vec3 {
+  const cp: f64 = cos(aim.pitch);
+  return Vec3 {
+    x: from.x + sin(aim.heading) * cp,
+    y: from.y + sin(aim.pitch),
+    z: from.z + cos(aim.heading) * cp,
+  };
+}
+
+function limits_for(rig: CameraRig): RigLimits {
+  match (rig) {
+    CameraRig.Tripod => {
+      return RigLimits {
+        yaw_rate: 5.0,
+        yaw_accel: 4.0,
+        tilt_rate: 3.0,
+        tilt_accel: 2.5,
+        fov_rate: 11.0,
+        fov_accel: 9.0,
+      };
+    }
+    CameraRig.Indoors => {
+      return RigLimits {
+        yaw_rate: 18.0,
+        yaw_accel: 24.0,
+        tilt_rate: 10.0,
+        tilt_accel: 14.0,
+        fov_rate: 14.0,
+        fov_accel: 14.0,
+      };
+    }
+    CameraRig.Handheld => {
+      return RigLimits {
+        yaw_rate: 150.0,
+        yaw_accel: 400.0,
+        tilt_rate: 60.0,
+        tilt_accel: 200.0,
+        fov_rate: 30.0,
+        fov_accel: 60.0,
+      };
+    }
+  }
+}
+
+function tripod_step(cam: TripodState, want: TripodTarget, rig: CameraRig): TripodState {
+  const lim: RigLimits = limits_for(rig);
+  const next_yaw: f64 = cam.yaw + cam.yaw_rate * DT;
+  const next_tilt: f64 = cam.tilt + cam.tilt_rate * DT;
+  const next_fov: f64 = cam.fov + cam.fov_rate * DT;
+  return TripodState {
+    ...cam,
+    yaw: next_yaw,
+    tilt: next_tilt,
+    fov: next_fov,
+    yaw_rate: eased_rate(cam.yaw_rate, want.yaw - next_yaw, lim.yaw_rate * RAD, lim.yaw_accel * RAD),
+    tilt_rate: eased_rate(cam.tilt_rate, want.tilt - next_tilt, lim.tilt_rate * RAD, lim.tilt_accel * RAD),
+    fov_rate: eased_rate(cam.fov_rate, want.fov - next_fov, lim.fov_rate, lim.fov_accel),
+  };
+}
+
+function two_bone_ik(
+  root: Vec3,
+  end: Vec3,
+  l1: f64,
+  l2: f64,
+  hint: Vec3,
+  mode: ReachMode,
+  most: f64
+): IkResult {
+  let v: Vec3 = vec_sub(end, root);
+  let d: f64 = vec_len(v);
+  let reached: Vec3 = end;
+  let status: ReachStatus = ReachStatus.Reached;
+
+  match (mode) {
+    ReachMode.Exact => {
+      if (d > l1 + l2) {
+        return IkResult { joint: root, end: root, status: ReachStatus.OutOfReach };
+      }
+    }
+    ReachMode.Clamped => {
+      if (d > most) {
+        v = vec_scale(v, most / d);
+        d = most;
+        reached = vec_add(root, v);
+        status = ReachStatus.Clamped;
+      }
+    }
+  }
+
+  const eff_d: f64 = d < MIN_DIST ? MIN_DIST : d;
+  const along: f64 = (eff_d * eff_d + l1 * l1 - l2 * l2) / (2.0 * eff_d);
+  const h_sq: f64 = l1 * l1 - along * along;
+  const h: f64 = h_sq > 0.0 ? sqrt(h_sq) : 0.0;
+  const n: Vec3 = vec_scale(v, 1.0 / eff_d);
+
+  const q: Vec3 = vec_sub(hint, vec_scale(n, vec_dot(hint, n)));
+  const q_len: f64 = vec_len(q);
+  const p: Vec3 = vec_scale(q, q_len > 0.0 ? 1.0 / q_len : 1.0);
+  const joint: Vec3 = vec_add(vec_add(root, vec_scale(n, along)), vec_scale(p, h));
+
+  return IkResult { joint: joint, end: reached, status: status };
+}
+
+// 1. aim <-> point_along round-trip
+const cam_pos: Vec3 = Vec3 { x: -4.2, y: 2.6, z: -8.5 };
+const target_pos: Vec3 = Vec3 { x: 1.4, y: 1.1, z: 2.3 };
+const initial_aim: Aim = aim_at(cam_pos, target_pos);
+const along_pt: Vec3 = point_along(cam_pos, initial_aim);
+const back_aim: Aim = aim_at(cam_pos, along_pt);
+expect abs(back_aim.heading - initial_aim.heading) < EPS;
+expect abs(back_aim.pitch - initial_aim.pitch) < EPS;
+print_line(initial_aim.heading);
+print_line(initial_aim.pitch);
+
+// 2. Tripod step over 120 frames under CameraRig.Indoors (matches xmas_camera_tripod bit-for-bit!)
+const target_yaw_deg: f64 = 25.0;
+const target_tilt_deg: f64 = -8.0;
+const want: TripodTarget = TripodTarget {
+  yaw: initial_aim.heading + target_yaw_deg * RAD,
+  tilt: initial_aim.pitch + target_tilt_deg * RAD,
+  fov: 32.0,
+};
+let cam: TripodState = TripodState {
+  yaw: initial_aim.heading,
+  tilt: initial_aim.pitch,
+  fov: 50.0,
+  yaw_rate: 0.0,
+  tilt_rate: 0.0,
+  fov_rate: 0.0,
+};
+const FRAMES: i64 = 120;
+const MID_FRAME: i64 = 30;
+for (const frame of range(0, FRAMES)) {
+  cam = tripod_step(cam, want, CameraRig.Indoors);
+  if (frame == MID_FRAME) {
+    print_line(cam.yaw);
+    print_line(cam.tilt);
+    print_line(cam.fov);
+  }
+}
+expect abs(cam.yaw - want.yaw) < SETTLE_EPS;
+expect abs(cam.tilt - want.tilt) < SETTLE_EPS;
+expect abs(cam.fov - want.fov) < SETTLE_EPS;
+print_line(cam.yaw);
+print_line(cam.tilt);
+print_line(cam.fov);
+
+// 3. 3D two-bone arm IK (exact + clamped, matches xmas_limb_ik bit-for-bit!)
+const shoulder: Vec3 = Vec3 { x: 12.0, y: 85.0, z: 18.0 };
+const hand: Vec3 = Vec3 { x: 42.0, y: 60.0, z: 10.0 };
+const hint: Vec3 = Vec3 { x: -0.5, y: -0.2, z: 1.0 };
+const max_reach: f64 = UPPER_ARM + FOREARM - HALF;
+const arm: IkResult = two_bone_ik(shoulder, hand, UPPER_ARM, FOREARM, hint, ReachMode.Exact, max_reach);
+expect arm.status == ReachStatus.Reached;
+expect abs(vec_len(vec_sub(arm.joint, shoulder)) - UPPER_ARM) < EPS;
+expect abs(vec_len(vec_sub(arm.end, arm.joint)) - FOREARM) < EPS;
+print_line(arm.status);
+print_line(arm.joint.x);
+print_line(arm.joint.y);
+print_line(arm.joint.z);
+
+const far_hand: Vec3 = Vec3 { ...shoulder, x: 90.0 };
+const miss: IkResult = two_bone_ik(shoulder, far_hand, UPPER_ARM, FOREARM, hint, ReachMode.Exact, max_reach);
+expect miss.status == ReachStatus.OutOfReach;
+print_line(miss.status);
+
+const clamped: IkResult = two_bone_ik(shoulder, far_hand, UPPER_ARM, FOREARM, hint, ReachMode.Clamped, max_reach);
+expect clamped.status == ReachStatus.Clamped;
+expect abs(vec_len(vec_sub(clamped.end, shoulder)) - max_reach) < EPS;
+print_line(clamped.status);

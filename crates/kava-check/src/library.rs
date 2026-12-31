@@ -61,9 +61,15 @@ fn rewrite_expr_names(expr: &mut parse::Expr, private_names: &BTreeSet<String>) 
             }
             rewrite_expr_names(index, private_names);
         }
-        parse::Expr::Member { base, .. } => {
-            if private_names.contains(base) {
-                *base = mangle_private(base);
+        parse::Expr::Field { base, .. } => {
+            rewrite_expr_names(base, private_names);
+        }
+        parse::Expr::RecordLit { base, fields, .. } => {
+            if let Some(b) = base {
+                rewrite_expr_names(b, private_names);
+            }
+            for (_, _, val) in fields {
+                rewrite_expr_names(val, private_names);
             }
         }
     }
@@ -196,8 +202,16 @@ fn collect_expr_refs(expr: &parse::Expr, vars: &mut BTreeSet<String>, calls: &mu
             vars.insert(array.clone());
             collect_expr_refs(index, vars, calls);
         }
-        parse::Expr::Member { base, .. } => {
-            vars.insert(base.clone());
+        parse::Expr::Field { base, .. } => {
+            collect_expr_refs(base, vars, calls);
+        }
+        parse::Expr::RecordLit { base, fields, .. } => {
+            if let Some(b) = base {
+                collect_expr_refs(b, vars, calls);
+            }
+            for (_, _, val) in fields {
+                collect_expr_refs(val, vars, calls);
+            }
         }
     }
 }
@@ -294,7 +308,7 @@ pub(crate) fn link_if_used(program: &parse::Program) -> Option<(parse::Program, 
     let mut user_calls = BTreeSet::new();
     for item in &program.items {
         match item {
-            parse::TopItem::Enum(_) => {}
+            parse::TopItem::Enum(_) | parse::TopItem::Record(_) => {}
             parse::TopItem::Stmt(s) => collect_stmt_refs(s, &mut user_vars, &mut user_calls),
             parse::TopItem::Func(f) => {
                 for s in &f.body {
@@ -327,7 +341,7 @@ pub(crate) fn link_if_used(program: &parse::Program) -> Option<(parse::Program, 
     }
     for item in &mut lib.items {
         match item {
-            parse::TopItem::Enum(_) => {}
+            parse::TopItem::Enum(_) | parse::TopItem::Record(_) => {}
             parse::TopItem::Stmt(s) => {
                 if let parse::Stmt::Const { name, .. } = s {
                     if private_names.contains(name) {

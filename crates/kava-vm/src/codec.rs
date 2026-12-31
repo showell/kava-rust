@@ -9,7 +9,7 @@ use kava_vocab::{BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType};
 use crate::validate::validate_program;
 
 const MAGIC: &[u8; 4] = b"KRVM";
-const VERSION: u8 = 15;
+const VERSION: u8 = 16;
 
 const TAG_FMT_SCALAR: u8 = 1;
 const TAG_FMT_ENUM: u8 = 2;
@@ -59,6 +59,7 @@ const TAG_STMT_PRINT: u8 = 12;
 const TAG_STMT_LINE: u8 = 13;
 const TAG_STMT_BACKGROUND: u8 = 14;
 const TAG_STMT_STROKE: u8 = 15;
+const TAG_STMT_CALL_MULTI: u8 = 16;
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub struct DecodeError {
@@ -357,18 +358,24 @@ fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
                 write_var(out, *var);
                 write_val(out, *val);
             }
-            Stmt::Return(val) => {
+            Stmt::Return(vals) => {
                 out.push(TAG_STMT_RETURN);
-                match val {
-                    None => out.push(0),
-                    Some(v) => {
-                        out.push(1);
-                        write_val(out, *v);
-                    }
+                write_usize(out, vals.len());
+                for v in vals {
+                    write_val(out, *v);
                 }
             }
             Stmt::CallVoid { func, args } => {
                 out.push(TAG_STMT_CALL_VOID);
+                write_usize(out, func.index());
+                write_args(out, args);
+            }
+            Stmt::CallMulti { dsts, func, args } => {
+                out.push(TAG_STMT_CALL_MULTI);
+                write_usize(out, dsts.len());
+                for d in dsts {
+                    write_val(out, *d);
+                }
                 write_usize(out, func.index());
                 write_args(out, args);
             }
@@ -433,7 +440,7 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
         write_scalar_types(&mut out, &func.local_types);
         write_usize(&mut out, func.array_param_count);
         write_scalar_types(&mut out, &func.value_types);
-        out.push(func.ret_ty.map_or(0, ScalarType::tag));
+        write_scalar_types(&mut out, &func.ret_tys);
         write_usize(&mut out, func.params.len());
         for p in &func.params {
             match p {
@@ -751,16 +758,29 @@ impl<'a> Reader<'a> {
                 },
                 TAG_STMT_STORE_VAR => Stmt::StoreVar(self.read_var(c)?, self.read_val(c)?),
                 TAG_STMT_RETURN => {
-                    if self.read_bool()? {
-                        Stmt::Return(Some(self.read_val(c)?))
-                    } else {
-                        Stmt::Return(None)
+                    let len = self.read_count(4)?;
+                    let mut vals = Vec::with_capacity(len);
+                    for _ in 0..len {
+                        vals.push(self.read_val(c)?);
                     }
+                    Stmt::Return(vals)
                 }
                 TAG_STMT_CALL_VOID => Stmt::CallVoid {
                     func: FuncId::from_index(self.read_index(c.funcs)?),
                     args: self.read_args(c)?,
                 },
+                TAG_STMT_CALL_MULTI => {
+                    let len = self.read_count(4)?;
+                    let mut dsts = Vec::with_capacity(len);
+                    for _ in 0..len {
+                        dsts.push(self.read_val(c)?);
+                    }
+                    Stmt::CallMulti {
+                        dsts,
+                        func: FuncId::from_index(self.read_index(c.funcs)?),
+                        args: self.read_args(c)?,
+                    }
+                }
                 TAG_STMT_PRINT => {
                     let fmt = self.read_value_fmt(c.enums)?;
                     let newline = self.read_bool()?;
@@ -853,7 +873,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
     if arrays > MAX_SLOTS || arrays > bytes.len() {
         return Err(DecodeError { at_byte: a_at });
     }
-    let func_count = reader.read_count(21)?;
+    let func_count = reader.read_count(24)?;
     let mut funcs = Vec::with_capacity(func_count);
     for _ in 0..func_count {
         let l_at = reader.pos;
@@ -866,11 +886,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
         }
         let value_types = reader.read_scalar_types(MAX_SLOTS)?;
         let values = value_types.len();
-        let ret_at = reader.pos;
-        let ret_ty = match reader.byte()? {
-            0 => None,
-            tag => Some(ScalarType::from_tag(tag).ok_or(DecodeError { at_byte: ret_at })?),
-        };
+        let ret_tys = reader.read_scalar_types(MAX_SLOTS)?;
         let param_count = reader.read_count(5)?;
         if array_params > param_count {
             return Err(DecodeError { at_byte: ap_at });
@@ -920,7 +936,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
             params,
             local_types,
             array_param_count: array_params,
-            ret_ty,
+            ret_tys,
             value_types,
             body,
         });

@@ -27,8 +27,8 @@ fn wasm_val_type(ty: ScalarType) -> u8 {
     }
 }
 
-fn func_return_wasm_type(func: &LowerFunc) -> Option<u8> {
-    func.ret_ty.map(wasm_val_type)
+fn func_return_wasm_types(func: &LowerFunc) -> Vec<u8> {
+    func.ret_tys.iter().copied().map(wasm_val_type).collect()
 }
 
 fn func_param_wasm_types(func: &LowerFunc) -> Vec<u8> {
@@ -204,7 +204,7 @@ fn build_user_func(
 
     emit_stmts(&mut code, &func.body, &mut ctx);
 
-    if func.ret_ty.is_some() {
+    if !func.ret_tys.is_empty() {
         code.push(0x00);
     } else {
         global_get(&mut code, GLOBAL_DEPTH);
@@ -282,10 +282,10 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     //  11: int_to_str   (i64,i32)->i64
     //  12: f64_to_str   (i64)->i64
     const FIRST_USER_TYPE: u32 = 13;
-    let mut sigs: Vec<(Vec<u8>, Option<u8>)> = Vec::new();
+    let mut sigs: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
     let mut user_type_indices: Vec<u32> = Vec::with_capacity(program.funcs.len());
     for func in &program.funcs {
-        let key = (func_param_wasm_types(func), func_return_wasm_type(func));
+        let key = (func_param_wasm_types(func), func_return_wasm_types(func));
         let idx = if let Some(pos) = sigs.iter().position(|s| *s == key) {
             pos
         } else {
@@ -314,19 +314,18 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     types.extend_from_slice(&[0x60, 2, VAL_I64, VAL_I64, 1, VAL_I64]);
     types.extend_from_slice(&[0x60, 2, VAL_I64, VAL_I32, 1, VAL_I64]);
     types.extend_from_slice(&[0x60, 1, VAL_I64, 1, VAL_I64]);
-    for (param_tys, ret_ty) in &sigs {
+    for (param_tys, ret_tys) in &sigs {
         types.push(0x60);
         leb_u32(
             &mut types,
             u32::try_from(param_tys.len()).expect("params fit u32"),
         );
         types.extend_from_slice(param_tys);
-        if let Some(rt) = ret_ty {
-            types.push(1);
-            types.push(*rt);
-        } else {
-            types.push(0);
-        }
+        leb_u32(
+            &mut types,
+            u32::try_from(ret_tys.len()).expect("returns fit u32"),
+        );
+        types.extend_from_slice(ret_tys);
     }
     write_section(&mut out, SEC_TYPE, &types);
 

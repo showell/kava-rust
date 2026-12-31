@@ -837,12 +837,12 @@ fn emit_stmts_with(
                 local_get(code, ctx.val_loc(*v));
                 local_set(code, ctx.local_var_locals[l.index()]);
             }
-            Stmt::Return(val) => {
+            Stmt::Return(vals) => {
                 global_get(code, GLOBAL_DEPTH);
                 i32_const(code, 1);
                 code.push(0x6b);
                 global_set(code, GLOBAL_DEPTH);
-                if let Some(v) = val {
+                for v in vals {
                     local_get(code, ctx.val_loc(*v));
                 }
                 code.push(0x0f);
@@ -853,6 +853,16 @@ fn emit_stmts_with(
                     code,
                     FN_USER_BASE + u32::try_from(func.index()).expect("func id fits u32"),
                 );
+            }
+            Stmt::CallMulti { dsts, func, args } => {
+                emit_args(code, args, ctx);
+                call(
+                    code,
+                    FN_USER_BASE + u32::try_from(func.index()).expect("func id fits u32"),
+                );
+                for dst in dsts.iter().rev() {
+                    local_set(code, ctx.val_loc(*dst));
+                }
             }
             Stmt::Print {
                 fmt,

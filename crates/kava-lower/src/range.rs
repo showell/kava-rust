@@ -337,7 +337,7 @@ fn analyze_stmts(
                     var_ranges.remove(var);
                 }
             }
-            Stmt::CallVoid { .. } => {
+            Stmt::CallVoid { .. } | Stmt::CallMulti { .. } => {
                 var_ranges.retain(|var, _| matches!(var, Var::Local(_)));
             }
             Stmt::IfElse {
@@ -448,7 +448,14 @@ fn analyze_stmts(
                     }
                 }
             }
-            _ => {}
+            Stmt::InitArray { .. }
+            | Stmt::ArrayPush { .. }
+            | Stmt::Expect { .. }
+            | Stmt::Return(_)
+            | Stmt::Print { .. }
+            | Stmt::Line { .. }
+            | Stmt::Background { .. }
+            | Stmt::Stroke { .. } => {}
         }
     }
 }
@@ -509,7 +516,7 @@ mod tests {
             params: vec![],
             local_types: vec![i64_ty],
             array_param_count: 0,
-            ret_ty: None,
+            ret_tys: vec![],
             value_types: vec![
                 i64_ty, i64_ty, i64_ty, i64_ty, i64_ty, i64_ty, i64_ty, i64_ty, i64_ty, i64_ty,
                 f64_ty, i64_ty, i64_ty,
@@ -659,7 +666,7 @@ mod tests {
             params: vec![],
             local_types: vec![i64_ty, i64_ty],
             array_param_count: 0,
-            ret_ty: None,
+            ret_tys: vec![],
             value_types: vec![i64_ty; 12],
             body: vec![
                 Stmt::Def(v_0, Op::ConstBits(0)),

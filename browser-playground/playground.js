@@ -3,6 +3,7 @@ import { loadPlayground } from "./loader.mjs";
 import { PROGRAMS } from "./programs.js";
 
 const CONSOLE_ONLY = new Set([
+  "xmas_records_camera",
   "strings",
   "enums",
   "logical_conditions",

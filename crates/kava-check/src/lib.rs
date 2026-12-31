@@ -10,7 +10,8 @@ mod stmt;
 
 pub use ir::{
     ArgExpr, ArrayExpr, ArrayGlobalId, ArrayParamId, ArrayRef, BoolExpr, CheckedProgram, EnumDef,
-    EnumId, FuncDef, FuncId, GlobalId, LocalId, ParamSlot, ScalarExpr, Stmt, ValueType, Var,
+    EnumId, FuncDef, FuncId, GlobalId, LocalId, ParamSlot, RecordDef, RecordField, RecordId,
+    ScalarExpr, Stmt, ValueType, Var,
 };
 pub use refusal::Refusal;
 
@@ -129,6 +130,58 @@ mod tests {
         assert!(matches!(
             check(b"enum Light { Red, Green }\nconst x: Light = Ligh.Red;\nprint_line(x);\n"),
             Err(Refusal::UnknownName { name, .. }) if name == "Ligh"
+        ));
+    }
+
+    #[test]
+    fn checks_nested_records_updates_and_refusals() {
+        let check = |src: &[u8]| run(&parse::run(&kava_lex::run(src).unwrap()).unwrap());
+        let ok = check(
+            b"record Vec2 { x: f64, y: f64 }\n\
+              record Seg { a: Vec2, b: Vec2, label: string }\n\
+              function shift(v: Vec2, dx: f64): Vec2 {\n\
+                return Vec2 { ...v, x: v.x + dx };\n\
+              }\n\
+              const s: Seg = Seg { a: Vec2 { x: 1.5, y: 2.5 }, b: shift(Vec2 { x: 0.0, y: 1.0 }, 3.0), label: \"ok\" };\n\
+              if (s.a == s.b) {\n\
+                print_line(s.label.length);\n\
+              }\n\
+              print_line(s.b.x);\n",
+        )
+        .unwrap();
+        assert_eq!(ok.records.len(), 2);
+
+        assert!(matches!(
+            check(b"record A { a: A }\nprint_line(1);\n"),
+            Err(Refusal::CyclicRecord { .. })
+        ));
+        assert!(matches!(
+            check(b"record A { x: i64, x: i64 }\nprint_line(1);\n"),
+            Err(Refusal::DuplicateField { .. })
+        ));
+        assert!(matches!(
+            check(b"record A { x: i64, y: i64 }\nconst a: A = A { x: 1 };\nprint_line(a.x);\n"),
+            Err(Refusal::MissingField { .. })
+        ));
+        assert!(matches!(
+            check(b"record A { x: i64 }\nconst a: A = A { x: 1 };\nprint_line(a);\n"),
+            Err(Refusal::PrintRecord { .. })
+        ));
+        assert!(matches!(
+            check(b"record A { x: i64 }\nconst a: A = A { x: 1 };\nprint_line(to_string(a));\n"),
+            Err(Refusal::ToStringRecord { .. })
+        ));
+        assert!(matches!(
+            check(b"record A { x: i64 }\nconst xs: A[] = [];\nprint_line(xs.length);\n"),
+            Err(Refusal::RecordArrayNotSupported { .. })
+        ));
+        assert!(matches!(
+            check(b"record A { x: i64 }\nconst a: A = A { x: 1 };\nexpect a == a;\n"),
+            Err(Refusal::ExpectOnRecord { .. })
+        ));
+        assert!(matches!(
+            check(b"print_line((1).x);\n"),
+            Err(Refusal::FieldOnNonRecord { .. })
         ));
     }
 }

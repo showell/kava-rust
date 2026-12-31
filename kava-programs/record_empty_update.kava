@@ -1,0 +1,4 @@
+record Vec2 { x: f64, y: f64 }
+const a: Vec2 = Vec2 { x: 1.0, y: 2.0 };
+const b: Vec2 = Vec2 { ...a };
+print_line(b.x);

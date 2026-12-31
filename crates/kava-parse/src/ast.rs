@@ -67,11 +67,17 @@ pub enum Expr {
         index: Box<Expr>,
         at: Position,
     },
-    Member {
-        base: String,
-        base_at: Position,
+    Field {
+        base: Box<Expr>,
         member: String,
         member_at: Position,
+        at: Position,
+    },
+    RecordLit {
+        name: String,
+        name_at: Position,
+        base: Option<Box<Expr>>,
+        fields: Vec<(String, Position, Expr)>,
         at: Position,
     },
 }
@@ -98,6 +104,20 @@ pub struct EnumDef {
     pub name: String,
     pub name_at: Position,
     pub variants: Vec<(String, Position)>,
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
+pub struct RecordFieldDef {
+    pub name: String,
+    pub name_at: Position,
+    pub ty: TypeName,
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
+pub struct RecordDef {
+    pub name: String,
+    pub name_at: Position,
+    pub fields: Vec<RecordFieldDef>,
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -195,6 +215,7 @@ pub enum Stmt {
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum TopItem {
     Enum(EnumDef),
+    Record(RecordDef),
     Func(FuncDef),
     Stmt(Stmt),
 }
@@ -213,6 +234,10 @@ pub enum Refusal {
     DoubleNegation { at: Position },
     DoubleNot { at: Position },
     SubtractNegation { at: Position },
+    EmptyRecord { at: Position },
+    EmptyRecordUpdate { at: Position },
+    ArrayFieldInRecord { at: Position },
+    ImmutableRecordField { at: Position },
 }
 
 impl Refusal {
@@ -244,6 +269,22 @@ impl Refusal {
             ),
             Refusal::SubtractNegation { at } => format!(
                 "kava: refused: subtracting a negation (`x - -y`) is not allowed; write `x + y` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::EmptyRecord { at } => format!(
+                "kava: refused: record must declare at least one field (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::EmptyRecordUpdate { at } => format!(
+                "kava: refused: record update must override at least one field (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ArrayFieldInRecord { at } => format!(
+                "kava: refused: array fields inside records are not supported (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ImmutableRecordField { at } => format!(
+                "kava: refused: record fields are immutable; assign a new or updated record instead (line {}, column {})\n",
                 at.line, at.column
             ),
         }

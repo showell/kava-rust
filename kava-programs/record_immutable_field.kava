@@ -1,0 +1,4 @@
+record Vec2 { x: f64, y: f64 }
+let a: Vec2 = Vec2 { x: 1.0, y: 2.0 };
+a.x = 3.0;
+print_line(a.x);

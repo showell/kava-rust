@@ -234,13 +234,15 @@ Built columns (all byte-for-byte on VM, `wasmtime`, ELF64 x86-64, and `fpc`):
   `round_to_i64`, `truncate_to_i64`, `Trap::NoI64`)
 - `print(x)` (no newline), parenthesized expressions, top-level `const`
   visible inside functions, `fibonacci_bignum`, `deepest`
-- `math.kava` (`PI`, `abs`, `sin`, `cos`, `atan2`, `acos`, private `_`-prefixed names), `rocco`, `clock_face`, `clock_hands`, `limb_angles`
+- `math.kava` (`PI`, `abs`, `min`, `max`, `sin`, `cos`, `tan`, `atan`, `atan2`, `acos`, private `_`-prefixed names), `rocco`, `clock_face`, `clock_hands`, `limb_angles`, `math_tan_atan_min_max`
 - `line(x1, y1, x2, y2)` (`line_argument_order`, `clock_face_drawing`)
 - Shared 64 MiB `HEAP_BUDGET` (`trap_out_of_memory_past_the_heap_budget`)
 - Short-circuit compound conditions (`and`, `or`, `not` in `if`/`while`/`?:`, NaN-safe `not`, no `bool` value type — **lean**, not a rigid rule; `logical_conditions`, `and_word`, `or_word`, `not_word`)
 - Simple `enum`s (`Enum.Variant`, exhaustive `match`, `Enum[]`, `==`/`!=`, `print`/`print_line`, `expect`, `.kvm` v13; `enums`, `enum_expect_fail`, 8 refusal tests)
 - Immutable `string`s + canvas builtins (`string`, `string[]`, `+` concat, `to_string(...)`, `.length`, `==`/`!=`, `print`/`print_line`/`expect`, `background(color)`, `stroke(color, width)`, shared `HEAP_BUDGET` `STRING_HEADER_BYTES + len` accounting, `.kvm` v15; `fractal_tree`, `turtle_spiral`, `strings`, `string_expect_fail`, `trap_string_out_of_memory`, 10 refusal tests)
-- Full refusal corpus (**253 `.refused`** programs with `kava-rust` diagnostics)
+- `xmas_card/v4` core geometry/camera/SAT suite (`xmas_limb_ik`, `xmas_spine_walk`, `xmas_camera_tripod`, `xmas_camera_projection`, `xmas_sat_cover_order`, `xmas_robot_wireframe`)
+- **Stage 1 Immutable Value Records** (`record Name { field: Type, ... }`, flat & nested acyclic records up to 64 leaves, nominal literals, chained `.field` reads, `{ ...base, field: val }` functional updates, structural `==`/`!=`, scalarization in `kava-lower` + multi-value returns `ret_tys` / `CallMulti` across all 4 targets, `.kvm` v16; `records`, `xmas_records_camera`, 15 refusal tests)
+- Full refusal corpus (**268 `.refused`** programs with `kava-rust` diagnostics)
 
 Completed phases:
 - **Phase 4 (`aad7ee2`):** basic-block CFG + typed `FrameSlot`/`FrameLayout` in `kava-x86`.
@@ -267,6 +269,8 @@ Tracked queued items / deferred tech debt:
 - `kava-pascal` currently ignores `BoundsCheck::Proven`, `OverflowCheck::{Proven,NonNegDiv}`, and `LoopFacts` (deferred intentionally to avoid unnecessary `expected-pascal/` churn).
 - **Roc benchmark fairness audit (done):** documented in Section 4 above — when we add Records to Kava, race `rocco` against *both* `roc` no-records (plain crash + const `nodes`/`points`) and idiomatic `roc` with records (`687 ms`), and compare `fibonacci_bignum` against `roc` `List.with_capacity` + `.append` (`19.3 s`).
 
+- **Phase 16 (Stage 1 Immutable Value Records):** added flat & nested acyclic immutable value `record`s (`record Name { ... }`, `{ ...base, ... }` functional updates, chained `.field` reads, structural `==`/`!=` with IEEE NaN safety, `MAX_RECORD_LEAVES = 64`), complete recursive scalarization in `kava-lower` + multi-value returns (`ret_tys`, `Stmt::CallMulti`, `Stmt::Return(Vec<ValueId>)`) across VM (`.kvm` v16), Wasm (native multi-value signatures), x86-64 (hidden `ret_ptr` pushed first + downward scratch buffer + multi-def/dead-def interference), and Pascal (`var r0..: Int64` procedures, 0 churn on existing `.pas` goldens), verified across **474 programs** including `records`, `xmas_records_camera`, and 15 refusal tests.
+
 Next sequence:
-1. Pause `kava-rust` feature work to assist Claude on OCaml `kava` as requested.
-2. Records (staged: primitives → records of arrays ↔ arrays of records) and re-racing `rocco` against both fair Roc twins.
+1. Stage 2 Records (`Record[]` — SoA lowering in `kava-lower` vs AoS) and re-racing `rocco` with records against both fair Roc twins.
+2. Porting larger `xmas_card/v4` animation modules cleanly with records.

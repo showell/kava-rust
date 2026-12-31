@@ -17,7 +17,9 @@ fn collect_escaping_handles_in_stmts(
             Stmt::Def(v, Op::ArrayHandle(ArrayRef::Global(g))) => {
                 handle_of.entry(*v).or_default().insert(*g);
             }
-            Stmt::Def(_, Op::Call { args, .. }) | Stmt::CallVoid { args, .. } => {
+            Stmt::Def(_, Op::Call { args, .. })
+            | Stmt::CallVoid { args, .. }
+            | Stmt::CallMulti { args, .. } => {
                 for arg in args {
                     if let LowerArg::ArrayHandle(v) = arg {
                         if let Some(gs) = handle_of.get(v) {
@@ -214,7 +216,9 @@ fn collect_mutations(stmts: &[Stmt], out: &mut Mutations) {
                 }
                 ArrayRef::Param(_) => out.writes_param_array = true,
             },
-            Stmt::Def(_, Op::Call { .. }) | Stmt::CallVoid { .. } => {
+            Stmt::Def(_, Op::Call { .. })
+            | Stmt::CallVoid { .. }
+            | Stmt::CallMulti { .. } => {
                 out.has_call = true;
             }
             Stmt::IfElse {
@@ -615,12 +619,24 @@ fn simplify_block(
                 var_vals.insert(var, resolved);
                 out.push(Stmt::StoreVar(var, resolved));
             }
-            Stmt::Return(opt) => out.push(Stmt::Return(opt.map(|v| resolve(aliases, v)))),
+            Stmt::Return(vals) => out.push(Stmt::Return(
+                vals.into_iter().map(|v| resolve(aliases, v)).collect(),
+            )),
             Stmt::CallVoid { func, mut args } => {
                 rewrite_args(&mut args, aliases);
                 var_vals.retain(|var, _| matches!(var, Var::Local(_)));
                 known_elems.clear();
                 out.push(Stmt::CallVoid { func, args });
+            }
+            Stmt::CallMulti {
+                dsts,
+                func,
+                mut args,
+            } => {
+                rewrite_args(&mut args, aliases);
+                var_vals.retain(|var, _| matches!(var, Var::Local(_)));
+                known_elems.clear();
+                out.push(Stmt::CallMulti { dsts, func, args });
             }
             Stmt::Print {
                 fmt,
@@ -789,7 +805,7 @@ mod tests {
             params: vec![crate::ParamSlot::Scalar(x_local)],
             local_types: vec![f64_ty],
             array_param_count: 0,
-            ret_ty: Some(f64_ty),
+            ret_tys: vec![f64_ty],
             value_types: vec![f64_ty, i64_ty, i64_ty, i64_ty, f64_ty, f64_ty, f64_ty],
             body: vec![
                 Stmt::Def(v0, Op::LoadVar(Var::Local(x_local))),
@@ -845,7 +861,7 @@ mod tests {
                         right: v5,
                     },
                 ),
-                Stmt::Return(Some(v6)),
+                Stmt::Return(vec![v6]),
             ],
         };
         let m0 = ValueId::from_index(0);

@@ -184,8 +184,13 @@ pub enum Stmt {
         column: usize,
     },
     StoreVar(Var, ValueId),
-    Return(Option<ValueId>),
+    Return(Vec<ValueId>),
     CallVoid {
+        func: FuncId,
+        args: Vec<LowerArg>,
+    },
+    CallMulti {
+        dsts: Vec<ValueId>,
         func: FuncId,
         args: Vec<LowerArg>,
     },
@@ -214,7 +219,7 @@ pub struct LowerFunc {
     pub params: Vec<ParamSlot>,
     pub local_types: Vec<ScalarType>,
     pub array_param_count: usize,
-    pub ret_ty: Option<ScalarType>,
+    pub ret_tys: Vec<ScalarType>,
     pub value_types: Vec<ScalarType>,
     pub body: Vec<Stmt>,
 }
@@ -283,6 +288,7 @@ pub(crate) fn visit_stmts(stmts: &[Stmt], f: &mut impl FnMut(&Stmt)) {
             | Stmt::StoreVar(_, _)
             | Stmt::Return(_)
             | Stmt::CallVoid { .. }
+            | Stmt::CallMulti { .. }
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::Background { .. }
@@ -292,7 +298,7 @@ pub(crate) fn visit_stmts(stmts: &[Stmt], f: &mut impl FnMut(&Stmt)) {
 }
 
 /// Collects every `Var` written by `Stmt::StoreVar` anywhere inside `stmts`,
-/// and sets `*has_call = true` if any `Op::Call` or `Stmt::CallVoid` appears.
+/// and sets `*has_call = true` if any `Op::Call`, `Stmt::CallVoid`, or `Stmt::CallMulti` appears.
 pub(crate) fn collect_mutations(
     stmts: &[Stmt],
     mutated: &mut BTreeSet<Var>,
@@ -302,7 +308,7 @@ pub(crate) fn collect_mutations(
         Stmt::StoreVar(v, _) => {
             mutated.insert(*v);
         }
-        Stmt::Def(_, Op::Call { .. }) | Stmt::CallVoid { .. } => {
+        Stmt::Def(_, Op::Call { .. }) | Stmt::CallVoid { .. } | Stmt::CallMulti { .. } => {
             *has_call = true;
         }
         _ => {}

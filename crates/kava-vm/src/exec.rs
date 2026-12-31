@@ -19,7 +19,7 @@ enum Stop {
     Trap(Trap),
     ExpectFailed(String),
     Broken(String),
-    Returned(Option<u64>),
+    Returned(Vec<u64>),
 }
 
 struct State<'a> {
@@ -168,7 +168,7 @@ fn eval_call(
     func_id: FuncId,
     args: &[LowerArg],
     caller: &Frame<'_>,
-) -> Result<Option<u64>, Stop> {
+) -> Result<Vec<u64>, Stop> {
     let next_depth = caller.depth + 1;
     if next_depth > DEPTH_LIMIT {
         return Err(Stop::Trap(Trap::CallTooDeep));
@@ -199,8 +199,12 @@ fn eval_call(
         depth: next_depth,
     };
     match exec_stmts(st, &func.body, &mut callee_frame) {
-        Ok(()) => Ok(None),
-        Err(Stop::Returned(val)) => Ok(val),
+        Ok(()) if func.ret_tys.is_empty() => Ok(Vec::new()),
+        Ok(()) => Err(Stop::Broken(format!(
+            "non-void function {} fell off end without returning",
+            func_id.index()
+        ))),
+        Err(Stop::Returned(vals)) => Ok(vals),
         Err(other) => Err(other),
     }
 }
@@ -320,7 +324,10 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                         st.arrays[resolve_array(*array, frame.array_params)].len() as u64
                     }
                     Op::ArrayHandle(array) => resolve_array(*array, frame.array_params) as u64,
-                    Op::Call { func, args } => eval_call(st, *func, args, frame)?.unwrap_or(0),
+                    Op::Call { func, args } => {
+                        let vals = eval_call(st, *func, args, frame)?;
+                        vals.first().copied().unwrap_or(0)
+                    }
                 };
                 frame.values[val.index()] = result;
             }
@@ -432,11 +439,26 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
             Stmt::StoreVar(Var::Local(id), val) => {
                 frame.locals[id.index()] = frame.values[val.index()];
             }
-            Stmt::Return(val) => {
-                return Err(Stop::Returned(val.map(|v| frame.values[v.index()])));
+            Stmt::Return(vals) => {
+                return Err(Stop::Returned(
+                    vals.iter().map(|v| frame.values[v.index()]).collect(),
+                ));
             }
             Stmt::CallVoid { func, args } => {
                 let _ = eval_call(st, *func, args, frame)?;
+            }
+            Stmt::CallMulti { dsts, func, args } => {
+                let vals = eval_call(st, *func, args, frame)?;
+                if vals.len() != dsts.len() {
+                    return Err(Stop::Broken(format!(
+                        "multi-value call expected {} results, got {}",
+                        dsts.len(),
+                        vals.len()
+                    )));
+                }
+                for (dst, val) in dsts.iter().zip(vals) {
+                    frame.values[dst.index()] = val;
+                }
             }
             Stmt::Print {
                 fmt,

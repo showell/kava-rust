@@ -1,0 +1,2 @@
+record Bad { xs: i64[] }
+print_line(1);

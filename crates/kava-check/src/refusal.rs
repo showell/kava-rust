@@ -8,11 +8,19 @@ pub enum Refusal {
     DuplicateName { name: String, at: Position },
     DuplicateFunction { name: String, at: Position },
     DuplicateEnum { name: String, at: Position },
+    DuplicateRecord { name: String, at: Position },
     DuplicateVariant { enum_name: String, variant: String, at: Position },
+    DuplicateField { record_name: String, field: String, at: Position },
+    CyclicRecord { name: String, at: Position },
+    RecordTooLarge { name: String, leaves: usize, limit: usize, at: Position },
     TooManyVariants { enum_name: String, at: Position },
     UnknownType { name: String, at: Position },
+    NotARecord { name: String, at: Position },
     UnknownVariant { enum_name: String, variant: String, at: Position },
+    UnknownField { record_name: String, field: String, at: Position },
+    MissingField { record_name: String, field: String, at: Position },
     UnknownMember { base: String, member: String, at: Position },
+    FieldOnNonRecord { ty: String, member: String, at: Position },
     AssignToConst { name: String, at: Position },
     UnusedLet { name: String, at: Position },
     UnreachableCode { at: Position },
@@ -37,16 +45,24 @@ pub enum Refusal {
     RangeF64Bounds { at: Position },
     RangeEnumBounds { at: Position },
     RangeStringBounds { at: Position },
+    RangeRecordBounds { at: Position },
     EnumOrderedCompare { enum_name: String, at: Position },
     EnumArithmetic { enum_name: String, at: Position },
     StringOrderedCompare { at: Position },
     StringArithmetic { at: Position },
+    RecordOrderedCompare { record_name: String, at: Position },
+    RecordArithmetic { record_name: String, at: Position },
+    RecordArrayNotSupported { record_name: String, at: Position },
+    PrintRecord { record_name: String, at: Position },
+    ToStringRecord { record_name: String, at: Position },
+    ExpectOnRecord { record_name: String, at: Position },
     MatchNonEnum { at: Position },
     MatchWrongEnum { expected: String, found: String, at: Position },
     MatchDuplicateArm { enum_name: String, variant: String, at: Position },
     MatchMissingVariant { enum_name: String, variant: String, at: Position },
     ArrayWhereScalar { name: String, at: Position },
     EnumAsValue { name: String, at: Position },
+    RecordAsValue { name: String, at: Position },
     VoidAsValue { name: String, at: Position },
     NonVoidAsStatement { name: String, at: Position },
     ReturnValueInVoid { at: Position },
@@ -75,8 +91,24 @@ impl Refusal {
                 "kava: refused: enum `{name}` is already defined (line {}, column {})\n",
                 at.line, at.column
             ),
+            Refusal::DuplicateRecord { name, at } => format!(
+                "kava: refused: record `{name}` is already defined (line {}, column {})\n",
+                at.line, at.column
+            ),
             Refusal::DuplicateVariant { enum_name, variant, at } => format!(
                 "kava: refused: duplicate variant `{variant}` in enum `{enum_name}` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::DuplicateField { record_name, field, at } => format!(
+                "kava: refused: duplicate field `{field}` in record `{record_name}` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::CyclicRecord { name, at } => format!(
+                "kava: refused: record `{name}` cannot contain itself (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::RecordTooLarge { name, leaves, limit, at } => format!(
+                "kava: refused: record `{name}` has {leaves} scalar fields, exceeding the limit of {limit} (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::TooManyVariants { enum_name, at } => format!(
@@ -87,12 +119,28 @@ impl Refusal {
                 "kava: refused: unknown type `{name}` (line {}, column {})\n",
                 at.line, at.column
             ),
+            Refusal::NotARecord { name, at } => format!(
+                "kava: refused: `{name}` is not a record type (line {}, column {})\n",
+                at.line, at.column
+            ),
             Refusal::UnknownVariant { enum_name, variant, at } => format!(
                 "kava: refused: enum `{enum_name}` has no variant `{variant}` (line {}, column {})\n",
                 at.line, at.column
             ),
+            Refusal::UnknownField { record_name, field, at } => format!(
+                "kava: refused: record `{record_name}` has no field `{field}` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::MissingField { record_name, field, at } => format!(
+                "kava: refused: missing field `{field}` in `{record_name}` literal (line {}, column {})\n",
+                at.line, at.column
+            ),
             Refusal::UnknownMember { base, member, at } => format!(
                 "kava: refused: `{base}` has no member `{member}` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::FieldOnNonRecord { ty, member, at } => format!(
+                "kava: refused: `{ty}` has no field `{member}` (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::AssignToConst { name, at } => format!(
@@ -195,6 +243,10 @@ impl Refusal {
                 "kava: refused: range bounds must be integers, not string (line {}, column {})\n",
                 at.line, at.column
             ),
+            Refusal::RangeRecordBounds { at } => format!(
+                "kava: refused: range bounds must be integers, not a record (line {}, column {})\n",
+                at.line, at.column
+            ),
             Refusal::EnumOrderedCompare { enum_name, at } => format!(
                 "kava: refused: enum `{enum_name}` only supports `==` and `!=` (line {}, column {})\n",
                 at.line, at.column
@@ -209,6 +261,30 @@ impl Refusal {
             ),
             Refusal::StringArithmetic { at } => format!(
                 "kava: refused: arithmetic is not defined for string (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::RecordOrderedCompare { record_name, at } => format!(
+                "kava: refused: record `{record_name}` only supports `==` and `!=` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::RecordArithmetic { record_name, at } => format!(
+                "kava: refused: arithmetic is not defined for record `{record_name}` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::RecordArrayNotSupported { record_name, at } => format!(
+                "kava: refused: arrays of record `{record_name}` are not supported yet (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::PrintRecord { record_name, at } => format!(
+                "kava: refused: cannot print record `{record_name}` directly; print its fields instead (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ToStringRecord { record_name, at } => format!(
+                "kava: refused: cannot convert record `{record_name}` to string directly (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ExpectOnRecord { record_name, at } => format!(
+                "kava: refused: `expect` does not support record `{record_name}` directly; compare its fields or use `if` (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::MatchNonEnum { at } => format!(
@@ -233,6 +309,10 @@ impl Refusal {
             ),
             Refusal::EnumAsValue { name, at } => format!(
                 "kava: refused: enum `{name}` cannot be used as a value; write `{name}.Variant` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::RecordAsValue { name, at } => format!(
+                "kava: refused: record `{name}` cannot be used as a value; construct it with `{name} {{ ... }}` (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::VoidAsValue { name, at } => format!(

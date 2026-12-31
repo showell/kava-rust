@@ -1,0 +1,3 @@
+record Vec2 { x: f64, y: f64 }
+const xs: Vec2[] = [];
+print_line(xs.length);

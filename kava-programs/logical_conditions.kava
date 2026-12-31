@@ -6,7 +6,7 @@ function emit(n: i64): void {
   print_line(n);
 }
 
-function record(tag: i64): i64 {
+function trace(tag: i64): i64 {
   log.push(tag);
   return tag;
 }
@@ -51,16 +51,16 @@ print_line(safe_or);
 
 // Short-circuit side effects: RHS function call must not run when LHS decides.
 const ONE: i64 = 1;
-if (ZERO == 1 and record(ONE) == 1) {
+if (ZERO == 1 and trace(ONE) == 1) {
   emit(999);
 }
-if (ONE == 1 or record(B) == 2) {
+if (ONE == 1 or trace(B) == 2) {
   emit(301);
 }
-if (ONE == 1 and record(C) == 3) {
+if (ONE == 1 and trace(C) == 3) {
   emit(302);
 }
-if (ZERO == 1 or record(TEN) == 10) {
+if (ZERO == 1 or trace(TEN) == 10) {
   emit(303);
 }
 print_line(log.length);

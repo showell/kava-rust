@@ -113,6 +113,11 @@ pub(crate) enum Instr {
         column: usize,
     },
     Call { dst: Option<FrameSlot>, func: FuncId, arg_slots: Vec<FrameSlot> },
+    CallMulti {
+        dsts: Vec<Option<FrameSlot>>,
+        func: FuncId,
+        arg_slots: Vec<FrameSlot>,
+    },
     CallPrint { fmt: ValueFmt, slot: FrameSlot, newline: bool },
     Line {
         x1: FrameSlot,
@@ -156,6 +161,7 @@ impl Instr {
             | Instr::ArraySet { .. }
             | Instr::ArrayPush { .. }
             | Instr::Expect { .. }
+            | Instr::CallMulti { .. }
             | Instr::CallPrint { .. }
             | Instr::Line { .. }
             | Instr::Background { .. }
@@ -195,10 +201,27 @@ impl Instr {
             | Instr::ArraySet { .. }
             | Instr::ArrayPush { .. }
             | Instr::Expect { .. }
+            | Instr::CallMulti { .. }
             | Instr::CallPrint { .. }
             | Instr::Line { .. }
             | Instr::Background { .. }
             | Instr::Stroke { .. } => false,
+        }
+    }
+
+    /// Calls `f(slot)` for every frame slot written by `self`.
+    pub(crate) fn visit_defs(&self, mut f: impl FnMut(FrameSlot)) {
+        match self {
+            Instr::CallMulti { dsts, .. } => {
+                for slot in dsts.iter().flatten() {
+                    f(*slot);
+                }
+            }
+            _ => {
+                if let Some(d) = self.dst() {
+                    f(d);
+                }
+            }
         }
     }
 
@@ -303,7 +326,7 @@ impl Instr {
                 f(*idx);
                 f(*val);
             }
-            Instr::Call { arg_slots, .. } => {
+            Instr::Call { arg_slots, .. } | Instr::CallMulti { arg_slots, .. } => {
                 for &s in arg_slots {
                     f(s);
                 }
@@ -379,7 +402,7 @@ impl Instr {
                 on_slot(idx);
                 on_slot(val);
             }
-            Instr::Call { arg_slots, .. } => {
+            Instr::Call { arg_slots, .. } | Instr::CallMulti { arg_slots, .. } => {
                 for s in arg_slots {
                     on_slot(s);
                 }
@@ -431,6 +454,7 @@ pub(crate) enum Term {
         else_block: BlockId,
     },
     Return(Option<FrameSlot>),
+    ReturnMulti(Vec<FrameSlot>),
     Exit,
 }
 
@@ -453,6 +477,11 @@ impl Term {
                 f(*rhs);
             }
             Term::Return(Some(s)) => f(*s),
+            Term::ReturnMulti(slots) => {
+                for &s in slots {
+                    f(s);
+                }
+            }
         }
     }
 
@@ -476,6 +505,11 @@ impl Term {
                 on_slot(rhs);
             }
             Term::Return(Some(s)) => on_slot(s),
+            Term::ReturnMulti(slots) => {
+                for s in slots {
+                    on_slot(s);
+                }
+            }
         }
     }
 }
@@ -502,6 +536,6 @@ pub(crate) struct Program {
     pub(crate) global_count: usize,
     pub(crate) array_count: usize,
     pub(crate) funcs: Vec<Func>,
-    pub(crate) main_frame_bytes: u32,
+    pub(crate) main_layout: FrameLayout,
     pub(crate) main_blocks: PrimaryMap<BlockId, Block>,
 }

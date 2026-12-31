@@ -1,0 +1,1 @@
+kava: refused: record `Vec2` only supports `==` and `!=` (line 3, column 7)

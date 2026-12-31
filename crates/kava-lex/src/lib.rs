@@ -36,6 +36,7 @@ pub enum Punctuation {
     OpenBracket,
     CloseBracket,
     Dot,
+    DotDotDot,
 }
 
 impl Punctuation {
@@ -65,6 +66,7 @@ impl Punctuation {
             Punctuation::OpenBracket => "[",
             Punctuation::CloseBracket => "]",
             Punctuation::Dot => ".",
+            Punctuation::DotDotDot => "...",
         }
     }
 }
@@ -135,6 +137,7 @@ pub enum Kind {
     Const,
     Function,
     Enum,
+    Record,
     Match,
     Return,
     While,
@@ -180,6 +183,7 @@ impl Kind {
             Kind::Const => "const".to_owned(),
             Kind::Function => "function".to_owned(),
             Kind::Enum => "enum".to_owned(),
+            Kind::Record => "record".to_owned(),
             Kind::Match => "match".to_owned(),
             Kind::Return => "return".to_owned(),
             Kind::While => "while".to_owned(),
@@ -218,6 +222,7 @@ pub struct Tokens {
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum Refusal {
     UnexpectedCharacter(u8, Position),
+    UnexpectedDoubleDot(Position),
     IntegerTooLarge(Position),
     LeadingZero(Position),
     F64TooLarge(Position),
@@ -251,6 +256,10 @@ impl Refusal {
         match self {
             Refusal::UnexpectedCharacter(b, at) => refused_at(
                 &format!("the character `{}` is not in kava", ocaml_char_escaped(b)),
+                at,
+            ),
+            Refusal::UnexpectedDoubleDot(at) => refused_at(
+                "unexpected `..`; use `...` for record update or `.` for field access",
                 at,
             ),
             Refusal::IntegerTooLarge(at) => refused_at(
@@ -315,6 +324,7 @@ fn word(spelling: &[u8]) -> Kind {
         b"const" => Kind::Const,
         b"function" => Kind::Function,
         b"enum" => Kind::Enum,
+        b"record" => Kind::Record,
         b"match" => Kind::Match,
         b"return" => Kind::Return,
         b"while" => Kind::While,
@@ -497,6 +507,18 @@ pub fn run(source: &[u8]) -> Result<Tokens, Refusal> {
                 tokens.push(Token { kind: Kind::Punctuation(Punctuation::CloseBracket), at });
                 i += 1;
                 column += 1;
+            }
+            (b'.', Some(b'.')) => {
+                if source.get(i + 2).copied() == Some(b'.') {
+                    tokens.push(Token {
+                        kind: Kind::Punctuation(Punctuation::DotDotDot),
+                        at,
+                    });
+                    i += 3;
+                    column += 3;
+                } else {
+                    return Err(Refusal::UnexpectedDoubleDot(at));
+                }
             }
             (b'.', _) => {
                 tokens.push(Token { kind: Kind::Punctuation(Punctuation::Dot), at });

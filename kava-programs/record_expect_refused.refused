@@ -1,0 +1,1 @@
+kava: refused: `expect` does not support record `Vec2` directly; compare its fields or use `if` (line 3, column 1)

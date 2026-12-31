@@ -15,7 +15,7 @@ use crate::elf::{array_header_vaddr, global_vaddr, HEAP_USED_VADDR};
 use crate::encode::{Cc, CodeBuf};
 use crate::f64;
 use crate::ir::{Block, BlockId, Instr, Rhs, Term};
-use crate::regs::{FrameSlot, Gpr, RegAlloc, XmmReg};
+use crate::regs::{FrameLayout, FrameSlot, Gpr, RegAlloc, XmmReg};
 
 /// Block-local register & EFLAGS cache maintained while emitting a basic block.
 /// Centralizing updates prevents missed invalidations across instruction arms.
@@ -216,12 +216,12 @@ pub(crate) fn emit_write_literal(
 fn emit_instrs(
     buf: &mut CodeBuf,
     instrs: &[Instr],
-    arr_base_slot: FrameSlot,
+    layout: FrameLayout,
     alloc: &RegAlloc,
     ctx: &mut EmitCtx<'_>,
 ) -> BlockState {
     let oob_label = ctx.trap_labels[Trap::IndexOutOfBounds.index()];
-    let arr_base = arr_base_slot.offset_bytes();
+    let arr_base = layout.arr_base_slot().offset_bytes();
     let mut st = BlockState::default();
     for instr in instrs {
         match instr {
@@ -843,6 +843,42 @@ fn emit_instrs(
                     st.set_rax(d);
                 }
             }
+            Instr::CallMulti {
+                dsts,
+                func,
+                arg_slots,
+            } => {
+                let ret_disp = layout.ret_buf_disp();
+                // Push hidden return-buffer pointer FIRST so existing params stay at
+                // `[rbp + 16 + (n_params - 1 - p) * 8]` and ret_ptr sits at
+                // `[rbp + 16 + n_params * 8]`.
+                buf.lea_r_rbp(Gpr::Rax, ret_disp);
+                buf.push_r(Gpr::Rax);
+                for slot in arg_slots {
+                    if let Some(reg) = alloc.home_of(*slot) {
+                        buf.push_r(reg.gpr());
+                    } else if let Some(xr) = alloc.xmm_of(*slot) {
+                        buf.movq_r_xmm(Gpr::Rax, xr);
+                        buf.push_r(Gpr::Rax);
+                    } else {
+                        let disp = -i32::try_from(slot.offset_bytes()).expect("slot fits i32");
+                        buf.emit_bytes(&[0xff, 0xb5]); // push qword [rbp - slot]
+                        buf.emit_bytes(&disp.to_le_bytes());
+                    }
+                }
+                buf.call(ctx.func_labels[func.index()]);
+                let bytes = u32::try_from((arg_slots.len() + 1) * 8).expect("arg bytes fit u32");
+                buf.emit_bytes(&[0x48, 0x81, 0xc4]); // add rsp, bytes
+                buf.emit_u32(bytes);
+                st.clobber_all();
+                for (i, dst_opt) in dsts.iter().enumerate() {
+                    if let Some(d) = *dst_opt {
+                        let elem_disp = ret_disp + i32::try_from(i * 8).expect("ret disp fits i32");
+                        buf.mov_r_mbase(Gpr::Rax, Gpr::Rbp, elem_disp);
+                        emit_store_rax(buf, d, alloc);
+                    }
+                }
+            }
             Instr::CallPrint { fmt, slot, newline } => {
                 emit_print_value(buf, *fmt, *slot, 1, *newline, alloc, &st, ctx);
                 st.clobber_all();
@@ -905,10 +941,12 @@ fn emit_instrs(
 pub(crate) fn emit_blocks(
     buf: &mut CodeBuf,
     blocks: &PrimaryMap<BlockId, Block>,
-    arr_base_slot: FrameSlot,
+    layout: FrameLayout,
+    n_params: usize,
     alloc: &RegAlloc,
     ctx: &mut EmitCtx<'_>,
 ) {
+    let arr_base_slot = layout.arr_base_slot();
     let labels: Vec<usize> = (0..blocks.len()).map(|_| buf.new_label()).collect();
     let count = blocks.len();
     let mut loop_end: Vec<Option<usize>> = vec![None; count];
@@ -930,7 +968,7 @@ pub(crate) fn emit_blocks(
             }
         }
         buf.bind_label(labels[id.index()]);
-        let st = emit_instrs(buf, &block.instrs, arr_base_slot, alloc, ctx);
+        let st = emit_instrs(buf, &block.instrs, layout, alloc, ctx);
         match &block.term {
             Term::Jump(target) => {
                 if next != Some(*target) {
@@ -1015,6 +1053,23 @@ pub(crate) fn emit_blocks(
                     if st.rax_if_holds(*s).is_none() {
                         emit_load_rax(buf, *s, alloc);
                     }
+                }
+                for &reg in alloc.used_regs().iter().rev() {
+                    buf.pop_r(reg.gpr());
+                }
+                buf.mov_rr(Gpr::Rsp, Gpr::Rbp);
+                buf.pop_r(Gpr::Rbp);
+                buf.emit_bytes(&[0x49, 0xff, 0xcf]); // dec r15
+                buf.emit_bytes(&[0xc3]); // ret
+            }
+            Term::ReturnMulti(slots) => {
+                let ret_ptr_off =
+                    i32::try_from(16 + n_params * 8).expect("ret_ptr offset fits i32");
+                buf.mov_r_mbase(Gpr::Rbx, Gpr::Rbp, ret_ptr_off);
+                for (i, &s) in slots.iter().enumerate() {
+                    emit_load_rax(buf, s, alloc);
+                    let disp = i32::try_from(i * 8).expect("ret elem disp fits i32");
+                    buf.mov_mbase_r(Gpr::Rbx, disp, Gpr::Rax);
                 }
                 for &reg in alloc.used_regs().iter().rev() {
                     buf.pop_r(reg.gpr());

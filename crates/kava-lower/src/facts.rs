@@ -162,7 +162,10 @@ fn summarize_loop(cond_stmts: &[Stmt], body: &[Stmt]) -> Option<(Vec<LoopArrayUs
                 *entry = true;
             }
         }
-        Stmt::InitArray { .. } | Stmt::ArrayPush { .. } | Stmt::CallVoid { .. } => {
+        Stmt::InitArray { .. }
+        | Stmt::ArrayPush { .. }
+        | Stmt::CallVoid { .. }
+        | Stmt::CallMulti { .. } => {
             can_grow = true;
             pure_body = false;
         }
@@ -496,7 +499,7 @@ fn analyze_stmts(stmts: &mut [Stmt], value_types: &[ScalarType], state: &mut Bou
                     *bounds = BoundsCheck::Proven;
                 }
             }
-            Stmt::CallVoid { .. } => {
+            Stmt::CallVoid { .. } | Stmt::CallMulti { .. } => {
                 state.invalidate_globals();
             }
             Stmt::IfElse {

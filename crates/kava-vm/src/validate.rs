@@ -46,8 +46,8 @@ struct ValidateCtx<'a> {
     local_types: &'a [ScalarType],
     value_types: &'a [ScalarType],
     funcs: &'a [LowerFunc],
-    /// `None` in `main` (returns forbidden); `Some(ret_ty)` inside a function.
-    func_ret_ty: Option<Option<ScalarType>>,
+    /// `None` in `main` (returns forbidden); `Some(ret_tys)` inside a function.
+    func_ret_tys: Option<&'a [ScalarType]>,
     at_byte: usize,
 }
 
@@ -99,17 +99,16 @@ impl ValidateCtx<'_> {
         &self,
         func: FuncId,
         args: &[LowerArg],
-        dst: Option<ValueId>,
+        dsts: &[ValueId],
     ) -> Result<(), DecodeError> {
         let f = &self.funcs[func.index()];
-        match (dst, f.ret_ty) {
-            (Some(v), Some(rt)) => {
-                if !can_assign(rt, self.val_ty(v)) {
-                    return Err(self.err());
-                }
+        if dsts.len() != f.ret_tys.len() {
+            return Err(self.err());
+        }
+        for (&d, &rt) in dsts.iter().zip(&f.ret_tys) {
+            if !can_assign(rt, self.val_ty(d)) {
+                return Err(self.err());
             }
-            (None, None) => {}
-            _ => return Err(self.err()),
         }
         if args.len() != f.params.len() {
             return Err(self.err());
@@ -219,7 +218,7 @@ impl ValidateCtx<'_> {
                             return Err(self.err());
                         }
                     }
-                    Op::Call { func, args } => self.check_call(*func, args, Some(*v))?,
+                    Op::Call { func, args } => self.check_call(*func, args, &[*v])?,
                 },
                 Stmt::InitArray {
                     elem_ty, elements, ..
@@ -297,12 +296,21 @@ impl ValidateCtx<'_> {
                 Stmt::StoreVar(var, val) => {
                     self.check_val(*val, self.var_ty(*var))?;
                 }
-                Stmt::Return(val) => match (self.func_ret_ty, *val) {
-                    (Some(Some(rt)), Some(v)) => self.check_val(v, rt)?,
-                    (Some(None), None) => {}
+                Stmt::Return(vals) => match self.func_ret_tys {
+                    Some(ret_tys) if vals.len() == ret_tys.len() => {
+                        for (&v, &rt) in vals.iter().zip(ret_tys) {
+                            self.check_val(v, rt)?;
+                        }
+                    }
                     _ => return Err(self.err()),
                 },
-                Stmt::CallVoid { func, args } => self.check_call(*func, args, None)?,
+                Stmt::CallVoid { func, args } => self.check_call(*func, args, &[])?,
+                Stmt::CallMulti { dsts, func, args } => {
+                    if dsts.len() < 2 {
+                        return Err(self.err());
+                    }
+                    self.check_call(*func, args, dsts)?;
+                }
                 Stmt::Print { fmt, value, .. } => {
                     if *fmt == ValueFmt::String {
                         if self.val_ty(*value) != u64_ty {
@@ -342,7 +350,7 @@ pub(crate) fn validate_program(program: &LowerProgram, at_byte: usize) -> Result
             local_types: &func.local_types,
             value_types: &func.value_types,
             funcs: &program.funcs,
-            func_ret_ty: Some(func.ret_ty),
+            func_ret_tys: Some(&func.ret_tys),
             at_byte,
         };
         vctx.validate_stmts(&func.body)?;
@@ -353,7 +361,7 @@ pub(crate) fn validate_program(program: &LowerProgram, at_byte: usize) -> Result
         local_types: &[],
         value_types: &program.main_value_types,
         funcs: &program.funcs,
-        func_ret_ty: None,
+        func_ret_tys: None,
         at_byte,
     };
     main_vctx.validate_stmts(&program.stmts)

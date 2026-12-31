@@ -4,7 +4,9 @@ use kava_lex::Position;
 use kava_parse as parse;
 use kava_vocab::{BinOp, F64Op, IntegerType, PrimaryMap, ScalarType};
 
-use crate::ir::{ArrayRef, EnumDef, EnumId, FuncId, GlobalId, LocalId, ValueType, Var};
+use crate::ir::{
+    ArrayRef, EnumDef, EnumId, FuncId, GlobalId, LocalId, RecordDef, RecordId, ValueType, Var,
+};
 use crate::refusal::Refusal;
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
@@ -65,6 +67,8 @@ pub(crate) struct ExprEnv<'a> {
     pub(crate) funcs: &'a BTreeMap<String, FuncSig>,
     pub(crate) enums: &'a BTreeMap<String, EnumId>,
     pub(crate) enum_defs: &'a PrimaryMap<EnumId, EnumDef>,
+    pub(crate) records: &'a BTreeMap<String, RecordId>,
+    pub(crate) record_defs: &'a PrimaryMap<RecordId, RecordDef>,
     pub(crate) vars: &'a BTreeMap<String, VarInfo>,
     pub(crate) arrays: &'a BTreeMap<String, ArrayInfo>,
 }
@@ -84,6 +88,7 @@ impl ExprEnv<'_> {
         match ty {
             ValueType::Scalar(s) => s.as_str().to_owned(),
             ValueType::Enum(id) => self.enum_defs.get(id).name.clone(),
+            ValueType::Record(id) => self.record_defs.get(id).name.clone(),
             ValueType::String => "string".to_owned(),
         }
     }
@@ -92,15 +97,18 @@ impl ExprEnv<'_> {
         match ty {
             parse::TypeName::Scalar(s) => Ok(ValueType::Scalar(*s)),
             parse::TypeName::String => Ok(ValueType::String),
-            parse::TypeName::Named(name, at) => self
-                .enums
-                .get(name)
-                .copied()
-                .map(ValueType::Enum)
-                .ok_or_else(|| Refusal::UnknownType {
-                    name: name.clone(),
-                    at: *at,
-                }),
+            parse::TypeName::Named(name, at) => {
+                if let Some(&id) = self.enums.get(name) {
+                    Ok(ValueType::Enum(id))
+                } else if let Some(&id) = self.records.get(name) {
+                    Ok(ValueType::Record(id))
+                } else {
+                    Err(Refusal::UnknownType {
+                        name: name.clone(),
+                        at: *at,
+                    })
+                }
+            }
         }
     }
 
@@ -121,6 +129,25 @@ impl ExprEnv<'_> {
                 at,
             })?;
         Ok(u8::try_from(pos).expect("variant count <= 256"))
+    }
+
+    pub(crate) fn lookup_field(
+        &self,
+        record_id: RecordId,
+        field: &str,
+        at: Position,
+    ) -> Result<(usize, ValueType), Refusal> {
+        let def = self.record_defs.get(record_id);
+        def.fields
+            .iter()
+            .enumerate()
+            .find(|(_, f)| f.name == field)
+            .map(|(i, f)| (i, f.ty))
+            .ok_or_else(|| Refusal::UnknownField {
+                record_name: def.name.clone(),
+                field: field.to_owned(),
+                at,
+            })
     }
 }
 
@@ -149,7 +176,8 @@ pub(crate) fn expr_pos(expr: &parse::Expr) -> Position {
         | parse::Expr::Ternary { at, .. }
         | parse::Expr::Call { name_at: at, .. }
         | parse::Expr::Index { at, .. }
-        | parse::Expr::Member { at, .. } => *at,
+        | parse::Expr::Field { at, .. }
+        | parse::Expr::RecordLit { at, .. } => *at,
     }
 }
 
@@ -212,12 +240,14 @@ pub(crate) fn ensure_fresh_name(
     arrays: &BTreeMap<String, ArrayInfo>,
     funcs: &BTreeMap<String, FuncSig>,
     enums: &BTreeMap<String, EnumId>,
+    records: &BTreeMap<String, RecordId>,
     allow_lib_public: bool,
 ) -> Result<(), Refusal> {
     if vars.contains_key(name)
         || arrays.contains_key(name)
         || funcs.contains_key(name)
         || enums.contains_key(name)
+        || records.contains_key(name)
         || (!allow_lib_public && is_reserved_name(name))
     {
         return Err(Refusal::DuplicateName {

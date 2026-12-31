@@ -8,7 +8,9 @@ use crate::env::{
     ensure_fresh_name, expr_pos, ArrayInfo, Builtin, ExprEnv, Frame, FuncSig, Mutability, VarInfo,
 };
 use crate::expr::{check_args, check_bool, check_pair, check_val, infer_value_type};
-use crate::ir::{ArrayGlobalId, ArrayRef, EnumDef, EnumId, Stmt, ValueType, Var};
+use crate::ir::{
+    ArrayGlobalId, ArrayRef, EnumDef, EnumId, RecordDef, RecordId, Stmt, ValueType, Var,
+};
 use crate::refusal::Refusal;
 
 pub(crate) fn always_returns(stmts: &[Stmt]) -> bool {
@@ -83,6 +85,8 @@ pub(crate) struct CheckCtx<'a> {
     pub(crate) funcs: &'a BTreeMap<String, FuncSig>,
     pub(crate) enums: &'a BTreeMap<String, EnumId>,
     pub(crate) enum_defs: &'a PrimaryMap<EnumId, EnumDef>,
+    pub(crate) records: &'a BTreeMap<String, RecordId>,
+    pub(crate) record_defs: &'a PrimaryMap<RecordId, RecordDef>,
     pub(crate) frame: Frame<'a>,
     pub(crate) vars: &'a mut BTreeMap<String, VarInfo>,
     pub(crate) array_table: &'a mut PrimaryMap<ArrayGlobalId, ()>,
@@ -99,6 +103,8 @@ impl CheckCtx<'_> {
             funcs: self.funcs,
             enums: self.enums,
             enum_defs: self.enum_defs,
+            records: self.records,
+            record_defs: self.record_defs,
             vars: self.vars,
             arrays: self.arrays,
         }
@@ -112,6 +118,7 @@ impl CheckCtx<'_> {
             self.arrays,
             self.funcs,
             self.enums,
+            self.records,
             self.allow_lib_public,
         )
     }
@@ -157,6 +164,8 @@ impl CheckCtx<'_> {
             funcs: self.funcs,
             enums: self.enums,
             enum_defs: self.enum_defs,
+            records: self.records,
+            record_defs: self.record_defs,
             frame: self.frame.reborrow(),
             vars: &mut child_vars,
             array_table: self.array_table,
@@ -197,6 +206,12 @@ impl CheckCtx<'_> {
                     }
                     self.ensure_fresh(name, *name_at)?;
                     let ty = self.env().resolve_type(elem_ty)?;
+                    if let ValueType::Record(id) = ty {
+                        return Err(Refusal::RecordArrayNotSupported {
+                            record_name: self.record_defs.get(id).name.clone(),
+                            at: *name_at,
+                        });
+                    }
                     let mut checked_elems = Vec::with_capacity(elements.len());
                     for e in elements {
                         checked_elems.push(check_val(e, ty, self.env())?);
@@ -313,6 +328,9 @@ impl CheckCtx<'_> {
                         ValueType::String => {
                             return Err(Refusal::RangeStringBounds { at: expr_pos(lo) });
                         }
+                        ValueType::Record(_) => {
+                            return Err(Refusal::RangeRecordBounds { at: expr_pos(lo) });
+                        }
                     };
                     let cur = self.frame.mint(val_ty);
                     let loop_var = (
@@ -420,6 +438,12 @@ impl CheckCtx<'_> {
                             if !matches!(rel, Relation::Equal | Relation::NotEqual) =>
                         {
                             return Err(Refusal::StringOrderedCompare { at: *at });
+                        }
+                        ValueType::Record(id) => {
+                            return Err(Refusal::ExpectOnRecord {
+                                record_name: self.record_defs.get(id).name.clone(),
+                                at: *at,
+                            });
                         }
                         _ => {}
                     }
@@ -532,6 +556,12 @@ impl CheckCtx<'_> {
                             at: expr_pos(value),
                         }
                     })?;
+                    if let ValueType::Record(id) = ty {
+                        return Err(Refusal::PrintRecord {
+                            record_name: self.record_defs.get(id).name.clone(),
+                            at: expr_pos(value),
+                        });
+                    }
                     out.push(Stmt::Print {
                         value: check_val(value, ty, env)?,
                         newline: *newline,

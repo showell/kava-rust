@@ -27,9 +27,9 @@ mod tests {
 
     #[test]
     fn rejects_untrusted_huge_counts_without_oom() {
-        // MAGIC + VERSION(15) + enums=0 + strings=0 + globals=0 + arrays=0 + func_count=u32::MAX
+        // MAGIC + VERSION(16) + enums=0 + strings=0 + globals=0 + arrays=0 + func_count=u32::MAX
         let bad =
-            b"KRVM\x0f\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff\xff\xff";
+            b"KRVM\x10\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff\xff\xff";
         assert!(execute(bad, &mut |_| {}).is_err());
     }
 
@@ -51,11 +51,11 @@ mod tests {
                 params: vec![ParamSlot::Scalar(kava_lower::LocalId::from_index(0))],
                 local_types: vec![ScalarType::F64, ScalarType::Int(IntegerType::I32)],
                 array_param_count: 0,
-                ret_ty: Some(ScalarType::F64),
+                ret_tys: vec![ScalarType::F64],
                 value_types: vec![ScalarType::F64],
                 body: vec![
                     Stmt::Def(ValueId::from_index(0), Op::ConstBits(1.5f64.to_bits())),
-                    Stmt::Return(Some(ValueId::from_index(0))),
+                    Stmt::Return(vec![ValueId::from_index(0)]),
                 ],
             }],
             main_value_types: vec![ScalarType::Int(IntegerType::U64)],
@@ -76,7 +76,7 @@ mod tests {
 
         // 1. Tiny input claiming 1,000,000 global arrays -> rejected without allocating 24 MB.
         let mut huge_arrays = Vec::new();
-        huge_arrays.extend_from_slice(b"KRVM\x0f");
+        huge_arrays.extend_from_slice(b"KRVM\x10");
         huge_arrays.extend_from_slice(&0u32.to_le_bytes()); // enums = 0
         huge_arrays.extend_from_slice(&0u32.to_le_bytes()); // strings = 0
         huge_arrays.extend_from_slice(&0u32.to_le_bytes()); // globals = 0
@@ -94,7 +94,7 @@ mod tests {
             array_count: 0,
             funcs: vec![],
             main_value_types: vec![],
-            stmts: vec![Stmt::Return(None)],
+            stmts: vec![Stmt::Return(vec![])],
         };
         assert!(codec::decode(&emit(&bad_ret)).is_err());
 
@@ -133,11 +133,11 @@ mod tests {
                 params: vec![],
                 local_types: vec![],
                 array_param_count: 0,
-                ret_ty: Some(ScalarType::Int(IntegerType::I64)),
+                ret_tys: vec![ScalarType::Int(IntegerType::I64)],
                 value_types: vec![ScalarType::Int(IntegerType::I64)],
                 body: vec![
                     Stmt::Def(ValueId::from_index(0), Op::ConstBits((-1i64) as u64)),
-                    Stmt::Return(Some(ValueId::from_index(0))),
+                    Stmt::Return(vec![ValueId::from_index(0)]),
                 ],
             }],
             main_value_types: vec![ScalarType::Int(IntegerType::U8)],
@@ -236,7 +236,7 @@ mod tests {
 
         // 6. Invalid UTF-8 in `.kvm` string table must be rejected.
         let mut bad_utf8 = Vec::new();
-        bad_utf8.extend_from_slice(b"KRVM\x0f");
+        bad_utf8.extend_from_slice(b"KRVM\x10");
         bad_utf8.extend_from_slice(&0u32.to_le_bytes()); // enums = 0
         bad_utf8.extend_from_slice(&1u32.to_le_bytes()); // strings = 1
         bad_utf8.extend_from_slice(&2u32.to_le_bytes()); // len = 2
@@ -295,6 +295,34 @@ mod tests {
         let bytes = emit(&bad_str_print);
         assert!(matches!(
             execute(&bytes, &mut |_| {}),
+            Ok(Outcome::Broken(_))
+        ));
+
+        // Crafted `.kvm` with a non-void function falling off its body without Return must be Broken.
+        let falloff_single = LowerProgram {
+            enum_tables: vec![],
+            strings: vec![],
+            global_types: vec![],
+            array_count: 0,
+            funcs: vec![kava_lower::LowerFunc {
+                params: vec![],
+                local_types: vec![],
+                array_param_count: 0,
+                ret_tys: vec![ScalarType::Int(IntegerType::I64)],
+                value_types: vec![],
+                body: vec![],
+            }],
+            main_value_types: vec![ScalarType::Int(IntegerType::I64)],
+            stmts: vec![Stmt::Def(
+                ValueId::from_index(0),
+                Op::Call {
+                    func: kava_lower::FuncId::from_index(0),
+                    args: vec![],
+                },
+            )],
+        };
+        assert!(matches!(
+            execute(&emit(&falloff_single), &mut |_| {}),
             Ok(Outcome::Broken(_))
         ));
     }

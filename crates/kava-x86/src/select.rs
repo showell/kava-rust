@@ -126,6 +126,38 @@ pub(crate) fn select_cond(cond: &Cond, layout: FrameLayout) -> SelectedCond {
     }
 }
 
+fn max_multi_ret_in_stmts(stmts: &[Stmt]) -> usize {
+    let mut best = 0;
+    for stmt in stmts {
+        match stmt {
+            Stmt::CallMulti { dsts, .. } => best = best.max(dsts.len()),
+            Stmt::IfElse {
+                then_stmts,
+                else_stmts,
+                ..
+            }
+            | Stmt::IfStmt {
+                then_stmts,
+                else_stmts,
+                ..
+            } => {
+                best = best
+                    .max(max_multi_ret_in_stmts(then_stmts))
+                    .max(max_multi_ret_in_stmts(else_stmts));
+            }
+            Stmt::While {
+                cond_stmts, body, ..
+            } => {
+                best = best
+                    .max(max_multi_ret_in_stmts(cond_stmts))
+                    .max(max_multi_ret_in_stmts(body));
+            }
+            _ => {}
+        }
+    }
+    best
+}
+
 fn select_args(args: &[LowerArg], layout: FrameLayout) -> Vec<FrameSlot> {
     args.iter()
         .map(|arg| match arg {
@@ -522,8 +554,13 @@ pub(crate) fn select_stmts(
                     src: layout.value(*val),
                 });
             }
-            Stmt::Return(val) => {
-                b.set_term(Term::Return(val.map(|v| layout.value(v))));
+            Stmt::Return(vals) => {
+                let term = match vals.as_slice() {
+                    [] => Term::Return(None),
+                    [v] => Term::Return(Some(layout.value(*v))),
+                    many => Term::ReturnMulti(many.iter().map(|v| layout.value(*v)).collect()),
+                };
+                b.set_term(term);
                 // Any subsequent unreachable statements land in a detached block.
                 let dead = b.new_block(fallthrough_term.clone());
                 b.switch_to(dead);
@@ -531,6 +568,13 @@ pub(crate) fn select_stmts(
             Stmt::CallVoid { func, args } => {
                 b.push(Instr::Call {
                     dst: None,
+                    func: *func,
+                    arg_slots: select_args(args, layout),
+                });
+            }
+            Stmt::CallMulti { dsts, func, args } => {
+                b.push(Instr::CallMulti {
+                    dsts: dsts.iter().map(|v| Some(layout.value(*v))).collect(),
                     func: *func,
                     arg_slots: select_args(args, layout),
                 });
@@ -576,6 +620,7 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
             func.local_count(),
             func.array_param_count,
             func.value_count(),
+            max_multi_ret_in_stmts(&func.body),
         );
         let mut array_param_slots = BTreeSet::new();
         let param_slots = func
@@ -624,7 +669,10 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
         });
     }
 
-    let main_layout = FrameLayout::for_main(program.main_value_count());
+    let main_layout = FrameLayout::for_main(
+        program.main_value_count(),
+        max_multi_ret_in_stmts(&program.stmts),
+    );
     let mut main_f64_slots = BTreeSet::new();
     for (i, ty) in program.main_value_types.iter().enumerate() {
         if ty.is_f64() {
@@ -652,7 +700,7 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
         global_count: program.global_count(),
         array_count: program.array_count,
         funcs,
-        main_frame_bytes: main_layout.frame_bytes(),
+        main_layout,
         main_blocks,
     }
 }

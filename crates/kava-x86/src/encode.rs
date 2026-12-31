@@ -212,6 +212,17 @@ impl CodeBuf {
         }
     }
 
+    /// Emits 64-bit `lea dst, [rbp + disp]`.
+    pub(crate) fn lea_r_rbp(&mut self, dst: Gpr, disp: i32) {
+        let p = rex(true, dst.is_ext(), false, false);
+        if (-128..=127).contains(&disp) {
+            self.emit_bytes(&[p, 0x8d, 0x45 | (dst.low_bits() << 3), disp as u8]);
+        } else {
+            self.emit_bytes(&[p, 0x8d, 0x85 | (dst.low_bits() << 3)]);
+            self.emit_bytes(&disp.to_le_bytes());
+        }
+    }
+
     /// Emits `lea dst, [base + index * (1 << scale_bits)]` (non-RBP/R13 base, non-RSP index).
     pub(crate) fn lea_sib(&mut self, dst: Gpr, base: Gpr, index: Gpr, scale_bits: u8) {
         debug_assert!(!matches!(base, Gpr::Rbp | Gpr::R13));
@@ -393,5 +404,12 @@ mod tests {
         assert_eq!(Cc::B.jcc_op(), [0x0f, 0x82]);
         assert_eq!(Cc::Ae.jcc_op(), [0x0f, 0x83]);
         assert_eq!(Cc::A.jcc_op(), [0x0f, 0x87]);
+
+        let mut buf = CodeBuf::new();
+        buf.lea_r_rbp(Gpr::Rax, -24);
+        assert_eq!(buf.finish(), [0x48, 0x8d, 0x45, 0xe8]);
+        let mut buf = CodeBuf::new();
+        buf.lea_r_rbp(Gpr::Rax, -256);
+        assert_eq!(buf.finish(), [0x48, 0x8d, 0x85, 0x00, 0xff, 0xff, 0xff]);
     }
 }

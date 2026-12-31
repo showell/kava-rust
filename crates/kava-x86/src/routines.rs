@@ -9,7 +9,7 @@ use crate::f64;
 use crate::f64_print;
 use crate::ir::Program;
 use crate::opt::allocate_func;
-use crate::regs::{FrameSlot, Gpr, RegAlloc};
+use crate::regs::{Gpr, RegAlloc};
 
 fn emit_print_int_body(buf: &mut CodeBuf, signed: bool) {
     let no_nl = buf.new_label();
@@ -326,12 +326,13 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
     buf.mov_mbase_r(Gpr::Rcx, 0, Gpr::Rax);
     buf.mov_rr(Gpr::Rbp, Gpr::Rsp);
     buf.emit_bytes(&[0x48, 0x81, 0xec]);
-    buf.emit_u32(program.main_frame_bytes);
+    buf.emit_u32(program.main_layout.frame_bytes());
     let empty_alloc = RegAlloc::empty();
     emit_blocks(
         &mut buf,
         &program.main_blocks,
-        FrameSlot::from_index(0),
+        program.main_layout,
+        0,
         &empty_alloc,
         &mut ctx,
     );
@@ -365,7 +366,8 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
         emit_blocks(
             &mut buf,
             &func.blocks,
-            func.layout.arr_base_slot(),
+            func.layout,
+            n_params,
             &alloc,
             &mut ctx,
         );

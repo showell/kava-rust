@@ -40,7 +40,7 @@ pub(crate) fn successors(term: &Term) -> Vec<BlockId> {
             else_block,
             ..
         } => vec![*then_block, *else_block],
-        Term::Return(_) | Term::Exit => Vec::new(),
+        Term::Return(_) | Term::ReturnMulti(_) | Term::Exit => Vec::new(),
     }
 }
 
@@ -48,9 +48,7 @@ pub(crate) fn successors(term: &Term) -> Vec<BlockId> {
 /// Always visits uses before defs so liveness tracks `x = x + 1` accurately.
 pub(crate) fn visit_instr_slots(instr: &Instr, mut f: impl FnMut(FrameSlot, bool)) {
     instr.visit_uses(|s| f(s, false));
-    if let Some(dst) = instr.dst() {
-        f(dst, true);
-    }
+    instr.visit_defs(|s| f(s, true));
 }
 
 /// Calls `on_use(slot)` for every frame slot read by a block terminator.
@@ -152,6 +150,7 @@ pub(crate) fn compute_liveness(
 fn clobbers_caller_saved(instr: &Instr) -> bool {
     match instr {
         Instr::Call { .. }
+        | Instr::CallMulti { .. }
         | Instr::ArrayPush { .. }
         | Instr::StringConcat { .. }
         | Instr::ToString { .. }
@@ -228,16 +227,26 @@ pub(crate) fn collect_facts(
                     uses.push(s);
                 }
             });
-            for &d in &defs {
+            // Every def interferes with every live slot AND every sibling def
+            // (including dead defs, whose write still clobbers its home reg).
+            for (i, &d) in defs.iter().enumerate() {
                 for &l in &live {
                     if l != d {
                         interference.entry(d).or_default().insert(l);
                         interference.entry(l).or_default().insert(d);
                     }
                 }
+                for &other_d in &defs[i + 1..] {
+                    if other_d != d {
+                        interference.entry(d).or_default().insert(other_d);
+                        interference.entry(other_d).or_default().insert(d);
+                    }
+                }
+            }
+            for &d in &defs {
                 live.remove(&d);
             }
-            if matches!(instr, Instr::Call { .. }) {
+            if matches!(instr, Instr::Call { .. } | Instr::CallMulti { .. }) {
                 for &l in &live {
                     live_across_call.insert(l);
                 }
@@ -346,5 +355,32 @@ mod tests {
         let facts = collect_facts(&blocks, &[p0, p1]);
         assert!(facts.interference.get(&p0).is_some_and(|s| s.contains(&p1)));
         assert!(facts.interference.get(&p1).is_some_and(|s| s.contains(&p0)));
+    }
+
+    #[test]
+    fn call_multi_defs_interfere_with_each_other_and_live_values() {
+        let keep = FrameSlot::from_index(0);
+        let d0 = FrameSlot::from_index(1);
+        let d1 = FrameSlot::from_index(2);
+        let mut blocks = PrimaryMap::new();
+        blocks.push(Block {
+            instrs: vec![
+                Instr::MovImm64 { dst: keep, bits: 7 },
+                Instr::CallMulti {
+                    dsts: vec![Some(d0), Some(d1)],
+                    func: kava_lower::FuncId::from_index(0),
+                    arg_slots: vec![],
+                },
+            ],
+            // Only `keep` and `d1` are live; `d0` is dead but must still interfere with both.
+            term: Term::ReturnMulti(vec![keep, d1]),
+        });
+        let facts = collect_facts(&blocks, &[]);
+        assert!(facts.interference.get(&d0).is_some_and(|s| s.contains(&d1)));
+        assert!(facts.interference.get(&d0).is_some_and(|s| s.contains(&keep)));
+        assert!(facts.interference.get(&d1).is_some_and(|s| s.contains(&keep)));
+        assert!(facts.live_across_call.contains(&keep));
+        assert!(!facts.live_across_call.contains(&d0));
+        assert!(!facts.live_across_call.contains(&d1));
     }
 }

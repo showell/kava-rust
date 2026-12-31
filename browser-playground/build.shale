@@ -8,6 +8,7 @@ const RUSTUP = real("cargo:bin") .. "/rustup"
 
 const SHOWCASE = {
   { name = "xmas_robot_wireframe", title = "3D Xmas robot wireframe (canvas)" },
+  { name = "xmas_records_camera", title = "Xmas 3D camera & IK (records)" },
   { name = "fractal_tree", title = "Fractal tree (canvas)" },
   { name = "turtle_spiral", title = "Turtle spiral (canvas + strings)" },
   { name = "clock_face_drawing", title = "Clock face at 10:10 (canvas)" },

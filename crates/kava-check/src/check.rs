@@ -8,10 +8,19 @@ use crate::env::{
 };
 use crate::ir::{
     ArrayGlobalId, ArrayParamId, ArrayRef, CheckedProgram, EnumDef, EnumId, FuncDef, FuncId,
-    GlobalId, LocalId, ParamSlot, ValueType, Var,
+    GlobalId, LocalId, ParamSlot, RecordDef, RecordField, RecordId, ValueType, Var,
 };
 use crate::refusal::Refusal;
 use crate::stmt::{always_returns, CheckCtx, LetTracker};
+
+const MAX_RECORD_LEAVES: usize = 64;
+
+fn value_leaf_count(ty: ValueType, record_leaves: &PrimaryMap<RecordId, usize>) -> usize {
+    match ty {
+        ValueType::Scalar(_) | ValueType::Enum(_) | ValueType::String => 1,
+        ValueType::Record(id) => *record_leaves.get(id),
+    }
+}
 
 pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
     if program.items.is_empty() {
@@ -29,6 +38,9 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
 
     let mut enum_defs: PrimaryMap<EnumId, EnumDef> = PrimaryMap::new();
     let mut enum_names: BTreeMap<String, EnumId> = BTreeMap::new();
+    let mut record_defs: PrimaryMap<RecordId, RecordDef> = PrimaryMap::new();
+    let mut record_leaves: PrimaryMap<RecordId, usize> = PrimaryMap::new();
+    let mut record_names: BTreeMap<String, RecordId> = BTreeMap::new();
     let mut func_table: PrimaryMap<FuncId, ()> = PrimaryMap::new();
     let mut func_names: BTreeMap<String, FuncSig> = BTreeMap::new();
     let mut global_table: PrimaryMap<GlobalId, ValueType> = PrimaryMap::new();
@@ -56,6 +68,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                     &global_arrays,
                     &func_names,
                     &enum_names,
+                    &record_names,
                     is_lib,
                 )?;
                 if e.variants.len() > 256 {
@@ -82,11 +95,81 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                 });
                 enum_names.insert(e.name.clone(), id);
             }
+            parse::TopItem::Record(r) => {
+                if record_names.contains_key(&r.name) {
+                    return Err(Refusal::DuplicateRecord {
+                        name: r.name.clone(),
+                        at: r.name_at,
+                    });
+                }
+                ensure_fresh_name(
+                    &r.name,
+                    r.name_at,
+                    &global_vars,
+                    &global_arrays,
+                    &func_names,
+                    &enum_names,
+                    &record_names,
+                    is_lib,
+                )?;
+                let resolve_env = ExprEnv {
+                    funcs: &func_names,
+                    enums: &enum_names,
+                    enum_defs: &enum_defs,
+                    records: &record_names,
+                    record_defs: &record_defs,
+                    vars: &global_vars,
+                    arrays: &global_arrays,
+                };
+                let mut seen = BTreeSet::new();
+                let mut fields = Vec::with_capacity(r.fields.len());
+                let mut leaves: usize = 0;
+                for f in &r.fields {
+                    if !seen.insert(f.name.as_str()) {
+                        return Err(Refusal::DuplicateField {
+                            record_name: r.name.clone(),
+                            field: f.name.clone(),
+                            at: f.name_at,
+                        });
+                    }
+                    if let parse::TypeName::Named(tname, tat) = &f.ty {
+                        if tname == &r.name {
+                            return Err(Refusal::CyclicRecord {
+                                name: r.name.clone(),
+                                at: *tat,
+                            });
+                        }
+                    }
+                    let ty = resolve_env.resolve_type(&f.ty)?;
+                    leaves = leaves.saturating_add(value_leaf_count(ty, &record_leaves));
+                    fields.push(RecordField {
+                        name: f.name.clone(),
+                        ty,
+                    });
+                }
+                if leaves > MAX_RECORD_LEAVES {
+                    return Err(Refusal::RecordTooLarge {
+                        name: r.name.clone(),
+                        leaves,
+                        limit: MAX_RECORD_LEAVES,
+                        at: r.name_at,
+                    });
+                }
+                let id = record_defs.push(RecordDef {
+                    name: r.name.clone(),
+                    fields,
+                });
+                let leaf_id = record_leaves.push(leaves);
+                debug_assert_eq!(id, leaf_id);
+                record_names.insert(r.name.clone(), id);
+            }
             parse::TopItem::Stmt(stmt) => {
                 let mut ctx = CheckCtx {
                     funcs: &func_names,
                     enums: &enum_names,
                     enum_defs: &enum_defs,
+                    records: &record_names,
+                    record_defs: &record_defs,
                     frame: Frame::Global(&mut global_table),
                     vars: &mut global_vars,
                     array_table: &mut array_table,
@@ -113,12 +196,15 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                     &global_arrays,
                     &func_names,
                     &enum_names,
+                    &record_names,
                     is_lib,
                 )?;
                 let resolve_env = ExprEnv {
                     funcs: &func_names,
                     enums: &enum_names,
                     enum_defs: &enum_defs,
+                    records: &record_names,
+                    record_defs: &record_defs,
                     vars: &global_vars,
                     arrays: &global_arrays,
                 };
@@ -133,7 +219,14 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                             params.push(ParamType::Scalar(resolve_env.resolve_type(t)?));
                         }
                         parse::TypeSpec::Array(t) => {
-                            params.push(ParamType::Array(resolve_env.resolve_type(t)?));
+                            let elem_ty = resolve_env.resolve_type(t)?;
+                            if let ValueType::Record(id) = elem_ty {
+                                return Err(Refusal::RecordArrayNotSupported {
+                                    record_name: record_defs.get(id).name.clone(),
+                                    at: p.at,
+                                });
+                            }
+                            params.push(ParamType::Array(elem_ty));
                         }
                     }
                 }
@@ -165,6 +258,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                         &func_arrays,
                         &func_names,
                         &enum_names,
+                        &record_names,
                         is_lib,
                     )?;
                     match param_ty {
@@ -198,6 +292,8 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                     funcs: &func_names,
                     enums: &enum_names,
                     enum_defs: &enum_defs,
+                    records: &record_names,
+                    record_defs: &record_defs,
                     frame: Frame::Local(&mut locals),
                     vars: &mut local_vars,
                     array_table: &mut array_table,
@@ -232,6 +328,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
 
     Ok(CheckedProgram {
         enums: enum_defs.iter().map(|(_, d)| d.clone()).collect(),
+        records: record_defs.iter().map(|(_, d)| d.clone()).collect(),
         global_types: global_table.iter().map(|(_, &ty)| ty).collect(),
         array_count: array_table.len(),
         funcs: checked_funcs,

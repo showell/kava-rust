@@ -84,10 +84,36 @@ pub struct EnumDef {
     pub variants: Vec<String>,
 }
 
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Debug)]
+pub struct RecordId(u32);
+
+impl Id for RecordId {
+    fn from_index(index: usize) -> Self {
+        Self(u32::try_from(index).expect("record id fits in u32"))
+    }
+
+    fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
+pub struct RecordField {
+    pub name: String,
+    pub ty: ValueType,
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
+pub struct RecordDef {
+    pub name: String,
+    pub fields: Vec<RecordField>,
+}
+
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum ValueType {
     Scalar(ScalarType),
     Enum(EnumId),
+    Record(RecordId),
     String,
 }
 
@@ -178,6 +204,23 @@ pub enum ScalarExpr {
         ty: ValueType,
         value: Box<ScalarExpr>,
     },
+    RecordLit {
+        record_id: RecordId,
+        /// `(field_index, value)` in written source order.
+        fields: Vec<(usize, ScalarExpr)>,
+    },
+    RecordUpdate {
+        record_id: RecordId,
+        base: Box<ScalarExpr>,
+        /// `(field_index, value)` overrides in written source order.
+        updates: Vec<(usize, ScalarExpr)>,
+    },
+    FieldGet {
+        base: Box<ScalarExpr>,
+        record_id: RecordId,
+        field_index: usize,
+        field_ty: ValueType,
+    },
 }
 
 impl ScalarExpr {
@@ -203,6 +246,9 @@ impl ScalarExpr {
             ScalarExpr::ArrayLen { .. } | ScalarExpr::StringLen(_) => {
                 ValueType::Scalar(ScalarType::Int(IntegerType::I64))
             }
+            ScalarExpr::RecordLit { record_id, .. }
+            | ScalarExpr::RecordUpdate { record_id, .. } => ValueType::Record(*record_id),
+            ScalarExpr::FieldGet { field_ty, .. } => *field_ty,
         }
     }
 }
@@ -312,6 +358,7 @@ pub enum Stmt {
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct CheckedProgram {
     pub enums: Vec<EnumDef>,
+    pub records: Vec<RecordDef>,
     pub global_types: Vec<ValueType>,
     pub array_count: usize,
     pub funcs: Vec<FuncDef>,

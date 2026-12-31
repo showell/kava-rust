@@ -4,8 +4,8 @@ mod ast;
 mod parser;
 
 pub use ast::{
-    EnumDef, Expr, FuncDef, MatchArm, Param, Program, Refusal, ReturnType, Stmt, TopItem,
-    TypeName, TypeSpec,
+    EnumDef, Expr, FuncDef, MatchArm, Param, Program, RecordDef, RecordFieldDef, Refusal,
+    ReturnType, Stmt, TopItem, TypeName, TypeSpec,
 };
 use kava_lex::Tokens;
 
@@ -26,7 +26,7 @@ mod tests {
             .iter()
             .filter_map(|i| match i {
                 TopItem::Func(f) => Some(f),
-                TopItem::Enum(_) | TopItem::Stmt(_) => None,
+                TopItem::Enum(_) | TopItem::Record(_) | TopItem::Stmt(_) => None,
             })
             .collect();
         let stmts_count = program
@@ -73,5 +73,38 @@ mod tests {
         assert_eq!(program.items.len(), 3);
         assert!(matches!(&program.items[0], TopItem::Enum(e) if e.name == "Status" && e.variants.len() == 2));
         assert!(matches!(&program.items[2], TopItem::Stmt(Stmt::Match { arms, .. }) if arms.len() == 2));
+    }
+
+    #[test]
+    fn parses_records_updates_and_chained_fields() {
+        let src = b"record Vec3 { x: f64, y: f64, z: f64, }\nrecord Lens { pos: Vec3, fov: f64 }\nconst v: Vec3 = Vec3 { x: 1.0, y: 2.0, z: 3.0 };\nconst u: Vec3 = Vec3 { ...v, x: -v.x };\nconst l: Lens = Lens { pos: u, fov: 45.0 };\nprint_line(l.pos.x);\n";
+        let program = run(&kava_lex::run(src).unwrap()).unwrap();
+        assert_eq!(program.items.len(), 6);
+        assert!(matches!(&program.items[0], TopItem::Record(r) if r.name == "Vec3" && r.fields.len() == 3));
+        assert!(matches!(&program.items[1], TopItem::Record(r) if r.name == "Lens" && r.fields.len() == 2));
+        assert!(matches!(
+            run(&kava_lex::run(b"record Empty {}").unwrap()),
+            Err(Refusal::EmptyRecord { .. })
+        ));
+        assert!(matches!(
+            run(&kava_lex::run(b"record Bad { xs: f64[] }").unwrap()),
+            Err(Refusal::ArrayFieldInRecord { .. })
+        ));
+        assert!(matches!(
+            run(&kava_lex::run(b"const v: Vec3 = Vec3 { ...a };").unwrap()),
+            Err(Refusal::EmptyRecordUpdate { .. })
+        ));
+        assert!(matches!(
+            run(&kava_lex::run(b"v.x = 1.0;").unwrap()),
+            Err(Refusal::ImmutableRecordField { .. })
+        ));
+        assert!(matches!(
+            run(&kava_lex::run(b"l.pos.x = 1.0;").unwrap()),
+            Err(Refusal::ImmutableRecordField { .. })
+        ));
+        assert!(matches!(
+            kava_lex::run(b"a..b"),
+            Err(kava_lex::Refusal::UnexpectedDoubleDot(_))
+        ));
     }
 }

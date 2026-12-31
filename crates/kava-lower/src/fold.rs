@@ -111,7 +111,8 @@ pub(crate) fn fold_const_globals(program: &mut LowerProgram) {
             | Stmt::IfElse { .. }
             | Stmt::IfStmt { .. }
             | Stmt::While { .. }
-            | Stmt::CallVoid { .. } => break,
+            | Stmt::CallVoid { .. }
+            | Stmt::CallMulti { .. } => break,
             Stmt::StoreVar(Var::Global(g), v) => {
                 if !banned.contains(g) {
                     if let Some(&val) = defs.get(v) {
@@ -328,7 +329,9 @@ fn fold_select_block(stmts: &mut [Stmt], value_types: &mut Vec<ScalarType>) {
                 }
                 load_of.retain(|_, v| v != var);
             }
-            Stmt::Def(_, Op::Call { .. }) | Stmt::CallVoid { .. } => {
+            Stmt::Def(_, Op::Call { .. })
+            | Stmt::CallVoid { .. }
+            | Stmt::CallMulti { .. } => {
                 const_selects.retain(|_, (c, _, _)| {
                     let (left, right) = c.operands();
                     !matches!(load_of.get(&left), Some(Var::Global(_)))
@@ -386,11 +389,11 @@ mod tests {
                 params: vec![],
                 local_types: vec![],
                 array_param_count: 0,
-                ret_ty: Some(u32_ty),
+                ret_tys: vec![u32_ty],
                 value_types: vec![u32_ty],
                 body: vec![
                     Stmt::Def(v0, Op::LoadVar(Var::Global(g))),
-                    Stmt::Return(Some(v0)),
+                    Stmt::Return(vec![v0]),
                 ],
             }],
             main_value_types: vec![u32_ty; 2],
