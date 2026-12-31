@@ -56,7 +56,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
     let mut record_defs: PrimaryMap<RecordId, RecordDef> = PrimaryMap::new();
     let mut record_counts: PrimaryMap<RecordId, [usize; 6]> = PrimaryMap::new();
     let mut record_names: BTreeMap<String, RecordId> = BTreeMap::new();
-    let mut func_table: PrimaryMap<FuncId, ()> = PrimaryMap::new();
+    let mut func_table: PrimaryMap<FuncId, String> = PrimaryMap::new();
     let mut func_names: BTreeMap<String, FuncSig> = BTreeMap::new();
     let mut global_table: PrimaryMap<GlobalId, ValueType> = PrimaryMap::new();
     let mut array_table: PrimaryMap<ArrayGlobalId, ValueType> = PrimaryMap::new();
@@ -265,7 +265,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                         }
                     }
                 }
-                let id = func_table.push(());
+                let id = func_table.push(f.name.clone());
                 func_names.insert(
                     f.name.clone(),
                     FuncSig {

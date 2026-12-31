@@ -305,7 +305,37 @@ pub(crate) fn emit_munmap_if_mmap(buf: &mut CodeBuf) {
 // Clear unmaps mmap-backed buffers at or above this byte size so large
 // temporary arrays return pages to the OS, while keeping smaller buffers warm
 // for repeated clear-and-refill loops with zero syscalls.
-pub(crate) const UNMAP_ON_CLEAR_BYTES: u64 = 65536;
+const UNMAP_ON_CLEAR_BYTES: u64 = 65536;
+
+// Given `rbx` pointing to an array header, releases its backing buffer via
+// `sys_munmap` and resets `ptr`/`cap` to 0 when the buffer is large
+// (`cap * elem_size >= UNMAP_ON_CLEAR_BYTES`) and was mmap-allocated.
+pub(crate) fn emit_clear_unmap_if_large(buf: &mut CodeBuf, shift: u8) {
+    let skip_unmap = buf.new_label();
+    buf.mov_r_mbase(Gpr::Rdi, Gpr::Rbx, 0);
+    buf.mov_r_mbase(Gpr::Rsi, Gpr::Rbx, 16); // cap
+    if shift > 0 {
+        buf.emit_bytes(&[0x48, 0xc1, 0xe6, shift]); // shl rsi, shift
+    }
+    buf.mov_ri64(Gpr::Rcx, UNMAP_ON_CLEAR_BYTES);
+    buf.cmp_rr(Gpr::Rsi, Gpr::Rcx);
+    buf.jcc(Cc::B, skip_unmap);
+    // Skip zeroing ptr/cap if buffer lives in the static BSS arena (InitArray).
+    buf.emit_bytes(&[0x48, 0x85, 0xff]); // test rdi, rdi
+    buf.jcc(Cc::E, skip_unmap);
+    buf.mov_rr(Gpr::Rax, Gpr::Rdi);
+    buf.mov_ri64(Gpr::Rcx, DATA_VADDR);
+    buf.emit_bytes(&[0x48, 0x29, 0xc8]); // sub rax, rcx
+    buf.mov_ri64(Gpr::Rcx, HEAP_BYTES);
+    buf.cmp_rr(Gpr::Rax, Gpr::Rcx);
+    buf.jcc(Cc::B, skip_unmap);
+    buf.emit_bytes(&[0x48, 0xc7, 0x03, 0, 0, 0, 0]); // mov qword [rbx+0], 0
+    buf.emit_bytes(&[0x48, 0xc7, 0x43, 0x10, 0, 0, 0, 0]); // mov qword [rbx+16], 0
+    buf.emit_bytes(&[0xb8]);
+    buf.emit_u32(11); // sys_munmap
+    buf.emit_bytes(&[0x0f, 0x05]); // syscall
+    buf.bind_label(skip_unmap);
+}
 
 // rbx = header, rdi = elem_size, r10 = val. Preserves r12-r15.
 // All dynamic growth uses `sys_mmap` and releases replaced mmap buffers via

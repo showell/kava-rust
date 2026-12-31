@@ -99,6 +99,7 @@ var
   g93: Int64;
   g94: Int64;
   g95: Int64;
+  g96: Int64;
 function f0(l0: Int64; l1: Int64): Int64; forward;
 procedure f1(l0: Int64; l1: Int64; l2: Int64; l3: Int64; var r0: Int64; var r1: Int64; var r2: Int64); forward;
 function f2(l0: Int64; l1: Int64): Int64; forward;
@@ -1067,6 +1068,9 @@ var
   t576: Int64;
   t577: Int64;
   t578: Int64;
+  t579: Int64;
+  t580: Int64;
+  t581: Int64;
 begin
   Size_array_table(1, 67108864);
   Size_f64_limbs(200);
@@ -1115,1135 +1119,1142 @@ begin
   t9 := g2;
   t10 := g3;
   if Not_equal_f64(t9, t10) then begin
-    t12 := Int64($4034000000000000);
-    if Equal_f64(t6, t12) then begin
-      t13 := Int64($0000000000000001);
-      t15 := t13;
-    end else begin
-      t14 := Int64($0000000000000000);
-      t15 := t14;
-    end;
-    t17 := t15;
+    t11 := Int64($0000000000000001);
+    t13 := t11;
   end else begin
-    t16 := Int64($0000000000000000);
-    t17 := t16;
+    t12 := Int64($0000000000000000);
+    t13 := t12;
   end;
-  t18 := Int64($0000000000000000);
-  if Not_equal_integer(t17, t18) then begin
-    t19 := g2;
-    t20 := g3;
-    if Not_equal_f64(t19, t20) then begin
-      t21 := Int64($0000000000000001);
-      t23 := t21;
+  g75 := t13;
+  t15 := Int64($0000000000000000);
+  if Not_equal_integer(t13, t15) then begin
+    t17 := Int64($4034000000000000);
+    if Equal_f64(t6, t17) then begin
+      t18 := Int64($0000000000000001);
+      t20 := t18;
     end else begin
-      t22 := Int64($0000000000000000);
-      t23 := t22;
+      t19 := Int64($0000000000000000);
+      t20 := t19;
     end;
-    t25 := t23;
+    g75 := t20;
   end else begin
-    t24 := Int64($0000000000000000);
-    t25 := t24;
   end;
-  t26 := Int64($0000000000000000);
-  if Not_equal_integer(t25, t26) then begin
+  t21 := g75;
+  t22 := Int64($0000000000000000);
+  if Not_equal_integer(t21, t22) then begin
+    t23 := g2;
+    t24 := g3;
+    if Not_equal_f64(t23, t24) then begin
+      t25 := Int64($0000000000000001);
+      t27 := t25;
+    end else begin
+      t26 := Int64($0000000000000000);
+      t27 := t26;
+    end;
+    g75 := t27;
+  end else begin
+  end;
+  t28 := g75;
+  t29 := Int64($0000000000000000);
+  if Not_equal_integer(t28, t29) then begin
     Print_f64_newline(t6);
   end else begin
   end;
-  t28 := Int64($0000000000000002);
-  g5 := t28;
-  t30 := f3(t28);
-  g6 := t30;
-  t32 := Int64($0000000000000003);
-  if Equal_string(t30, t32) then begin
-    t33 := g5;
-    if Not_equal_string(t33, t30) then begin
-      t35 := Int64($0000000000000001);
-      t37 := t35;
+  t31 := Int64($0000000000000002);
+  g5 := t31;
+  t33 := f3(t31);
+  g6 := t33;
+  t35 := Int64($0000000000000003);
+  if Equal_string(t33, t35) then begin
+    t36 := g5;
+    if Not_equal_string(t36, t33) then begin
+      t38 := Int64($0000000000000001);
+      t40 := t38;
     end else begin
-      t36 := Int64($0000000000000000);
-      t37 := t36;
+      t39 := Int64($0000000000000000);
+      t40 := t39;
     end;
-    t39 := t37;
+    t42 := t40;
   end else begin
-    t38 := Int64($0000000000000000);
-    t39 := t38;
+    t41 := Int64($0000000000000000);
+    t42 := t41;
   end;
-  t40 := Int64($0000000000000000);
-  if Not_equal_integer(t39, t40) then begin
-    t42 := String_length(t30);
-    t43 := Int64($0000000000000003);
-    if not (Equal_integer(t42, t43)) then begin
+  t43 := Int64($0000000000000000);
+  if Not_equal_integer(t42, t43) then begin
+    t45 := String_length(t33);
+    t46 := Int64($0000000000000003);
+    if not (Equal_integer(t45, t46)) then begin
       Diagnostic_text('kava: expect failed (line 127, column 3): got ');
-      Diagnostic_signed(t42);
+      Diagnostic_signed(t45);
       Diagnostic_text(', expected == ');
-      Diagnostic_signed(t43);
+      Diagnostic_signed(t46);
       Diagnostic_text(#10);
       Diagnostic_end(1);
     end;
-    Print_string_newline(t30);
+    Print_string_newline(t33);
   end else begin
   end;
-  t45 := Int64($4008000000000000);
-  t46 := Int64($4023000000000000);
-  g7 := t45;
-  g8 := t46;
-  t48 := Int64($4023000000000000);
-  if not (Equal_f64(t46, t48)) then begin
+  t48 := Int64($4008000000000000);
+  t49 := Int64($4023000000000000);
+  g7 := t48;
+  g8 := t49;
+  t51 := Int64($4023000000000000);
+  if not (Equal_f64(t49, t51)) then begin
     Diagnostic_text('kava: expect failed (line 133, column 1): got ');
-    Diagnostic_f64(t46);
+    Diagnostic_f64(t49);
     Diagnostic_text(', expected == ');
-    Diagnostic_f64(t48);
+    Diagnostic_f64(t51);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  Print_f64_newline(t46);
-  t50 := Int64($0000000000000000);
-  f4(t50, t51, t52, t53);
-  g9 := t51;
-  g10 := t52;
-  g11 := t53;
-  t54 := Int64($3FF0000000000000);
-  f4(t54, t55, t56, t57);
-  g12 := t55;
-  g13 := t56;
-  g14 := t57;
-  t58 := g9;
-  t59 := g10;
-  t60 := g11;
-  t61 := Int64($4008000000000000);
-  t62 := Int64($4010000000000000);
-  t63 := Int64($4014000000000000);
-  g15 := t58;
-  g16 := t59;
-  g17 := t60;
-  g18 := t61;
-  g19 := t62;
-  g20 := t63;
-  t67 := g9;
-  t68 := g10;
-  t69 := g11;
-  if Not_equal_f64(t58, t67) then begin
-    t70 := Int64($0000000000000001);
-    t72 := t70;
+  Print_f64_newline(t49);
+  t53 := Int64($0000000000000000);
+  f4(t53, t54, t55, t56);
+  g9 := t54;
+  g10 := t55;
+  g11 := t56;
+  t57 := Int64($3FF0000000000000);
+  f4(t57, t58, t59, t60);
+  g12 := t58;
+  g13 := t59;
+  g14 := t60;
+  t61 := g9;
+  t62 := g10;
+  t63 := g11;
+  t64 := Int64($4008000000000000);
+  t65 := Int64($4010000000000000);
+  t66 := Int64($4014000000000000);
+  g15 := t61;
+  g16 := t62;
+  g17 := t63;
+  g18 := t64;
+  g19 := t65;
+  g20 := t66;
+  t70 := g9;
+  t71 := g10;
+  t72 := g11;
+  if Not_equal_f64(t61, t70) then begin
+    t73 := Int64($0000000000000001);
+    t75 := t73;
   end else begin
-    t71 := Int64($0000000000000000);
-    t72 := t71;
+    t74 := Int64($0000000000000000);
+    t75 := t74;
   end;
-  g75 := t72;
-  t74 := Int64($0000000000000001);
-  if Not_equal_integer(t72, t74) then begin
-    if Not_equal_f64(t59, t68) then begin
-      t75 := Int64($0000000000000001);
-      t77 := t75;
+  g76 := t75;
+  t77 := Int64($0000000000000001);
+  if Not_equal_integer(t75, t77) then begin
+    if Not_equal_f64(t62, t71) then begin
+      t78 := Int64($0000000000000001);
+      t80 := t78;
     end else begin
-      t76 := Int64($0000000000000000);
-      t77 := t76;
+      t79 := Int64($0000000000000000);
+      t80 := t79;
     end;
-    g75 := t77;
+    g76 := t80;
   end else begin
   end;
-  t78 := g75;
-  t79 := Int64($0000000000000001);
-  if Not_equal_integer(t78, t79) then begin
-    if Not_equal_f64(t60, t69) then begin
-      t80 := Int64($0000000000000001);
-      t82 := t80;
+  t81 := g76;
+  t82 := Int64($0000000000000001);
+  if Not_equal_integer(t81, t82) then begin
+    if Not_equal_f64(t63, t72) then begin
+      t83 := Int64($0000000000000001);
+      t85 := t83;
     end else begin
-      t81 := Int64($0000000000000000);
-      t82 := t81;
+      t84 := Int64($0000000000000000);
+      t85 := t84;
     end;
-    g75 := t82;
+    g76 := t85;
   end else begin
   end;
-  t83 := g75;
-  t84 := Int64($0000000000000000);
-  if Not_equal_integer(t83, t84) then begin
-    t85 := Int64($0000000000000004);
-    Print_string_newline(t85);
+  t86 := g76;
+  t87 := Int64($0000000000000000);
+  if Not_equal_integer(t86, t87) then begin
+    t88 := Int64($0000000000000004);
+    Print_string_newline(t88);
   end else begin
   end;
-  t87 := Int64($4014000000000000);
-  if not (Equal_f64(t63, t87)) then begin
+  t90 := Int64($4014000000000000);
+  if not (Equal_f64(t66, t90)) then begin
     Diagnostic_text('kava: expect failed (line 146, column 1): got ');
-    Diagnostic_f64(t63);
+    Diagnostic_f64(t66);
     Diagnostic_text(', expected == ');
-    Diagnostic_f64(t87);
+    Diagnostic_f64(t90);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t88 := Int64($4024000000000000);
-  t89 := Int64($4034000000000000);
-  t90 := Int64($403E000000000000);
-  t91 := Int64($4034000000000000);
-  if not (Equal_f64(t89, t91)) then begin
+  t91 := Int64($4024000000000000);
+  t92 := Int64($4034000000000000);
+  t93 := Int64($403E000000000000);
+  t94 := Int64($4034000000000000);
+  if not (Equal_f64(t92, t94)) then begin
     Diagnostic_text('kava: expect failed (line 147, column 1): got ');
-    Diagnostic_f64(t89);
+    Diagnostic_f64(t92);
     Diagnostic_text(', expected == ');
-    Diagnostic_f64(t91);
+    Diagnostic_f64(t94);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t102 := Int64($4024000000000000);
-  t103 := Add_f64(t62, t102);
-  g21 := t58;
-  g22 := t59;
-  g23 := t60;
-  g24 := t61;
-  g25 := t103;
-  g26 := t63;
-  if Not_equal_f64(t58, t58) then begin
-    t110 := Int64($0000000000000001);
-    t112 := t110;
+  t105 := Int64($4024000000000000);
+  t106 := Add_f64(t65, t105);
+  g21 := t61;
+  g22 := t62;
+  g23 := t63;
+  g24 := t64;
+  g25 := t106;
+  g26 := t66;
+  if Not_equal_f64(t61, t61) then begin
+    t113 := Int64($0000000000000001);
+    t115 := t113;
   end else begin
-    t111 := Int64($0000000000000000);
-    t112 := t111;
+    t114 := Int64($0000000000000000);
+    t115 := t114;
   end;
-  g76 := t112;
-  t114 := Int64($0000000000000001);
-  if Not_equal_integer(t112, t114) then begin
-    if Not_equal_f64(t59, t59) then begin
-      t115 := Int64($0000000000000001);
-      t117 := t115;
+  g77 := t115;
+  t117 := Int64($0000000000000001);
+  if Not_equal_integer(t115, t117) then begin
+    if Not_equal_f64(t62, t62) then begin
+      t118 := Int64($0000000000000001);
+      t120 := t118;
     end else begin
-      t116 := Int64($0000000000000000);
-      t117 := t116;
+      t119 := Int64($0000000000000000);
+      t120 := t119;
     end;
-    g76 := t117;
-  end else begin
-  end;
-  t118 := g76;
-  t119 := Int64($0000000000000001);
-  if Not_equal_integer(t118, t119) then begin
-    if Not_equal_f64(t60, t60) then begin
-      t120 := Int64($0000000000000001);
-      t122 := t120;
-    end else begin
-      t121 := Int64($0000000000000000);
-      t122 := t121;
-    end;
-    g76 := t122;
+    g77 := t120;
   end else begin
   end;
-  t123 := g76;
-  t124 := Int64($0000000000000000);
-  if Not_equal_integer(t123, t124) then begin
-    t125 := Int64($0000000000000001);
-    t169 := t125;
+  t121 := g77;
+  t122 := Int64($0000000000000001);
+  if Not_equal_integer(t121, t122) then begin
+    if Not_equal_f64(t63, t63) then begin
+      t123 := Int64($0000000000000001);
+      t125 := t123;
+    end else begin
+      t124 := Int64($0000000000000000);
+      t125 := t124;
+    end;
+    g77 := t125;
   end else begin
-    if Equal_f64(t58, t58) then begin
-      t138 := Int64($0000000000000001);
-      t140 := t138;
+  end;
+  t126 := g77;
+  t127 := Int64($0000000000000000);
+  if Not_equal_integer(t126, t127) then begin
+    t128 := Int64($0000000000000001);
+    t172 := t128;
+  end else begin
+    if Equal_f64(t61, t61) then begin
+      t141 := Int64($0000000000000001);
+      t143 := t141;
     end else begin
-      t139 := Int64($0000000000000000);
-      t140 := t139;
+      t142 := Int64($0000000000000000);
+      t143 := t142;
     end;
-    g78 := t140;
-    t142 := Int64($0000000000000000);
-    if Not_equal_integer(t140, t142) then begin
-      if Equal_f64(t59, t59) then begin
-        t143 := Int64($0000000000000001);
-        t145 := t143;
+    g79 := t143;
+    t145 := Int64($0000000000000000);
+    if Not_equal_integer(t143, t145) then begin
+      if Equal_f64(t62, t62) then begin
+        t146 := Int64($0000000000000001);
+        t148 := t146;
       end else begin
-        t144 := Int64($0000000000000000);
-        t145 := t144;
+        t147 := Int64($0000000000000000);
+        t148 := t147;
       end;
-      g78 := t145;
-    end else begin
-    end;
-    t146 := g78;
-    t147 := Int64($0000000000000000);
-    if Not_equal_integer(t146, t147) then begin
-      if Equal_f64(t60, t60) then begin
-        t148 := Int64($0000000000000001);
-        t150 := t148;
-      end else begin
-        t149 := Int64($0000000000000000);
-        t150 := t149;
-      end;
-      g78 := t150;
+      g79 := t148;
     end else begin
     end;
-    t151 := g78;
-    g77 := t151;
-    t153 := Int64($0000000000000000);
-    if Not_equal_integer(t151, t153) then begin
-      if Equal_f64(t61, t61) then begin
-        t154 := Int64($0000000000000001);
-        t156 := t154;
+    t149 := g79;
+    t150 := Int64($0000000000000000);
+    if Not_equal_integer(t149, t150) then begin
+      if Equal_f64(t63, t63) then begin
+        t151 := Int64($0000000000000001);
+        t153 := t151;
       end else begin
-        t155 := Int64($0000000000000000);
-        t156 := t155;
+        t152 := Int64($0000000000000000);
+        t153 := t152;
       end;
-      g79 := t156;
-      t158 := Int64($0000000000000000);
-      if Not_equal_integer(t156, t158) then begin
-        if Equal_f64(t62, t103) then begin
-          t159 := Int64($0000000000000001);
-          t161 := t159;
+      g79 := t153;
+    end else begin
+    end;
+    t154 := g79;
+    g78 := t154;
+    t156 := Int64($0000000000000000);
+    if Not_equal_integer(t154, t156) then begin
+      if Equal_f64(t64, t64) then begin
+        t157 := Int64($0000000000000001);
+        t159 := t157;
+      end else begin
+        t158 := Int64($0000000000000000);
+        t159 := t158;
+      end;
+      g80 := t159;
+      t161 := Int64($0000000000000000);
+      if Not_equal_integer(t159, t161) then begin
+        if Equal_f64(t65, t106) then begin
+          t162 := Int64($0000000000000001);
+          t164 := t162;
         end else begin
-          t160 := Int64($0000000000000000);
-          t161 := t160;
+          t163 := Int64($0000000000000000);
+          t164 := t163;
         end;
-        g79 := t161;
+        g80 := t164;
       end else begin
       end;
-      t162 := g79;
-      t163 := Int64($0000000000000000);
-      if Not_equal_integer(t162, t163) then begin
-        if Equal_f64(t63, t63) then begin
-          t164 := Int64($0000000000000001);
-          t166 := t164;
+      t165 := g80;
+      t166 := Int64($0000000000000000);
+      if Not_equal_integer(t165, t166) then begin
+        if Equal_f64(t66, t66) then begin
+          t167 := Int64($0000000000000001);
+          t169 := t167;
         end else begin
-          t165 := Int64($0000000000000000);
-          t166 := t165;
+          t168 := Int64($0000000000000000);
+          t169 := t168;
         end;
-        g79 := t166;
+        g80 := t169;
       end else begin
       end;
-      t167 := g79;
-      g77 := t167;
+      t170 := g80;
+      g78 := t170;
     end else begin
     end;
-    t168 := g77;
-    t169 := t168;
+    t171 := g78;
+    t172 := t171;
   end;
-  t170 := Int64($0000000000000000);
-  if Not_equal_integer(t169, t170) then begin
-    t171 := Int64($0000000000000005);
-    Print_string_newline(t171);
+  t173 := Int64($0000000000000000);
+  if Not_equal_integer(t172, t173) then begin
+    t174 := Int64($0000000000000005);
+    Print_string_newline(t174);
   end else begin
   end;
-  t173 := Int64($4008000000000000);
-  if not (Equal_f64(t61, t173)) then begin
+  t176 := Int64($4008000000000000);
+  if not (Equal_f64(t64, t176)) then begin
     Diagnostic_text('kava: expect failed (line 156, column 1): got ');
-    Diagnostic_f64(t61);
+    Diagnostic_f64(t64);
     Diagnostic_text(', expected == ');
-    Diagnostic_f64(t173);
+    Diagnostic_f64(t176);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t175 := Int64($402C000000000000);
-  if not (Equal_f64(t103, t175)) then begin
+  t178 := Int64($402C000000000000);
+  if not (Equal_f64(t106, t178)) then begin
     Diagnostic_text('kava: expect failed (line 157, column 1): got ');
-    Diagnostic_f64(t103);
+    Diagnostic_f64(t106);
     Diagnostic_text(', expected == ');
-    Diagnostic_f64(t175);
+    Diagnostic_f64(t178);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t177 := Int64($4014000000000000);
-  if not (Equal_f64(t63, t177)) then begin
+  t180 := Int64($4014000000000000);
+  if not (Equal_f64(t66, t180)) then begin
     Diagnostic_text('kava: expect failed (line 158, column 1): got ');
-    Diagnostic_f64(t63);
+    Diagnostic_f64(t66);
     Diagnostic_text(', expected == ');
-    Diagnostic_f64(t177);
+    Diagnostic_f64(t180);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  Print_f64_newline(t103);
-  t179 := Int64($000000000000000A);
-  g27 := t179;
-  t180 := Int64($0000000000000014);
-  g28 := t180;
-  t181 := Int64($000000000000001E);
-  g29 := t181;
-  t183 := Int64($4008000000000000);
-  t184 := f0(t181, t183);
-  t185 := g27;
-  t186 := Int64($3FF0000000000000);
-  t187 := f0(t185, t186);
-  t188 := g28;
-  t189 := Int64($4000000000000000);
+  Print_f64_newline(t106);
+  t182 := Int64($000000000000000A);
+  g27 := t182;
+  t183 := Int64($0000000000000014);
+  g28 := t183;
+  t184 := Int64($000000000000001E);
+  g29 := t184;
+  t186 := Int64($4008000000000000);
+  t187 := f0(t184, t186);
+  t188 := g27;
+  t189 := Int64($3FF0000000000000);
   t190 := f0(t188, t189);
-  g30 := t187;
-  g31 := t190;
-  g32 := t184;
-  t192 := Int64($3FF0000000000000);
-  if not (Equal_f64(t187, t192)) then begin
+  t191 := g28;
+  t192 := Int64($4000000000000000);
+  t193 := f0(t191, t192);
+  g30 := t190;
+  g31 := t193;
+  g32 := t187;
+  t195 := Int64($3FF0000000000000);
+  if not (Equal_f64(t190, t195)) then begin
     Diagnostic_text('kava: expect failed (line 170, column 1): got ');
-    Diagnostic_f64(t187);
-    Diagnostic_text(', expected == ');
-    Diagnostic_f64(t192);
-    Diagnostic_text(#10);
-    Diagnostic_end(1);
-  end;
-  t194 := Int64($4000000000000000);
-  if not (Equal_f64(t190, t194)) then begin
-    Diagnostic_text('kava: expect failed (line 171, column 1): got ');
     Diagnostic_f64(t190);
     Diagnostic_text(', expected == ');
-    Diagnostic_f64(t194);
+    Diagnostic_f64(t195);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t196 := Int64($4008000000000000);
-  if not (Equal_f64(t184, t196)) then begin
-    Diagnostic_text('kava: expect failed (line 172, column 1): got ');
-    Diagnostic_f64(t184);
+  t197 := Int64($4000000000000000);
+  if not (Equal_f64(t193, t197)) then begin
+    Diagnostic_text('kava: expect failed (line 171, column 1): got ');
+    Diagnostic_f64(t193);
     Diagnostic_text(', expected == ');
-    Diagnostic_f64(t196);
+    Diagnostic_f64(t197);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t197 := Int64($0000000000000028);
-  g33 := t197;
-  t198 := Int64($0000000000000032);
-  g34 := t198;
-  t199 := Int64($000000000000003C);
-  g35 := t199;
-  f1(t197, t187, t190, t184, t204, t205, t206);
-  t207 := g35;
-  t208 := Int64($4018000000000000);
-  t209 := f0(t207, t208);
-  t210 := g34;
-  t211 := Int64($4010000000000000);
+  t199 := Int64($4008000000000000);
+  if not (Equal_f64(t187, t199)) then begin
+    Diagnostic_text('kava: expect failed (line 172, column 1): got ');
+    Diagnostic_f64(t187);
+    Diagnostic_text(', expected == ');
+    Diagnostic_f64(t199);
+    Diagnostic_text(#10);
+    Diagnostic_end(1);
+  end;
+  t200 := Int64($0000000000000028);
+  g33 := t200;
+  t201 := Int64($0000000000000032);
+  g34 := t201;
+  t202 := Int64($000000000000003C);
+  g35 := t202;
+  f1(t200, t190, t193, t187, t207, t208, t209);
+  t210 := g35;
+  t211 := Int64($4018000000000000);
   t212 := f0(t210, t211);
-  g36 := t212;
-  g37 := t205;
-  g38 := t209;
+  t213 := g34;
   t214 := Int64($4010000000000000);
-  if not (Equal_f64(t212, t214)) then begin
+  t215 := f0(t213, t214);
+  g36 := t215;
+  g37 := t208;
+  g38 := t212;
+  t217 := Int64($4010000000000000);
+  if not (Equal_f64(t215, t217)) then begin
     Diagnostic_text('kava: expect failed (line 182, column 1): got ');
+    Diagnostic_f64(t215);
+    Diagnostic_text(', expected == ');
+    Diagnostic_f64(t217);
+    Diagnostic_text(#10);
+    Diagnostic_end(1);
+  end;
+  t219 := Int64($4000000000000000);
+  if not (Equal_f64(t208, t219)) then begin
+    Diagnostic_text('kava: expect failed (line 183, column 1): got ');
+    Diagnostic_f64(t208);
+    Diagnostic_text(', expected == ');
+    Diagnostic_f64(t219);
+    Diagnostic_text(#10);
+    Diagnostic_end(1);
+  end;
+  t221 := Int64($4018000000000000);
+  if not (Equal_f64(t212, t221)) then begin
+    Diagnostic_text('kava: expect failed (line 184, column 1): got ');
     Diagnostic_f64(t212);
     Diagnostic_text(', expected == ');
-    Diagnostic_f64(t214);
+    Diagnostic_f64(t221);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t216 := Int64($4000000000000000);
-  if not (Equal_f64(t205, t216)) then begin
-    Diagnostic_text('kava: expect failed (line 183, column 1): got ');
-    Diagnostic_f64(t205);
-    Diagnostic_text(', expected == ');
-    Diagnostic_f64(t216);
-    Diagnostic_text(#10);
-    Diagnostic_end(1);
-  end;
-  t218 := Int64($4018000000000000);
-  if not (Equal_f64(t209, t218)) then begin
-    Diagnostic_text('kava: expect failed (line 184, column 1): got ');
-    Diagnostic_f64(t209);
-    Diagnostic_text(', expected == ');
-    Diagnostic_f64(t218);
-    Diagnostic_text(#10);
-    Diagnostic_end(1);
-  end;
-  t219 := Length(Int64($0000000000000000));
-  t220 := Int64($0000000000000006);
-  if not (Equal_integer(t219, t220)) then begin
-    Diagnostic_text('kava: expect failed (line 185, column 1): got ');
-    Diagnostic_signed(t219);
-    Diagnostic_text(', expected == ');
-    Diagnostic_signed(t220);
-    Diagnostic_text(#10);
-    Diagnostic_end(1);
-  end;
-  t221 := Int64($0000000000000000);
-  t222 := Index(Int64($0000000000000000), t221, 'kava: index out of bounds'#10, 1);
-  t223 := Int64($000000000000001E);
+  t222 := Length(Int64($0000000000000000));
+  t223 := Int64($0000000000000006);
   if not (Equal_integer(t222, t223)) then begin
-    Diagnostic_text('kava: expect failed (line 186, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 185, column 1): got ');
     Diagnostic_signed(t222);
     Diagnostic_text(', expected == ');
     Diagnostic_signed(t223);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t224 := Int64($0000000000000001);
+  t224 := Int64($0000000000000000);
   t225 := Index(Int64($0000000000000000), t224, 'kava: index out of bounds'#10, 1);
-  t226 := Int64($000000000000000A);
+  t226 := Int64($000000000000001E);
   if not (Equal_integer(t225, t226)) then begin
-    Diagnostic_text('kava: expect failed (line 187, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 186, column 1): got ');
     Diagnostic_signed(t225);
     Diagnostic_text(', expected == ');
     Diagnostic_signed(t226);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t227 := Int64($0000000000000002);
+  t227 := Int64($0000000000000001);
   t228 := Index(Int64($0000000000000000), t227, 'kava: index out of bounds'#10, 1);
-  t229 := Int64($0000000000000014);
+  t229 := Int64($000000000000000A);
   if not (Equal_integer(t228, t229)) then begin
-    Diagnostic_text('kava: expect failed (line 188, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 187, column 1): got ');
     Diagnostic_signed(t228);
     Diagnostic_text(', expected == ');
     Diagnostic_signed(t229);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t230 := Int64($0000000000000003);
+  t230 := Int64($0000000000000002);
   t231 := Index(Int64($0000000000000000), t230, 'kava: index out of bounds'#10, 1);
-  t232 := Int64($0000000000000028);
+  t232 := Int64($0000000000000014);
   if not (Equal_integer(t231, t232)) then begin
-    Diagnostic_text('kava: expect failed (line 189, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 188, column 1): got ');
     Diagnostic_signed(t231);
     Diagnostic_text(', expected == ');
     Diagnostic_signed(t232);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t233 := Int64($0000000000000004);
+  t233 := Int64($0000000000000003);
   t234 := Index(Int64($0000000000000000), t233, 'kava: index out of bounds'#10, 1);
-  t235 := Int64($000000000000003C);
+  t235 := Int64($0000000000000028);
   if not (Equal_integer(t234, t235)) then begin
-    Diagnostic_text('kava: expect failed (line 190, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 189, column 1): got ');
     Diagnostic_signed(t234);
     Diagnostic_text(', expected == ');
     Diagnostic_signed(t235);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t236 := Int64($0000000000000005);
+  t236 := Int64($0000000000000004);
   t237 := Index(Int64($0000000000000000), t236, 'kava: index out of bounds'#10, 1);
-  t238 := Int64($0000000000000032);
+  t238 := Int64($000000000000003C);
   if not (Equal_integer(t237, t238)) then begin
-    Diagnostic_text('kava: expect failed (line 191, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 190, column 1): got ');
     Diagnostic_signed(t237);
     Diagnostic_text(', expected == ');
     Diagnostic_signed(t238);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t239 := Length(Int64($0000000000000000));
-  Print_signed_newline(t239);
-  t240 := Int64($0000000000000001);
-  g39 := t240;
-  t241 := Int64($0000000000000000);
-  g40 := t241;
-  t243 := g9;
-  t244 := g10;
-  t245 := g11;
-  t246 := g12;
-  t247 := g13;
-  t248 := g14;
-  f6(t241, t243, t244, t245, t246, t247, t248, t249, t250, t251);
-  g41 := t249;
-  g42 := t250;
-  g43 := t251;
-  t255 := g12;
-  t256 := g13;
-  t257 := g14;
-  if Not_equal_f64(t249, t255) then begin
-    t258 := Int64($0000000000000001);
-    t260 := t258;
-  end else begin
-    t259 := Int64($0000000000000000);
-    t260 := t259;
+  t239 := Int64($0000000000000005);
+  t240 := Index(Int64($0000000000000000), t239, 'kava: index out of bounds'#10, 1);
+  t241 := Int64($0000000000000032);
+  if not (Equal_integer(t240, t241)) then begin
+    Diagnostic_text('kava: expect failed (line 191, column 1): got ');
+    Diagnostic_signed(t240);
+    Diagnostic_text(', expected == ');
+    Diagnostic_signed(t241);
+    Diagnostic_text(#10);
+    Diagnostic_end(1);
   end;
-  g80 := t260;
-  t262 := Int64($0000000000000001);
-  if Not_equal_integer(t260, t262) then begin
-    if Not_equal_f64(t250, t256) then begin
-      t263 := Int64($0000000000000001);
-      t265 := t263;
+  t242 := Length(Int64($0000000000000000));
+  Print_signed_newline(t242);
+  t243 := Int64($0000000000000001);
+  g39 := t243;
+  t244 := Int64($0000000000000000);
+  g40 := t244;
+  t246 := g9;
+  t247 := g10;
+  t248 := g11;
+  t249 := g12;
+  t250 := g13;
+  t251 := g14;
+  f6(t244, t246, t247, t248, t249, t250, t251, t252, t253, t254);
+  g41 := t252;
+  g42 := t253;
+  g43 := t254;
+  t258 := g12;
+  t259 := g13;
+  t260 := g14;
+  if Not_equal_f64(t252, t258) then begin
+    t261 := Int64($0000000000000001);
+    t263 := t261;
+  end else begin
+    t262 := Int64($0000000000000000);
+    t263 := t262;
+  end;
+  g81 := t263;
+  t265 := Int64($0000000000000001);
+  if Not_equal_integer(t263, t265) then begin
+    if Not_equal_f64(t253, t259) then begin
+      t266 := Int64($0000000000000001);
+      t268 := t266;
     end else begin
-      t264 := Int64($0000000000000000);
-      t265 := t264;
+      t267 := Int64($0000000000000000);
+      t268 := t267;
     end;
-    g80 := t265;
+    g81 := t268;
   end else begin
   end;
-  t266 := g80;
-  t267 := Int64($0000000000000001);
-  if Not_equal_integer(t266, t267) then begin
-    if Not_equal_f64(t251, t257) then begin
-      t268 := Int64($0000000000000001);
-      t270 := t268;
+  t269 := g81;
+  t270 := Int64($0000000000000001);
+  if Not_equal_integer(t269, t270) then begin
+    if Not_equal_f64(t254, t260) then begin
+      t271 := Int64($0000000000000001);
+      t273 := t271;
     end else begin
-      t269 := Int64($0000000000000000);
-      t270 := t269;
+      t272 := Int64($0000000000000000);
+      t273 := t272;
     end;
-    g80 := t270;
+    g81 := t273;
   end else begin
   end;
-  t271 := g80;
-  t272 := Int64($0000000000000000);
-  if Not_equal_integer(t271, t272) then begin
-    t273 := Int64($0000000000000006);
-    Print_string_newline(t273);
+  t274 := g81;
+  t275 := Int64($0000000000000000);
+  if Not_equal_integer(t274, t275) then begin
+    t276 := Int64($0000000000000006);
+    Print_string_newline(t276);
   end else begin
   end;
-  t274 := g39;
-  t275 := Int64($0000000000000001);
-  if Equal_integer(t274, t275) then begin
-    t276 := g36;
-    t277 := g37;
-    t278 := g38;
-    g81 := t276;
-    g82 := t277;
-    g83 := t278;
+  t277 := g39;
+  t278 := Int64($0000000000000001);
+  if Equal_integer(t277, t278) then begin
+    t279 := g36;
+    t280 := g37;
+    t281 := g38;
+    g82 := t279;
+    g83 := t280;
+    g84 := t281;
   end else begin
-    t279 := g9;
-    t280 := g10;
-    t281 := g11;
-    g81 := t279;
-    g82 := t280;
-    g83 := t281;
+    t282 := g9;
+    t283 := g10;
+    t284 := g11;
+    g82 := t282;
+    g83 := t283;
+    g84 := t284;
   end;
-  t282 := g81;
-  t283 := g82;
-  t284 := g83;
-  g44 := t282;
-  g45 := t283;
-  g46 := t284;
-  t288 := g36;
-  t289 := g37;
-  t290 := g38;
-  if Not_equal_f64(t282, t288) then begin
-    t291 := Int64($0000000000000001);
-    t293 := t291;
+  t285 := g82;
+  t286 := g83;
+  t287 := g84;
+  g44 := t285;
+  g45 := t286;
+  g46 := t287;
+  t291 := g36;
+  t292 := g37;
+  t293 := g38;
+  if Not_equal_f64(t285, t291) then begin
+    t294 := Int64($0000000000000001);
+    t296 := t294;
   end else begin
-    t292 := Int64($0000000000000000);
-    t293 := t292;
+    t295 := Int64($0000000000000000);
+    t296 := t295;
   end;
-  g84 := t293;
-  t295 := Int64($0000000000000001);
-  if Not_equal_integer(t293, t295) then begin
-    if Not_equal_f64(t283, t289) then begin
-      t296 := Int64($0000000000000001);
-      t298 := t296;
+  g85 := t296;
+  t298 := Int64($0000000000000001);
+  if Not_equal_integer(t296, t298) then begin
+    if Not_equal_f64(t286, t292) then begin
+      t299 := Int64($0000000000000001);
+      t301 := t299;
     end else begin
-      t297 := Int64($0000000000000000);
-      t298 := t297;
+      t300 := Int64($0000000000000000);
+      t301 := t300;
     end;
-    g84 := t298;
+    g85 := t301;
   end else begin
   end;
-  t299 := g84;
-  t300 := Int64($0000000000000001);
-  if Not_equal_integer(t299, t300) then begin
-    if Not_equal_f64(t284, t290) then begin
-      t301 := Int64($0000000000000001);
-      t303 := t301;
+  t302 := g85;
+  t303 := Int64($0000000000000001);
+  if Not_equal_integer(t302, t303) then begin
+    if Not_equal_f64(t287, t293) then begin
+      t304 := Int64($0000000000000001);
+      t306 := t304;
     end else begin
-      t302 := Int64($0000000000000000);
-      t303 := t302;
+      t305 := Int64($0000000000000000);
+      t306 := t305;
     end;
-    g84 := t303;
+    g85 := t306;
   end else begin
   end;
-  t304 := g84;
-  t305 := Int64($0000000000000000);
-  if Not_equal_integer(t304, t305) then begin
-    t306 := Int64($0000000000000007);
-    Print_string_newline(t306);
+  t307 := g85;
+  t308 := Int64($0000000000000000);
+  if Not_equal_integer(t307, t308) then begin
+    t309 := Int64($0000000000000007);
+    Print_string_newline(t309);
   end else begin
   end;
-  t307 := g40;
-  t308 := Int64($0000000000000001);
-  if Equal_integer(t307, t308) then begin
-    t309 := g9;
-    t310 := g10;
-    t311 := g11;
-    g85 := t309;
-    g86 := t310;
-    g87 := t311;
+  t310 := g40;
+  t311 := Int64($0000000000000001);
+  if Equal_integer(t310, t311) then begin
+    t312 := g9;
+    t313 := g10;
+    t314 := g11;
+    g86 := t312;
+    g87 := t313;
+    g88 := t314;
   end else begin
-    t312 := g12;
-    t313 := g13;
-    t314 := g14;
-    g85 := t312;
-    g86 := t313;
-    g87 := t314;
+    t315 := g12;
+    t316 := g13;
+    t317 := g14;
+    g86 := t315;
+    g87 := t316;
+    g88 := t317;
   end;
-  t315 := g85;
-  t316 := g86;
-  t317 := g87;
-  t318 := Int64($3FF0000000000000);
-  if not (Equal_f64(t317, t318)) then begin
+  t318 := g86;
+  t319 := g87;
+  t320 := g88;
+  t321 := Int64($3FF0000000000000);
+  if not (Equal_f64(t320, t321)) then begin
     Diagnostic_text('kava: expect failed (line 205, column 1): got ');
-    Diagnostic_f64(t317);
+    Diagnostic_f64(t320);
     Diagnostic_text(', expected == ');
-    Diagnostic_f64(t318);
+    Diagnostic_f64(t321);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t319 := g9;
-  t320 := g10;
-  t321 := g11;
-  g47 := t319;
-  g48 := t320;
-  g49 := t321;
-  t322 := Int64($3FF8000000000000);
-  t323 := Int64($4004000000000000);
-  t324 := Int64($BFE0000000000000);
-  g50 := t322;
-  g51 := t323;
-  g52 := t324;
-  t325 := Int64($0000000000000004);
-  g53 := t325;
-  t326 := Int64($0000000000000000);
-  g54 := t326;
-  g88 := t325;
+  t322 := g9;
+  t323 := g10;
+  t324 := g11;
+  g47 := t322;
+  g48 := t323;
+  g49 := t324;
+  t325 := Int64($3FF8000000000000);
+  t326 := Int64($4004000000000000);
+  t327 := Int64($BFE0000000000000);
+  g50 := t325;
+  g51 := t326;
+  g52 := t327;
+  t328 := Int64($0000000000000004);
+  g53 := t328;
+  t329 := Int64($0000000000000000);
+  g54 := t329;
+  g89 := t328;
   while True do begin
-    t328 := g54;
-    t329 := g88;
-    if not (Less_signed(t328, t329)) then Break;
-    t330 := g47;
-    t331 := g48;
-    t332 := g49;
-    t333 := g50;
-    t334 := g51;
-    t335 := g52;
-    f5(t330, t331, t332, t333, t334, t335, t336, t337, t338);
-    g47 := t336;
-    g48 := t337;
-    g49 := t338;
-    t339 := g54;
-    t340 := Int64($0000000000000001);
-    t341 := Add_i64(t339, t340, 'kava: i64 overflow'#10, 1);
-    g54 := t341;
+    t331 := g54;
+    t332 := g89;
+    if not (Less_signed(t331, t332)) then Break;
+    t333 := g47;
+    t334 := g48;
+    t335 := g49;
+    t336 := g50;
+    t337 := g51;
+    t338 := g52;
+    f5(t333, t334, t335, t336, t337, t338, t339, t340, t341);
+    g47 := t339;
+    g48 := t340;
+    g49 := t341;
+    t342 := g54;
+    t343 := Int64($0000000000000001);
+    t344 := Add_i64(t342, t343, 'kava: i64 overflow'#10, 1);
+    g54 := t344;
   end;
-  t342 := g47;
-  t343 := g48;
-  t344 := g49;
-  t345 := Int64($4018000000000000);
-  t346 := Int64($4024000000000000);
-  t347 := Int64($C000000000000000);
-  if Not_equal_f64(t342, t345) then begin
-    t348 := Int64($0000000000000001);
-    t350 := t348;
+  t345 := g47;
+  t346 := g48;
+  t347 := g49;
+  t348 := Int64($4018000000000000);
+  t349 := Int64($4024000000000000);
+  t350 := Int64($C000000000000000);
+  if Not_equal_f64(t345, t348) then begin
+    t351 := Int64($0000000000000001);
+    t353 := t351;
   end else begin
-    t349 := Int64($0000000000000000);
-    t350 := t349;
+    t352 := Int64($0000000000000000);
+    t353 := t352;
   end;
-  g89 := t350;
-  t352 := Int64($0000000000000001);
-  if Not_equal_integer(t350, t352) then begin
-    if Not_equal_f64(t343, t346) then begin
-      t353 := Int64($0000000000000001);
-      t355 := t353;
+  g90 := t353;
+  t355 := Int64($0000000000000001);
+  if Not_equal_integer(t353, t355) then begin
+    if Not_equal_f64(t346, t349) then begin
+      t356 := Int64($0000000000000001);
+      t358 := t356;
     end else begin
-      t354 := Int64($0000000000000000);
-      t355 := t354;
+      t357 := Int64($0000000000000000);
+      t358 := t357;
     end;
-    g89 := t355;
+    g90 := t358;
   end else begin
   end;
-  t356 := g89;
-  t357 := Int64($0000000000000001);
-  if Not_equal_integer(t356, t357) then begin
-    if Not_equal_f64(t344, t347) then begin
-      t358 := Int64($0000000000000001);
-      t360 := t358;
+  t359 := g90;
+  t360 := Int64($0000000000000001);
+  if Not_equal_integer(t359, t360) then begin
+    if Not_equal_f64(t347, t350) then begin
+      t361 := Int64($0000000000000001);
+      t363 := t361;
     end else begin
-      t359 := Int64($0000000000000000);
-      t360 := t359;
+      t362 := Int64($0000000000000000);
+      t363 := t362;
     end;
-    g89 := t360;
+    g90 := t363;
   end else begin
   end;
-  t361 := g89;
-  t362 := Int64($0000000000000000);
-  if Not_equal_integer(t361, t362) then begin
-    t363 := Int64($0000000000000008);
-    Print_string_newline(t363);
+  t364 := g90;
+  t365 := Int64($0000000000000000);
+  if Not_equal_integer(t364, t365) then begin
+    t366 := Int64($0000000000000008);
+    Print_string_newline(t366);
   end else begin
   end;
-  t364 := g47;
-  Print_f64_newline(t364);
-  t365 := g48;
-  Print_f64_newline(t365);
-  t366 := g49;
-  Print_f64_newline(t366);
-  t367 := g53;
-  t368 := g9;
-  t369 := g10;
-  t370 := g11;
-  t371 := g50;
-  t372 := g51;
-  t373 := g52;
-  f7(t367, t368, t369, t370, t371, t372, t373, t374, t375, t376);
-  g55 := t374;
-  g56 := t375;
-  g57 := t376;
-  t380 := g47;
-  t381 := g48;
-  t382 := g49;
-  if Not_equal_f64(t374, t380) then begin
-    t383 := Int64($0000000000000001);
-    t385 := t383;
+  t367 := g47;
+  Print_f64_newline(t367);
+  t368 := g48;
+  Print_f64_newline(t368);
+  t369 := g49;
+  Print_f64_newline(t369);
+  t370 := g53;
+  t371 := g9;
+  t372 := g10;
+  t373 := g11;
+  t374 := g50;
+  t375 := g51;
+  t376 := g52;
+  f7(t370, t371, t372, t373, t374, t375, t376, t377, t378, t379);
+  g55 := t377;
+  g56 := t378;
+  g57 := t379;
+  t383 := g47;
+  t384 := g48;
+  t385 := g49;
+  if Not_equal_f64(t377, t383) then begin
+    t386 := Int64($0000000000000001);
+    t388 := t386;
   end else begin
-    t384 := Int64($0000000000000000);
-    t385 := t384;
+    t387 := Int64($0000000000000000);
+    t388 := t387;
   end;
-  g90 := t385;
-  t387 := Int64($0000000000000001);
-  if Not_equal_integer(t385, t387) then begin
-    if Not_equal_f64(t375, t381) then begin
-      t388 := Int64($0000000000000001);
-      t390 := t388;
+  g91 := t388;
+  t390 := Int64($0000000000000001);
+  if Not_equal_integer(t388, t390) then begin
+    if Not_equal_f64(t378, t384) then begin
+      t391 := Int64($0000000000000001);
+      t393 := t391;
     end else begin
-      t389 := Int64($0000000000000000);
-      t390 := t389;
+      t392 := Int64($0000000000000000);
+      t393 := t392;
     end;
-    g90 := t390;
+    g91 := t393;
   end else begin
   end;
-  t391 := g90;
-  t392 := Int64($0000000000000001);
-  if Not_equal_integer(t391, t392) then begin
-    if Not_equal_f64(t376, t382) then begin
-      t393 := Int64($0000000000000001);
-      t395 := t393;
+  t394 := g91;
+  t395 := Int64($0000000000000001);
+  if Not_equal_integer(t394, t395) then begin
+    if Not_equal_f64(t379, t385) then begin
+      t396 := Int64($0000000000000001);
+      t398 := t396;
     end else begin
-      t394 := Int64($0000000000000000);
-      t395 := t394;
+      t397 := Int64($0000000000000000);
+      t398 := t397;
     end;
-    g90 := t395;
+    g91 := t398;
   end else begin
   end;
-  t396 := g90;
-  t397 := Int64($0000000000000000);
-  if Not_equal_integer(t396, t397) then begin
-    t398 := Int64($0000000000000009);
-    Print_string_newline(t398);
+  t399 := g91;
+  t400 := Int64($0000000000000000);
+  if Not_equal_integer(t399, t400) then begin
+    t401 := Int64($0000000000000009);
+    Print_string_newline(t401);
   end else begin
   end;
-  t399 := g53;
-  t400 := g9;
-  t401 := g10;
-  t402 := g11;
-  t403 := g50;
-  t404 := g51;
-  t405 := g52;
-  t406 := g27;
-  t407 := Int64($3FD0000000000000);
-  t408 := f9(t399, t400, t401, t402, t403, t404, t405, t406, t407);
-  g58 := t408;
-  t410 := Int64($4034400000000000);
-  if not (Equal_f64(t408, t410)) then begin
+  t402 := g53;
+  t403 := g9;
+  t404 := g10;
+  t405 := g11;
+  t406 := g50;
+  t407 := g51;
+  t408 := g52;
+  t409 := g27;
+  t410 := Int64($3FD0000000000000);
+  t411 := f9(t402, t403, t404, t405, t406, t407, t408, t409, t410);
+  g58 := t411;
+  t413 := Int64($4034400000000000);
+  if not (Equal_f64(t411, t413)) then begin
     Diagnostic_text('kava: expect failed (line 228, column 1): got ');
-    Diagnostic_f64(t408);
+    Diagnostic_f64(t411);
     Diagnostic_text(', expected == ');
-    Diagnostic_f64(t410);
+    Diagnostic_f64(t413);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  Print_f64_newline(t408);
-  t412 := Int64($0000000000000003);
-  g59 := t412;
-  t413 := Int64($000000000000000A);
-  t414 := Int64($0000000000000000);
-  t415 := Int64($0000000000000001);
-  t416 := Int64($4000000000000000);
-  t417 := Int64($0000000000000005);
-  g60 := t413;
-  g61 := t414;
-  g62 := t415;
-  g63 := t416;
-  g64 := t417;
-  f8(t412, t413, t414, t415, t416, t417, t424, t425, t426, t427, t428);
-  g65 := t424;
-  g66 := t425;
-  g67 := t426;
-  g68 := t427;
-  g69 := t428;
-  t430 := Int64($000000000000000B);
-  if not (Equal_string(t424, t430)) then begin
+  Print_f64_newline(t411);
+  t415 := Int64($0000000000000003);
+  g59 := t415;
+  t416 := Int64($000000000000000A);
+  t417 := Int64($0000000000000000);
+  t418 := Int64($0000000000000001);
+  t419 := Int64($4000000000000000);
+  t420 := Int64($0000000000000005);
+  g60 := t416;
+  g61 := t417;
+  g62 := t418;
+  g63 := t419;
+  g64 := t420;
+  f8(t415, t416, t417, t418, t419, t420, t427, t428, t429, t430, t431);
+  g65 := t427;
+  g66 := t428;
+  g67 := t429;
+  g68 := t430;
+  g69 := t431;
+  t433 := Int64($000000000000000B);
+  if not (Equal_string(t427, t433)) then begin
     Diagnostic_text('kava: expect failed (line 240, column 1): got ');
-    Diagnostic_string(t424);
+    Diagnostic_string(t427);
     Diagnostic_text(', expected == ');
-    Diagnostic_string(t430);
+    Diagnostic_string(t433);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t432 := Int64($0000000000000001);
-  if not (Equal_integer(t425, t432)) then begin
+  t435 := Int64($0000000000000001);
+  if not (Equal_integer(t428, t435)) then begin
     Diagnostic_text('kava: expect failed (line 241, column 1): got ');
-    case t425 of
+    case t428 of
       0: Diagnostic_text('TagKind.Alpha');
       1: Diagnostic_text('TagKind.Beta');
     end;
     Diagnostic_text(', expected == ');
-    case t432 of
+    case t435 of
       0: Diagnostic_text('TagKind.Alpha');
       1: Diagnostic_text('TagKind.Beta');
     end;
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t434 := Int64($0000000000000007);
-  if not (Equal_integer(t426, t434)) then begin
+  t437 := Int64($0000000000000007);
+  if not (Equal_integer(t429, t437)) then begin
     Diagnostic_text('kava: expect failed (line 242, column 1): got ');
-    Diagnostic_signed(t426);
+    Diagnostic_signed(t429);
     Diagnostic_text(', expected == ');
-    Diagnostic_signed(t434);
+    Diagnostic_signed(t437);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t436 := Int64($400C000000000000);
-  if not (Equal_f64(t427, t436)) then begin
+  t439 := Int64($400C000000000000);
+  if not (Equal_f64(t430, t439)) then begin
     Diagnostic_text('kava: expect failed (line 243, column 1): got ');
-    Diagnostic_f64(t427);
+    Diagnostic_f64(t430);
     Diagnostic_text(', expected == ');
-    Diagnostic_f64(t436);
+    Diagnostic_f64(t439);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t438 := Int64($0000000000000008);
-  if not (Equal_integer(t428, t438)) then begin
+  t441 := Int64($0000000000000008);
+  if not (Equal_integer(t431, t441)) then begin
     Diagnostic_text('kava: expect failed (line 244, column 1): got ');
-    Diagnostic_unsigned(t428);
+    Diagnostic_unsigned(t431);
     Diagnostic_text(', expected == ');
-    Diagnostic_unsigned(t438);
+    Diagnostic_unsigned(t441);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t444 := g60;
-  t445 := g61;
-  t446 := g62;
-  t447 := g63;
-  t448 := g64;
-  if Equal_string(t424, t444) then begin
-    t449 := Int64($0000000000000001);
-    t451 := t449;
+  t447 := g60;
+  t448 := g61;
+  t449 := g62;
+  t450 := g63;
+  t451 := g64;
+  if Equal_string(t427, t447) then begin
+    t452 := Int64($0000000000000001);
+    t454 := t452;
   end else begin
-    t450 := Int64($0000000000000000);
-    t451 := t450;
+    t453 := Int64($0000000000000000);
+    t454 := t453;
   end;
-  g91 := t451;
-  t453 := Int64($0000000000000000);
-  if Not_equal_integer(t451, t453) then begin
-    if Equal_integer(t425, t445) then begin
-      t454 := Int64($0000000000000001);
-      t456 := t454;
-    end else begin
-      t455 := Int64($0000000000000000);
-      t456 := t455;
-    end;
-    g91 := t456;
-  end else begin
-  end;
-  t457 := g91;
-  t458 := Int64($0000000000000000);
-  if Not_equal_integer(t457, t458) then begin
-    if Equal_integer(t426, t446) then begin
-      t459 := Int64($0000000000000001);
-      t461 := t459;
-    end else begin
-      t460 := Int64($0000000000000000);
-      t461 := t460;
-    end;
-    g91 := t461;
-  end else begin
-  end;
-  t462 := g91;
-  t463 := Int64($0000000000000000);
-  if Not_equal_integer(t462, t463) then begin
-    if Equal_f64(t427, t447) then begin
-      t464 := Int64($0000000000000001);
-      t466 := t464;
-    end else begin
-      t465 := Int64($0000000000000000);
-      t466 := t465;
-    end;
-    g91 := t466;
-  end else begin
-  end;
-  t467 := g91;
-  t468 := Int64($0000000000000000);
-  if Not_equal_integer(t467, t468) then begin
+  g92 := t454;
+  t456 := Int64($0000000000000000);
+  if Not_equal_integer(t454, t456) then begin
     if Equal_integer(t428, t448) then begin
-      t469 := Int64($0000000000000001);
-      t471 := t469;
+      t457 := Int64($0000000000000001);
+      t459 := t457;
     end else begin
-      t470 := Int64($0000000000000000);
-      t471 := t470;
+      t458 := Int64($0000000000000000);
+      t459 := t458;
     end;
-    g91 := t471;
+    g92 := t459;
   end else begin
   end;
-  t472 := g91;
-  t473 := Int64($0000000000000000);
-  if Not_equal_integer(t472, t473) then begin
-    t474 := Int64($000000000000000C);
-    Print_string_newline(t474);
+  t460 := g92;
+  t461 := Int64($0000000000000000);
+  if Not_equal_integer(t460, t461) then begin
+    if Equal_integer(t429, t449) then begin
+      t462 := Int64($0000000000000001);
+      t464 := t462;
+    end else begin
+      t463 := Int64($0000000000000000);
+      t464 := t463;
+    end;
+    g92 := t464;
   end else begin
   end;
-  Print_string_newline(t424);
-  case t425 of
+  t465 := g92;
+  t466 := Int64($0000000000000000);
+  if Not_equal_integer(t465, t466) then begin
+    if Equal_f64(t430, t450) then begin
+      t467 := Int64($0000000000000001);
+      t469 := t467;
+    end else begin
+      t468 := Int64($0000000000000000);
+      t469 := t468;
+    end;
+    g92 := t469;
+  end else begin
+  end;
+  t470 := g92;
+  t471 := Int64($0000000000000000);
+  if Not_equal_integer(t470, t471) then begin
+    if Equal_integer(t431, t451) then begin
+      t472 := Int64($0000000000000001);
+      t474 := t472;
+    end else begin
+      t473 := Int64($0000000000000000);
+      t474 := t473;
+    end;
+    g92 := t474;
+  end else begin
+  end;
+  t475 := g92;
+  t476 := Int64($0000000000000000);
+  if Not_equal_integer(t475, t476) then begin
+    t477 := Int64($000000000000000C);
+    Print_string_newline(t477);
+  end else begin
+  end;
+  Print_string_newline(t427);
+  case t428 of
     0: WriteLn('TagKind.Alpha');
     1: WriteLn('TagKind.Beta');
   end;
-  Print_signed_newline(t426);
-  Print_f64_newline(t427);
-  Print_unsigned_newline(t428);
-  t480 := Int64($0000000000000000);
-  g70 := t480;
-  t483 := Divide_f64(t480, t480);
-  g71 := t483;
-  t484 := Int64($3FF0000000000000);
-  t486 := Int64($4008000000000000);
-  g72 := t484;
-  g73 := t483;
-  g74 := t486;
-  if Equal_f64(t484, t484) then begin
-    t493 := Int64($0000000000000001);
-    t495 := t493;
+  Print_signed_newline(t429);
+  Print_f64_newline(t430);
+  Print_unsigned_newline(t431);
+  t483 := Int64($0000000000000000);
+  g70 := t483;
+  t486 := Divide_f64(t483, t483);
+  g71 := t486;
+  t487 := Int64($3FF0000000000000);
+  t489 := Int64($4008000000000000);
+  g72 := t487;
+  g73 := t486;
+  g74 := t489;
+  if Equal_f64(t487, t487) then begin
+    t496 := Int64($0000000000000001);
+    t498 := t496;
   end else begin
-    t494 := Int64($0000000000000000);
-    t495 := t494;
+    t497 := Int64($0000000000000000);
+    t498 := t497;
   end;
-  g92 := t495;
-  t497 := Int64($0000000000000000);
-  if Not_equal_integer(t495, t497) then begin
-    if Equal_f64(t483, t483) then begin
-      t498 := Int64($0000000000000001);
-      t500 := t498;
-    end else begin
-      t499 := Int64($0000000000000000);
-      t500 := t499;
-    end;
-    g92 := t500;
-  end else begin
-  end;
-  t501 := g92;
-  t502 := Int64($0000000000000000);
-  if Not_equal_integer(t501, t502) then begin
+  g93 := t498;
+  t500 := Int64($0000000000000000);
+  if Not_equal_integer(t498, t500) then begin
     if Equal_f64(t486, t486) then begin
-      t503 := Int64($0000000000000001);
-      t505 := t503;
+      t501 := Int64($0000000000000001);
+      t503 := t501;
     end else begin
-      t504 := Int64($0000000000000000);
-      t505 := t504;
+      t502 := Int64($0000000000000000);
+      t503 := t502;
     end;
-    g92 := t505;
+    g93 := t503;
   end else begin
   end;
-  t506 := g92;
-  t507 := Int64($0000000000000000);
-  if Not_equal_integer(t506, t507) then begin
-    t508 := Int64($000000000000000D);
-    Print_string_newline(t508);
-  end else begin
-    t509 := Int64($000000000000000E);
-    Print_string_newline(t509);
-  end;
-  if Not_equal_f64(t484, t484) then begin
-    t516 := Int64($0000000000000001);
-    t518 := t516;
-  end else begin
-    t517 := Int64($0000000000000000);
-    t518 := t517;
-  end;
-  g93 := t518;
-  t520 := Int64($0000000000000001);
-  if Not_equal_integer(t518, t520) then begin
-    if Not_equal_f64(t483, t483) then begin
-      t521 := Int64($0000000000000001);
-      t523 := t521;
+  t504 := g93;
+  t505 := Int64($0000000000000000);
+  if Not_equal_integer(t504, t505) then begin
+    if Equal_f64(t489, t489) then begin
+      t506 := Int64($0000000000000001);
+      t508 := t506;
     end else begin
-      t522 := Int64($0000000000000000);
-      t523 := t522;
+      t507 := Int64($0000000000000000);
+      t508 := t507;
     end;
-    g93 := t523;
+    g93 := t508;
   end else begin
   end;
-  t524 := g93;
-  t525 := Int64($0000000000000001);
-  if Not_equal_integer(t524, t525) then begin
+  t509 := g93;
+  t510 := Int64($0000000000000000);
+  if Not_equal_integer(t509, t510) then begin
+    t511 := Int64($000000000000000D);
+    Print_string_newline(t511);
+  end else begin
+    t512 := Int64($000000000000000E);
+    Print_string_newline(t512);
+  end;
+  if Not_equal_f64(t487, t487) then begin
+    t519 := Int64($0000000000000001);
+    t521 := t519;
+  end else begin
+    t520 := Int64($0000000000000000);
+    t521 := t520;
+  end;
+  g94 := t521;
+  t523 := Int64($0000000000000001);
+  if Not_equal_integer(t521, t523) then begin
     if Not_equal_f64(t486, t486) then begin
-      t526 := Int64($0000000000000001);
-      t528 := t526;
+      t524 := Int64($0000000000000001);
+      t526 := t524;
     end else begin
-      t527 := Int64($0000000000000000);
-      t528 := t527;
+      t525 := Int64($0000000000000000);
+      t526 := t525;
     end;
-    g93 := t528;
+    g94 := t526;
   end else begin
   end;
-  t529 := g93;
-  t530 := Int64($0000000000000000);
-  if Not_equal_integer(t529, t530) then begin
-    t531 := Int64($000000000000000F);
-    Print_string_newline(t531);
-  end else begin
-    t532 := Int64($0000000000000010);
-    Print_string_newline(t532);
-  end;
-  if Not_equal_f64(t484, t484) then begin
-    t539 := Int64($0000000000000001);
-    t541 := t539;
-  end else begin
-    t540 := Int64($0000000000000000);
-    t541 := t540;
-  end;
-  g94 := t541;
-  t543 := Int64($0000000000000001);
-  if Not_equal_integer(t541, t543) then begin
-    if Not_equal_f64(t483, t483) then begin
-      t544 := Int64($0000000000000001);
-      t546 := t544;
+  t527 := g94;
+  t528 := Int64($0000000000000001);
+  if Not_equal_integer(t527, t528) then begin
+    if Not_equal_f64(t489, t489) then begin
+      t529 := Int64($0000000000000001);
+      t531 := t529;
     end else begin
-      t545 := Int64($0000000000000000);
-      t546 := t545;
+      t530 := Int64($0000000000000000);
+      t531 := t530;
     end;
-    g94 := t546;
+    g94 := t531;
   end else begin
   end;
-  t547 := g94;
-  t548 := Int64($0000000000000001);
-  if Not_equal_integer(t547, t548) then begin
+  t532 := g94;
+  t533 := Int64($0000000000000000);
+  if Not_equal_integer(t532, t533) then begin
+    t534 := Int64($000000000000000F);
+    Print_string_newline(t534);
+  end else begin
+    t535 := Int64($0000000000000010);
+    Print_string_newline(t535);
+  end;
+  if Not_equal_f64(t487, t487) then begin
+    t542 := Int64($0000000000000001);
+    t544 := t542;
+  end else begin
+    t543 := Int64($0000000000000000);
+    t544 := t543;
+  end;
+  g95 := t544;
+  t546 := Int64($0000000000000001);
+  if Not_equal_integer(t544, t546) then begin
     if Not_equal_f64(t486, t486) then begin
-      t549 := Int64($0000000000000001);
-      t551 := t549;
+      t547 := Int64($0000000000000001);
+      t549 := t547;
     end else begin
-      t550 := Int64($0000000000000000);
-      t551 := t550;
+      t548 := Int64($0000000000000000);
+      t549 := t548;
     end;
-    g94 := t551;
+    g95 := t549;
   end else begin
   end;
-  t552 := g94;
-  t553 := Int64($0000000000000000);
-  if Not_equal_integer(t552, t553) then begin
-    t554 := Int64($0000000000000011);
-    Print_string_newline(t554);
-  end else begin
-    t555 := Int64($0000000000000012);
-    Print_string_newline(t555);
-  end;
-  if Equal_f64(t484, t484) then begin
-    t562 := Int64($0000000000000001);
-    t564 := t562;
-  end else begin
-    t563 := Int64($0000000000000000);
-    t564 := t563;
-  end;
-  g95 := t564;
-  t566 := Int64($0000000000000000);
-  if Not_equal_integer(t564, t566) then begin
-    if Equal_f64(t483, t483) then begin
-      t567 := Int64($0000000000000001);
-      t569 := t567;
+  t550 := g95;
+  t551 := Int64($0000000000000001);
+  if Not_equal_integer(t550, t551) then begin
+    if Not_equal_f64(t489, t489) then begin
+      t552 := Int64($0000000000000001);
+      t554 := t552;
     end else begin
-      t568 := Int64($0000000000000000);
-      t569 := t568;
+      t553 := Int64($0000000000000000);
+      t554 := t553;
     end;
-    g95 := t569;
+    g95 := t554;
   end else begin
   end;
-  t570 := g95;
-  t571 := Int64($0000000000000000);
-  if Not_equal_integer(t570, t571) then begin
+  t555 := g95;
+  t556 := Int64($0000000000000000);
+  if Not_equal_integer(t555, t556) then begin
+    t557 := Int64($0000000000000011);
+    Print_string_newline(t557);
+  end else begin
+    t558 := Int64($0000000000000012);
+    Print_string_newline(t558);
+  end;
+  if Equal_f64(t487, t487) then begin
+    t565 := Int64($0000000000000001);
+    t567 := t565;
+  end else begin
+    t566 := Int64($0000000000000000);
+    t567 := t566;
+  end;
+  g96 := t567;
+  t569 := Int64($0000000000000000);
+  if Not_equal_integer(t567, t569) then begin
     if Equal_f64(t486, t486) then begin
-      t572 := Int64($0000000000000001);
-      t574 := t572;
+      t570 := Int64($0000000000000001);
+      t572 := t570;
     end else begin
-      t573 := Int64($0000000000000000);
-      t574 := t573;
+      t571 := Int64($0000000000000000);
+      t572 := t571;
     end;
-    g95 := t574;
+    g96 := t572;
   end else begin
   end;
-  t575 := g95;
-  t576 := Int64($0000000000000000);
-  if Not_equal_integer(t575, t576) then begin
-    t577 := Int64($0000000000000013);
-    Print_string_newline(t577);
+  t573 := g96;
+  t574 := Int64($0000000000000000);
+  if Not_equal_integer(t573, t574) then begin
+    if Equal_f64(t489, t489) then begin
+      t575 := Int64($0000000000000001);
+      t577 := t575;
+    end else begin
+      t576 := Int64($0000000000000000);
+      t577 := t576;
+    end;
+    g96 := t577;
   end else begin
-    t578 := Int64($0000000000000014);
-    Print_string_newline(t578);
+  end;
+  t578 := g96;
+  t579 := Int64($0000000000000000);
+  if Not_equal_integer(t578, t579) then begin
+    t580 := Int64($0000000000000013);
+    Print_string_newline(t580);
+  end else begin
+    t581 := Int64($0000000000000014);
+    Print_string_newline(t581);
   end;
 end.

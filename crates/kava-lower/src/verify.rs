@@ -532,11 +532,58 @@ fn mut_op_info(stmt: &Stmt) -> Option<(MutKind, ArrayRef, Option<BoundsCheck>)> 
     }
 }
 
+fn check_call_handle_groups(
+    ctx: &str,
+    args: &[LowerArg],
+    handles: &BTreeMap<ValueId, ArrayRef>,
+    groups: &[Vec<ArrayRef>],
+    lookup: &BTreeMap<ArrayRef, (usize, usize)>,
+) -> Result<(), String> {
+    let mut j = 0;
+    while j < args.len() {
+        if let LowerArg::ArrayHandle(v) = args[j] {
+            if let Some(&arr) = handles.get(&v) {
+                if let Some(&(gidx, col)) = lookup.get(&arr) {
+                    let cols = &groups[gidx];
+                    if col != 0 {
+                        return Err(format!(
+                            "{ctx}: SoA lockstep violated: call passes non-leading column handle {arr:?} without column 0"
+                        ));
+                    }
+                    if j + cols.len() > args.len() {
+                        return Err(format!(
+                            "{ctx}: SoA lockstep violated: call passes truncated column handles starting at {arr:?}"
+                        ));
+                    }
+                    for (c, &expected_arr) in cols.iter().enumerate() {
+                        let LowerArg::ArrayHandle(av) = args[j + c] else {
+                            return Err(format!(
+                                "{ctx}: SoA lockstep violated: expected ArrayHandle for {expected_arr:?} at arg column {c}"
+                            ));
+                        };
+                        if handles.get(&av) != Some(&expected_arr) {
+                            return Err(format!(
+                                "{ctx}: SoA lockstep violated: call arg column {c} expected {expected_arr:?}, got {:?}",
+                                handles.get(&av)
+                            ));
+                        }
+                    }
+                    j += cols.len();
+                    continue;
+                }
+            }
+        }
+        j += 1;
+    }
+    Ok(())
+}
+
 fn check_lockstep_stmts(
     ctx: &str,
     stmts: &[Stmt],
     groups: &[Vec<ArrayRef>],
     lookup: &BTreeMap<ArrayRef, (usize, usize)>,
+    handles: &mut BTreeMap<ValueId, ArrayRef>,
 ) -> Result<(), String> {
     let mut i = 0;
     while i < stmts.len() {
@@ -580,6 +627,14 @@ fn check_lockstep_stmts(
             }
         }
         match &stmts[i] {
+            Stmt::Def(v, Op::ArrayHandle(arr)) => {
+                handles.insert(*v, *arr);
+            }
+            Stmt::Def(_, Op::Call { args, .. })
+            | Stmt::CallVoid { args, .. }
+            | Stmt::CallMulti { args, .. } => {
+                check_call_handle_groups(ctx, args, handles, groups, lookup)?;
+            }
             Stmt::IfElse {
                 then_stmts,
                 else_stmts,
@@ -590,14 +645,18 @@ fn check_lockstep_stmts(
                 else_stmts,
                 ..
             } => {
-                check_lockstep_stmts(ctx, then_stmts, groups, lookup)?;
-                check_lockstep_stmts(ctx, else_stmts, groups, lookup)?;
+                let mut then_handles = handles.clone();
+                check_lockstep_stmts(ctx, then_stmts, groups, lookup, &mut then_handles)?;
+                let mut else_handles = handles.clone();
+                check_lockstep_stmts(ctx, else_stmts, groups, lookup, &mut else_handles)?;
             }
             Stmt::While {
                 cond_stmts, body, ..
             } => {
-                check_lockstep_stmts(ctx, cond_stmts, groups, lookup)?;
-                check_lockstep_stmts(ctx, body, groups, lookup)?;
+                let mut cond_handles = handles.clone();
+                check_lockstep_stmts(ctx, cond_stmts, groups, lookup, &mut cond_handles)?;
+                let mut body_handles = cond_handles;
+                check_lockstep_stmts(ctx, body, groups, lookup, &mut body_handles)?;
             }
             Stmt::Def(_, _)
             | Stmt::InitArray { .. }
@@ -610,8 +669,6 @@ fn check_lockstep_stmts(
             | Stmt::Return(_)
             | Stmt::Break
             | Stmt::Continue
-            | Stmt::CallVoid { .. }
-            | Stmt::CallMulti { .. }
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::Background { .. }
@@ -628,8 +685,8 @@ fn check_lockstep_stmts(
 
 /// Verifies that every multi-column SoA `Record[]`/`Enum[]` array group keeps
 /// all length-mutating operations (`InitArray`, `ArrayPush`, `ArrayPop`,
-/// `ArrayClear`) in strict adjacent lockstep, justifying `BoundsCheck::Proven`
-/// on trailing SoA columns after column 0 is checked.
+/// `ArrayClear`) and `ArrayHandle` call arguments in strict adjacent lockstep,
+/// justifying `BoundsCheck::Proven` on trailing SoA columns after column 0 is checked.
 pub(crate) fn verify_soa_lockstep(
     program: &LowerProgram,
     global_groups: &[Vec<ArrayGlobalId>],
@@ -665,10 +722,12 @@ pub(crate) fn verify_soa_lockstep(
         let pgroups = func_param_groups.get(idx).map(Vec::as_slice).unwrap_or(&[]);
         let (groups, lookup) = build_lookup(pgroups);
         let ctx = format!("func#{idx}");
-        check_lockstep_stmts(&ctx, &func.body, &groups, &lookup)?;
+        let mut handles = BTreeMap::new();
+        check_lockstep_stmts(&ctx, &func.body, &groups, &lookup, &mut handles)?;
     }
     let (groups, lookup) = build_lookup(&[]);
-    check_lockstep_stmts("main", &program.stmts, &groups, &lookup)
+    let mut handles = BTreeMap::new();
+    check_lockstep_stmts("main", &program.stmts, &groups, &lookup, &mut handles)
 }
 
 #[cfg(test)]
@@ -798,6 +857,23 @@ mod tests {
         let err = verify_soa_lockstep(&bad_solo_pop, &[], &[]).unwrap_err();
         assert!(
             err.contains("single-column ArrayPop"),
+            "unexpected err: {err}"
+        );
+
+        let u64_ty = ScalarType::Int(IntegerType::U64);
+        let bad_call_handles = empty_program(
+            vec![u64_ty],
+            vec![
+                Stmt::Def(v0, Op::ArrayHandle(ArrayRef::Global(g0))),
+                Stmt::CallVoid {
+                    func: crate::FuncId::from_index(0),
+                    args: vec![LowerArg::ArrayHandle(v0)],
+                },
+            ],
+        );
+        let err = verify_soa_lockstep(&bad_call_handles, &[vec![g0, g1]], &[]).unwrap_err();
+        assert!(
+            err.contains("truncated column handles"),
             "unexpected err: {err}"
         );
     }

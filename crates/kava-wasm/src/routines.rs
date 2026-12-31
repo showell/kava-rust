@@ -233,7 +233,8 @@ pub(crate) fn build_alloc_bytes() -> Vec<u8> {
     i32_const(&mut code, 65536);
     code.push(0x6c); // mul
     local_set(&mut code, 3);
-    // if next > cur_bytes { grow }
+    // if next > cur_bytes { grow by ceil((next - cur_bytes) / 65536) pages }
+    // Using `(diff - 1) / 65536 + 1` avoids `u32` wrap near 4 GiB.
     local_get(&mut code, 2);
     local_get(&mut code, 3);
     code.push(0x4b); // i32.gt_u
@@ -241,11 +242,13 @@ pub(crate) fn build_alloc_bytes() -> Vec<u8> {
     code.push(VOID);
     local_get(&mut code, 2);
     local_get(&mut code, 3);
-    code.push(0x6b); // sub
-    i32_const(&mut code, 65535);
-    code.push(0x6a);
+    code.push(0x6b); // sub (diff >= 1)
+    i32_const(&mut code, 1);
+    code.push(0x6b); // sub (diff - 1)
     i32_const(&mut code, 65536);
     code.push(0x6e); // div_u
+    i32_const(&mut code, 1);
+    code.push(0x6a); // add
     local_set(&mut code, 4);
     local_get(&mut code, 4);
     code.push(0x40); // memory.grow

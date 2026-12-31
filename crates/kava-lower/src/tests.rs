@@ -593,3 +593,56 @@ fn lowers_256_variant_match_with_logarithmic_nesting_depth() {
     let lowered = run(&checked);
     assert!(verify::verify(&lowered).is_ok());
 }
+
+#[test]
+fn lowers_300_term_and_chain_with_flat_nesting_depth() {
+    let i64_ty = ScalarType::Int(IntegerType::I64);
+    let i64_vt = ValueType::Scalar(i64_ty);
+    let mut cond = kava_check::BoolExpr::Compare {
+        rel: Relation::Equal,
+        ty: i64_vt,
+        left: Box::new(ScalarExpr::Literal {
+            ty: i64_ty,
+            bits: 1,
+        }),
+        right: Box::new(ScalarExpr::Literal {
+            ty: i64_ty,
+            bits: 1,
+        }),
+    };
+    for _ in 1..300 {
+        let next = kava_check::BoolExpr::Compare {
+            rel: Relation::Equal,
+            ty: i64_vt,
+            left: Box::new(ScalarExpr::Literal {
+                ty: i64_ty,
+                bits: 1,
+            }),
+            right: Box::new(ScalarExpr::Literal {
+                ty: i64_ty,
+                bits: 1,
+            }),
+        };
+        cond = kava_check::BoolExpr::And(Box::new(cond), Box::new(next));
+    }
+    let checked = CheckedProgram {
+        enums: vec![],
+        records: vec![],
+        global_types: vec![],
+        array_elem_types: vec![],
+        funcs: vec![],
+        stmts: vec![CheckedStmt::If {
+            cond,
+            then_body: vec![CheckedStmt::Print {
+                value: ScalarExpr::Literal {
+                    ty: i64_ty,
+                    bits: 7,
+                },
+                newline: true,
+            }],
+            else_body: vec![],
+        }],
+    };
+    let lowered = run(&checked);
+    assert!(verify::verify(&lowered).is_ok());
+}

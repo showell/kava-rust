@@ -446,39 +446,111 @@ fn lower_bool_val(cond: &BoolExpr, ctx: &mut LowerCtx<'_, '_>, out: &mut Vec<Stm
             });
             dst
         }
-        BoolExpr::And(lhs, rhs) => {
-            let c = lower_cond(lhs, ctx, out);
-            let mut then_stmts = Vec::new();
-            let then_result = lower_bool_val(rhs, ctx, &mut then_stmts);
-            let zero = ctx.values.push(u8_ty);
-            let dst = ctx.values.push(u8_ty);
-            out.push(Stmt::IfElse {
-                cond: c,
-                then_stmts,
-                then_result,
-                else_stmts: vec![Stmt::Def(zero, Op::ConstBits(0))],
-                else_result: zero,
-                dst,
-            });
-            dst
+        BoolExpr::And(_, _) => {
+            let mut terms = Vec::new();
+            collect_and_terms(cond, &mut terms);
+            if terms.len() == 2 {
+                let c = lower_cond(terms[0], ctx, out);
+                let mut then_stmts = Vec::new();
+                let then_result = lower_bool_val(terms[1], ctx, &mut then_stmts);
+                let zero = ctx.values.push(u8_ty);
+                let dst = ctx.values.push(u8_ty);
+                out.push(Stmt::IfElse {
+                    cond: c,
+                    then_stmts,
+                    then_result,
+                    else_stmts: vec![Stmt::Def(zero, Op::ConstBits(0))],
+                    else_result: zero,
+                    dst,
+                });
+                dst
+            } else {
+                lower_bool_chain_flat(&terms, true, ctx, out)
+            }
         }
-        BoolExpr::Or(lhs, rhs) => {
-            let c = lower_cond(lhs, ctx, out);
-            let one = ctx.values.push(u8_ty);
-            let mut else_stmts = Vec::new();
-            let else_result = lower_bool_val(rhs, ctx, &mut else_stmts);
-            let dst = ctx.values.push(u8_ty);
-            out.push(Stmt::IfElse {
-                cond: c,
-                then_stmts: vec![Stmt::Def(one, Op::ConstBits(1))],
-                then_result: one,
-                else_stmts,
-                else_result,
-                dst,
-            });
-            dst
+        BoolExpr::Or(_, _) => {
+            let mut terms = Vec::new();
+            collect_or_terms(cond, &mut terms);
+            if terms.len() == 2 {
+                let c = lower_cond(terms[0], ctx, out);
+                let one = ctx.values.push(u8_ty);
+                let mut else_stmts = Vec::new();
+                let else_result = lower_bool_val(terms[1], ctx, &mut else_stmts);
+                let dst = ctx.values.push(u8_ty);
+                out.push(Stmt::IfElse {
+                    cond: c,
+                    then_stmts: vec![Stmt::Def(one, Op::ConstBits(1))],
+                    then_result: one,
+                    else_stmts,
+                    else_result,
+                    dst,
+                });
+                dst
+            } else {
+                lower_bool_chain_flat(&terms, false, ctx, out)
+            }
         }
     }
+}
+
+fn collect_and_terms<'a>(expr: &'a BoolExpr, out: &mut Vec<&'a BoolExpr>) {
+    if let BoolExpr::And(l, r) = expr {
+        collect_and_terms(l, out);
+        collect_and_terms(r, out);
+    } else {
+        out.push(expr);
+    }
+}
+
+fn collect_or_terms<'a>(expr: &'a BoolExpr, out: &mut Vec<&'a BoolExpr>) {
+    if let BoolExpr::Or(l, r) = expr {
+        collect_or_terms(l, out);
+        collect_or_terms(r, out);
+    } else {
+        out.push(expr);
+    }
+}
+
+/// Lowers a 3+-term `and`/`or` chain into flat sequential short-circuit
+/// `IfStmt`s via a single temp `u8` var (O(1) nesting depth regardless of
+/// chain length, preserving strict left-to-right short-circuit semantics).
+fn lower_bool_chain_flat(
+    terms: &[&BoolExpr],
+    is_and: bool,
+    ctx: &mut LowerCtx<'_, '_>,
+    out: &mut Vec<Stmt>,
+) -> ValueId {
+    let u8_ty = ScalarType::Int(IntegerType::U8);
+    let res_var = ctx.frame.mint(u8_ty);
+    // For `and`, short-circuit once `res_var == 0`; for `or`, once `res_var == 1`.
+    let stop_val = u64::from(!is_and);
+    for (i, term) in terms.iter().enumerate() {
+        if i == 0 {
+            let v = lower_bool_val(term, ctx, out);
+            out.push(Stmt::StoreVar(res_var, v));
+        } else {
+            let cur = ctx.values.push(u8_ty);
+            let stop_c = ctx.values.push(u8_ty);
+            out.push(Stmt::Def(cur, Op::LoadVar(res_var)));
+            out.push(Stmt::Def(stop_c, Op::ConstBits(stop_val)));
+            let mut step = Vec::new();
+            let v = lower_bool_val(term, ctx, &mut step);
+            step.push(Stmt::StoreVar(res_var, v));
+            out.push(Stmt::IfStmt {
+                cond: Cond::Compare {
+                    rel: Relation::NotEqual,
+                    ty: u8_ty,
+                    left: cur,
+                    right: stop_c,
+                },
+                then_stmts: step,
+                else_stmts: Vec::new(),
+            });
+        }
+    }
+    let out_val = ctx.values.push(u8_ty);
+    out.push(Stmt::Def(out_val, Op::LoadVar(res_var)));
+    out_val
 }
 
 pub(crate) fn lower_cond(

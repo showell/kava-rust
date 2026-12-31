@@ -279,10 +279,16 @@ fn collect_mutations(stmts: &[Stmt], out: &mut Mutations) {
     });
 }
 
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd)]
+struct ArrayElemKey {
+    array: ArrayGlobalId,
+    index: u64,
+}
+
 fn apply_mutations(
     muts: &Mutations,
     var_vals: &mut BTreeMap<Var, ValueId>,
-    known_elems: &mut BTreeMap<(ArrayGlobalId, u64), ValueId>,
+    known_elems: &mut BTreeMap<ArrayElemKey, ValueId>,
 ) {
     for v in &muts.vars {
         var_vals.remove(v);
@@ -293,7 +299,7 @@ fn apply_mutations(
     } else if muts.writes_param_array {
         known_elems.clear();
     } else if !muts.arrays.is_empty() {
-        known_elems.retain(|&(g, _), _| !muts.arrays.contains(&g));
+        known_elems.retain(|k, _| !muts.arrays.contains(&k.array));
     }
 }
 
@@ -309,7 +315,7 @@ impl BlockSimplifier<'_> {
         v: ValueId,
         op: Op,
         var_vals: &mut BTreeMap<Var, ValueId>,
-        known_elems: &mut BTreeMap<(ArrayGlobalId, u64), ValueId>,
+        known_elems: &mut BTreeMap<ArrayElemKey, ValueId>,
     ) -> Option<Stmt> {
         match op {
             Op::ConstBits(bits) => {
@@ -418,7 +424,7 @@ impl BlockSimplifier<'_> {
                             (k as i64) >= 0 && usize::try_from(k).is_ok_and(|u| u < len)
                         }) {
                             bounds = BoundsCheck::Proven;
-                            if let Some(&fwd) = known_elems.get(&(g, k)) {
+                            if let Some(&fwd) = known_elems.get(&ArrayElemKey { array: g, index: k }) {
                                 let root = resolve(self.aliases, fwd);
                                 self.aliases.insert(v, root);
                                 return None;
@@ -454,7 +460,7 @@ impl BlockSimplifier<'_> {
         index: ValueId,
         value: ValueId,
         mut bounds: BoundsCheck,
-        known_elems: &mut BTreeMap<(ArrayGlobalId, u64), ValueId>,
+        known_elems: &mut BTreeMap<ArrayElemKey, ValueId>,
     ) -> Stmt {
         let idx = resolve(self.aliases, index);
         let val = resolve(self.aliases, value);
@@ -465,12 +471,12 @@ impl BlockSimplifier<'_> {
                         (k as i64) >= 0 && usize::try_from(k).is_ok_and(|u| u < len)
                     }) {
                         bounds = BoundsCheck::Proven;
-                        known_elems.insert((g, k), val);
+                        known_elems.insert(ArrayElemKey { array: g, index: k }, val);
                     } else {
-                        known_elems.retain(|&(ag, _), _| ag != g);
+                        known_elems.retain(|key, _| key.array != g);
                     }
                 } else {
-                    known_elems.retain(|&(ag, _), _| ag != g);
+                    known_elems.retain(|key, _| key.array != g);
                 }
             }
             ArrayRef::Param(_) => known_elems.clear(),
@@ -488,7 +494,7 @@ impl BlockSimplifier<'_> {
         &mut self,
         stmts: Vec<Stmt>,
         var_vals: &mut BTreeMap<Var, ValueId>,
-        known_elems: &mut BTreeMap<(ArrayGlobalId, u64), ValueId>,
+        known_elems: &mut BTreeMap<ArrayElemKey, ValueId>,
     ) -> Vec<Stmt> {
         let mut out = Vec::with_capacity(stmts.len());
         for stmt in stmts {
@@ -533,7 +539,7 @@ impl BlockSimplifier<'_> {
                 } => {
                     let val = resolve(self.aliases, value);
                     match array {
-                        ArrayRef::Global(g) => known_elems.retain(|&(ag, _), _| ag != g),
+                        ArrayRef::Global(g) => known_elems.retain(|key, _| key.array != g),
                         ArrayRef::Param(_) => known_elems.clear(),
                     }
                     out.push(Stmt::ArrayPush {
@@ -548,7 +554,7 @@ impl BlockSimplifier<'_> {
                     bounds,
                 } => {
                     match array {
-                        ArrayRef::Global(g) => known_elems.retain(|&(ag, _), _| ag != g),
+                        ArrayRef::Global(g) => known_elems.retain(|key, _| key.array != g),
                         ArrayRef::Param(_) => known_elems.clear(),
                     }
                     out.push(Stmt::ArrayPop {
@@ -559,7 +565,7 @@ impl BlockSimplifier<'_> {
                 }
                 Stmt::ArrayClear { array, elem_ty } => {
                     match array {
-                        ArrayRef::Global(g) => known_elems.retain(|&(ag, _), _| ag != g),
+                        ArrayRef::Global(g) => known_elems.retain(|key, _| key.array != g),
                         ArrayRef::Param(_) => known_elems.clear(),
                     }
                     out.push(Stmt::ArrayClear { array, elem_ty });

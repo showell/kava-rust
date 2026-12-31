@@ -1,4 +1,5 @@
 use kava_lex::{Kind, Position, Punctuation, Token, Tokens};
+use kava_vocab::MAX_STMT_NESTING;
 
 use crate::ast::{
     EnumDef, EnumVariantDef, Expr, FuncDef, MatchArm, Param, Program, RecordDef, RecordFieldDef,
@@ -18,6 +19,7 @@ pub(crate) struct Parser<'a> {
     pub(crate) tokens: &'a [Token],
     pub(crate) end_at: Position,
     pub(crate) pos: usize,
+    pub(crate) stmt_depth: usize,
 }
 
 impl<'a> Parser<'a> {
@@ -158,7 +160,15 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_block(&mut self, ctx: StmtCtx) -> Result<(Vec<Stmt>, Position), Refusal> {
+        let open_at = self.current_at();
         self.expect_punct(Punctuation::OpenBrace, "`{`")?;
+        let counted = ctx != StmtCtx::FuncBody;
+        if counted {
+            if self.stmt_depth >= MAX_STMT_NESTING {
+                return Err(Refusal::TooDeeplyNested { at: open_at });
+            }
+            self.stmt_depth += 1;
+        }
         let mut body = Vec::new();
         while !matches!(
             self.peek(),
@@ -168,12 +178,26 @@ impl<'a> Parser<'a> {
             })
         ) {
             if self.peek().is_none() {
+                if counted {
+                    self.stmt_depth -= 1;
+                }
                 return Err(Refusal::Expected {
                     expected: "`}`",
                     at: self.end_at,
                 });
             }
-            body.push(self.parse_stmt(ctx)?);
+            match self.parse_stmt(ctx) {
+                Ok(stmt) => body.push(stmt),
+                Err(e) => {
+                    if counted {
+                        self.stmt_depth -= 1;
+                    }
+                    return Err(e);
+                }
+            }
+        }
+        if counted {
+            self.stmt_depth -= 1;
         }
         let close_at = self.current_at();
         self.expect_punct(Punctuation::CloseBrace, "`}`")?;
@@ -192,8 +216,19 @@ impl<'a> Parser<'a> {
         let (then_body, _) = self.parse_block(StmtCtx::IfBody)?;
         let else_body = if matches!(self.peek(), Some(Token { kind: Kind::Else, .. })) {
             self.pos += 1;
-            if matches!(self.peek(), Some(Token { kind: Kind::If, .. })) {
-                vec![self.parse_if()?]
+            if let Some(Token {
+                kind: Kind::If,
+                at: elif_at,
+            }) = self.peek()
+            {
+                let elif_at = *elif_at;
+                if self.stmt_depth >= MAX_STMT_NESTING {
+                    return Err(Refusal::TooDeeplyNested { at: elif_at });
+                }
+                self.stmt_depth += 1;
+                let res = self.parse_if();
+                self.stmt_depth -= 1;
+                vec![res?]
             } else {
                 self.parse_block(StmtCtx::IfBody)?.0
             }
@@ -820,6 +855,7 @@ pub(crate) fn run(tokens: &Tokens) -> Result<Program, Refusal> {
         tokens: &tokens.tokens,
         end_at: tokens.end_at,
         pos: 0,
+        stmt_depth: 0,
     };
     let mut items = Vec::new();
     while let Some(tok) = parser.peek() {

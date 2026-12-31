@@ -273,6 +273,7 @@ pub enum Refusal {
     ArrayFieldInEnum { at: Position },
     EmptyVariantPayload { at: Position },
     ImmutableRecordField { at: Position },
+    TooDeeplyNested { at: Position },
 }
 
 impl Refusal {
@@ -332,6 +333,10 @@ impl Refusal {
             ),
             Refusal::ImmutableRecordField { at } => format!(
                 "kava: refused: record fields are immutable; assign a new or updated record instead (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::TooDeeplyNested { at } => format!(
+                "kava: refused: statement nesting exceeds limit (line {}, column {})\n",
                 at.line, at.column
             ),
         }
