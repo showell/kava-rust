@@ -156,7 +156,12 @@ fn patch_branch_else(b: &mut CfgBuilder, block: BlockId, mut branch: Term, after
         Term::Branch { else_block, .. } | Term::BranchStringEq { else_block, .. } => {
             *else_block = after_bb;
         }
-        _ => {}
+        Term::Jump(_)
+        | Term::BranchArrayLenGe { .. }
+        | Term::BranchArrayLenGeImm { .. }
+        | Term::Return(_)
+        | Term::ReturnMulti(_)
+        | Term::Exit => {}
     }
     b.set_block_term(block, branch);
 }
@@ -179,7 +184,7 @@ pub(crate) fn select_while(
                 LoopGuard::ArrayLen(_) if facts.pure_body => {
                     hoist_loop_arrays(ctx.b, ctx.hoist, &facts.stable_arrays, None)
                 }
-                _ => Vec::new(),
+                LoopGuard::ArrayLen(_) | LoopGuard::ConstLens(_) => Vec::new(),
             };
 
             let check_count = match loop_guard {

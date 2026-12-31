@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use kava_lower::{
-    Cond, LocalId, LoopGuard, LowerArg, LowerProgram, Op, OverflowCheck, ParamSlot, Stmt, ValueId,
-    Var,
+    visit_stmts, Cond, LocalId, LoopGuard, LowerArg, LowerProgram, Op, OverflowCheck, ParamSlot,
+    Stmt, ValueId, Var,
 };
 use kava_vocab::{BinOp, Id, IntegerType, PrimaryMap, Relation, ScalarType};
 
@@ -128,33 +128,11 @@ pub(crate) fn select_cond(cond: &Cond, layout: FrameLayout) -> SelectedCond {
 
 fn max_multi_ret_in_stmts(stmts: &[Stmt]) -> usize {
     let mut best = 0;
-    for stmt in stmts {
-        match stmt {
-            Stmt::CallMulti { dsts, .. } => best = best.max(dsts.len()),
-            Stmt::IfElse {
-                then_stmts,
-                else_stmts,
-                ..
-            }
-            | Stmt::IfStmt {
-                then_stmts,
-                else_stmts,
-                ..
-            } => {
-                best = best
-                    .max(max_multi_ret_in_stmts(then_stmts))
-                    .max(max_multi_ret_in_stmts(else_stmts));
-            }
-            Stmt::While {
-                cond_stmts, body, ..
-            } => {
-                best = best
-                    .max(max_multi_ret_in_stmts(cond_stmts))
-                    .max(max_multi_ret_in_stmts(body));
-            }
-            _ => {}
+    visit_stmts(stmts, &mut |stmt| {
+        if let Stmt::CallMulti { dsts, .. } = stmt {
+            best = best.max(dsts.len());
         }
-    }
+    });
     best
 }
 

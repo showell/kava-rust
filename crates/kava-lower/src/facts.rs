@@ -201,24 +201,19 @@ fn scan_guarded_arrays(
     guarded: &mut BTreeSet<ArrayRef>,
 ) {
     visit_stmts(stmts, &mut |stmt| match stmt {
-        Stmt::Def(v, op) => match op {
-            Op::LoadVar(var) if *var == rb.index => {
-                index_vals.insert(*v);
-            }
+        Stmt::Def(v, Op::LoadVar(var)) if *var == rb.index => {
+            index_vals.insert(*v);
+        }
+        Stmt::Def(
+            _,
             Op::ArrayGet {
                 array,
                 index,
                 bounds,
                 ..
-            } if *bounds == BoundsCheck::Checked
-                && *array != rb.limit
-                && index_vals.contains(index) =>
-            {
-                guarded.insert(*array);
-            }
-            _ => {}
-        },
-        Stmt::ArraySet {
+            },
+        )
+        | Stmt::ArraySet {
             array,
             index,
             bounds,
@@ -229,7 +224,22 @@ fn scan_guarded_arrays(
         {
             guarded.insert(*array);
         }
-        _ => {}
+        Stmt::Def(_, _)
+        | Stmt::InitArray { .. }
+        | Stmt::ArraySet { .. }
+        | Stmt::ArrayPush { .. }
+        | Stmt::IfElse { .. }
+        | Stmt::IfStmt { .. }
+        | Stmt::While { .. }
+        | Stmt::Expect { .. }
+        | Stmt::StoreVar(_, _)
+        | Stmt::Return(_)
+        | Stmt::CallVoid { .. }
+        | Stmt::CallMulti { .. }
+        | Stmt::Print { .. }
+        | Stmt::Line { .. }
+        | Stmt::Background { .. }
+        | Stmt::Stroke { .. } => {}
     });
 }
 

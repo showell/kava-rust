@@ -11,8 +11,8 @@ mod verify;
 
 pub use facts::{LoopArrayUse, LoopBoundGuard, LoopConstGuard, LoopFacts, LoopGuard};
 pub use ir::{
-    BoundsCheck, Cond, LowerArg, LowerFunc, LowerProgram, Op, OverflowCheck, Stmt, ToStringFmt,
-    ValueFmt, ValueId,
+    visit_stmts, BoundsCheck, Cond, LowerArg, LowerFunc, LowerProgram, Op, OverflowCheck, Stmt,
+    ToStringFmt, ValueFmt, ValueId,
 };
 pub use verify::verify;
 pub use kava_check::{

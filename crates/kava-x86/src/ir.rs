@@ -213,17 +213,12 @@ impl Instr {
 
     /// Calls `f(slot)` for every frame slot written by `self`.
     pub(crate) fn visit_defs(&self, mut f: impl FnMut(FrameSlot)) {
-        match self {
-            Instr::CallMulti { dsts, .. } => {
-                for slot in dsts.iter().flatten() {
-                    f(*slot);
-                }
+        if let Instr::CallMulti { dsts, .. } = self {
+            for slot in dsts.iter().flatten() {
+                f(*slot);
             }
-            _ => {
-                if let Some(d) = self.dst() {
-                    f(d);
-                }
-            }
+        } else if let Some(d) = self.dst() {
+            f(d);
         }
     }
 

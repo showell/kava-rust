@@ -3,7 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use kava_vocab::{BinOp, IntegerType};
 
 use crate::{
-    ArrayGlobalId, ArrayRef, BoundsCheck, Cond, ValueId, LowerArg, LowerProgram, Op, Stmt, Var,
+    visit_stmts, ArrayGlobalId, ArrayRef, BoundsCheck, Cond, LowerArg, LowerProgram, Op, Stmt,
+    ValueId, Var,
 };
 
 fn collect_escaping_handles_in_stmts(
@@ -69,39 +70,30 @@ fn collect_escaping_handles_in_stmts(
                 collect_escaping_handles_in_stmts(cond_stmts, handle_of, escaping, grows);
                 collect_escaping_handles_in_stmts(body, handle_of, escaping, grows);
             }
-            _ => {}
+            Stmt::Def(_, _)
+            | Stmt::InitArray { .. }
+            | Stmt::ArraySet { .. }
+            | Stmt::ArrayPush {
+                array: ArrayRef::Param(_),
+                ..
+            }
+            | Stmt::Expect { .. }
+            | Stmt::StoreVar(_, _)
+            | Stmt::Return(_)
+            | Stmt::Print { .. }
+            | Stmt::Line { .. }
+            | Stmt::Background { .. }
+            | Stmt::Stroke { .. } => {}
         }
     }
 }
 
 fn collect_nested_inits(stmts: &[Stmt], out: &mut BTreeSet<ArrayGlobalId>) {
-    for stmt in stmts {
-        match stmt {
-            Stmt::InitArray { id, .. } => {
-                out.insert(*id);
-            }
-            Stmt::IfElse {
-                then_stmts,
-                else_stmts,
-                ..
-            }
-            | Stmt::IfStmt {
-                then_stmts,
-                else_stmts,
-                ..
-            } => {
-                collect_nested_inits(then_stmts, out);
-                collect_nested_inits(else_stmts, out);
-            }
-            Stmt::While {
-                cond_stmts, body, ..
-            } => {
-                collect_nested_inits(cond_stmts, out);
-                collect_nested_inits(body, out);
-            }
-            _ => {}
+    visit_stmts(stmts, &mut |stmt| {
+        if let Stmt::InitArray { id, .. } = stmt {
+            out.insert(*id);
         }
-    }
+    });
 }
 
 /// Computes `(fixed_lens, escaping_globals)`:
@@ -139,7 +131,18 @@ fn analyze_global_arrays(
                 collect_nested_inits(cond_stmts, &mut multi_init);
                 collect_nested_inits(body, &mut multi_init);
             }
-            _ => {}
+            Stmt::Def(_, _)
+            | Stmt::ArraySet { .. }
+            | Stmt::ArrayPush { .. }
+            | Stmt::Expect { .. }
+            | Stmt::StoreVar(_, _)
+            | Stmt::Return(_)
+            | Stmt::CallVoid { .. }
+            | Stmt::CallMulti { .. }
+            | Stmt::Print { .. }
+            | Stmt::Line { .. }
+            | Stmt::Background { .. }
+            | Stmt::Stroke { .. } => {}
         }
     }
     for func in &program.funcs {
@@ -205,44 +208,31 @@ struct Mutations {
 }
 
 fn collect_mutations(stmts: &[Stmt], out: &mut Mutations) {
-    for stmt in stmts {
-        match stmt {
-            Stmt::StoreVar(var, _) => {
-                out.vars.insert(*var);
-            }
-            Stmt::ArraySet { array, .. } | Stmt::ArrayPush { array, .. } => match *array {
-                ArrayRef::Global(g) => {
-                    out.arrays.insert(g);
-                }
-                ArrayRef::Param(_) => out.writes_param_array = true,
-            },
-            Stmt::Def(_, Op::Call { .. })
-            | Stmt::CallVoid { .. }
-            | Stmt::CallMulti { .. } => {
-                out.has_call = true;
-            }
-            Stmt::IfElse {
-                then_stmts,
-                else_stmts,
-                ..
-            }
-            | Stmt::IfStmt {
-                then_stmts,
-                else_stmts,
-                ..
-            } => {
-                collect_mutations(then_stmts, out);
-                collect_mutations(else_stmts, out);
-            }
-            Stmt::While {
-                cond_stmts, body, ..
-            } => {
-                collect_mutations(cond_stmts, out);
-                collect_mutations(body, out);
-            }
-            _ => {}
+    visit_stmts(stmts, &mut |stmt| match stmt {
+        Stmt::StoreVar(var, _) => {
+            out.vars.insert(*var);
         }
-    }
+        Stmt::ArraySet { array, .. } | Stmt::ArrayPush { array, .. } => match *array {
+            ArrayRef::Global(g) => {
+                out.arrays.insert(g);
+            }
+            ArrayRef::Param(_) => out.writes_param_array = true,
+        },
+        Stmt::Def(_, Op::Call { .. }) | Stmt::CallVoid { .. } | Stmt::CallMulti { .. } => {
+            out.has_call = true;
+        }
+        Stmt::Def(_, _)
+        | Stmt::InitArray { .. }
+        | Stmt::IfElse { .. }
+        | Stmt::IfStmt { .. }
+        | Stmt::While { .. }
+        | Stmt::Expect { .. }
+        | Stmt::Return(_)
+        | Stmt::Print { .. }
+        | Stmt::Line { .. }
+        | Stmt::Background { .. }
+        | Stmt::Stroke { .. } => {}
+    });
 }
 
 fn apply_mutations(
@@ -335,7 +325,7 @@ fn simplify_block(
                         BinOp::Sub if r_const == Some(0) => Some(l),
                         BinOp::Mul if r_const == Some(1) => Some(l),
                         BinOp::Mul if l_const == Some(1) => Some(r),
-                        _ => None,
+                        BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem => None,
                     };
                     if let Some(id_val) = identity {
                         aliases.insert(v, id_val);
@@ -665,39 +655,18 @@ fn simplify_block(
 }
 
 fn collect_read_globals(stmts: &[Stmt], reads: &mut BTreeSet<ArrayGlobalId>) {
-    for stmt in stmts {
-        match stmt {
-            Stmt::Def(
-                _,
-                Op::ArrayGet {
-                    array: ArrayRef::Global(g),
-                    ..
-                },
-            ) => {
-                reads.insert(*g);
-            }
-            Stmt::IfElse {
-                then_stmts,
-                else_stmts,
+    visit_stmts(stmts, &mut |stmt| {
+        if let Stmt::Def(
+            _,
+            Op::ArrayGet {
+                array: ArrayRef::Global(g),
                 ..
-            }
-            | Stmt::IfStmt {
-                then_stmts,
-                else_stmts,
-                ..
-            } => {
-                collect_read_globals(then_stmts, reads);
-                collect_read_globals(else_stmts, reads);
-            }
-            Stmt::While {
-                cond_stmts, body, ..
-            } => {
-                collect_read_globals(cond_stmts, reads);
-                collect_read_globals(body, reads);
-            }
-            _ => {}
+            },
+        ) = stmt
+        {
+            reads.insert(*g);
         }
-    }
+    });
 }
 
 fn drop_write_only_sets(stmts: &mut Vec<Stmt>, readable: &BTreeSet<ArrayGlobalId>) {
@@ -728,7 +697,19 @@ fn drop_write_only_sets(stmts: &mut Vec<Stmt>, readable: &BTreeSet<ArrayGlobalId
             drop_write_only_sets(body, readable);
             true
         }
-        _ => true,
+        Stmt::Def(_, _)
+        | Stmt::InitArray { .. }
+        | Stmt::ArraySet { .. }
+        | Stmt::ArrayPush { .. }
+        | Stmt::Expect { .. }
+        | Stmt::StoreVar(_, _)
+        | Stmt::Return(_)
+        | Stmt::CallVoid { .. }
+        | Stmt::CallMulti { .. }
+        | Stmt::Print { .. }
+        | Stmt::Line { .. }
+        | Stmt::Background { .. }
+        | Stmt::Stroke { .. } => true,
     });
 }
 

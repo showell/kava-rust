@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use kava_lower::{
-    ArrayRef, BoundsCheck, Cond, LoopGuard, LowerArg, Op, OverflowCheck, Stmt, ToStringFmt,
-    ValueFmt, ValueId, Var,
+    visit_stmts, ArrayRef, BoundsCheck, Cond, LoopGuard, LowerArg, Op, OverflowCheck, Stmt,
+    ToStringFmt, ValueFmt, ValueId, Var,
 };
 use kava_vocab::{
     expect_prefix, BinOp, F64Op, Id, Rounding, ScalarType, Trap, FAILURE_STATUS, HEAP_BUDGET,
@@ -183,37 +183,14 @@ fn is_pure_select_arm(stmts: &[Stmt]) -> bool {
 }
 
 fn collect_hoist_needs(stmts: &[Stmt], out: &mut BTreeMap<ArrayRef, bool>) {
-    for stmt in stmts {
-        match stmt {
-            Stmt::While {
-                cond_stmts,
-                body,
-                facts,
-                ..
-            } => {
-                for u in &facts.stable_arrays {
-                    let entry = out.entry(u.array).or_insert(false);
-                    *entry = *entry || u.needs_len;
-                }
-                collect_hoist_needs(cond_stmts, out);
-                collect_hoist_needs(body, out);
+    visit_stmts(stmts, &mut |stmt| {
+        if let Stmt::While { facts, .. } = stmt {
+            for u in &facts.stable_arrays {
+                let entry = out.entry(u.array).or_insert(false);
+                *entry = *entry || u.needs_len;
             }
-            Stmt::IfElse {
-                then_stmts,
-                else_stmts,
-                ..
-            }
-            | Stmt::IfStmt {
-                then_stmts,
-                else_stmts,
-                ..
-            } => {
-                collect_hoist_needs(then_stmts, out);
-                collect_hoist_needs(else_stmts, out);
-            }
-            _ => {}
         }
-    }
+    });
 }
 
 pub(crate) fn alloc_hoist_slots(

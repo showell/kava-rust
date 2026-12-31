@@ -3,8 +3,8 @@
 use std::fmt::Write as _;
 
 use kava_lower::{
-    ArrayRef, Cond, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, ToStringFmt, ValueFmt,
-    ValueId, Var,
+    visit_stmts, ArrayRef, Cond, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt,
+    ToStringFmt, ValueFmt, ValueId, Var,
 };
 use kava_vocab::{
     expect_prefix, BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType, DEPTH_LIMIT,
@@ -201,33 +201,18 @@ fn binary_text(op: BinOp, ty: IntegerType, left: ValueId, right: ValueId) -> Str
 }
 
 fn collect_enum_to_strings(stmts: &[Stmt], used: &mut [bool]) {
-    for stmt in stmts {
-        match stmt {
-            Stmt::Def(_, Op::ToString { fmt: ToStringFmt::Enum(idx), .. }) => {
-                used[*idx as usize] = true;
-            }
-            Stmt::IfElse {
-                then_stmts,
-                else_stmts,
+    visit_stmts(stmts, &mut |stmt| {
+        if let Stmt::Def(
+            _,
+            Op::ToString {
+                fmt: ToStringFmt::Enum(idx),
                 ..
-            }
-            | Stmt::IfStmt {
-                then_stmts,
-                else_stmts,
-                ..
-            } => {
-                collect_enum_to_strings(then_stmts, used);
-                collect_enum_to_strings(else_stmts, used);
-            }
-            Stmt::While {
-                cond_stmts, body, ..
-            } => {
-                collect_enum_to_strings(cond_stmts, used);
-                collect_enum_to_strings(body, used);
-            }
-            _ => {}
+            },
+        ) = stmt
+        {
+            used[*idx as usize] = true;
         }
-    }
+    });
 }
 
 fn op_text(op: &Op, enum_str_bases: &[Option<usize>]) -> String {

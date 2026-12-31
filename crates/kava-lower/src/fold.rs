@@ -2,36 +2,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use kava_vocab::{BinOp, Id, IntegerType, Relation, ScalarType};
 
-use crate::{Cond, GlobalId, ValueId, LowerProgram, Op, OverflowCheck, Stmt, Var};
+use crate::{visit_stmts, Cond, GlobalId, LowerProgram, Op, OverflowCheck, Stmt, ValueId, Var};
 
 fn collect_written_globals(stmts: &[Stmt], out: &mut BTreeMap<GlobalId, usize>) {
-    for stmt in stmts {
-        match stmt {
-            Stmt::StoreVar(Var::Global(g), _) => {
-                *out.entry(*g).or_insert(0) += 1;
-            }
-            Stmt::IfElse {
-                then_stmts,
-                else_stmts,
-                ..
-            }
-            | Stmt::IfStmt {
-                then_stmts,
-                else_stmts,
-                ..
-            } => {
-                collect_written_globals(then_stmts, out);
-                collect_written_globals(else_stmts, out);
-            }
-            Stmt::While {
-                cond_stmts, body, ..
-            } => {
-                collect_written_globals(cond_stmts, out);
-                collect_written_globals(body, out);
-            }
-            _ => {}
+    visit_stmts(stmts, &mut |stmt| {
+        if let Stmt::StoreVar(Var::Global(g), _) = stmt {
+            *out.entry(*g).or_insert(0) += 1;
         }
-    }
+    });
 }
 
 #[derive(Copy, Clone, Eq, PartialEq)]
@@ -72,7 +50,18 @@ fn rewrite_const_loads(stmts: &mut [Stmt], consts: &BTreeMap<GlobalId, ConstGlob
                 rewrite_const_loads(cond_stmts, consts);
                 rewrite_const_loads(body, consts);
             }
-            _ => {}
+            Stmt::InitArray { .. }
+            | Stmt::ArraySet { .. }
+            | Stmt::ArrayPush { .. }
+            | Stmt::Expect { .. }
+            | Stmt::StoreVar(_, _)
+            | Stmt::Return(_)
+            | Stmt::CallVoid { .. }
+            | Stmt::CallMulti { .. }
+            | Stmt::Print { .. }
+            | Stmt::Line { .. }
+            | Stmt::Background { .. }
+            | Stmt::Stroke { .. } => {}
         }
     }
 }
@@ -120,7 +109,15 @@ pub(crate) fn fold_const_globals(program: &mut LowerProgram) {
                     }
                 }
             }
-            _ => {}
+            Stmt::Def(_, _)
+            | Stmt::ArraySet { .. }
+            | Stmt::Expect { .. }
+            | Stmt::StoreVar(Var::Local(_), _)
+            | Stmt::Return(_)
+            | Stmt::Print { .. }
+            | Stmt::Line { .. }
+            | Stmt::Background { .. }
+            | Stmt::Stroke { .. } => {}
         }
     }
     if consts.is_empty() {

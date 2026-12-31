@@ -274,7 +274,7 @@ impl LowerProgram {
 
 /// Walks `stmts` and every nested `IfElse` / `IfStmt` / `While` body in
 /// pre-order, invoking `f` on each statement.
-pub(crate) fn visit_stmts(stmts: &[Stmt], f: &mut impl FnMut(&Stmt)) {
+pub fn visit_stmts(stmts: &[Stmt], f: &mut impl FnMut(&Stmt)) {
     for stmt in stmts {
         f(stmt);
         match stmt {
