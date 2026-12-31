@@ -118,6 +118,30 @@ for (const trapName of ["string_expect_fail", "trap_string_out_of_memory"]) {
   assertEq(`${trapName} (wasm out)`, wasm.text, want);
 }
 
+// Verify static module imports in playground loader across VM, browser Wasm, and Pascal.
+{
+  kava.clearModules();
+  kava.setModule("mod_vec", readFileSync("kava-programs/modules/mod_vec.kava", "utf8"));
+  kava.setModule("mod_cam", readFileSync("kava-programs/modules/mod_cam.kava", "utf8"));
+  const modSrc = readFileSync("kava-programs/static_imports.kava", "utf8");
+  const modOut = readFileSync("kava-programs/static_imports.out", "utf8");
+  const modPas = readFileSync("expected-pascal/static_imports.pas", "utf8");
+
+  const vm = kava.runVm(modSrc);
+  assertEq("static_imports (vm status)", String(vm.status), "0");
+  assertEq("static_imports (vm out)", vm.text, modOut);
+
+  const wasm = await kava.runWasm(modSrc);
+  assertEq("static_imports (wasm status)", String(wasm.status), "0");
+  assertEq("static_imports (wasm out)", wasm.text, modOut);
+
+  const pas = kava.compilePascal(modSrc);
+  assertEq("static_imports (pascal status)", String(pas.status), "0");
+  assertEq("static_imports (pascal source)", pas.text, modPas);
+
+  kava.clearModules();
+}
+
 // Verify canvas_protocol.mjs frame-splitting & whitespace edge cases.
 {
   const leadingOnly = parseOutput("frame 50\n");

@@ -1,12 +1,14 @@
 #![deny(dead_code, unused, unreachable_patterns)]
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 
 const REFUSED_STATUS: i32 = kava_vocab::FAILURE_STATUS;
 const BROKEN_STATUS: i32 = 2;
 
 thread_local! {
     static RESULT_BUF: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    static MODULES: RefCell<BTreeMap<String, Vec<u8>>> = const { RefCell::new(BTreeMap::new()) };
 }
 
 fn store_result(bytes: Vec<u8>) {
@@ -15,10 +17,28 @@ fn store_result(bytes: Vec<u8>) {
     });
 }
 
+/// Clears all in-memory modules registered for static `import` resolution.
+pub fn clear_registered_modules() {
+    MODULES.with(|mods| mods.borrow_mut().clear());
+}
+
+/// Registers an in-memory module source for static `import <name>;` resolution.
+pub fn register_module(name: &str, source: &[u8]) {
+    MODULES.with(|mods| {
+        mods.borrow_mut().insert(name.to_owned(), source.to_vec());
+    });
+}
+
 fn compile_lowered(source: &[u8]) -> Result<kava_lower::LowerProgram, String> {
     let tokens = kava_lex::run(source).map_err(|r| r.text())?;
     let ast = kava_parse::run(&tokens).map_err(|r| r.text())?;
-    let checked = kava_check::run(&ast).map_err(|r| r.text())?;
+    let checked = kava_check::run_with_loader(&ast, &mut |name| {
+        MODULES.with(|mods| match mods.borrow().get(name) {
+            Some(bytes) => kava_check::ModuleLoad::Loaded(bytes.clone()),
+            None => kava_check::ModuleLoad::NotFound,
+        })
+    })
+    .map_err(|r| r.text())?;
     Ok(kava_lower::run(&checked))
 }
 
@@ -104,6 +124,26 @@ unsafe fn slice_from_raw<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
     }
 }
 
+#[no_mangle]
+pub extern "C" fn clear_modules() {
+    clear_registered_modules();
+}
+
+/// # Safety
+/// `name_ptr`/`name_len` and `src_ptr`/`src_len` must be valid for reads.
+#[no_mangle]
+pub unsafe extern "C" fn set_module(
+    name_ptr: *const u8,
+    name_len: usize,
+    src_ptr: *const u8,
+    src_len: usize,
+) {
+    let name_bytes = slice_from_raw(name_ptr, name_len);
+    if let Ok(name) = std::str::from_utf8(name_bytes) {
+        register_module(name, slice_from_raw(src_ptr, src_len));
+    }
+}
+
 /// # Safety
 /// `src_ptr` must be valid for reads of `src_len` bytes.
 #[no_mangle]
@@ -161,5 +201,18 @@ mod tests {
         let (status, out) = run_vm_source(src);
         assert_eq!(status, 1);
         assert!(String::from_utf8(out).unwrap().contains("kava: refused:"));
+    }
+
+    #[test]
+    fn runs_vm_with_registered_modules() {
+        clear_registered_modules();
+        register_module(
+            "helper",
+            b"const K: i64 = 7;\nfunction mul(a: i64): i64 { return a * K; }\n",
+        );
+        let (status, out) = run_vm_source(b"import helper;\nprint_line(helper.mul(6));\n");
+        clear_registered_modules();
+        assert_eq!(status, 0);
+        assert_eq!(String::from_utf8(out).unwrap(), "42\n");
     }
 }

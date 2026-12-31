@@ -1,0 +1,1 @@
+kava: refused: in module `mod_self_cycle`: cyclic module import: mod_self_cycle -> mod_self_cycle (line 1, column 8)

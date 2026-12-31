@@ -1,7 +1,7 @@
 use kava_lex::Position;
 use kava_parse as parse;
 
-use crate::env::{ExprEnv, VarInfo};
+use crate::env::{ExprEnv, FuncSig, VarInfo};
 use crate::expr::infer_value_type;
 use crate::ir::{ArrayRef, EnumId, RecordId, ValueType};
 use crate::refusal::Refusal;
@@ -11,6 +11,7 @@ pub(crate) enum ResolvedField {
         enum_id: EnumId,
         tag: u8,
     },
+    ModuleConst(VarInfo),
     ArrayLen(ArrayRef),
     StringLen,
     RecordField {
@@ -20,15 +21,109 @@ pub(crate) enum ResolvedField {
     },
 }
 
-pub(crate) fn resolve_variant_call_enum(
+pub(crate) enum ResolvedVariantCall<'a> {
+    EnumVariant(EnumId),
+    ModuleFunc {
+        module: String,
+        func_name: String,
+        sig: &'a FuncSig,
+    },
+}
+
+pub(crate) fn resolve_record(
+    module: Option<&(String, Position)>,
+    name: &str,
+    name_at: Position,
+    env: ExprEnv<'_>,
+) -> Result<RecordId, Refusal> {
+    match module {
+        None => env
+            .records
+            .get(name)
+            .copied()
+            .ok_or_else(|| Refusal::NotARecord {
+                name: name.to_owned(),
+                at: name_at,
+            }),
+        Some((mod_name, mod_at)) => {
+            let exports = env.lookup_module(mod_name, *mod_at)?;
+            exports.check_access(mod_name, name, name_at)?;
+            if let Some(&id) = exports.records.get(name) {
+                Ok(id)
+            } else if exports.enums.contains_key(name)
+                || exports.funcs.contains_key(name)
+                || exports.vars.contains_key(name)
+            {
+                Err(Refusal::NotARecord {
+                    name: format!("{mod_name}.{name}"),
+                    at: name_at,
+                })
+            } else {
+                Err(Refusal::UnknownModuleMember {
+                    module: mod_name.clone(),
+                    member: name.to_owned(),
+                    at: name_at,
+                })
+            }
+        }
+    }
+}
+
+pub(crate) fn resolve_variant_call<'a>(
+    module: Option<&(String, Position)>,
     enum_name: &str,
     enum_at: Position,
     variant: &str,
     variant_at: Position,
-    env: ExprEnv<'_>,
-) -> Result<EnumId, Refusal> {
+    env: ExprEnv<'a>,
+) -> Result<ResolvedVariantCall<'a>, Refusal> {
+    if let Some((mod_name, mod_at)) = module {
+        let exports = env.lookup_module(mod_name, *mod_at)?;
+        exports.check_access(mod_name, enum_name, enum_at)?;
+        if let Some(&enum_id) = exports.enums.get(enum_name) {
+            return Ok(ResolvedVariantCall::EnumVariant(enum_id));
+        }
+        if exports.records.contains_key(enum_name)
+            || exports.funcs.contains_key(enum_name)
+            || exports.vars.contains_key(enum_name)
+        {
+            return Err(Refusal::NotAnEnum {
+                name: format!("{mod_name}.{enum_name}"),
+                at: enum_at,
+            });
+        }
+        return Err(Refusal::UnknownModuleMember {
+            module: mod_name.clone(),
+            member: enum_name.to_owned(),
+            at: enum_at,
+        });
+    }
+    if let Some(exports) = env.modules.get(enum_name) {
+        exports.check_access(enum_name, variant, variant_at)?;
+        if let Some(sig) = exports.funcs.get(variant) {
+            return Ok(ResolvedVariantCall::ModuleFunc {
+                module: enum_name.to_owned(),
+                func_name: variant.to_owned(),
+                sig,
+            });
+        }
+        if exports.vars.contains_key(variant)
+            || exports.records.contains_key(variant)
+            || exports.enums.contains_key(variant)
+        {
+            return Err(Refusal::NotAFunction {
+                name: format!("{enum_name}.{variant}"),
+                at: variant_at,
+            });
+        }
+        return Err(Refusal::UnknownModuleMember {
+            module: enum_name.to_owned(),
+            member: variant.to_owned(),
+            at: variant_at,
+        });
+    }
     if let Some(&enum_id) = env.enums.get(enum_name) {
-        return Ok(enum_id);
+        return Ok(ResolvedVariantCall::EnumVariant(enum_id));
     }
     if env.arrays.contains_key(enum_name) && matches!(variant, "push" | "pop" | "clear") {
         return Err(Refusal::ArrayMethodAsValue {
@@ -70,6 +165,11 @@ pub(crate) fn resolve_name(name: &str, at: Position, env: ExprEnv<'_>) -> Result
             name: name.to_owned(),
             at,
         })
+    } else if env.modules.contains_key(name) {
+        Err(Refusal::ModuleAsValue {
+            name: name.to_owned(),
+            at,
+        })
     } else {
         Err(Refusal::UnknownName {
             name: name.to_owned(),
@@ -85,6 +185,35 @@ pub(crate) fn resolve_field(
     env: ExprEnv<'_>,
 ) -> Result<ResolvedField, Refusal> {
     if let parse::Expr::Name(name, base_at) = base {
+        if let Some(exports) = env.modules.get(name) {
+            exports.check_access(name, member, member_at)?;
+            if let Some(&info) = exports.vars.get(member) {
+                return Ok(ResolvedField::ModuleConst(info));
+            }
+            if exports.enums.contains_key(member) {
+                return Err(Refusal::EnumAsValue {
+                    name: format!("{name}.{member}"),
+                    at: member_at,
+                });
+            }
+            if exports.records.contains_key(member) {
+                return Err(Refusal::RecordAsValue {
+                    name: format!("{name}.{member}"),
+                    at: member_at,
+                });
+            }
+            if exports.funcs.contains_key(member) {
+                return Err(Refusal::FunctionAsValue {
+                    name: format!("{name}.{member}"),
+                    at: member_at,
+                });
+            }
+            return Err(Refusal::UnknownModuleMember {
+                module: name.clone(),
+                member: member.to_owned(),
+                at: member_at,
+            });
+        }
         if let Some(&enum_id) = env.enums.get(name) {
             let tag = env.lookup_variant(enum_id, member, member_at)?;
             return Ok(ResolvedField::EnumVariant { enum_id, tag });
@@ -137,6 +266,30 @@ pub(crate) fn resolve_field(
             name: name.clone(),
             at: *base_at,
         });
+    }
+
+    if let parse::Expr::Field {
+        base: inner_base,
+        member: enum_name,
+        member_at: enum_at,
+        ..
+    } = base
+    {
+        if let parse::Expr::Name(mod_name, _) = inner_base.as_ref() {
+            if let Some(exports) = env.modules.get(mod_name) {
+                exports.check_access(mod_name, enum_name, *enum_at)?;
+                if let Some(&enum_id) = exports.enums.get(enum_name) {
+                    let tag = env.lookup_variant(enum_id, member, member_at)?;
+                    return Ok(ResolvedField::EnumVariant { enum_id, tag });
+                }
+                if exports.records.contains_key(enum_name) {
+                    return Err(Refusal::RecordAsValue {
+                        name: format!("{mod_name}.{enum_name}"),
+                        at: *enum_at,
+                    });
+                }
+            }
+        }
     }
 
     match infer_value_type(base, env)? {

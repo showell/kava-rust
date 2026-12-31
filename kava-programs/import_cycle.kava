@@ -1,0 +1,2 @@
+import mod_cycle_a;
+print_line(mod_cycle_a.A);

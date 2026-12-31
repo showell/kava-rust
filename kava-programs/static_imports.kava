@@ -1,0 +1,35 @@
+import mod_vec;
+import mod_cam;
+
+const a: mod_vec.Vec3 = mod_vec.Vec3 { ...mod_vec.ORIGIN, x: 3.0 };
+const b: mod_vec.Vec3 = mod_vec.v3(1.0, 2.0, 2.0);
+const sum: mod_vec.Vec3 = mod_vec.add(a, b);
+const pts: mod_vec.Vec3[] = [mod_vec.ORIGIN];
+mod_vec.append_scaled(pts, b);
+
+const anchor: mod_cam.Anchor = mod_cam.Anchor.Floor;
+const s0: mod_cam.FeetSpec = mod_cam.FeetSpec.HoldTilt;
+const s1: mod_cam.FeetSpec = mod_cam.FeetSpec.AtFraction(0.25);
+const s2: mod_cam.FeetSpec = mod_cam.FeetSpec.Offset(b);
+
+print_line(anchor);
+print_line(mod_cam.anchor_name(mod_cam.Anchor.Center));
+print_line(sum.x);
+print_line(pts.length);
+print_line(pts[1].y);
+print_line(mod_vec.rot_cos(0.0));
+print_line(mod_cam.eval_spec(s0));
+print_line(mod_cam.eval_spec(s1));
+print_line(mod_cam.eval_spec(s2));
+
+match (s2) {
+  mod_cam.FeetSpec.HoldTilt => {
+    print_line(0.0);
+  }
+  mod_cam.FeetSpec.AtFraction(t) => {
+    print_line(t);
+  }
+  mod_cam.FeetSpec.Offset(v) => {
+    print_line(v.z + mod_vec.EPS);
+  }
+}

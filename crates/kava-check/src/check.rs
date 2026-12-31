@@ -4,11 +4,12 @@ use kava_parse as parse;
 use kava_vocab::{IntegerType, PrimaryMap, ScalarType};
 
 use crate::env::{
-    ensure_fresh_name, ArrayInfo, ExprEnv, Frame, FuncSig, Mutability, ParamType, VarInfo,
+    ensure_fresh_name, ArrayInfo, ExprEnv, Frame, FuncSig, ModuleExports, Mutability, ParamType,
+    VarInfo,
 };
 use crate::ir::{
     ArrayGlobalId, ArrayParamId, ArrayRef, CheckedProgram, EnumDef, EnumId, EnumVariant, FuncDef,
-    FuncId, GlobalId, LocalId, ParamSlot, RecordDef, RecordField, RecordId, ValueType, Var,
+    FuncId, GlobalId, LocalId, ParamSlot, RecordDef, RecordField, RecordId, Stmt, ValueType, Var,
 };
 use crate::refusal::Refusal;
 use crate::stmt::{always_returns, CheckCtx, LetTracker};
@@ -36,38 +37,78 @@ fn sum_counts(counts: [usize; 6]) -> usize {
         .fold(0usize, |acc, n| acc.saturating_add(n))
 }
 
-pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
-    if program.items.is_empty() {
-        return Err(Refusal::EmptyProgram);
-    }
-    let user_has_stmt = program
-        .items
-        .iter()
-        .any(|i| matches!(i, parse::TopItem::Stmt(_)));
-    let linked = crate::library::link_if_used(program);
-    let (program, lib_count) = match &linked {
-        Some((p, n)) => (p, *n),
-        None => (program, 0),
-    };
+pub(crate) struct SharedTables {
+    pub(crate) enum_defs: PrimaryMap<EnumId, EnumDef>,
+    pub(crate) enum_counts: PrimaryMap<EnumId, [usize; 6]>,
+    pub(crate) enum_modules: PrimaryMap<EnumId, Option<String>>,
+    pub(crate) record_defs: PrimaryMap<RecordId, RecordDef>,
+    pub(crate) record_counts: PrimaryMap<RecordId, [usize; 6]>,
+    pub(crate) record_modules: PrimaryMap<RecordId, Option<String>>,
+    pub(crate) func_table: PrimaryMap<FuncId, String>,
+    pub(crate) global_table: PrimaryMap<GlobalId, ValueType>,
+    pub(crate) array_table: PrimaryMap<ArrayGlobalId, ValueType>,
+    pub(crate) checked_funcs: Vec<FuncDef>,
+    pub(crate) stmts: Vec<Stmt>,
+}
 
-    let mut enum_defs: PrimaryMap<EnumId, EnumDef> = PrimaryMap::new();
-    let mut enum_counts: PrimaryMap<EnumId, [usize; 6]> = PrimaryMap::new();
+impl SharedTables {
+    pub(crate) fn new() -> Self {
+        Self {
+            enum_defs: PrimaryMap::new(),
+            enum_counts: PrimaryMap::new(),
+            enum_modules: PrimaryMap::new(),
+            record_defs: PrimaryMap::new(),
+            record_counts: PrimaryMap::new(),
+            record_modules: PrimaryMap::new(),
+            func_table: PrimaryMap::new(),
+            global_table: PrimaryMap::new(),
+            array_table: PrimaryMap::new(),
+            checked_funcs: Vec::new(),
+            stmts: Vec::new(),
+        }
+    }
+
+    pub(crate) fn into_program(self) -> CheckedProgram {
+        CheckedProgram {
+            enums: self.enum_defs.iter().map(|(_, d)| d.clone()).collect(),
+            records: self.record_defs.iter().map(|(_, d)| d.clone()).collect(),
+            global_types: self.global_table.iter().map(|(_, &ty)| ty).collect(),
+            array_elem_types: self.array_table.iter().map(|(_, &ty)| ty).collect(),
+            funcs: self.checked_funcs,
+            stmts: self.stmts,
+        }
+    }
+}
+
+pub(crate) struct UnitBase<'a> {
+    pub(crate) funcs: &'a BTreeMap<String, FuncSig>,
+    pub(crate) vars: &'a BTreeMap<String, VarInfo>,
+    pub(crate) modules: &'a BTreeMap<String, ModuleExports>,
+    pub(crate) current_module: Option<&'a str>,
+    pub(crate) allow_lib_public: bool,
+}
+
+pub(crate) struct CheckedUnit {
+    pub(crate) funcs: BTreeMap<String, FuncSig>,
+    pub(crate) enums: BTreeMap<String, EnumId>,
+    pub(crate) records: BTreeMap<String, RecordId>,
+    pub(crate) vars: BTreeMap<String, VarInfo>,
+}
+
+pub(crate) fn check_unit(
+    items: &[parse::TopItem],
+    tables: &mut SharedTables,
+    base: UnitBase<'_>,
+) -> Result<CheckedUnit, Refusal> {
     let mut enum_names: BTreeMap<String, EnumId> = BTreeMap::new();
-    let mut record_defs: PrimaryMap<RecordId, RecordDef> = PrimaryMap::new();
-    let mut record_counts: PrimaryMap<RecordId, [usize; 6]> = PrimaryMap::new();
     let mut record_names: BTreeMap<String, RecordId> = BTreeMap::new();
-    let mut func_table: PrimaryMap<FuncId, String> = PrimaryMap::new();
-    let mut func_names: BTreeMap<String, FuncSig> = BTreeMap::new();
-    let mut global_table: PrimaryMap<GlobalId, ValueType> = PrimaryMap::new();
-    let mut array_table: PrimaryMap<ArrayGlobalId, ValueType> = PrimaryMap::new();
-    let mut global_vars: BTreeMap<String, VarInfo> = BTreeMap::new();
+    let mut func_names: BTreeMap<String, FuncSig> = base.funcs.clone();
+    let mut global_vars: BTreeMap<String, VarInfo> = base.vars.clone();
     let mut global_arrays: BTreeMap<String, ArrayInfo> = BTreeMap::new();
     let mut global_tracker = LetTracker::new();
-    let mut checked_funcs = Vec::new();
-    let mut stmts = Vec::new();
+    let is_lib = base.allow_lib_public;
 
-    for (item_idx, item) in program.items.iter().enumerate() {
-        let is_lib = item_idx < lib_count;
+    for item in items {
         match item {
             parse::TopItem::Enum(e) => {
                 if enum_names.contains_key(&e.name) {
@@ -79,11 +120,15 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                 let env = ExprEnv {
                     funcs: &func_names,
                     enums: &enum_names,
-                    enum_defs: &enum_defs,
+                    enum_defs: &tables.enum_defs,
+                    enum_modules: &tables.enum_modules,
                     records: &record_names,
-                    record_defs: &record_defs,
+                    record_defs: &tables.record_defs,
+                    record_modules: &tables.record_modules,
                     vars: &global_vars,
                     arrays: &global_arrays,
+                    modules: base.modules,
+                    current_module: base.current_module,
                 };
                 ensure_fresh_name(&e.name, e.name_at, env, is_lib)?;
                 if e.variants.len() > 256 {
@@ -106,7 +151,12 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                     let mut v_fields = Vec::with_capacity(v.fields.len());
                     let mut v_counts = [0usize; 6];
                     for fty in &v.fields {
-                        if let parse::TypeName::Named(tname, tat) = fty {
+                        if let parse::TypeName::Named {
+                            module: None,
+                            name: tname,
+                            at: tat,
+                        } = fty
+                        {
                             if tname == &e.name {
                                 return Err(Refusal::CyclicEnum {
                                     name: e.name.clone(),
@@ -115,7 +165,8 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                             }
                         }
                         let ty = env.resolve_type(fty)?;
-                        let fc = value_scalar_counts(ty, &record_counts, &enum_counts);
+                        let fc =
+                            value_scalar_counts(ty, &tables.record_counts, &tables.enum_counts);
                         for (dst, src) in v_counts.iter_mut().zip(fc) {
                             *dst = dst.saturating_add(src);
                         }
@@ -141,12 +192,16 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                         at: e.name_at,
                     });
                 }
-                let id = enum_defs.push(EnumDef {
+                let id = tables.enum_defs.push(EnumDef {
                     name: e.name.clone(),
                     variants,
                 });
-                let count_id = enum_counts.push(total_counts);
+                let count_id = tables.enum_counts.push(total_counts);
+                let mod_id = tables
+                    .enum_modules
+                    .push(base.current_module.map(str::to_owned));
                 debug_assert_eq!(id, count_id);
+                debug_assert_eq!(id, mod_id);
                 enum_names.insert(e.name.clone(), id);
             }
             parse::TopItem::Record(r) => {
@@ -159,11 +214,15 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                 let resolve_env = ExprEnv {
                     funcs: &func_names,
                     enums: &enum_names,
-                    enum_defs: &enum_defs,
+                    enum_defs: &tables.enum_defs,
+                    enum_modules: &tables.enum_modules,
                     records: &record_names,
-                    record_defs: &record_defs,
+                    record_defs: &tables.record_defs,
+                    record_modules: &tables.record_modules,
                     vars: &global_vars,
                     arrays: &global_arrays,
+                    modules: base.modules,
+                    current_module: base.current_module,
                 };
                 ensure_fresh_name(&r.name, r.name_at, resolve_env, is_lib)?;
                 let mut seen = BTreeSet::new();
@@ -177,7 +236,12 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                             at: f.name_at,
                         });
                     }
-                    if let parse::TypeName::Named(tname, tat) = &f.ty {
+                    if let parse::TypeName::Named {
+                        module: None,
+                        name: tname,
+                        at: tat,
+                    } = &f.ty
+                    {
                         if tname == &r.name {
                             return Err(Refusal::CyclicRecord {
                                 name: r.name.clone(),
@@ -186,7 +250,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                         }
                     }
                     let ty = resolve_env.resolve_type(&f.ty)?;
-                    let fc = value_scalar_counts(ty, &record_counts, &enum_counts);
+                    let fc = value_scalar_counts(ty, &tables.record_counts, &tables.enum_counts);
                     for (dst, src) in total_counts.iter_mut().zip(fc) {
                         *dst = dst.saturating_add(src);
                     }
@@ -204,25 +268,33 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                         at: r.name_at,
                     });
                 }
-                let id = record_defs.push(RecordDef {
+                let id = tables.record_defs.push(RecordDef {
                     name: r.name.clone(),
                     fields,
                 });
-                let count_id = record_counts.push(total_counts);
+                let count_id = tables.record_counts.push(total_counts);
+                let mod_id = tables
+                    .record_modules
+                    .push(base.current_module.map(str::to_owned));
                 debug_assert_eq!(id, count_id);
+                debug_assert_eq!(id, mod_id);
                 record_names.insert(r.name.clone(), id);
             }
             parse::TopItem::Stmt(stmt) => {
                 let mut ctx = CheckCtx {
                     funcs: &func_names,
                     enums: &enum_names,
-                    enum_defs: &enum_defs,
+                    enum_defs: &tables.enum_defs,
+                    enum_modules: &tables.enum_modules,
                     records: &record_names,
-                    record_defs: &record_defs,
-                    frame: Frame::Global(&mut global_table),
+                    record_defs: &tables.record_defs,
+                    record_modules: &tables.record_modules,
+                    frame: Frame::Global(&mut tables.global_table),
                     vars: &mut global_vars,
-                    array_table: &mut array_table,
+                    array_table: &mut tables.array_table,
                     arrays: &mut global_arrays,
+                    modules: base.modules,
+                    current_module: base.current_module,
                     in_func: None,
                     in_loop: false,
                     at_top_level: true,
@@ -230,7 +302,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                     tracker: &mut global_tracker,
                 };
                 let mut one = ctx.check_stmts(std::slice::from_ref(stmt))?;
-                stmts.append(&mut one);
+                tables.stmts.append(&mut one);
             }
             parse::TopItem::Func(f) => {
                 if func_names.contains_key(&f.name) {
@@ -242,11 +314,15 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                 let resolve_env = ExprEnv {
                     funcs: &func_names,
                     enums: &enum_names,
-                    enum_defs: &enum_defs,
+                    enum_defs: &tables.enum_defs,
+                    enum_modules: &tables.enum_modules,
                     records: &record_names,
-                    record_defs: &record_defs,
+                    record_defs: &tables.record_defs,
+                    record_modules: &tables.record_modules,
                     vars: &global_vars,
                     arrays: &global_arrays,
+                    modules: base.modules,
+                    current_module: base.current_module,
                 };
                 ensure_fresh_name(&f.name, f.name_at, resolve_env, is_lib)?;
                 let ret_ty = match &f.ret_ty {
@@ -265,7 +341,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                         }
                     }
                 }
-                let id = func_table.push(f.name.clone());
+                let id = tables.func_table.push(f.name.clone());
                 func_names.insert(
                     f.name.clone(),
                     FuncSig {
@@ -289,11 +365,15 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                     let param_env = ExprEnv {
                         funcs: &func_names,
                         enums: &enum_names,
-                        enum_defs: &enum_defs,
+                        enum_defs: &tables.enum_defs,
+                        enum_modules: &tables.enum_modules,
                         records: &record_names,
-                        record_defs: &record_defs,
+                        record_defs: &tables.record_defs,
+                        record_modules: &tables.record_modules,
                         vars: &local_vars,
                         arrays: &func_arrays,
+                        modules: base.modules,
+                        current_module: base.current_module,
                     };
                     ensure_fresh_name(&p.name, p.at, param_env, is_lib)?;
                     match param_ty {
@@ -326,13 +406,17 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                 let mut ctx = CheckCtx {
                     funcs: &func_names,
                     enums: &enum_names,
-                    enum_defs: &enum_defs,
+                    enum_defs: &tables.enum_defs,
+                    enum_modules: &tables.enum_modules,
                     records: &record_names,
-                    record_defs: &record_defs,
+                    record_defs: &tables.record_defs,
+                    record_modules: &tables.record_modules,
                     frame: Frame::Local(&mut locals),
                     vars: &mut local_vars,
-                    array_table: &mut array_table,
+                    array_table: &mut tables.array_table,
                     arrays: &mut func_arrays,
+                    modules: base.modules,
+                    current_module: base.current_module,
                     in_func: Some(ret_ty),
                     in_loop: false,
                     at_top_level: false,
@@ -347,7 +431,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                     });
                 }
                 func_tracker.verify()?;
-                checked_funcs.push(FuncDef {
+                tables.checked_funcs.push(FuncDef {
                     params: param_slots,
                     local_types: locals.iter().map(|(_, &ty)| ty).collect(),
                     array_param_types: array_params_map.iter().map(|(_, &ty)| ty).collect(),
@@ -357,17 +441,12 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
             }
         }
     }
-    if !user_has_stmt {
-        return Err(Refusal::NothingRuns);
-    }
     global_tracker.verify()?;
 
-    Ok(CheckedProgram {
-        enums: enum_defs.iter().map(|(_, d)| d.clone()).collect(),
-        records: record_defs.iter().map(|(_, d)| d.clone()).collect(),
-        global_types: global_table.iter().map(|(_, &ty)| ty).collect(),
-        array_elem_types: array_table.iter().map(|(_, &ty)| ty).collect(),
-        funcs: checked_funcs,
-        stmts,
+    Ok(CheckedUnit {
+        funcs: func_names,
+        enums: enum_names,
+        records: record_names,
+        vars: global_vars,
     })
 }

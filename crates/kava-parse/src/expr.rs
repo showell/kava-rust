@@ -95,7 +95,7 @@ impl<'a> Parser<'a> {
                             at,
                         }) => {
                             let at = *at;
-                            self.parse_record_lit(name, name_at, at)
+                            self.parse_record_lit(None, name, name_at, at)
                         }
                         _ => Ok(Expr::Name(name, name_at)),
                     }
@@ -114,6 +114,7 @@ impl<'a> Parser<'a> {
 
     fn parse_record_lit(
         &mut self,
+        module: Option<(String, Position)>,
         name: String,
         name_at: Position,
         at: Position,
@@ -184,6 +185,7 @@ impl<'a> Parser<'a> {
             });
         }
         Ok(Expr::RecordLit {
+            module,
             name,
             name_at,
             base,
@@ -202,6 +204,22 @@ impl<'a> Parser<'a> {
             let at = *at;
             self.pos += 1;
             let (member, member_at) = self.expect_name("a member name")?;
+            if let Some(Token {
+                kind: Kind::Punctuation(Punctuation::OpenBrace),
+                at: brace_at,
+            }) = self.peek()
+            {
+                if let Expr::Name(mod_name, mod_at) = expr {
+                    let brace_at = *brace_at;
+                    expr = self.parse_record_lit(
+                        Some((mod_name, mod_at)),
+                        member,
+                        member_at,
+                        brace_at,
+                    )?;
+                    continue;
+                }
+            }
             if matches!(
                 self.peek(),
                 Some(Token {
@@ -209,17 +227,44 @@ impl<'a> Parser<'a> {
                     ..
                 })
             ) {
-                if let Expr::Name(enum_name, enum_at) = expr {
-                    let args = self.parse_args()?;
-                    expr = Expr::VariantCall {
-                        enum_name,
-                        enum_at,
-                        variant: member,
-                        variant_at: member_at,
-                        args,
-                        at,
-                    };
-                    continue;
+                match expr {
+                    Expr::Name(enum_name, enum_at) => {
+                        let args = self.parse_args()?;
+                        expr = Expr::VariantCall {
+                            module: None,
+                            enum_name,
+                            enum_at,
+                            variant: member,
+                            variant_at: member_at,
+                            args,
+                            at,
+                        };
+                        continue;
+                    }
+                    Expr::Field {
+                        base,
+                        member: enum_name,
+                        member_at: enum_at,
+                        ..
+                    } if matches!(base.as_ref(), Expr::Name(_, _)) => {
+                        let Expr::Name(mod_name, mod_at) = *base else {
+                            unreachable!();
+                        };
+                        let args = self.parse_args()?;
+                        expr = Expr::VariantCall {
+                            module: Some((mod_name, mod_at)),
+                            enum_name,
+                            enum_at,
+                            variant: member,
+                            variant_at: member_at,
+                            args,
+                            at,
+                        };
+                        continue;
+                    }
+                    other => {
+                        expr = other;
+                    }
                 }
             }
             expr = Expr::Field {

@@ -5,7 +5,18 @@ use kava_vocab::{BinOp, Relation, ScalarType};
 pub enum TypeName {
     Scalar(ScalarType),
     String,
-    Named(String, Position),
+    Named {
+        module: Option<(String, Position)>,
+        name: String,
+        at: Position,
+    },
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
+pub struct ImportDecl {
+    pub module: String,
+    pub module_at: Position,
+    pub at: Position,
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -74,6 +85,7 @@ pub enum Expr {
         at: Position,
     },
     VariantCall {
+        module: Option<(String, Position)>,
         enum_name: String,
         enum_at: Position,
         variant: String,
@@ -82,6 +94,7 @@ pub enum Expr {
         at: Position,
     },
     RecordLit {
+        module: Option<(String, Position)>,
         name: String,
         name_at: Position,
         base: Option<Box<Expr>>,
@@ -137,6 +150,7 @@ pub struct RecordDef {
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct MatchArm {
+    pub module: Option<(String, Position)>,
     pub enum_name: String,
     pub enum_at: Position,
     pub variant: String,
@@ -234,6 +248,7 @@ pub enum Stmt {
         at: Position,
     },
     CallStmt {
+        module: Option<(String, Position)>,
         name: String,
         name_at: Position,
         args: Vec<Expr>,
@@ -254,6 +269,7 @@ pub enum TopItem {
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct Program {
+    pub imports: Vec<ImportDecl>,
     pub items: Vec<TopItem>,
 }
 
@@ -274,6 +290,8 @@ pub enum Refusal {
     EmptyVariantPayload { at: Position },
     ImmutableRecordField { at: Position },
     TooDeeplyNested { at: Position },
+    ImportNotAtTop { at: Position },
+    InvalidModuleName { name: String, at: Position },
 }
 
 impl Refusal {
@@ -337,6 +355,14 @@ impl Refusal {
             ),
             Refusal::TooDeeplyNested { at } => format!(
                 "kava: refused: statement nesting exceeds limit (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ImportNotAtTop { at } => format!(
+                "kava: refused: `import` must appear at the top of the file (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::InvalidModuleName { name, at } => format!(
+                "kava: refused: invalid module name `{name}`; use lowercase letters, digits, and `_` starting with a letter (line {}, column {})\n",
                 at.line, at.column
             ),
         }

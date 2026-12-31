@@ -60,26 +60,39 @@ function load_programs()
   local stems = {}
   for p in files do have[p] = true end
   for p in files do
-    local m = re_find(p, "^kava-programs/([^/]+)\\.([a-z]+)$")
-    if m == nil then fail("gate: " .. p .. ": unexpected name in kava-programs/") end
-    local stem = "kava-programs/" .. m.groups[1]
-    local ext = m.groups[2]
-    if ext == "kava" then
-      push(stems, stem)
-      local has_out = has_key(have, stem .. ".out")
-      local has_ref = has_key(have, stem .. ".refused")
-      if has_out == has_ref then
-        fail("gate: " .. p .. ": needs exactly one of .out or .refused")
-      end
-      if has_key(have, stem .. ".trap") and not has_out then
-        fail("gate: " .. p .. ": has .trap without .out")
-      end
-    elseif ext == "out" or ext == "trap" or ext == "refused" or ext == "tokens" then
-      if not has_key(have, stem .. ".kava") then
-        fail("gate: " .. p .. ": oracle has no matching .kava")
-      end
+    if p == "kava-programs/modules" then
+      -- Shared static-import module files live in kava-programs/modules/*.kava.
     else
-      fail("gate: " .. p .. ": unsupported extension ." .. ext)
+      local m = re_find(p, "^kava-programs/([^/]+)\\.([a-z]+)$")
+      if m == nil then fail("gate: " .. p .. ": unexpected name in kava-programs/") end
+      local stem = "kava-programs/" .. m.groups[1]
+      local ext = m.groups[2]
+      if ext == "kava" then
+        push(stems, stem)
+        local has_out = has_key(have, stem .. ".out")
+        local has_ref = has_key(have, stem .. ".refused")
+        if has_out == has_ref then
+          fail("gate: " .. p .. ": needs exactly one of .out or .refused")
+        end
+        if has_key(have, stem .. ".trap") and not has_out then
+          fail("gate: " .. p .. ": has .trap without .out")
+        end
+      elseif ext == "out" or ext == "trap" or ext == "refused" or ext == "tokens" then
+        if not has_key(have, stem .. ".kava") then
+          fail("gate: " .. p .. ": oracle has no matching .kava")
+        end
+      else
+        fail("gate: " .. p .. ": unsupported extension ." .. ext)
+      end
+    end
+  end
+  if exists("kava-programs/modules") then
+    local mod_files = glob("kava-programs/modules/*")
+    for mp in mod_files do
+      local mm = re_find(mp, "^kava-programs/modules/([a-z][a-z0-9_]*)\\.kava$")
+      if mm == nil then
+        fail("gate: " .. mp .. ": expected lowercase module filename <name>.kava")
+      end
     end
   end
   return {have = have, stems = stems}

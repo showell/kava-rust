@@ -85,6 +85,29 @@ export async function loadPlayground(wasmBytes) {
   }
 
   return {
+    clearModules() {
+      exports.clear_modules();
+    },
+    setModule(name, sourceText) {
+      const nameEnc = encoder.encode(name);
+      const srcEnc = encoder.encode(sourceText);
+      let namePtr = 0;
+      let srcPtr = 0;
+      try {
+        namePtr = nameEnc.length > 0 ? exports.alloc(nameEnc.length) : 0;
+        srcPtr = srcEnc.length > 0 ? exports.alloc(srcEnc.length) : 0;
+        if (nameEnc.length > 0) {
+          new Uint8Array(exports.memory.buffer, namePtr, nameEnc.length).set(nameEnc);
+        }
+        if (srcEnc.length > 0) {
+          new Uint8Array(exports.memory.buffer, srcPtr, srcEnc.length).set(srcEnc);
+        }
+        exports.set_module(namePtr, nameEnc.length, srcPtr, srcEnc.length);
+      } finally {
+        if (srcPtr !== 0) exports.dealloc(srcPtr, srcEnc.length);
+        if (namePtr !== 0) exports.dealloc(namePtr, nameEnc.length);
+      }
+    },
     runVm(sourceText) {
       const { status, bytes } = callCompiler(exports.run_vm, sourceText);
       return { status, text: decoder.decode(bytes) };

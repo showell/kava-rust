@@ -102,9 +102,31 @@ pub enum Refusal {
     BreakOutsideLoop { at: Position },
     ContinueOutsideLoop { at: Position },
     ArrayOutsideTopLevel { at: Position },
+    DuplicateImport { module: String, at: Position },
+    ModuleNotFound { module: String, at: Position },
+    AmbiguousModule { module: String, direct: String, modules_dir: String, at: Position },
+    ImportCycle { chain: String, at: Position },
+    ImportDepthExceeded { module: String, limit: usize, at: Position },
+    DisallowedInModule { at: Position },
+    ArrayInModule { at: Position },
+    UnknownModule { name: String, at: Position },
+    UnknownModuleMember { module: String, member: String, at: Position },
+    NotAFunction { name: String, at: Position },
+    PrivateSymbol { module: String, member: String, at: Position },
+    ModuleAsValue { name: String, at: Position },
+    FunctionAsValue { name: String, at: Position },
+    InModule { module: String, message: String },
 }
 
 impl Refusal {
+    pub(crate) fn in_module(module: &str, text: String) -> Self {
+        let stripped = text.strip_prefix("kava: refused: ").unwrap_or(&text);
+        Refusal::InModule {
+            module: module.to_owned(),
+            message: stripped.to_owned(),
+        }
+    }
+
     pub fn text(&self) -> String {
         match self {
             Refusal::EmptyProgram => "kava: refused: the program is empty\n".to_owned(),
@@ -429,6 +451,66 @@ impl Refusal {
                 "kava: refused: arrays can only be declared at top level (line {}, column {})\n",
                 at.line, at.column
             ),
+            Refusal::DuplicateImport { module, at } => format!(
+                "kava: refused: module `{module}` is already imported (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ModuleNotFound { module, at } => format!(
+                "kava: refused: module `{module}` not found (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::AmbiguousModule {
+                module,
+                direct,
+                modules_dir,
+                at,
+            } => format!(
+                "kava: refused: module `{module}` is ambiguous; found both `{direct}` and `{modules_dir}` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ImportCycle { chain, at } => format!(
+                "kava: refused: cyclic module import: {chain} (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ImportDepthExceeded { module, limit, at } => format!(
+                "kava: refused: module import chain for `{module}` exceeds depth limit of {limit} (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::DisallowedInModule { at } => format!(
+                "kava: refused: imported modules may only contain `import`, `enum`, `record`, `const`, and `function` definitions (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ArrayInModule { at } => format!(
+                "kava: refused: imported modules cannot declare global arrays; pass arrays as function parameters instead (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::UnknownModule { name, at } => format!(
+                "kava: refused: module `{name}` is not imported (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::UnknownModuleMember { module, member, at } => format!(
+                "kava: refused: module `{module}` has no member `{member}` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::NotAFunction { name, at } => format!(
+                "kava: refused: `{name}` is not a function (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::PrivateSymbol { module, member, at } => format!(
+                "kava: refused: `{module}.{member}` is private to module `{module}` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ModuleAsValue { name, at } => format!(
+                "kava: refused: module `{name}` cannot be used as a value; access a member with `{name}.member` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::FunctionAsValue { name, at } => format!(
+                "kava: refused: function `{name}` cannot be used as a value; call it with `()` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::InModule { module, message } => {
+                format!("kava: refused: in module `{module}`: {message}")
+            }
         }
     }
 }

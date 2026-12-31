@@ -1,9 +1,11 @@
+use std::collections::BTreeSet;
+
 use kava_lex::{Kind, Position, Punctuation, Token, Tokens};
 use kava_vocab::MAX_STMT_NESTING;
 
 use crate::ast::{
-    EnumDef, EnumVariantDef, Expr, FuncDef, MatchArm, Param, Program, RecordDef, RecordFieldDef,
-    Refusal, ReturnType, Stmt, TopItem, TypeName, TypeSpec,
+    EnumDef, EnumVariantDef, Expr, FuncDef, ImportDecl, MatchArm, Param, Program, RecordDef,
+    RecordFieldDef, Refusal, ReturnType, Stmt, TopItem, TypeName, TypeSpec,
 };
 
 #[derive(Copy, Clone, Eq, PartialEq)]
@@ -21,6 +23,7 @@ pub(crate) struct Parser<'a> {
     pub(crate) pos: usize,
     pub(crate) stmt_depth: usize,
     pub(crate) expr_depth: usize,
+    pub(crate) imported_modules: BTreeSet<String>,
 }
 
 impl<'a> Parser<'a> {
@@ -71,12 +74,33 @@ impl<'a> Parser<'a> {
                 Ok(TypeName::String)
             }
             Some(Token {
-                kind: Kind::Name(name),
-                at,
+                kind: Kind::Name(first),
+                at: first_at,
             }) => {
-                let out = TypeName::Named(name.clone(), *at);
+                let first = first.clone();
+                let first_at = *first_at;
                 self.pos += 1;
-                Ok(out)
+                if matches!(
+                    self.peek(),
+                    Some(Token {
+                        kind: Kind::Punctuation(Punctuation::Dot),
+                        ..
+                    })
+                ) {
+                    self.pos += 1;
+                    let (name, at) = self.expect_name("a type name")?;
+                    Ok(TypeName::Named {
+                        module: Some((first, first_at)),
+                        name,
+                        at,
+                    })
+                } else {
+                    Ok(TypeName::Named {
+                        module: None,
+                        name: first,
+                        at: first_at,
+                    })
+                }
             }
             _ => Err(Refusal::Expected {
                 expected: "a type",
@@ -390,9 +414,22 @@ impl<'a> Parser<'a> {
                     at: self.end_at,
                 });
             }
-            let (enum_name, enum_at) = self.expect_name("an enum name")?;
+            let (first, first_at) = self.expect_name("an enum name")?;
             self.expect_punct(Punctuation::Dot, "`.`")?;
-            let (variant, variant_at) = self.expect_name("a variant name")?;
+            let (second, second_at) = self.expect_name("a variant name")?;
+            let (module, enum_name, enum_at, variant, variant_at) = if matches!(
+                self.peek(),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::Dot),
+                    ..
+                })
+            ) {
+                self.pos += 1;
+                let (vname, vat) = self.expect_name("a variant name")?;
+                (Some((first, first_at)), second, second_at, vname, vat)
+            } else {
+                (None, first, first_at, second, second_at)
+            };
             let mut bindings = Vec::new();
             if matches!(
                 self.peek(),
@@ -432,6 +469,7 @@ impl<'a> Parser<'a> {
             self.expect_punct(Punctuation::FatArrow, "`=>`")?;
             let (body, _) = self.parse_block(StmtCtx::MatchArm)?;
             arms.push(MatchArm {
+                module,
                 enum_name,
                 enum_at,
                 variant,
@@ -527,96 +565,321 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_stmt(&mut self, ctx: StmtCtx) -> Result<Stmt, Refusal> {
-        match self.peek() {
-            Some(tok) if tok.kind == Kind::Const => {
-                if ctx == StmtCtx::IfBody {
-                    return Err(Refusal::ConstInIf { at: tok.at });
-                }
-                self.pos += 1;
-                let (name, name_at) = self.expect_name("a name after `const`")?;
-                self.expect_punct(Punctuation::Colon, "`:`")?;
-                match self.expect_type_spec()? {
-                    TypeSpec::Single(ty) => {
-                        self.expect_punct(Punctuation::Equals, "`=`")?;
-                        let value = self.parse_expr()?;
-                        self.expect_punct(Punctuation::Semicolon, "`;`")?;
-                        Ok(Stmt::Const {
-                            name,
-                            name_at,
-                            ty,
-                            value,
-                        })
-                    }
-                    TypeSpec::Array(elem_ty) => {
-                        self.expect_punct(Punctuation::Equals, "`=`")?;
-                        let elements = self.parse_array_lit()?;
-                        self.expect_punct(Punctuation::Semicolon, "`;`")?;
-                        Ok(Stmt::ConstArray {
-                            name,
-                            name_at,
-                            elem_ty,
-                            elements,
-                        })
-                    }
-                }
-            }
-            Some(tok) if tok.kind == Kind::Let => {
-                if ctx == StmtCtx::MatchArm {
-                    return Err(Refusal::LetInMatch { at: tok.at });
-                }
-                if matches!(ctx, StmtCtx::LoopBody | StmtCtx::IfBody) {
-                    return Err(Refusal::LetInBlock { at: tok.at });
-                }
-                self.pos += 1;
-                let (name, name_at) = self.expect_name("a name after `let`")?;
-                self.expect_punct(Punctuation::Colon, "`:`")?;
-                let ty = self.expect_type_name()?;
+    fn parse_const_stmt(&mut self, ctx: StmtCtx, at: Position) -> Result<Stmt, Refusal> {
+        if ctx == StmtCtx::IfBody {
+            return Err(Refusal::ConstInIf { at });
+        }
+        self.pos += 1;
+        let (name, name_at) = self.expect_name("a name after `const`")?;
+        self.expect_punct(Punctuation::Colon, "`:`")?;
+        match self.expect_type_spec()? {
+            TypeSpec::Single(ty) => {
                 self.expect_punct(Punctuation::Equals, "`=`")?;
                 let value = self.parse_expr()?;
                 self.expect_punct(Punctuation::Semicolon, "`;`")?;
-                Ok(Stmt::Let {
+                Ok(Stmt::Const {
                     name,
                     name_at,
                     ty,
                     value,
                 })
             }
-            Some(tok) if tok.kind == Kind::Expect => {
-                let at = tok.at;
-                self.pos += 1;
-                let left = self.parse_additive()?;
-                let (rel, _) = self.peek_relation().ok_or_else(|| Refusal::Expected {
-                    expected: "a comparison operator",
-                    at: self.current_at(),
-                })?;
-                self.pos += 1;
-                let right = self.parse_additive()?;
+            TypeSpec::Array(elem_ty) => {
+                self.expect_punct(Punctuation::Equals, "`=`")?;
+                let elements = self.parse_array_lit()?;
                 self.expect_punct(Punctuation::Semicolon, "`;`")?;
-                Ok(Stmt::Expect {
-                    rel,
-                    left,
-                    right,
-                    at,
+                Ok(Stmt::ConstArray {
+                    name,
+                    name_at,
+                    elem_ty,
+                    elements,
                 })
             }
-            Some(tok) if tok.kind == Kind::Return => {
-                let at = tok.at;
+        }
+    }
+
+    fn parse_let_stmt(&mut self, ctx: StmtCtx, at: Position) -> Result<Stmt, Refusal> {
+        if ctx == StmtCtx::MatchArm {
+            return Err(Refusal::LetInMatch { at });
+        }
+        if matches!(ctx, StmtCtx::LoopBody | StmtCtx::IfBody) {
+            return Err(Refusal::LetInBlock { at });
+        }
+        self.pos += 1;
+        let (name, name_at) = self.expect_name("a name after `let`")?;
+        self.expect_punct(Punctuation::Colon, "`:`")?;
+        let ty = self.expect_type_name()?;
+        self.expect_punct(Punctuation::Equals, "`=`")?;
+        let value = self.parse_expr()?;
+        self.expect_punct(Punctuation::Semicolon, "`;`")?;
+        Ok(Stmt::Let {
+            name,
+            name_at,
+            ty,
+            value,
+        })
+    }
+
+    fn parse_expect_stmt(&mut self, at: Position) -> Result<Stmt, Refusal> {
+        self.pos += 1;
+        let left = self.parse_additive()?;
+        let (rel, _) = self.peek_relation().ok_or_else(|| Refusal::Expected {
+            expected: "a comparison operator",
+            at: self.current_at(),
+        })?;
+        self.pos += 1;
+        let right = self.parse_additive()?;
+        self.expect_punct(Punctuation::Semicolon, "`;`")?;
+        Ok(Stmt::Expect {
+            rel,
+            left,
+            right,
+            at,
+        })
+    }
+
+    fn parse_return_stmt(&mut self, at: Position) -> Result<Stmt, Refusal> {
+        self.pos += 1;
+        let value = if matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::Semicolon),
+                ..
+            })
+        ) {
+            None
+        } else {
+            Some(self.parse_expr()?)
+        };
+        self.expect_punct(Punctuation::Semicolon, "`;`")?;
+        Ok(Stmt::Return { value, at })
+    }
+
+    fn parse_while_stmt(&mut self) -> Result<Stmt, Refusal> {
+        self.pos += 1;
+        self.expect_punct(Punctuation::OpenParen, "`(`")?;
+        let cond_at = self.current_at();
+        let cond = self.parse_expr()?;
+        self.expect_punct(Punctuation::CloseParen, "`)`")?;
+        let (body, _) = self.parse_block(StmtCtx::LoopBody)?;
+        Ok(Stmt::While {
+            cond,
+            cond_at,
+            body,
+        })
+    }
+
+    fn parse_for_stmt(&mut self) -> Result<Stmt, Refusal> {
+        self.pos += 1;
+        self.expect_punct(Punctuation::OpenParen, "`(`")?;
+        self.expect_kind(Kind::Const, "`const`")?;
+        let (name, name_at) = self.expect_name("a loop variable name")?;
+        self.expect_kind(Kind::Of, "`of`")?;
+        let (range_name, range_at) = self.expect_name("`range`")?;
+        if range_name != "range" {
+            return Err(Refusal::Expected {
+                expected: "`range`",
+                at: range_at,
+            });
+        }
+        self.expect_punct(Punctuation::OpenParen, "`(`")?;
+        let lo = self.parse_expr()?;
+        self.expect_punct(Punctuation::Comma, "`,`")?;
+        let hi = self.parse_expr()?;
+        self.expect_punct(Punctuation::CloseParen, "`)`")?;
+        self.expect_punct(Punctuation::CloseParen, "`)`")?;
+        let (body, _) = self.parse_block(StmtCtx::LoopBody)?;
+        Ok(Stmt::ForRange {
+            name,
+            name_at,
+            lo,
+            hi,
+            body,
+        })
+    }
+
+    fn parse_name_stmt(&mut self, name: String, name_at: Position) -> Result<Stmt, Refusal> {
+        if name == "print_line" || name == "print" {
+            let newline = name == "print_line";
+            self.pos += 1;
+            self.expect_punct(Punctuation::OpenParen, "`(`")?;
+            let value = self.parse_expr()?;
+            self.expect_punct(Punctuation::CloseParen, "`)`")?;
+            self.expect_punct(Punctuation::Semicolon, "`;`")?;
+            return Ok(Stmt::Print { value, newline });
+        }
+        self.pos += 1;
+        match self.peek() {
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::OpenParen),
+                ..
+            }) => {
+                let args = self.parse_args()?;
+                self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                Ok(Stmt::CallStmt {
+                    module: None,
+                    name,
+                    name_at,
+                    args,
+                })
+            }
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::OpenBracket),
+                at,
+            }) => {
+                let at = *at;
                 self.pos += 1;
-                let value = if matches!(
+                let index = self.parse_expr()?;
+                self.expect_punct(Punctuation::CloseBracket, "`]`")?;
+                if matches!(
                     self.peek(),
                     Some(Token {
-                        kind: Kind::Punctuation(Punctuation::Semicolon),
+                        kind: Kind::Punctuation(Punctuation::Dot),
                         ..
                     })
                 ) {
-                    None
-                } else {
-                    Some(self.parse_expr()?)
-                };
+                    while matches!(
+                        self.peek(),
+                        Some(Token {
+                            kind: Kind::Punctuation(Punctuation::Dot),
+                            ..
+                        })
+                    ) {
+                        self.pos += 1;
+                        let _ = self.expect_name("a field name")?;
+                    }
+                    if let Some(Token {
+                        kind: Kind::Punctuation(Punctuation::Equals),
+                        at: eq_at,
+                    }) = self.peek()
+                    {
+                        return Err(Refusal::ImmutableRecordField { at: *eq_at });
+                    }
+                }
+                self.expect_punct(Punctuation::Equals, "`=`")?;
+                let value = self.parse_expr()?;
                 self.expect_punct(Punctuation::Semicolon, "`;`")?;
-                Ok(Stmt::Return { value, at })
+                Ok(Stmt::StoreIndex {
+                    array: name,
+                    array_at: name_at,
+                    index,
+                    value,
+                    at,
+                })
             }
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::Dot),
+                at,
+            }) => {
+                let at = *at;
+                self.pos += 1;
+                let is_mod = self.imported_modules.contains(&name);
+                let (method, method_at) = self.expect_name(if is_mod {
+                    "a module member name"
+                } else {
+                    "`push`, `pop`, or `clear`"
+                })?;
+                let is_call = matches!(
+                    self.peek(),
+                    Some(Token {
+                        kind: Kind::Punctuation(Punctuation::OpenParen),
+                        ..
+                    })
+                );
+                if is_call
+                    && (is_mod || (method != "push" && method != "pop" && method != "clear"))
+                {
+                    let args = self.parse_args()?;
+                    self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                    Ok(Stmt::CallStmt {
+                        module: Some((name, name_at)),
+                        name: method,
+                        name_at: method_at,
+                        args,
+                    })
+                } else if method == "push" && is_call {
+                    self.expect_punct(Punctuation::OpenParen, "`(`")?;
+                    let value = self.parse_expr()?;
+                    self.expect_punct(Punctuation::CloseParen, "`)`")?;
+                    self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                    Ok(Stmt::Push {
+                        array: name,
+                        array_at: name_at,
+                        value,
+                        at,
+                    })
+                } else if (method == "pop" || method == "clear") && is_call {
+                    self.expect_punct(Punctuation::OpenParen, "`(`")?;
+                    self.expect_punct(Punctuation::CloseParen, "`)`")?;
+                    self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                    if method == "pop" {
+                        Ok(Stmt::Pop {
+                            array: name,
+                            array_at: name_at,
+                            at,
+                        })
+                    } else {
+                        Ok(Stmt::Clear {
+                            array: name,
+                            array_at: name_at,
+                            at,
+                        })
+                    }
+                } else if is_mod {
+                    Err(Refusal::Expected {
+                        expected: "`(`",
+                        at: self.current_at(),
+                    })
+                } else {
+                    let after_method_at = self.current_at();
+                    while matches!(
+                        self.peek(),
+                        Some(Token {
+                            kind: Kind::Punctuation(Punctuation::Dot),
+                            ..
+                        })
+                    ) {
+                        self.pos += 1;
+                        let _ = self.expect_name("a field name")?;
+                    }
+                    if let Some(Token {
+                        kind: Kind::Punctuation(Punctuation::Equals),
+                        at: eq_at,
+                    }) = self.peek()
+                    {
+                        return Err(Refusal::ImmutableRecordField { at: *eq_at });
+                    }
+                    if method != "push" && method != "pop" && method != "clear" {
+                        return Err(Refusal::Expected {
+                            expected: "`push`, `pop`, or `clear`",
+                            at: method_at,
+                        });
+                    }
+                    Err(Refusal::Expected {
+                        expected: "`(`",
+                        at: after_method_at,
+                    })
+                }
+            }
+            _ => {
+                self.expect_punct(Punctuation::Equals, "`=`")?;
+                let value = self.parse_expr()?;
+                self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                Ok(Stmt::Assign {
+                    name,
+                    name_at,
+                    value,
+                })
+            }
+        }
+    }
+
+    fn parse_stmt(&mut self, ctx: StmtCtx) -> Result<Stmt, Refusal> {
+        match self.peek() {
+            Some(tok) if tok.kind == Kind::Const => self.parse_const_stmt(ctx, tok.at),
+            Some(tok) if tok.kind == Kind::Let => self.parse_let_stmt(ctx, tok.at),
+            Some(tok) if tok.kind == Kind::Expect => self.parse_expect_stmt(tok.at),
+            Some(tok) if tok.kind == Kind::Return => self.parse_return_stmt(tok.at),
             Some(tok) if tok.kind == Kind::Break => {
                 let at = tok.at;
                 self.pos += 1;
@@ -631,213 +894,11 @@ impl<'a> Parser<'a> {
             }
             Some(tok) if tok.kind == Kind::If => self.parse_if(),
             Some(tok) if tok.kind == Kind::Match => self.parse_match(),
-            Some(tok) if tok.kind == Kind::While => {
-                self.pos += 1;
-                self.expect_punct(Punctuation::OpenParen, "`(`")?;
-                let cond_at = self.current_at();
-                let cond = self.parse_expr()?;
-                self.expect_punct(Punctuation::CloseParen, "`)`")?;
-                let (body, _) = self.parse_block(StmtCtx::LoopBody)?;
-                Ok(Stmt::While {
-                    cond,
-                    cond_at,
-                    body,
-                })
-            }
-            Some(tok) if tok.kind == Kind::For => {
-                self.pos += 1;
-                self.expect_punct(Punctuation::OpenParen, "`(`")?;
-                self.expect_kind(Kind::Const, "`const`")?;
-                let (name, name_at) = self.expect_name("a loop variable name")?;
-                self.expect_kind(Kind::Of, "`of`")?;
-                let (range_name, range_at) = self.expect_name("`range`")?;
-                if range_name != "range" {
-                    return Err(Refusal::Expected {
-                        expected: "`range`",
-                        at: range_at,
-                    });
-                }
-                self.expect_punct(Punctuation::OpenParen, "`(`")?;
-                let lo = self.parse_expr()?;
-                self.expect_punct(Punctuation::Comma, "`,`")?;
-                let hi = self.parse_expr()?;
-                self.expect_punct(Punctuation::CloseParen, "`)`")?;
-                self.expect_punct(Punctuation::CloseParen, "`)`")?;
-                let (body, _) = self.parse_block(StmtCtx::LoopBody)?;
-                Ok(Stmt::ForRange {
-                    name,
-                    name_at,
-                    lo,
-                    hi,
-                    body,
-                })
-            }
+            Some(tok) if tok.kind == Kind::While => self.parse_while_stmt(),
+            Some(tok) if tok.kind == Kind::For => self.parse_for_stmt(),
             Some(tok) => match &tok.kind {
-                Kind::Name(name) if name == "print_line" || name == "print" => {
-                    let newline = name == "print_line";
-                    self.pos += 1;
-                    self.expect_punct(Punctuation::OpenParen, "`(`")?;
-                    let value = self.parse_expr()?;
-                    self.expect_punct(Punctuation::CloseParen, "`)`")?;
-                    self.expect_punct(Punctuation::Semicolon, "`;`")?;
-                    Ok(Stmt::Print { value, newline })
-                }
-                Kind::Name(name) => {
-                    let name = name.clone();
-                    let name_at = tok.at;
-                    self.pos += 1;
-                    match self.peek() {
-                        Some(Token {
-                            kind: Kind::Punctuation(Punctuation::OpenParen),
-                            ..
-                        }) => {
-                            let args = self.parse_args()?;
-                            self.expect_punct(Punctuation::Semicolon, "`;`")?;
-                            Ok(Stmt::CallStmt {
-                                name,
-                                name_at,
-                                args,
-                            })
-                        }
-                        Some(Token {
-                            kind: Kind::Punctuation(Punctuation::OpenBracket),
-                            at,
-                        }) => {
-                            let at = *at;
-                            self.pos += 1;
-                            let index = self.parse_expr()?;
-                            self.expect_punct(Punctuation::CloseBracket, "`]`")?;
-                            if matches!(
-                                self.peek(),
-                                Some(Token {
-                                    kind: Kind::Punctuation(Punctuation::Dot),
-                                    ..
-                                })
-                            ) {
-                                while matches!(
-                                    self.peek(),
-                                    Some(Token {
-                                        kind: Kind::Punctuation(Punctuation::Dot),
-                                        ..
-                                    })
-                                ) {
-                                    self.pos += 1;
-                                    let _ = self.expect_name("a field name")?;
-                                }
-                                if let Some(Token {
-                                    kind: Kind::Punctuation(Punctuation::Equals),
-                                    at: eq_at,
-                                }) = self.peek()
-                                {
-                                    return Err(Refusal::ImmutableRecordField { at: *eq_at });
-                                }
-                            }
-                            self.expect_punct(Punctuation::Equals, "`=`")?;
-                            let value = self.parse_expr()?;
-                            self.expect_punct(Punctuation::Semicolon, "`;`")?;
-                            Ok(Stmt::StoreIndex {
-                                array: name,
-                                array_at: name_at,
-                                index,
-                                value,
-                                at,
-                            })
-                        }
-                        Some(Token {
-                            kind: Kind::Punctuation(Punctuation::Dot),
-                            at,
-                        }) => {
-                            let at = *at;
-                            self.pos += 1;
-                            let (method, method_at) = self.expect_name("`push`, `pop`, or `clear`")?;
-                            if method == "push"
-                                && matches!(
-                                    self.peek(),
-                                    Some(Token {
-                                        kind: Kind::Punctuation(Punctuation::OpenParen),
-                                        ..
-                                    })
-                                )
-                            {
-                                self.expect_punct(Punctuation::OpenParen, "`(`")?;
-                                let value = self.parse_expr()?;
-                                self.expect_punct(Punctuation::CloseParen, "`)`")?;
-                                self.expect_punct(Punctuation::Semicolon, "`;`")?;
-                                Ok(Stmt::Push {
-                                    array: name,
-                                    array_at: name_at,
-                                    value,
-                                    at,
-                                })
-                            } else if (method == "pop" || method == "clear")
-                                && matches!(
-                                    self.peek(),
-                                    Some(Token {
-                                        kind: Kind::Punctuation(Punctuation::OpenParen),
-                                        ..
-                                    })
-                                )
-                            {
-                                self.expect_punct(Punctuation::OpenParen, "`(`")?;
-                                self.expect_punct(Punctuation::CloseParen, "`)`")?;
-                                self.expect_punct(Punctuation::Semicolon, "`;`")?;
-                                if method == "pop" {
-                                    Ok(Stmt::Pop {
-                                        array: name,
-                                        array_at: name_at,
-                                        at,
-                                    })
-                                } else {
-                                    Ok(Stmt::Clear {
-                                        array: name,
-                                        array_at: name_at,
-                                        at,
-                                    })
-                                }
-                            } else {
-                                let after_method_at = self.current_at();
-                                // Check for chained `.field = ...` to give a clean immutability refusal.
-                                while matches!(
-                                    self.peek(),
-                                    Some(Token {
-                                        kind: Kind::Punctuation(Punctuation::Dot),
-                                        ..
-                                    })
-                                ) {
-                                    self.pos += 1;
-                                    let _ = self.expect_name("a field name")?;
-                                }
-                                if let Some(Token {
-                                    kind: Kind::Punctuation(Punctuation::Equals),
-                                    at: eq_at,
-                                }) = self.peek()
-                                {
-                                    return Err(Refusal::ImmutableRecordField { at: *eq_at });
-                                }
-                                if method != "push" && method != "pop" && method != "clear" {
-                                    return Err(Refusal::Expected {
-                                        expected: "`push`, `pop`, or `clear`",
-                                        at: method_at,
-                                    });
-                                }
-                                return Err(Refusal::Expected {
-                                    expected: "`(`",
-                                    at: after_method_at,
-                                });
-                            }
-                        }
-                        _ => {
-                            self.expect_punct(Punctuation::Equals, "`=`")?;
-                            let value = self.parse_expr()?;
-                            self.expect_punct(Punctuation::Semicolon, "`;`")?;
-                            Ok(Stmt::Assign {
-                                name,
-                                name_at,
-                                value,
-                            })
-                        }
-                    }
-                }
+                Kind::Name(name) => self.parse_name_stmt(name.clone(), tok.at),
+                Kind::Import => Err(Refusal::ImportNotAtTop { at: tok.at }),
                 _ => Err(Refusal::Expected {
                     expected: "a statement",
                     at: tok.at,
@@ -849,6 +910,35 @@ impl<'a> Parser<'a> {
             }),
         }
     }
+
+    fn parse_import(&mut self) -> Result<ImportDecl, Refusal> {
+        let at = self.current_at();
+        self.expect_kind(Kind::Import, "`import`")?;
+        let (module, module_at) = self.expect_name("a module name")?;
+        if !is_valid_module_name(&module) {
+            return Err(Refusal::InvalidModuleName {
+                name: module,
+                at: module_at,
+            });
+        }
+        self.expect_punct(Punctuation::Semicolon, "`;`")?;
+        Ok(ImportDecl {
+            module,
+            module_at,
+            at,
+        })
+    }
+}
+
+fn is_valid_module_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    let Some(&first) = bytes.first() else {
+        return false;
+    };
+    first.is_ascii_lowercase()
+        && bytes[1..]
+            .iter()
+            .all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 pub(crate) fn run(tokens: &Tokens) -> Result<Program, Refusal> {
@@ -858,10 +948,19 @@ pub(crate) fn run(tokens: &Tokens) -> Result<Program, Refusal> {
         pos: 0,
         stmt_depth: 0,
         expr_depth: 0,
+        imported_modules: BTreeSet::new(),
     };
+    let mut imports = Vec::new();
+    while matches!(parser.peek(), Some(Token { kind: Kind::Import, .. })) {
+        let decl = parser.parse_import()?;
+        parser.imported_modules.insert(decl.module.clone());
+        imports.push(decl);
+    }
     let mut items = Vec::new();
     while let Some(tok) = parser.peek() {
-        if tok.kind == Kind::Enum {
+        if tok.kind == Kind::Import {
+            return Err(Refusal::ImportNotAtTop { at: tok.at });
+        } else if tok.kind == Kind::Enum {
             items.push(TopItem::Enum(parser.parse_enum()?));
         } else if tok.kind == Kind::Record {
             items.push(TopItem::Record(parser.parse_record()?));
@@ -871,5 +970,5 @@ pub(crate) fn run(tokens: &Tokens) -> Result<Program, Refusal> {
             items.push(TopItem::Stmt(parser.parse_stmt(StmtCtx::TopLevel)?));
         }
     }
-    Ok(Program { items })
+    Ok(Program { imports, items })
 }

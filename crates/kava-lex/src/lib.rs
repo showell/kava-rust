@@ -135,6 +135,7 @@ impl F64Literal {
 pub enum Kind {
     Let,
     Const,
+    Import,
     Function,
     Enum,
     Record,
@@ -183,6 +184,7 @@ impl Kind {
         match self {
             Kind::Let => "let".to_owned(),
             Kind::Const => "const".to_owned(),
+            Kind::Import => "import".to_owned(),
             Kind::Function => "function".to_owned(),
             Kind::Enum => "enum".to_owned(),
             Kind::Record => "record".to_owned(),
@@ -326,6 +328,7 @@ fn word(spelling: &[u8]) -> Kind {
     match spelling {
         b"let" => Kind::Let,
         b"const" => Kind::Const,
+        b"import" => Kind::Import,
         b"function" => Kind::Function,
         b"enum" => Kind::Enum,
         b"record" => Kind::Record,

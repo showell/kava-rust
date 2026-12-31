@@ -1,0 +1,2 @@
+import mod_self_cycle;
+print_line(mod_self_cycle.X);

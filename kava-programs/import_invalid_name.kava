@@ -1,0 +1,2 @@
+import BadName;
+print_line(1);

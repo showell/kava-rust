@@ -1,0 +1,30 @@
+import mod_vec;
+
+enum Anchor {
+  Floor,
+  Center,
+}
+
+enum FeetSpec {
+  HoldTilt,
+  AtFraction(f64),
+  Offset(mod_vec.Vec3),
+}
+
+function eval_spec(s: FeetSpec): f64 {
+  match (s) {
+    FeetSpec.HoldTilt => {
+      return mod_vec.EPS;
+    }
+    FeetSpec.AtFraction(t) => {
+      return t;
+    }
+    FeetSpec.Offset(v) => {
+      return mod_vec.dot(v, v);
+    }
+  }
+}
+
+function anchor_name(a: Anchor): string {
+  return to_string(a);
+}

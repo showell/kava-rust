@@ -4,6 +4,7 @@ use std::env;
 use std::fs;
 use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
 use std::process;
 
 const REFUSED_STATUS: i32 = kava_vocab::FAILURE_STATUS;
@@ -20,18 +21,48 @@ fn refuse(text: &str) -> ! {
     process::exit(REFUSED_STATUS);
 }
 
-fn read_bytes(path: &str) -> Vec<u8> {
+fn read_path_bytes(path: &Path) -> Vec<u8> {
     fs::read(path).unwrap_or_else(|err| {
-        let _ = writeln!(io::stderr(), "kava-rust: cannot read {path}: {err}");
+        let _ = writeln!(io::stderr(), "kava-rust: cannot read {}: {err}", path.display());
         process::exit(USAGE_STATUS);
     })
+}
+
+fn read_bytes(path: &str) -> Vec<u8> {
+    read_path_bytes(Path::new(path))
+}
+
+fn load_module_from(base_dir: &Path, name: &str) -> kava_check::ModuleLoad {
+    assert!(
+        !name.contains('/') && !name.contains('\\') && !name.contains(".."),
+        "invalid module name reached loader: {name}"
+    );
+    let file_name = format!("{name}.kava");
+    let direct_path = base_dir.join(&file_name);
+    let modules_path = base_dir.join("modules").join(&file_name);
+    let has_direct = direct_path.is_file();
+    let has_modules = modules_path.is_file();
+    match (has_direct, has_modules) {
+        (true, true) => kava_check::ModuleLoad::Ambiguous {
+            direct: file_name.clone(),
+            modules_dir: format!("modules/{file_name}"),
+        },
+        (true, false) => kava_check::ModuleLoad::Loaded(read_path_bytes(&direct_path)),
+        (false, true) => kava_check::ModuleLoad::Loaded(read_path_bytes(&modules_path)),
+        (false, false) => kava_check::ModuleLoad::NotFound,
+    }
 }
 
 fn compile_checked(path: &str) -> kava_check::CheckedProgram {
     let source = read_bytes(path);
     let tokens = kava_lex::run(&source).unwrap_or_else(|r| refuse(&r.text()));
     let program = kava_parse::run(&tokens).unwrap_or_else(|r| refuse(&r.text()));
-    kava_check::run(&program).unwrap_or_else(|r| refuse(&r.text()))
+    let base_dir = Path::new(path)
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    kava_check::run_with_loader(&program, &mut |name| load_module_from(base_dir, name))
+        .unwrap_or_else(|r| refuse(&r.text()))
 }
 
 fn write_output(path: &str, bytes: &[u8], executable: bool) {

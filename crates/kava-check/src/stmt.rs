@@ -5,8 +5,8 @@ use kava_parse as parse;
 use kava_vocab::{IntegerType, PrimaryMap, Relation, ScalarType};
 
 use crate::env::{
-    ensure_fresh_name, expr_pos, ArrayInfo, ExprBuiltin, ExprEnv, Frame, FuncSig, Mutability,
-    StmtBuiltin, VarInfo,
+    ensure_fresh_name, expr_pos, ArrayInfo, ExprBuiltin, ExprEnv, Frame, FuncSig, ModuleExports,
+    Mutability, StmtBuiltin, VarInfo,
 };
 use crate::expr::{check_args, check_bool, check_pair, check_val, infer_value_type};
 use crate::ir::{
@@ -125,14 +125,22 @@ impl LetTracker {
     }
 }
 
-fn stmt_pos(stmt: &parse::Stmt) -> Position {
+pub(crate) fn stmt_pos(stmt: &parse::Stmt) -> Position {
     match stmt {
         parse::Stmt::Const { name_at, .. }
         | parse::Stmt::ConstArray { name_at, .. }
         | parse::Stmt::Let { name_at, .. }
         | parse::Stmt::Assign { name_at, .. }
         | parse::Stmt::ForRange { name_at, .. }
-        | parse::Stmt::CallStmt { name_at, .. } => *name_at,
+        | parse::Stmt::CallStmt {
+            module: None,
+            name_at,
+            ..
+        } => *name_at,
+        parse::Stmt::CallStmt {
+            module: Some((_, mod_at)),
+            ..
+        } => *mod_at,
         parse::Stmt::StoreIndex { array_at, .. }
         | parse::Stmt::Push { array_at, .. }
         | parse::Stmt::Pop { array_at, .. }
@@ -151,12 +159,16 @@ pub(crate) struct CheckCtx<'a> {
     pub(crate) funcs: &'a BTreeMap<String, FuncSig>,
     pub(crate) enums: &'a BTreeMap<String, EnumId>,
     pub(crate) enum_defs: &'a PrimaryMap<EnumId, EnumDef>,
+    pub(crate) enum_modules: &'a PrimaryMap<EnumId, Option<String>>,
     pub(crate) records: &'a BTreeMap<String, RecordId>,
     pub(crate) record_defs: &'a PrimaryMap<RecordId, RecordDef>,
+    pub(crate) record_modules: &'a PrimaryMap<RecordId, Option<String>>,
     pub(crate) frame: Frame<'a>,
     pub(crate) vars: &'a mut BTreeMap<String, VarInfo>,
     pub(crate) array_table: &'a mut PrimaryMap<ArrayGlobalId, ValueType>,
     pub(crate) arrays: &'a mut BTreeMap<String, ArrayInfo>,
+    pub(crate) modules: &'a BTreeMap<String, ModuleExports>,
+    pub(crate) current_module: Option<&'a str>,
     pub(crate) in_func: Option<Option<ValueType>>,
     pub(crate) in_loop: bool,
     pub(crate) at_top_level: bool,
@@ -170,10 +182,14 @@ impl CheckCtx<'_> {
             funcs: self.funcs,
             enums: self.enums,
             enum_defs: self.enum_defs,
+            enum_modules: self.enum_modules,
             records: self.records,
             record_defs: self.record_defs,
+            record_modules: self.record_modules,
             vars: self.vars,
             arrays: self.arrays,
+            modules: self.modules,
+            current_module: self.current_module,
         }
     }
 
@@ -222,12 +238,16 @@ impl CheckCtx<'_> {
             funcs: self.funcs,
             enums: self.enums,
             enum_defs: self.enum_defs,
+            enum_modules: self.enum_modules,
             records: self.records,
             record_defs: self.record_defs,
+            record_modules: self.record_modules,
             frame: self.frame.reborrow(),
             vars: &mut child_vars,
             array_table: self.array_table,
             arrays: &mut child_arrays,
+            modules: self.modules,
+            current_module: self.current_module,
             in_func: self.in_func,
             in_loop: self.in_loop || in_loop,
             at_top_level: false,
@@ -235,6 +255,351 @@ impl CheckCtx<'_> {
             tracker: self.tracker,
         };
         child.check_stmts(stmts)
+    }
+
+    fn check_match_stmt(
+        &mut self,
+        scrutinee: &parse::Expr,
+        scrutinee_at: Position,
+        arms: &[parse::MatchArm],
+        at: Position,
+    ) -> Result<Stmt, Refusal> {
+        let env = self.env();
+        let scrut_ty = infer_value_type(scrutinee, env)?;
+        let Some(ValueType::Enum(enum_id)) = scrut_ty else {
+            return Err(Refusal::MatchNonEnum { at: scrutinee_at });
+        };
+        let checked_scrutinee = check_val(scrutinee, ValueType::Enum(enum_id), env)?;
+        let enum_name = env.enum_display_name(enum_id);
+        let variant_count = self.enum_defs.get(enum_id).variants.len();
+        let mut checked_arms: Vec<Option<MatchArm>> = vec![None; variant_count];
+        for arm in arms {
+            let arm_enum_id = match &arm.module {
+                Some((mod_name, mod_at)) => {
+                    let exports = self.env().lookup_module(mod_name, *mod_at)?;
+                    exports.check_access(mod_name, &arm.enum_name, arm.enum_at)?;
+                    match exports.enums.get(&arm.enum_name).copied() {
+                        Some(id) => id,
+                        None if exports.records.contains_key(&arm.enum_name)
+                            || exports.funcs.contains_key(&arm.enum_name)
+                            || exports.vars.contains_key(&arm.enum_name) =>
+                        {
+                            return Err(Refusal::NotAnEnum {
+                                name: format!("{mod_name}.{}", arm.enum_name),
+                                at: arm.enum_at,
+                            });
+                        }
+                        None => {
+                            return Err(Refusal::UnknownModuleMember {
+                                module: mod_name.clone(),
+                                member: arm.enum_name.clone(),
+                                at: arm.enum_at,
+                            });
+                        }
+                    }
+                }
+                None => match self.enums.get(&arm.enum_name).copied() {
+                    Some(id) => id,
+                    None => {
+                        return Err(Refusal::MatchWrongEnum {
+                            expected: enum_name,
+                            found: arm.enum_name.clone(),
+                            at: arm.enum_at,
+                        });
+                    }
+                },
+            };
+            if arm_enum_id != enum_id {
+                let found = match &arm.module {
+                    Some((m, _)) => format!("{m}.{}", arm.enum_name),
+                    None => arm.enum_name.clone(),
+                };
+                return Err(Refusal::MatchWrongEnum {
+                    expected: enum_name,
+                    found,
+                    at: arm.enum_at,
+                });
+            }
+            let tag = self
+                .env()
+                .lookup_variant(enum_id, &arm.variant, arm.variant_at)?;
+            if checked_arms[usize::from(tag)].is_some() {
+                return Err(Refusal::MatchDuplicateArm {
+                    enum_name,
+                    variant: arm.variant.clone(),
+                    at: arm.variant_at,
+                });
+            }
+            let variant_fields = self.enum_defs.get(enum_id).variants[usize::from(tag)]
+                .fields
+                .clone();
+            if arm.bindings.len() != variant_fields.len() {
+                return Err(Refusal::WrongBindingCount {
+                    enum_name,
+                    variant: arm.variant.clone(),
+                    expected: variant_fields.len(),
+                    found: arm.bindings.len(),
+                    at: arm.variant_at,
+                });
+            }
+            let mut seen_bindings = BTreeSet::new();
+            let mut binding_vars = Vec::with_capacity(arm.bindings.len());
+            let mut extra_vars = Vec::with_capacity(arm.bindings.len());
+            for ((bname, bat), fty) in arm.bindings.iter().zip(variant_fields) {
+                if !seen_bindings.insert(bname.as_str()) {
+                    return Err(Refusal::DuplicateBinding {
+                        name: bname.clone(),
+                        at: *bat,
+                    });
+                }
+                self.ensure_fresh(bname, *bat)?;
+                let var = self.frame.mint(fty);
+                binding_vars.push(var);
+                extra_vars.push((
+                    bname.clone(),
+                    VarInfo {
+                        var,
+                        ty: fty,
+                        mutability: Mutability::Const,
+                    },
+                ));
+            }
+            let checked_body = self.check_child_block(&arm.body, false, &extra_vars)?;
+            checked_arms[usize::from(tag)] = Some(MatchArm {
+                bindings: binding_vars,
+                body: checked_body,
+            });
+        }
+        let mut ordered = Vec::with_capacity(variant_count);
+        for (tag, slot) in checked_arms.into_iter().enumerate() {
+            match slot {
+                Some(arm) => ordered.push(arm),
+                None => {
+                    return Err(Refusal::MatchMissingVariant {
+                        enum_name,
+                        variant: self.enum_defs.get(enum_id).variants[tag].name.clone(),
+                        at,
+                    });
+                }
+            }
+        }
+        Ok(Stmt::Match {
+            enum_id,
+            scrutinee: checked_scrutinee,
+            arms: ordered,
+        })
+    }
+
+    fn check_qualified_call_stmt(
+        &mut self,
+        mod_name: &str,
+        mod_at: Position,
+        name: &str,
+        name_at: Position,
+        args: &[parse::Expr],
+    ) -> Result<Stmt, Refusal> {
+        let exports = match self.modules.get(mod_name) {
+            Some(exports) => exports,
+            None => {
+                if self.arrays.contains_key(mod_name)
+                    || self.vars.contains_key(mod_name)
+                    || self.enums.contains_key(mod_name)
+                    || self.records.contains_key(mod_name)
+                    || self.funcs.contains_key(mod_name)
+                {
+                    return Err(Refusal::UnknownMember {
+                        base: mod_name.to_owned(),
+                        member: name.to_owned(),
+                        at: name_at,
+                    });
+                }
+                return Err(Refusal::UnknownModule {
+                    name: mod_name.to_owned(),
+                    at: mod_at,
+                });
+            }
+        };
+        exports.check_access(mod_name, name, name_at)?;
+        let sig = match exports.funcs.get(name) {
+            Some(sig) => sig,
+            None if exports.vars.contains_key(name)
+                || exports.records.contains_key(name)
+                || exports.enums.contains_key(name) =>
+            {
+                return Err(Refusal::NotAFunction {
+                    name: format!("{mod_name}.{name}"),
+                    at: name_at,
+                });
+            }
+            None => {
+                return Err(Refusal::UnknownModuleMember {
+                    module: mod_name.to_owned(),
+                    member: name.to_owned(),
+                    at: name_at,
+                });
+            }
+        };
+        let qname = format!("{mod_name}.{name}");
+        if sig.ret_ty.is_some() {
+            return Err(Refusal::NonVoidAsStatement {
+                name: qname,
+                at: name_at,
+            });
+        }
+        let checked_args = check_args(&qname, name_at, sig, args, self.env())?;
+        Ok(Stmt::CallVoid {
+            func: sig.id,
+            args: checked_args,
+        })
+    }
+
+    fn check_bare_call_stmt(
+        &mut self,
+        name: &str,
+        name_at: Position,
+        args: &[parse::Expr],
+    ) -> Result<Stmt, Refusal> {
+        if let Some(builtin) = StmtBuiltin::from_name(name) {
+            match builtin {
+                StmtBuiltin::Line => {
+                    if args.len() != 4 {
+                        return Err(Refusal::WrongArgumentCount {
+                            name: name.to_owned(),
+                            expected: 4,
+                            found: args.len(),
+                            at: name_at,
+                        });
+                    }
+                    let env = self.env();
+                    let f64_ty = ValueType::Scalar(ScalarType::F64);
+                    let x1 = check_val(&args[0], f64_ty, env)?;
+                    let y1 = check_val(&args[1], f64_ty, env)?;
+                    let x2 = check_val(&args[2], f64_ty, env)?;
+                    let y2 = check_val(&args[3], f64_ty, env)?;
+                    Ok(Stmt::Line { x1, y1, x2, y2 })
+                }
+                StmtBuiltin::Background => {
+                    if args.len() != 1 {
+                        return Err(Refusal::WrongArgumentCount {
+                            name: name.to_owned(),
+                            expected: 1,
+                            found: args.len(),
+                            at: name_at,
+                        });
+                    }
+                    let color = check_val(&args[0], ValueType::String, self.env())?;
+                    Ok(Stmt::Background { color })
+                }
+                StmtBuiltin::Stroke => {
+                    if args.len() != 2 {
+                        return Err(Refusal::WrongArgumentCount {
+                            name: name.to_owned(),
+                            expected: 2,
+                            found: args.len(),
+                            at: name_at,
+                        });
+                    }
+                    let env = self.env();
+                    let color = check_val(&args[0], ValueType::String, env)?;
+                    let width = check_val(&args[1], ValueType::Scalar(ScalarType::F64), env)?;
+                    Ok(Stmt::Stroke { color, width })
+                }
+                StmtBuiltin::Fill => {
+                    if args.len() != 1 {
+                        return Err(Refusal::WrongArgumentCount {
+                            name: name.to_owned(),
+                            expected: 1,
+                            found: args.len(),
+                            at: name_at,
+                        });
+                    }
+                    let color = check_val(&args[0], ValueType::String, self.env())?;
+                    Ok(Stmt::Fill { color })
+                }
+                StmtBuiltin::Circle => {
+                    if args.len() != 3 {
+                        return Err(Refusal::WrongArgumentCount {
+                            name: name.to_owned(),
+                            expected: 3,
+                            found: args.len(),
+                            at: name_at,
+                        });
+                    }
+                    let env = self.env();
+                    let f64_ty = ValueType::Scalar(ScalarType::F64);
+                    let cx = check_val(&args[0], f64_ty, env)?;
+                    let cy = check_val(&args[1], f64_ty, env)?;
+                    let r = check_val(&args[2], f64_ty, env)?;
+                    Ok(Stmt::Circle { cx, cy, r })
+                }
+                StmtBuiltin::Polygon => {
+                    if args.len() != 2 {
+                        return Err(Refusal::WrongArgumentCount {
+                            name: name.to_owned(),
+                            expected: 2,
+                            found: args.len(),
+                            at: name_at,
+                        });
+                    }
+                    let env = self.env();
+                    let f64_ty = ValueType::Scalar(ScalarType::F64);
+                    let check_f64_arr = |arg: &parse::Expr| -> Result<ArrayRef, Refusal> {
+                        let parse::Expr::Name(aname, at) = arg else {
+                            return Err(Refusal::ExpectedArray {
+                                name: "<expr>".to_owned(),
+                                at: expr_pos(arg),
+                            });
+                        };
+                        let info = env.lookup_array(aname, *at)?;
+                        if info.elem_ty != f64_ty {
+                            return Err(Refusal::ArrayElemMismatch {
+                                expected: env.type_name(f64_ty),
+                                found: env.type_name(info.elem_ty),
+                                at: *at,
+                            });
+                        }
+                        Ok(info.reference)
+                    };
+                    let xs = check_f64_arr(&args[0])?;
+                    let ys = check_f64_arr(&args[1])?;
+                    Ok(Stmt::Polygon { xs, ys })
+                }
+                StmtBuiltin::Frame => {
+                    if args.len() != 1 {
+                        return Err(Refusal::WrongArgumentCount {
+                            name: name.to_owned(),
+                            expected: 1,
+                            found: args.len(),
+                            at: name_at,
+                        });
+                    }
+                    let ms =
+                        check_val(&args[0], ValueType::Scalar(ScalarType::F64), self.env())?;
+                    Ok(Stmt::Frame { ms })
+                }
+            }
+        } else if ExprBuiltin::from_name(name).is_some() {
+            Err(Refusal::NonVoidAsStatement {
+                name: name.to_owned(),
+                at: name_at,
+            })
+        } else {
+            let sig = self.funcs.get(name).ok_or_else(|| Refusal::UnknownFunction {
+                name: name.to_owned(),
+                at: name_at,
+            })?;
+            if sig.ret_ty.is_some() {
+                return Err(Refusal::NonVoidAsStatement {
+                    name: name.to_owned(),
+                    at: name_at,
+                });
+            }
+            let checked_args = check_args(name, name_at, sig, args, self.env())?;
+            Ok(Stmt::CallVoid {
+                func: sig.id,
+                args: checked_args,
+            })
+        }
     }
 
     pub(crate) fn check_stmts(&mut self, stmts_in: &[parse::Stmt]) -> Result<Vec<Stmt>, Refusal> {
@@ -449,88 +814,7 @@ impl CheckCtx<'_> {
                     arms,
                     at,
                 } => {
-                    let env = self.env();
-                    let scrut_ty = infer_value_type(scrutinee, env)?;
-                    let Some(ValueType::Enum(enum_id)) = scrut_ty else {
-                        return Err(Refusal::MatchNonEnum { at: *scrutinee_at });
-                    };
-                    let checked_scrutinee = check_val(scrutinee, ValueType::Enum(enum_id), env)?;
-                    let enum_name = self.enum_defs.get(enum_id).name.clone();
-                    let variant_count = self.enum_defs.get(enum_id).variants.len();
-                    let mut checked_arms: Vec<Option<MatchArm>> = vec![None; variant_count];
-                    for arm in arms {
-                        if arm.enum_name != enum_name {
-                            return Err(Refusal::MatchWrongEnum {
-                                expected: enum_name,
-                                found: arm.enum_name.clone(),
-                                at: arm.enum_at,
-                            });
-                        }
-                        let tag = self.env().lookup_variant(enum_id, &arm.variant, arm.variant_at)?;
-                        if checked_arms[usize::from(tag)].is_some() {
-                            return Err(Refusal::MatchDuplicateArm {
-                                enum_name,
-                                variant: arm.variant.clone(),
-                                at: arm.variant_at,
-                            });
-                        }
-                        let variant_fields =
-                            self.enum_defs.get(enum_id).variants[usize::from(tag)].fields.clone();
-                        if arm.bindings.len() != variant_fields.len() {
-                            return Err(Refusal::WrongBindingCount {
-                                enum_name,
-                                variant: arm.variant.clone(),
-                                expected: variant_fields.len(),
-                                found: arm.bindings.len(),
-                                at: arm.variant_at,
-                            });
-                        }
-                        let mut seen_bindings = BTreeSet::new();
-                        let mut binding_vars = Vec::with_capacity(arm.bindings.len());
-                        let mut extra_vars = Vec::with_capacity(arm.bindings.len());
-                        for ((bname, bat), fty) in arm.bindings.iter().zip(variant_fields) {
-                            if !seen_bindings.insert(bname.as_str()) {
-                                return Err(Refusal::DuplicateBinding {
-                                    name: bname.clone(),
-                                    at: *bat,
-                                });
-                            }
-                            self.ensure_fresh(bname, *bat)?;
-                            let var = self.frame.mint(fty);
-                            binding_vars.push(var);
-                            extra_vars.push((
-                                bname.clone(),
-                                VarInfo {
-                                    var,
-                                    ty: fty,
-                                    mutability: Mutability::Const,
-                                },
-                            ));
-                        }
-                        let checked_body = self.check_child_block(&arm.body, false, &extra_vars)?;
-                        checked_arms[usize::from(tag)] = Some(MatchArm {
-                            bindings: binding_vars,
-                            body: checked_body,
-                        });
-                    }
-                    let mut ordered = Vec::with_capacity(variant_count);
-                    for (tag, slot) in checked_arms.into_iter().enumerate() {
-                        match slot {
-                            Some(arm) => ordered.push(arm),
-                            None => {
-                                return Err(Refusal::MatchMissingVariant {
-                                    enum_name,
-                                    variant: self.enum_defs.get(enum_id).variants[tag].name.clone(),
-                                    at: *at,
-                                });
-                            }
-                        }
-                    }
-                    out.push(Stmt::Match {
-                        enum_id,
-                        scrutinee: checked_scrutinee,
-                        arms: ordered,
-                    });
+                    out.push(self.check_match_stmt(scrutinee, *scrutinee_at, arms, *at)?);
                 }
                 parse::Stmt::Expect {
                     rel,
@@ -599,155 +883,22 @@ impl CheckCtx<'_> {
                     out.push(Stmt::Continue);
                 }
                 parse::Stmt::CallStmt {
+                    module: Some((mod_name, mod_at)),
                     name,
                     name_at,
                     args,
                 } => {
-                    if let Some(builtin) = StmtBuiltin::from_name(name) {
-                        match builtin {
-                            StmtBuiltin::Line => {
-                                if args.len() != 4 {
-                                    return Err(Refusal::WrongArgumentCount {
-                                        name: name.clone(),
-                                        expected: 4,
-                                        found: args.len(),
-                                        at: *name_at,
-                                    });
-                                }
-                                let env = self.env();
-                                let f64_ty = ValueType::Scalar(ScalarType::F64);
-                                let x1 = check_val(&args[0], f64_ty, env)?;
-                                let y1 = check_val(&args[1], f64_ty, env)?;
-                                let x2 = check_val(&args[2], f64_ty, env)?;
-                                let y2 = check_val(&args[3], f64_ty, env)?;
-                                out.push(Stmt::Line { x1, y1, x2, y2 });
-                            }
-                            StmtBuiltin::Background => {
-                                if args.len() != 1 {
-                                    return Err(Refusal::WrongArgumentCount {
-                                        name: name.clone(),
-                                        expected: 1,
-                                        found: args.len(),
-                                        at: *name_at,
-                                    });
-                                }
-                                let color = check_val(&args[0], ValueType::String, self.env())?;
-                                out.push(Stmt::Background { color });
-                            }
-                            StmtBuiltin::Stroke => {
-                                if args.len() != 2 {
-                                    return Err(Refusal::WrongArgumentCount {
-                                        name: name.clone(),
-                                        expected: 2,
-                                        found: args.len(),
-                                        at: *name_at,
-                                    });
-                                }
-                                let env = self.env();
-                                let color = check_val(&args[0], ValueType::String, env)?;
-                                let width =
-                                    check_val(&args[1], ValueType::Scalar(ScalarType::F64), env)?;
-                                out.push(Stmt::Stroke { color, width });
-                            }
-                            StmtBuiltin::Fill => {
-                                if args.len() != 1 {
-                                    return Err(Refusal::WrongArgumentCount {
-                                        name: name.clone(),
-                                        expected: 1,
-                                        found: args.len(),
-                                        at: *name_at,
-                                    });
-                                }
-                                let color = check_val(&args[0], ValueType::String, self.env())?;
-                                out.push(Stmt::Fill { color });
-                            }
-                            StmtBuiltin::Circle => {
-                                if args.len() != 3 {
-                                    return Err(Refusal::WrongArgumentCount {
-                                        name: name.clone(),
-                                        expected: 3,
-                                        found: args.len(),
-                                        at: *name_at,
-                                    });
-                                }
-                                let env = self.env();
-                                let f64_ty = ValueType::Scalar(ScalarType::F64);
-                                let cx = check_val(&args[0], f64_ty, env)?;
-                                let cy = check_val(&args[1], f64_ty, env)?;
-                                let r = check_val(&args[2], f64_ty, env)?;
-                                out.push(Stmt::Circle { cx, cy, r });
-                            }
-                            StmtBuiltin::Polygon => {
-                                if args.len() != 2 {
-                                    return Err(Refusal::WrongArgumentCount {
-                                        name: name.clone(),
-                                        expected: 2,
-                                        found: args.len(),
-                                        at: *name_at,
-                                    });
-                                }
-                                let env = self.env();
-                                let f64_ty = ValueType::Scalar(ScalarType::F64);
-                                let check_f64_arr = |arg: &parse::Expr| -> Result<ArrayRef, Refusal> {
-                                    let parse::Expr::Name(aname, at) = arg else {
-                                        return Err(Refusal::ExpectedArray {
-                                            name: "<expr>".to_owned(),
-                                            at: expr_pos(arg),
-                                        });
-                                    };
-                                    let info = env.lookup_array(aname, *at)?;
-                                    if info.elem_ty != f64_ty {
-                                        return Err(Refusal::ArrayElemMismatch {
-                                            expected: env.type_name(f64_ty),
-                                            found: env.type_name(info.elem_ty),
-                                            at: *at,
-                                        });
-                                    }
-                                    Ok(info.reference)
-                                };
-                                let xs = check_f64_arr(&args[0])?;
-                                let ys = check_f64_arr(&args[1])?;
-                                out.push(Stmt::Polygon { xs, ys });
-                            }
-                            StmtBuiltin::Frame => {
-                                if args.len() != 1 {
-                                    return Err(Refusal::WrongArgumentCount {
-                                        name: name.clone(),
-                                        expected: 1,
-                                        found: args.len(),
-                                        at: *name_at,
-                                    });
-                                }
-                                let ms = check_val(
-                                    &args[0],
-                                    ValueType::Scalar(ScalarType::F64),
-                                    self.env(),
-                                )?;
-                                out.push(Stmt::Frame { ms });
-                            }
-                        }
-                    } else if ExprBuiltin::from_name(name).is_some() {
-                        return Err(Refusal::NonVoidAsStatement {
-                            name: name.clone(),
-                            at: *name_at,
-                        });
-                    } else {
-                        let sig = self.funcs.get(name).ok_or_else(|| Refusal::UnknownFunction {
-                            name: name.clone(),
-                            at: *name_at,
-                        })?;
-                        if sig.ret_ty.is_some() {
-                            return Err(Refusal::NonVoidAsStatement {
-                                name: name.clone(),
-                                at: *name_at,
-                            });
-                        }
-                        let checked_args = check_args(name, *name_at, sig, args, self.env())?;
-                        out.push(Stmt::CallVoid {
-                            func: sig.id,
-                            args: checked_args,
-                        });
-                    }
+                    out.push(self.check_qualified_call_stmt(
+                        mod_name, *mod_at, name, *name_at, args,
+                    )?);
+                }
+                parse::Stmt::CallStmt {
+                    module: None,
+                    name,
+                    name_at,
+                    args,
+                } => {
+                    out.push(self.check_bare_call_stmt(name, *name_at, args)?);
                 }
                 parse::Stmt::Print { value, newline } => {
                     let env = self.env();

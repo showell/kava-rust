@@ -1,0 +1,1 @@
+kava: refused: in module `mod_impure_array`: imported modules cannot declare global arrays; pass arrays as function parameters instead (line 1, column 7)

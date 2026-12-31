@@ -1,0 +1,3 @@
+import mod_cam;
+const v: mod_vec.Vec3 = mod_vec.ORIGIN;
+print_line(v.x);

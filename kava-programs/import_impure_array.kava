@@ -1,0 +1,2 @@
+import mod_impure_array;
+print_line(1);

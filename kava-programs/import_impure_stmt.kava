@@ -1,0 +1,2 @@
+import mod_impure_stmt;
+print_line(1);

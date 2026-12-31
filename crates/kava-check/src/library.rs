@@ -11,6 +11,10 @@ pub(crate) fn is_public_name(name: &str) -> bool {
     PUBLIC_VARS.contains(&name) || PUBLIC_FUNCS.contains(&name)
 }
 
+pub(crate) fn is_private_mangled(name: &str) -> bool {
+    name.starts_with(PRIVATE_PREFIX)
+}
+
 fn mangle_private(name: &str) -> String {
     if name.starts_with('_') {
         format!("{PRIVATE_PREFIX}{name}")
@@ -310,8 +314,12 @@ fn collect_stmt_refs(stmt: &parse::Stmt, vars: &mut BTreeSet<String>, calls: &mu
             }
         }
         parse::Stmt::Break { .. } | parse::Stmt::Continue { .. } => {}
-        parse::Stmt::CallStmt { name, args, .. } => {
-            calls.insert(name.clone());
+        parse::Stmt::CallStmt {
+            module, name, args, ..
+        } => {
+            if module.is_none() {
+                calls.insert(name.clone());
+            }
             for a in args {
                 collect_expr_refs(a, vars, calls);
             }
@@ -319,20 +327,22 @@ fn collect_stmt_refs(stmt: &parse::Stmt, vars: &mut BTreeSet<String>, calls: &mu
     }
 }
 
-/// Links only the transitively referenced `const`s and `function`s from
-/// `math.kava`, mangling private `_`-prefixed library names so they cannot
-/// collide with user identifiers. Returns `(linked_program, lib_item_count)`
-/// when any library item was linked, or `None` otherwise.
-pub(crate) fn link_if_used(program: &parse::Program) -> Option<(parse::Program, usize)> {
+/// Collects only the transitively referenced `const`s and `function`s from
+/// `math.kava` across `programs`, mangling private `_`-prefixed library names
+/// so they cannot collide with user identifiers. Returns `Some(math_program)`
+/// when any math item is used, or `None` otherwise.
+pub(crate) fn collect_used_math(programs: &[&parse::Program]) -> Option<parse::Program> {
     let mut user_vars = BTreeSet::new();
     let mut user_calls = BTreeSet::new();
-    for item in &program.items {
-        match item {
-            parse::TopItem::Enum(_) | parse::TopItem::Record(_) => {}
-            parse::TopItem::Stmt(s) => collect_stmt_refs(s, &mut user_vars, &mut user_calls),
-            parse::TopItem::Func(f) => {
-                for s in &f.body {
-                    collect_stmt_refs(s, &mut user_vars, &mut user_calls);
+    for program in programs {
+        for item in &program.items {
+            match item {
+                parse::TopItem::Enum(_) | parse::TopItem::Record(_) => {}
+                parse::TopItem::Stmt(s) => collect_stmt_refs(s, &mut user_vars, &mut user_calls),
+                parse::TopItem::Func(f) => {
+                    for s in &f.body {
+                        collect_stmt_refs(s, &mut user_vars, &mut user_calls);
+                    }
                 }
             }
         }
@@ -440,13 +450,14 @@ pub(crate) fn link_if_used(program: &parse::Program) -> Option<(parse::Program, 
         }
     }
 
-    let mut items: Vec<parse::TopItem> = lib
+    let items: Vec<parse::TopItem> = lib
         .items
         .iter()
         .enumerate()
         .filter_map(|(i, item)| keep_items[i].then(|| item.clone()))
         .collect();
-    let lib_count = items.len();
-    items.extend(program.items.iter().cloned());
-    Some((parse::Program { items }, lib_count))
+    Some(parse::Program {
+        imports: Vec::new(),
+        items,
+    })
 }

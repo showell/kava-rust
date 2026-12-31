@@ -6,6 +6,7 @@ mod env;
 mod expr;
 mod ir;
 mod library;
+mod modules;
 mod refusal;
 mod resolve;
 mod stmt;
@@ -15,10 +16,18 @@ pub use ir::{
     EnumId, EnumVariant, FuncDef, FuncId, GlobalId, LocalId, MatchArm, ParamSlot, RecordDef,
     RecordField, RecordId, ScalarExpr, Stmt, ToStringType, ValueType, Var,
 };
+pub use modules::ModuleLoad;
 pub use refusal::{ExitKind, Refusal};
 
 pub fn run(program: &kava_parse::Program) -> Result<CheckedProgram, Refusal> {
-    check::run(program)
+    modules::run_with_loader(program, &mut |_| ModuleLoad::NotFound)
+}
+
+pub fn run_with_loader(
+    program: &kava_parse::Program,
+    load: &mut dyn FnMut(&str) -> ModuleLoad,
+) -> Result<CheckedProgram, Refusal> {
+    modules::run_with_loader(program, load)
 }
 
 #[cfg(test)]
@@ -276,6 +285,209 @@ mod tests {
                   match (e) { E.A(x) => { const xs: f64[] = [x]; print_line(xs.length); } }\n"
             ),
             Err(Refusal::ArrayOutsideTopLevel { .. })
+        ));
+    }
+
+    #[test]
+    fn checks_static_imports_diamond_and_refusals() {
+        use std::collections::BTreeMap;
+
+        let check_with = |main_src: &[u8], files: &[(&str, &[u8])]| {
+            let map: BTreeMap<&str, &[u8]> = files.iter().copied().collect();
+            let prog = parse::run(&kava_lex::run(main_src).unwrap()).unwrap();
+            run_with_loader(&prog, &mut |name| match map.get(name) {
+                Some(bytes) => ModuleLoad::Loaded(bytes.to_vec()),
+                None => ModuleLoad::NotFound,
+            })
+        };
+
+        let vec_mod: &[u8] = b"\
+record Vec2 { x: f64, y: f64 }
+const EPS: f64 = 0.001;
+const ORIGIN: Vec2 = Vec2 { x: 0.0, y: 0.0 };
+const _SECRET: f64 = 9.0;
+function _bump(a: f64): f64 { return a + _SECRET; }
+function v2(x: f64, y: f64): Vec2 { return Vec2 { x: x, y: y }; }
+function rot_x(a: f64): f64 { return cos(a) + PI - PI + _bump(0.0) - _SECRET; }
+function push_origin(out: Vec2[]): void { out.push(ORIGIN); }
+";
+        let cam_mod: &[u8] = b"\
+import vec;
+enum Mode { Hold, At(f64) }
+function sample(m: Mode): vec.Vec2 {
+  match (m) {
+    Mode.Hold => { return vec.ORIGIN; }
+    Mode.At(t) => { return vec.v2(t, vec.EPS); }
+  }
+}
+";
+        let main_ok: &[u8] = b"\
+import vec;
+import cam;
+const p: vec.Vec2 = vec.Vec2 { ...vec.ORIGIN, x: vec.rot_x(0.0) };
+const pts: vec.Vec2[] = [p];
+vec.push_origin(pts);
+const m: cam.Mode = cam.Mode.At(2.5);
+const q: vec.Vec2 = cam.sample(m);
+match (m) {
+  cam.Mode.Hold => { print_line(vec.ORIGIN.x); }
+  cam.Mode.At(v) => { print_line(v + q.x); }
+}
+";
+        let checked = check_with(main_ok, &[("vec", vec_mod), ("cam", cam_mod)]).unwrap();
+        assert_eq!(checked.records.len(), 1);
+        assert_eq!(checked.enums.len(), 1);
+
+        // Same-named enums in two modules stay distinct in match arms.
+        let mod_a: &[u8] = b"enum Mode { A }\nfunction get(): Mode { return Mode.A; }\n";
+        let mod_b: &[u8] = b"enum Mode { A }\n";
+        assert!(matches!(
+            check_with(
+                b"import a;\nimport b;\nconst m: a.Mode = a.get();\nmatch (m) { b.Mode.A => { print_line(1); } }\n",
+                &[("a", mod_a), ("b", mod_b)],
+            ),
+            Err(Refusal::MatchWrongEnum { .. })
+        ));
+        assert!(matches!(
+            check_with(
+                b"import a;\nenum Mode { A }\nconst m: a.Mode = a.get();\nmatch (m) { Mode.A => { print_line(1); } }\n",
+                &[("a", mod_a)],
+            ),
+            Err(Refusal::MatchWrongEnum { .. })
+        ));
+
+        // Duplicate import, missing module, reserved name import.
+        assert!(matches!(
+            check_with(b"import vec;\nimport vec;\nprint_line(1);\n", &[("vec", vec_mod)]),
+            Err(Refusal::DuplicateImport { .. })
+        ));
+        assert!(matches!(
+            check_with(b"import missing;\nprint_line(1);\n", &[]),
+            Err(Refusal::ModuleNotFound { .. })
+        ));
+        assert!(matches!(
+            check_with(b"import sin;\nprint_line(1);\n", &[]),
+            Err(Refusal::DuplicateName { name, .. }) if name == "sin"
+        ));
+
+        // Ambiguous module.
+        let prog = parse::run(&kava_lex::run(b"import dup;\nprint_line(1);\n").unwrap()).unwrap();
+        assert!(matches!(
+            run_with_loader(&prog, &mut |_| ModuleLoad::Ambiguous {
+                direct: "dup.kava".to_owned(),
+                modules_dir: "modules/dup.kava".to_owned(),
+            }),
+            Err(Refusal::AmbiguousModule { .. })
+        ));
+
+        // Import cycles: 2-node and self-import.
+        let cyc_err = check_with(
+            b"import a;\nprint_line(1);\n",
+            &[("a", b"import b;\nconst X: i64 = 1;\n"), ("b", b"import a;\nconst Y: i64 = 2;\n")],
+        )
+        .unwrap_err();
+        assert!(cyc_err.text().contains("cyclic module import: a -> b -> a"));
+        let self_err = check_with(
+            b"import a;\nprint_line(1);\n",
+            &[("a", b"import a;\nconst X: i64 = 1;\n")],
+        )
+        .unwrap_err();
+        assert!(self_err.text().contains("cyclic module import: a -> a"));
+
+        // Impure module: let, print_line, global array.
+        assert!(check_with(
+            b"import m;\nprint_line(1);\n",
+            &[("m", b"let x: i64 = 1;\n")],
+        )
+        .unwrap_err()
+        .text()
+        .contains("may only contain"));
+        assert!(check_with(
+            b"import m;\nprint_line(1);\n",
+            &[("m", b"print_line(1);\n")],
+        )
+        .unwrap_err()
+        .text()
+        .contains("may only contain"));
+        assert!(check_with(
+            b"import m;\nprint_line(1);\n",
+            &[("m", b"const xs: i64[] = [];\n")],
+        )
+        .unwrap_err()
+        .text()
+        .contains("cannot declare global arrays"));
+
+        // Privacy (`_` prefix), unknown member, non-transitivity, name collision, value/stmt misuse.
+        assert!(matches!(
+            check_with(b"import vec;\nprint_line(vec._SECRET);\n", &[("vec", vec_mod)]),
+            Err(Refusal::PrivateSymbol { .. })
+        ));
+        assert!(matches!(
+            check_with(b"import vec;\nprint_line(vec._bump(1.0));\n", &[("vec", vec_mod)]),
+            Err(Refusal::PrivateSymbol { .. })
+        ));
+        assert!(matches!(
+            check_with(b"import vec;\nprint_line(vec.nope);\n", &[("vec", vec_mod)]),
+            Err(Refusal::UnknownModuleMember { .. })
+        ));
+        assert!(matches!(
+            check_with(
+                b"import cam;\nconst p: vec.Vec2 = cam.sample(cam.Mode.Hold);\nprint_line(p.x);\n",
+                &[("vec", vec_mod), ("cam", cam_mod)],
+            ),
+            Err(Refusal::UnknownModule { name, .. }) if name == "vec"
+        ));
+        assert!(matches!(
+            check_with(b"import vec;\nconst vec: i64 = 1;\nprint_line(vec);\n", &[("vec", vec_mod)]),
+            Err(Refusal::DuplicateName { name, .. }) if name == "vec"
+        ));
+        assert!(matches!(
+            check_with(b"import vec;\nprint_line(vec);\n", &[("vec", vec_mod)]),
+            Err(Refusal::ModuleAsValue { name, .. }) if name == "vec"
+        ));
+        assert!(matches!(
+            check_with(b"import vec;\nprint_line(vec.v2);\n", &[("vec", vec_mod)]),
+            Err(Refusal::FunctionAsValue { .. })
+        ));
+        assert!(matches!(
+            check_with(b"import vec;\nvec.v2(1.0, 2.0);\n", &[("vec", vec_mod)]),
+            Err(Refusal::NonVoidAsStatement { .. })
+        ));
+        assert!(matches!(
+            check_with(
+                b"import vec;\nconst xs: vec.Vec2[] = [];\nconst x: i64 = vec.push_origin(xs);\nprint_line(x);\n",
+                &[("vec", vec_mod)],
+            ),
+            Err(Refusal::VoidAsValue { .. })
+        ));
+        // Calling non-function module exports gives NotAFunction (not UnknownModuleMember).
+        assert!(matches!(
+            check_with(b"import vec;\nprint_line(vec.EPS(1.0));\n", &[("vec", vec_mod)]),
+            Err(Refusal::NotAFunction { name, .. }) if name == "vec.EPS"
+        ));
+        assert!(matches!(
+            check_with(b"import vec;\nvec.EPS();\n", &[("vec", vec_mod)]),
+            Err(Refusal::NotAFunction { name, .. }) if name == "vec.EPS"
+        ));
+        // Cross-module type & match diagnostics qualify foreign types to avoid self-contradiction.
+        let match_err = check_with(
+            b"import a;\nenum Mode { A }\nconst m: a.Mode = a.get();\nmatch (m) { Mode.A => { print_line(1); } }\n",
+            &[("a", mod_a)],
+        )
+        .unwrap_err();
+        assert!(match_err.text().contains("names `Mode`, expected `a.Mode`"));
+        let rec_a: &[u8] = b"record P { x: i64 }\n";
+        let rec_b: &[u8] = b"record P { x: i64 }\n";
+        let mismatch_err = check_with(
+            b"import a;\nimport b;\nconst p: a.P = b.P { x: 1 };\nprint_line(p.x);\n",
+            &[("a", rec_a), ("b", rec_b)],
+        )
+        .unwrap_err();
+        assert!(mismatch_err.text().contains("expected a.P, got b.P"));
+        // Mistyped array method gives UnknownMember, not UnknownModule.
+        assert!(matches!(
+            check_with(b"const xs: i64[] = [];\nxs.append(1);\n", &[]),
+            Err(Refusal::UnknownMember { base, member, .. }) if base == "xs" && member == "append"
         ));
     }
 }

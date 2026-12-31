@@ -8,7 +8,10 @@ use crate::env::{
 };
 use crate::ir::{ArgExpr, ArrayExpr, BoolExpr, ScalarExpr, ValueType};
 use crate::refusal::Refusal;
-use crate::resolve::{resolve_field, resolve_name, resolve_variant_call_enum, ResolvedField};
+use crate::resolve::{
+    resolve_field, resolve_name, resolve_record, resolve_variant_call, ResolvedField,
+    ResolvedVariantCall,
+};
 
 pub(crate) fn infer_value_type(
     expr: &parse::Expr,
@@ -65,28 +68,47 @@ pub(crate) fn infer_value_type(
             ..
         } => match resolve_field(base, member, *member_at, env)? {
             ResolvedField::EnumVariant { enum_id, .. } => Ok(Some(ValueType::Enum(enum_id))),
+            ResolvedField::ModuleConst(info) => Ok(Some(info.ty)),
             ResolvedField::ArrayLen(_) | ResolvedField::StringLen => {
                 Ok(Some(ValueType::Scalar(ScalarType::Int(IntegerType::I64))))
             }
             ResolvedField::RecordField { field_ty, .. } => Ok(Some(field_ty)),
         },
         parse::Expr::VariantCall {
+            module,
             enum_name,
             enum_at,
             variant,
             variant_at,
             ..
+        } => match resolve_variant_call(
+            module.as_ref(),
+            enum_name,
+            *enum_at,
+            variant,
+            *variant_at,
+            env,
+        )? {
+            ResolvedVariantCall::EnumVariant(enum_id) => {
+                let _ = env.lookup_variant(enum_id, variant, *variant_at)?;
+                Ok(Some(ValueType::Enum(enum_id)))
+            }
+            ResolvedVariantCall::ModuleFunc {
+                module,
+                func_name,
+                sig,
+            } => sig.ret_ty.map(Some).ok_or_else(|| Refusal::VoidAsValue {
+                name: format!("{module}.{func_name}"),
+                at: *variant_at,
+            }),
+        },
+        parse::Expr::RecordLit {
+            module,
+            name,
+            name_at,
+            ..
         } => {
-            let enum_id =
-                resolve_variant_call_enum(enum_name, *enum_at, variant, *variant_at, env)?;
-            let _ = env.lookup_variant(enum_id, variant, *variant_at)?;
-            Ok(Some(ValueType::Enum(enum_id)))
-        }
-        parse::Expr::RecordLit { name, name_at, .. } => {
-            let record_id = *env.records.get(name).ok_or_else(|| Refusal::NotARecord {
-                name: name.clone(),
-                at: *name_at,
-            })?;
+            let record_id = resolve_record(module.as_ref(), name, *name_at, env)?;
             Ok(Some(ValueType::Record(record_id)))
         }
     }
@@ -454,6 +476,19 @@ fn check_val_ctx(
                     payload: Vec::new(),
                 })
             }
+            ResolvedField::ModuleConst(info) => {
+                if info.ty != expected {
+                    return Err(Refusal::TypeMismatch {
+                        expected: env.type_name(expected),
+                        found: env.type_name(info.ty),
+                        at: *member_at,
+                    });
+                }
+                Ok(ScalarExpr::Var {
+                    var: info.var,
+                    ty: info.ty,
+                })
+            }
             ResolvedField::ArrayLen(array) => {
                 let i64_ty = ValueType::Scalar(ScalarType::Int(IntegerType::I64));
                 if expected != i64_ty {
@@ -499,63 +534,93 @@ fn check_val_ctx(
             }
         },
         parse::Expr::VariantCall {
+            module,
             enum_name,
             enum_at,
             variant,
             variant_at,
             args,
             at: _,
-        } => {
-            let enum_id =
-                resolve_variant_call_enum(enum_name, *enum_at, variant, *variant_at, env)?;
-            let tag = env.lookup_variant(enum_id, variant, *variant_at)?;
-            let found = ValueType::Enum(enum_id);
-            if expected != found {
-                return Err(Refusal::TypeMismatch {
-                    expected: env.type_name(expected),
-                    found: env.type_name(found),
-                    at: *enum_at,
-                });
-            }
-            let def = env.enum_defs.get(enum_id);
-            let vdef = &def.variants[usize::from(tag)];
-            if vdef.fields.is_empty() {
-                return Err(Refusal::VariantHasNoPayload {
-                    enum_name: def.name.clone(),
-                    variant: vdef.name.clone(),
+        } => match resolve_variant_call(
+            module.as_ref(),
+            enum_name,
+            *enum_at,
+            variant,
+            *variant_at,
+            env,
+        )? {
+            ResolvedVariantCall::ModuleFunc {
+                module,
+                func_name,
+                sig,
+            } => {
+                let qname = format!("{module}.{func_name}");
+                let ret_ty = sig.ret_ty.ok_or_else(|| Refusal::VoidAsValue {
+                    name: qname.clone(),
                     at: *variant_at,
-                });
+                })?;
+                if ret_ty != expected {
+                    return Err(Refusal::TypeMismatch {
+                        expected: env.type_name(expected),
+                        found: env.type_name(ret_ty),
+                        at: *variant_at,
+                    });
+                }
+                let checked_args = check_args(&qname, *variant_at, sig, args, env)?;
+                Ok(ScalarExpr::Call {
+                    func: sig.id,
+                    ty: ret_ty,
+                    args: checked_args,
+                })
             }
-            if args.len() != vdef.fields.len() {
-                return Err(Refusal::WrongVariantPayloadCount {
-                    enum_name: def.name.clone(),
-                    variant: vdef.name.clone(),
-                    expected: vdef.fields.len(),
-                    found: args.len(),
-                    at: *variant_at,
-                });
+            ResolvedVariantCall::EnumVariant(enum_id) => {
+                let tag = env.lookup_variant(enum_id, variant, *variant_at)?;
+                let found = ValueType::Enum(enum_id);
+                if expected != found {
+                    return Err(Refusal::TypeMismatch {
+                        expected: env.type_name(expected),
+                        found: env.type_name(found),
+                        at: *enum_at,
+                    });
+                }
+                let def = env.enum_defs.get(enum_id);
+                let vdef = &def.variants[usize::from(tag)];
+                if vdef.fields.is_empty() {
+                    return Err(Refusal::VariantHasNoPayload {
+                        enum_name: def.name.clone(),
+                        variant: vdef.name.clone(),
+                        at: *variant_at,
+                    });
+                }
+                if args.len() != vdef.fields.len() {
+                    return Err(Refusal::WrongVariantPayloadCount {
+                        enum_name: def.name.clone(),
+                        variant: vdef.name.clone(),
+                        expected: vdef.fields.len(),
+                        found: args.len(),
+                        at: *variant_at,
+                    });
+                }
+                let mut payload = Vec::with_capacity(args.len());
+                for (arg, &fty) in args.iter().zip(&vdef.fields) {
+                    payload.push(check_val(arg, fty, env)?);
+                }
+                Ok(ScalarExpr::EnumVariant {
+                    enum_id,
+                    tag,
+                    payload,
+                })
             }
-            let mut payload = Vec::with_capacity(args.len());
-            for (arg, &fty) in args.iter().zip(&vdef.fields) {
-                payload.push(check_val(arg, fty, env)?);
-            }
-            Ok(ScalarExpr::EnumVariant {
-                enum_id,
-                tag,
-                payload,
-            })
-        }
+        },
         parse::Expr::RecordLit {
+            module,
             name,
             name_at,
             base,
             fields,
             at,
         } => {
-            let record_id = *env.records.get(name).ok_or_else(|| Refusal::NotARecord {
-                name: name.clone(),
-                at: *name_at,
-            })?;
+            let record_id = resolve_record(module.as_ref(), name, *name_at, env)?;
             let found = ValueType::Record(record_id);
             if expected != found {
                 return Err(Refusal::TypeMismatch {

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use kava_lex::Position;
 use kava_parse as parse;
@@ -62,18 +62,61 @@ impl Frame<'_> {
     }
 }
 
+#[derive(Clone, Default)]
+pub(crate) struct ModuleExports {
+    pub(crate) funcs: BTreeMap<String, FuncSig>,
+    pub(crate) enums: BTreeMap<String, EnumId>,
+    pub(crate) records: BTreeMap<String, RecordId>,
+    pub(crate) vars: BTreeMap<String, VarInfo>,
+    pub(crate) private_names: BTreeSet<String>,
+}
+
+impl ModuleExports {
+    pub(crate) fn check_access(
+        &self,
+        module: &str,
+        member: &str,
+        at: Position,
+    ) -> Result<(), Refusal> {
+        if self.private_names.contains(member) {
+            Err(Refusal::PrivateSymbol {
+                module: module.to_owned(),
+                member: member.to_owned(),
+                at,
+            })
+        } else {
+            Ok(())
+        }
+    }
+}
+
 #[derive(Copy, Clone)]
 pub(crate) struct ExprEnv<'a> {
     pub(crate) funcs: &'a BTreeMap<String, FuncSig>,
     pub(crate) enums: &'a BTreeMap<String, EnumId>,
     pub(crate) enum_defs: &'a PrimaryMap<EnumId, EnumDef>,
+    pub(crate) enum_modules: &'a PrimaryMap<EnumId, Option<String>>,
     pub(crate) records: &'a BTreeMap<String, RecordId>,
     pub(crate) record_defs: &'a PrimaryMap<RecordId, RecordDef>,
+    pub(crate) record_modules: &'a PrimaryMap<RecordId, Option<String>>,
     pub(crate) vars: &'a BTreeMap<String, VarInfo>,
     pub(crate) arrays: &'a BTreeMap<String, ArrayInfo>,
+    pub(crate) modules: &'a BTreeMap<String, ModuleExports>,
+    pub(crate) current_module: Option<&'a str>,
 }
 
-impl ExprEnv<'_> {
+impl<'a> ExprEnv<'a> {
+    pub(crate) fn lookup_module(
+        &self,
+        name: &str,
+        at: Position,
+    ) -> Result<&'a ModuleExports, Refusal> {
+        self.modules.get(name).ok_or_else(|| Refusal::UnknownModule {
+            name: name.to_owned(),
+            at,
+        })
+    }
+
     pub(crate) fn lookup_array(&self, name: &str, at: Position) -> Result<ArrayInfo, Refusal> {
         self.arrays
             .get(name)
@@ -84,11 +127,27 @@ impl ExprEnv<'_> {
             })
     }
 
+    pub(crate) fn enum_display_name(&self, id: EnumId) -> String {
+        let name = &self.enum_defs.get(id).name;
+        match self.enum_modules.get(id).as_deref() {
+            Some(m) if self.current_module != Some(m) => format!("{m}.{name}"),
+            _ => name.clone(),
+        }
+    }
+
+    pub(crate) fn record_display_name(&self, id: RecordId) -> String {
+        let name = &self.record_defs.get(id).name;
+        match self.record_modules.get(id).as_deref() {
+            Some(m) if self.current_module != Some(m) => format!("{m}.{name}"),
+            _ => name.clone(),
+        }
+    }
+
     pub(crate) fn type_name(&self, ty: ValueType) -> String {
         match ty {
             ValueType::Scalar(s) => s.as_str().to_owned(),
-            ValueType::Enum(id) => self.enum_defs.get(id).name.clone(),
-            ValueType::Record(id) => self.record_defs.get(id).name.clone(),
+            ValueType::Enum(id) => self.enum_display_name(id),
+            ValueType::Record(id) => self.record_display_name(id),
             ValueType::String => "string".to_owned(),
         }
     }
@@ -97,7 +156,11 @@ impl ExprEnv<'_> {
         match ty {
             parse::TypeName::Scalar(s) => Ok(ValueType::Scalar(*s)),
             parse::TypeName::String => Ok(ValueType::String),
-            parse::TypeName::Named(name, at) => {
+            parse::TypeName::Named {
+                module: None,
+                name,
+                at,
+            } => {
                 if let Some(&id) = self.enums.get(name) {
                     Ok(ValueType::Enum(id))
                 } else if let Some(&id) = self.records.get(name) {
@@ -105,6 +168,30 @@ impl ExprEnv<'_> {
                 } else {
                     Err(Refusal::UnknownType {
                         name: name.clone(),
+                        at: *at,
+                    })
+                }
+            }
+            parse::TypeName::Named {
+                module: Some((mod_name, mod_at)),
+                name,
+                at,
+            } => {
+                let exports = self.lookup_module(mod_name, *mod_at)?;
+                exports.check_access(mod_name, name, *at)?;
+                if let Some(&id) = exports.enums.get(name) {
+                    Ok(ValueType::Enum(id))
+                } else if let Some(&id) = exports.records.get(name) {
+                    Ok(ValueType::Record(id))
+                } else if exports.funcs.contains_key(name) || exports.vars.contains_key(name) {
+                    Err(Refusal::UnknownType {
+                        name: format!("{mod_name}.{name}"),
+                        at: *at,
+                    })
+                } else {
+                    Err(Refusal::UnknownModuleMember {
+                        module: mod_name.clone(),
+                        member: name.clone(),
                         at: *at,
                     })
                 }
@@ -268,6 +355,7 @@ pub(crate) fn ensure_fresh_name(
         || env.funcs.contains_key(name)
         || env.enums.contains_key(name)
         || env.records.contains_key(name)
+        || env.modules.contains_key(name)
         || (!allow_lib_public && is_reserved_name(name))
     {
         return Err(Refusal::DuplicateName {

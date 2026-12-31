@@ -5,8 +5,8 @@ mod expr;
 mod parser;
 
 pub use ast::{
-    EnumDef, EnumVariantDef, Expr, FuncDef, MatchArm, Param, Program, RecordDef, RecordFieldDef,
-    Refusal, ReturnType, Stmt, TopItem, TypeName, TypeSpec,
+    EnumDef, EnumVariantDef, Expr, FuncDef, ImportDecl, MatchArm, Param, Program, RecordDef,
+    RecordFieldDef, Refusal, ReturnType, Stmt, TopItem, TypeName, TypeSpec,
 };
 use kava_lex::Tokens;
 
@@ -136,6 +136,58 @@ mod tests {
         assert!(matches!(
             kava_lex::run(b"a..b"),
             Err(kava_lex::Refusal::UnexpectedDoubleDot(_))
+        ));
+    }
+
+    #[test]
+    fn parses_imports_and_qualified_syntax() {
+        let src = b"\
+import vec;
+import cam;
+const v: vec.Vec3 = vec.Vec3 { x: 1.0, y: 2.0, z: 3.0 };
+const u: vec.Vec3 = vec.Vec3 { ...v, x: vec.EPS };
+const xs: vec.Vec3[] = [u];
+const f: cam.FeetSpec = cam.FeetSpec.AtFraction(0.12);
+const g: cam.FeetSpec = cam.FeetSpec.HoldTilt;
+cam.draw(v);
+match (f) {
+  cam.FeetSpec.HoldTilt => { print_line(0); }
+  cam.FeetSpec.AtFraction(t) => { print_line(t); }
+}
+";
+        let program = run(&kava_lex::run(src).unwrap()).unwrap();
+        assert_eq!(program.imports.len(), 2);
+        assert_eq!(program.imports[0].module, "vec");
+        assert_eq!(program.imports[1].module, "cam");
+        assert_eq!(program.items.len(), 7);
+        assert!(matches!(
+            &program.items[5],
+            TopItem::Stmt(Stmt::CallStmt { module: Some((m, _)), name, .. })
+                if m == "cam" && name == "draw"
+        ));
+        assert!(matches!(
+            &program.items[6],
+            TopItem::Stmt(Stmt::Match { arms, .. })
+                if arms.len() == 2
+                    && matches!(&arms[0].module, Some((m, _)) if m == "cam")
+                    && arms[0].enum_name == "FeetSpec"
+        ));
+
+        assert!(matches!(
+            run(&kava_lex::run(b"const x: i64 = 1;\nimport vec;\n").unwrap()),
+            Err(Refusal::ImportNotAtTop { .. })
+        ));
+        assert!(matches!(
+            run(&kava_lex::run(b"function f(): void { import vec; }\n").unwrap()),
+            Err(Refusal::ImportNotAtTop { .. })
+        ));
+        assert!(matches!(
+            run(&kava_lex::run(b"import Vec;\n").unwrap()),
+            Err(Refusal::InvalidModuleName { name, .. }) if name == "Vec"
+        ));
+        assert!(matches!(
+            run(&kava_lex::run(b"import _priv;\n").unwrap()),
+            Err(Refusal::InvalidModuleName { name, .. }) if name == "_priv"
         ));
     }
 }
