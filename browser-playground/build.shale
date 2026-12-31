@@ -7,16 +7,19 @@ const SITE = "target/playground-site"
 const RUSTUP = real("cargo:bin") .. "/rustup"
 
 const SHOWCASE = {
-  { name = "xmas_robot_wireframe", title = "3D Xmas robot wireframe (canvas)" },
-  { name = "xmas_records_camera", title = "Xmas 3D camera & IK (records)" },
+  { name = "xmas_dog_rig", title = "Xmas 3D dog quadruped rig (canvas + tagged unions)" },
+  { name = "xmas_scene_primitives", title = "Xmas 3D scene primitives & depth sort (canvas)" },
+  { name = "xmas_robot_walk_scene", title = "Xmas 3D robot walk cycle & IK (canvas)" },
   { name = "fractal_tree", title = "Fractal tree (canvas)" },
   { name = "turtle_spiral", title = "Turtle spiral (canvas + strings)" },
   { name = "clock_face_drawing", title = "Clock face at 10:10 (canvas)" },
+  { name = "xmas_camera_fit", title = "Xmas pinhole camera auto-framing (tagged unions)" },
+  { name = "xmas_cover_order_records", title = "Xmas 3D OBB cover-order & convex hull (records)" },
+  { name = "tagged_unions", title = "Tagged unions, match bindings & Enum[]" },
+  { name = "rocco_records", title = "Rocco 3D math benchmark (Record[])" },
+  { name = "break_continue", title = "Loops with break, continue & Record[]" },
   { name = "strings", title = "Immutable strings & to_string" },
-  { name = "enums", title = "Simple enums & exhaustive match" },
-  { name = "logical_conditions", title = "Short-circuit and / or / not" },
   { name = "fibonacci_bignum", title = "Fibonacci bignum F(1000)" },
-  { name = "rocco", title = "Rocco 3D math benchmark" },
 }
 
 const build = must(run(
