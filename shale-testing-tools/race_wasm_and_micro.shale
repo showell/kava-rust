@@ -1,0 +1,139 @@
+-- race_wasm_and_micro.shale: measures kava-rust wasm (wasmtime & V8) on rocco
+-- and fibonacci_bignum, plus x86 & wasm on cross_scratch_arrays and
+-- range_loop_two_arrays, against OCaml kava and Roc where available.
+--
+--   cd ~/showell_repos/kava-rust && shale shale-testing-tools/race_wasm_and_micro.shale
+--
+-- budget: steps=20000000 arena_bytes=268435456 programs=500
+
+const KAVA_RUST_BIN = "target/debug/kava-rust"
+const OCAML_KAVA_BIN = "repos:kava/_build/default/command_line_tools/kava.exe"
+const ROC_BIN = "tools:roc-0.1.0_RC1/roc"
+const NODE_HOST = "repos:kava/benchmark_tools/wasm_under_node.mjs"
+const TIMEOUT_MS = 600000
+
+function first_line(text)
+  local at = find(text, "\n")
+  if at == nil then return text end
+  return sub(text, 1, at - 1)
+end
+
+function replace_once(src_name, text, old, new)
+  local at = find(text, old)
+  if at == nil then fail("race_wasm_and_micro: missing `" .. old .. "` in " .. src_name) end
+  return sub(text, 1, at - 1) .. new .. sub(text, at + #old, #text)
+end
+
+function median(xs)
+  local rows = {}
+  for x in xs do push(rows, {v = x}) end
+  sort(rows, "v")
+  return rows[(#rows + 1) // 2].v
+end
+
+function time_runs(label, argv, runs, want_out)
+  local walls = {}
+  local cpus = {}
+  for i = 1, runs do
+    local r = must(run(argv, {timeout_ms = TIMEOUT_MS, whole = 4000000, timing = true, want = label}))
+    local got = first_line(r.out)
+    if want_out ~= nil and got ~= want_out then
+      fail("race_wasm_and_micro: " .. label .. " WRONG output: got " .. got .. ", want " .. want_out)
+    end
+    push(walls, r.ms)
+    push(cpus, r.cpu_ms)
+  end
+  print("  " .. label .. ": median=" .. median(walls) .. " ms wall (" .. median(cpus) .. " ms cpu)")
+  return median(walls)
+end
+
+function wasm_run_both(prefix, wasm_path, runs, want_out)
+  time_runs(prefix .. " (wasmtime)", {"wasmtime", wasm_path}, runs, want_out)
+  time_runs(prefix .. " (v8)", {"node", "--no-liftoff", "--no-turbo-fast-api-calls", "--no-warnings", real(NODE_HOST), wasm_path}, runs, want_out)
+end
+
+local runs = arg("runs", 3)
+local only = arg("only", "all")
+local work = fresh_dir("target", "race-wasm-micro")
+
+-- 1. rocco (60,000 rounds) on wasm
+if only == "all" or only == "rocco_wasm" then
+  print("=== rocco 60,000 rounds (wasm) ===")
+  local src = work .. "/rocco_60000.kava"
+  create(src, replace_once("rocco.kava", read("kava-programs/rocco.kava"), "const ROUNDS: i64 = 40;", "const ROUNDS: i64 = 60000;"))
+  local kr_wasm = real(work) .. "/rocco_kr.wasm"
+  must(run({real(KAVA_RUST_BIN), "wasm", real(src), kr_wasm}, {timeout_ms = 60000, tail = 20, want = "bench: compile rocco wasm"}))
+  wasm_run_both("kava-rust-wasm", kr_wasm, runs, "-42564921633626")
+  if exists(OCAML_KAVA_BIN) then
+    local oc_wasm = real(work) .. "/rocco_oc.wasm"
+    must(run({real(OCAML_KAVA_BIN), "wasm", real(src), oc_wasm}, {timeout_ms = 60000, tail = 20, want = "bench: compile OCaml rocco wasm"}))
+    wasm_run_both("kava-ocaml-wasm", oc_wasm, runs, "-42564921633626")
+  end
+end
+
+-- 2. fibonacci_bignum F(300,000) on wasm
+if only == "all" or only == "fib_wasm" then
+  print("=== fibonacci_bignum F(300,000) (wasm) ===")
+  local src = work .. "/fib_300000.kava"
+  create(src, replace_once("fibonacci_bignum.kava", read("kava-programs/fibonacci_bignum.kava"), "steps(lo, hi, 999);", "steps(lo, hi, 299999);"))
+  local kr_wasm = real(work) .. "/fib_kr.wasm"
+  must(run({real(KAVA_RUST_BIN), "wasm", real(src), kr_wasm}, {timeout_ms = 60000, tail = 20, want = "bench: compile fib wasm"}))
+  local want = first_line(must(run({"node", real("repos:kava/benchmark_tools/verify_fibonacci.js"), "300000"}, {timeout_ms = 60000, whole = 4000000, want = "bench: fib oracle"})).out)
+  wasm_run_both("kava-rust-wasm", kr_wasm, runs, want)
+  if exists(OCAML_KAVA_BIN) then
+    local oc_wasm = real(work) .. "/fib_oc.wasm"
+    must(run({real(OCAML_KAVA_BIN), "wasm", real(src), oc_wasm}, {timeout_ms = 60000, tail = 20, want = "bench: compile OCaml fib wasm"}))
+    wasm_run_both("kava-ocaml-wasm", oc_wasm, runs, want)
+  end
+end
+
+-- 3. cross_scratch_arrays (600,000 rounds) on x86 + wasm + roc
+if only == "all" or only == "cross" then
+  print("=== cross_scratch_arrays 600,000 rounds ===")
+  local src = work .. "/cross_600000.kava"
+  create(src, replace_once("cross_scratch_arrays.kava", read("kava-programs/cross_scratch_arrays.kava"), "const ROUNDS: i64 = 40;", "const ROUNDS: i64 = 600000;"))
+  local kr_x86 = real(work) .. "/cross_kr.x86"
+  local kr_wasm = real(work) .. "/cross_kr.wasm"
+  must(run({real(KAVA_RUST_BIN), "x86", real(src), kr_x86}, {timeout_ms = 60000, tail = 20, want = "bench: compile cross x86"}))
+  must(run({real(KAVA_RUST_BIN), "wasm", real(src), kr_wasm}, {timeout_ms = 60000, tail = 20, want = "bench: compile cross wasm"}))
+  local roc_bin = real(work) .. "/cross_roc"
+  must(run({real(ROC_BIN), "build", "--opt=speed", "--output=" .. roc_bin, real("repos:kava/kava_programs/benchmarks/cross_scratch_arrays.roc")}, {timeout_ms = TIMEOUT_MS, tail = 40, want = "bench: build cross roc"}))
+  local want = first_line(must(run({roc_bin, "600000", "1000"}, {timeout_ms = TIMEOUT_MS, whole = 10000, want = "bench: cross roc oracle"})).out)
+  print("  checksum=" .. want)
+  time_runs("kava-rust-x86", {kr_x86}, runs, want)
+  wasm_run_both("kava-rust-wasm", kr_wasm, runs, want)
+  if exists(OCAML_KAVA_BIN) then
+    local oc_x86 = real(work) .. "/cross_oc.x86"
+    local oc_wasm = real(work) .. "/cross_oc.wasm"
+    must(run({real(OCAML_KAVA_BIN), "x86", real(src), oc_x86}, {timeout_ms = 60000, tail = 20, want = "bench: compile OCaml cross x86"}))
+    must(run({real(OCAML_KAVA_BIN), "wasm", real(src), oc_wasm}, {timeout_ms = 60000, tail = 20, want = "bench: compile OCaml cross wasm"}))
+    time_runs("kava-ocaml-x86", {oc_x86}, runs, want)
+    wasm_run_both("kava-ocaml-wasm", oc_wasm, runs, want)
+  end
+  time_runs("roc", {roc_bin, "600000", "1000"}, runs, want)
+end
+
+-- 4. range_loop_two_arrays (300,000 sweeps) on x86 + wasm
+if only == "all" or only == "range_loop" then
+  print("=== range_loop_two_arrays 300,000 sweeps ===")
+  local src = work .. "/range_300000.kava"
+  create(src, replace_once("range_loop_two_arrays.kava", read("kava-programs/range_loop_two_arrays.kava"), "const SWEEPS: i64 = 3;", "const SWEEPS: i64 = 300000;"))
+  local kr_x86 = real(work) .. "/range_kr.x86"
+  local kr_wasm = real(work) .. "/range_kr.wasm"
+  must(run({real(KAVA_RUST_BIN), "x86", real(src), kr_x86}, {timeout_ms = 60000, tail = 20, want = "bench: compile range x86"}))
+  must(run({real(KAVA_RUST_BIN), "wasm", real(src), kr_wasm}, {timeout_ms = 60000, tail = 20, want = "bench: compile range wasm"}))
+  local want = first_line(must(run({kr_x86}, {timeout_ms = 60000, whole = 10000, want = "bench: range x86 oracle"})).out)
+  print("  sum=" .. want)
+  time_runs("kava-rust-x86", {kr_x86}, runs, want)
+  wasm_run_both("kava-rust-wasm", kr_wasm, runs, want)
+  if exists(OCAML_KAVA_BIN) then
+    local oc_x86 = real(work) .. "/range_oc.x86"
+    local oc_wasm = real(work) .. "/range_oc.wasm"
+    must(run({real(OCAML_KAVA_BIN), "x86", real(src), oc_x86}, {timeout_ms = 60000, tail = 20, want = "bench: compile OCaml range x86"}))
+    must(run({real(OCAML_KAVA_BIN), "wasm", real(src), oc_wasm}, {timeout_ms = 60000, tail = 20, want = "bench: compile OCaml range wasm"}))
+    time_runs("kava-ocaml-x86", {oc_x86}, runs, want)
+    wasm_run_both("kava-ocaml-wasm", oc_wasm, runs, want)
+  end
+end
+
+remove_tree(work)
