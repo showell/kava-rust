@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use kava_vocab::{BinOp, Id, IntegerType, Relation, ScalarType, HEAP_BUDGET};
 
-use crate::ir::visit_stmts;
+use crate::ir::collect_mutations;
 use crate::{
     ArrayRef, BoundsCheck, Cond, LoopConstGuard, LoopGuard, LowerProgram, Op, OverflowCheck, Stmt,
     ValueId, Var,
@@ -23,18 +23,6 @@ impl Interval {
     fn type_bounds(ty: IntegerType) -> (i128, i128) {
         (ty.min_i128(), ty.max_i128())
     }
-}
-
-fn collect_mutated_vars(stmts: &[Stmt], out: &mut BTreeSet<Var>, has_call: &mut bool) {
-    visit_stmts(stmts, &mut |stmt| match stmt {
-        Stmt::StoreVar(v, _) => {
-            out.insert(*v);
-        }
-        Stmt::Def(_, Op::Call { .. }) | Stmt::CallVoid { .. } => {
-            *has_call = true;
-        }
-        _ => {}
-    });
 }
 
 /// Detects a monotonic `ForRange`-style induction variable:
@@ -102,14 +90,14 @@ fn detect_for_range_bound(
     // Verify `cur` is mutated ONLY as the last statement of `body` via `cur + positive_const`.
     let mut cond_mut = BTreeSet::new();
     let mut cond_call = false;
-    collect_mutated_vars(cond_stmts, &mut cond_mut, &mut cond_call);
+    collect_mutations(cond_stmts, &mut cond_mut, &mut cond_call);
     if cond_mut.contains(&cur) || (matches!(cur, Var::Global(_)) && (cond_call || has_call)) {
         return None;
     }
     let last_idx = body.len().checked_sub(1)?;
     let mut prefix_mut = BTreeSet::new();
     let mut prefix_call = false;
-    collect_mutated_vars(&body[..last_idx], &mut prefix_mut, &mut prefix_call);
+    collect_mutations(&body[..last_idx], &mut prefix_mut, &mut prefix_call);
     if prefix_mut.contains(&cur) {
         return None;
     }
@@ -364,8 +352,8 @@ fn analyze_stmts(
             } => {
                 let mut mutated = BTreeSet::new();
                 let mut has_call = false;
-                collect_mutated_vars(then_stmts, &mut mutated, &mut has_call);
-                collect_mutated_vars(else_stmts, &mut mutated, &mut has_call);
+                collect_mutations(then_stmts, &mut mutated, &mut has_call);
+                collect_mutations(else_stmts, &mut mutated, &mut has_call);
                 let mut then_vars = var_ranges.clone();
                 analyze_stmts(
                     then_stmts,
@@ -397,8 +385,8 @@ fn analyze_stmts(
             } => {
                 let mut mutated = BTreeSet::new();
                 let mut has_call = false;
-                collect_mutated_vars(cond_stmts, &mut mutated, &mut has_call);
-                collect_mutated_vars(body, &mut mutated, &mut has_call);
+                collect_mutations(cond_stmts, &mut mutated, &mut has_call);
+                collect_mutations(body, &mut mutated, &mut has_call);
                 let bound_var = detect_for_range_bound(
                     cond_stmts,
                     cond,
@@ -468,7 +456,7 @@ fn analyze_stmts(
 /// Propagates integer intervals across `ForRange` loops and straight-line
 /// arithmetic, upgrading provably safe operations to `OverflowCheck::Proven`
 /// (including non-negative `Div`/`Rem` by positive divisors) and recording
-/// constant minimum-length loop preheader guards in `LoopFacts::const_guards`.
+/// constant minimum-length loop preheader guards in `LoopFacts::guard`.
 pub(crate) fn prove_ranges(program: &mut LowerProgram) {
     for func in &mut program.funcs {
         let mut ranges = BTreeMap::new();

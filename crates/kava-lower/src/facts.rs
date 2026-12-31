@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use kava_vocab::{BinOp, Id, IntegerType, Relation, ScalarType};
 
-use crate::ir::visit_stmts;
+use crate::ir::{collect_mutations, visit_stmts};
 use crate::{ArrayRef, BoundsCheck, Cond, LowerProgram, Op, Stmt, ValueId, Var};
 
 /// Records a proven range loop shape: `index` starts non-negative, is never
@@ -251,21 +251,10 @@ fn analyze_loop(
     }
 }
 
-fn collect_mutations(stmts: &[Stmt], mutated: &mut BTreeSet<Var>, has_call: &mut bool) {
-    visit_stmts(stmts, &mut |stmt| match stmt {
-        Stmt::StoreVar(v, _) => {
-            mutated.insert(*v);
-        }
-        Stmt::Def(_, Op::Call { .. }) | Stmt::CallVoid { .. } => {
-            *has_call = true;
-        }
-        _ => {}
-    });
-}
-
 #[derive(Clone, Default)]
 struct BoundsState {
     nonneg_vals: BTreeSet<ValueId>,
+    pos_vals: BTreeSet<ValueId>,
     nonneg_vars: BTreeSet<Var>,
     len_vals: BTreeMap<ValueId, ArrayRef>,
     len_vars: BTreeMap<Var, ArrayRef>,
@@ -383,7 +372,9 @@ fn detect_array_range_bound(
                     ..
                 },
             ) if *v == step_val => {
-                if body_loads.get(l) == Some(&cur) && body_pos_consts.contains(r) {
+                if body_loads.get(l) == Some(&cur)
+                    && (body_pos_consts.contains(r) || state.pos_vals.contains(r))
+                {
                     step_ok = true;
                 }
             }
@@ -398,10 +389,14 @@ fn analyze_stmts(stmts: &mut [Stmt], value_types: &[ScalarType], state: &mut Bou
         match stmt {
             Stmt::Def(v, op) => match op {
                 Op::ConstBits(bits) => {
-                    if value_types[v.index()] == ScalarType::Int(IntegerType::I64)
-                        && (*bits as i64) >= 0
-                    {
-                        state.nonneg_vals.insert(*v);
+                    if value_types[v.index()] == ScalarType::Int(IntegerType::I64) {
+                        let signed = *bits as i64;
+                        if signed >= 0 {
+                            state.nonneg_vals.insert(*v);
+                        }
+                        if signed > 0 {
+                            state.pos_vals.insert(*v);
+                        }
                     }
                 }
                 Op::ArrayLen(arr) => {

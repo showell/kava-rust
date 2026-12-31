@@ -43,6 +43,7 @@ pub enum Refusal {
     MatchDuplicateArm { enum_name: String, variant: String, at: Position },
     MatchMissingVariant { enum_name: String, variant: String, at: Position },
     ArrayWhereScalar { name: String, at: Position },
+    EnumAsValue { name: String, at: Position },
     VoidAsValue { name: String, at: Position },
     NonVoidAsStatement { name: String, at: Position },
     ReturnValueInVoid { at: Position },
@@ -213,6 +214,10 @@ impl Refusal {
             ),
             Refusal::ArrayWhereScalar { name, at } => format!(
                 "kava: refused: array `{name}` cannot be used as a scalar value (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::EnumAsValue { name, at } => format!(
+                "kava: refused: enum `{name}` cannot be used as a value; write `{name}.Variant` (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::VoidAsValue { name, at } => format!(

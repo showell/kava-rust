@@ -4,8 +4,7 @@ use kava_parse as parse;
 use kava_vocab::PrimaryMap;
 
 use crate::env::{
-    ensure_fresh_name, is_reserved_name, ArrayInfo, ExprEnv, Frame, FuncSig, Mutability, ParamType,
-    VarInfo,
+    ensure_fresh_name, ArrayInfo, ExprEnv, Frame, FuncSig, Mutability, ParamType, VarInfo,
 };
 use crate::ir::{
     ArrayGlobalId, ArrayParamId, ArrayRef, CheckedProgram, EnumDef, EnumId, FuncDef, FuncId,
@@ -50,16 +49,15 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                         at: e.name_at,
                     });
                 }
-                if func_names.contains_key(&e.name)
-                    || global_vars.contains_key(&e.name)
-                    || global_arrays.contains_key(&e.name)
-                    || (!is_lib && is_reserved_name(&e.name))
-                {
-                    return Err(Refusal::DuplicateName {
-                        name: e.name.clone(),
-                        at: e.name_at,
-                    });
-                }
+                ensure_fresh_name(
+                    &e.name,
+                    e.name_at,
+                    &global_vars,
+                    &global_arrays,
+                    &func_names,
+                    &enum_names,
+                    is_lib,
+                )?;
                 if e.variants.len() > 256 {
                     return Err(Refusal::TooManyVariants {
                         enum_name: e.name.clone(),
@@ -108,16 +106,15 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                         at: f.name_at,
                     });
                 }
-                if enum_names.contains_key(&f.name)
-                    || global_vars.contains_key(&f.name)
-                    || global_arrays.contains_key(&f.name)
-                    || (!is_lib && is_reserved_name(&f.name))
-                {
-                    return Err(Refusal::DuplicateName {
-                        name: f.name.clone(),
-                        at: f.name_at,
-                    });
-                }
+                ensure_fresh_name(
+                    &f.name,
+                    f.name_at,
+                    &global_vars,
+                    &global_arrays,
+                    &func_names,
+                    &enum_names,
+                    is_lib,
+                )?;
                 let resolve_env = ExprEnv {
                     funcs: &func_names,
                     enums: &enum_names,

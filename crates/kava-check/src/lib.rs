@@ -122,5 +122,13 @@ mod tests {
             check(b"print_line(unknown_var);\n"),
             Err(Refusal::UnknownName { name, .. }) if name == "unknown_var"
         ));
+        assert!(matches!(
+            check(b"enum Light { Red, Green }\nprint_line(Light);\n"),
+            Err(Refusal::EnumAsValue { name, .. }) if name == "Light"
+        ));
+        assert!(matches!(
+            check(b"enum Light { Red, Green }\nconst x: Light = Ligh.Red;\nprint_line(x);\n"),
+            Err(Refusal::UnknownName { name, .. }) if name == "Ligh"
+        ));
     }
 }

@@ -2,9 +2,64 @@ use kava_lex::Position;
 use kava_parse as parse;
 use kava_vocab::{BinOp, IntegerType, Relation, Rounding, ScalarType};
 
-use crate::env::{can_widen, expr_pos, f64_op_of, Builtin, ExprEnv, FuncSig, ParamType};
-use crate::ir::{ArgExpr, ArrayExpr, BoolExpr, ScalarExpr, ValueType};
+use crate::env::{
+    can_widen, expr_pos, f64_op_of, Builtin, ExprEnv, FuncSig, ParamType, VarInfo,
+};
+use crate::ir::{ArgExpr, ArrayExpr, BoolExpr, EnumId, ScalarExpr, ValueType};
 use crate::refusal::Refusal;
+
+enum ResolvedMember {
+    EnumVariant { enum_id: EnumId, tag: u8 },
+    ArrayLen(crate::ir::ArrayRef),
+}
+
+fn resolve_name(name: &str, at: Position, env: ExprEnv<'_>) -> Result<VarInfo, Refusal> {
+    if let Some(info) = env.vars.get(name).copied() {
+        Ok(info)
+    } else if env.arrays.contains_key(name) {
+        Err(Refusal::ArrayWhereScalar {
+            name: name.to_owned(),
+            at,
+        })
+    } else if env.enums.contains_key(name) {
+        Err(Refusal::EnumAsValue {
+            name: name.to_owned(),
+            at,
+        })
+    } else {
+        Err(Refusal::UnknownName {
+            name: name.to_owned(),
+            at,
+        })
+    }
+}
+
+fn resolve_member(
+    base: &str,
+    base_at: Position,
+    member: &str,
+    member_at: Position,
+    env: ExprEnv<'_>,
+) -> Result<ResolvedMember, Refusal> {
+    if let Some(&enum_id) = env.enums.get(base) {
+        let tag = env.lookup_variant(enum_id, member, member_at)?;
+        Ok(ResolvedMember::EnumVariant { enum_id, tag })
+    } else if member == "length" {
+        let info = env.lookup_array(base, base_at)?;
+        Ok(ResolvedMember::ArrayLen(info.reference))
+    } else if env.arrays.contains_key(base) || env.vars.contains_key(base) {
+        Err(Refusal::UnknownMember {
+            base: base.to_owned(),
+            member: member.to_owned(),
+            at: member_at,
+        })
+    } else {
+        Err(Refusal::UnknownName {
+            name: base.to_owned(),
+            at: base_at,
+        })
+    }
+}
 
 pub(crate) fn infer_value_type(
     expr: &parse::Expr,
@@ -18,21 +73,7 @@ pub(crate) fn infer_value_type(
         | parse::Expr::Or { at, .. } => Err(Refusal::ExpectedScalar { at: *at }),
         parse::Expr::F64(_, _) => Ok(Some(ValueType::Scalar(ScalarType::F64))),
         parse::Expr::Negate(inner, _) => infer_value_type(inner, env),
-        parse::Expr::Name(name, at) => {
-            if let Some(info) = env.vars.get(name) {
-                Ok(Some(info.ty))
-            } else if env.arrays.contains_key(name) {
-                Err(Refusal::ArrayWhereScalar {
-                    name: name.clone(),
-                    at: *at,
-                })
-            } else {
-                Err(Refusal::UnknownName {
-                    name: name.clone(),
-                    at: *at,
-                })
-            }
-        }
+        parse::Expr::Name(name, at) => Ok(Some(resolve_name(name, *at, env)?.ty)),
         parse::Expr::Binary { left, right, .. } => match infer_value_type(left, env)? {
             Some(ty) => Ok(Some(ty)),
             None => infer_value_type(right, env),
@@ -73,21 +114,12 @@ pub(crate) fn infer_value_type(
             member,
             member_at,
             ..
-        } => {
-            if let Some(&enum_id) = env.enums.get(base) {
-                env.lookup_variant(enum_id, member, *member_at)?;
-                Ok(Some(ValueType::Enum(enum_id)))
-            } else if member == "length" {
-                env.lookup_array(base, *base_at)?;
+        } => match resolve_member(base, *base_at, member, *member_at, env)? {
+            ResolvedMember::EnumVariant { enum_id, .. } => Ok(Some(ValueType::Enum(enum_id))),
+            ResolvedMember::ArrayLen(_) => {
                 Ok(Some(ValueType::Scalar(ScalarType::Int(IntegerType::I64))))
-            } else {
-                Err(Refusal::UnknownMember {
-                    base: base.clone(),
-                    member: member.clone(),
-                    at: *member_at,
-                })
             }
-        }
+        },
     }
 }
 
@@ -395,29 +427,18 @@ fn check_val_ctx(
             }
         },
         parse::Expr::Name(name, at) => {
-            if let Some(info) = env.vars.get(name).copied() {
-                if info.ty != expected {
-                    return Err(Refusal::TypeMismatch {
-                        expected: env.type_name(expected),
-                        found: env.type_name(info.ty),
-                        at: *at,
-                    });
-                }
-                Ok(ScalarExpr::Var {
-                    var: info.var,
-                    ty: info.ty,
-                })
-            } else if env.arrays.contains_key(name) {
-                Err(Refusal::ArrayWhereScalar {
-                    name: name.clone(),
+            let info = resolve_name(name, *at, env)?;
+            if info.ty != expected {
+                return Err(Refusal::TypeMismatch {
+                    expected: env.type_name(expected),
+                    found: env.type_name(info.ty),
                     at: *at,
-                })
-            } else {
-                Err(Refusal::UnknownName {
-                    name: name.clone(),
-                    at: *at,
-                })
+                });
             }
+            Ok(ScalarExpr::Var {
+                var: info.var,
+                ty: info.ty,
+            })
         }
         parse::Expr::Binary {
             op,
@@ -529,9 +550,8 @@ fn check_val_ctx(
             member,
             member_at,
             at,
-        } => {
-            if let Some(&enum_id) = env.enums.get(base) {
-                let tag = env.lookup_variant(enum_id, member, *member_at)?;
+        } => match resolve_member(base, *base_at, member, *member_at, env)? {
+            ResolvedMember::EnumVariant { enum_id, tag } => {
                 let found = ValueType::Enum(enum_id);
                 if expected != found {
                     return Err(Refusal::TypeMismatch {
@@ -541,8 +561,8 @@ fn check_val_ctx(
                     });
                 }
                 Ok(ScalarExpr::EnumVariant { enum_id, tag })
-            } else if member == "length" {
-                let info = env.lookup_array(base, *base_at)?;
+            }
+            ResolvedMember::ArrayLen(array) => {
                 let i64_ty = ValueType::Scalar(ScalarType::Int(IntegerType::I64));
                 if expected != i64_ty {
                     return Err(Refusal::TypeMismatch {
@@ -551,17 +571,9 @@ fn check_val_ctx(
                         at: *at,
                     });
                 }
-                Ok(ScalarExpr::ArrayLen {
-                    array: info.reference,
-                })
-            } else {
-                Err(Refusal::UnknownMember {
-                    base: base.clone(),
-                    member: member.clone(),
-                    at: *member_at,
-                })
+                Ok(ScalarExpr::ArrayLen { array })
             }
-        }
+        },
     }
 }
 

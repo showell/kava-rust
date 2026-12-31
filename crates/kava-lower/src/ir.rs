@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use kava_vocab::{BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType};
 
 use crate::{ArrayGlobalId, ArrayRef, FuncId, LoopFacts, ParamSlot, Var};
@@ -252,4 +254,22 @@ pub(crate) fn visit_stmts(stmts: &[Stmt], f: &mut impl FnMut(&Stmt)) {
             | Stmt::Line { .. } => {}
         }
     }
+}
+
+/// Collects every `Var` written by `Stmt::StoreVar` anywhere inside `stmts`,
+/// and sets `*has_call = true` if any `Op::Call` or `Stmt::CallVoid` appears.
+pub(crate) fn collect_mutations(
+    stmts: &[Stmt],
+    mutated: &mut BTreeSet<Var>,
+    has_call: &mut bool,
+) {
+    visit_stmts(stmts, &mut |stmt| match stmt {
+        Stmt::StoreVar(v, _) => {
+            mutated.insert(*v);
+        }
+        Stmt::Def(_, Op::Call { .. }) | Stmt::CallVoid { .. } => {
+            *has_call = true;
+        }
+        _ => {}
+    });
 }
