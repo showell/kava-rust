@@ -127,6 +127,77 @@ fn is_pure_select_arm(stmts: &[Stmt]) -> bool {
     })
 }
 
+type SavedHoist = Vec<(ArrayRef, Option<(HoistReg, Option<HoistReg>)>, Vec<HoistReg>)>;
+
+fn hoist_loop_arrays(
+    b: &mut CfgBuilder,
+    hoist: &mut HoistState,
+    stable_arrays: &[kava_lower::LoopArrayUse],
+    guarded_const: &[LoopConstGuard],
+) -> SavedHoist {
+    let mut saved = Vec::new();
+    for u in stable_arrays {
+        let guarded = guarded_const.iter().any(|g| g.array == u.array);
+        let needs_len = u.needs_len && !guarded;
+        let prev = hoist.active.get(&u.array).copied();
+        let already_ok = matches!(prev, Some((_, len)) if !needs_len || len.is_some());
+        if already_ok {
+            continue;
+        }
+        let mut claimed = Vec::new();
+        let (ptr_reg, load_ptr) = match prev {
+            Some((p, _)) => (p, None),
+            None => match hoist.alloc_reg() {
+                Some(p) => {
+                    claimed.push(p);
+                    (p, Some(p))
+                }
+                None => break,
+            },
+        };
+        let (len_reg, load_len) = if needs_len {
+            match prev.and_then(|(_, l)| l) {
+                Some(l) => (Some(l), None),
+                None => match hoist.alloc_reg() {
+                    Some(l) => {
+                        claimed.push(l);
+                        (Some(l), Some(l))
+                    }
+                    None => (None, None),
+                },
+            }
+        } else {
+            (prev.and_then(|(_, l)| l), None)
+        };
+        if load_ptr.is_some() || load_len.is_some() {
+            b.push(Instr::HoistArray {
+                array: u.array,
+                ptr_reg: load_ptr,
+                len_reg: load_len,
+            });
+            saved.push((u.array, prev, claimed));
+            hoist.active.insert(u.array, (ptr_reg, len_reg));
+        }
+    }
+    saved
+}
+
+fn restore_hoist(hoist: &mut HoistState, saved: SavedHoist) {
+    for (arr, prev, claimed) in saved.into_iter().rev() {
+        for r in claimed {
+            hoist.free_reg(r);
+        }
+        match prev {
+            Some(p) => {
+                hoist.active.insert(arr, p);
+            }
+            None => {
+                hoist.active.remove(&arr);
+            }
+        }
+    }
+}
+
 #[derive(Copy, Clone)]
 enum LoopGuard<'a> {
     ArrayLen(&'a LoopBoundGuard),
@@ -509,57 +580,11 @@ fn select_stmts(
                     }
 
                     b.switch_to(fast_pre_bb);
-                    let mut fast_saved: Vec<(
-                        ArrayRef,
-                        Option<(HoistReg, Option<HoistReg>)>,
-                        Vec<HoistReg>,
-                    )> = Vec::new();
-                    if facts.pure_body {
-                        for u in &facts.stable_arrays {
-                            let guarded = facts.const_guards.iter().any(|g| g.array == u.array);
-                            let needs_len = u.needs_len && !guarded;
-                            let prev = hoist.active.get(&u.array).copied();
-                            let already_ok =
-                                matches!(prev, Some((_, len)) if !needs_len || len.is_some());
-                            if already_ok {
-                                continue;
-                            }
-                            let mut claimed = Vec::new();
-                            let (ptr_reg, load_ptr) = match prev {
-                                Some((p, _)) => (p, None),
-                                None => match hoist.alloc_reg() {
-                                    Some(p) => {
-                                        claimed.push(p);
-                                        (p, Some(p))
-                                    }
-                                    None => break,
-                                },
-                            };
-                            let (len_reg, load_len) = if needs_len {
-                                match prev.and_then(|(_, l)| l) {
-                                    Some(l) => (Some(l), None),
-                                    None => match hoist.alloc_reg() {
-                                        Some(l) => {
-                                            claimed.push(l);
-                                            (Some(l), Some(l))
-                                        }
-                                        None => (None, None),
-                                    },
-                                }
-                            } else {
-                                (prev.and_then(|(_, l)| l), None)
-                            };
-                            if load_ptr.is_some() || load_len.is_some() {
-                                b.push(Instr::HoistArray {
-                                    array: u.array,
-                                    ptr_reg: load_ptr,
-                                    len_reg: load_len,
-                                });
-                                fast_saved.push((u.array, prev, claimed));
-                                hoist.active.insert(u.array, (ptr_reg, len_reg));
-                            }
-                        }
-                    }
+                    let fast_saved = if facts.pure_body {
+                        hoist_loop_arrays(b, hoist, &facts.stable_arrays, &facts.const_guards)
+                    } else {
+                        Vec::new()
+                    };
                     b.set_term(Term::Jump(fast_cond_bb));
 
                     let const_guard = Some(LoopGuard::ConstLens(&facts.const_guards));
@@ -594,20 +619,7 @@ fn select_stmts(
                         fallthrough_term.clone(),
                     );
                     b.set_term(Term::Jump(fast_cond_bb));
-
-                    for (arr, prev, claimed) in fast_saved.into_iter().rev() {
-                        for r in claimed {
-                            hoist.free_reg(r);
-                        }
-                        match prev {
-                            Some(p) => {
-                                hoist.active.insert(arr, p);
-                            }
-                            None => {
-                                hoist.active.remove(&arr);
-                            }
-                        }
-                    }
+                    restore_hoist(hoist, fast_saved);
 
                     b.switch_to(slow_cond_bb);
                     select_stmts(
@@ -644,55 +656,11 @@ fn select_stmts(
                     b.switch_to(after_bb);
                     continue;
                 }
-                let mut saved: Vec<(ArrayRef, Option<(HoistReg, Option<HoistReg>)>, Vec<HoistReg>)> =
-                    Vec::new();
-                if facts.pure_body {
-                    for u in &facts.stable_arrays {
-                        let prev = hoist.active.get(&u.array).copied();
-                        let already_ok =
-                            matches!(prev, Some((_, len)) if !u.needs_len || len.is_some());
-                        if already_ok {
-                            continue;
-                        }
-                        let mut claimed = Vec::new();
-                        let (ptr_reg, load_ptr) = match prev {
-                            Some((p, _)) => (p, None),
-                            None => match hoist.alloc_reg() {
-                                Some(p) => {
-                                    claimed.push(p);
-                                    (p, Some(p))
-                                }
-                                None => break,
-                            },
-                        };
-                        let (len_reg, load_len) = if u.needs_len {
-                            match prev.and_then(|(_, l)| l) {
-                                Some(l) => (Some(l), None),
-                                None => match hoist.alloc_reg() {
-                                    Some(l) => {
-                                        claimed.push(l);
-                                        (Some(l), Some(l))
-                                    }
-                                    None => {
-                                        // Still hoist `ptr_reg` if we got one, leaving `len` on header.
-                                        (None, None)
-                                    }
-                                },
-                            }
-                        } else {
-                            (prev.and_then(|(_, l)| l), None)
-                        };
-                        if load_ptr.is_some() || load_len.is_some() {
-                            b.push(Instr::HoistArray {
-                                array: u.array,
-                                ptr_reg: load_ptr,
-                                len_reg: load_len,
-                            });
-                            saved.push((u.array, prev, claimed));
-                            hoist.active.insert(u.array, (ptr_reg, len_reg));
-                        }
-                    }
-                }
+                let saved = if facts.pure_body {
+                    hoist_loop_arrays(b, hoist, &facts.stable_arrays, &[])
+                } else {
+                    Vec::new()
+                };
                 if allow_versioning {
                     if let Some(bg) = &facts.bound_guard {
                         let fast_cond_bb = b.new_block(fallthrough_term.clone());
@@ -782,19 +750,7 @@ fn select_stmts(
                         );
                         b.set_term(Term::Jump(slow_cond_bb));
 
-                        for (arr, prev, claimed) in saved.into_iter().rev() {
-                            for r in claimed {
-                                hoist.free_reg(r);
-                            }
-                            match prev {
-                                Some(p) => {
-                                    hoist.active.insert(arr, p);
-                                }
-                                None => {
-                                    hoist.active.remove(&arr);
-                                }
-                            }
-                        }
+                        restore_hoist(hoist, saved);
                         b.switch_to(after_bb);
                         continue;
                     }
@@ -836,19 +792,7 @@ fn select_stmts(
                 );
                 b.set_term(Term::Jump(cond_bb));
 
-                for (arr, prev, claimed) in saved.into_iter().rev() {
-                    for r in claimed {
-                        hoist.free_reg(r);
-                    }
-                    match prev {
-                        Some(p) => {
-                            hoist.active.insert(arr, p);
-                        }
-                        None => {
-                            hoist.active.remove(&arr);
-                        }
-                    }
-                }
+                restore_hoist(hoist, saved);
                 b.switch_to(after_bb);
             }
             Stmt::Expect {

@@ -3,6 +3,7 @@
 mod arith;
 mod arrays;
 mod elf;
+mod emit;
 mod encode;
 mod f64;
 mod facts;
