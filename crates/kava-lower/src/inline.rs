@@ -4,8 +4,8 @@ use kava_vocab::{Id, ScalarType, DEPTH_LIMIT};
 
 use crate::ir::visit_stmts;
 use crate::{
-    ArrayRef, Cond, LocalId, LoopArrayUse, LoopBoundGuard, LoopConstGuard, LoopFacts, LoopGuard,
-    LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, ValueId, Var,
+    ArrayRef, Cond, LocalId, LoopFacts, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt,
+    ValueId, Var,
 };
 
 const MAX_CALLEE_STMTS: usize = 300;
@@ -172,49 +172,6 @@ impl Remap<'_> {
         }
     }
 
-    fn loop_facts(&self, facts: &LoopFacts) -> LoopFacts {
-        LoopFacts {
-            stable_arrays: facts
-                .stable_arrays
-                .iter()
-                .map(|u| LoopArrayUse {
-                    array: self.arr(u.array),
-                    needs_len: u.needs_len,
-                })
-                .collect(),
-            pure_body: facts.pure_body,
-            guard: facts.guard.as_ref().and_then(|guard| match guard {
-                LoopGuard::ArrayLen(g) => {
-                    let limit = self.arr(g.limit);
-                    let mut guarded = BTreeSet::new();
-                    for &a in &g.guarded_arrays {
-                        let mapped = self.arr(a);
-                        if mapped != limit {
-                            guarded.insert(mapped);
-                        }
-                    }
-                    if guarded.is_empty() {
-                        None
-                    } else {
-                        Some(LoopGuard::ArrayLen(LoopBoundGuard {
-                            index: self.var(g.index),
-                            limit,
-                            guarded_arrays: guarded.into_iter().collect(),
-                        }))
-                    }
-                }
-                LoopGuard::ConstLens(gs) => Some(LoopGuard::ConstLens(
-                    gs.iter()
-                        .map(|g| LoopConstGuard {
-                            array: self.arr(g.array),
-                            min_len: g.min_len,
-                        })
-                        .collect(),
-                )),
-            }),
-        }
-    }
-
     fn stmts(&self, stmts: &[Stmt], out: &mut Vec<Stmt>) {
         for s in stmts {
             match s {
@@ -290,7 +247,7 @@ impl Remap<'_> {
                     cond_stmts,
                     cond,
                     body,
-                    facts,
+                    facts: _,
                 } => {
                     let mut cs = Vec::with_capacity(cond_stmts.len());
                     self.stmts(cond_stmts, &mut cs);
@@ -300,7 +257,7 @@ impl Remap<'_> {
                         cond_stmts: cs,
                         cond: self.cond(cond),
                         body: bs,
-                        facts: self.loop_facts(facts),
+                        facts: LoopFacts::empty(),
                     });
                 }
                 Stmt::Expect {

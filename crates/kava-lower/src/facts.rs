@@ -1,15 +1,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::ir::visit_stmts;
-use crate::{ArrayRef, BoundsCheck, Op, Stmt, ValueId, Var};
+use kava_vocab::{BinOp, Id, IntegerType, Relation, ScalarType};
 
-/// Records a proven range loop shape lowered from `CheckedStmt::ForRange`:
-/// `index` starts non-negative, is never mutated by the loop body, and is
-/// bounded above by `limit.length`.
+use crate::ir::visit_stmts;
+use crate::{ArrayRef, BoundsCheck, Cond, LowerProgram, Op, Stmt, ValueId, Var};
+
+/// Records a proven range loop shape: `index` starts non-negative, is never
+/// mutated by the loop body (except the trailing step `index = index + k`),
+/// and is bounded above by `limit.length`.
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
-pub(crate) struct RangeBound {
-    pub(crate) index: Var,
-    pub(crate) limit: ArrayRef,
+struct RangeBound {
+    index: Var,
+    limit: ArrayRef,
 }
 
 /// An array referenced inside a loop whose header (`ptr`, `len`) is provably
@@ -205,7 +207,7 @@ fn scan_guarded_arrays(
     });
 }
 
-pub(crate) fn analyze_loop(
+fn analyze_loop(
     cond_stmts: &[Stmt],
     body: &[Stmt],
     range_bound: Option<RangeBound>,
@@ -235,24 +237,228 @@ pub(crate) fn analyze_loop(
     }
 }
 
-fn refresh_stmts(stmts: &mut [Stmt]) {
-    for stmt in stmts {
+fn collect_mutations(stmts: &[Stmt], mutated: &mut BTreeSet<Var>, has_call: &mut bool) {
+    visit_stmts(stmts, &mut |stmt| match stmt {
+        Stmt::StoreVar(v, _) => {
+            mutated.insert(*v);
+        }
+        Stmt::Def(_, Op::Call { .. }) | Stmt::CallVoid { .. } => {
+            *has_call = true;
+        }
+        _ => {}
+    });
+}
+
+#[derive(Clone, Default)]
+struct BoundsState {
+    nonneg_vals: BTreeSet<ValueId>,
+    nonneg_vars: BTreeSet<Var>,
+    len_vals: BTreeMap<ValueId, ArrayRef>,
+    len_vars: BTreeMap<Var, ArrayRef>,
+    proven_index_vars: BTreeMap<Var, ArrayRef>,
+    proven_index_vals: BTreeMap<ValueId, ArrayRef>,
+}
+
+impl BoundsState {
+    fn invalidate_globals(&mut self) {
+        self.nonneg_vars.retain(|v| !matches!(v, Var::Global(_)));
+        self.len_vars.retain(|v, _| !matches!(v, Var::Global(_)));
+        self.proven_index_vars
+            .retain(|v, _| !matches!(v, Var::Global(_)));
+    }
+
+    fn invalidate_mutated(&mut self, mutated: &BTreeSet<Var>, has_call: bool) {
+        for v in mutated {
+            self.nonneg_vars.remove(v);
+            self.len_vars.remove(v);
+            self.proven_index_vars.remove(v);
+        }
+        if has_call {
+            self.invalidate_globals();
+        }
+    }
+}
+
+/// Detects an `i64` range loop `cur < limit.length` (via `end = limit.length`
+/// or inline `ArrayLen(limit)`) where `cur` starts non-negative and only
+/// increments by a positive constant at the end of `body`.
+fn detect_array_range_bound(
+    cond_stmts: &[Stmt],
+    cond: &Cond,
+    body: &[Stmt],
+    state: &BoundsState,
+    loop_mutated: &BTreeSet<Var>,
+    loop_has_call: bool,
+) -> Option<RangeBound> {
+    let Cond::Compare {
+        rel: Relation::Less,
+        ty: ScalarType::Int(IntegerType::I64),
+        left,
+        right,
+    } = *cond
+    else {
+        return None;
+    };
+
+    let mut cond_loads: BTreeMap<ValueId, Var> = BTreeMap::new();
+    let mut cond_lens: BTreeMap<ValueId, ArrayRef> = BTreeMap::new();
+    for s in cond_stmts {
+        match s {
+            Stmt::Def(v, Op::LoadVar(var)) => {
+                cond_loads.insert(*v, *var);
+            }
+            Stmt::Def(v, Op::ArrayLen(arr)) => {
+                cond_lens.insert(*v, *arr);
+            }
+            _ => {}
+        }
+    }
+
+    let cur = *cond_loads.get(&left)?;
+    if !state.nonneg_vars.contains(&cur) {
+        return None;
+    }
+    if matches!(cur, Var::Global(_)) && loop_has_call {
+        return None;
+    }
+
+    let limit = if let Some(&arr) = cond_lens.get(&right).or_else(|| state.len_vals.get(&right)) {
+        arr
+    } else if let Some(&end_var) = cond_loads.get(&right) {
+        if loop_mutated.contains(&end_var) || (loop_has_call && matches!(end_var, Var::Global(_))) {
+            return None;
+        }
+        *state.len_vars.get(&end_var)?
+    } else {
+        return None;
+    };
+
+    let last_idx = body.len().checked_sub(1)?;
+    let mut prefix_mut = BTreeSet::new();
+    let mut prefix_call = false;
+    collect_mutations(cond_stmts, &mut prefix_mut, &mut prefix_call);
+    collect_mutations(&body[..last_idx], &mut prefix_mut, &mut prefix_call);
+    if prefix_mut.contains(&cur) {
+        return None;
+    }
+    let Stmt::StoreVar(stored_var, step_val) = body[last_idx] else {
+        return None;
+    };
+    if stored_var != cur {
+        return None;
+    }
+
+    let mut body_loads: BTreeMap<ValueId, Var> = BTreeMap::new();
+    let mut body_pos_consts: BTreeSet<ValueId> = BTreeSet::new();
+    let mut step_ok = false;
+    for s in &body[..last_idx] {
+        match s {
+            Stmt::Def(v, Op::LoadVar(var)) => {
+                body_loads.insert(*v, *var);
+            }
+            Stmt::Def(v, Op::ConstBits(bits)) if (*bits as i64) > 0 => {
+                body_pos_consts.insert(*v);
+            }
+            Stmt::Def(
+                v,
+                Op::Binary {
+                    op: BinOp::Add,
+                    ty: IntegerType::I64,
+                    left: l,
+                    right: r,
+                    ..
+                },
+            ) if *v == step_val => {
+                if body_loads.get(l) == Some(&cur) && body_pos_consts.contains(r) {
+                    step_ok = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    step_ok.then_some(RangeBound { index: cur, limit })
+}
+
+fn analyze_stmts(stmts: &mut [Stmt], value_types: &[ScalarType], state: &mut BoundsState) {
+    for stmt in stmts.iter_mut() {
         match stmt {
-            Stmt::While {
-                cond_stmts,
-                body,
-                facts,
-                ..
-            } => {
-                refresh_stmts(cond_stmts);
-                refresh_stmts(body);
-                match summarize_loop(cond_stmts, body) {
-                    None => *facts = LoopFacts::empty(),
-                    Some((stable_arrays, pure_body)) => {
-                        facts.stable_arrays = stable_arrays;
-                        facts.pure_body = pure_body;
+            Stmt::Def(v, op) => match op {
+                Op::ConstBits(bits) => {
+                    if value_types[v.index()] == ScalarType::Int(IntegerType::I64)
+                        && (*bits as i64) >= 0
+                    {
+                        state.nonneg_vals.insert(*v);
                     }
                 }
+                Op::ArrayLen(arr) => {
+                    state.nonneg_vals.insert(*v);
+                    state.len_vals.insert(*v, *arr);
+                }
+                Op::LoadVar(var) => {
+                    if state.nonneg_vars.contains(var) {
+                        state.nonneg_vals.insert(*v);
+                    }
+                    if let Some(&arr) = state.len_vars.get(var) {
+                        state.len_vals.insert(*v, arr);
+                    }
+                    if let Some(&arr) = state.proven_index_vars.get(var) {
+                        state.proven_index_vals.insert(*v, arr);
+                    }
+                }
+                Op::ArrayGet {
+                    array,
+                    index,
+                    bounds,
+                    ..
+                } => {
+                    if *bounds == BoundsCheck::Checked
+                        && state.proven_index_vals.get(index) == Some(array)
+                    {
+                        *bounds = BoundsCheck::Proven;
+                    }
+                }
+                Op::Call { .. } => {
+                    state.invalidate_globals();
+                }
+                Op::Binary { .. }
+                | Op::F64Binary { .. }
+                | Op::F64Negate(_)
+                | Op::Sqrt(_)
+                | Op::ToF64 { .. }
+                | Op::RoundToI64 { .. }
+                | Op::ArrayHandle(_) => {}
+            },
+            Stmt::StoreVar(var, val) => {
+                if state.nonneg_vals.contains(val) {
+                    state.nonneg_vars.insert(*var);
+                } else {
+                    state.nonneg_vars.remove(var);
+                }
+                if let Some(&arr) = state.len_vals.get(val) {
+                    state.len_vars.insert(*var, arr);
+                } else {
+                    state.len_vars.remove(var);
+                }
+                if let Some(&arr) = state.proven_index_vals.get(val) {
+                    state.proven_index_vars.insert(*var, arr);
+                } else {
+                    state.proven_index_vars.remove(var);
+                }
+            }
+            Stmt::ArraySet {
+                array,
+                index,
+                bounds,
+                ..
+            } => {
+                if *bounds == BoundsCheck::Checked
+                    && state.proven_index_vals.get(index) == Some(array)
+                {
+                    *bounds = BoundsCheck::Proven;
+                }
+            }
+            Stmt::CallVoid { .. } => {
+                state.invalidate_globals();
             }
             Stmt::IfElse {
                 then_stmts,
@@ -264,26 +470,70 @@ fn refresh_stmts(stmts: &mut [Stmt]) {
                 else_stmts,
                 ..
             } => {
-                refresh_stmts(then_stmts);
-                refresh_stmts(else_stmts);
+                let mut then_state = state.clone();
+                analyze_stmts(then_stmts, value_types, &mut then_state);
+                let mut else_state = state.clone();
+                analyze_stmts(else_stmts, value_types, &mut else_state);
+                let mut mutated = BTreeSet::new();
+                let mut has_call = false;
+                collect_mutations(then_stmts, &mut mutated, &mut has_call);
+                collect_mutations(else_stmts, &mut mutated, &mut has_call);
+                state.invalidate_mutated(&mutated, has_call);
             }
-            _ => {}
+            Stmt::While {
+                cond_stmts,
+                cond,
+                body,
+                facts,
+            } => {
+                let mut mutated = BTreeSet::new();
+                let mut has_call = false;
+                collect_mutations(cond_stmts, &mut mutated, &mut has_call);
+                collect_mutations(body, &mut mutated, &mut has_call);
+
+                let rb =
+                    detect_array_range_bound(cond_stmts, cond, body, state, &mutated, has_call);
+
+                let mut inner = state.clone();
+                inner.invalidate_mutated(&mutated, has_call);
+                analyze_stmts(cond_stmts, value_types, &mut inner.clone());
+
+                if let Some(rb) = rb {
+                    inner.nonneg_vars.insert(rb.index);
+                    inner.proven_index_vars.insert(rb.index, rb.limit);
+                }
+                analyze_stmts(body, value_types, &mut inner);
+
+                *facts = analyze_loop(cond_stmts, body, rb);
+                state.invalidate_mutated(&mutated, has_call);
+            }
+            Stmt::InitArray { .. }
+            | Stmt::ArrayPush { .. }
+            | Stmt::Expect { .. }
+            | Stmt::Return(_)
+            | Stmt::Print { .. }
+            | Stmt::Line { .. } => {}
         }
     }
 }
 
-pub(crate) fn refresh_loop_facts(program: &mut crate::LowerProgram) {
+/// Runs once after constant-global folding, inlining, and fixed-array
+/// optimization to prove `ForRange`-style array bounds (`BoundsCheck::Proven`)
+/// and populate every loop's `LoopFacts` (`stable_arrays`, `pure_body`, and
+/// `LoopGuard::ArrayLen`).
+pub(crate) fn analyze_program(program: &mut LowerProgram) {
     for func in &mut program.funcs {
-        refresh_stmts(&mut func.body);
+        let mut state = BoundsState::default();
+        analyze_stmts(&mut func.body, &func.value_types, &mut state);
     }
-    refresh_stmts(&mut program.stmts);
+    let mut state = BoundsState::default();
+    analyze_stmts(&mut program.stmts, &program.main_value_types, &mut state);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ArrayParamId, LocalId, ScalarType};
-    use kava_vocab::{Id, IntegerType};
+    use crate::{ArrayParamId, LocalId};
 
     #[test]
     fn summarizes_loop_array_stability_and_bound_guard() {
