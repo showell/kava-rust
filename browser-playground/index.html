@@ -38,13 +38,9 @@
 <body>
 <div class="page">
   <h1>kava-rust playground</h1>
-  <p class="note">Compiles kava in your browser (zero-dependency Rust &rarr; WebAssembly) and runs on either native WebAssembly or kava's VM.</p>
+  <p class="note">Compiles kava in your browser (zero-dependency Rust &rarr; WebAssembly) and runs on kava's VM.</p>
   <div class="bar">
     <select id="programs"></select>
-    <select id="backend" title="Execution backend">
-      <option value="wasm">WebAssembly</option>
-      <option value="vm">VM</option>
-    </select>
     <button id="run" disabled>Run</button>
     <button id="show-pascal" disabled>Pascal</button>
     <span id="ending">loading the compiler&hellip;</span>

@@ -2,8 +2,15 @@ import { parseOutput, renderCommands } from "./canvas_protocol.mjs";
 import { loadPlayground } from "./loader.mjs";
 import { PROGRAMS } from "./programs.js";
 
+const CONSOLE_ONLY = new Set([
+  "strings",
+  "enums",
+  "logical_conditions",
+  "fibonacci_bignum",
+  "rocco",
+]);
+
 const programs = document.getElementById("programs");
-const backend = document.getElementById("backend");
 const source = document.getElementById("source");
 const runBtn = document.getElementById("run");
 const showPascal = document.getElementById("show-pascal");
@@ -42,24 +49,28 @@ try {
   }
   const kava = await loadPlayground(await response.arrayBuffer());
 
-  const go = async () => {
+  const go = () => {
     output.textContent = "";
     pen.clearRect(0, 0, canvas.width, canvas.height);
     ending.textContent = "running\u2026";
     const t0 = performance.now();
     try {
-      const mode = backend.value;
-      const { status, text } = mode === "wasm"
-        ? await kava.runWasm(source.value)
-        : kava.runVm(source.value);
+      const selected = PROGRAMS[Number(programs.value)];
+      const { status, text } = kava.runVm(source.value);
       const elapsed = Math.round(performance.now() - t0);
-      const parsed = parseOutput(text);
-      if (parsed.drew) {
-        renderCommands(pen, canvas.width, canvas.height, parsed.commands);
+      const consoleOnly = CONSOLE_ONLY.has(selected.name) && source.value === selected.source;
+      if (consoleOnly) {
+        output.textContent = text;
+        show(false, text !== "");
+      } else {
+        const parsed = parseOutput(text);
+        if (parsed.drew) {
+          renderCommands(pen, canvas.width, canvas.height, parsed.commands);
+        }
+        output.textContent = parsed.consoleText;
+        show(parsed.drew, parsed.consoleText !== "");
       }
-      output.textContent = parsed.consoleText;
-      show(parsed.drew, parsed.consoleText !== "");
-      ending.textContent = `exit ${status} (${mode}, ${elapsed} ms)`;
+      ending.textContent = `exit ${status} (${elapsed} ms)`;
     } catch (e) {
       ending.textContent = `playground error: ${e.message ?? e}`;
     }
