@@ -21,8 +21,8 @@ pub use kava_check::{
 use std::collections::BTreeMap;
 
 use kava_check::{
-    ArgExpr, ArrayExpr, CheckedProgram, RecordDef, ScalarExpr, Stmt as CheckedStmt, ToStringType,
-    ValueType,
+    ArgExpr, ArrayExpr, CheckedProgram, EnumDef, RecordDef, ScalarExpr, Stmt as CheckedStmt,
+    ToStringType, ValueType,
 };
 use kava_vocab::{BinOp, Id, IntegerType, PrimaryMap, Relation, ScalarType};
 
@@ -46,44 +46,181 @@ impl StringPool {
     }
 }
 
+const SCALAR_BUCKETS: [ScalarType; 6] = [
+    ScalarType::Int(IntegerType::U8),
+    ScalarType::Int(IntegerType::U32),
+    ScalarType::Int(IntegerType::I32),
+    ScalarType::Int(IntegerType::U64),
+    ScalarType::Int(IntegerType::I64),
+    ScalarType::F64,
+];
+
+fn scalar_bucket(sty: ScalarType) -> usize {
+    match sty {
+        ScalarType::Int(IntegerType::U8) => 0,
+        ScalarType::Int(IntegerType::U32) => 1,
+        ScalarType::Int(IntegerType::I32) => 2,
+        ScalarType::Int(IntegerType::U64) => 3,
+        ScalarType::Int(IntegerType::I64) => 4,
+        ScalarType::F64 => 5,
+    }
+}
+
 pub(crate) struct RecordLayout {
-    pub(crate) leaves: Vec<ValueFmt>,
+    pub(crate) leaves: Vec<ScalarType>,
     pub(crate) field_ranges: Vec<(usize, usize)>,
 }
 
-fn build_record_layouts(records: &[RecordDef]) -> Vec<RecordLayout> {
-    let mut layouts: Vec<RecordLayout> = Vec::with_capacity(records.len());
-    for def in records {
-        let mut leaves = Vec::new();
-        let mut field_ranges = Vec::with_capacity(def.fields.len());
-        for field in &def.fields {
-            let start = leaves.len();
-            push_value_fmts(field.ty, &layouts, &mut leaves);
-            field_ranges.push((start, leaves.len()));
-        }
-        layouts.push(RecordLayout {
-            leaves,
-            field_ranges,
-        });
-    }
-    layouts
+pub(crate) struct EnumLayout {
+    pub(crate) leaves: Vec<ScalarType>,
+    /// For each variant tag `v`, for each payload field `f`, the leaf slot indices (`>= 1`) in `leaves`.
+    pub(crate) variant_field_slots: Vec<Vec<Vec<usize>>>,
 }
 
-fn push_value_fmts(ty: ValueType, layouts: &[RecordLayout], out: &mut Vec<ValueFmt>) {
+fn ensure_record_layout(
+    idx: usize,
+    records: &[RecordDef],
+    enums: &[EnumDef],
+    rec_layouts: &mut [Option<RecordLayout>],
+    enum_layouts: &mut [Option<EnumLayout>],
+) {
+    if rec_layouts[idx].is_some() {
+        return;
+    }
+    let mut leaves = Vec::new();
+    let mut field_ranges = Vec::with_capacity(records[idx].fields.len());
+    for field in &records[idx].fields {
+        let start = leaves.len();
+        push_scalar_types(field.ty, records, enums, rec_layouts, enum_layouts, &mut leaves);
+        field_ranges.push((start, leaves.len()));
+    }
+    rec_layouts[idx] = Some(RecordLayout {
+        leaves,
+        field_ranges,
+    });
+}
+
+fn ensure_enum_layout(
+    idx: usize,
+    records: &[RecordDef],
+    enums: &[EnumDef],
+    rec_layouts: &mut [Option<RecordLayout>],
+    enum_layouts: &mut [Option<EnumLayout>],
+) {
+    if enum_layouts[idx].is_some() {
+        return;
+    }
+    let def = &enums[idx];
+    let mut variant_field_leaves: Vec<Vec<Vec<ScalarType>>> = Vec::with_capacity(def.variants.len());
+    let mut max_counts = [0usize; 6];
+    for v in &def.variants {
+        let mut counts = [0usize; 6];
+        let mut f_leaves = Vec::with_capacity(v.fields.len());
+        for &fty in &v.fields {
+            let mut fl = Vec::new();
+            push_scalar_types(fty, records, enums, rec_layouts, enum_layouts, &mut fl);
+            for &sty in &fl {
+                counts[scalar_bucket(sty)] += 1;
+            }
+            f_leaves.push(fl);
+        }
+        for (dst, src) in max_counts.iter_mut().zip(counts) {
+            *dst = (*dst).max(src);
+        }
+        variant_field_leaves.push(f_leaves);
+    }
+
+    let mut leaves = vec![ScalarType::Int(IntegerType::U8)];
+    let mut bucket_base = [0usize; 6];
+    for b in 0..6 {
+        bucket_base[b] = leaves.len();
+        for _ in 0..max_counts[b] {
+            leaves.push(SCALAR_BUCKETS[b]);
+        }
+    }
+
+    let mut variant_field_slots = Vec::with_capacity(def.variants.len());
+    for f_leaves in variant_field_leaves {
+        let mut cursor = bucket_base;
+        let mut v_slots = Vec::with_capacity(f_leaves.len());
+        for fl in f_leaves {
+            let mut slots = Vec::with_capacity(fl.len());
+            for sty in fl {
+                let b = scalar_bucket(sty);
+                let slot = cursor[b];
+                cursor[b] += 1;
+                debug_assert_eq!(leaves[slot], sty);
+                slots.push(slot);
+            }
+            v_slots.push(slots);
+        }
+        variant_field_slots.push(v_slots);
+    }
+
+    enum_layouts[idx] = Some(EnumLayout {
+        leaves,
+        variant_field_slots,
+    });
+}
+
+fn push_scalar_types(
+    ty: ValueType,
+    records: &[RecordDef],
+    enums: &[EnumDef],
+    rec_layouts: &mut [Option<RecordLayout>],
+    enum_layouts: &mut [Option<EnumLayout>],
+    out: &mut Vec<ScalarType>,
+) {
     match ty {
-        ValueType::Scalar(s) => out.push(ValueFmt::Scalar(s)),
-        ValueType::Enum(id) => {
-            out.push(ValueFmt::Enum(u32::try_from(id.index()).expect("enum id fits u32")));
+        ValueType::Scalar(s) => out.push(s),
+        ValueType::String => out.push(ScalarType::Int(IntegerType::U64)),
+        ValueType::Record(id) => {
+            ensure_record_layout(id.index(), records, enums, rec_layouts, enum_layouts);
+            if let Some(layout) = &rec_layouts[id.index()] {
+                out.extend_from_slice(&layout.leaves);
+            }
         }
-        ValueType::String => out.push(ValueFmt::String),
-        ValueType::Record(id) => out.extend_from_slice(&layouts[id.index()].leaves),
+        ValueType::Enum(id) => {
+            ensure_enum_layout(id.index(), records, enums, rec_layouts, enum_layouts);
+            if let Some(layout) = &enum_layouts[id.index()] {
+                out.extend_from_slice(&layout.leaves);
+            }
+        }
     }
 }
 
-fn leaf_scalar_types(ty: ValueType, layouts: &[RecordLayout]) -> Vec<ScalarType> {
-    let mut fmts = Vec::new();
-    push_value_fmts(ty, layouts, &mut fmts);
-    fmts.into_iter().map(ValueFmt::scalar_type).collect()
+fn build_layouts(records: &[RecordDef], enums: &[EnumDef]) -> (Vec<RecordLayout>, Vec<EnumLayout>) {
+    let mut rec_layouts: Vec<Option<RecordLayout>> = (0..records.len()).map(|_| None).collect();
+    let mut enum_layouts: Vec<Option<EnumLayout>> = (0..enums.len()).map(|_| None).collect();
+    for i in 0..records.len() {
+        ensure_record_layout(i, records, enums, &mut rec_layouts, &mut enum_layouts);
+    }
+    for i in 0..enums.len() {
+        ensure_enum_layout(i, records, enums, &mut rec_layouts, &mut enum_layouts);
+    }
+    (
+        rec_layouts
+            .into_iter()
+            .map(|l| l.expect("record layout resolved"))
+            .collect(),
+        enum_layouts
+            .into_iter()
+            .map(|l| l.expect("enum layout resolved"))
+            .collect(),
+    )
+}
+
+fn leaf_scalar_types(
+    ty: ValueType,
+    layouts: &[RecordLayout],
+    enum_layouts: &[EnumLayout],
+) -> Vec<ScalarType> {
+    match ty {
+        ValueType::Scalar(s) => vec![s],
+        ValueType::String => vec![ScalarType::Int(IntegerType::U64)],
+        ValueType::Record(id) => layouts[id.index()].leaves.clone(),
+        ValueType::Enum(id) => enum_layouts[id.index()].leaves.clone(),
+    }
 }
 
 fn lower_value_fmt(ty: ValueType) -> ValueFmt {
@@ -96,7 +233,10 @@ fn lower_value_fmt(ty: ValueType) -> ValueFmt {
 }
 
 pub(crate) struct LowerTables<'a> {
+    pub(crate) records: &'a [RecordDef],
+    pub(crate) enums: &'a [EnumDef],
     pub(crate) layouts: &'a [RecordLayout],
+    pub(crate) enum_layouts: &'a [EnumLayout],
     global_slots: &'a [Vec<GlobalId>],
     local_slots: &'a [Vec<LocalId>],
     array_global_slots: &'a [Vec<ArrayGlobalId>],
@@ -134,18 +274,23 @@ impl LowerTables<'_> {
 fn pure_var_field_range(
     expr: &ScalarExpr,
     layouts: &[RecordLayout],
+    enum_layouts: &[EnumLayout],
 ) -> Option<(Var, usize, Vec<ScalarType>)> {
     match expr {
-        ScalarExpr::Var { var, ty } => Some((*var, 0, leaf_scalar_types(*ty, layouts))),
+        ScalarExpr::Var { var, ty } => Some((*var, 0, leaf_scalar_types(*ty, layouts, enum_layouts))),
         ScalarExpr::FieldGet {
             base,
             record_id,
             field_index,
             field_ty,
         } => {
-            let (var, base_offset, _) = pure_var_field_range(base, layouts)?;
+            let (var, base_offset, _) = pure_var_field_range(base, layouts, enum_layouts)?;
             let (start, _) = layouts[record_id.index()].field_ranges[*field_index];
-            Some((var, base_offset + start, leaf_scalar_types(*field_ty, layouts)))
+            Some((
+                var,
+                base_offset + start,
+                leaf_scalar_types(*field_ty, layouts, enum_layouts),
+            ))
         }
         _ => None,
     }
@@ -154,26 +299,33 @@ fn pure_var_field_range(
 fn pure_array_field_range<'a>(
     expr: &'a ScalarExpr,
     layouts: &[RecordLayout],
+    enum_layouts: &[EnumLayout],
 ) -> Option<(ArrayRef, &'a ScalarExpr, usize, Vec<ScalarType>)> {
     match expr {
         ScalarExpr::ArrayGet {
             array,
             elem_ty,
             index,
-        } => Some((*array, index.as_ref(), 0, leaf_scalar_types(*elem_ty, layouts))),
+        } => Some((
+            *array,
+            index.as_ref(),
+            0,
+            leaf_scalar_types(*elem_ty, layouts, enum_layouts),
+        )),
         ScalarExpr::FieldGet {
             base,
             record_id,
             field_index,
             field_ty,
         } => {
-            let (array, index, base_offset, _) = pure_array_field_range(base, layouts)?;
+            let (array, index, base_offset, _) =
+                pure_array_field_range(base, layouts, enum_layouts)?;
             let (start, _) = layouts[record_id.index()].field_ranges[*field_index];
             Some((
                 array,
                 index,
                 base_offset + start,
-                leaf_scalar_types(*field_ty, layouts),
+                leaf_scalar_types(*field_ty, layouts, enum_layouts),
             ))
         }
         _ => None,
@@ -371,10 +523,40 @@ pub(crate) fn lower_expr(
             out.push(Stmt::Def(id, Op::ConstBits(*bits)));
             vec![id]
         }
-        ScalarExpr::EnumVariant { tag, .. } => {
-            let id = ctx.values.push(ScalarType::Int(IntegerType::U8));
-            out.push(Stmt::Def(id, Op::ConstBits(u64::from(*tag))));
-            vec![id]
+        ScalarExpr::EnumVariant {
+            enum_id,
+            tag,
+            payload,
+        } => {
+            let layout = &ctx.tables.enum_layouts[enum_id.index()];
+            let tag_val = ctx.values.push(ScalarType::Int(IntegerType::U8));
+            out.push(Stmt::Def(tag_val, Op::ConstBits(u64::from(*tag))));
+            if layout.leaves.len() == 1 {
+                return vec![tag_val];
+            }
+            let mut result: Vec<Option<ValueId>> = vec![None; layout.leaves.len()];
+            result[0] = Some(tag_val);
+            let field_slots = &layout.variant_field_slots[usize::from(*tag)];
+            debug_assert_eq!(payload.len(), field_slots.len());
+            for (fexpr, slots) in payload.iter().zip(field_slots) {
+                let vals = lower_expr(fexpr, ctx, out);
+                debug_assert_eq!(vals.len(), slots.len());
+                for (&slot_idx, val) in slots.iter().zip(vals) {
+                    result[slot_idx] = Some(val);
+                }
+            }
+            result
+                .into_iter()
+                .enumerate()
+                .map(|(i, v)| match v {
+                    Some(id) => id,
+                    None => {
+                        let z = ctx.values.push(layout.leaves[i]);
+                        out.push(Stmt::Def(z, Op::ConstBits(0)));
+                        z
+                    }
+                })
+                .collect()
         }
         ScalarExpr::StringLiteral(s) => {
             let idx = ctx.strings.intern(s);
@@ -384,7 +566,7 @@ pub(crate) fn lower_expr(
         }
         ScalarExpr::Var { var, ty } => {
             let slots = ctx.tables.var_slots(*var);
-            let leaf_tys = leaf_scalar_types(*ty, ctx.tables.layouts);
+            let leaf_tys = leaf_scalar_types(*ty, ctx.tables.layouts, ctx.tables.enum_layouts);
             debug_assert_eq!(slots.len(), leaf_tys.len());
             slots
                 .into_iter()
@@ -477,7 +659,7 @@ pub(crate) fn lower_expr(
         } => {
             let idx = lower_val(index, ctx, out);
             let slots = ctx.tables.array_slots(*array);
-            let leaf_tys = leaf_scalar_types(*elem_ty, ctx.tables.layouts);
+            let leaf_tys = leaf_scalar_types(*elem_ty, ctx.tables.layouts, ctx.tables.enum_layouts);
             emit_array_gets(&slots, leaf_tys, idx, ctx, out)
         }
         ScalarExpr::ArrayLen { array } => {
@@ -548,7 +730,9 @@ pub(crate) fn lower_expr(
             field_index,
             ..
         } => {
-            if let Some((var, offset, leaf_tys)) = pure_var_field_range(expr, ctx.tables.layouts) {
+            if let Some((var, offset, leaf_tys)) =
+                pure_var_field_range(expr, ctx.tables.layouts, ctx.tables.enum_layouts)
+            {
                 let slots = ctx.tables.var_slots(var);
                 return slots[offset..offset + leaf_tys.len()]
                     .iter()
@@ -562,7 +746,7 @@ pub(crate) fn lower_expr(
                     .collect();
             }
             if let Some((array, index, offset, leaf_tys)) =
-                pure_array_field_range(expr, ctx.tables.layouts)
+                pure_array_field_range(expr, ctx.tables.layouts, ctx.tables.enum_layouts)
             {
                 let idx = lower_val(index, ctx, out);
                 let slots = ctx.tables.array_slots(array);
@@ -578,7 +762,7 @@ pub(crate) fn lower_expr(
             then_expr,
             else_expr,
         } => {
-            let leaf_tys = leaf_scalar_types(*ty, ctx.tables.layouts);
+            let leaf_tys = leaf_scalar_types(*ty, ctx.tables.layouts, ctx.tables.enum_layouts);
             let lowered_cond = lower_cond(cond, ctx, out);
             if leaf_tys.len() == 1 {
                 let mut then_stmts = Vec::new();
@@ -625,7 +809,7 @@ pub(crate) fn lower_expr(
         }
         ScalarExpr::Call { func, ty, args } => {
             let lowered_args = lower_args(args, ctx, out);
-            let leaf_tys = leaf_scalar_types(*ty, ctx.tables.layouts);
+            let leaf_tys = leaf_scalar_types(*ty, ctx.tables.layouts, ctx.tables.enum_layouts);
             if leaf_tys.len() == 1 {
                 let id = ctx.values.push(leaf_tys[0]);
                 out.push(Stmt::Def(
@@ -666,7 +850,8 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
                 elements,
             } => {
                 let slots = ctx.tables.array_slots(ArrayRef::Global(*id));
-                let leaf_tys = leaf_scalar_types(*elem_ty, ctx.tables.layouts);
+                let leaf_tys =
+                    leaf_scalar_types(*elem_ty, ctx.tables.layouts, ctx.tables.enum_layouts);
                 debug_assert_eq!(slots.len(), leaf_tys.len());
                 let mut columns: Vec<Vec<ValueId>> = (0..leaf_tys.len())
                     .map(|_| Vec::with_capacity(elements.len()))
@@ -698,7 +883,8 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
                 let idx = lower_val(index, ctx, out);
                 let vals = lower_expr(value, ctx, out);
                 let slots = ctx.tables.array_slots(*array);
-                let leaf_tys = leaf_scalar_types(*elem_ty, ctx.tables.layouts);
+                let leaf_tys =
+                    leaf_scalar_types(*elem_ty, ctx.tables.layouts, ctx.tables.enum_layouts);
                 debug_assert_eq!(vals.len(), slots.len());
                 debug_assert_eq!(vals.len(), leaf_tys.len());
                 for (col_i, ((slot, sty), val)) in
@@ -724,7 +910,8 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
             } => {
                 let vals = lower_expr(value, ctx, out);
                 let slots = ctx.tables.array_slots(*array);
-                let leaf_tys = leaf_scalar_types(*elem_ty, ctx.tables.layouts);
+                let leaf_tys =
+                    leaf_scalar_types(*elem_ty, ctx.tables.layouts, ctx.tables.enum_layouts);
                 debug_assert_eq!(vals.len(), slots.len());
                 debug_assert_eq!(vals.len(), leaf_tys.len());
                 for ((slot, sty), val) in slots.into_iter().zip(leaf_tys).zip(vals) {
@@ -737,7 +924,8 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
             }
             CheckedStmt::ArrayPop { array, elem_ty } => {
                 let slots = ctx.tables.array_slots(*array);
-                let leaf_tys = leaf_scalar_types(*elem_ty, ctx.tables.layouts);
+                let leaf_tys =
+                    leaf_scalar_types(*elem_ty, ctx.tables.layouts, ctx.tables.enum_layouts);
                 debug_assert_eq!(slots.len(), leaf_tys.len());
                 for (col_i, (slot, sty)) in slots.into_iter().zip(leaf_tys).enumerate() {
                     out.push(Stmt::ArrayPop {
@@ -753,7 +941,8 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
             }
             CheckedStmt::ArrayClear { array, elem_ty } => {
                 let slots = ctx.tables.array_slots(*array);
-                let leaf_tys = leaf_scalar_types(*elem_ty, ctx.tables.layouts);
+                let leaf_tys =
+                    leaf_scalar_types(*elem_ty, ctx.tables.layouts, ctx.tables.enum_layouts);
                 debug_assert_eq!(slots.len(), leaf_tys.len());
                 for (slot, sty) in slots.into_iter().zip(leaf_tys) {
                     out.push(Stmt::ArrayClear {
@@ -833,16 +1022,27 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
                 });
             }
             CheckedStmt::Match {
-                enum_id: _,
+                enum_id,
                 scrutinee,
                 arms,
             } => {
-                let scrut_val = lower_val(scrutinee, ctx, out);
+                let scrut_vals = lower_expr(scrutinee, ctx, out);
+                let scrut_tag = scrut_vals[0];
+                let enum_layout = &ctx.tables.enum_layouts[enum_id.index()];
                 let u8_ty = ScalarType::Int(IntegerType::U8);
                 let mut lowered_arms: Vec<Vec<Stmt>> = Vec::with_capacity(arms.len());
-                for arm in arms {
+                for (tag, arm) in arms.iter().enumerate() {
                     let mut body = Vec::new();
-                    lower_stmts(arm, ctx, &mut body);
+                    let field_slots = &enum_layout.variant_field_slots[tag];
+                    debug_assert_eq!(arm.bindings.len(), field_slots.len());
+                    for (&binding_var, slots) in arm.bindings.iter().zip(field_slots) {
+                        let var_slots = ctx.tables.var_slots(binding_var);
+                        debug_assert_eq!(var_slots.len(), slots.len());
+                        for (vslot, &enum_slot) in var_slots.into_iter().zip(slots) {
+                            body.push(Stmt::StoreVar(vslot, scrut_vals[enum_slot]));
+                        }
+                    }
+                    lower_stmts(&arm.body, ctx, &mut body);
                     lowered_arms.push(body);
                 }
                 if let Some(mut cur_else) = lowered_arms.pop() {
@@ -853,7 +1053,7 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
                             cond: Cond::Compare {
                                 rel: Relation::Equal,
                                 ty: u8_ty,
-                                left: scrut_val,
+                                left: scrut_tag,
                                 right: tag_val,
                             },
                             then_stmts: arm_body,
@@ -940,16 +1140,16 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
         .map(|def| {
             def.variants
                 .iter()
-                .map(|v| format!("{}.{v}", def.name))
+                .map(|v| format!("{}.{}", def.name, v.name))
                 .collect()
         })
         .collect();
-    let layouts = build_record_layouts(&program.records);
+    let (layouts, enum_layouts) = build_layouts(&program.records, &program.enums);
 
     let mut global_types: Vec<ScalarType> = Vec::new();
     let mut global_slots: Vec<Vec<GlobalId>> = Vec::with_capacity(program.global_types.len());
     for &ty in &program.global_types {
-        let leaf_tys = leaf_scalar_types(ty, &layouts);
+        let leaf_tys = leaf_scalar_types(ty, &layouts, &enum_layouts);
         let mut slots = Vec::with_capacity(leaf_tys.len());
         for sty in leaf_tys {
             let id = GlobalId::from_index(global_types.len());
@@ -963,7 +1163,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
     let mut array_global_slots: Vec<Vec<ArrayGlobalId>> =
         Vec::with_capacity(program.array_elem_types.len());
     for &ty in &program.array_elem_types {
-        let leaf_count = leaf_scalar_types(ty, &layouts).len();
+        let leaf_count = leaf_scalar_types(ty, &layouts, &enum_layouts).len();
         let mut slots = Vec::with_capacity(leaf_count);
         for _ in 0..leaf_count {
             slots.push(ArrayGlobalId::from_index(array_count));
@@ -978,7 +1178,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
         let mut local_types: Vec<ScalarType> = Vec::new();
         let mut local_slots: Vec<Vec<LocalId>> = Vec::with_capacity(func.local_types.len());
         for &ty in &func.local_types {
-            let leaf_tys = leaf_scalar_types(ty, &layouts);
+            let leaf_tys = leaf_scalar_types(ty, &layouts, &enum_layouts);
             let mut slots = Vec::with_capacity(leaf_tys.len());
             for sty in leaf_tys {
                 let id = LocalId::from_index(local_types.len());
@@ -991,7 +1191,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
         let mut array_param_slots: Vec<Vec<ArrayParamId>> =
             Vec::with_capacity(func.array_param_types.len());
         for &ty in &func.array_param_types {
-            let leaf_count = leaf_scalar_types(ty, &layouts).len();
+            let leaf_count = leaf_scalar_types(ty, &layouts, &enum_layouts).len();
             let mut slots = Vec::with_capacity(leaf_count);
             for _ in 0..leaf_count {
                 slots.push(ArrayParamId::from_index(array_param_count));
@@ -1015,11 +1215,14 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
             }
         }
         let ret_tys = match func.ret_ty {
-            Some(ty) => leaf_scalar_types(ty, &layouts),
+            Some(ty) => leaf_scalar_types(ty, &layouts, &enum_layouts),
             None => Vec::new(),
         };
         let tables = LowerTables {
+            records: &program.records,
+            enums: &program.enums,
             layouts: &layouts,
+            enum_layouts: &enum_layouts,
             global_slots: &global_slots,
             local_slots: &local_slots,
             array_global_slots: &array_global_slots,
@@ -1048,7 +1251,10 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
     }
 
     let main_tables = LowerTables {
+        records: &program.records,
+        enums: &program.enums,
         layouts: &layouts,
+        enum_layouts: &enum_layouts,
         global_slots: &global_slots,
         local_slots: &[],
         array_global_slots: &array_global_slots,
@@ -1543,5 +1749,76 @@ mod tests {
             .stmts
             .iter()
             .any(|s| matches!(s, Stmt::IfStmt { .. })));
+    }
+
+    #[test]
+    fn lowers_payload_enum_with_slot_sharing_and_soa_array() {
+        // enum Item { Empty, Num(u64), Text(string), Pair(f64, f64) }
+        // Tag (u8) + 1 shared u64 slot (Num & Text share it!) + 2 f64 slots = 4 leaves total!
+        let enum_id = kava_check::EnumId::from_index(0);
+        let enum_vt = ValueType::Enum(enum_id);
+        let u64_ty = ScalarType::Int(IntegerType::U64);
+        let f64_ty = ScalarType::F64;
+        let def = EnumDef {
+            name: "Item".to_owned(),
+            variants: vec![
+                kava_check::EnumVariant {
+                    name: "Empty".to_owned(),
+                    fields: vec![],
+                },
+                kava_check::EnumVariant {
+                    name: "Num".to_owned(),
+                    fields: vec![ValueType::Scalar(u64_ty)],
+                },
+                kava_check::EnumVariant {
+                    name: "Text".to_owned(),
+                    fields: vec![ValueType::String],
+                },
+                kava_check::EnumVariant {
+                    name: "Pair".to_owned(),
+                    fields: vec![ValueType::Scalar(f64_ty), ValueType::Scalar(f64_ty)],
+                },
+            ],
+        };
+        let checked = CheckedProgram {
+            enums: vec![def],
+            records: vec![],
+            global_types: vec![enum_vt],
+            array_elem_types: vec![enum_vt],
+            funcs: vec![],
+            stmts: vec![
+                CheckedStmt::Bind(
+                    Var::Global(GlobalId::from_index(0)),
+                    ScalarExpr::EnumVariant {
+                        enum_id,
+                        tag: 2,
+                        payload: vec![ScalarExpr::StringLiteral("ok".to_owned())],
+                    },
+                ),
+                CheckedStmt::InitArray {
+                    id: ArrayGlobalId::from_index(0),
+                    elem_ty: enum_vt,
+                    elements: vec![ScalarExpr::EnumVariant {
+                        enum_id,
+                        tag: 1,
+                        payload: vec![ScalarExpr::Literal {
+                            ty: u64_ty,
+                            bits: 42,
+                        }],
+                    }],
+                },
+            ],
+        };
+        let lowered = run(&checked);
+        assert_eq!(
+            lowered.global_types,
+            vec![
+                ScalarType::Int(IntegerType::U8),
+                u64_ty,
+                f64_ty,
+                f64_ty,
+            ]
+        );
+        assert_eq!(lowered.array_count, 4);
     }
 }

@@ -79,9 +79,21 @@ impl Id for EnumId {
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
+pub struct EnumVariant {
+    pub name: String,
+    pub fields: Vec<ValueType>,
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
 pub struct EnumDef {
     pub name: String,
-    pub variants: Vec<String>,
+    pub variants: Vec<EnumVariant>,
+}
+
+impl EnumDef {
+    pub fn has_payload(&self) -> bool {
+        self.variants.iter().any(|v| !v.fields.is_empty())
+    }
 }
 
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Debug)]
@@ -164,7 +176,11 @@ impl ToStringType {
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum ScalarExpr {
     Literal { ty: ScalarType, bits: u64 },
-    EnumVariant { enum_id: EnumId, tag: u8 },
+    EnumVariant {
+        enum_id: EnumId,
+        tag: u8,
+        payload: Vec<ScalarExpr>,
+    },
     StringLiteral(String),
     Var { var: Var, ty: ValueType },
     Binary {
@@ -298,6 +314,12 @@ pub struct FuncDef {
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
+pub struct MatchArm {
+    pub bindings: Vec<Var>,
+    pub body: Vec<Stmt>,
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
 pub enum Stmt {
     Bind(Var, ScalarExpr),
     Assign(Var, ScalarExpr),
@@ -345,7 +367,7 @@ pub enum Stmt {
         enum_id: EnumId,
         scrutinee: ScalarExpr,
         /// Exhaustive arms indexed by variant tag `0..enums[enum_id].variants.len()`.
-        arms: Vec<Vec<Stmt>>,
+        arms: Vec<MatchArm>,
     },
     Expect {
         rel: Relation,

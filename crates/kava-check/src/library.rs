@@ -64,6 +64,11 @@ fn rewrite_expr_names(expr: &mut parse::Expr, private_names: &BTreeSet<String>) 
         parse::Expr::Field { base, .. } => {
             rewrite_expr_names(base, private_names);
         }
+        parse::Expr::VariantCall { args, .. } => {
+            for a in args {
+                rewrite_expr_names(a, private_names);
+            }
+        }
         parse::Expr::RecordLit { base, fields, .. } => {
             if let Some(b) = base {
                 rewrite_expr_names(b, private_names);
@@ -210,6 +215,11 @@ fn collect_expr_refs(expr: &parse::Expr, vars: &mut BTreeSet<String>, calls: &mu
         }
         parse::Expr::Field { base, .. } => {
             collect_expr_refs(base, vars, calls);
+        }
+        parse::Expr::VariantCall { args, .. } => {
+            for a in args {
+                collect_expr_refs(a, vars, calls);
+            }
         }
         parse::Expr::RecordLit { base, fields, .. } => {
             if let Some(b) = base {

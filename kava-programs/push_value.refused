@@ -1,1 +1,1 @@
-kava: refused: expected `;` (line 2, column 22)
+kava: refused: array method `.push()` is a statement and gives no value (line 2, column 18)

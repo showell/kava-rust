@@ -10,8 +10,8 @@ mod stmt;
 
 pub use ir::{
     ArgExpr, ArrayExpr, ArrayGlobalId, ArrayParamId, ArrayRef, BoolExpr, CheckedProgram, EnumDef,
-    EnumId, FuncDef, FuncId, GlobalId, LocalId, ParamSlot, RecordDef, RecordField, RecordId,
-    ScalarExpr, Stmt, ToStringType, ValueType, Var,
+    EnumId, EnumVariant, FuncDef, FuncId, GlobalId, LocalId, MatchArm, ParamSlot, RecordDef,
+    RecordField, RecordId, ScalarExpr, Stmt, ToStringType, ValueType, Var,
 };
 pub use refusal::Refusal;
 
@@ -185,6 +185,60 @@ mod tests {
         assert!(matches!(
             check(b"print_line((1).x);\n"),
             Err(Refusal::FieldOnNonRecord { .. })
+        ));
+    }
+
+    #[test]
+    fn checks_payload_enums_and_refusals() {
+        let check = |src: &[u8]| run(&parse::run(&kava_lex::run(src).unwrap()).unwrap());
+        let ok = check(
+            b"record Vec2 { x: f64, y: f64 }\n\
+              enum Shape { Empty, Circle(f64), Box(Vec2, string) }\n\
+              const s: Shape = Shape.Box(Vec2 { x: 1.0, y: 2.0 }, \"hi\");\n\
+              match (s) {\n\
+                Shape.Empty => { print_line(0.0); }\n\
+                Shape.Circle(r) => { print_line(r); }\n\
+                Shape.Box(v, lbl) => { print_line(v.x); print_line(lbl); }\n\
+              }\n",
+        )
+        .unwrap();
+        assert!(ok.enums[0].has_payload());
+
+        assert!(matches!(
+            check(b"enum A { X(A) }\nprint_line(1);\n"),
+            Err(Refusal::CyclicEnum { .. })
+        ));
+        assert!(matches!(
+            check(b"enum E { A(i64) }\nconst e: E = E.A;\nprint_line(1);\n"),
+            Err(Refusal::VariantNeedsPayload { .. })
+        ));
+        assert!(matches!(
+            check(b"enum E { A }\nconst e: E = E.A(1);\nprint_line(1);\n"),
+            Err(Refusal::VariantHasNoPayload { .. })
+        ));
+        assert!(matches!(
+            check(b"enum E { A(i64, i64) }\nconst e: E = E.A(1);\nprint_line(1);\n"),
+            Err(Refusal::WrongVariantPayloadCount { .. })
+        ));
+        assert!(matches!(
+            check(b"enum E { A(i64) }\nconst e: E = E.A(1);\nmatch (e) { E.A(x, y) => { print_line(x); } }\n"),
+            Err(Refusal::WrongBindingCount { .. })
+        ));
+        assert!(matches!(
+            check(b"enum E { A(i64, i64) }\nconst e: E = E.A(1, 2);\nmatch (e) { E.A(x, x) => { print_line(x); } }\n"),
+            Err(Refusal::DuplicateBinding { .. })
+        ));
+        assert!(matches!(
+            check(b"enum E { A(i64) }\nconst e: E = E.A(1);\nprint_line(e);\n"),
+            Err(Refusal::PrintPayloadEnum { .. })
+        ));
+        assert!(matches!(
+            check(b"enum E { A(i64) }\nconst e: E = E.A(1);\nprint_line(to_string(e));\n"),
+            Err(Refusal::ToStringPayloadEnum { .. })
+        ));
+        assert!(matches!(
+            check(b"enum E { A(i64) }\nconst e: E = E.A(1);\nexpect e == e;\n"),
+            Err(Refusal::ExpectOnPayloadEnum { .. })
         ));
     }
 }

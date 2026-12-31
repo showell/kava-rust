@@ -10,7 +10,7 @@ use crate::env::{
 };
 use crate::expr::{check_args, check_bool, check_pair, check_val, infer_value_type};
 use crate::ir::{
-    ArrayGlobalId, ArrayRef, EnumDef, EnumId, RecordDef, RecordId, Stmt, ValueType, Var,
+    ArrayGlobalId, ArrayRef, EnumDef, EnumId, MatchArm, RecordDef, RecordId, Stmt, ValueType, Var,
 };
 use crate::refusal::Refusal;
 
@@ -22,7 +22,9 @@ pub(crate) fn always_returns(stmts: &[Stmt]) -> bool {
             else_body,
             ..
         } => always_returns(then_body) && always_returns(else_body),
-        Stmt::Match { arms, .. } => !arms.is_empty() && arms.iter().all(|a| always_returns(a)),
+        Stmt::Match { arms, .. } => {
+            !arms.is_empty() && arms.iter().all(|a| always_returns(&a.body))
+        }
         Stmt::Bind(..)
         | Stmt::Assign(..)
         | Stmt::InitArray { .. }
@@ -51,7 +53,9 @@ fn always_exits_block(stmts: &[Stmt]) -> bool {
             else_body,
             ..
         } => always_exits_block(then_body) && always_exits_block(else_body),
-        Stmt::Match { arms, .. } => !arms.is_empty() && arms.iter().all(|a| always_exits_block(a)),
+        Stmt::Match { arms, .. } => {
+            !arms.is_empty() && arms.iter().all(|a| always_exits_block(&a.body))
+        }
         Stmt::Bind(..)
         | Stmt::Assign(..)
         | Stmt::InitArray { .. }
@@ -181,11 +185,11 @@ impl CheckCtx<'_> {
         &mut self,
         stmts: &[parse::Stmt],
         in_loop: bool,
-        extra_var: Option<(String, VarInfo)>,
+        extra_vars: &[(String, VarInfo)],
     ) -> Result<Vec<Stmt>, Refusal> {
         let mut child_vars = self.vars.clone();
-        if let Some((name, info)) = extra_var {
-            child_vars.insert(name, info);
+        for (name, info) in extra_vars {
+            child_vars.insert(name.clone(), *info);
         }
         let mut child_arrays = self.arrays.clone();
         let mut child = CheckCtx {
@@ -346,7 +350,7 @@ impl CheckCtx<'_> {
                     body,
                 } => {
                     let checked_cond = check_bool(cond, self.env(), *cond_at)?;
-                    let checked_body = self.check_child_block(body, true, None)?;
+                    let checked_body = self.check_child_block(body, true, &[])?;
                     out.push(Stmt::While {
                         cond: checked_cond,
                         body: checked_body,
@@ -385,7 +389,7 @@ impl CheckCtx<'_> {
                             mutability: Mutability::Const,
                         },
                     );
-                    let checked_body = self.check_child_block(body, true, Some(loop_var))?;
+                    let checked_body = self.check_child_block(body, true, &[loop_var])?;
                     out.push(Stmt::ForRange {
                         index: cur,
                         ty,
@@ -401,8 +405,8 @@ impl CheckCtx<'_> {
                     else_body,
                 } => {
                     let checked_cond = check_bool(cond, self.env(), *cond_at)?;
-                    let checked_then = self.check_child_block(then_body, false, None)?;
-                    let checked_else = self.check_child_block(else_body, false, None)?;
+                    let checked_then = self.check_child_block(then_body, false, &[])?;
+                    let checked_else = self.check_child_block(else_body, false, &[])?;
                     out.push(Stmt::If {
                         cond: checked_cond,
                         then_body: checked_then,
@@ -423,7 +427,7 @@ impl CheckCtx<'_> {
                     let checked_scrutinee = check_val(scrutinee, ValueType::Enum(enum_id), env)?;
                     let enum_name = self.enum_defs.get(enum_id).name.clone();
                     let variant_count = self.enum_defs.get(enum_id).variants.len();
-                    let mut checked_arms: Vec<Option<Vec<Stmt>>> = vec![None; variant_count];
+                    let mut checked_arms: Vec<Option<MatchArm>> = vec![None; variant_count];
                     for arm in arms {
                         if arm.enum_name != enum_name {
                             return Err(Refusal::MatchWrongEnum {
@@ -440,17 +444,53 @@ impl CheckCtx<'_> {
                                 at: arm.variant_at,
                             });
                         }
-                        let checked_body = self.check_child_block(&arm.body, false, None)?;
-                        checked_arms[usize::from(tag)] = Some(checked_body);
+                        let variant_fields =
+                            self.enum_defs.get(enum_id).variants[usize::from(tag)].fields.clone();
+                        if arm.bindings.len() != variant_fields.len() {
+                            return Err(Refusal::WrongBindingCount {
+                                enum_name,
+                                variant: arm.variant.clone(),
+                                expected: variant_fields.len(),
+                                found: arm.bindings.len(),
+                                at: arm.variant_at,
+                            });
+                        }
+                        let mut seen_bindings = BTreeSet::new();
+                        let mut binding_vars = Vec::with_capacity(arm.bindings.len());
+                        let mut extra_vars = Vec::with_capacity(arm.bindings.len());
+                        for ((bname, bat), fty) in arm.bindings.iter().zip(variant_fields) {
+                            if !seen_bindings.insert(bname.as_str()) {
+                                return Err(Refusal::DuplicateBinding {
+                                    name: bname.clone(),
+                                    at: *bat,
+                                });
+                            }
+                            self.ensure_fresh(bname, *bat)?;
+                            let var = self.frame.mint(fty);
+                            binding_vars.push(var);
+                            extra_vars.push((
+                                bname.clone(),
+                                VarInfo {
+                                    var,
+                                    ty: fty,
+                                    mutability: Mutability::Const,
+                                },
+                            ));
+                        }
+                        let checked_body = self.check_child_block(&arm.body, false, &extra_vars)?;
+                        checked_arms[usize::from(tag)] = Some(MatchArm {
+                            bindings: binding_vars,
+                            body: checked_body,
+                        });
                     }
                     let mut ordered = Vec::with_capacity(variant_count);
                     for (tag, slot) in checked_arms.into_iter().enumerate() {
                         match slot {
-                            Some(body) => ordered.push(body),
+                            Some(arm) => ordered.push(arm),
                             None => {
                                 return Err(Refusal::MatchMissingVariant {
                                     enum_name,
-                                    variant: self.enum_defs.get(enum_id).variants[tag].clone(),
+                                    variant: self.enum_defs.get(enum_id).variants[tag].name.clone(),
                                     at: *at,
                                 });
                             }
@@ -470,13 +510,20 @@ impl CheckCtx<'_> {
                 } => {
                     let (ty, cl, cr) = check_pair(left, right, self.env())?;
                     match ty {
-                        ValueType::Enum(id)
-                            if !matches!(rel, Relation::Equal | Relation::NotEqual) =>
-                        {
-                            return Err(Refusal::EnumOrderedCompare {
-                                enum_name: self.enum_defs.get(id).name.clone(),
-                                at: *at,
-                            });
+                        ValueType::Enum(id) => {
+                            let def = self.enum_defs.get(id);
+                            if def.has_payload() {
+                                return Err(Refusal::ExpectOnPayloadEnum {
+                                    enum_name: def.name.clone(),
+                                    at: *at,
+                                });
+                            }
+                            if !matches!(rel, Relation::Equal | Relation::NotEqual) {
+                                return Err(Refusal::EnumOrderedCompare {
+                                    enum_name: def.name.clone(),
+                                    at: *at,
+                                });
+                            }
                         }
                         ValueType::String
                             if !matches!(rel, Relation::Equal | Relation::NotEqual) =>
@@ -608,6 +655,15 @@ impl CheckCtx<'_> {
                             record_name: self.record_defs.get(id).name.clone(),
                             at: expr_pos(value),
                         });
+                    }
+                    if let ValueType::Enum(id) = ty {
+                        let def = self.enum_defs.get(id);
+                        if def.has_payload() {
+                            return Err(Refusal::PrintPayloadEnum {
+                                enum_name: def.name.clone(),
+                                at: expr_pos(value),
+                            });
+                        }
                     }
                     out.push(Stmt::Print {
                         value: check_val(value, ty, env)?,

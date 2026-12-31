@@ -13,10 +13,18 @@ pub enum Refusal {
     DuplicateField { record_name: String, field: String, at: Position },
     CyclicRecord { name: String, at: Position },
     RecordTooLarge { name: String, leaves: usize, limit: usize, at: Position },
+    CyclicEnum { name: String, at: Position },
+    EnumTooLarge { name: String, leaves: usize, limit: usize, at: Position },
     TooManyVariants { enum_name: String, at: Position },
     UnknownType { name: String, at: Position },
     NotARecord { name: String, at: Position },
+    NotAnEnum { name: String, at: Position },
     UnknownVariant { enum_name: String, variant: String, at: Position },
+    VariantNeedsPayload { enum_name: String, variant: String, expected: usize, at: Position },
+    VariantHasNoPayload { enum_name: String, variant: String, at: Position },
+    WrongVariantPayloadCount { enum_name: String, variant: String, expected: usize, found: usize, at: Position },
+    WrongBindingCount { enum_name: String, variant: String, expected: usize, found: usize, at: Position },
+    DuplicateBinding { name: String, at: Position },
     UnknownField { record_name: String, field: String, at: Position },
     MissingField { record_name: String, field: String, at: Position },
     UnknownMember { base: String, member: String, at: Position },
@@ -55,6 +63,9 @@ pub enum Refusal {
     PrintRecord { record_name: String, at: Position },
     ToStringRecord { record_name: String, at: Position },
     ExpectOnRecord { record_name: String, at: Position },
+    PrintPayloadEnum { enum_name: String, at: Position },
+    ToStringPayloadEnum { enum_name: String, at: Position },
+    ExpectOnPayloadEnum { enum_name: String, at: Position },
     MatchNonEnum { at: Position },
     MatchWrongEnum { expected: String, found: String, at: Position },
     MatchDuplicateArm { enum_name: String, variant: String, at: Position },
@@ -63,6 +74,7 @@ pub enum Refusal {
     EnumAsValue { name: String, at: Position },
     RecordAsValue { name: String, at: Position },
     VoidAsValue { name: String, at: Position },
+    ArrayMethodAsValue { method: String, at: Position },
     NonVoidAsStatement { name: String, at: Position },
     ReturnValueInVoid { at: Position },
     MissingReturnValue { at: Position },
@@ -112,6 +124,14 @@ impl Refusal {
                 "kava: refused: record `{name}` has {leaves} scalar fields, exceeding the limit of {limit} (line {}, column {})\n",
                 at.line, at.column
             ),
+            Refusal::CyclicEnum { name, at } => format!(
+                "kava: refused: enum `{name}` cannot contain itself (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::EnumTooLarge { name, leaves, limit, at } => format!(
+                "kava: refused: enum `{name}` has {leaves} scalar slots, exceeding the limit of {limit} (line {}, column {})\n",
+                at.line, at.column
+            ),
             Refusal::TooManyVariants { enum_name, at } => format!(
                 "kava: refused: enum `{enum_name}` has more than 256 variants (line {}, column {})\n",
                 at.line, at.column
@@ -124,8 +144,32 @@ impl Refusal {
                 "kava: refused: `{name}` is not a record type (line {}, column {})\n",
                 at.line, at.column
             ),
+            Refusal::NotAnEnum { name, at } => format!(
+                "kava: refused: `{name}` is not an enum type (line {}, column {})\n",
+                at.line, at.column
+            ),
             Refusal::UnknownVariant { enum_name, variant, at } => format!(
                 "kava: refused: enum `{enum_name}` has no variant `{variant}` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::VariantNeedsPayload { enum_name, variant, expected, at } => format!(
+                "kava: refused: variant `{enum_name}.{variant}` expects {expected} payload arguments (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::VariantHasNoPayload { enum_name, variant, at } => format!(
+                "kava: refused: variant `{enum_name}.{variant}` takes no payload arguments (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::WrongVariantPayloadCount { enum_name, variant, expected, found, at } => format!(
+                "kava: refused: variant `{enum_name}.{variant}` expects {expected} payload arguments, got {found} (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::WrongBindingCount { enum_name, variant, expected, found, at } => format!(
+                "kava: refused: match arm `{enum_name}.{variant}` expects {expected} bindings, got {found} (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::DuplicateBinding { name, at } => format!(
+                "kava: refused: duplicate binding `{name}` in match arm (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::UnknownField { record_name, field, at } => format!(
@@ -284,6 +328,18 @@ impl Refusal {
                 "kava: refused: `expect` does not support record `{record_name}` directly; compare its fields or use `if` (line {}, column {})\n",
                 at.line, at.column
             ),
+            Refusal::PrintPayloadEnum { enum_name, at } => format!(
+                "kava: refused: cannot print payload enum `{enum_name}` directly; match on it instead (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ToStringPayloadEnum { enum_name, at } => format!(
+                "kava: refused: cannot convert payload enum `{enum_name}` to string directly (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ExpectOnPayloadEnum { enum_name, at } => format!(
+                "kava: refused: `expect` does not support payload enum `{enum_name}` directly; use `match` or `if` (line {}, column {})\n",
+                at.line, at.column
+            ),
             Refusal::MatchNonEnum { at } => format!(
                 "kava: refused: `match` requires an enum value (line {}, column {})\n",
                 at.line, at.column
@@ -314,6 +370,10 @@ impl Refusal {
             ),
             Refusal::VoidAsValue { name, at } => format!(
                 "kava: refused: void function `{name}` gives no value (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ArrayMethodAsValue { method, at } => format!(
+                "kava: refused: array method `.{method}()` is a statement and gives no value (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::NonVoidAsStatement { name, at } => format!(

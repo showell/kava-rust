@@ -2,8 +2,8 @@ use kava_lex::{Kind, Position, Punctuation, Token, Tokens};
 use kava_vocab::{BinOp, Relation};
 
 use crate::ast::{
-    EnumDef, Expr, FuncDef, MatchArm, Param, Program, RecordDef, RecordFieldDef, Refusal,
-    ReturnType, Stmt, TopItem, TypeName, TypeSpec,
+    EnumDef, EnumVariantDef, Expr, FuncDef, MatchArm, Param, Program, RecordDef, RecordFieldDef,
+    Refusal, ReturnType, Stmt, TopItem, TypeName, TypeSpec,
 };
 
 #[derive(Copy, Clone, Eq, PartialEq)]
@@ -350,6 +350,26 @@ impl<'a> Parser<'a> {
             let at = *at;
             self.pos += 1;
             let (member, member_at) = self.expect_name("a member name")?;
+            if matches!(
+                self.peek(),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::OpenParen),
+                    ..
+                })
+            ) {
+                if let Expr::Name(enum_name, enum_at) = expr {
+                    let args = self.parse_args()?;
+                    expr = Expr::VariantCall {
+                        enum_name,
+                        enum_at,
+                        variant: member,
+                        variant_at: member_at,
+                        args,
+                        at,
+                    };
+                    continue;
+                }
+            }
             expr = Expr::Field {
                 base: Box::new(expr),
                 member,
@@ -657,7 +677,56 @@ impl<'a> Parser<'a> {
                     at: self.end_at,
                 });
             }
-            variants.push(self.expect_name("a variant name")?);
+            let (vname, vat) = self.expect_name("a variant name")?;
+            let mut fields = Vec::new();
+            if matches!(
+                self.peek(),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::OpenParen),
+                    ..
+                })
+            ) {
+                self.pos += 1;
+                if matches!(
+                    self.peek(),
+                    Some(Token {
+                        kind: Kind::Punctuation(Punctuation::CloseParen),
+                        ..
+                    })
+                ) {
+                    return Err(Refusal::EmptyVariantPayload {
+                        at: self.current_at(),
+                    });
+                }
+                loop {
+                    let ty = self.expect_type_name()?;
+                    if let Some(Token {
+                        kind: Kind::Punctuation(Punctuation::OpenBracket),
+                        at,
+                    }) = self.peek()
+                    {
+                        return Err(Refusal::ArrayFieldInEnum { at: *at });
+                    }
+                    fields.push(ty);
+                    if matches!(
+                        self.peek(),
+                        Some(Token {
+                            kind: Kind::Punctuation(Punctuation::Comma),
+                            ..
+                        })
+                    ) {
+                        self.pos += 1;
+                    } else {
+                        break;
+                    }
+                }
+                self.expect_punct(Punctuation::CloseParen, "`)`")?;
+            }
+            variants.push(EnumVariantDef {
+                name: vname,
+                name_at: vat,
+                fields,
+            });
             if matches!(
                 self.peek(),
                 Some(Token {
@@ -707,6 +776,42 @@ impl<'a> Parser<'a> {
             let (enum_name, enum_at) = self.expect_name("an enum name")?;
             self.expect_punct(Punctuation::Dot, "`.`")?;
             let (variant, variant_at) = self.expect_name("a variant name")?;
+            let mut bindings = Vec::new();
+            if matches!(
+                self.peek(),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::OpenParen),
+                    ..
+                })
+            ) {
+                self.pos += 1;
+                if matches!(
+                    self.peek(),
+                    Some(Token {
+                        kind: Kind::Punctuation(Punctuation::CloseParen),
+                        ..
+                    })
+                ) {
+                    return Err(Refusal::EmptyVariantPayload {
+                        at: self.current_at(),
+                    });
+                }
+                loop {
+                    bindings.push(self.expect_name("a binding name")?);
+                    if matches!(
+                        self.peek(),
+                        Some(Token {
+                            kind: Kind::Punctuation(Punctuation::Comma),
+                            ..
+                        })
+                    ) {
+                        self.pos += 1;
+                    } else {
+                        break;
+                    }
+                }
+                self.expect_punct(Punctuation::CloseParen, "`)`")?;
+            }
             self.expect_punct(Punctuation::FatArrow, "`=>`")?;
             let (body, _) = self.parse_block(StmtCtx::IfBody)?;
             arms.push(MatchArm {
@@ -714,6 +819,7 @@ impl<'a> Parser<'a> {
                 enum_at,
                 variant,
                 variant_at,
+                bindings,
                 body,
             });
         }

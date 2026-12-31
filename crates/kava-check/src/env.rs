@@ -122,7 +122,7 @@ impl ExprEnv<'_> {
         let pos = def
             .variants
             .iter()
-            .position(|v| v == variant)
+            .position(|v| v.name == variant)
             .ok_or_else(|| Refusal::UnknownVariant {
                 enum_name: def.name.clone(),
                 variant: variant.to_owned(),
@@ -177,6 +177,7 @@ pub(crate) fn expr_pos(expr: &parse::Expr) -> Position {
         | parse::Expr::Call { name_at: at, .. }
         | parse::Expr::Index { at, .. }
         | parse::Expr::Field { at, .. }
+        | parse::Expr::VariantCall { enum_at: at, .. }
         | parse::Expr::RecordLit { at, .. } => *at,
     }
 }

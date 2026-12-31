@@ -195,6 +195,30 @@ pub(crate) fn infer_value_type(
             }
             ResolvedField::RecordField { field_ty, .. } => Ok(Some(field_ty)),
         },
+        parse::Expr::VariantCall {
+            enum_name,
+            enum_at,
+            variant,
+            variant_at,
+            ..
+        } => {
+            if let Some(&enum_id) = env.enums.get(enum_name) {
+                let _ = env.lookup_variant(enum_id, variant, *variant_at)?;
+                return Ok(Some(ValueType::Enum(enum_id)));
+            }
+            if env.arrays.contains_key(enum_name)
+                && matches!(variant.as_str(), "push" | "pop" | "clear")
+            {
+                return Err(Refusal::ArrayMethodAsValue {
+                    method: variant.clone(),
+                    at: *variant_at,
+                });
+            }
+            Err(Refusal::NotAnEnum {
+                name: enum_name.clone(),
+                at: *enum_at,
+            })
+        }
         parse::Expr::RecordLit { name, name_at, .. } => {
             let record_id = *env.records.get(name).ok_or_else(|| Refusal::NotARecord {
                 name: name.clone(),
@@ -403,7 +427,16 @@ fn check_builtin_call(
                     });
                 }
                 ValueType::Scalar(s) => ToStringType::Scalar(s),
-                ValueType::Enum(id) => ToStringType::Enum(id),
+                ValueType::Enum(id) => {
+                    let def = env.enum_defs.get(id);
+                    if def.has_payload() {
+                        return Err(Refusal::ToStringPayloadEnum {
+                            enum_name: def.name.clone(),
+                            at: expr_pos(&args[0]),
+                        });
+                    }
+                    ToStringType::Enum(id)
+                }
             };
             Ok(ScalarExpr::ToString {
                 ty: to_str_ty,
@@ -688,6 +721,16 @@ fn check_val_ctx(
             at,
         } => match resolve_field(base, member, *member_at, env)? {
             ResolvedField::EnumVariant { enum_id, tag } => {
+                let def = env.enum_defs.get(enum_id);
+                let vdef = &def.variants[usize::from(tag)];
+                if !vdef.fields.is_empty() {
+                    return Err(Refusal::VariantNeedsPayload {
+                        enum_name: def.name.clone(),
+                        variant: vdef.name.clone(),
+                        expected: vdef.fields.len(),
+                        at: *member_at,
+                    });
+                }
                 let found = ValueType::Enum(enum_id);
                 if expected != found {
                     return Err(Refusal::TypeMismatch {
@@ -696,7 +739,11 @@ fn check_val_ctx(
                         at: expr_pos(base),
                     });
                 }
-                Ok(ScalarExpr::EnumVariant { enum_id, tag })
+                Ok(ScalarExpr::EnumVariant {
+                    enum_id,
+                    tag,
+                    payload: Vec::new(),
+                })
             }
             ResolvedField::ArrayLen(array) => {
                 let i64_ty = ValueType::Scalar(ScalarType::Int(IntegerType::I64));
@@ -742,6 +789,65 @@ fn check_val_ctx(
                 })
             }
         },
+        parse::Expr::VariantCall {
+            enum_name,
+            enum_at,
+            variant,
+            variant_at,
+            args,
+            at: _,
+        } => {
+            let Some(&enum_id) = env.enums.get(enum_name) else {
+                if env.arrays.contains_key(enum_name)
+                    && matches!(variant.as_str(), "push" | "pop" | "clear")
+                {
+                    return Err(Refusal::ArrayMethodAsValue {
+                        method: variant.clone(),
+                        at: *variant_at,
+                    });
+                }
+                return Err(Refusal::NotAnEnum {
+                    name: enum_name.clone(),
+                    at: *enum_at,
+                });
+            };
+            let tag = env.lookup_variant(enum_id, variant, *variant_at)?;
+            let found = ValueType::Enum(enum_id);
+            if expected != found {
+                return Err(Refusal::TypeMismatch {
+                    expected: env.type_name(expected),
+                    found: env.type_name(found),
+                    at: *enum_at,
+                });
+            }
+            let def = env.enum_defs.get(enum_id);
+            let vdef = &def.variants[usize::from(tag)];
+            if vdef.fields.is_empty() {
+                return Err(Refusal::VariantHasNoPayload {
+                    enum_name: def.name.clone(),
+                    variant: vdef.name.clone(),
+                    at: *variant_at,
+                });
+            }
+            if args.len() != vdef.fields.len() {
+                return Err(Refusal::WrongVariantPayloadCount {
+                    enum_name: def.name.clone(),
+                    variant: vdef.name.clone(),
+                    expected: vdef.fields.len(),
+                    found: args.len(),
+                    at: *variant_at,
+                });
+            }
+            let mut payload = Vec::with_capacity(args.len());
+            for (arg, &fty) in args.iter().zip(&vdef.fields) {
+                payload.push(check_val(arg, fty, env)?);
+            }
+            Ok(ScalarExpr::EnumVariant {
+                enum_id,
+                tag,
+                payload,
+            })
+        }
         parse::Expr::RecordLit {
             name,
             name_at,

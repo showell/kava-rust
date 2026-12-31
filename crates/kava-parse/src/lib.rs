@@ -4,8 +4,8 @@ mod ast;
 mod parser;
 
 pub use ast::{
-    EnumDef, Expr, FuncDef, MatchArm, Param, Program, RecordDef, RecordFieldDef, Refusal,
-    ReturnType, Stmt, TopItem, TypeName, TypeSpec,
+    EnumDef, EnumVariantDef, Expr, FuncDef, MatchArm, Param, Program, RecordDef, RecordFieldDef,
+    Refusal, ReturnType, Stmt, TopItem, TypeName, TypeSpec,
 };
 use kava_lex::Tokens;
 
@@ -73,6 +73,31 @@ mod tests {
         assert_eq!(program.items.len(), 3);
         assert!(matches!(&program.items[0], TopItem::Enum(e) if e.name == "Status" && e.variants.len() == 2));
         assert!(matches!(&program.items[2], TopItem::Stmt(Stmt::Match { arms, .. }) if arms.len() == 2));
+    }
+
+    #[test]
+    fn parses_payload_enums_and_refuses_empty_or_array_payloads() {
+        let src = b"enum Shape { Empty, Circle(f64), Rect(f64, f64) }\nconst s: Shape = Shape.Rect(2.0, 3.0);\nmatch (s) { Shape.Empty => { print_line(0); } Shape.Circle(r) => { print_line(r); } Shape.Rect(w, h) => { print_line(w + h); } }\n";
+        let program = run(&kava_lex::run(src).unwrap()).unwrap();
+        assert_eq!(program.items.len(), 3);
+        let TopItem::Enum(e) = &program.items[0] else {
+            panic!("expected enum");
+        };
+        assert_eq!(e.variants[0].fields.len(), 0);
+        assert_eq!(e.variants[1].fields.len(), 1);
+        assert_eq!(e.variants[2].fields.len(), 2);
+        assert!(matches!(
+            run(&kava_lex::run(b"enum Bad { A() }").unwrap()),
+            Err(Refusal::EmptyVariantPayload { .. })
+        ));
+        assert!(matches!(
+            run(&kava_lex::run(b"enum Bad { A(i64[]) }").unwrap()),
+            Err(Refusal::ArrayFieldInEnum { .. })
+        ));
+        assert!(matches!(
+            run(&kava_lex::run(b"match (s) { E.A() => { print_line(1); } }").unwrap()),
+            Err(Refusal::EmptyVariantPayload { .. })
+        ));
     }
 
     #[test]

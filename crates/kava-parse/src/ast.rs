@@ -73,6 +73,14 @@ pub enum Expr {
         member_at: Position,
         at: Position,
     },
+    VariantCall {
+        enum_name: String,
+        enum_at: Position,
+        variant: String,
+        variant_at: Position,
+        args: Vec<Expr>,
+        at: Position,
+    },
     RecordLit {
         name: String,
         name_at: Position,
@@ -100,10 +108,17 @@ pub struct FuncDef {
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
+pub struct EnumVariantDef {
+    pub name: String,
+    pub name_at: Position,
+    pub fields: Vec<TypeName>,
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
 pub struct EnumDef {
     pub name: String,
     pub name_at: Position,
-    pub variants: Vec<(String, Position)>,
+    pub variants: Vec<EnumVariantDef>,
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -126,6 +141,7 @@ pub struct MatchArm {
     pub enum_at: Position,
     pub variant: String,
     pub variant_at: Position,
+    pub bindings: Vec<(String, Position)>,
     pub body: Vec<Stmt>,
 }
 
@@ -253,6 +269,8 @@ pub enum Refusal {
     EmptyRecord { at: Position },
     EmptyRecordUpdate { at: Position },
     ArrayFieldInRecord { at: Position },
+    ArrayFieldInEnum { at: Position },
+    EmptyVariantPayload { at: Position },
     ImmutableRecordField { at: Position },
 }
 
@@ -297,6 +315,14 @@ impl Refusal {
             ),
             Refusal::ArrayFieldInRecord { at } => format!(
                 "kava: refused: array fields inside records are not supported (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ArrayFieldInEnum { at } => format!(
+                "kava: refused: array payloads inside enums are not supported (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::EmptyVariantPayload { at } => format!(
+                "kava: refused: empty variant parentheses `()` are not allowed; omit `()` for unit variants (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::ImmutableRecordField { at } => format!(

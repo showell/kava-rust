@@ -1,25 +1,50 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use kava_parse as parse;
-use kava_vocab::PrimaryMap;
+use kava_vocab::{IntegerType, PrimaryMap, ScalarType};
 
 use crate::env::{
     ensure_fresh_name, ArrayInfo, ExprEnv, Frame, FuncSig, Mutability, ParamType, VarInfo,
 };
 use crate::ir::{
-    ArrayGlobalId, ArrayParamId, ArrayRef, CheckedProgram, EnumDef, EnumId, FuncDef, FuncId,
-    GlobalId, LocalId, ParamSlot, RecordDef, RecordField, RecordId, ValueType, Var,
+    ArrayGlobalId, ArrayParamId, ArrayRef, CheckedProgram, EnumDef, EnumId, EnumVariant, FuncDef,
+    FuncId, GlobalId, LocalId, ParamSlot, RecordDef, RecordField, RecordId, ValueType, Var,
 };
 use crate::refusal::Refusal;
 use crate::stmt::{always_returns, CheckCtx, LetTracker};
 
-const MAX_RECORD_LEAVES: usize = 64;
+const MAX_AGGREGATE_LEAVES: usize = 64;
 
-fn value_leaf_count(ty: ValueType, record_leaves: &PrimaryMap<RecordId, usize>) -> usize {
-    match ty {
-        ValueType::Scalar(_) | ValueType::Enum(_) | ValueType::String => 1,
-        ValueType::Record(id) => *record_leaves.get(id),
+fn scalar_bucket(sty: ScalarType) -> usize {
+    match sty {
+        ScalarType::Int(IntegerType::U8) => 0,
+        ScalarType::Int(IntegerType::U32) => 1,
+        ScalarType::Int(IntegerType::I32) => 2,
+        ScalarType::Int(IntegerType::U64) => 3,
+        ScalarType::Int(IntegerType::I64) => 4,
+        ScalarType::F64 => 5,
     }
+}
+
+fn value_scalar_counts(
+    ty: ValueType,
+    record_counts: &PrimaryMap<RecordId, [usize; 6]>,
+    enum_counts: &PrimaryMap<EnumId, [usize; 6]>,
+) -> [usize; 6] {
+    let mut out = [0usize; 6];
+    match ty {
+        ValueType::Scalar(s) => out[scalar_bucket(s)] = 1,
+        ValueType::String => out[scalar_bucket(ScalarType::Int(IntegerType::U64))] = 1,
+        ValueType::Record(id) => out = *record_counts.get(id),
+        ValueType::Enum(id) => out = *enum_counts.get(id),
+    }
+    out
+}
+
+fn sum_counts(counts: [usize; 6]) -> usize {
+    counts
+        .into_iter()
+        .fold(0usize, |acc, n| acc.saturating_add(n))
 }
 
 pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
@@ -37,9 +62,10 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
     };
 
     let mut enum_defs: PrimaryMap<EnumId, EnumDef> = PrimaryMap::new();
+    let mut enum_counts: PrimaryMap<EnumId, [usize; 6]> = PrimaryMap::new();
     let mut enum_names: BTreeMap<String, EnumId> = BTreeMap::new();
     let mut record_defs: PrimaryMap<RecordId, RecordDef> = PrimaryMap::new();
-    let mut record_leaves: PrimaryMap<RecordId, usize> = PrimaryMap::new();
+    let mut record_counts: PrimaryMap<RecordId, [usize; 6]> = PrimaryMap::new();
     let mut record_names: BTreeMap<String, RecordId> = BTreeMap::new();
     let mut func_table: PrimaryMap<FuncId, ()> = PrimaryMap::new();
     let mut func_names: BTreeMap<String, FuncSig> = BTreeMap::new();
@@ -79,20 +105,59 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                 }
                 let mut seen = BTreeSet::new();
                 let mut variants = Vec::with_capacity(e.variants.len());
-                for (vname, vat) in &e.variants {
-                    if !seen.insert(vname.as_str()) {
+                let mut max_payload = [0usize; 6];
+                for v in &e.variants {
+                    if !seen.insert(v.name.as_str()) {
                         return Err(Refusal::DuplicateVariant {
                             enum_name: e.name.clone(),
-                            variant: vname.clone(),
-                            at: *vat,
+                            variant: v.name.clone(),
+                            at: v.name_at,
                         });
                     }
-                    variants.push(vname.clone());
+                    let mut v_fields = Vec::with_capacity(v.fields.len());
+                    let mut v_counts = [0usize; 6];
+                    for fty in &v.fields {
+                        if let parse::TypeName::Named(tname, tat) = fty {
+                            if tname == &e.name {
+                                return Err(Refusal::CyclicEnum {
+                                    name: e.name.clone(),
+                                    at: *tat,
+                                });
+                            }
+                        }
+                        let ty = env.resolve_type(fty)?;
+                        let fc = value_scalar_counts(ty, &record_counts, &enum_counts);
+                        for (dst, src) in v_counts.iter_mut().zip(fc) {
+                            *dst = dst.saturating_add(src);
+                        }
+                        v_fields.push(ty);
+                    }
+                    for (dst, src) in max_payload.iter_mut().zip(v_counts) {
+                        *dst = (*dst).max(src);
+                    }
+                    variants.push(EnumVariant {
+                        name: v.name.clone(),
+                        fields: v_fields,
+                    });
+                }
+                let mut total_counts = max_payload;
+                total_counts[scalar_bucket(ScalarType::Int(IntegerType::U8))] =
+                    total_counts[scalar_bucket(ScalarType::Int(IntegerType::U8))].saturating_add(1);
+                let leaves = sum_counts(total_counts);
+                if leaves > MAX_AGGREGATE_LEAVES {
+                    return Err(Refusal::EnumTooLarge {
+                        name: e.name.clone(),
+                        leaves,
+                        limit: MAX_AGGREGATE_LEAVES,
+                        at: e.name_at,
+                    });
                 }
                 let id = enum_defs.push(EnumDef {
                     name: e.name.clone(),
                     variants,
                 });
+                let count_id = enum_counts.push(total_counts);
+                debug_assert_eq!(id, count_id);
                 enum_names.insert(e.name.clone(), id);
             }
             parse::TopItem::Record(r) => {
@@ -114,7 +179,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                 ensure_fresh_name(&r.name, r.name_at, resolve_env, is_lib)?;
                 let mut seen = BTreeSet::new();
                 let mut fields = Vec::with_capacity(r.fields.len());
-                let mut leaves: usize = 0;
+                let mut total_counts = [0usize; 6];
                 for f in &r.fields {
                     if !seen.insert(f.name.as_str()) {
                         return Err(Refusal::DuplicateField {
@@ -132,17 +197,21 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                         }
                     }
                     let ty = resolve_env.resolve_type(&f.ty)?;
-                    leaves = leaves.saturating_add(value_leaf_count(ty, &record_leaves));
+                    let fc = value_scalar_counts(ty, &record_counts, &enum_counts);
+                    for (dst, src) in total_counts.iter_mut().zip(fc) {
+                        *dst = dst.saturating_add(src);
+                    }
                     fields.push(RecordField {
                         name: f.name.clone(),
                         ty,
                     });
                 }
-                if leaves > MAX_RECORD_LEAVES {
+                let leaves = sum_counts(total_counts);
+                if leaves > MAX_AGGREGATE_LEAVES {
                     return Err(Refusal::RecordTooLarge {
                         name: r.name.clone(),
                         leaves,
-                        limit: MAX_RECORD_LEAVES,
+                        limit: MAX_AGGREGATE_LEAVES,
                         at: r.name_at,
                     });
                 }
@@ -150,8 +219,8 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                     name: r.name.clone(),
                     fields,
                 });
-                let leaf_id = record_leaves.push(leaves);
-                debug_assert_eq!(id, leaf_id);
+                let count_id = record_counts.push(total_counts);
+                debug_assert_eq!(id, count_id);
                 record_names.insert(r.name.clone(), id);
             }
             parse::TopItem::Stmt(stmt) => {
