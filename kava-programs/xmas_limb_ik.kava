@@ -1,0 +1,373 @@
+// xmas_card/v4 core geometry: 2D/3D two-bone inverse kinematics (world/limb.mjs),
+// robot balance (world/robot_body.mjs), and analytic torso lean
+// (actors/husband/lifting_body.mjs).
+
+enum BendSide {
+  Forward,
+  Backward,
+}
+
+enum ReachMode {
+  Exact,
+  Clamped,
+}
+
+enum ReachStatus {
+  Reached,
+  Clamped,
+  OutOfReach,
+}
+
+enum BraceMode {
+  Free,
+  Braced,
+}
+
+enum LeanStatus {
+  Solved,
+  Unreachable,
+}
+
+const EPS: f64 = 0.0000000001;
+const MIN_DIST: f64 = 0.001;
+const HALF: f64 = 0.5;
+
+// world/robot_body.mjs SIZE constants (art units, 100 per metre * scale)
+const THIGH: f64 = 27.0;
+const SHIN: f64 = 27.0;
+const TORSO: f64 = 46.0;
+const TORSO_SHOULDER_DROP: f64 = 8.0;
+const UPPER_ARM: f64 = 26.0;
+const FOREARM: f64 = 26.0;
+const HIP_LEAN_SHIFT: f64 = 20.0;
+const STANDING_HIP_U: f64 = 52.0;
+
+// actors/husband/lifting_body.mjs constants (metres, SCALE = 1.3 * 1.05 = 1.365)
+const HUSBAND_SCALE: f64 = 1.365;
+const UNITS_PER_METRE: f64 = 100.0;
+const LIFT_TORSO_U: f64 = 34.0;
+const LIFT_UPPER_U: f64 = 35.0;
+const LIFT_HIP_U: f64 = 80.0;
+
+const X_IDX: i64 = 0;
+const Y_IDX: i64 = 1;
+const Z_IDX: i64 = 2;
+const END_X_IDX: i64 = 3;
+const END_Y_IDX: i64 = 4;
+const END_Z_IDX: i64 = 5;
+
+function clamp(v: f64, lo: f64, hi: f64): f64 {
+  if (v < lo) {
+    return lo;
+  }
+  if (v > hi) {
+    return hi;
+  }
+  return v;
+}
+
+function hypot2(a: f64, b: f64): f64 {
+  return sqrt(a * a + b * b);
+}
+
+function hypot3(a: f64, b: f64, c: f64): f64 {
+  return sqrt(a * a + b * b + c * c);
+}
+
+// world/limb.mjs planar(a, b, l1, l2, bend)
+// Writes [joint_x, joint_y, 0.0, end_x, end_y, 0.0] into `out`.
+function planar_ik(
+  ax: f64,
+  ay: f64,
+  bx: f64,
+  by: f64,
+  l1: f64,
+  l2: f64,
+  bend: BendSide,
+  out: f64[]
+): ReachStatus {
+  let dx: f64 = bx - ax;
+  let dy: f64 = by - ay;
+  let d: f64 = hypot2(dx, dy);
+  const longest: f64 = l1 + l2 - HALF;
+  let status: ReachStatus = ReachStatus.Reached;
+  if (d > longest) {
+    dx = (dx * longest) / d;
+    dy = (dy * longest) / d;
+    d = longest;
+    status = ReachStatus.Clamped;
+  }
+  if (d < MIN_DIST) {
+    d = MIN_DIST;
+  }
+  const cos_a: f64 = clamp((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d), -1.0, 1.0);
+  const bend_sign: f64 = bend == BendSide.Forward ? -1.0 : 1.0;
+  const th: f64 = atan2(dy, dx) + bend_sign * acos(cos_a);
+  out[X_IDX] = ax + l1 * cos(th);
+  out[Y_IDX] = ay + l1 * sin(th);
+  out[Z_IDX] = 0.0;
+  out[END_X_IDX] = ax + dx;
+  out[END_Y_IDX] = ay + dy;
+  out[END_Z_IDX] = 0.0;
+  return status;
+}
+
+// world/limb.mjs twoBone(root, end, l1, l2, hint, most?)
+// Writes [joint_x, joint_y, joint_z, end_x, end_y, end_z] into `out`.
+function two_bone_ik(
+  rx: f64,
+  ry: f64,
+  rz: f64,
+  ex: f64,
+  ey: f64,
+  ez: f64,
+  l1: f64,
+  l2: f64,
+  hx: f64,
+  hy: f64,
+  hz: f64,
+  mode: ReachMode,
+  most: f64,
+  out: f64[]
+): ReachStatus {
+  let vx: f64 = ex - rx;
+  let vy: f64 = ey - ry;
+  let vz: f64 = ez - rz;
+  let d: f64 = hypot3(vx, vy, vz);
+  let reached_x: f64 = ex;
+  let reached_y: f64 = ey;
+  let reached_z: f64 = ez;
+  let status: ReachStatus = ReachStatus.Reached;
+
+  match (mode) {
+    ReachMode.Exact => {
+      if (d > l1 + l2) {
+        return ReachStatus.OutOfReach;
+      }
+    }
+    ReachMode.Clamped => {
+      if (d > most) {
+        vx = (vx * most) / d;
+        vy = (vy * most) / d;
+        vz = (vz * most) / d;
+        d = most;
+        reached_x = rx + vx;
+        reached_y = ry + vy;
+        reached_z = rz + vz;
+        status = ReachStatus.Clamped;
+      }
+    }
+  }
+
+  const eff_d: f64 = d < MIN_DIST ? MIN_DIST : d;
+  const along: f64 = (eff_d * eff_d + l1 * l1 - l2 * l2) / (2.0 * eff_d);
+  const h_sq: f64 = l1 * l1 - along * along;
+  const h: f64 = h_sq > 0.0 ? sqrt(h_sq) : 0.0;
+  const inv_d: f64 = 1.0 / eff_d;
+  const nx: f64 = vx * inv_d;
+  const ny: f64 = vy * inv_d;
+  const nz: f64 = vz * inv_d;
+
+  // Gram-Schmidt: project hint orthogonal to chord n
+  const h_dot_n: f64 = hx * nx + hy * ny + hz * nz;
+  const qx: f64 = hx - nx * h_dot_n;
+  const qy: f64 = hy - ny * h_dot_n;
+  const qz: f64 = hz - nz * h_dot_n;
+  const q_len: f64 = hypot3(qx, qy, qz);
+  const inv_q: f64 = q_len > 0.0 ? 1.0 / q_len : 1.0;
+  const px: f64 = qx * inv_q;
+  const py: f64 = qy * inv_q;
+  const pz: f64 = qz * inv_q;
+
+  out[X_IDX] = rx + nx * along + px * h;
+  out[Y_IDX] = ry + ny * along + py * h;
+  out[Z_IDX] = rz + nz * along + pz * h;
+  out[END_X_IDX] = reached_x;
+  out[END_Y_IDX] = reached_y;
+  out[END_Z_IDX] = reached_z;
+  return status;
+}
+
+// world/robot_body.mjs hipOf & shoulderOf
+function hip_f(lean: f64, brace: BraceMode): f64 {
+  match (brace) {
+    BraceMode.Free => {
+      return -lean * HIP_LEAN_SHIFT;
+    }
+    BraceMode.Braced => {
+      return 0.0;
+    }
+  }
+}
+
+function shoulder_f(lean: f64, brace: BraceMode): f64 {
+  const d: f64 = TORSO - TORSO_SHOULDER_DROP;
+  return hip_f(lean, brace) + sin(lean) * d;
+}
+
+function shoulder_u(lean: f64, hip_u: f64): f64 {
+  const d: f64 = TORSO - TORSO_SHOULDER_DROP;
+  return hip_u + cos(lean) * d;
+}
+
+// actors/husband/lifting_body.mjs leanFor(d, y, q, hip)
+// Solves d * sin(lambda) + e * cos(lambda) = K for minimum torso lean >= 0.
+function lean_for(d: f64, y: f64, q: f64, hip: f64, out_lean: f64[]): LeanStatus {
+  const m: f64 = HUSBAND_SCALE / UNITS_PER_METRE;
+  const t_len: f64 = (LIFT_TORSO_U - TORSO_SHOULDER_DROP) * m;
+  const u_len: f64 = LIFT_UPPER_U * m;
+  const e: f64 = y - hip;
+  const k_val: f64 = (t_len * t_len + d * d + e * e + q * q - u_len * u_len) / (2.0 * t_len);
+  const rho: f64 = hypot2(d, e);
+  if (abs(k_val / rho) > 1.0) {
+    return LeanStatus.Unreachable;
+  }
+  const lam: f64 = atan2(d, e) - acos(k_val / rho);
+  out_lean[0] = lam > 0.0 ? lam : 0.0;
+  return LeanStatus.Solved;
+}
+
+// 1. Planar leg IK (standing step)
+const out: f64[] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+const leg_foot_x: f64 = 6.0;
+const leg_status: ReachStatus = planar_ik(
+  0.0,
+  -STANDING_HIP_U,
+  leg_foot_x,
+  0.0,
+  THIGH,
+  SHIN,
+  BendSide.Forward,
+  out
+);
+expect leg_status == ReachStatus.Reached;
+const thigh_len: f64 = hypot2(out[X_IDX], out[Y_IDX] + STANDING_HIP_U);
+const shin_len: f64 = hypot2(out[END_X_IDX] - out[X_IDX], out[END_Y_IDX] - out[Y_IDX]);
+expect abs(thigh_len - THIGH) < EPS;
+expect abs(shin_len - SHIN) < EPS;
+expect out[X_IDX] > 0.0;
+print_line(leg_status);
+print_line(out[X_IDX]);
+print_line(-out[Y_IDX]);
+
+// 2. Planar leg IK clamped out of reach
+const far_y: f64 = 100.0;
+const clamped_leg: ReachStatus = planar_ik(
+  0.0,
+  0.0,
+  0.0,
+  far_y,
+  THIGH,
+  SHIN,
+  BendSide.Forward,
+  out
+);
+expect clamped_leg == ReachStatus.Clamped;
+expect abs(hypot2(out[END_X_IDX], out[END_Y_IDX]) - (THIGH + SHIN - HALF)) < EPS;
+print_line(clamped_leg);
+
+// 3. 3D twoBone arm IK (exact)
+const sh_x: f64 = 12.0;
+const sh_y: f64 = 85.0;
+const sh_z: f64 = 18.0;
+const ha_x: f64 = 42.0;
+const ha_y: f64 = 60.0;
+const ha_z: f64 = 10.0;
+const hint_x: f64 = -0.5;
+const hint_y: f64 = -0.2;
+const hint_z: f64 = 1.0;
+const arm_status: ReachStatus = two_bone_ik(
+  sh_x,
+  sh_y,
+  sh_z,
+  ha_x,
+  ha_y,
+  ha_z,
+  UPPER_ARM,
+  FOREARM,
+  hint_x,
+  hint_y,
+  hint_z,
+  ReachMode.Exact,
+  UPPER_ARM + FOREARM - HALF,
+  out
+);
+expect arm_status == ReachStatus.Reached;
+const u_check: f64 = hypot3(out[X_IDX] - sh_x, out[Y_IDX] - sh_y, out[Z_IDX] - sh_z);
+const f_check: f64 = hypot3(out[END_X_IDX] - out[X_IDX], out[END_Y_IDX] - out[Y_IDX], out[END_Z_IDX] - out[Z_IDX]);
+expect abs(u_check - UPPER_ARM) < EPS;
+expect abs(f_check - FOREARM) < EPS;
+print_line(arm_status);
+print_line(out[X_IDX]);
+print_line(out[Y_IDX]);
+print_line(out[Z_IDX]);
+
+// 4. 3D twoBone out-of-reach (Exact refuses; Clamped clamps cleanly)
+const far_x: f64 = 90.0;
+const exact_miss: ReachStatus = two_bone_ik(
+  sh_x,
+  sh_y,
+  sh_z,
+  far_x,
+  sh_y,
+  sh_z,
+  UPPER_ARM,
+  FOREARM,
+  hint_x,
+  hint_y,
+  hint_z,
+  ReachMode.Exact,
+  UPPER_ARM + FOREARM - HALF,
+  out
+);
+expect exact_miss == ReachStatus.OutOfReach;
+print_line(exact_miss);
+
+const max_reach: f64 = UPPER_ARM + FOREARM - HALF;
+const clamped_arm: ReachStatus = two_bone_ik(
+  sh_x,
+  sh_y,
+  sh_z,
+  far_x,
+  sh_y,
+  sh_z,
+  UPPER_ARM,
+  FOREARM,
+  hint_x,
+  hint_y,
+  hint_z,
+  ReachMode.Clamped,
+  max_reach,
+  out
+);
+expect clamped_arm == ReachStatus.Clamped;
+const clamped_dist: f64 = hypot3(out[END_X_IDX] - sh_x, out[END_Y_IDX] - sh_y, out[END_Z_IDX] - sh_z);
+expect abs(clamped_dist - max_reach) < EPS;
+expect abs(hypot3(out[X_IDX] - sh_x, out[Y_IDX] - sh_y, out[Z_IDX] - sh_z) - UPPER_ARM) < EPS;
+expect abs(hypot3(out[END_X_IDX] - out[X_IDX], out[END_Y_IDX] - out[Y_IDX], out[END_Z_IDX] - out[Z_IDX]) - FOREARM) < EPS;
+print_line(clamped_arm);
+
+// 5. Robot balance (free vs braced) and analytic torso leanFor
+const test_lean: f64 = 0.6;
+expect hip_f(test_lean, BraceMode.Free) < 0.0;
+expect hip_f(test_lean, BraceMode.Braced) == 0.0;
+print_line(shoulder_f(test_lean, BraceMode.Free));
+print_line(shoulder_u(test_lean, STANDING_HIP_U));
+
+const lean_out: f64[] = [0.0];
+const m_scale: f64 = HUSBAND_SCALE / UNITS_PER_METRE;
+const hip_m: f64 = LIFT_HIP_U * m_scale;
+const elbow_d: f64 = 0.55;
+const elbow_y: f64 = 1.05;
+const elbow_q: f64 = 0.08;
+const lean_st: LeanStatus = lean_for(elbow_d, elbow_y, elbow_q, hip_m, lean_out);
+expect lean_st == LeanStatus.Solved;
+const lam: f64 = lean_out[0];
+const t_m: f64 = (LIFT_TORSO_U - TORSO_SHOULDER_DROP) * m_scale;
+const u_m: f64 = LIFT_UPPER_U * m_scale;
+const sh_d: f64 = t_m * sin(lam);
+const sh_y_m: f64 = hip_m + t_m * cos(lam);
+const check_u: f64 = hypot3(elbow_d - sh_d, elbow_y - sh_y_m, elbow_q);
+expect abs(check_u - u_m) < EPS;
+print_line(lean_st);
+print_line(lam);

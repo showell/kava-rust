@@ -1,0 +1,520 @@
+// xmas_card/v4 3D SAT solids & painter's cover order: world/boxes.mjs (oriented
+// 3D boxes + Separating Axis Theorem), draw/polygons.mjs (2D monotone-chain
+// convexHull), and draw/cover_order.mjs (covers + Kahn topological sortCovers).
+
+enum CoverRelation {
+  ACoversB,
+  BCoversA,
+  Neither,
+  Overlap,
+}
+
+enum SortStatus {
+  Ordered,
+  Cycle,
+}
+
+const CONTACT: f64 = 0.01;
+const TINY: f64 = 0.000000000001;
+const HUGE: f64 = 1000000000.0;
+const EPS: f64 = 0.0000000001;
+const CORNERS_PER_BOX: i64 = 8;
+const BOX_CORNER_FLOATS: i64 = 24;
+const BOX_AXIS_FLOATS: i64 = 9;
+const AXES_PER_BOX: i64 = 3;
+const TWO_I: i64 = 2;
+const THREE_I: i64 = 3;
+const FOUR_I: i64 = 4;
+
+function hypot3(a: f64, b: f64, c: f64): f64 {
+  return sqrt(a * a + b * b + c * c);
+}
+
+function dot3(ax: f64, ay: f64, az: f64, bx: f64, by: f64, bz: f64): f64 {
+  return ax * bx + ay * by + az * bz;
+}
+
+// Build an oriented 3D box at box_idx into flat arrays:
+// corners: 24 f64 per box (8 * [x, y, z])
+// axes:    9 f64 per box (3 orthonormal unit vectors, both face normals and edge dirs)
+// centers: 3 f64 per box
+function make_box(
+  box_idx: i64,
+  cx: f64,
+  cy: f64,
+  cz: f64,
+  yaw: f64,
+  hx: f64,
+  hy: f64,
+  hz: f64,
+  corners: f64[],
+  axes: f64[],
+  centers: f64[]
+): void {
+  const c: f64 = cos(yaw);
+  const s: f64 = sin(yaw);
+  // Orthonormal frame: u0 = [c, 0, -s], u1 = [0, 1, 0], u2 = [s, 0, c]
+  const u0x: f64 = c;
+  const u0y: f64 = 0.0;
+  const u0z: f64 = -s;
+  const u1x: f64 = 0.0;
+  const u1y: f64 = 1.0;
+  const u1z: f64 = 0.0;
+  const u2x: f64 = s;
+  const u2y: f64 = 0.0;
+  const u2z: f64 = c;
+
+  const cbase: i64 = box_idx * THREE_I;
+  centers[cbase] = cx;
+  centers[cbase + 1] = cy;
+  centers[cbase + 2] = cz;
+
+  const abase: i64 = box_idx * BOX_AXIS_FLOATS;
+  axes[abase] = u0x;
+  axes[abase + 1] = u0y;
+  axes[abase + 2] = u0z;
+  const a1: i64 = abase + THREE_I;
+  axes[a1] = u1x;
+  axes[a1 + 1] = u1y;
+  axes[a1 + 2] = u1z;
+  const a2: i64 = a1 + THREE_I;
+  axes[a2] = u2x;
+  axes[a2 + 1] = u2y;
+  axes[a2 + 2] = u2z;
+
+  const pbase: i64 = box_idx * BOX_CORNER_FLOATS;
+  let k: i64 = 0;
+  let si: f64 = 0.0;
+  let sj: f64 = 0.0;
+  let sk: f64 = 0.0;
+  for (const bi of range(0, TWO_I)) {
+    si = bi == 0 ? -1.0 : 1.0;
+    for (const bj of range(0, TWO_I)) {
+      sj = bj == 0 ? -1.0 : 1.0;
+      for (const bk of range(0, TWO_I)) {
+        sk = bk == 0 ? -1.0 : 1.0;
+        const off: i64 = pbase + k * THREE_I;
+        corners[off] = cx + u0x * hx * si + u1x * hy * sj + u2x * hz * sk;
+        corners[off + 1] = cy + u0y * hx * si + u1y * hy * sj + u2y * hz * sk;
+        corners[off + 2] = cz + u0z * hx * si + u1z * hy * sj + u2z * hz * sk;
+        k = k + 1;
+      }
+    }
+  }
+}
+
+function box_min_proj(corners: f64[], box_idx: i64, ax: f64, ay: f64, az: f64): f64 {
+  const base: i64 = box_idx * BOX_CORNER_FLOATS;
+  let lo: f64 = HUGE;
+  for (const i of range(0, CORNERS_PER_BOX)) {
+    const off: i64 = base + i * THREE_I;
+    const v: f64 = dot3(corners[off], corners[off + 1], corners[off + 2], ax, ay, az);
+    if (v < lo) {
+      lo = v;
+    }
+  }
+  return lo;
+}
+
+function box_max_proj(corners: f64[], box_idx: i64, ax: f64, ay: f64, az: f64): f64 {
+  const base: i64 = box_idx * BOX_CORNER_FLOATS;
+  let hi: f64 = -HUGE;
+  for (const i of range(0, CORNERS_PER_BOX)) {
+    const off: i64 = base + i * THREE_I;
+    const v: f64 = dot3(corners[off], corners[off + 1], corners[off + 2], ax, ay, az);
+    if (v > hi) {
+      hi = v;
+    }
+  }
+  return hi;
+}
+
+// Evaluate one candidate separating axis (nx, ny, nz) for boxes a and b seen from eye.
+// Accumulates into state: [planes_found, a_side, b_side].
+function try_sat_axis(
+  corners: f64[],
+  a: i64,
+  b: i64,
+  bx: f64,
+  by: f64,
+  bz: f64,
+  ex: f64,
+  ey: f64,
+  ez: f64,
+  nx: f64,
+  ny: f64,
+  nz: f64,
+  state: i64[]
+): void {
+  const l: f64 = hypot3(nx, ny, nz);
+  if (l <= TINY) {
+    return;
+  }
+  let ax: f64 = nx / l;
+  let ay: f64 = ny / l;
+  let az: f64 = nz / l;
+  if (dot3(bx, by, bz, ax, ay, az) < 0.0) {
+    ax = -ax;
+    ay = -ay;
+    az = -az;
+  }
+  const a_max: f64 = box_max_proj(corners, a, ax, ay, az);
+  const b_min: f64 = box_min_proj(corners, b, ax, ay, az);
+  let e_proj: f64 = 0.0;
+  if (b_min - a_max > -CONTACT) {
+    state[0] = state[0] + 1;
+    e_proj = dot3(ex, ey, ez, ax, ay, az);
+    if (e_proj < b_min) {
+      state[1] = 1;
+    }
+    if (e_proj > a_max) {
+      state[2] = 1;
+    }
+  }
+}
+
+// draw/cover_order.mjs covers(eye, a, b) using world/boxes.mjs separations(a, b)
+function covers_boxes(
+  corners: f64[],
+  axes: f64[],
+  centers: f64[],
+  state: i64[],
+  a: i64,
+  b: i64,
+  ex: f64,
+  ey: f64,
+  ez: f64
+): CoverRelation {
+  const ca: i64 = a * THREE_I;
+  const cb: i64 = b * THREE_I;
+  const bx: f64 = centers[cb] - centers[ca];
+  const by: f64 = centers[cb + 1] - centers[ca + 1];
+  const bz: f64 = centers[cb + 2] - centers[ca + 2];
+
+  state[0] = 0;
+  state[1] = 0;
+  state[2] = 0;
+  // 1. Center-to-center axis
+  try_sat_axis(corners, a, b, bx, by, bz, ex, ey, ez, bx, by, bz, state);
+
+  // 2. Face normals of A and B
+  const aa: i64 = a * BOX_AXIS_FLOATS;
+  const ab: i64 = b * BOX_AXIS_FLOATS;
+  for (const i of range(0, AXES_PER_BOX)) {
+    const oa: i64 = aa + i * THREE_I;
+    try_sat_axis(corners, a, b, bx, by, bz, ex, ey, ez, axes[oa], axes[oa + 1], axes[oa + 2], state);
+    const ob: i64 = ab + i * THREE_I;
+    try_sat_axis(corners, a, b, bx, by, bz, ex, ey, ez, axes[ob], axes[ob + 1], axes[ob + 2], state);
+  }
+
+  // 3. All 9 edge cross-products
+  for (const i of range(0, AXES_PER_BOX)) {
+    const oa: i64 = aa + i * THREE_I;
+    const px: f64 = axes[oa];
+    const py: f64 = axes[oa + 1];
+    const pz: f64 = axes[oa + 2];
+    for (const j of range(0, AXES_PER_BOX)) {
+      const ob: i64 = ab + j * THREE_I;
+      const qx: f64 = axes[ob];
+      const qy: f64 = axes[ob + 1];
+      const qz: f64 = axes[ob + 2];
+      const cx: f64 = py * qz - pz * qy;
+      const cy: f64 = pz * qx - px * qz;
+      const cz: f64 = px * qy - py * qx;
+      try_sat_axis(corners, a, b, bx, by, bz, ex, ey, ez, cx, cy, cz, state);
+    }
+  }
+
+  if (state[0] == 0) {
+    return CoverRelation.Overlap;
+  }
+  if (state[1] == 1 and state[2] == 1) {
+    return CoverRelation.Neither;
+  }
+  if (state[1] == 1) {
+    return CoverRelation.ACoversB;
+  }
+  return CoverRelation.BCoversA;
+}
+
+// draw/polygons.mjs convexHull (monotone chain), returns hull vertex count
+function cross2(ox: f64, oy: f64, ax: f64, ay: f64, bx: f64, by: f64): f64 {
+  return (ax - ox) * (by - oy) - (ay - oy) * (bx - ox);
+}
+
+function convex_hull_2d(
+  px: f64[],
+  py: f64[],
+  sx: f64[],
+  sy: f64[],
+  lo_x: f64[],
+  lo_y: f64[],
+  hi_x: f64[],
+  hi_y: f64[],
+  out_x: f64[],
+  out_y: f64[]
+): i64 {
+  const n: i64 = px.length;
+  for (const i of range(0, n)) {
+    sx[i] = px[i];
+    sy[i] = py[i];
+  }
+  // Insertion sort by (x, y)
+  let j: i64 = 0;
+  let kx: f64 = 0.0;
+  let ky: f64 = 0.0;
+  for (const i of range(1, n)) {
+    kx = sx[i];
+    ky = sy[i];
+    j = i - 1;
+    while (j >= 0 and (sx[j] > kx or (sx[j] == kx and sy[j] > ky))) {
+      sx[j + 1] = sx[j];
+      sy[j + 1] = sy[j];
+      j = j - 1;
+    }
+    sx[j + 1] = kx;
+    sy[j + 1] = ky;
+  }
+
+  let lo_n: i64 = 0;
+  for (const i of range(0, n)) {
+    while (lo_n >= 2 and cross2(lo_x[lo_n - 2], lo_y[lo_n - 2], lo_x[lo_n - 1], lo_y[lo_n - 1], sx[i], sy[i]) <= 0.0) {
+      lo_n = lo_n - 1;
+    }
+    lo_x[lo_n] = sx[i];
+    lo_y[lo_n] = sy[i];
+    lo_n = lo_n + 1;
+  }
+
+  let hi_n: i64 = 0;
+  let ri: i64 = n - 1;
+  while (ri >= 0) {
+    while (hi_n >= 2 and cross2(hi_x[hi_n - 2], hi_y[hi_n - 2], hi_x[hi_n - 1], hi_y[hi_n - 1], sx[ri], sy[ri]) <= 0.0) {
+      hi_n = hi_n - 1;
+    }
+    hi_x[hi_n] = sx[ri];
+    hi_y[hi_n] = sy[ri];
+    hi_n = hi_n + 1;
+    ri = ri - 1;
+  }
+
+  let total: i64 = 0;
+  for (const i of range(0, lo_n - 1)) {
+    out_x[total] = lo_x[i];
+    out_y[total] = lo_y[i];
+    total = total + 1;
+  }
+  for (const i of range(0, hi_n - 1)) {
+    out_x[total] = hi_x[i];
+    out_y[total] = hi_y[i];
+    total = total + 1;
+  }
+  return total;
+}
+
+// draw/cover_order.mjs sortCovers (Kahn topological sort, farthest-first tie break)
+// edges_u[k] -> edges_v[k] means edges_u[k] is painted BEFORE (under) edges_v[k].
+function sort_covers(
+  n: i64,
+  edges_u: i64[],
+  edges_v: i64[],
+  far: f64[],
+  indeg: i64[],
+  painted: i64[],
+  order: i64[]
+): SortStatus {
+  for (const i of range(0, n)) {
+    indeg[i] = 0;
+    painted[i] = 0;
+  }
+  for (const k of range(0, edges_u.length)) {
+    const v: i64 = edges_v[k];
+    indeg[v] = indeg[v] + 1;
+  }
+
+  let out_n: i64 = 0;
+  let best: i64 = -1;
+  let best_far: f64 = -HUGE;
+  let dst: i64 = 0;
+  for (const step of range(0, n)) {
+    best = -1;
+    best_far = -HUGE;
+    for (const i of range(0, n)) {
+      if (painted[i] == 0 and indeg[i] == 0) {
+        if (best < 0 or far[i] > best_far) {
+          best = i;
+          best_far = far[i];
+        }
+      }
+    }
+    if (best < 0) {
+      return SortStatus.Cycle;
+    }
+    painted[best] = 1;
+    order[out_n] = best;
+    out_n = out_n + 1;
+    for (const k of range(0, edges_u.length)) {
+      if (edges_u[k] == best) {
+        dst = edges_v[k];
+        indeg[dst] = indeg[dst] - 1;
+      }
+    }
+  }
+  return SortStatus.Ordered;
+}
+
+// 1. 4-box 3D scene (+ 5th colliding test box):
+//    0 = torso (behind tree), 1 = shin (behind tree), 2 = rotated tree,
+//    3 = rotated forearm (in front of tree), 4 = overlapping box (collides with tree)
+const TOTAL_BOXES: i64 = 5;
+const corners: f64[] = [];
+const axes: f64[] = [];
+const centers: f64[] = [];
+for (const i of range(0, TOTAL_BOXES * BOX_CORNER_FLOATS)) {
+  corners.push(0.0);
+}
+for (const i of range(0, TOTAL_BOXES * BOX_AXIS_FLOATS)) {
+  axes.push(0.0);
+}
+for (const i of range(0, TOTAL_BOXES * THREE_I)) {
+  centers.push(0.0);
+}
+
+const TORSO_ID: i64 = 0;
+const SHIN_ID: i64 = 1;
+const TREE_ID: i64 = 2;
+const FOREARM_ID: i64 = 3;
+const BAD_ID: i64 = 4;
+
+const torso_y: f64 = 1.2;
+const torso_z: f64 = 0.45;
+const torso_hx: f64 = 0.22;
+const torso_hy: f64 = 0.3;
+const torso_hz: f64 = 0.14;
+make_box(TORSO_ID, 0.0, torso_y, torso_z, 0.0, torso_hx, torso_hy, torso_hz, corners, axes, centers);
+
+const shin_x: f64 = 0.18;
+const shin_y: f64 = 0.35;
+const shin_z: f64 = 0.4;
+const shin_hx: f64 = 0.08;
+const shin_hy: f64 = 0.3;
+const shin_hz: f64 = 0.08;
+make_box(SHIN_ID, shin_x, shin_y, shin_z, 0.0, shin_hx, shin_hy, shin_hz, corners, axes, centers);
+
+const tree_y: f64 = 0.9;
+const tree_yaw: f64 = 0.44;
+const tree_hx: f64 = 0.45;
+const tree_hy: f64 = 0.22;
+const tree_hz: f64 = 0.18;
+make_box(TREE_ID, 0.0, tree_y, 0.0, tree_yaw, tree_hx, tree_hy, tree_hz, corners, axes, centers);
+
+const arm_x: f64 = 0.1;
+const arm_y: f64 = 1.05;
+const arm_z: f64 = -0.55;
+const arm_yaw: f64 = -0.52;
+const arm_hx: f64 = 0.22;
+const arm_hy: f64 = 0.07;
+const arm_hz: f64 = 0.07;
+make_box(FOREARM_ID, arm_x, arm_y, arm_z, arm_yaw, arm_hx, arm_hy, arm_hz, corners, axes, centers);
+
+const bad_z: f64 = 0.05;
+const bad_half: f64 = 0.15;
+make_box(BAD_ID, 0.0, tree_y, bad_z, 0.0, bad_half, bad_half, bad_half, corners, axes, centers);
+
+const eye_x: f64 = 0.0;
+const eye_y: f64 = 0.78;
+const eye_z: f64 = -5.0;
+
+const sat_state: i64[] = [0, 0, 0];
+const r_arm_tree: CoverRelation = covers_boxes(corners, axes, centers, sat_state, FOREARM_ID, TREE_ID, eye_x, eye_y, eye_z);
+const r_tree_torso: CoverRelation = covers_boxes(corners, axes, centers, sat_state, TREE_ID, TORSO_ID, eye_x, eye_y, eye_z);
+const r_tree_shin: CoverRelation = covers_boxes(corners, axes, centers, sat_state, TREE_ID, SHIN_ID, eye_x, eye_y, eye_z);
+const r_torso_shin: CoverRelation = covers_boxes(corners, axes, centers, sat_state, TORSO_ID, SHIN_ID, eye_x, eye_y, eye_z);
+const r_overlap: CoverRelation = covers_boxes(corners, axes, centers, sat_state, TREE_ID, BAD_ID, eye_x, eye_y, eye_z);
+
+expect r_arm_tree == CoverRelation.ACoversB;
+expect r_tree_torso == CoverRelation.ACoversB;
+expect r_tree_shin == CoverRelation.ACoversB;
+expect r_torso_shin == CoverRelation.Neither;
+expect r_overlap == CoverRelation.Overlap;
+print_line(r_arm_tree);
+print_line(r_tree_torso);
+print_line(r_torso_shin);
+print_line(r_overlap);
+
+// 2. Build occlusion graph for the 4 valid boxes and run Kahn sort_covers
+const edges_u: i64[] = [];
+const edges_v: i64[] = [];
+const far: f64[] = [0.0, 0.0, 0.0, 0.0];
+for (const i of range(0, FOUR_I)) {
+  const ci: i64 = i * THREE_I;
+  far[i] = hypot3(centers[ci] - eye_x, centers[ci + 1] - eye_y, centers[ci + 2] - eye_z);
+}
+let neither_count: i64 = 0;
+for (const i of range(0, FOUR_I)) {
+  for (const j of range(i + 1, FOUR_I)) {
+    const rel: CoverRelation = covers_boxes(corners, axes, centers, sat_state, i, j, eye_x, eye_y, eye_z);
+    match (rel) {
+      CoverRelation.ACoversB => {
+        edges_u.push(j);
+        edges_v.push(i);
+      }
+      CoverRelation.BCoversA => {
+        edges_u.push(i);
+        edges_v.push(j);
+      }
+      CoverRelation.Neither => {
+        neither_count = neither_count + 1;
+      }
+      CoverRelation.Overlap => {
+        expect i == -1;
+      }
+    }
+  }
+}
+expect neither_count == TWO_I;
+
+const indeg: i64[] = [0, 0, 0, 0];
+const painted: i64[] = [0, 0, 0, 0];
+const order: i64[] = [0, 0, 0, 0];
+const st: SortStatus = sort_covers(FOUR_I, edges_u, edges_v, far, indeg, painted, order);
+expect st == SortStatus.Ordered;
+// Forearm must paint last (index 3), tree right before it (index 2)!
+expect order[2] == TREE_ID;
+expect order[THREE_I] == FOREARM_ID;
+print_line(st);
+for (const i of range(0, FOUR_I)) {
+  print_line(order[i]);
+}
+
+// 3. Cycle detection in sort_covers (0 -> 1 -> 2 -> 0)
+const cyc_u: i64[] = [0, 1, 2];
+const cyc_v: i64[] = [1, 2, 0];
+const cyc_far: f64[] = [3.0, 2.0, 1.0];
+const cyc_ord: i64[] = [0, 0, 0];
+const cyc_st: SortStatus = sort_covers(THREE_I, cyc_u, cyc_v, cyc_far, indeg, painted, cyc_ord);
+expect cyc_st == SortStatus.Cycle;
+print_line(cyc_st);
+
+// 4. 2D monotone-chain convex hull (square with 2 interior points -> 4 hull corners, area = 16)
+const pt_x: f64[] = [0.0, 4.0, 4.0, 0.0, 2.0, 1.5];
+const pt_y: f64[] = [0.0, 0.0, 4.0, 4.0, 2.0, 2.5];
+const sx_buf: f64[] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+const sy_buf: f64[] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+const lo_x_buf: f64[] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+const lo_y_buf: f64[] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+const hi_x_buf: f64[] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+const hi_y_buf: f64[] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+const hull_x: f64[] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+const hull_y: f64[] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+const hull_n: i64 = convex_hull_2d(pt_x, pt_y, sx_buf, sy_buf, lo_x_buf, lo_y_buf, hi_x_buf, hi_y_buf, hull_x, hull_y);
+expect hull_n == FOUR_I;
+let twice_area: f64 = 0.0;
+for (const i of range(0, hull_n)) {
+  const nxt: i64 = (i + 1) % hull_n;
+  twice_area = twice_area + hull_x[i] * hull_y[nxt] - hull_x[nxt] * hull_y[i];
+}
+const expected_area: f64 = 16.0;
+expect abs(twice_area / 2.0 - expected_area) < EPS;
+print_line(hull_n);
+print_line(twice_area / 2.0);

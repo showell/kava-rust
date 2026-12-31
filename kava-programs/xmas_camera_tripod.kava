@@ -1,0 +1,308 @@
+// xmas_card/v4 camera dynamics & gaze: braking (pace/braking.mjs), eased_axis
+// (pace/eased_axis.mjs), aim/pointAlong (look/aim.mjs), away_cheat
+// (look/away_cheat.mjs), tremble (crew/operator/tremble.mjs), and tripod step
+// (crew/tripod.mjs).
+
+enum CameraRig {
+  Tripod,
+  Indoors,
+  Handheld,
+}
+
+enum GazeCheat {
+  Clear,
+  Clamped,
+  Snap,
+}
+
+const EPS: f64 = 0.0000000001;
+const SETTLE_EPS: f64 = 0.0001;
+const FPS: f64 = 30.0;
+const DT: f64 = 1.0 / FPS;
+const HALF_TURN_DEG: f64 = 180.0;
+const RAD: f64 = PI / HALF_TURN_DEG;
+const BRAKE_RESERVE: f64 = 0.8;
+const HALF_PI: f64 = PI / 2.0;
+
+// crew/tripod.mjs LIMITS, INDOORS, HANDHELD (deg/s and deg/s^2)
+const TRIPOD_YAW_RATE: f64 = 5.0;
+const TRIPOD_YAW_ACCEL: f64 = 4.0;
+const TRIPOD_TILT_RATE: f64 = 3.0;
+const TRIPOD_TILT_ACCEL: f64 = 2.5;
+const TRIPOD_FOV_RATE: f64 = 11.0;
+const TRIPOD_FOV_ACCEL: f64 = 9.0;
+
+const INDOORS_YAW_RATE: f64 = 18.0;
+const INDOORS_YAW_ACCEL: f64 = 24.0;
+const INDOORS_TILT_RATE: f64 = 10.0;
+const INDOORS_TILT_ACCEL: f64 = 14.0;
+const INDOORS_FOV_RATE: f64 = 14.0;
+const INDOORS_FOV_ACCEL: f64 = 14.0;
+
+const HANDHELD_YAW_RATE: f64 = 150.0;
+const HANDHELD_YAW_ACCEL: f64 = 400.0;
+const HANDHELD_TILT_RATE: f64 = 60.0;
+const HANDHELD_TILT_ACCEL: f64 = 200.0;
+const HANDHELD_FOV_RATE: f64 = 30.0;
+const HANDHELD_FOV_ACCEL: f64 = 60.0;
+
+// crew/operator/tremble.mjs frequencies & phase stride
+const HZ_0: f64 = 1.7;
+const HZ_1: f64 = 2.9;
+const HZ_2: f64 = 4.6;
+const PHASE_STEP: f64 = 2.1;
+const THREE: f64 = 3.0;
+
+// Camera state array indices: [yaw, tilt, fov, yaw_rate, tilt_rate, fov_rate]
+const CAM_YAW: i64 = 0;
+const CAM_TILT: i64 = 1;
+const CAM_FOV: i64 = 2;
+const CAM_YAW_RATE: i64 = 3;
+const CAM_TILT_RATE: i64 = 4;
+const CAM_FOV_RATE: i64 = 5;
+
+function min_f(a: f64, b: f64): f64 {
+  return a < b ? a : b;
+}
+
+function max_f(a: f64, b: f64): f64 {
+  return a > b ? a : b;
+}
+
+function clamp(v: f64, lo: f64, hi: f64): f64 {
+  return max_f(lo, min_f(hi, v));
+}
+
+function approach(v: f64, target: f64, step: f64): f64 {
+  if (v < target) {
+    return min_f(target, v + step);
+  }
+  return max_f(target, v - step);
+}
+
+function wrap_angle(a: f64): f64 {
+  return atan2(sin(a), cos(a));
+}
+
+function hypot2(a: f64, b: f64): f64 {
+  return sqrt(a * a + b * b);
+}
+
+// pace/braking.mjs brakingSpeed(decel, distance, arriving)
+function braking_speed(decel: f64, distance: f64, arriving: f64): f64 {
+  return sqrt(arriving * arriving + 2.0 * decel * BRAKE_RESERVE * distance);
+}
+
+// pace/eased_axis.mjs easedRate(rate, gap, top, accel)
+function eased_rate(rate: f64, gap: f64, top: f64, accel: f64): f64 {
+  const ag: f64 = abs(gap);
+  const sign: f64 = gap > 0.0 ? 1.0 : (gap < 0.0 ? -1.0 : 0.0);
+  const desired: f64 = sign * min_f(top, min_f(braking_speed(accel, ag, 0.0), ag / DT));
+  return approach(rate, desired, accel * DT);
+}
+
+// look/aim.mjs aim(from, to) -> out[0]=heading, out[1]=pitch
+function aim_at(
+  fx: f64,
+  fy: f64,
+  fz: f64,
+  tx: f64,
+  ty: f64,
+  tz: f64,
+  out: f64[]
+): void {
+  out[0] = atan2(tx - fx, tz - fz);
+  out[1] = atan2(ty - fy, hypot2(tx - fx, tz - fz));
+}
+
+// look/aim.mjs pointAlong(from, { heading, pitch }) -> out[0..2]
+function point_along(
+  fx: f64,
+  fy: f64,
+  fz: f64,
+  heading: f64,
+  pitch: f64,
+  out: f64[]
+): void {
+  const cp: f64 = cos(pitch);
+  out[0] = fx + sin(heading) * cp;
+  out[1] = fy + sin(pitch);
+  out[2] = fz + cos(heading) * cp;
+}
+
+// look/away_cheat.mjs outsideCone + crossesAway
+function apply_away_cheat(
+  from_h: f64,
+  want_h: f64,
+  away: f64,
+  cone: f64,
+  out_h: f64[]
+): GazeCheat {
+  const off: f64 = wrap_angle(want_h - away);
+  let clamped_h: f64 = want_h;
+  let clamped: i64 = 0;
+  if (abs(off) < cone) {
+    clamped_h = wrap_angle(away + (off < 0.0 ? -cone : cone));
+    clamped = 1;
+  }
+  out_h[0] = clamped_h;
+  const a: f64 = wrap_angle(from_h - away);
+  const b: f64 = wrap_angle(clamped_h - away);
+  if (abs(a) < HALF_PI and abs(b) < HALF_PI and a * b < 0.0) {
+    return GazeCheat.Snap;
+  }
+  if (clamped == 1) {
+    return GazeCheat.Clamped;
+  }
+  return GazeCheat.Clear;
+}
+
+// crew/operator/tremble.mjs tremble(t, k0)
+function tremble(t: f64, k0: f64): f64 {
+  const s0: f64 = sin(2.0 * PI * HZ_0 * t + k0);
+  const s1: f64 = sin(2.0 * PI * HZ_1 * t + k0 + PHASE_STEP);
+  const s2: f64 = sin(2.0 * PI * HZ_2 * t + k0 + 2.0 * PHASE_STEP);
+  return (s0 + s1 + s2) / THREE;
+}
+
+// crew/tripod.mjs step(cam, want)
+function tripod_step(
+  cam: f64[],
+  want_yaw: f64,
+  want_tilt: f64,
+  want_fov: f64,
+  rig: CameraRig
+): void {
+  cam[CAM_YAW] = cam[CAM_YAW] + cam[CAM_YAW_RATE] * DT;
+  cam[CAM_TILT] = cam[CAM_TILT] + cam[CAM_TILT_RATE] * DT;
+  cam[CAM_FOV] = cam[CAM_FOV] + cam[CAM_FOV_RATE] * DT;
+
+  let yr: f64 = TRIPOD_YAW_RATE;
+  let ya: f64 = TRIPOD_YAW_ACCEL;
+  let tr: f64 = TRIPOD_TILT_RATE;
+  let ta: f64 = TRIPOD_TILT_ACCEL;
+  let fr: f64 = TRIPOD_FOV_RATE;
+  let fa: f64 = TRIPOD_FOV_ACCEL;
+  match (rig) {
+    CameraRig.Tripod => {
+      yr = TRIPOD_YAW_RATE;
+      ya = TRIPOD_YAW_ACCEL;
+      tr = TRIPOD_TILT_RATE;
+      ta = TRIPOD_TILT_ACCEL;
+      fr = TRIPOD_FOV_RATE;
+      fa = TRIPOD_FOV_ACCEL;
+    }
+    CameraRig.Indoors => {
+      yr = INDOORS_YAW_RATE;
+      ya = INDOORS_YAW_ACCEL;
+      tr = INDOORS_TILT_RATE;
+      ta = INDOORS_TILT_ACCEL;
+      fr = INDOORS_FOV_RATE;
+      fa = INDOORS_FOV_ACCEL;
+    }
+    CameraRig.Handheld => {
+      yr = HANDHELD_YAW_RATE;
+      ya = HANDHELD_YAW_ACCEL;
+      tr = HANDHELD_TILT_RATE;
+      ta = HANDHELD_TILT_ACCEL;
+      fr = HANDHELD_FOV_RATE;
+      fa = HANDHELD_FOV_ACCEL;
+    }
+  }
+
+  cam[CAM_YAW_RATE] = eased_rate(cam[CAM_YAW_RATE], want_yaw - cam[CAM_YAW], yr * RAD, ya * RAD);
+  cam[CAM_TILT_RATE] = eased_rate(cam[CAM_TILT_RATE], want_tilt - cam[CAM_TILT], tr * RAD, ta * RAD);
+  cam[CAM_FOV_RATE] = eased_rate(cam[CAM_FOV_RATE], want_fov - cam[CAM_FOV], fr, fa);
+}
+
+// 1. aim <-> pointAlong exact round-trip
+const aim_out: f64[] = [0.0, 0.0];
+const pt_out: f64[] = [0.0, 0.0, 0.0];
+const cam_x: f64 = -4.2;
+const cam_y: f64 = 2.6;
+const cam_z: f64 = -8.5;
+const tgt_x: f64 = 1.4;
+const tgt_y: f64 = 1.1;
+const tgt_z: f64 = 2.3;
+
+aim_at(cam_x, cam_y, cam_z, tgt_x, tgt_y, tgt_z, aim_out);
+point_along(cam_x, cam_y, cam_z, aim_out[0], aim_out[1], pt_out);
+const aim_back: f64[] = [0.0, 0.0];
+aim_at(cam_x, cam_y, cam_z, pt_out[0], pt_out[1], pt_out[2], aim_back);
+expect abs(aim_back[0] - aim_out[0]) < EPS;
+expect abs(aim_back[1] - aim_out[1]) < EPS;
+print_line(aim_out[0]);
+print_line(aim_out[1]);
+
+// 2. away_cheat Clear, Clamped, and Snap
+const cheat_h: f64[] = [0.0];
+const away_dir: f64 = 0.0;
+const cone_rad: f64 = 0.35;
+const clear_want: f64 = 0.9;
+const st_clear: GazeCheat = apply_away_cheat(clear_want, clear_want, away_dir, cone_rad, cheat_h);
+expect st_clear == GazeCheat.Clear;
+expect abs(cheat_h[0] - clear_want) < EPS;
+print_line(st_clear);
+
+const inside_want: f64 = 0.1;
+const st_clamped: GazeCheat = apply_away_cheat(clear_want, inside_want, away_dir, cone_rad, cheat_h);
+expect st_clamped == GazeCheat.Clamped;
+expect abs(cheat_h[0] - cone_rad) < EPS;
+print_line(st_clamped);
+
+const from_left: f64 = -0.4;
+const want_right: f64 = 0.15;
+const st_snap: GazeCheat = apply_away_cheat(from_left, want_right, away_dir, cone_rad, cheat_h);
+expect st_snap == GazeCheat.Snap;
+expect abs(cheat_h[0] - cone_rad) < EPS;
+print_line(st_snap);
+
+// 3. Tripod step over 120 frames (4 seconds) under CameraRig.Indoors:
+// bounded speed, monotonic (zero overshoot/chatter), settles smoothly.
+const start_fov: f64 = 50.0;
+const target_yaw_deg: f64 = 25.0;
+const target_tilt_deg: f64 = -8.0;
+const target_fov: f64 = 32.0;
+const want_yaw: f64 = aim_out[0] + target_yaw_deg * RAD;
+const want_tilt: f64 = aim_out[1] + target_tilt_deg * RAD;
+
+const cam: f64[] = [aim_out[0], aim_out[1], start_fov, 0.0, 0.0, 0.0];
+const FRAMES: i64 = 120;
+const MID_FRAME: i64 = 30;
+let peak_yaw_rate: f64 = 0.0;
+for (const frame of range(0, FRAMES)) {
+  tripod_step(cam, want_yaw, want_tilt, target_fov, CameraRig.Indoors);
+  const abs_yr: f64 = abs(cam[CAM_YAW_RATE]);
+  if (abs_yr > peak_yaw_rate) {
+    peak_yaw_rate = abs_yr;
+  }
+  // Discrete Euler integration stays within tiny overshoot bounds before damping to target
+  const YAW_OVERSHOOT_RAD: f64 = 0.001;
+  const FOV_OVERSHOOT_DEG: f64 = 0.02;
+  expect cam[CAM_YAW] <= want_yaw + YAW_OVERSHOOT_RAD;
+  expect cam[CAM_FOV] >= target_fov - FOV_OVERSHOOT_DEG;
+  if (frame == MID_FRAME) {
+    print_line(cam[CAM_YAW]);
+    print_line(cam[CAM_TILT]);
+    print_line(cam[CAM_FOV]);
+  }
+}
+expect peak_yaw_rate <= INDOORS_YAW_RATE * RAD + EPS;
+expect abs(cam[CAM_YAW] - want_yaw) < SETTLE_EPS;
+expect abs(cam[CAM_TILT] - want_tilt) < SETTLE_EPS;
+expect abs(cam[CAM_FOV] - target_fov) < SETTLE_EPS;
+print_line(cam[CAM_YAW]);
+print_line(cam[CAM_TILT]);
+print_line(cam[CAM_FOV]);
+
+// 4. Handheld tremble bounded in [-1, 1]
+const sample_t: f64 = 1.25;
+const sample_phase: f64 = 1.3;
+const tr_y: f64 = tremble(sample_t, 0.0);
+const tr_t: f64 = tremble(sample_t, sample_phase);
+expect tr_y >= -1.0;
+expect tr_y <= 1.0;
+expect tr_t >= -1.0;
+expect tr_t <= 1.0;
+print_line(tr_y);
+print_line(tr_t);

@@ -1,0 +1,566 @@
+// xmas_card/v4 3D robot wireframe showcase: combines robot_body, spine, limb
+// (2D planar legs + 3D twoBone arms), robot_walk, pinhole camera projection,
+// and toward_camera limb shading onto a 400x400 canvas.
+
+enum SpineEnd {
+  Hind,
+  Front,
+}
+
+const CANVAS_W: f64 = 400.0;
+const CANVAS_H: f64 = 400.0;
+const FOV_DEG: f64 = 38.0;
+const FULL_FOV_DIV: f64 = 360.0;
+const NEAR: f64 = 0.2;
+const HALF: f64 = 0.5;
+const MIN_DIST: f64 = 0.001;
+const THREE: f64 = 3.0;
+const IDX_3: i64 = 3;
+const IDX_4: i64 = 4;
+const IDX_5: i64 = 5;
+const TWO_I: i64 = 2;
+
+// Robot dimensions in art units (world/robot_body.mjs SIZE, scale k = 1.365)
+const SCALE_M: f64 = 0.01365;
+const THIGH: f64 = 27.0;
+const SHIN: f64 = 27.0;
+const TORSO: f64 = 46.0;
+const TORSO_W: f64 = 32.0;
+const TORSO_D: f64 = 20.0;
+const TORSO_BASE_DROP: f64 = 4.0;
+const TORSO_SH_DROP: f64 = 8.0;
+const NECK: f64 = 5.0;
+const HEAD_W: f64 = 30.0;
+const HEAD_H: f64 = 26.0;
+const HEAD_D: f64 = 24.0;
+const UPPER_ARM: f64 = 26.0;
+const FOREARM: f64 = 26.0;
+const SHOULDER_S: f64 = 18.0;
+const HIP_SPREAD: f64 = 8.0;
+const FOOT_LEN: f64 = 14.0;
+const ANTENNA_H: f64 = 12.0;
+const STRIDE: f64 = 26.0;
+const LIFT: f64 = 7.0;
+const BOB_AMP: f64 = 2.5;
+const HIP_LEAN_SHIFT: f64 = 20.0;
+const STANDING_HIP: f64 = 52.0;
+
+// Colors & stroke widths
+const BG_COLOR: string = "#eef4f8";
+const GRID_COLOR: string = "#cad8e4";
+const FAR_LIMB_COLOR: string = "#3d556e";
+const NEAR_LIMB_COLOR: string = "#5a8ec4";
+const BODY_TRIM: string = "#1f2e3d";
+const ANTENNA_GOLD: string = "#e8b422";
+const EYE_COLOR: string = "#1c2430";
+const GRID_W: f64 = 1.0;
+const BOX_W: f64 = 2.5;
+const LIMB_W: f64 = 6.0;
+const FOOT_W: f64 = 5.0;
+const EYE_W: f64 = 3.5;
+
+// Camera layout indices (15 f64s)
+const CX: i64 = 0;
+const CY: i64 = 1;
+const CZ: i64 = 2;
+const FX: i64 = 3;
+const FY: i64 = 4;
+const FZ: i64 = 5;
+const RX: i64 = 6;
+const RY: i64 = 7;
+const RZ: i64 = 8;
+const UX: i64 = 9;
+const UY: i64 = 10;
+const UZ: i64 = 11;
+const FOCAL: i64 = 12;
+const WIDTH: i64 = 13;
+const HEIGHT: i64 = 14;
+
+function clamp(v: f64, lo: f64, hi: f64): f64 {
+  if (v < lo) {
+    return lo;
+  }
+  if (v > hi) {
+    return hi;
+  }
+  return v;
+}
+
+function hypot2(a: f64, b: f64): f64 {
+  return sqrt(a * a + b * b);
+}
+
+function hypot3(a: f64, b: f64, c: f64): f64 {
+  return sqrt(a * a + b * b + c * c);
+}
+
+function dot3(ax: f64, ay: f64, az: f64, bx: f64, by: f64, bz: f64): f64 {
+  return ax * bx + ay * by + az * bz;
+}
+
+function smoothstep(u: f64): f64 {
+  return u * u * (THREE - 2.0 * u);
+}
+
+function frac_pos(x: f64): f64 {
+  const tr: i64 = truncate_to_i64(x);
+  let f: f64 = x - to_f64(tr);
+  if (f < 0.0) {
+    f = f + 1.0;
+  }
+  if (f >= 1.0) {
+    f = f - 1.0;
+  }
+  return f;
+}
+
+function build_camera(
+  cx: f64,
+  cy: f64,
+  cz: f64,
+  ax: f64,
+  ay: f64,
+  az: f64,
+  cam: f64[]
+): void {
+  const dfx: f64 = ax - cx;
+  const dfy: f64 = ay - cy;
+  const dfz: f64 = az - cz;
+  const fn: f64 = hypot3(dfx, dfy, dfz);
+  const fx: f64 = dfx / fn;
+  const fy: f64 = dfy / fn;
+  const fz: f64 = dfz / fn;
+  const rn_raw: f64 = hypot2(fz, -fx);
+  const rn: f64 = rn_raw > 0.0 ? rn_raw : 1.0;
+  const rx: f64 = fz / rn;
+  const rz: f64 = -fx / rn;
+  const ux: f64 = fy * rz;
+  const uy: f64 = fz * rx - fx * rz;
+  const uz: f64 = -fy * rx;
+  cam[CX] = cx;
+  cam[CY] = cy;
+  cam[CZ] = cz;
+  cam[FX] = fx;
+  cam[FY] = fy;
+  cam[FZ] = fz;
+  cam[RX] = rx;
+  cam[RY] = 0.0;
+  cam[RZ] = rz;
+  cam[UX] = ux;
+  cam[UY] = uy;
+  cam[UZ] = uz;
+  const half_fov: f64 = (FOV_DEG * PI) / FULL_FOV_DIV;
+  cam[FOCAL] = (CANVAS_W / 2.0) / (sin(half_fov) / cos(half_fov));
+  cam[WIDTH] = CANVAS_W;
+  cam[HEIGHT] = CANVAS_H;
+}
+
+// Draw a 3D world segment projected onto the canvas
+function draw_seg_3d(
+  cam: f64[],
+  x1: f64,
+  y1: f64,
+  z1: f64,
+  x2: f64,
+  y2: f64,
+  z2: f64
+): void {
+  const d1x: f64 = x1 - cam[CX];
+  const d1y: f64 = y1 - cam[CY];
+  const d1z: f64 = z1 - cam[CZ];
+  const zc1: f64 = dot3(d1x, d1y, d1z, cam[FX], cam[FY], cam[FZ]);
+  const d2x: f64 = x2 - cam[CX];
+  const d2y: f64 = y2 - cam[CY];
+  const d2z: f64 = z2 - cam[CZ];
+  const zc2: f64 = dot3(d2x, d2y, d2z, cam[FX], cam[FY], cam[FZ]);
+  if (zc1 <= NEAR or zc2 <= NEAR) {
+    return;
+  }
+  const sx1: f64 = cam[WIDTH] / 2.0 + (cam[FOCAL] * dot3(d1x, d1y, d1z, cam[RX], cam[RY], cam[RZ])) / zc1;
+  const sy1: f64 = cam[HEIGHT] / 2.0 - (cam[FOCAL] * dot3(d1x, d1y, d1z, cam[UX], cam[UY], cam[UZ])) / zc1;
+  const sx2: f64 = cam[WIDTH] / 2.0 + (cam[FOCAL] * dot3(d2x, d2y, d2z, cam[RX], cam[RY], cam[RZ])) / zc2;
+  const sy2: f64 = cam[HEIGHT] / 2.0 - (cam[FOCAL] * dot3(d2x, d2y, d2z, cam[UX], cam[UY], cam[UZ])) / zc2;
+  line(sx1, sy1, sx2, sy2);
+}
+
+// Convert robot art units [f, u, s] into world [x, y, z] via world/spine.mjs
+function robot_world(
+  heading: f64,
+  twist: f64,
+  hip_f: f64,
+  f: f64,
+  u: f64,
+  s: f64,
+  end: SpineEnd,
+  out: f64[]
+): void {
+  const fm: f64 = f * SCALE_M;
+  const um: f64 = u * SCALE_M;
+  const sm: f64 = s * SCALE_M;
+  const spine_m: f64 = hip_f * SCALE_M;
+  let fw_x: f64 = sin(heading);
+  let fw_z: f64 = cos(heading);
+  if (end == SpineEnd.Hind or twist == 0.0) {
+    out[0] = fw_x * fm + fw_z * sm;
+    out[1] = um;
+    out[2] = fw_z * fm - fw_x * sm;
+    return;
+  }
+  const jx: f64 = fw_x * spine_m;
+  const jz: f64 = fw_z * spine_m;
+  const t: f64 = heading + twist;
+  fw_x = sin(t);
+  fw_z = cos(t);
+  const g: f64 = fm - spine_m;
+  out[0] = jx + fw_x * g + fw_z * sm;
+  out[1] = um;
+  out[2] = jz + fw_z * g - fw_x * sm;
+}
+
+// Torso local [f, u, s] -> world [x, y, z]
+function torso_world(
+  heading: f64,
+  twist: f64,
+  hip_f: f64,
+  hip_u: f64,
+  lean: f64,
+  f: f64,
+  u: f64,
+  s: f64,
+  out: f64[]
+): void {
+  const up_f: f64 = sin(lean);
+  const up_u: f64 = cos(lean);
+  const fore_f: f64 = cos(lean);
+  const fore_u: f64 = -sin(lean);
+  const base_f: f64 = hip_f - up_f * TORSO_BASE_DROP;
+  const base_u: f64 = hip_u - up_u * TORSO_BASE_DROP;
+  robot_world(heading, twist, hip_f, base_f + fore_f * f + up_f * u, base_u + fore_u * f + up_u * u, s, SpineEnd.Front, out);
+}
+
+// Head local [f, u, s] -> world [x, y, z]
+function head_world(
+  heading: f64,
+  twist: f64,
+  hip_f: f64,
+  hip_u: f64,
+  lean: f64,
+  head_turn: f64,
+  head_tilt: f64,
+  f: f64,
+  u: f64,
+  s: f64,
+  out: f64[]
+): void {
+  const neck_d: f64 = TORSO + NECK;
+  const neck_f: f64 = hip_f + sin(lean) * neck_d;
+  const neck_u: f64 = hip_u + cos(lean) * neck_d;
+  const tip: f64 = lean * HALF + head_tilt;
+  const hf: f64 = cos(tip) * f + sin(tip) * u;
+  const hu: f64 = -sin(tip) * f + cos(tip) * u;
+  const ct: f64 = cos(head_turn);
+  const st: f64 = sin(head_turn);
+  robot_world(heading, twist, hip_f, neck_f + hf * ct - s * st, neck_u + hu, hf * st + s * ct, SpineEnd.Front, out);
+}
+
+// Draw 12 wireframe edges of a box whose 8 corners sit in `bx/by/bz`
+// Bit order: 0=(-,-,-), 1=(-,-,+), 2=(-,+,-), 3=(-,+,+), 4=(+,-,-), 5=(+,-,+), 6=(+,+,-), 7=(+,+,+)
+function draw_box_wireframe(
+  cam: f64[],
+  bx: f64[],
+  by: f64[],
+  bz: f64[],
+  e0: i64[],
+  e1: i64[]
+): void {
+  for (const i of range(0, e0.length)) {
+    const a: i64 = e0[i];
+    const b: i64 = e1[i];
+    draw_seg_3d(cam, bx[a], by[a], bz[a], bx[b], by[b], bz[b]);
+  }
+}
+
+// 2D planar leg IK -> out[0]=knee_f, out[1]=knee_u
+function solve_knee(hip_f: f64, hip_u: f64, foot_dx: f64, foot_lift: f64, out: f64[]): void {
+  let dx: f64 = foot_dx - hip_f;
+  let dy: f64 = -foot_lift - (-hip_u);
+  let d: f64 = hypot2(dx, dy);
+  const longest: f64 = THIGH + SHIN - HALF;
+  if (d > longest) {
+    dx = (dx * longest) / d;
+    dy = (dy * longest) / d;
+    d = longest;
+  }
+  if (d < MIN_DIST) {
+    d = MIN_DIST;
+  }
+  const cos_a: f64 = clamp((THIGH * THIGH + d * d - SHIN * SHIN) / (2.0 * THIGH * d), -1.0, 1.0);
+  const th: f64 = atan2(dy, dx) - acos(cos_a);
+  out[0] = hip_f + THIGH * cos(th);
+  out[1] = -(-hip_u + THIGH * sin(th));
+}
+
+// 3D twoBone arm IK -> out[0..2]=elbow, out[3..5]=reached_hand
+function solve_arm(
+  sf: f64,
+  su: f64,
+  ss: f64,
+  hf: f64,
+  hu: f64,
+  hs: f64,
+  hint_f: f64,
+  hint_u: f64,
+  hint_s: f64,
+  out: f64[]
+): void {
+  let vf: f64 = hf - sf;
+  let vu: f64 = hu - su;
+  let vs: f64 = hs - ss;
+  let d: f64 = hypot3(vf, vu, vs);
+  const most: f64 = UPPER_ARM + FOREARM - HALF;
+  let rf: f64 = hf;
+  let ru: f64 = hu;
+  let rs: f64 = hs;
+  if (d > most) {
+    vf = (vf * most) / d;
+    vu = (vu * most) / d;
+    vs = (vs * most) / d;
+    d = most;
+    rf = sf + vf;
+    ru = su + vu;
+    rs = ss + vs;
+  }
+  const ed: f64 = d < MIN_DIST ? MIN_DIST : d;
+  const along: f64 = (ed * ed + UPPER_ARM * UPPER_ARM - FOREARM * FOREARM) / (2.0 * ed);
+  const h_sq: f64 = UPPER_ARM * UPPER_ARM - along * along;
+  const h: f64 = h_sq > 0.0 ? sqrt(h_sq) : 0.0;
+  const nf: f64 = vf / ed;
+  const nu: f64 = vu / ed;
+  const ns: f64 = vs / ed;
+  const hd: f64 = hint_f * nf + hint_u * nu + hint_s * ns;
+  const qf: f64 = hint_f - nf * hd;
+  const qu: f64 = hint_u - nu * hd;
+  const qs: f64 = hint_s - ns * hd;
+  const ql: f64 = hypot3(qf, qu, qs);
+  const inv_q: f64 = ql > 0.0 ? 1.0 / ql : 1.0;
+  out[0] = sf + nf * along + qf * inv_q * h;
+  out[1] = su + nu * along + qu * inv_q * h;
+  out[2] = ss + ns * along + qs * inv_q * h;
+  out[IDX_3] = rf;
+  out[IDX_4] = ru;
+  out[IDX_5] = rs;
+}
+
+// 1. Setup camera & draw winter background + projected ground grid
+background(BG_COLOR);
+const cam: f64[] = [
+  0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+];
+const cam_x: f64 = -1.75;
+const cam_y: f64 = 1.45;
+const cam_z: f64 = -3.6;
+const aim_y: f64 = 0.95;
+build_camera(cam_x, cam_y, cam_z, 0.0, aim_y, 0.0, cam);
+
+stroke(GRID_COLOR, GRID_W);
+const GRID_HALF: i64 = 4;
+const GRID_STEP: f64 = 0.5;
+const GRID_EXTENT: f64 = 2.0;
+for (const i of range(-GRID_HALF, GRID_HALF + 1)) {
+  const g: f64 = to_f64(i) * GRID_STEP;
+  draw_seg_3d(cam, g, 0.0, -GRID_EXTENT, g, 0.0, GRID_EXTENT);
+  draw_seg_3d(cam, -GRID_EXTENT, 0.0, g, GRID_EXTENT, 0.0, g);
+}
+
+// 2. Mid-stride waving pose
+const heading: f64 = 2.65;
+const lean: f64 = 0.08;
+const twist: f64 = -0.15;
+const head_turn: f64 = 0.18;
+const head_tilt: f64 = -0.05;
+const walk_along: f64 = 18.0;
+const cycle: f64 = walk_along / (2.0 * STRIDE);
+const c_l: f64 = frac_pos(cycle);
+const c_r: f64 = frac_pos(cycle + HALF);
+const u_l: f64 = c_l >= HALF ? (c_l - HALF) / HALF : 0.0;
+const u_r: f64 = c_r >= HALF ? (c_r - HALF) / HALF : 0.0;
+const left_dx: f64 = c_l < HALF ? STRIDE * HALF - (c_l / HALF) * STRIDE : -STRIDE * HALF + smoothstep(u_l) * STRIDE;
+const left_lift: f64 = c_l < HALF ? 0.0 : sin(u_l * PI) * LIFT;
+const right_dx: f64 = c_r < HALF ? STRIDE * HALF - (c_r / HALF) * STRIDE : -STRIDE * HALF + smoothstep(u_r) * STRIDE;
+const right_lift: f64 = c_r < HALF ? 0.0 : sin(u_r * PI) * LIFT;
+const bob: f64 = -BOB_AMP * abs(cos(c_l * 2.0 * PI));
+
+const hip_f: f64 = -lean * HIP_LEAN_SHIFT;
+const hip_u: f64 = STANDING_HIP + bob;
+const sh_d: f64 = TORSO - TORSO_SH_DROP;
+const sh_f: f64 = hip_f + sin(lean) * sh_d;
+const sh_u: f64 = hip_u + cos(lean) * sh_d;
+
+// Determine which side faces camera via right-side normal dot view
+const p0: f64[] = [0.0, 0.0, 0.0];
+const p1: f64[] = [0.0, 0.0, 0.0];
+const p2: f64[] = [0.0, 0.0, 0.0];
+const p3: f64[] = [0.0, 0.0, 0.0];
+const p4: f64[] = [0.0, 0.0, 0.0];
+torso_world(heading, twist, hip_f, hip_u, lean, 0.0, TORSO * HALF, 0.0, p0);
+torso_world(heading, twist, hip_f, hip_u, lean, 0.0, TORSO * HALF, 1.0, p1);
+const right_nx: f64 = p1[0] - p0[0];
+const right_ny: f64 = p1[1] - p0[1];
+const right_nz: f64 = p1[2] - p0[2];
+const right_dot: f64 = dot3(right_nx, right_ny, right_nz, cam_x - p0[0], cam_y - p0[1], cam_z - p0[2]);
+const left_color: string = right_dot > 0.0 ? FAR_LIMB_COLOR : NEAR_LIMB_COLOR;
+const right_color: string = right_dot > 0.0 ? NEAR_LIMB_COLOR : FAR_LIMB_COLOR;
+
+// 3. Legs (2D planar IK)
+const knee_out: f64[] = [0.0, 0.0];
+const KNEE_SPREAD: f64 = 1.1;
+
+// Left leg (side = -1)
+stroke(left_color, LIMB_W);
+solve_knee(hip_f, hip_u, left_dx, left_lift, knee_out);
+robot_world(heading, twist, hip_f, hip_f, hip_u, -HIP_SPREAD, SpineEnd.Hind, p0);
+robot_world(heading, twist, hip_f, knee_out[0], knee_out[1], -HIP_SPREAD * KNEE_SPREAD, SpineEnd.Hind, p1);
+robot_world(heading, twist, hip_f, left_dx, left_lift, -(HIP_SPREAD + 1.0), SpineEnd.Hind, p2);
+draw_seg_3d(cam, p0[0], p0[1], p0[2], p1[0], p1[1], p1[2]);
+draw_seg_3d(cam, p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]);
+stroke(BODY_TRIM, FOOT_W);
+robot_world(heading, twist, hip_f, left_dx - FOOT_LEN * HALF, left_lift, -(HIP_SPREAD + 1.0), SpineEnd.Hind, p3);
+robot_world(heading, twist, hip_f, left_dx + FOOT_LEN * HALF, left_lift, -(HIP_SPREAD + 1.0), SpineEnd.Hind, p4);
+draw_seg_3d(cam, p3[0], p3[1], p3[2], p4[0], p4[1], p4[2]);
+
+// Right leg (side = +1)
+stroke(right_color, LIMB_W);
+solve_knee(hip_f, hip_u, right_dx, right_lift, knee_out);
+robot_world(heading, twist, hip_f, hip_f, hip_u, HIP_SPREAD, SpineEnd.Hind, p0);
+robot_world(heading, twist, hip_f, knee_out[0], knee_out[1], HIP_SPREAD * KNEE_SPREAD, SpineEnd.Hind, p1);
+robot_world(heading, twist, hip_f, right_dx, right_lift, HIP_SPREAD + 1.0, SpineEnd.Hind, p2);
+draw_seg_3d(cam, p0[0], p0[1], p0[2], p1[0], p1[1], p1[2]);
+draw_seg_3d(cam, p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]);
+stroke(BODY_TRIM, FOOT_W);
+robot_world(heading, twist, hip_f, right_dx - FOOT_LEN * HALF, right_lift, HIP_SPREAD + 1.0, SpineEnd.Hind, p3);
+robot_world(heading, twist, hip_f, right_dx + FOOT_LEN * HALF, right_lift, HIP_SPREAD + 1.0, SpineEnd.Hind, p4);
+draw_seg_3d(cam, p3[0], p3[1], p3[2], p4[0], p4[1], p4[2]);
+
+// 4. Torso 3D wireframe box
+const bx: f64[] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+const by: f64[] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+const bz: f64[] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+const torso_h: f64 = TORSO + TORSO_BASE_DROP;
+let k: i64 = 0;
+let sf_v: f64 = 0.0;
+let su_v: f64 = 0.0;
+let ss_v: f64 = 0.0;
+for (const fi of range(0, TWO_I)) {
+  sf_v = fi == 0 ? -TORSO_D * HALF : TORSO_D * HALF;
+  for (const ui of range(0, TWO_I)) {
+    su_v = ui == 0 ? 0.0 : torso_h;
+    for (const si of range(0, TWO_I)) {
+      ss_v = si == 0 ? -TORSO_W * HALF : TORSO_W * HALF;
+      torso_world(heading, twist, hip_f, hip_u, lean, sf_v, su_v, ss_v, p0);
+      bx[k] = p0[0];
+      by[k] = p0[1];
+      bz[k] = p0[2];
+      k = k + 1;
+    }
+  }
+}
+const box_e0: i64[] = [0, 2, 4, 6, 0, 1, 4, 5, 0, 1, 2, 3];
+const box_e1: i64[] = [1, 3, 5, 7, 2, 3, 6, 7, 4, 5, 6, 7];
+stroke(BODY_TRIM, BOX_W);
+draw_box_wireframe(cam, bx, by, bz, box_e0, box_e1);
+
+// 5. Head 3D wireframe box + neck + antenna + proud eyes
+head_world(heading, twist, hip_f, hip_u, lean, head_turn, head_tilt, 0.0, 0.0, 0.0, p0);
+head_world(heading, twist, hip_f, hip_u, lean, head_turn, head_tilt, 0.0, NECK, 0.0, p1);
+draw_seg_3d(cam, p0[0], p0[1], p0[2], p1[0], p1[1], p1[2]);
+
+k = 0;
+for (const fi of range(0, TWO_I)) {
+  sf_v = fi == 0 ? -HEAD_D * HALF : HEAD_D * HALF;
+  for (const ui of range(0, TWO_I)) {
+    su_v = ui == 0 ? NECK : NECK + HEAD_H;
+    for (const si of range(0, TWO_I)) {
+      ss_v = si == 0 ? -HEAD_W * HALF : HEAD_W * HALF;
+      head_world(heading, twist, hip_f, hip_u, lean, head_turn, head_tilt, sf_v, su_v, ss_v, p0);
+      bx[k] = p0[0];
+      by[k] = p0[1];
+      bz[k] = p0[2];
+      k = k + 1;
+    }
+  }
+}
+draw_box_wireframe(cam, bx, by, bz, box_e0, box_e1);
+
+// Antenna
+const ANT_TOP_F: f64 = -4.0;
+const ANT_BASE_F: f64 = -2.0;
+stroke(ANTENNA_GOLD, BOX_W);
+head_world(heading, twist, hip_f, hip_u, lean, head_turn, head_tilt, ANT_BASE_F, NECK + HEAD_H, 0.0, p0);
+head_world(heading, twist, hip_f, hip_u, lean, head_turn, head_tilt, ANT_TOP_F, NECK + HEAD_H + ANTENNA_H, 0.0, p1);
+draw_seg_3d(cam, p0[0], p0[1], p0[2], p1[0], p1[1], p1[2]);
+
+// Eyes on front face
+const EYE_U: f64 = 15.0;
+const EYE_S: f64 = 7.0;
+const EYE_HALF: f64 = 2.5;
+const EYE_F: f64 = HEAD_D * HALF + 2.0;
+stroke(EYE_COLOR, EYE_W);
+head_world(heading, twist, hip_f, hip_u, lean, head_turn, head_tilt, EYE_F, NECK + EYE_U - EYE_HALF, -EYE_S, p0);
+head_world(heading, twist, hip_f, hip_u, lean, head_turn, head_tilt, EYE_F, NECK + EYE_U + EYE_HALF, -EYE_S, p1);
+draw_seg_3d(cam, p0[0], p0[1], p0[2], p1[0], p1[1], p1[2]);
+head_world(heading, twist, hip_f, hip_u, lean, head_turn, head_tilt, EYE_F, NECK + EYE_U - EYE_HALF, EYE_S, p0);
+head_world(heading, twist, hip_f, hip_u, lean, head_turn, head_tilt, EYE_F, NECK + EYE_U + EYE_HALF, EYE_S, p1);
+draw_seg_3d(cam, p0[0], p0[1], p0[2], p1[0], p1[1], p1[2]);
+
+// 6. Arms (3D twoBone IK): left arm swinging down, right arm raised waving!
+const arm_out: f64[] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+const HANG_SHORT: f64 = 4.0;
+const SWING_F: f64 = 10.0;
+const LEFT_HAND_S: f64 = -22.0;
+const HINT_BACK: f64 = -0.5;
+const HINT_DOWN: f64 = -0.2;
+
+stroke(left_color, LIMB_W);
+solve_arm(
+  sh_f,
+  sh_u,
+  -SHOULDER_S,
+  sh_f - SWING_F,
+  sh_u - (UPPER_ARM + FOREARM - HANG_SHORT),
+  LEFT_HAND_S,
+  HINT_BACK,
+  HINT_DOWN,
+  -1.0,
+  arm_out
+);
+robot_world(heading, twist, hip_f, sh_f, sh_u, -SHOULDER_S, SpineEnd.Front, p0);
+robot_world(heading, twist, hip_f, arm_out[0], arm_out[1], arm_out[2], SpineEnd.Front, p1);
+robot_world(heading, twist, hip_f, arm_out[IDX_3], arm_out[IDX_4], arm_out[IDX_5], SpineEnd.Front, p2);
+draw_seg_3d(cam, p0[0], p0[1], p0[2], p1[0], p1[1], p1[2]);
+draw_seg_3d(cam, p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]);
+
+// Right arm waving up high
+const WAVE_F: f64 = 14.0;
+const WAVE_U: f64 = 128.0;
+const WAVE_S: f64 = 34.0;
+const WAVE_HINT_F: f64 = -0.3;
+const WAVE_HINT_U: f64 = -1.0;
+
+stroke(right_color, LIMB_W);
+solve_arm(
+  sh_f,
+  sh_u,
+  SHOULDER_S,
+  WAVE_F,
+  WAVE_U,
+  WAVE_S,
+  WAVE_HINT_F,
+  WAVE_HINT_U,
+  1.0,
+  arm_out
+);
+robot_world(heading, twist, hip_f, sh_f, sh_u, SHOULDER_S, SpineEnd.Front, p0);
+robot_world(heading, twist, hip_f, arm_out[0], arm_out[1], arm_out[2], SpineEnd.Front, p1);
+robot_world(heading, twist, hip_f, arm_out[IDX_3], arm_out[IDX_4], arm_out[IDX_5], SpineEnd.Front, p2);
+draw_seg_3d(cam, p0[0], p0[1], p0[2], p1[0], p1[1], p1[2]);
+draw_seg_3d(cam, p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]);

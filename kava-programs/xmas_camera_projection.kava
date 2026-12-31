@@ -1,0 +1,452 @@
+// xmas_card/v4 pinhole lens & framing solver: crew/projection.mjs (basis, roll,
+// view, screen, near clip, depth), draw/faces_camera.mjs (towardCamera), and
+// crew/operator/fit.mjs (5-pass pinhole framing solver with keep/leave margins).
+
+enum ClipResult {
+  BehindNear,
+  Visible,
+}
+
+enum FitStatus {
+  Fitted,
+  BehindLens,
+  TooWide,
+  Infeasible,
+}
+
+const EPS: f64 = 0.0000000001;
+const FIT_MARGIN_EPS: f64 = 0.0001;
+const NEAR: f64 = 0.2;
+const HALF_TURN_DEG: f64 = 180.0;
+const FULL_FOV_DIV: f64 = 360.0;
+const RAD: f64 = PI / HALF_TURN_DEG;
+
+const PANE_W: f64 = 1600.0;
+const PANE_H: f64 = 900.0;
+const ASPECT: f64 = PANE_H / PANE_W;
+
+// crew/operator/fit.mjs constants
+const WIDEST_DEG: f64 = 88.0;
+const EDGE: f64 = 0.01;
+const FIT_PASSES: i64 = 5;
+const AHEAD: f64 = 0.05;
+const HUGE: f64 = 1000000000.0;
+
+// Packed projected camera state (15 f64s):
+// 0..2: C, 3..5: f, 6..8: r, 9..11: u, 12: F, 13: W, 14: H
+const CX: i64 = 0;
+const CY: i64 = 1;
+const CZ: i64 = 2;
+const FX: i64 = 3;
+const FY: i64 = 4;
+const FZ: i64 = 5;
+const RX: i64 = 6;
+const RY: i64 = 7;
+const RZ: i64 = 8;
+const UX: i64 = 9;
+const UY: i64 = 10;
+const UZ: i64 = 11;
+const FOCAL: i64 = 12;
+const WIDTH: i64 = 13;
+const HEIGHT: i64 = 14;
+
+function tan_f(x: f64): f64 {
+  return sin(x) / cos(x);
+}
+
+function atan_f(x: f64): f64 {
+  return atan2(x, 1.0);
+}
+
+function hypot2(a: f64, b: f64): f64 {
+  return sqrt(a * a + b * b);
+}
+
+function hypot3(a: f64, b: f64, c: f64): f64 {
+  return sqrt(a * a + b * b + c * c);
+}
+
+function min_f(a: f64, b: f64): f64 {
+  return a < b ? a : b;
+}
+
+function max_f(a: f64, b: f64): f64 {
+  return a > b ? a : b;
+}
+
+function dot3(ax: f64, ay: f64, az: f64, bx: f64, by: f64, bz: f64): f64 {
+  return ax * bx + ay * by + az * bz;
+}
+
+// crew/projection.mjs project(camera, W, H)
+function build_camera(
+  cx: f64,
+  cy: f64,
+  cz: f64,
+  ax: f64,
+  ay: f64,
+  az: f64,
+  fov_deg: f64,
+  roll: f64,
+  w: f64,
+  h: f64,
+  cam: f64[]
+): void {
+  const dfx: f64 = ax - cx;
+  const dfy: f64 = ay - cy;
+  const dfz: f64 = az - cz;
+  const fn: f64 = hypot3(dfx, dfy, dfz);
+  const fx: f64 = dfx / fn;
+  const fy: f64 = dfy / fn;
+  const fz: f64 = dfz / fn;
+
+  const rn_raw: f64 = hypot2(fz, -fx);
+  const rn: f64 = rn_raw > 0.0 ? rn_raw : 1.0;
+  let rx: f64 = fz / rn;
+  let ry: f64 = 0.0;
+  let rz: f64 = -fx / rn;
+
+  let ux: f64 = fy * rz - fz * ry;
+  let uy: f64 = fz * rx - fx * rz;
+  let uz: f64 = fx * ry - fy * rx;
+
+  let cr: f64 = 1.0;
+  let sr: f64 = 0.0;
+  let r2x: f64 = 0.0;
+  let r2y: f64 = 0.0;
+  let r2z: f64 = 0.0;
+  let u2x: f64 = 0.0;
+  let u2y: f64 = 0.0;
+  let u2z: f64 = 0.0;
+  if (roll != 0.0) {
+    cr = cos(roll);
+    sr = sin(roll);
+    r2x = rx * cr + ux * sr;
+    r2y = ry * cr + uy * sr;
+    r2z = rz * cr + uz * sr;
+    u2x = ux * cr - rx * sr;
+    u2y = uy * cr - ry * sr;
+    u2z = uz * cr - rz * sr;
+    rx = r2x;
+    ry = r2y;
+    rz = r2z;
+    ux = u2x;
+    uy = u2y;
+    uz = u2z;
+  }
+
+  cam[CX] = cx;
+  cam[CY] = cy;
+  cam[CZ] = cz;
+  cam[FX] = fx;
+  cam[FY] = fy;
+  cam[FZ] = fz;
+  cam[RX] = rx;
+  cam[RY] = ry;
+  cam[RZ] = rz;
+  cam[UX] = ux;
+  cam[UY] = uy;
+  cam[UZ] = uz;
+  cam[FOCAL] = (w / 2.0) / tan_f((fov_deg * PI) / FULL_FOV_DIV);
+  cam[WIDTH] = w;
+  cam[HEIGHT] = h;
+}
+
+function project_point(cam: f64[], px: f64, py: f64, pz: f64, out_xy: f64[]): ClipResult {
+  const dx: f64 = px - cam[CX];
+  const dy: f64 = py - cam[CY];
+  const dz: f64 = pz - cam[CZ];
+  const vz: f64 = dot3(dx, dy, dz, cam[FX], cam[FY], cam[FZ]);
+  if (vz <= NEAR) {
+    return ClipResult.BehindNear;
+  }
+  const vx: f64 = dot3(dx, dy, dz, cam[RX], cam[RY], cam[RZ]);
+  const vy: f64 = dot3(dx, dy, dz, cam[UX], cam[UY], cam[UZ]);
+  out_xy[0] = cam[WIDTH] / 2.0 + (cam[FOCAL] * vx) / vz;
+  out_xy[1] = cam[HEIGHT] / 2.0 - (cam[FOCAL] * vy) / vz;
+  return ClipResult.Visible;
+}
+
+// draw/faces_camera.mjs towardCamera(p, out, C)
+function toward_camera(
+  px: f64,
+  py: f64,
+  pz: f64,
+  nx: f64,
+  ny: f64,
+  nz: f64,
+  cx: f64,
+  cy: f64,
+  cz: f64
+): f64 {
+  const vx: f64 = cx - px;
+  const vy: f64 = cy - py;
+  const vz: f64 = cz - pz;
+  const n_raw: f64 = hypot3(vx, vy, vz);
+  const n: f64 = n_raw > 0.0 ? n_raw : 1.0;
+  return dot3(nx, ny, nz, vx, vy, vz) / n;
+}
+
+// crew/operator/fit.mjs: 5-pass pinhole framing solver for keep points + one leave group
+// Writes [yaw, tilt, fov_deg] into `out_fit`.
+function fit_frame(
+  cx: f64,
+  cy: f64,
+  cz: f64,
+  init_yaw: f64,
+  held_tilt: f64,
+  keep_x: f64[],
+  keep_y: f64[],
+  keep_z: f64[],
+  leave_x: f64[],
+  leave_y: f64[],
+  leave_z: f64[],
+  min_fov_deg: f64,
+  side_m: f64,
+  top_m: f64,
+  bottom_m: f64,
+  out_fit: f64[]
+): FitStatus {
+  const inside: f64 = 1.0 - 2.0 * side_m;
+  const most: f64 = tan_f((WIDEST_DEG * RAD) / 2.0);
+
+  // middleBearing(C, keep)
+  let sx: f64 = 0.0;
+  let sz: f64 = 0.0;
+  for (const i of range(0, keep_x.length)) {
+    const dx: f64 = keep_x[i] - cx;
+    const dz: f64 = keep_z[i] - cz;
+    const n_raw: f64 = hypot2(dx, dz);
+    const n: f64 = n_raw > 0.0 ? n_raw : 1.0;
+    sx = sx + dx / n;
+    sz = sz + dz / n;
+  }
+  let yaw: f64 = atan2(sx, sz);
+  let tilt: f64 = held_tilt;
+  let half_t: f64 = 0.0;
+  let min_x: f64 = 0.0;
+  let max_x: f64 = 0.0;
+  let min_y: f64 = 0.0;
+  let max_y: f64 = 0.0;
+  let leave_sum: f64 = 0.0;
+  let leave_count: i64 = 0;
+  let leave_min: f64 = 0.0;
+  let leave_max: f64 = 0.0;
+  let lpx: f64 = 0.0;
+  let bound_r: f64 = 0.0;
+  let bound_l: f64 = 0.0;
+  let c_leave: f64 = 0.0;
+  let c_x: f64 = 0.0;
+  let c_y: f64 = 0.0;
+
+  for (const pass of range(0, FIT_PASSES)) {
+    const fx: f64 = sin(yaw) * cos(tilt);
+    const fy: f64 = sin(tilt);
+    const fz: f64 = cos(yaw) * cos(tilt);
+    const rn_raw: f64 = hypot2(fz, -fx);
+    const rn: f64 = rn_raw > 0.0 ? rn_raw : 1.0;
+    const rx: f64 = fz / rn;
+    const rz: f64 = -fx / rn;
+    const ux: f64 = fy * rz;
+    const uy: f64 = fz * rx - fx * rz;
+    const uz: f64 = -fy * rx;
+
+    min_x = HUGE;
+    max_x = -HUGE;
+    min_y = HUGE;
+    max_y = -HUGE;
+    for (const i of range(0, keep_x.length)) {
+      const dx: f64 = keep_x[i] - cx;
+      const dy: f64 = keep_y[i] - cy;
+      const dz: f64 = keep_z[i] - cz;
+      const z_cam: f64 = dot3(dx, dy, dz, fx, fy, fz);
+      if (z_cam <= AHEAD * hypot3(dx, dy, dz)) {
+        return FitStatus.BehindLens;
+      }
+      const px: f64 = (dx * rx + dz * rz) / z_cam;
+      const py: f64 = dot3(dx, dy, dz, ux, uy, uz) / z_cam;
+      min_x = min_f(min_x, px);
+      max_x = max_f(max_x, px);
+      min_y = min_f(min_y, py);
+      max_y = max_f(max_y, py);
+    }
+    const mid_x: f64 = (min_x + max_x) / 2.0;
+
+    // Project leave group and decide which side its centroid sits on
+    leave_sum = 0.0;
+    leave_count = 0;
+    leave_min = HUGE;
+    leave_max = -HUGE;
+    for (const i of range(0, leave_x.length)) {
+      const dx: f64 = leave_x[i] - cx;
+      const dy: f64 = leave_y[i] - cy;
+      const dz: f64 = leave_z[i] - cz;
+      const z_cam: f64 = dot3(dx, dy, dz, fx, fy, fz);
+      if (z_cam > AHEAD * hypot3(dx, dy, dz)) {
+        lpx = (dx * rx + dz * rz) / z_cam;
+        leave_sum = leave_sum + lpx;
+        leave_count = leave_count + 1;
+        leave_min = min_f(leave_min, lpx);
+        leave_max = max_f(leave_max, lpx);
+      }
+    }
+    bound_r = HUGE;
+    bound_l = -HUGE;
+    if (leave_count > 0) {
+      c_leave = leave_sum / to_f64(leave_count);
+      if (c_leave > mid_x) {
+        bound_r = leave_min;
+      } else {
+        bound_l = leave_max;
+      }
+    }
+
+    const t_fov: f64 = tan_f((min_fov_deg * RAD) / 2.0);
+    const t_w: f64 = (max_x - min_x) / (2.0 * inside);
+    const t_h: f64 = (max_y - min_y) / (2.0 * ASPECT * (1.0 - top_m - bottom_m));
+    half_t = max_f(t_fov, max_f(t_w, t_h));
+    if (half_t > most * (1.0 + EPS)) {
+      return FitStatus.TooWide;
+    }
+
+    c_x = mid_x;
+    const edge_scale: f64 = 1.0 + EDGE;
+    c_x = max_f(min_f(c_x, bound_r - half_t * edge_scale), bound_l + half_t * edge_scale);
+    const keep_lo: f64 = max_x - inside * half_t;
+    const keep_hi: f64 = min_x + inside * half_t;
+    if (pass == FIT_PASSES - 1 and (c_x < keep_lo - EPS or c_x > keep_hi + EPS)) {
+      return FitStatus.Infeasible;
+    }
+    c_x = min_f(max_f(c_x, keep_lo), keep_hi);
+
+    // Hold tilt within top/bottom margins
+    const v_half: f64 = half_t * ASPECT;
+    const lowest: f64 = min_y + v_half * (1.0 - 2.0 * bottom_m);
+    const highest: f64 = max_y - v_half * (1.0 - 2.0 * top_m);
+    const ac_x: f64 = fx + c_x * rx;
+    const ac_z: f64 = fz + c_x * rz;
+    const yw: f64 = atan2(ac_x, ac_z);
+    const gx: f64 = sin(yw) * cos(held_tilt);
+    const gy: f64 = sin(held_tilt);
+    const gz: f64 = cos(yw) * cos(held_tilt);
+    c_y = dot3(gx, gy, gz, ux, uy, uz) / dot3(gx, gy, gz, fx, fy, fz);
+    c_y = min_f(max_f(c_y, highest), lowest);
+
+    const dir_x: f64 = fx + c_x * rx + c_y * ux;
+    const dir_y: f64 = fy + c_y * uy;
+    const dir_z: f64 = fz + c_x * rz + c_y * uz;
+    yaw = atan2(dir_x, dir_z);
+    tilt = atan2(dir_y, hypot2(dir_x, dir_z));
+  }
+
+  out_fit[0] = init_yaw + atan2(sin(yaw - init_yaw), cos(yaw - init_yaw));
+  out_fit[1] = tilt;
+  out_fit[2] = (2.0 * atan_f(half_t)) / RAD;
+  return FitStatus.Fitted;
+}
+
+// 1. Pinhole basis orthonormality (level and rolled), aim center, near clip, towardCamera
+const cam: f64[] = [
+  0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+];
+const xy: f64[] = [0.0, 0.0];
+const c_x0: f64 = -3.0;
+const c_y0: f64 = 1.8;
+const c_z0: f64 = -6.0;
+const a_x0: f64 = 0.5;
+const a_y0: f64 = 1.0;
+const a_z0: f64 = 1.0;
+const fov0: f64 = 45.0;
+const roll0: f64 = 0.35;
+
+build_camera(c_x0, c_y0, c_z0, a_x0, a_y0, a_z0, fov0, roll0, PANE_W, PANE_H, cam);
+expect abs(dot3(cam[FX], cam[FY], cam[FZ], cam[RX], cam[RY], cam[RZ])) < EPS;
+expect abs(dot3(cam[FX], cam[FY], cam[FZ], cam[UX], cam[UY], cam[UZ])) < EPS;
+expect abs(dot3(cam[RX], cam[RY], cam[RZ], cam[UX], cam[UY], cam[UZ])) < EPS;
+expect abs(hypot3(cam[UX], cam[UY], cam[UZ]) - 1.0) < EPS;
+
+const aim_clip: ClipResult = project_point(cam, a_x0, a_y0, a_z0, xy);
+expect aim_clip == ClipResult.Visible;
+expect abs(xy[0] - PANE_W / 2.0) < EPS;
+expect abs(xy[1] - PANE_H / 2.0) < EPS;
+print_line(aim_clip);
+print_line(xy[0]);
+print_line(xy[1]);
+
+// Point behind camera is clipped
+const back_clip: ClipResult = project_point(cam, c_x0 - cam[FX], c_y0 - cam[FY], c_z0 - cam[FZ], xy);
+expect back_clip == ClipResult.BehindNear;
+print_line(back_clip);
+
+// towardCamera: normal pointing at camera gives +1, away gives -1
+const cos_front: f64 = toward_camera(a_x0, a_y0, a_z0, -cam[FX], -cam[FY], -cam[FZ], c_x0, c_y0, c_z0);
+const cos_back: f64 = toward_camera(a_x0, a_y0, a_z0, cam[FX], cam[FY], cam[FZ], c_x0, c_y0, c_z0);
+expect abs(cos_front - 1.0) < EPS;
+expect abs(cos_back + 1.0) < EPS;
+
+// 2. 5-pass pinhole framing solver (keep a standing actor, exclude a door on the right)
+const keep_x: f64[] = [-0.3, 0.3, -0.3, 0.3];
+const keep_y: f64[] = [0.0, 0.0, 2.1, 2.1];
+const keep_z: f64[] = [0.0, 0.0, 0.0, 0.0];
+const leave_x: f64[] = [3.2, 3.2];
+const leave_y: f64[] = [0.0, 2.2];
+const leave_z: f64[] = [0.0, 0.0];
+
+const fit_out: f64[] = [0.0, 0.0, 0.0];
+const init_yaw: f64 = 0.0;
+const held_tilt: f64 = -0.05;
+const tight_fov: f64 = 30.0;
+const side_m: f64 = 0.1;
+const top_m: f64 = 0.1;
+const bottom_m: f64 = 0.1;
+
+const fit_cam_y: f64 = 1.6;
+const fit_cam_z: f64 = -6.0;
+const fit_st: FitStatus = fit_frame(
+  0.0,
+  fit_cam_y,
+  fit_cam_z,
+  init_yaw,
+  held_tilt,
+  keep_x,
+  keep_y,
+  keep_z,
+  leave_x,
+  leave_y,
+  leave_z,
+  tight_fov,
+  side_m,
+  top_m,
+  bottom_m,
+  fit_out
+);
+expect fit_st == FitStatus.Fitted;
+print_line(fit_st);
+print_line(fit_out[0]);
+print_line(fit_out[1]);
+print_line(fit_out[2]);
+
+// Verify fitted lens puts every kept point inside margins and every leave point outside the pane!
+const f_yaw: f64 = fit_out[0];
+const f_tilt: f64 = fit_out[1];
+const f_fov: f64 = fit_out[2];
+const aim_fx: f64 = sin(f_yaw) * cos(f_tilt);
+const aim_fy: f64 = sin(f_tilt);
+const aim_fz: f64 = cos(f_yaw) * cos(f_tilt);
+const cam_y_fit: f64 = 1.6;
+const cam_z_fit: f64 = -6.0;
+build_camera(0.0, cam_y_fit, cam_z_fit, aim_fx, cam_y_fit + aim_fy, cam_z_fit + aim_fz, f_fov, 0.0, PANE_W, PANE_H, cam);
+
+for (const i of range(0, keep_x.length)) {
+  const res: ClipResult = project_point(cam, keep_x[i], keep_y[i], keep_z[i], xy);
+  expect res == ClipResult.Visible;
+  expect xy[0] >= PANE_W * side_m - FIT_MARGIN_EPS;
+  expect xy[0] <= PANE_W * (1.0 - side_m) + FIT_MARGIN_EPS;
+  expect xy[1] >= PANE_H * top_m - FIT_MARGIN_EPS;
+  expect xy[1] <= PANE_H * (1.0 - bottom_m) + FIT_MARGIN_EPS;
+}
+for (const i of range(0, leave_x.length)) {
+  const res: ClipResult = project_point(cam, leave_x[i], leave_y[i], leave_z[i], xy);
+  expect res == ClipResult.Visible;
+  expect xy[0] > PANE_W;
+}

@@ -1,0 +1,248 @@
+// xmas_card/v4 core kinematics: bending spine (world/spine.mjs), local body
+// frame (world/body_frame.mjs), and zero-slip odometer walk (world/robot_walk.mjs).
+
+enum SpineEnd {
+  Hind,
+  Mid,
+  Front,
+}
+
+enum WalkFacing {
+  Forward,
+  Backward,
+}
+
+const EPS: f64 = 0.0000000001;
+const HALF: f64 = 0.5;
+const BOB_AMPLITUDE: f64 = 2.5;
+const STRIDE: f64 = 26.0;
+const LIFT: f64 = 7.0;
+const SAMPLES: i64 = 8;
+
+const X_IDX: i64 = 0;
+const Y_IDX: i64 = 1;
+const Z_IDX: i64 = 2;
+
+const LEFT_DX: i64 = 0;
+const LEFT_LIFT: i64 = 1;
+const RIGHT_DX: i64 = 2;
+const RIGHT_LIFT: i64 = 3;
+const BOB_IDX: i64 = 4;
+
+// Positive fractional part in [0, 1) for any finite f64 (matches ((x % 1) + 1) % 1).
+function frac_pos(x: f64): f64 {
+  const tr: i64 = truncate_to_i64(x);
+  let f: f64 = x - to_f64(tr);
+  if (f < 0.0) {
+    f = f + 1.0;
+  }
+  if (f >= 1.0) {
+    f = f - 1.0;
+  }
+  return f;
+}
+
+function smoothstep(u: f64): f64 {
+  const three: f64 = 3.0;
+  return u * u * (three - 2.0 * u);
+}
+
+function hypot2(a: f64, b: f64): f64 {
+  return sqrt(a * a + b * b);
+}
+
+// world/ground.mjs wrap(a) -> (-pi, pi]
+function wrap_angle(a: f64): f64 {
+  return atan2(sin(a), cos(a));
+}
+
+// world/body_frame.mjs inFrame(me, [x, y, z]) -> [forward, up, side]
+function in_frame(
+  me_x: f64,
+  me_z: f64,
+  heading: f64,
+  wx: f64,
+  wy: f64,
+  wz: f64,
+  out: f64[]
+): void {
+  const dx: f64 = sin(heading);
+  const dz: f64 = cos(heading);
+  const rx: f64 = wx - me_x;
+  const rz: f64 = wz - me_z;
+  out[X_IDX] = rx * dx + rz * dz;
+  out[Y_IDX] = wy;
+  out[Z_IDX] = rx * dz - rz * dx;
+}
+
+// world/spine.mjs bodyPoint(o, f, u, s, end, spineAt) -> [x, y, z]
+function body_point(
+  ox: f64,
+  oz: f64,
+  heading: f64,
+  bend: f64,
+  f: f64,
+  u: f64,
+  s: f64,
+  end: SpineEnd,
+  spine_at: f64,
+  out: f64[]
+): void {
+  let fw_x: f64 = sin(heading);
+  let fw_z: f64 = cos(heading);
+  if (end == SpineEnd.Hind or bend == 0.0) {
+    out[X_IDX] = ox + fw_x * f + fw_z * s;
+    out[Y_IDX] = u;
+    out[Z_IDX] = oz + fw_z * f - fw_x * s;
+    return;
+  }
+  const jx: f64 = ox + fw_x * spine_at;
+  const jz: f64 = oz + fw_z * spine_at;
+  let turned: f64 = heading;
+  match (end) {
+    SpineEnd.Hind => {
+      turned = heading;
+    }
+    SpineEnd.Mid => {
+      turned = heading + bend * HALF;
+    }
+    SpineEnd.Front => {
+      turned = heading + bend;
+    }
+  }
+  fw_x = sin(turned);
+  fw_z = cos(turned);
+  const g: f64 = f - spine_at;
+  out[X_IDX] = jx + fw_x * g + fw_z * s;
+  out[Y_IDX] = u;
+  out[Z_IDX] = jz + fw_z * g - fw_x * s;
+}
+
+// world/robot_walk.mjs walkFeet(x, stride, lift, facing)
+// Writes [left_dx, left_lift, right_dx, right_lift, bob] into `out`.
+function walk_feet(
+  x: f64,
+  stride: f64,
+  lift: f64,
+  facing: WalkFacing,
+  out: f64[]
+): void {
+  const dir: f64 = facing == WalkFacing.Forward ? 1.0 : -1.0;
+  const along: f64 = (x * dir) / (2.0 * stride);
+  const half_stride: f64 = stride * HALF;
+  let u: f64 = 0.0;
+
+  // Left foot (offset 0.0)
+  const c_left: f64 = frac_pos(along);
+  if (c_left < HALF) {
+    out[LEFT_DX] = half_stride - (c_left / HALF) * stride;
+    out[LEFT_LIFT] = 0.0;
+  } else {
+    u = (c_left - HALF) / HALF;
+    out[LEFT_DX] = -half_stride + smoothstep(u) * stride;
+    out[LEFT_LIFT] = sin(u * PI) * lift;
+  }
+
+  // Right foot (offset 0.5)
+  const c_right: f64 = frac_pos(along + HALF);
+  if (c_right < HALF) {
+    out[RIGHT_DX] = half_stride - (c_right / HALF) * stride;
+    out[RIGHT_LIFT] = 0.0;
+  } else {
+    u = (c_right - HALF) / HALF;
+    out[RIGHT_DX] = -half_stride + smoothstep(u) * stride;
+    out[RIGHT_LIFT] = sin(u * PI) * lift;
+  }
+
+  out[BOB_IDX] = -BOB_AMPLITUDE * abs(cos(c_left * 2.0 * PI));
+}
+
+// 1. Straight bodyPoint <-> inFrame round-trip
+const world_pt: f64[] = [0.0, 0.0, 0.0];
+const local_pt: f64[] = [0.0, 0.0, 0.0];
+const bx: f64 = 1.75;
+const bz: f64 = -2.4;
+const bh: f64 = 0.85;
+const lf: f64 = 0.42;
+const lu: f64 = 1.15;
+const ls: f64 = -0.28;
+
+const spine_at: f64 = 0.3;
+body_point(bx, bz, bh, 0.0, lf, lu, ls, SpineEnd.Front, spine_at, world_pt);
+in_frame(bx, bz, bh, world_pt[X_IDX], world_pt[Y_IDX], world_pt[Z_IDX], local_pt);
+expect abs(local_pt[X_IDX] - lf) < EPS;
+expect abs(local_pt[Y_IDX] - lu) < EPS;
+expect abs(local_pt[Z_IDX] - ls) < EPS;
+print_line(world_pt[X_IDX]);
+print_line(world_pt[Z_IDX]);
+
+// 2. Twisted spine preserves rigid distance from spine pivot for Hind, Mid, Front
+const bend: f64 = 0.6;
+const pivot_x: f64 = bx + sin(bh) * spine_at;
+const pivot_z: f64 = bz + cos(bh) * spine_at;
+const pt_f: f64 = 0.7;
+const pt_s: f64 = 0.25;
+const expected_r: f64 = hypot2(pt_f - spine_at, pt_s);
+const min_twist_shift: f64 = 0.2;
+
+body_point(bx, bz, bh, bend, pt_f, lu, pt_s, SpineEnd.Hind, spine_at, world_pt);
+expect abs(hypot2(world_pt[X_IDX] - pivot_x, world_pt[Z_IDX] - pivot_z) - expected_r) < EPS;
+const hind_x: f64 = world_pt[X_IDX];
+const hind_z: f64 = world_pt[Z_IDX];
+
+body_point(bx, bz, bh, bend, pt_f, lu, pt_s, SpineEnd.Mid, spine_at, world_pt);
+expect abs(hypot2(world_pt[X_IDX] - pivot_x, world_pt[Z_IDX] - pivot_z) - expected_r) < EPS;
+const mid_x: f64 = world_pt[X_IDX];
+
+body_point(bx, bz, bh, bend, pt_f, lu, pt_s, SpineEnd.Front, spine_at, world_pt);
+expect abs(hypot2(world_pt[X_IDX] - pivot_x, world_pt[Z_IDX] - pivot_z) - expected_r) < EPS;
+const front_x: f64 = world_pt[X_IDX];
+const front_z: f64 = world_pt[Z_IDX];
+expect hypot2(front_x - hind_x, front_z - hind_z) > min_twist_shift;
+print_line(hind_x);
+print_line(mid_x);
+print_line(front_x);
+
+// Verify wrap_angle keeps angles in (-pi, pi]
+const THREE: f64 = 3.0;
+const three_pi: f64 = THREE * PI;
+const quarter_rad: f64 = 0.25;
+const over_angle: f64 = three_pi - quarter_rad;
+expect abs(wrap_angle(over_angle) - (PI - quarter_rad)) < EPS;
+
+// 3. Zero-slip walkFeet across a full 2-stride cycle (52 art units)
+const gait: f64[] = [0.0, 0.0, 0.0, 0.0, 0.0];
+const full_cycle: f64 = 2.0 * STRIDE;
+const planted_half: i64 = 4;
+const peak_step: i64 = 6;
+let left_world_anchor: f64 = 0.0;
+for (const i of range(0, SAMPLES)) {
+  const along_x: f64 = (full_cycle * to_f64(i)) / to_f64(SAMPLES);
+  walk_feet(along_x, STRIDE, LIFT, WalkFacing.Forward, gait);
+  if (i == 0) {
+    left_world_anchor = along_x + gait[LEFT_DX];
+  }
+  // Left foot is planted for i = 0, 1, 2, 3 (c in [0, 0.5)): world x never slips!
+  if (i < planted_half) {
+    expect abs((along_x + gait[LEFT_DX]) - left_world_anchor) < EPS;
+    expect gait[LEFT_LIFT] == 0.0;
+  }
+  // At i = 6 (c = 0.75, u = 0.5): left foot at peak of swing arc, right foot planted at 0
+  if (i == peak_step) {
+    expect abs(gait[LEFT_DX]) < EPS;
+    expect abs(gait[LEFT_LIFT] - LIFT) < EPS;
+    expect abs(gait[RIGHT_DX]) < EPS;
+    expect gait[RIGHT_LIFT] == 0.0;
+    expect abs(gait[BOB_IDX]) < EPS;
+  }
+  print_line(gait[LEFT_DX]);
+  print_line(gait[LEFT_LIFT]);
+  print_line(gait[BOB_IDX]);
+}
+
+// 4. Backward facing mirrors stride direction cleanly
+const sample_x: f64 = 6.5;
+walk_feet(sample_x, STRIDE, LIFT, WalkFacing.Backward, gait);
+expect gait[LEFT_LIFT] > 0.0;
+print_line(gait[LEFT_DX]);
+print_line(gait[LEFT_LIFT]);
