@@ -171,9 +171,12 @@ mod tests {
             check(b"record A { x: i64 }\nconst a: A = A { x: 1 };\nprint_line(to_string(a));\n"),
             Err(Refusal::ToStringRecord { .. })
         ));
+        assert!(check(b"record A { x: i64 }\nconst xs: A[] = [];\nprint_line(xs.length);\n").is_ok());
         assert!(matches!(
-            check(b"record A { x: i64 }\nconst xs: A[] = [];\nprint_line(xs.length);\n"),
-            Err(Refusal::RecordArrayNotSupported { .. })
+            check(
+                b"record A { x: i64 }\nrecord B { x: i64 }\nconst xs: A[] = [];\nxs.push(B { x: 1 });\nprint_line(xs.length);\n"
+            ),
+            Err(Refusal::TypeMismatch { .. })
         ));
         assert!(matches!(
             check(b"record A { x: i64 }\nconst a: A = A { x: 1 };\nexpect a == a;\n"),

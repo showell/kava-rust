@@ -198,12 +198,6 @@ impl CheckCtx<'_> {
                     }
                     self.ensure_fresh(name, *name_at)?;
                     let ty = self.env().resolve_type(elem_ty)?;
-                    if let ValueType::Record(id) = ty {
-                        return Err(Refusal::RecordArrayNotSupported {
-                            record_name: self.record_defs.get(id).name.clone(),
-                            at: *name_at,
-                        });
-                    }
                     let mut checked_elems = Vec::with_capacity(elements.len());
                     for e in elements {
                         checked_elems.push(check_val(e, ty, self.env())?);

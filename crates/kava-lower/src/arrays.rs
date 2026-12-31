@@ -70,6 +70,11 @@ fn collect_escaping_handles_in_stmts(
                 collect_escaping_handles_in_stmts(cond_stmts, handle_of, escaping, grows);
                 collect_escaping_handles_in_stmts(body, handle_of, escaping, grows);
             }
+            Stmt::StoreVar(_, v) => {
+                if let Some(gs) = handle_of.get(v) {
+                    escaping.extend(gs.iter().copied());
+                }
+            }
             Stmt::Def(_, _)
             | Stmt::InitArray { .. }
             | Stmt::ArraySet { .. }
@@ -78,7 +83,6 @@ fn collect_escaping_handles_in_stmts(
                 ..
             }
             | Stmt::Expect { .. }
-            | Stmt::StoreVar(_, _)
             | Stmt::Return(_)
             | Stmt::Print { .. }
             | Stmt::Line { .. }

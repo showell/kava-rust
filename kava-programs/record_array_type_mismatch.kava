@@ -1,0 +1,5 @@
+record Vec2 { x: f64, y: f64 }
+record Vec3 { x: f64, y: f64, z: f64 }
+const pts: Vec2[] = [];
+pts.push(Vec3 { x: 1.0, y: 2.0, z: 3.0 });
+print_line(pts.length);

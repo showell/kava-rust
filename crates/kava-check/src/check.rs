@@ -202,12 +202,6 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                         }
                         parse::TypeSpec::Array(t) => {
                             let elem_ty = resolve_env.resolve_type(t)?;
-                            if let ValueType::Record(id) = elem_ty {
-                                return Err(Refusal::RecordArrayNotSupported {
-                                    record_name: record_defs.get(id).name.clone(),
-                                    at: p.at,
-                                });
-                            }
                             params.push(ParamType::Array(elem_ty));
                         }
                     }

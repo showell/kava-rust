@@ -52,7 +52,6 @@ pub enum Refusal {
     StringArithmetic { at: Position },
     RecordOrderedCompare { record_name: String, at: Position },
     RecordArithmetic { record_name: String, at: Position },
-    RecordArrayNotSupported { record_name: String, at: Position },
     PrintRecord { record_name: String, at: Position },
     ToStringRecord { record_name: String, at: Position },
     ExpectOnRecord { record_name: String, at: Position },
@@ -269,10 +268,6 @@ impl Refusal {
             ),
             Refusal::RecordArithmetic { record_name, at } => format!(
                 "kava: refused: arithmetic is not defined for record `{record_name}` (line {}, column {})\n",
-                at.line, at.column
-            ),
-            Refusal::RecordArrayNotSupported { record_name, at } => format!(
-                "kava: refused: arrays of record `{record_name}` are not supported yet (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::PrintRecord { record_name, at } => format!(
