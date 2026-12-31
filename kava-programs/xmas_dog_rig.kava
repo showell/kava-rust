@@ -1,0 +1,608 @@
+// Idiomatic Kava port of xmas_card/v4 quadruped dog rig:
+// world/spine.mjs + world/quadruped.mjs + world/quadruped_rig.mjs +
+// actors/dog/{parts,poses,pose_blend,skeleton,trot,rig}.mjs.
+
+record Vec2 {
+  x: f64,
+  y: f64
+}
+
+record Vec3 {
+  x: f64,
+  y: f64,
+  z: f64
+}
+
+record BodySphere {
+  f: f64,
+  u: f64,
+  r: f64
+}
+
+record FrontLeg2 {
+  j0: Vec2,
+  j1: Vec2,
+  j2: Vec2
+}
+
+record HindLeg2 {
+  j0: Vec2,
+  j1: Vec2,
+  j2: Vec2,
+  j3: Vec2
+}
+
+record Tail2 {
+  t0: Vec2,
+  t1: Vec2,
+  t2: Vec2,
+  t3: Vec2
+}
+
+record DogPose {
+  hip: BodySphere,
+  mid: BodySphere,
+  chest: BodySphere,
+  withers: BodySphere,
+  pivot: Vec2,
+  front: FrontLeg2,
+  front_apart: f64,
+  hind: HindLeg2,
+  hind_apart: f64,
+  tail: Tail2
+}
+
+enum SpineEnd {
+  Hind,
+  Mid,
+  Front
+}
+
+enum DogPosture {
+  Move,
+  Sit,
+  Lying(f64, f64)
+}
+
+enum Gaze {
+  Straight,
+  LookAt(f64, f64)
+}
+
+enum PawLock {
+  Free,
+  Planted(f64, f64, f64)
+}
+
+record DogState {
+  x: f64,
+  y: f64,
+  z: f64,
+  heading: f64,
+  bend: f64,
+  speed: f64,
+  yaw_rate: f64,
+  odometer: f64,
+  treads: f64,
+  wag: f64,
+  posture: DogPosture,
+  gaze: Gaze,
+  fl_paw: PawLock,
+  fr_paw: PawLock,
+  hl_paw: PawLock,
+  hr_paw: PawLock
+}
+
+record Leg3 {
+  p0: Vec3,
+  p1: Vec3,
+  p2: Vec3
+}
+
+record HindLeg3 {
+  p0: Vec3,
+  p1: Vec3,
+  p2: Vec3,
+  p3: Vec3
+}
+
+record Camera {
+  eye: Vec3,
+  right: Vec3,
+  up: Vec3,
+  fwd: Vec3,
+  focal: f64,
+  cx: f64,
+  cy: f64
+}
+
+const ZERO: f64 = 0.0;
+const ONE: f64 = 1.0;
+const THREE: f64 = 3.0;
+const HALF: f64 = 0.5;
+const THIRD: f64 = 1.0 / THREE;
+const TWO_THIRDS: f64 = 2.0 / THREE;
+const SPINE_AT: f64 = -0.02;
+const STRIDE_LEN: f64 = 0.6;
+const TROT_SPEED_MIN: f64 = 0.05;
+const TROT_YAW_MIN: f64 = 0.2;
+const SWING_FWD: f64 = 0.1;
+const SWING_LIFT: f64 = 0.05;
+const APART_FLARE: f64 = 0.1;
+const WAG_FREQ: f64 = 14.0;
+const WAG_AMP: f64 = 0.08;
+const EAR_PITCH: f64 = 0.3;
+const EPS: f64 = 0.0001;
+const MIN_Z: f64 = 0.2;
+const CANVAS_CX: f64 = 200.0;
+const CANVAS_CY: f64 = 210.0;
+const FOCAL: f64 = 520.0;
+const MM_SCALE: f64 = 1000.0;
+const RING_STEPS: i64 = 10;
+
+function v2(x: f64, y: f64): Vec2 {
+  return Vec2 { x: x, y: y };
+}
+
+function v3(x: f64, y: f64, z: f64): Vec3 {
+  return Vec3 { x: x, y: y, z: z };
+}
+
+function lerp(a: f64, b: f64, t: f64): f64 {
+  return a + (b - a) * t;
+}
+
+function lerp_v2(a: Vec2, b: Vec2, t: f64): Vec2 {
+  return Vec2 { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t) };
+}
+
+function lerp_sphere(a: BodySphere, b: BodySphere, t: f64): BodySphere {
+  return BodySphere { f: lerp(a.f, b.f, t), u: lerp(a.u, b.u, t), r: lerp(a.r, b.r, t) };
+}
+
+function wrap_angle(a: f64): f64 {
+  return atan2(sin(a), cos(a));
+}
+
+function pose_stand(): DogPose {
+  return DogPose {
+    hip: BodySphere { f: -0.2, u: 0.42, r: 0.115 },
+    mid: BodySphere { f: -0.02, u: 0.43, r: 0.12 },
+    chest: BodySphere { f: 0.15, u: 0.44, r: 0.135 },
+    withers: BodySphere { f: 0.24, u: 0.5, r: 0.08 },
+    pivot: v2(0.27, 0.52),
+    front: FrontLeg2 { j0: v2(0.15, 0.4), j1: v2(0.16, 0.24), j2: v2(0.17, 0.02) },
+    front_apart: 0.075,
+    hind: HindLeg2 { j0: v2(-0.2, 0.4), j1: v2(-0.13, 0.25), j2: v2(-0.25, 0.12), j3: v2(-0.22, 0.02) },
+    hind_apart: 0.08,
+    tail: Tail2 { t0: v2(-0.31, 0.46), t1: v2(-0.42, 0.48), t2: v2(-0.5, 0.43), t3: v2(-0.54, 0.35) }
+  };
+}
+
+function pose_lying(): DogPose {
+  return DogPose {
+    hip: BodySphere { f: -0.18, u: 0.14, r: 0.125 },
+    mid: BodySphere { f: -0.01, u: 0.15, r: 0.125 },
+    chest: BodySphere { f: 0.14, u: 0.18, r: 0.13 },
+    withers: BodySphere { f: 0.2, u: 0.25, r: 0.08 },
+    pivot: v2(0.22, 0.27),
+    front: FrontLeg2 { j0: v2(0.13, 0.12), j1: v2(0.12, 0.04), j2: v2(0.38, 0.03) },
+    front_apart: 0.075,
+    hind: HindLeg2 { j0: v2(-0.18, 0.15), j1: v2(-0.02, 0.07), j2: v2(-0.22, 0.04), j3: v2(-0.1, 0.025) },
+    hind_apart: 0.14,
+    tail: Tail2 { t0: v2(-0.3, 0.13), t1: v2(-0.42, 0.06), t2: v2(-0.53, 0.03), t3: v2(-0.62, 0.04) }
+  };
+}
+
+function pose_propped(): DogPose {
+  return DogPose {
+    hip: BodySphere { f: -0.18, u: 0.14, r: 0.125 },
+    mid: BodySphere { f: 0.0, u: 0.24, r: 0.12 },
+    chest: BodySphere { f: 0.17, u: 0.35, r: 0.13 },
+    withers: BodySphere { f: 0.23, u: 0.44, r: 0.08 },
+    pivot: v2(0.28, 0.5),
+    front: FrontLeg2 { j0: v2(0.2, 0.33), j1: v2(0.29, 0.17), j2: v2(0.38, 0.03) },
+    front_apart: 0.075,
+    hind: HindLeg2 { j0: v2(-0.18, 0.15), j1: v2(-0.02, 0.07), j2: v2(-0.22, 0.04), j3: v2(-0.1, 0.025) },
+    hind_apart: 0.14,
+    tail: Tail2 { t0: v2(-0.3, 0.13), t1: v2(-0.42, 0.06), t2: v2(-0.53, 0.03), t3: v2(-0.62, 0.04) }
+  };
+}
+
+function pose_sit(): DogPose {
+  return DogPose {
+    hip: BodySphere { f: -0.14, u: 0.17, r: 0.13 },
+    mid: BodySphere { f: -0.04, u: 0.27, r: 0.12 },
+    chest: BodySphere { f: 0.1, u: 0.38, r: 0.13 },
+    withers: BodySphere { f: 0.16, u: 0.48, r: 0.08 },
+    pivot: v2(0.19, 0.51),
+    front: FrontLeg2 { j0: v2(0.12, 0.36), j1: v2(0.15, 0.2), j2: v2(0.17, 0.02) },
+    front_apart: 0.075,
+    hind: HindLeg2 { j0: v2(-0.14, 0.15), j1: v2(0.02, 0.08), j2: v2(-0.18, 0.03), j3: v2(-0.02, 0.025) },
+    hind_apart: 0.13,
+    tail: Tail2 { t0: v2(-0.25, 0.06), t1: v2(-0.36, 0.03), t2: v2(-0.45, 0.02), t3: v2(-0.52, 0.04) }
+  };
+}
+
+function blend_pose(a: DogPose, b: DogPose, t: f64): DogPose {
+  return DogPose {
+    hip: lerp_sphere(a.hip, b.hip, t),
+    mid: lerp_sphere(a.mid, b.mid, t),
+    chest: lerp_sphere(a.chest, b.chest, t),
+    withers: lerp_sphere(a.withers, b.withers, t),
+    pivot: lerp_v2(a.pivot, b.pivot, t),
+    front: FrontLeg2 {
+      j0: lerp_v2(a.front.j0, b.front.j0, t),
+      j1: lerp_v2(a.front.j1, b.front.j1, t),
+      j2: lerp_v2(a.front.j2, b.front.j2, t)
+    },
+    front_apart: lerp(a.front_apart, b.front_apart, t),
+    hind: HindLeg2 {
+      j0: lerp_v2(a.hind.j0, b.hind.j0, t),
+      j1: lerp_v2(a.hind.j1, b.hind.j1, t),
+      j2: lerp_v2(a.hind.j2, b.hind.j2, t),
+      j3: lerp_v2(a.hind.j3, b.hind.j3, t)
+    },
+    hind_apart: lerp(a.hind_apart, b.hind_apart, t),
+    tail: Tail2 {
+      t0: lerp_v2(a.tail.t0, b.tail.t0, t),
+      t1: lerp_v2(a.tail.t1, b.tail.t1, t),
+      t2: lerp_v2(a.tail.t2, b.tail.t2, t),
+      t3: lerp_v2(a.tail.t3, b.tail.t3, t)
+    }
+  };
+}
+
+function pose_of(o: DogState): DogPose {
+  match (o.posture) {
+    DogPosture.Move => {
+      return pose_stand();
+    }
+    DogPosture.Sit => {
+      return pose_sit();
+    }
+    DogPosture.Lying(down, rise) => {
+      const base: DogPose = blend_pose(pose_stand(), pose_lying(), down);
+      if (rise > ZERO) {
+        return blend_pose(base, pose_propped(), rise);
+      }
+      return base;
+    }
+  }
+}
+
+// world/spine.mjs: bodyPoint(o, f, u, s, end, SPINE_AT)
+function body_point(o: DogState, f: f64, u: f64, s: f64, end: SpineEnd): Vec3 {
+  const wy: f64 = o.y + u;
+  const h_sin: f64 = sin(o.heading);
+  const h_cos: f64 = cos(o.heading);
+  if (end == SpineEnd.Hind or o.bend == ZERO) {
+    return v3(o.x + h_sin * f + h_cos * s, wy, o.z + h_cos * f - h_sin * s);
+  }
+  const jx: f64 = o.x + h_sin * SPINE_AT;
+  const jz: f64 = o.z + h_cos * SPINE_AT;
+  const bend_part: f64 = end == SpineEnd.Mid ? o.bend * HALF : o.bend;
+  const t: f64 = o.heading + bend_part;
+  const fw_x: f64 = sin(t);
+  const fw_z: f64 = cos(t);
+  const g: f64 = f - SPINE_AT;
+  return v3(jx + fw_x * g + fw_z * s, wy, jz + fw_z * g - fw_x * s);
+}
+
+// actors/dog/trot.mjs: swing(o, phase) -> (forward, lift)
+function trot_swing(o: DogState, phase: f64): Vec2 {
+  if (o.posture != DogPosture.Move) {
+    return v2(ZERO, ZERO);
+  }
+  if (abs(o.speed) < TROT_SPEED_MIN and abs(o.yaw_rate) < TROT_YAW_MIN) {
+    return v2(ZERO, ZERO);
+  }
+  const a: f64 = 2.0 * PI * ((o.odometer + o.treads) / STRIDE_LEN + phase);
+  return v2(SWING_FWD * sin(a), SWING_LIFT * max(ZERO, cos(a)));
+}
+
+function head_turn(o: DogState): Vec2 {
+  match (o.gaze) {
+    Gaze.Straight => {
+      return v2(ZERO, ZERO);
+    }
+    Gaze.LookAt(gaze_heading, pitch) => {
+      const shoulders: f64 = o.heading + o.bend;
+      const across: f64 = wrap_angle(gaze_heading - shoulders);
+      return v2(across, pitch);
+    }
+  }
+}
+
+function head_world_point(o: DogState, pivot: Vec2, local: Vec3, yaw: f64, pitch: f64): Vec3 {
+  const cp: f64 = cos(pitch);
+  const sp: f64 = sin(pitch);
+  const a1: f64 = local.x * cp - local.y * sp;
+  const b1: f64 = local.x * sp + local.y * cp;
+  const cy: f64 = cos(yaw);
+  const sy: f64 = sin(yaw);
+  return body_point(
+    o,
+    pivot.x + a1 * cy - local.z * sy,
+    pivot.y + b1,
+    a1 * sy + local.z * cy,
+    SpineEnd.Front
+  );
+}
+
+function front_leg_world(o: DogState, p: DogPose, side: f64, paw_lock: PawLock): Leg3 {
+  const phase: f64 = side > ZERO ? HALF : ZERO;
+  const sw: Vec2 = trot_swing(o, phase);
+  const s0: f64 = side * p.front_apart * (ONE + APART_FLARE);
+  const s1: f64 = side * p.front_apart * (ONE + APART_FLARE * HALF);
+  const s2: f64 = side * p.front_apart;
+
+  const q0: Vec3 = body_point(o, p.front.j0.x, p.front.j0.y, s0, SpineEnd.Front);
+  const q1: Vec3 = body_point(
+    o,
+    p.front.j1.x + sw.x * HALF,
+    p.front.j1.y + sw.y * HALF * HALF,
+    s1,
+    SpineEnd.Front
+  );
+  const q2: Vec3 = body_point(o, p.front.j2.x + sw.x, p.front.j2.y + sw.y, s2, SpineEnd.Front);
+
+  match (paw_lock) {
+    PawLock.Free => {
+      return Leg3 { p0: q0, p1: q1, p2: q2 };
+    }
+    PawLock.Planted(px, pz, lift) => {
+      const dx: f64 = px - q2.x;
+      const dz: f64 = pz - q2.z;
+      return Leg3 {
+        p0: q0,
+        p1: v3(q1.x + dx * HALF, q1.y + lift * HALF * HALF, q1.z + dz * HALF),
+        p2: v3(q2.x + dx, q2.y + lift, q2.z + dz)
+      };
+    }
+  }
+}
+
+function hind_leg_world(o: DogState, p: DogPose, side: f64, paw_lock: PawLock): HindLeg3 {
+  const phase: f64 = side > ZERO ? ONE : HALF;
+  const sw: Vec2 = trot_swing(o, phase);
+  const s0: f64 = side * p.hind_apart * (ONE + APART_FLARE);
+  const s1: f64 = side * p.hind_apart * (ONE + APART_FLARE * TWO_THIRDS);
+  const s2: f64 = side * p.hind_apart * (ONE + APART_FLARE * THIRD);
+  const s3: f64 = side * p.hind_apart;
+
+  const q0: Vec3 = body_point(o, p.hind.j0.x, p.hind.j0.y, s0, SpineEnd.Hind);
+  const q1: Vec3 = body_point(
+    o,
+    p.hind.j1.x + sw.x * THIRD,
+    p.hind.j1.y + sw.y * THIRD * THIRD,
+    s1,
+    SpineEnd.Hind
+  );
+  const q2: Vec3 = body_point(
+    o,
+    p.hind.j2.x + sw.x * TWO_THIRDS,
+    p.hind.j2.y + sw.y * TWO_THIRDS * TWO_THIRDS,
+    s2,
+    SpineEnd.Hind
+  );
+  const q3: Vec3 = body_point(o, p.hind.j3.x + sw.x, p.hind.j3.y + sw.y, s3, SpineEnd.Hind);
+
+  match (paw_lock) {
+    PawLock.Free => {
+      return HindLeg3 { p0: q0, p1: q1, p2: q2, p3: q3 };
+    }
+    PawLock.Planted(px, pz, lift) => {
+      const dx: f64 = px - q3.x;
+      const dz: f64 = pz - q3.z;
+      return HindLeg3 {
+        p0: q0,
+        p1: v3(q1.x + dx * THIRD, q1.y + lift * THIRD * THIRD, q1.z + dz * THIRD),
+        p2: v3(q2.x + dx * TWO_THIRDS, q2.y + lift * TWO_THIRDS * TWO_THIRDS, q2.z + dz * TWO_THIRDS),
+        p3: v3(q3.x + dx, q3.y + lift, q3.z + dz)
+      };
+    }
+  }
+}
+
+function v3_sub(a: Vec3, b: Vec3): Vec3 {
+  return v3(a.x - b.x, a.y - b.y, a.z - b.z);
+}
+
+function v3_dot(a: Vec3, b: Vec3): f64 {
+  return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+function v3_cross(a: Vec3, b: Vec3): Vec3 {
+  return v3(
+    a.y * b.z - a.z * b.y,
+    a.z * b.x - a.x * b.z,
+    a.x * b.y - a.y * b.x
+  );
+}
+
+function v3_norm(a: Vec3): Vec3 {
+  const len: f64 = sqrt(v3_dot(a, a));
+  if (len < EPS) {
+    return v3(ZERO, ZERO, ONE);
+  }
+  return v3(a.x / len, a.y / len, a.z / len);
+}
+
+function make_camera(eye: Vec3, target: Vec3): Camera {
+  const fwd: Vec3 = v3_norm(v3_sub(target, eye));
+  const world_up: Vec3 = v3(ZERO, ONE, ZERO);
+  const right: Vec3 = v3_norm(v3_cross(world_up, fwd));
+  const up: Vec3 = v3_cross(fwd, right);
+  return Camera {
+    eye: eye,
+    right: right,
+    up: up,
+    fwd: fwd,
+    focal: FOCAL,
+    cx: CANVAS_CX,
+    cy: CANVAS_CY
+  };
+}
+
+function project(cam: Camera, p: Vec3): Vec2 {
+  const rel: Vec3 = v3_sub(p, cam.eye);
+  const z_raw: f64 = v3_dot(rel, cam.fwd);
+  const z: f64 = z_raw < MIN_Z ? MIN_Z : z_raw;
+  const x: f64 = v3_dot(rel, cam.right);
+  const y: f64 = v3_dot(rel, cam.up);
+  return v2(cam.cx + (x / z) * cam.focal, cam.cy - (y / z) * cam.focal);
+}
+
+function draw_seg(cam: Camera, a: Vec3, b: Vec3): void {
+  const p: Vec2 = project(cam, a);
+  const q: Vec2 = project(cam, b);
+  line(p.x, p.y, q.x, q.y);
+}
+
+function draw_circle_3d(cam: Camera, center: Vec3, radius: f64): void {
+  const step: f64 = 2.0 * PI / to_f64(RING_STEPS);
+  for (const i of range(0, RING_STEPS)) {
+    const a0: f64 = to_f64(i) * step;
+    const a1: f64 = to_f64(i + 1) * step;
+    const p0: Vec3 = v3(
+      center.x + radius * (cam.right.x * cos(a0) + cam.up.x * sin(a0)),
+      center.y + radius * (cam.right.y * cos(a0) + cam.up.y * sin(a0)),
+      center.z + radius * (cam.right.z * cos(a0) + cam.up.z * sin(a0))
+    );
+    const p1: Vec3 = v3(
+      center.x + radius * (cam.right.x * cos(a1) + cam.up.x * sin(a1)),
+      center.y + radius * (cam.right.y * cos(a1) + cam.up.y * sin(a1)),
+      center.z + radius * (cam.right.z * cos(a1) + cam.up.z * sin(a1))
+    );
+    draw_seg(cam, p0, p1);
+  }
+}
+
+function print_mm3(label: string, p: Vec3): void {
+  print(label + "=");
+  print(round_to_i64(p.x * MM_SCALE));
+  print(",");
+  print(round_to_i64(p.y * MM_SCALE));
+  print(",");
+  print_line(round_to_i64(p.z * MM_SCALE));
+}
+
+function eval_dog_keyframe(label: string, o: DogState, t: f64, render_canvas: i64, cam: Camera): void {
+  const p: DogPose = pose_of(o);
+  const hip: Vec3 = body_point(o, p.hip.f, p.hip.u, ZERO, SpineEnd.Hind);
+  const mid: Vec3 = body_point(o, p.mid.f, p.mid.u, ZERO, SpineEnd.Mid);
+  const chest: Vec3 = body_point(o, p.chest.f, p.chest.u, ZERO, SpineEnd.Front);
+  const withers: Vec3 = body_point(o, p.withers.f, p.withers.u, ZERO, SpineEnd.Front);
+
+  const fl: Leg3 = front_leg_world(o, p, -ONE, o.fl_paw);
+  const fr: Leg3 = front_leg_world(o, p, ONE, o.fr_paw);
+  const hl: HindLeg3 = hind_leg_world(o, p, -ONE, o.hl_paw);
+  const hr: HindLeg3 = hind_leg_world(o, p, ONE, o.hr_paw);
+
+  const wag_wave: f64 = o.wag * sin(t * WAG_FREQ) * WAG_AMP;
+  const tail0: Vec3 = body_point(o, p.tail.t0.x, p.tail.t0.y, ZERO, SpineEnd.Hind);
+  const tail1: Vec3 = body_point(o, p.tail.t1.x, p.tail.t1.y, wag_wave, SpineEnd.Hind);
+  const tail2: Vec3 = body_point(o, p.tail.t2.x, p.tail.t2.y, wag_wave * 2.0, SpineEnd.Hind);
+  const tail3: Vec3 = body_point(o, p.tail.t3.x, p.tail.t3.y, wag_wave * THREE, SpineEnd.Hind);
+
+  const turn: Vec2 = head_turn(o);
+  const skull: Vec3 = head_world_point(o, p.pivot, v3(0.09, 0.08, ZERO), turn.x, turn.y);
+  const muzzle: Vec3 = head_world_point(o, p.pivot, v3(0.245, 0.04, ZERO), turn.x, turn.y);
+  const nose: Vec3 = head_world_point(o, p.pivot, v3(0.29, 0.045, ZERO), turn.x, turn.y);
+  const ear_pitch: f64 = turn.y * EAR_PITCH;
+  const ear_r_top: Vec3 = head_world_point(o, p.pivot, v3(0.1, 0.15, 0.07), turn.x, ear_pitch);
+  const ear_r_tip: Vec3 = head_world_point(o, p.pivot, v3(0.06, -0.03, 0.11), turn.x, ear_pitch);
+  const ear_l_top: Vec3 = head_world_point(o, p.pivot, v3(0.1, 0.15, -0.07), turn.x, ear_pitch);
+  const ear_l_tip: Vec3 = head_world_point(o, p.pivot, v3(0.06, -0.03, -0.11), turn.x, ear_pitch);
+
+  print_line("--- " + label + " ---");
+  print_mm3("chest", chest);
+  print_mm3("nose", nose);
+  print_mm3("fl_paw", fl.p2);
+  print_mm3("hr_paw", hr.p3);
+  print_mm3("tail_tip", tail3);
+
+  if (render_canvas == 1) {
+    background("#f8fafc");
+    stroke("#92400e", 2.0);
+    draw_seg(cam, hip, mid);
+    draw_seg(cam, mid, chest);
+    draw_seg(cam, chest, withers);
+    draw_circle_3d(cam, hip, p.hip.r);
+    draw_circle_3d(cam, chest, p.chest.r);
+
+    stroke("#78350f", 2.0);
+    draw_seg(cam, fl.p0, fl.p1);
+    draw_seg(cam, fl.p1, fl.p2);
+    draw_seg(cam, fr.p0, fr.p1);
+    draw_seg(cam, fr.p1, fr.p2);
+    draw_seg(cam, hl.p0, hl.p1);
+    draw_seg(cam, hl.p1, hl.p2);
+    draw_seg(cam, hl.p2, hl.p3);
+    draw_seg(cam, hr.p0, hr.p1);
+    draw_seg(cam, hr.p1, hr.p2);
+    draw_seg(cam, hr.p2, hr.p3);
+
+    stroke("#b45309", 1.5);
+    draw_seg(cam, tail0, tail1);
+    draw_seg(cam, tail1, tail2);
+    draw_seg(cam, tail2, tail3);
+    draw_seg(cam, withers, skull);
+    draw_seg(cam, skull, muzzle);
+    draw_seg(cam, muzzle, nose);
+    draw_circle_3d(cam, skull, 0.095);
+    draw_seg(cam, ear_r_top, ear_r_tip);
+    draw_seg(cam, ear_l_top, ear_l_tip);
+  }
+}
+
+const cam: Camera = make_camera(v3(1.15, 0.85, -1.35), v3(0.0, 0.35, 0.0));
+
+const base_dog: DogState = DogState {
+  x: 0.0,
+  y: 0.0,
+  z: 0.0,
+  heading: 0.75,
+  bend: 0.0,
+  speed: 0.0,
+  yaw_rate: 0.0,
+  odometer: 0.0,
+  treads: 0.0,
+  wag: 0.0,
+  posture: DogPosture.Move,
+  gaze: Gaze.Straight,
+  fl_paw: PawLock.Free,
+  fr_paw: PawLock.Free,
+  hl_paw: PawLock.Free,
+  hr_paw: PawLock.Free
+};
+
+// 1. Standing still, looking straight ahead
+eval_dog_keyframe("stand_still", base_dog, 0.0, 0, cam);
+
+// 2. Trotting with bent spine, turning head to look, wagging tail — rendered on canvas
+const trotting_dog: DogState = DogState {
+  ...base_dog,
+  bend: 0.25,
+  speed: 0.8,
+  odometer: 0.08,
+  wag: 0.8,
+  gaze: Gaze.LookAt(1.35, 0.12)
+};
+eval_dog_keyframe("trotting", trotting_dog, 0.35, 1, cam);
+
+// 3. Propped sphinx: lying down, pushing up onto straight front legs
+const propped_dog: DogState = DogState {
+  ...base_dog,
+  posture: DogPosture.Lying(1.0, 0.65)
+};
+eval_dog_keyframe("propped_sphinx", propped_dog, 0.5, 0, cam);
+
+// 4. Sitting with planted front-left paw + slight paw lift
+const sitting_dog: DogState = DogState {
+  ...base_dog,
+  posture: DogPosture.Sit,
+  fl_paw: PawLock.Planted(0.18, 0.12, 0.04)
+};
+eval_dog_keyframe("sit_planted", sitting_dog, 0.7, 0, cam);
