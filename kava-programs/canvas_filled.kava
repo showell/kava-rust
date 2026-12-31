@@ -1,0 +1,49 @@
+// Exercises fill(), circle(), and polygon() across global arrays,
+// array parameters, dynamic push/clear, and < 3 vertex no-op behavior.
+
+const tri_x: f64[] = [10.0, 90.0, 50.0];
+const tri_y: f64[] = [80.0, 80.0, 10.0];
+
+const empty_x: f64[] = [];
+const empty_y: f64[] = [];
+
+const short_x: f64[] = [1.0, 2.0];
+const short_y: f64[] = [3.0, 4.0];
+
+const dyn_x: f64[] = [];
+const dyn_y: f64[] = [];
+
+function draw_shape(xs: f64[], ys: f64[], cx: f64, cy: f64, r: f64, color: string): f64 {
+  fill(color);
+  polygon(xs, ys);
+  circle(cx, cy, r);
+  // Keep f64 operands live across fill/polygon/circle calls to test x86 clobbering.
+  return cx + cy + r;
+}
+
+background("#102030");
+const sum: f64 = draw_shape(tri_x, tri_y, 200.0, 150.0, 25.0, "#e63946");
+expect sum == 375.0;
+
+// Fewer than 3 vertices: silent no-op (must emit nothing).
+polygon(empty_x, empty_y);
+polygon(short_x, short_y);
+
+// Dynamic polygon built with clear + push.
+dyn_x.push(100.0);
+dyn_y.push(100.0);
+dyn_x.push(140.0);
+dyn_y.push(100.0);
+dyn_x.push(150.0);
+dyn_y.push(140.0);
+dyn_x.push(120.0);
+dyn_y.push(160.0);
+dyn_x.push(90.0);
+dyn_y.push(140.0);
+
+fill("rgb(42,157,143)");
+polygon(dyn_x, dyn_y);
+
+dyn_x.clear();
+dyn_y.clear();
+polygon(dyn_x, dyn_y);

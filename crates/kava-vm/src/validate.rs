@@ -369,6 +369,20 @@ impl ValidateCtx<'_> {
                     }
                     self.check_val(*width, ScalarType::F64)?;
                 }
+                Stmt::Fill { color } => {
+                    if self.val_ty(*color) != u64_ty {
+                        return Err(self.err());
+                    }
+                }
+                Stmt::Circle { cx, cy, r } => {
+                    for &v in [cx, cy, r].iter() {
+                        self.check_val(*v, ScalarType::F64)?;
+                    }
+                }
+                Stmt::Polygon { xs, ys } => {
+                    self.check_array_elem_ty(*xs, ScalarType::F64)?;
+                    self.check_array_elem_ty(*ys, ScalarType::F64)?;
+                }
             }
         }
         Ok(())

@@ -321,6 +321,49 @@ mod tests {
             }],
         };
         assert!(codec::decode(&emit(&bad_call_multi)).is_err());
+
+        // 8. v18 validator rejects non-f64[] array in Stmt::Polygon and non-u64 Fill color.
+        let bad_polygon_elem = LowerProgram {
+            enum_tables: vec![],
+            strings: vec![],
+            global_types: vec![],
+            array_count: 2,
+            funcs: vec![],
+            main_value_types: vec![],
+            stmts: vec![
+                Stmt::InitArray {
+                    id: kava_lower::ArrayGlobalId::from_index(0),
+                    elem_ty: ScalarType::Int(IntegerType::I64),
+                    elements: vec![],
+                },
+                Stmt::InitArray {
+                    id: kava_lower::ArrayGlobalId::from_index(1),
+                    elem_ty: ScalarType::F64,
+                    elements: vec![],
+                },
+                Stmt::Polygon {
+                    xs: kava_lower::ArrayRef::Global(kava_lower::ArrayGlobalId::from_index(0)),
+                    ys: kava_lower::ArrayRef::Global(kava_lower::ArrayGlobalId::from_index(1)),
+                },
+            ],
+        };
+        assert!(codec::decode(&emit(&bad_polygon_elem)).is_err());
+
+        let bad_fill_ty = LowerProgram {
+            enum_tables: vec![],
+            strings: vec![],
+            global_types: vec![],
+            array_count: 0,
+            funcs: vec![],
+            main_value_types: vec![ScalarType::F64],
+            stmts: vec![
+                Stmt::Def(ValueId::from_index(0), Op::ConstBits(0)),
+                Stmt::Fill {
+                    color: ValueId::from_index(0),
+                },
+            ],
+        };
+        assert!(codec::decode(&emit(&bad_fill_ty)).is_err());
     }
 
     #[test]

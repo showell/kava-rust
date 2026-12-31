@@ -584,6 +584,21 @@ pub(crate) fn select_stmts(stmts: &[Stmt], ctx: &mut SelectCtx<'_>, scope: Selec
                     width: layout.value(*width),
                 });
             }
+            Stmt::Fill { color } => {
+                ctx.b.push(Instr::Fill {
+                    color: layout.value(*color),
+                });
+            }
+            Stmt::Circle { cx, cy, r } => {
+                ctx.b.push(Instr::Circle {
+                    cx: layout.value(*cx),
+                    cy: layout.value(*cy),
+                    r: layout.value(*r),
+                });
+            }
+            Stmt::Polygon { xs, ys } => {
+                ctx.b.push(Instr::Polygon { xs: *xs, ys: *ys });
+            }
         }
     }
 }

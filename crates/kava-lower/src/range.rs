@@ -473,7 +473,10 @@ fn analyze_stmts(
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::Background { .. }
-            | Stmt::Stroke { .. } => {}
+            | Stmt::Stroke { .. }
+            | Stmt::Fill { .. }
+            | Stmt::Circle { .. }
+            | Stmt::Polygon { .. } => {}
         }
     }
 }

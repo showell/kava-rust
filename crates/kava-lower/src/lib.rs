@@ -957,6 +957,21 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
                 let width = lower_val(width, ctx, out);
                 out.push(Stmt::Stroke { color, width });
             }
+            CheckedStmt::Fill { color } => {
+                let color = lower_val(color, ctx, out);
+                out.push(Stmt::Fill { color });
+            }
+            CheckedStmt::Circle { cx, cy, r } => {
+                let cx = lower_val(cx, ctx, out);
+                let cy = lower_val(cy, ctx, out);
+                let r = lower_val(r, ctx, out);
+                out.push(Stmt::Circle { cx, cy, r });
+            }
+            CheckedStmt::Polygon { xs, ys } => {
+                let xs = ctx.tables.array_slots(*xs)[0];
+                let ys = ctx.tables.array_slots(*ys)[0];
+                out.push(Stmt::Polygon { xs, ys });
+            }
         }
     }
 }

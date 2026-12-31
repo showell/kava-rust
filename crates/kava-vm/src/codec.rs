@@ -9,7 +9,7 @@ use kava_vocab::{BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType};
 use crate::validate::validate_program;
 
 pub(crate) const MAGIC: &[u8; 4] = b"KRVM";
-pub(crate) const VERSION: u8 = 17;
+pub(crate) const VERSION: u8 = 18;
 
 const TAG_FMT_SCALAR: u8 = 1;
 const TAG_FMT_ENUM: u8 = 2;
@@ -64,6 +64,9 @@ const TAG_STMT_ARRAY_POP: u8 = 17;
 const TAG_STMT_ARRAY_CLEAR: u8 = 18;
 const TAG_STMT_BREAK: u8 = 19;
 const TAG_STMT_CONTINUE: u8 = 20;
+const TAG_STMT_FILL: u8 = 21;
+const TAG_STMT_CIRCLE: u8 = 22;
+const TAG_STMT_POLYGON: u8 = 23;
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub struct DecodeError {
@@ -431,6 +434,21 @@ fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
                 out.push(TAG_STMT_STROKE);
                 write_val(out, *color);
                 write_val(out, *width);
+            }
+            Stmt::Fill { color } => {
+                out.push(TAG_STMT_FILL);
+                write_val(out, *color);
+            }
+            Stmt::Circle { cx, cy, r } => {
+                out.push(TAG_STMT_CIRCLE);
+                write_val(out, *cx);
+                write_val(out, *cy);
+                write_val(out, *r);
+            }
+            Stmt::Polygon { xs, ys } => {
+                out.push(TAG_STMT_POLYGON);
+                write_array_ref(out, *xs);
+                write_array_ref(out, *ys);
             }
         }
     }
@@ -849,6 +867,18 @@ impl<'a> Reader<'a> {
                 TAG_STMT_STROKE => Stmt::Stroke {
                     color: self.read_val(c)?,
                     width: self.read_val(c)?,
+                },
+                TAG_STMT_FILL => Stmt::Fill {
+                    color: self.read_val(c)?,
+                },
+                TAG_STMT_CIRCLE => Stmt::Circle {
+                    cx: self.read_val(c)?,
+                    cy: self.read_val(c)?,
+                    r: self.read_val(c)?,
+                },
+                TAG_STMT_POLYGON => Stmt::Polygon {
+                    xs: self.read_array_ref(c)?,
+                    ys: self.read_array_ref(c)?,
                 },
                 _ => return Err(DecodeError { at_byte: tag_at }),
             };

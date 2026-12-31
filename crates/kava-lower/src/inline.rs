@@ -41,7 +41,10 @@ fn collect_calls(stmts: &[Stmt], out: &mut BTreeSet<FuncId>) {
         | Stmt::Print { .. }
         | Stmt::Line { .. }
         | Stmt::Background { .. }
-        | Stmt::Stroke { .. } => {}
+        | Stmt::Stroke { .. }
+        | Stmt::Fill { .. }
+        | Stmt::Circle { .. }
+        | Stmt::Polygon { .. } => {}
     });
 }
 
@@ -85,7 +88,10 @@ fn always_returns_in_block(stmts: &[Stmt]) -> bool {
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::Background { .. }
-            | Stmt::Stroke { .. } => {}
+            | Stmt::Stroke { .. }
+            | Stmt::Fill { .. }
+            | Stmt::Circle { .. }
+            | Stmt::Polygon { .. } => {}
         }
     }
     false
@@ -164,7 +170,10 @@ fn can_inline_branch_returns(stmts: &[Stmt], expected_ret_len: usize) -> bool {
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::Background { .. }
-            | Stmt::Stroke { .. } => {}
+            | Stmt::Stroke { .. }
+            | Stmt::Fill { .. }
+            | Stmt::Circle { .. }
+            | Stmt::Polygon { .. } => {}
         }
     }
     false
@@ -471,6 +480,18 @@ impl Remap<'_> {
                     color: self.val(*color),
                     width: self.val(*width),
                 }),
+                Stmt::Fill { color } => out.push(Stmt::Fill {
+                    color: self.val(*color),
+                }),
+                Stmt::Circle { cx, cy, r } => out.push(Stmt::Circle {
+                    cx: self.val(*cx),
+                    cy: self.val(*cy),
+                    r: self.val(*r),
+                }),
+                Stmt::Polygon { xs, ys } => out.push(Stmt::Polygon {
+                    xs: self.arr(*xs),
+                    ys: self.arr(*ys),
+                }),
             }
         }
     }
@@ -552,7 +573,10 @@ impl Remap<'_> {
                 | Stmt::Print { .. }
                 | Stmt::Line { .. }
                 | Stmt::Background { .. }
-                | Stmt::Stroke { .. } => self.stmts(std::slice::from_ref(s), out),
+                | Stmt::Stroke { .. }
+                | Stmt::Fill { .. }
+                | Stmt::Circle { .. }
+                | Stmt::Polygon { .. } => self.stmts(std::slice::from_ref(s), out),
             }
         }
     }

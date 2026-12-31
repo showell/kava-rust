@@ -401,6 +401,18 @@ pub enum Stmt {
         color: ScalarExpr,
         width: ScalarExpr,
     },
+    Fill {
+        color: ScalarExpr,
+    },
+    Circle {
+        cx: ScalarExpr,
+        cy: ScalarExpr,
+        r: ScalarExpr,
+    },
+    Polygon {
+        xs: ArrayRef,
+        ys: ArrayRef,
+    },
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]

@@ -240,6 +240,18 @@ pub enum Stmt {
         color: ValueId,
         width: ValueId,
     },
+    Fill {
+        color: ValueId,
+    },
+    Circle {
+        cx: ValueId,
+        cy: ValueId,
+        r: ValueId,
+    },
+    Polygon {
+        xs: ArrayRef,
+        ys: ArrayRef,
+    },
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -324,7 +336,10 @@ pub fn visit_stmts(stmts: &[Stmt], f: &mut impl FnMut(&Stmt)) {
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::Background { .. }
-            | Stmt::Stroke { .. } => {}
+            | Stmt::Stroke { .. }
+            | Stmt::Fill { .. }
+            | Stmt::Circle { .. }
+            | Stmt::Polygon { .. } => {}
         }
     }
 }
@@ -359,6 +374,9 @@ pub(crate) fn collect_mutations(
         | Stmt::Print { .. }
         | Stmt::Line { .. }
         | Stmt::Background { .. }
-        | Stmt::Stroke { .. } => {}
+        | Stmt::Stroke { .. }
+        | Stmt::Fill { .. }
+        | Stmt::Circle { .. }
+        | Stmt::Polygon { .. } => {}
     });
 }

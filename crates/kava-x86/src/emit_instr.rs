@@ -1,7 +1,7 @@
 use kava_lower::{ArrayGlobalId, ArrayRef, FuncId, ToStringFmt, ValueFmt};
 use kava_vocab::{
     expect_prefix, BinOp, Id, IntegerType, Relation, ScalarType, Trap, BACKGROUND_PREFIX,
-    FAILURE_STATUS, HEAP_BUDGET, LINE_PREFIX, STROKE_PREFIX,
+    CIRCLE_PREFIX, FAILURE_STATUS, FILL_PREFIX, HEAP_BUDGET, LINE_PREFIX, STROKE_PREFIX,
 };
 
 use crate::arith::{
@@ -701,6 +701,56 @@ impl BlockEmitter<'_, '_> {
         self.st.clobber_all();
     }
 
+    fn emit_draw_fill(&mut self, color: FrameSlot) {
+        // Save `color` before `emit_write_literal` clobbers `rsi`.
+        emit_load_rax(self.buf, color, self.alloc);
+        self.buf.push_r(Gpr::Rax);
+        emit_write_literal(
+            self.buf,
+            1,
+            FILL_PREFIX.as_bytes(),
+            &mut self.ctx.data_blobs,
+        );
+        self.buf.pop_r(Gpr::Rax);
+        self.buf.emit_bytes(&[0xbf]);
+        self.buf.emit_u32(1);
+        self.buf.emit_bytes(&[0x41, 0xb9]);
+        self.buf.emit_u32(1);
+        self.buf.call(self.ctx.print_str);
+        self.st.clobber_all();
+    }
+
+    fn emit_draw_circle(&mut self, coords: [FrameSlot; 3]) {
+        emit_write_literal(
+            self.buf,
+            1,
+            CIRCLE_PREFIX.as_bytes(),
+            &mut self.ctx.data_blobs,
+        );
+        for (k, slot) in coords.iter().enumerate() {
+            emit_load_rax(self.buf, *slot, self.alloc);
+            self.buf.emit_bytes(&[0xbf]);
+            self.buf.emit_u32(1);
+            self.buf.emit_bytes(&[0x41, 0xb9]);
+            self.buf.emit_u32(u32::from(k == 2));
+            self.buf.call(self.ctx.print_f64);
+            if k < 2 {
+                emit_write_literal(self.buf, 1, b" ", &mut self.ctx.data_blobs);
+            }
+        }
+        self.st.clobber_all();
+    }
+
+    fn emit_draw_polygon(&mut self, xs: ArrayRef, ys: ArrayRef) {
+        let arr_base = self.arr_frame.arr_base_slot;
+        arrays::emit_load_header_rbx(self.buf, xs, self.ctx.global_count, arr_base);
+        self.buf.mov_rr(Gpr::Rdi, Gpr::Rbx);
+        arrays::emit_load_header_rbx(self.buf, ys, self.ctx.global_count, arr_base);
+        self.buf.mov_rr(Gpr::Rsi, Gpr::Rbx);
+        self.buf.call(self.ctx.draw_polygon);
+        self.st.clobber_all();
+    }
+
     fn emit_one(&mut self, instr: &Instr) {
         let arr_base = self.arr_frame.arr_base_slot;
         match instr {
@@ -949,6 +999,9 @@ impl BlockEmitter<'_, '_> {
             Instr::Line { x1, y1, x2, y2 } => self.emit_draw_line([*x1, *y1, *x2, *y2]),
             Instr::Background { color } => self.emit_draw_background(*color),
             Instr::Stroke { color, width } => self.emit_draw_stroke(*color, *width),
+            Instr::Fill { color } => self.emit_draw_fill(*color),
+            Instr::Circle { cx, cy, r } => self.emit_draw_circle([*cx, *cy, *r]),
+            Instr::Polygon { xs, ys } => self.emit_draw_polygon(*xs, *ys),
         }
     }
 }

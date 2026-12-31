@@ -105,7 +105,10 @@ fn collect_escaping_handles_in_stmts(
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::Background { .. }
-            | Stmt::Stroke { .. } => {}
+            | Stmt::Stroke { .. }
+            | Stmt::Fill { .. }
+            | Stmt::Circle { .. }
+            | Stmt::Polygon { .. } => {}
         }
     }
 }
@@ -169,7 +172,10 @@ fn analyze_global_arrays(
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::Background { .. }
-            | Stmt::Stroke { .. } => {}
+            | Stmt::Stroke { .. }
+            | Stmt::Fill { .. }
+            | Stmt::Circle { .. }
+            | Stmt::Polygon { .. } => {}
         }
     }
     for func in &program.funcs {
@@ -263,7 +269,10 @@ fn collect_mutations(stmts: &[Stmt], out: &mut Mutations) {
         | Stmt::Print { .. }
         | Stmt::Line { .. }
         | Stmt::Background { .. }
-        | Stmt::Stroke { .. } => {}
+        | Stmt::Stroke { .. }
+        | Stmt::Fill { .. }
+        | Stmt::Circle { .. }
+        | Stmt::Polygon { .. } => {}
     });
 }
 
@@ -692,6 +701,15 @@ impl BlockSimplifier<'_> {
                     color: resolve(self.aliases, color),
                     width: resolve(self.aliases, width),
                 }),
+                Stmt::Fill { color } => out.push(Stmt::Fill {
+                    color: resolve(self.aliases, color),
+                }),
+                Stmt::Circle { cx, cy, r } => out.push(Stmt::Circle {
+                    cx: resolve(self.aliases, cx),
+                    cy: resolve(self.aliases, cy),
+                    r: resolve(self.aliases, r),
+                }),
+                Stmt::Polygon { xs, ys } => out.push(Stmt::Polygon { xs, ys }),
             }
         }
         out
@@ -709,6 +727,13 @@ fn collect_read_globals(stmts: &[Stmt], reads: &mut BTreeSet<ArrayGlobalId>) {
         ) = stmt
         {
             reads.insert(*g);
+        } else if let Stmt::Polygon { xs, ys } = stmt {
+            if let ArrayRef::Global(g) = xs {
+                reads.insert(*g);
+            }
+            if let ArrayRef::Global(g) = ys {
+                reads.insert(*g);
+            }
         }
     });
 }
@@ -757,7 +782,10 @@ fn drop_write_only_sets(stmts: &mut Vec<Stmt>, readable: &BTreeSet<ArrayGlobalId
         | Stmt::Print { .. }
         | Stmt::Line { .. }
         | Stmt::Background { .. }
-        | Stmt::Stroke { .. } => true,
+        | Stmt::Stroke { .. }
+        | Stmt::Fill { .. }
+        | Stmt::Circle { .. }
+        | Stmt::Polygon { .. } => true,
     });
 }
 

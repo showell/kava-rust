@@ -65,7 +65,10 @@ fn rewrite_const_loads(stmts: &mut [Stmt], consts: &BTreeMap<GlobalId, ConstGlob
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::Background { .. }
-            | Stmt::Stroke { .. } => {}
+            | Stmt::Stroke { .. }
+            | Stmt::Fill { .. }
+            | Stmt::Circle { .. }
+            | Stmt::Polygon { .. } => {}
         }
     }
 }
@@ -125,7 +128,10 @@ pub(crate) fn fold_const_globals(program: &mut LowerProgram) {
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::Background { .. }
-            | Stmt::Stroke { .. } => {}
+            | Stmt::Stroke { .. }
+            | Stmt::Fill { .. }
+            | Stmt::Circle { .. }
+            | Stmt::Polygon { .. } => {}
         }
     }
     if consts.is_empty() {
@@ -363,7 +369,10 @@ fn fold_select_block(stmts: &mut [Stmt], value_types: &mut Vec<ScalarType>) {
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::Background { .. }
-            | Stmt::Stroke { .. } => {}
+            | Stmt::Stroke { .. }
+            | Stmt::Fill { .. }
+            | Stmt::Circle { .. }
+            | Stmt::Polygon { .. } => {}
         }
     }
 }

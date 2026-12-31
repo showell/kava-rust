@@ -407,6 +407,16 @@ impl Scope<'_> {
                     self.check_val(*color, in_scope)?;
                     self.check_val(*width, in_scope)?;
                 }
+                Stmt::Fill { color } => self.check_val(*color, in_scope)?,
+                Stmt::Circle { cx, cy, r } => {
+                    for &v in [cx, cy, r].iter() {
+                        self.check_val(*v, in_scope)?;
+                    }
+                }
+                Stmt::Polygon { xs, ys } => {
+                    self.check_array(*xs)?;
+                    self.check_array(*ys)?;
+                }
             }
         }
         Ok(())

@@ -41,7 +41,10 @@ pub(crate) fn always_returns(stmts: &[Stmt]) -> bool {
         | Stmt::Print { .. }
         | Stmt::Line { .. }
         | Stmt::Background { .. }
-        | Stmt::Stroke { .. } => false,
+        | Stmt::Stroke { .. }
+        | Stmt::Fill { .. }
+        | Stmt::Circle { .. }
+        | Stmt::Polygon { .. } => false,
     })
 }
 
@@ -82,7 +85,10 @@ fn block_exit_kind(stmts: &[Stmt]) -> Option<ExitKind> {
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::Background { .. }
-            | Stmt::Stroke { .. } => None,
+            | Stmt::Stroke { .. }
+            | Stmt::Fill { .. }
+            | Stmt::Circle { .. }
+            | Stmt::Polygon { .. } => None,
         };
         if exit.is_some() {
             return exit;
@@ -640,6 +646,66 @@ impl CheckCtx<'_> {
                                 let width =
                                     check_val(&args[1], ValueType::Scalar(ScalarType::F64), env)?;
                                 out.push(Stmt::Stroke { color, width });
+                            }
+                            StmtBuiltin::Fill => {
+                                if args.len() != 1 {
+                                    return Err(Refusal::WrongArgumentCount {
+                                        name: name.clone(),
+                                        expected: 1,
+                                        found: args.len(),
+                                        at: *name_at,
+                                    });
+                                }
+                                let color = check_val(&args[0], ValueType::String, self.env())?;
+                                out.push(Stmt::Fill { color });
+                            }
+                            StmtBuiltin::Circle => {
+                                if args.len() != 3 {
+                                    return Err(Refusal::WrongArgumentCount {
+                                        name: name.clone(),
+                                        expected: 3,
+                                        found: args.len(),
+                                        at: *name_at,
+                                    });
+                                }
+                                let env = self.env();
+                                let f64_ty = ValueType::Scalar(ScalarType::F64);
+                                let cx = check_val(&args[0], f64_ty, env)?;
+                                let cy = check_val(&args[1], f64_ty, env)?;
+                                let r = check_val(&args[2], f64_ty, env)?;
+                                out.push(Stmt::Circle { cx, cy, r });
+                            }
+                            StmtBuiltin::Polygon => {
+                                if args.len() != 2 {
+                                    return Err(Refusal::WrongArgumentCount {
+                                        name: name.clone(),
+                                        expected: 2,
+                                        found: args.len(),
+                                        at: *name_at,
+                                    });
+                                }
+                                let env = self.env();
+                                let f64_ty = ValueType::Scalar(ScalarType::F64);
+                                let check_f64_arr = |arg: &parse::Expr| -> Result<ArrayRef, Refusal> {
+                                    let parse::Expr::Name(aname, at) = arg else {
+                                        return Err(Refusal::ExpectedArray {
+                                            name: "<expr>".to_owned(),
+                                            at: expr_pos(arg),
+                                        });
+                                    };
+                                    let info = env.lookup_array(aname, *at)?;
+                                    if info.elem_ty != f64_ty {
+                                        return Err(Refusal::ArrayElemMismatch {
+                                            expected: env.type_name(f64_ty),
+                                            found: env.type_name(info.elem_ty),
+                                            at: *at,
+                                        });
+                                    }
+                                    Ok(info.reference)
+                                };
+                                let xs = check_f64_arr(&args[0])?;
+                                let ys = check_f64_arr(&args[1])?;
+                                out.push(Stmt::Polygon { xs, ys });
                             }
                         }
                     } else if ExprBuiltin::from_name(name).is_some() {

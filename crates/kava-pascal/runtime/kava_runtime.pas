@@ -34,6 +34,8 @@ procedure Print_string(id: Int64);
 procedure Print_string_newline(id: Int64);
 procedure Draw_background(color: Int64);
 procedure Draw_stroke(color, width: Int64);
+procedure Draw_fill(color: Int64);
+procedure Draw_polygon(xs, ys: Int64; const text: AnsiString; status: LongInt);
 procedure Size_array_table(count, budget: Int64);
 procedure Size_string_table(count: Int64);
 procedure Set_string_lit(idx: Int64; const text: AnsiString);
@@ -670,6 +672,26 @@ procedure Draw_stroke(color, width: Int64);
 begin
   Write(Output, 'stroke ', F64_text(width), ' ');
   WriteLn(Output, strings[color]);
+end;
+
+procedure Draw_fill(color: Int64);
+begin
+  WriteLn(Output, 'fill ', strings[color]);
+end;
+
+procedure Draw_polygon(xs, ys: Int64; const text: AnsiString; status: LongInt);
+var
+  k, n: Int64;
+begin
+  n := arrays[xs].length;
+  if n <> arrays[ys].length then Trap(text, status);
+  if n >= 3 then begin
+    Write(Output, 'polygon');
+    for k := 0 to n - 1 do begin
+      Write(Output, ' ', F64_text(arrays[xs].items[k]), ' ', F64_text(arrays[ys].items[k]));
+    end;
+    WriteLn(Output);
+  end;
 end;
 
 function Push_heap_string(const s: AnsiString; const text: AnsiString; status: LongInt): Int64;

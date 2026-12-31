@@ -1,4 +1,4 @@
-use kava_vocab::{ScalarType, Trap, HEAP_BUDGET, LIMBS_OF_ANY_F64, STRING_HEADER_BYTES};
+use kava_vocab::{ScalarType, Trap, HEAP_BUDGET, LIMBS_OF_ANY_F64, POLYGON_PREFIX, STRING_HEADER_BYTES};
 
 use crate::leb::{
     call, encode_func_body, global_get, global_set, i32_const, i32_store, i32_store8, i64_const,
@@ -13,7 +13,7 @@ use crate::leb::{
 //   32768..33568: f64 printer limbs (LIMBS_OF_ANY_F64 * 4 B)
 //   33792..34592: f64 printer decimal digits (4 * LIMBS_OF_ANY_F64 B, 1 B/digit)
 //   35840..35936: f64 printer kept[0..17] (+0..+32) + formatted output (+32..+96)
-//   36096..36173: f64 static literals (inf, -inf, nan, 0, -0, \n)
+//   36096..36187: f64 & canvas static literals (inf, -inf, nan, 0, -0, \n, space, polygon)
 //   65536..:      array headers (12 B each), DataPool (expect/line strings), 8-B aligned heap
 pub(crate) const TRAP_STRIDE: u32 = 64;
 pub(crate) const IOVEC_ADDR: u32 = 704;
@@ -29,16 +29,20 @@ pub(crate) const LIT_NAN: u32 = 36108; // "nan" (3)
 pub(crate) const LIT_ZERO: u32 = 36116; // "0.0000000000000000e+00" (22)
 pub(crate) const LIT_NEG_ZERO: u32 = 36144; // "-0.0000000000000000e+00" (23)
 pub(crate) const LIT_NL: u32 = 36172; // "\n" (1)
+pub(crate) const LIT_SPACE: u32 = 36176; // " " (1)
+pub(crate) const LIT_POLYGON: u32 = 36180; // "polygon" (7)
 pub(crate) const ARRAY_HEADERS_BASE: u32 = 65536;
 pub(crate) const ARRAY_HEADER_BYTES: u32 = 12; // [ptr: i32, len: i32, cap: i32]
 
-pub(crate) const F64_STATIC_LITERALS: [(u32, &[u8]); 6] = [
+pub(crate) const F64_STATIC_LITERALS: [(u32, &[u8]); 8] = [
     (LIT_INF, b"inf"),
     (LIT_NEG_INF, b"-inf"),
     (LIT_NAN, b"nan"),
     (LIT_ZERO, b"0.0000000000000000e+00"),
     (LIT_NEG_ZERO, b"-0.0000000000000000e+00"),
     (LIT_NL, b"\n"),
+    (LIT_SPACE, b" "),
+    (LIT_POLYGON, POLYGON_PREFIX.as_bytes()),
 ];
 
 const _: () = {
@@ -92,7 +96,8 @@ pub(crate) const GLOBAL_USER_BASE: u32 = 3;
 //   24: f64_to_str(bits) -> i64
 //   25: array_pop(hdr, elem_size, check_empty) -> ()
 //   26: array_clear(hdr, elem_size) -> ()
-//   27..: user functions
+//   27: draw_polygon(xs_hdr, ys_hdr) -> ()
+//   28..: user functions
 pub(crate) const FN_FD_WRITE: u32 = 0;
 pub(crate) const FN_PROC_EXIT: u32 = 1;
 pub(crate) const FN_TRAP_BASE: u32 = 2;
@@ -111,7 +116,8 @@ pub(crate) const FN_INT_TO_STR: u32 = FN_WRITE_BYTES + 11;
 pub(crate) const FN_F64_TO_STR: u32 = FN_WRITE_BYTES + 12;
 pub(crate) const FN_ARRAY_POP: u32 = FN_WRITE_BYTES + 13;
 pub(crate) const FN_ARRAY_CLEAR: u32 = FN_WRITE_BYTES + 14;
-pub(crate) const FN_USER_BASE: u32 = FN_WRITE_BYTES + 15;
+pub(crate) const FN_DRAW_POLYGON: u32 = FN_WRITE_BYTES + 15;
+pub(crate) const FN_USER_BASE: u32 = FN_WRITE_BYTES + 16;
 
 pub(crate) fn fn_trap(trap: Trap) -> u32 {
     FN_TRAP_BASE + u32::try_from(trap.index()).expect("trap index fits u32")
@@ -985,4 +991,110 @@ pub(crate) fn build_int_to_str() -> Vec<u8> {
     call(&mut code, FN_ALLOC_STRING);
 
     encode_func_body(&[(2, VAL_I32), (1, VAL_I64)], &code)
+}
+
+/// Emits `polygon <x0> <y0> <x1> <y1> ...\n` from two `f64[]` headers
+/// (`param 0: xs_hdr i32`, `param 1: ys_hdr i32`). Traps `IndexOutOfBounds`
+/// when `xs.length != ys.length`; silent no-op when `len < 3`.
+pub(crate) fn build_draw_polygon() -> Vec<u8> {
+    const XS_HDR: u32 = 0;
+    const YS_HDR: u32 = 1;
+    const LEN: u32 = 2;
+    const XS_PTR: u32 = 3;
+    const YS_PTR: u32 = 4;
+    const IDX: u32 = 5;
+
+    let mut code = Vec::new();
+    local_get(&mut code, XS_HDR);
+    i32_load(&mut code, 4);
+    local_set(&mut code, LEN);
+
+    local_get(&mut code, LEN);
+    local_get(&mut code, YS_HDR);
+    i32_load(&mut code, 4);
+    code.push(0x47); // i32.ne
+    code.push(0x04); // if
+    code.push(VOID);
+    emit_trap_call(&mut code, Trap::IndexOutOfBounds);
+    code.push(0x0b); // end
+
+    local_get(&mut code, LEN);
+    i32_const(&mut code, 3);
+    code.push(0x49); // i32.lt_u
+    code.push(0x04); // if
+    code.push(VOID);
+    code.push(0x0f); // return
+    code.push(0x0b); // end
+
+    i32_const(&mut code, LIT_POLYGON);
+    i32_const(
+        &mut code,
+        u32::try_from(POLYGON_PREFIX.len()).expect("polygon prefix fits u32"),
+    );
+    i32_const(&mut code, 1);
+    call(&mut code, FN_WRITE_BYTES);
+
+    local_get(&mut code, XS_HDR);
+    i32_load(&mut code, 0);
+    local_set(&mut code, XS_PTR);
+    local_get(&mut code, YS_HDR);
+    i32_load(&mut code, 0);
+    local_set(&mut code, YS_PTR);
+    i32_const(&mut code, 0);
+    local_set(&mut code, IDX);
+
+    code.push(0x03); // loop
+    code.push(VOID);
+
+    i32_const(&mut code, LIT_SPACE);
+    i32_const(&mut code, 1);
+    i32_const(&mut code, 1);
+    call(&mut code, FN_WRITE_BYTES);
+
+    local_get(&mut code, XS_PTR);
+    local_get(&mut code, IDX);
+    i32_const(&mut code, 3);
+    code.push(0x74); // i32.shl
+    code.push(0x6a); // i32.add
+    code.push(0x29); // i64.load
+    leb_u32(&mut code, 3);
+    leb_u32(&mut code, 0);
+    i32_const(&mut code, 1);
+    i32_const(&mut code, 0);
+    call(&mut code, FN_PRINT_F64);
+
+    i32_const(&mut code, LIT_SPACE);
+    i32_const(&mut code, 1);
+    i32_const(&mut code, 1);
+    call(&mut code, FN_WRITE_BYTES);
+
+    local_get(&mut code, YS_PTR);
+    local_get(&mut code, IDX);
+    i32_const(&mut code, 3);
+    code.push(0x74); // i32.shl
+    code.push(0x6a); // i32.add
+    code.push(0x29); // i64.load
+    leb_u32(&mut code, 3);
+    leb_u32(&mut code, 0);
+    i32_const(&mut code, 1);
+    i32_const(&mut code, 0);
+    call(&mut code, FN_PRINT_F64);
+
+    local_get(&mut code, IDX);
+    i32_const(&mut code, 1);
+    code.push(0x6a); // i32.add
+    local_set(&mut code, IDX);
+    local_get(&mut code, IDX);
+    local_get(&mut code, LEN);
+    code.push(0x49); // i32.lt_u
+    code.push(0x0d); // br_if 0
+    leb_u32(&mut code, 0);
+    code.push(0x0b); // end loop
+
+    i32_const(&mut code, LIT_NL);
+    i32_const(&mut code, 1);
+    i32_const(&mut code, 1);
+    call(&mut code, FN_WRITE_BYTES);
+
+    encode_func_body(&[(4, VAL_I32)], &code)
 }

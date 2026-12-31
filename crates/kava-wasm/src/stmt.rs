@@ -16,9 +16,9 @@ use crate::leb::{
 };
 use crate::routines::{
     emit_elem_load, emit_elem_store, emit_trap_call, fn_print, i32_load, ARRAY_HEADERS_BASE,
-    ARRAY_HEADER_BYTES, FN_ALLOC_BYTES, FN_ARRAY_CLEAR, FN_ARRAY_POP, FN_ARRAY_PUSH, FN_F64_TO_STR,
-    FN_INT_TO_STR, FN_PRINT_STR, FN_PROC_EXIT, FN_STR_CONCAT, FN_STR_EQ, FN_USER_BASE,
-    FN_WRITE_BYTES, GLOBAL_DEPTH, GLOBAL_HEAP_USED, GLOBAL_USER_BASE,
+    ARRAY_HEADER_BYTES, FN_ALLOC_BYTES, FN_ARRAY_CLEAR, FN_ARRAY_POP, FN_ARRAY_PUSH,
+    FN_DRAW_POLYGON, FN_F64_TO_STR, FN_INT_TO_STR, FN_PRINT_STR, FN_PROC_EXIT, FN_STR_CONCAT,
+    FN_STR_EQ, FN_USER_BASE, FN_WRITE_BYTES, GLOBAL_DEPTH, GLOBAL_HEAP_USED, GLOBAL_USER_BASE,
 };
 
 pub(crate) struct DataPool {
@@ -107,6 +107,8 @@ pub(crate) struct EmitCtx<'a> {
     pub(crate) line_prefix: (u32, u32),
     pub(crate) background_prefix: (u32, u32),
     pub(crate) stroke_prefix: (u32, u32),
+    pub(crate) fill_prefix: (u32, u32),
+    pub(crate) circle_prefix: (u32, u32),
     pub(crate) space: (u32, u32),
 }
 
@@ -871,6 +873,46 @@ fn emit_draw_stroke(code: &mut Vec<u8>, color: ValueId, width: ValueId, ctx: &Em
     call(code, FN_PRINT_STR);
 }
 
+fn emit_draw_fill(code: &mut Vec<u8>, color: ValueId, ctx: &EmitCtx<'_>) {
+    let (faddr, flen) = ctx.fill_prefix;
+    i32_const(code, faddr);
+    i32_const(code, flen);
+    i32_const(code, 1);
+    call(code, FN_WRITE_BYTES);
+    local_get(code, ctx.val_loc(color));
+    i32_const(code, 1);
+    i32_const(code, 1);
+    call(code, FN_PRINT_STR);
+}
+
+fn emit_draw_circle(code: &mut Vec<u8>, coords: [ValueId; 3], ctx: &EmitCtx<'_>) {
+    let (caddr, clen) = ctx.circle_prefix;
+    let (saddr, slen) = ctx.space;
+    i32_const(code, caddr);
+    i32_const(code, clen);
+    i32_const(code, 1);
+    call(code, FN_WRITE_BYTES);
+    for (i, v) in coords.iter().enumerate() {
+        local_get(code, ctx.val_loc(*v));
+        code.push(0xbd); // i64.reinterpret_f64
+        i32_const(code, 1);
+        i32_const(code, u32::from(i == 2));
+        call(code, fn_print(ScalarType::F64));
+        if i < 2 {
+            i32_const(code, saddr);
+            i32_const(code, slen);
+            i32_const(code, 1);
+            call(code, FN_WRITE_BYTES);
+        }
+    }
+}
+
+fn emit_draw_polygon(code: &mut Vec<u8>, xs: ArrayRef, ys: ArrayRef, ctx: &EmitCtx<'_>) {
+    push_header_addr(code, xs, ctx);
+    push_header_addr(code, ys, ctx);
+    call(code, FN_DRAW_POLYGON);
+}
+
 fn emit_stmts_with(
     code: &mut Vec<u8>,
     stmts: &[Stmt],
@@ -1069,6 +1111,9 @@ fn emit_stmts_with(
             Stmt::Line { x1, y1, x2, y2 } => emit_draw_line(code, [*x1, *y1, *x2, *y2], ctx),
             Stmt::Background { color } => emit_draw_background(code, *color, ctx),
             Stmt::Stroke { color, width } => emit_draw_stroke(code, *color, *width, ctx),
+            Stmt::Fill { color } => emit_draw_fill(code, *color, ctx),
+            Stmt::Circle { cx, cy, r } => emit_draw_circle(code, [*cx, *cy, *r], ctx),
+            Stmt::Polygon { xs, ys } => emit_draw_polygon(code, *xs, *ys, ctx),
         }
     }
 }

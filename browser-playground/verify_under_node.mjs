@@ -65,6 +65,15 @@ for (const prog of PROGRAMS) {
       ) {
         throw new Error(`${prog.name}: non-finite line coordinate`);
       }
+      if (
+        cmd.kind === "circle" &&
+        (!Number.isFinite(cmd.cx) || !Number.isFinite(cmd.cy) || !Number.isFinite(cmd.r))
+      ) {
+        throw new Error(`${prog.name}: non-finite circle coordinate`);
+      }
+      if (cmd.kind === "polygon" && !cmd.coords.every(Number.isFinite)) {
+        throw new Error(`${prog.name}: non-finite polygon coordinate`);
+      }
     }
   }
 }

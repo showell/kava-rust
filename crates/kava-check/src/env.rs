@@ -225,6 +225,9 @@ pub(crate) enum StmtBuiltin {
     Line,
     Background,
     Stroke,
+    Fill,
+    Circle,
+    Polygon,
 }
 
 impl StmtBuiltin {
@@ -233,6 +236,9 @@ impl StmtBuiltin {
             "line" => Some(StmtBuiltin::Line),
             "background" => Some(StmtBuiltin::Background),
             "stroke" => Some(StmtBuiltin::Stroke),
+            "fill" => Some(StmtBuiltin::Fill),
+            "circle" => Some(StmtBuiltin::Circle),
+            "polygon" => Some(StmtBuiltin::Polygon),
             _ => None,
         }
     }

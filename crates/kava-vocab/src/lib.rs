@@ -78,6 +78,9 @@ pub const I64_UPPER_F64: f64 = 9_223_372_036_854_775_808.0;
 pub const LINE_PREFIX: &str = "line ";
 pub const BACKGROUND_PREFIX: &str = "background ";
 pub const STROKE_PREFIX: &str = "stroke ";
+pub const FILL_PREFIX: &str = "fill ";
+pub const CIRCLE_PREFIX: &str = "circle ";
+pub const POLYGON_PREFIX: &str = "polygon";
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum IntegerType {

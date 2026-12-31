@@ -302,6 +302,9 @@ fn clobbers_caller_saved(instr: &Instr) -> bool {
         | Instr::Line { .. }
         | Instr::Background { .. }
         | Instr::Stroke { .. }
+        | Instr::Fill { .. }
+        | Instr::Circle { .. }
+        | Instr::Polygon { .. }
         | Instr::Expect { .. }
         | Instr::InitArray { .. } => true,
         Instr::Binary {
@@ -433,7 +436,10 @@ pub(crate) fn collect_facts(
                 | Instr::CallPrint { .. }
                 | Instr::Line { .. }
                 | Instr::Background { .. }
-                | Instr::Stroke { .. } => {}
+                | Instr::Stroke { .. }
+                | Instr::Fill { .. }
+                | Instr::Circle { .. }
+                | Instr::Polygon { .. } => {}
             }
             visit_instr_slots(instr, |s, _is_def| {
                 let e = &mut slot_scores[s.slot_index()];
@@ -482,11 +488,14 @@ pub(crate) fn collect_facts(
             }
             if clobbers_caller_saved(instr) {
                 live_across_clobber.union_with(&live);
-                // `Expect`, `InitArray`, and `Line` read their operands after
-                // clobbering caller-saved scratch registers.
+                // `Expect`, `InitArray`, `Line`, and `Circle` read their
+                // operands after clobbering caller-saved scratch registers.
                 if matches!(
                     instr,
-                    Instr::Expect { .. } | Instr::InitArray { .. } | Instr::Line { .. }
+                    Instr::Expect { .. }
+                        | Instr::InitArray { .. }
+                        | Instr::Line { .. }
+                        | Instr::Circle { .. }
                 ) {
                     for &u in &uses {
                         live_across_clobber.insert(u);

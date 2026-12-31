@@ -3,8 +3,8 @@ use kava_lower::{
 };
 use kava_vocab::{
     expect_prefix, f64_text, F64Op, Id, Relation, Rounding, ScalarType, Trap, BACKGROUND_PREFIX,
-    DEPTH_LIMIT, HEAP_BUDGET, I64_MIN_F64, I64_UPPER_F64, LINE_PREFIX, STRING_HEADER_BYTES,
-    STROKE_PREFIX,
+    CIRCLE_PREFIX, DEPTH_LIMIT, FILL_PREFIX, HEAP_BUDGET, I64_MIN_F64, I64_UPPER_F64, LINE_PREFIX,
+    POLYGON_PREFIX, STRING_HEADER_BYTES, STROKE_PREFIX,
 };
 
 use crate::codec::{decode, DecodeError};
@@ -512,6 +512,36 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                 let w = format_value(ScalarType::F64, frame.values[width.index()]);
                 let c = string_at(&st.strings, frame.values[color.index()])?;
                 (st.emit)(&format!("{STROKE_PREFIX}{w} {c}\n"));
+            }
+            Stmt::Fill { color } => {
+                let c = string_at(&st.strings, frame.values[color.index()])?;
+                (st.emit)(&format!("{FILL_PREFIX}{c}\n"));
+            }
+            Stmt::Circle { cx, cy, r } => {
+                let cx = format_value(ScalarType::F64, frame.values[cx.index()]);
+                let cy = format_value(ScalarType::F64, frame.values[cy.index()]);
+                let r = format_value(ScalarType::F64, frame.values[r.index()]);
+                (st.emit)(&format!("{CIRCLE_PREFIX}{cx} {cy} {r}\n"));
+            }
+            Stmt::Polygon { xs, ys } => {
+                let x_id = resolve_array(*xs, frame.array_params);
+                let y_id = resolve_array(*ys, frame.array_params);
+                let x_len = st.arrays[x_id].len();
+                let y_len = st.arrays[y_id].len();
+                if x_len != y_len {
+                    return Err(Stop::Trap(Trap::IndexOutOfBounds));
+                }
+                if x_len >= 3 {
+                    let mut line = String::from(POLYGON_PREFIX);
+                    for i in 0..x_len {
+                        line.push(' ');
+                        line.push_str(&format_value(ScalarType::F64, st.arrays[x_id][i]));
+                        line.push(' ');
+                        line.push_str(&format_value(ScalarType::F64, st.arrays[y_id][i]));
+                    }
+                    line.push('\n');
+                    (st.emit)(&line);
+                }
             }
         }
     }

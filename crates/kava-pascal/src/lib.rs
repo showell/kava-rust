@@ -595,6 +595,27 @@ fn emit_stmts(
                 )
                 .expect("write");
             }
+            Stmt::Fill { color } => {
+                writeln!(out, "{indent}Draw_fill({});", temp_name(*color)).expect("write");
+            }
+            Stmt::Circle { cx, cy, r } => {
+                writeln!(out, "{indent}Write('circle ');").expect("write");
+                writeln!(out, "{indent}Print_f64({});", temp_name(*cx)).expect("write");
+                writeln!(out, "{indent}Write(' ');").expect("write");
+                writeln!(out, "{indent}Print_f64({});", temp_name(*cy)).expect("write");
+                writeln!(out, "{indent}Write(' ');").expect("write");
+                writeln!(out, "{indent}Print_f64_newline({});", temp_name(*r)).expect("write");
+            }
+            Stmt::Polygon { xs, ys } => {
+                writeln!(
+                    out,
+                    "{indent}Draw_polygon({}, {}, {});",
+                    array_ref(*xs),
+                    array_ref(*ys),
+                    trap_args(Trap::IndexOutOfBounds)
+                )
+                .expect("write");
+            }
         }
     }
 }

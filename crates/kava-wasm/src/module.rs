@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 
 use kava_lower::{ArrayRef, LowerFunc, LowerProgram, ParamSlot, Stmt};
 use kava_vocab::{
-    Id, Relation, ScalarType, Trap, BACKGROUND_PREFIX, DEPTH_LIMIT, LINE_PREFIX, STROKE_PREFIX,
+    Id, Relation, ScalarType, Trap, BACKGROUND_PREFIX, CIRCLE_PREFIX, DEPTH_LIMIT, FILL_PREFIX,
+    LINE_PREFIX, STROKE_PREFIX,
 };
 
 use crate::f64_print::{build_f64_to_str, build_format_f64, build_print_f64};
@@ -13,10 +14,10 @@ use crate::leb::{
 };
 use crate::routines::{
     build_alloc_bytes, build_alloc_string, build_array_clear, build_array_pop, build_array_push,
-    build_int_to_str, build_print_fn, build_print_str, build_str_concat, build_str_eq,
-    build_trap_fn, build_write_bytes, emit_trap_call, fn_trap, trap_msg_addr, ARRAY_HEADERS_BASE,
-    ARRAY_HEADER_BYTES, F64_STATIC_LITERALS, FN_TRAP_BASE, FN_USER_BASE, GLOBAL_DEPTH,
-    GLOBAL_USER_BASE,
+    build_draw_polygon, build_int_to_str, build_print_fn, build_print_str, build_str_concat,
+    build_str_eq, build_trap_fn, build_write_bytes, emit_trap_call, fn_trap, trap_msg_addr,
+    ARRAY_HEADERS_BASE, ARRAY_HEADER_BYTES, F64_STATIC_LITERALS, FN_TRAP_BASE, FN_USER_BASE,
+    GLOBAL_DEPTH, GLOBAL_USER_BASE,
 };
 use crate::stmt::{alloc_hoist_slots, emit_stmts, DataPool, EmitCtx};
 
@@ -49,6 +50,8 @@ struct SharedStrings {
     line_prefix: (u32, u32),
     background_prefix: (u32, u32),
     stroke_prefix: (u32, u32),
+    fill_prefix: (u32, u32),
+    circle_prefix: (u32, u32),
     space: (u32, u32),
 }
 
@@ -167,6 +170,8 @@ impl LocalLayout {
             line_prefix: strings.line_prefix,
             background_prefix: strings.background_prefix,
             stroke_prefix: strings.stroke_prefix,
+            fill_prefix: strings.fill_prefix,
+            circle_prefix: strings.circle_prefix,
             space: strings.space,
         };
         (ctx, self.groups)
@@ -255,6 +260,8 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
         line_prefix: data_pool.push(LINE_PREFIX.as_bytes()),
         background_prefix: data_pool.push(BACKGROUND_PREFIX.as_bytes()),
         stroke_prefix: data_pool.push(STROKE_PREFIX.as_bytes()),
+        fill_prefix: data_pool.push(FILL_PREFIX.as_bytes()),
+        circle_prefix: data_pool.push(CIRCLE_PREFIX.as_bytes()),
         space: data_pool.push(b" "),
     };
     let string_addrs: Vec<u32> = program
@@ -337,7 +344,7 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     imports.extend_from_slice(&[0x00, 1]);
     write_section(&mut out, SEC_IMPORT, &imports);
 
-    let defined_count = Trap::ALL.len() + 15 + program.funcs.len() + 1;
+    let defined_count = Trap::ALL.len() + 16 + program.funcs.len() + 1;
     let mut funcs = Vec::new();
     leb_u32(
         &mut funcs,
@@ -361,6 +368,7 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     funcs.push(12); // f64_to_str
     funcs.push(3); // array_pop
     funcs.push(13); // array_clear
+    funcs.push(13); // draw_polygon
     for &tidx in &user_type_indices {
         leb_u32(&mut funcs, tidx);
     }
@@ -392,6 +400,7 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     code.extend_from_slice(&build_f64_to_str());
     code.extend_from_slice(&build_array_pop());
     code.extend_from_slice(&build_array_clear());
+    code.extend_from_slice(&build_draw_polygon());
     for func in &program.funcs {
         code.extend_from_slice(&build_user_func(
             func,

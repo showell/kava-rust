@@ -1,4 +1,4 @@
-use kava_vocab::{Trap, DEPTH_LIMIT, HEAP_BUDGET, STRING_HEADER_BYTES};
+use kava_vocab::{Trap, DEPTH_LIMIT, HEAP_BUDGET, POLYGON_PREFIX, STRING_HEADER_BYTES};
 
 use crate::arith::emit_store_rax;
 use crate::arrays;
@@ -279,6 +279,66 @@ fn emit_int_to_str_body(buf: &mut CodeBuf, alloc_str: usize) {
     buf.emit_bytes(&[0xc3]);
 }
 
+/// Emits `polygon <x0> <y0> <x1> <y1> ...\n` from two `f64[]` headers
+/// (`rdi = xs_header_ptr`, `rsi = ys_header_ptr`). Traps `IndexOutOfBounds`
+/// when `xs.length != ys.length`; silent no-op when `len < 3`.
+/// Preserves `r12-r15` and `rbx`.
+fn emit_draw_polygon_body(
+    buf: &mut CodeBuf,
+    print_f64: usize,
+    oob_label: usize,
+    data_blobs: &mut DataBlobs,
+) {
+    let loop_label = buf.new_label();
+    let done = buf.new_label();
+
+    buf.mov_r_mbase(Gpr::Rax, Gpr::Rdi, 8); // xs.len
+    buf.mov_r_mbase(Gpr::Rcx, Gpr::Rsi, 8); // ys.len
+    buf.cmp_rr(Gpr::Rax, Gpr::Rcx);
+    buf.jcc(Cc::Ne, oob_label);
+    buf.emit_bytes(&[0x48, 0x83, 0xf8, 0x03]); // cmp rax, 3
+    buf.jcc(Cc::B, done);
+
+    buf.push_r(Gpr::Rbx);
+    buf.push_r(Gpr::R13);
+    buf.push_r(Gpr::R14);
+    buf.mov_r_mbase(Gpr::Rbx, Gpr::Rdi, 0); // rbx = xs.ptr
+    buf.mov_rr(Gpr::R13, Gpr::Rax); // r13 = remaining count (>= 3)
+    buf.mov_r_mbase(Gpr::R14, Gpr::Rsi, 0); // r14 = ys.ptr
+
+    emit_write_literal(buf, 1, POLYGON_PREFIX.as_bytes(), data_blobs);
+
+    buf.bind_label(loop_label);
+    emit_write_literal(buf, 1, b" ", data_blobs);
+    buf.mov_r_mbase(Gpr::Rax, Gpr::Rbx, 0);
+    buf.emit_bytes(&[0xbf]);
+    buf.emit_u32(1);
+    buf.emit_bytes(&[0x41, 0xb9]);
+    buf.emit_u32(0);
+    buf.call(print_f64);
+
+    emit_write_literal(buf, 1, b" ", data_blobs);
+    buf.mov_r_mbase(Gpr::Rax, Gpr::R14, 0);
+    buf.emit_bytes(&[0xbf]);
+    buf.emit_u32(1);
+    buf.emit_bytes(&[0x41, 0xb9]);
+    buf.emit_u32(0);
+    buf.call(print_f64);
+
+    buf.emit_bytes(&[0x48, 0x83, 0xc3, 0x08]); // add rbx, 8
+    buf.emit_bytes(&[0x49, 0x83, 0xc6, 0x08]); // add r14, 8
+    buf.emit_bytes(&[0x49, 0xff, 0xcd]); // dec r13
+    buf.jcc(Cc::Ne, loop_label);
+
+    emit_write_literal(buf, 1, b"\n", data_blobs);
+    buf.pop_r(Gpr::R14);
+    buf.pop_r(Gpr::R13);
+    buf.pop_r(Gpr::Rbx);
+
+    buf.bind_label(done);
+    buf.emit_bytes(&[0xc3]);
+}
+
 pub(crate) fn encode(program: &Program) -> Vec<u8> {
     let mut buf = CodeBuf::new();
     let func_labels: Vec<usize> = (0..program.funcs.len()).map(|_| buf.new_label()).collect();
@@ -294,6 +354,7 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
     let f64_to_str = buf.new_label();
     let alloc_label = buf.new_label();
     let push_label = buf.new_label();
+    let draw_polygon = buf.new_label();
     let trap_labels: Vec<usize> = Trap::ALL.iter().map(|_| buf.new_label()).collect();
     let mut data_blobs = DataBlobs::default();
     let string_labels: Vec<usize> = program
@@ -316,6 +377,7 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
         f64_to_str,
         alloc_label,
         push_label,
+        draw_polygon,
         trap_labels: &trap_labels,
         data_blobs,
     };
@@ -416,6 +478,14 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
     buf.bind_label(push_label);
     arrays::emit_push_body(&mut buf, alloc_label, trap_labels[Trap::OutOfMemory.index()]);
     buf.emit_bytes(&[0xc3]);
+
+    buf.bind_label(draw_polygon);
+    emit_draw_polygon_body(
+        &mut buf,
+        print_f64,
+        trap_labels[Trap::IndexOutOfBounds.index()],
+        &mut ctx.data_blobs,
+    );
 
     for trap in Trap::ALL {
         buf.bind_label(trap_labels[trap.index()]);

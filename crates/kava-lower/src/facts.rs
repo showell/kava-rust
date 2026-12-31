@@ -176,7 +176,10 @@ fn summarize_loop(cond_stmts: &[Stmt], body: &[Stmt]) -> Option<(Vec<LoopArrayUs
         | Stmt::Print { .. }
         | Stmt::Line { .. }
         | Stmt::Background { .. }
-        | Stmt::Stroke { .. } => {
+        | Stmt::Stroke { .. }
+        | Stmt::Fill { .. }
+        | Stmt::Circle { .. }
+        | Stmt::Polygon { .. } => {
             pure_body = false;
         }
         Stmt::IfElse { .. }
@@ -248,7 +251,10 @@ fn scan_guarded_arrays(
         | Stmt::Print { .. }
         | Stmt::Line { .. }
         | Stmt::Background { .. }
-        | Stmt::Stroke { .. } => {}
+        | Stmt::Stroke { .. }
+        | Stmt::Fill { .. }
+        | Stmt::Circle { .. }
+        | Stmt::Polygon { .. } => {}
     });
 }
 
@@ -348,7 +354,10 @@ fn can_shrink_arrays(stmts: &[Stmt]) -> bool {
         | Stmt::Print { .. }
         | Stmt::Line { .. }
         | Stmt::Background { .. }
-        | Stmt::Stroke { .. } => {}
+        | Stmt::Stroke { .. }
+        | Stmt::Fill { .. }
+        | Stmt::Circle { .. }
+        | Stmt::Polygon { .. } => {}
     });
     shrinks
 }
@@ -377,7 +386,10 @@ fn invalidate_reinit_arrays(stmts: &[Stmt], state: &mut BoundsState) {
         | Stmt::Print { .. }
         | Stmt::Line { .. }
         | Stmt::Background { .. }
-        | Stmt::Stroke { .. } => {}
+        | Stmt::Stroke { .. }
+        | Stmt::Fill { .. }
+        | Stmt::Circle { .. }
+        | Stmt::Polygon { .. } => {}
     });
 }
 
@@ -644,7 +656,10 @@ fn analyze_stmts(stmts: &mut [Stmt], value_types: &[ScalarType], state: &mut Bou
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::Background { .. }
-            | Stmt::Stroke { .. } => {}
+            | Stmt::Stroke { .. }
+            | Stmt::Fill { .. }
+            | Stmt::Circle { .. }
+            | Stmt::Polygon { .. } => {}
         }
     }
 }
