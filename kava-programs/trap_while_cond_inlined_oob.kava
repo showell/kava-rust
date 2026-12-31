@@ -1,0 +1,20 @@
+// Regression: LoopGuard::ArrayLen must not elide bounds checks inside
+// `While::cond_stmts` (which executes before `index < limit.length` passes).
+function peek(arr: i64[], idx: i64): i64 {
+  const tmp: i64 = arr[idx];
+  return idx;
+}
+
+function run(a: i64[], b: i64[]): i64 {
+  let i: i64 = 0;
+  let sum: i64 = 0;
+  while (peek(b, i) < a.length) {
+    sum = sum + b[i];
+    i = i + 1;
+  }
+  return sum;
+}
+
+const a: i64[] = [10, 20];
+const b: i64[] = [10, 20];
+print_line(run(a, b));

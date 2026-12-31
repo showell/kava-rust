@@ -11,7 +11,7 @@ use crate::leb::{
 //   712..716:     WASI nwritten
 //   736..768:     integer digit scratch (32 B; max 21 B for i64 + '\n')
 //   32768..33568: f64 printer limbs (LIMBS_OF_ANY_F64 * 4 B)
-//   33792..35392: f64 printer decimal digits (4 * LIMBS_OF_ANY_F64 * 2 B)
+//   33792..34592: f64 printer decimal digits (4 * LIMBS_OF_ANY_F64 B, 1 B/digit)
 //   35840..35936: f64 printer kept[0..17] (+0..+32) + formatted output (+32..+96)
 //   36096..36173: f64 static literals (inf, -inf, nan, 0, -0, \n)
 //   65536..:      array headers (12 B each), DataPool (expect/line strings), 8-B aligned heap

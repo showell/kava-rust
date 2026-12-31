@@ -1,15 +1,16 @@
 use crate::elf::{F64_DIGITS_VADDR, F64_KEPT_VADDR, F64_LIMBS_VADDR, F64_OUT_VADDR};
+use crate::emit::DataBlobs;
 use crate::encode::{Cc, CodeBuf};
 use crate::regs::Gpr;
 
 fn emit_write_lit_and_maybe_nl(
     buf: &mut CodeBuf,
     text: &[u8],
-    data_blobs: &mut Vec<(usize, Vec<u8>)>,
+    data_blobs: &mut DataBlobs,
 ) {
     // r10d = fd, [rsp+20] = nl
-    let lit = buf.new_label();
-    let nl = buf.new_label();
+    let lit = data_blobs.intern(buf, text);
+    let nl = data_blobs.intern(buf, b"\n");
     let skip_nl = buf.new_label();
     buf.emit_bytes(&[0xb8]);
     buf.emit_u32(1); // sys_write
@@ -18,7 +19,6 @@ fn emit_write_lit_and_maybe_nl(
     buf.emit_bytes(&[0xba]);
     buf.emit_u32(u32::try_from(text.len()).expect("lit fits u32"));
     buf.emit_bytes(&[0x0f, 0x05]);
-    data_blobs.push((lit, text.to_vec()));
 
     buf.emit_bytes(&[0x83, 0x7c, 0x24, 0x14, 0x00]); // cmp dword [rsp+20], 0 (nl)
     buf.jcc(Cc::E, skip_nl);
@@ -29,12 +29,11 @@ fn emit_write_lit_and_maybe_nl(
     buf.emit_bytes(&[0xba]);
     buf.emit_u32(1);
     buf.emit_bytes(&[0x0f, 0x05]);
-    data_blobs.push((nl, b"\n".to_vec()));
     buf.bind_label(skip_nl);
 }
 
 // ABI: rax = f64 bits, edi = fd, r9d = nl (0 or 1). Preserves r12-r15 and rbx.
-pub(crate) fn emit_print_f64_body(buf: &mut CodeBuf, data_blobs: &mut Vec<(usize, Vec<u8>)>) {
+pub(crate) fn emit_print_f64_body(buf: &mut CodeBuf, data_blobs: &mut DataBlobs) {
     let done = buf.new_label();
     let not_inf_nan = buf.new_label();
     let is_inf = buf.new_label();

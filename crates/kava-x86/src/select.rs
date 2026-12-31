@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use kava_lower::{
-    ArrayRef, BoundsCheck, Cond, LocalId, LoopGuard, LowerArg, LowerProgram, Op, OverflowCheck,
-    ParamSlot, Stmt, ValueId, Var,
+    Cond, LocalId, LoopGuard, LowerArg, LowerProgram, Op, OverflowCheck, ParamSlot, Stmt, ValueId,
+    Var,
 };
 use kava_vocab::{BinOp, Id, IntegerType, PrimaryMap, Relation, ScalarType};
 
@@ -110,19 +110,6 @@ fn is_pure_select_arm(stmts: &[Stmt]) -> bool {
     })
 }
 
-fn effective_bounds(
-    array: ArrayRef,
-    index: ValueId,
-    bounds: BoundsCheck,
-    guard: Option<&LoopGuard>,
-    index_vars: &BTreeMap<ValueId, Var>,
-) -> BoundsCheck {
-    match guard {
-        Some(g) => g.effective_bounds(array, index, bounds, index_vars),
-        None => bounds,
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn select_stmts(
     stmts: &[Stmt],
@@ -215,7 +202,7 @@ pub(crate) fn select_stmts(
                             array: *array,
                             elem_ty: *elem_ty,
                             idx: layout.value(*index),
-                            bounds: effective_bounds(*array, *index, *bounds, guard, index_vars),
+                            bounds: LoopGuard::resolve_bounds(guard, *array, *index, *bounds, index_vars),
                             hoisted_ptr,
                             hoisted_len,
                         });
@@ -264,7 +251,7 @@ pub(crate) fn select_stmts(
                     elem_ty: *elem_ty,
                     idx: layout.value(*index),
                     val: layout.value(*value),
-                    bounds: effective_bounds(*array, *index, *bounds, guard, index_vars),
+                    bounds: LoopGuard::resolve_bounds(guard, *array, *index, *bounds, index_vars),
                     hoisted_ptr,
                     hoisted_len,
                 });

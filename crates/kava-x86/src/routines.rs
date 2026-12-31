@@ -3,7 +3,7 @@ use kava_vocab::{Trap, DEPTH_LIMIT};
 use crate::arith::emit_store_rax;
 use crate::arrays;
 use crate::elf::{heap_start_vaddr, DATA_VADDR};
-use crate::emit::{emit_blocks, emit_write_literal, EmitCtx};
+use crate::emit::{emit_blocks, emit_write_literal, DataBlobs, EmitCtx};
 use crate::encode::{Cc, CodeBuf};
 use crate::f64;
 use crate::f64_print;
@@ -82,7 +82,7 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
         alloc_label,
         push_label,
         trap_labels: &trap_labels,
-        data_blobs: Vec::new(),
+        data_blobs: DataBlobs::default(),
     };
 
     buf.emit_bytes(&[0x45, 0x31, 0xff]); // xor r15d, r15d (depth = 0)
@@ -166,7 +166,7 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
         buf.emit_bytes(&[0x0f, 0x05]);
     }
 
-    for (label, bytes) in ctx.data_blobs {
+    for (label, bytes) in ctx.data_blobs.into_entries() {
         buf.bind_label(label);
         buf.emit_bytes(&bytes);
     }

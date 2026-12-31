@@ -130,12 +130,17 @@ fn emit_single_loop(
     let layout = b.layout();
     let cond_bb = b.new_block(fallthrough_term.clone());
     b.switch_to(cond_bb);
+    // `LoopGuard::ArrayLen` only holds inside `body` after `index < limit.length` passes.
+    let cond_guard = match guard {
+        Some(LoopGuard::ArrayLen(_)) => None,
+        other => other,
+    };
     select_stmts(
         cond_stmts,
         b,
         hoist,
         index_vars,
-        guard,
+        cond_guard,
         allow_versioning,
         fallthrough_term.clone(),
     );

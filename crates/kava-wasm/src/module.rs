@@ -394,7 +394,8 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
 
     write_section(&mut out, SEC_CODE, &code);
 
-    let total_segs = Trap::ALL.len() + F64_STATIC_LITERALS.len() + data_pool.segments.len();
+    let pool_seg = usize::from(!data_pool.bytes().is_empty());
+    let total_segs = Trap::ALL.len() + F64_STATIC_LITERALS.len() + pool_seg;
     let mut data = Vec::new();
     leb_u32(&mut data, u32::try_from(total_segs).expect("segs fit u32"));
     for trap in Trap::ALL {
@@ -403,8 +404,8 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     for (addr, bytes) in F64_STATIC_LITERALS {
         push_data_segment(&mut data, addr, bytes);
     }
-    for (addr, bytes) in data_pool.segments {
-        push_data_segment(&mut data, addr, &bytes);
+    if !data_pool.bytes().is_empty() {
+        push_data_segment(&mut data, data_pool.base_addr(), data_pool.bytes());
     }
     write_section(&mut out, SEC_DATA, &data);
 

@@ -10,7 +10,7 @@ pub(crate) const HEADERS_SIZE: usize = (EHDR_SIZE + PHDR_SIZE * 2) as usize; // 
 // Unified BSS layout at `DATA_VADDR`:
 //   +0..+8:        heap bump pointer (u64)
 //   +8..+808:      f64 printer limbs (LIMBS_OF_ANY_F64 * u32)
-//   +1024..+2624:  f64 printer digits buffer (4 * LIMBS_OF_ANY_F64 bytes)
+//   +1024..+1824:  f64 printer digits buffer (4 * LIMBS_OF_ANY_F64 bytes, 1 B/digit)
 //   +3072..+3104:  f64 printer kept[0..17]
 //   +3104..+3168:  f64 printer formatted output buffer
 //   +4088..+4096:  logical heap_used byte counter (u64)

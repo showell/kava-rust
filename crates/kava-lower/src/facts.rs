@@ -80,6 +80,20 @@ impl LoopGuard {
         }
     }
 
+    /// Resolves `bounds` against an optional active `LoopGuard`.
+    pub fn resolve_bounds(
+        guard: Option<&LoopGuard>,
+        array: ArrayRef,
+        index: ValueId,
+        bounds: BoundsCheck,
+        index_vars: &BTreeMap<ValueId, Var>,
+    ) -> BoundsCheck {
+        match guard {
+            Some(g) => g.effective_bounds(array, index, bounds, index_vars),
+            None => bounds,
+        }
+    }
+
     /// True when `self` guarantees `array` needs no runtime length check inside
     /// the fast clone (so hoisting `array`'s length register can be skipped).
     pub fn elides_len_hoist(&self, array: ArrayRef) -> bool {
@@ -218,7 +232,7 @@ fn analyze_loop(
     let guard = range_bound.and_then(|rb| {
         let mut index_vals = BTreeSet::new();
         let mut guarded = BTreeSet::new();
-        scan_guarded_arrays(cond_stmts, rb, &mut index_vals, &mut guarded);
+        // Only scan `body`: `cond_stmts` runs before `index < limit.length` is checked.
         scan_guarded_arrays(body, rb, &mut index_vals, &mut guarded);
         if guarded.is_empty() {
             None

@@ -21,28 +21,43 @@ use crate::routines::{
 };
 
 pub(crate) struct DataPool {
-    next_addr: u32,
-    pub(crate) segments: Vec<(u32, Vec<u8>)>,
+    base_addr: u32,
+    bytes: Vec<u8>,
+    intern: BTreeMap<Vec<u8>, (u32, u32)>,
 }
 
 impl DataPool {
     pub(crate) fn new(start: u32) -> Self {
         Self {
-            next_addr: start,
-            segments: Vec::new(),
+            base_addr: start,
+            bytes: Vec::new(),
+            intern: BTreeMap::new(),
         }
     }
 
-    pub(crate) fn push(&mut self, bytes: &[u8]) -> (u32, u32) {
-        let addr = self.next_addr;
-        let len = u32::try_from(bytes.len()).expect("data fits u32");
-        self.segments.push((addr, bytes.to_vec()));
-        self.next_addr = self.next_addr.checked_add(len).expect("data fits u32");
+    pub(crate) fn push(&mut self, data: &[u8]) -> (u32, u32) {
+        if let Some(&existing) = self.intern.get(data) {
+            return existing;
+        }
+        let offset = u32::try_from(self.bytes.len()).expect("data fits u32");
+        let addr = self.base_addr.checked_add(offset).expect("data fits u32");
+        let len = u32::try_from(data.len()).expect("data fits u32");
+        self.bytes.extend_from_slice(data);
+        self.intern.insert(data.to_vec(), (addr, len));
         (addr, len)
     }
 
     pub(crate) fn end_addr(&self) -> u32 {
-        self.next_addr
+        let len = u32::try_from(self.bytes.len()).expect("data fits u32");
+        self.base_addr.checked_add(len).expect("data fits u32")
+    }
+
+    pub(crate) fn base_addr(&self) -> u32 {
+        self.base_addr
+    }
+
+    pub(crate) fn bytes(&self) -> &[u8] {
+        &self.bytes
     }
 }
 
@@ -93,11 +108,10 @@ fn emit_print_value(
         }
         ValueFmt::Enum(idx) => {
             for (tag, name) in ctx.enum_tables[idx as usize].iter().enumerate() {
-                let mut bytes = name.as_bytes().to_vec();
-                if newline {
-                    bytes.push(b'\n');
-                }
-                let (addr, len) = ctx.data.push(&bytes);
+                let mut with_nl = name.as_bytes().to_vec();
+                with_nl.push(b'\n');
+                let (addr, full_len) = ctx.data.push(&with_nl);
+                let len = if newline { full_len } else { full_len - 1 };
                 local_get(code, val_loc);
                 i64_const(code, tag as i64);
                 code.push(0x51); // i64.eq
@@ -110,19 +124,6 @@ fn emit_print_value(
                 code.push(0x0b);
             }
         }
-    }
-}
-
-fn effective_bounds(
-    array: ArrayRef,
-    index: ValueId,
-    bounds: BoundsCheck,
-    guard: Option<&LoopGuard>,
-    index_vars: &BTreeMap<ValueId, Var>,
-) -> BoundsCheck {
-    match guard {
-        Some(g) => g.effective_bounds(array, index, bounds, index_vars),
-        None => bounds,
     }
 }
 
@@ -332,7 +333,11 @@ fn emit_while_loop(
     code.push(VOID);
     code.push(0x03);
     code.push(VOID);
-    emit_stmts_with(code, cond_stmts, guard, allow_versioning, ctx);
+    let cond_guard = match guard {
+        Some(LoopGuard::ArrayLen(_)) => None,
+        other => other,
+    };
+    emit_stmts_with(code, cond_stmts, cond_guard, allow_versioning, ctx);
     emit_cond(code, cond, ctx);
     code.push(0x45);
     code.push(0x0d);
@@ -458,7 +463,13 @@ fn emit_stmts_with(
                         bounds,
                     } => {
                         let idx_local = ctx.val_loc(*index);
-                        let eff = effective_bounds(*array, *index, *bounds, guard, &ctx.index_vars);
+                        let eff = LoopGuard::resolve_bounds(
+                            guard,
+                            *array,
+                            *index,
+                            *bounds,
+                            &ctx.index_vars,
+                        );
                         emit_array_addr(code, *array, *elem_ty, idx_local, eff, ctx);
                         emit_elem_load(code, *elem_ty);
                         local_set(code, dst);
@@ -540,7 +551,8 @@ fn emit_stmts_with(
                 bounds,
             } => {
                 let idx_local = ctx.val_loc(*index);
-                let eff = effective_bounds(*array, *index, *bounds, guard, &ctx.index_vars);
+                let eff =
+                    LoopGuard::resolve_bounds(guard, *array, *index, *bounds, &ctx.index_vars);
                 emit_array_addr(code, *array, *elem_ty, idx_local, eff, ctx);
                 local_get(code, ctx.val_loc(*value));
                 emit_elem_store(code, *elem_ty);

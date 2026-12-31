@@ -237,9 +237,11 @@ fn emit_enum_text(
     newline: bool,
     enum_tables: &[Vec<String>],
 ) {
+    let table = &enum_tables[enum_idx as usize];
+    assert!(!table.is_empty(), "enum table must have at least one variant");
     let inner = format!("{indent}  ");
     writeln!(out, "{indent}case {} of", temp_name(val)).expect("write");
-    for (tag, name) in enum_tables[enum_idx as usize].iter().enumerate() {
+    for (tag, name) in table.iter().enumerate() {
         let lit = pascal_string(name);
         if diagnostic {
             writeln!(out, "{inner}{tag}: Diagnostic_text({lit});").expect("write");

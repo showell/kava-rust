@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use kava_lower::ValueFmt;
 use kava_vocab::{
     expect_prefix, BinOp, Id, IntegerType, PrimaryMap, ScalarType, Trap, FAILURE_STATUS,
@@ -78,6 +80,28 @@ impl BlockState {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct DataBlobs {
+    entries: Vec<(usize, Vec<u8>)>,
+    intern: BTreeMap<Vec<u8>, usize>,
+}
+
+impl DataBlobs {
+    pub(crate) fn intern(&mut self, buf: &mut CodeBuf, text: &[u8]) -> usize {
+        if let Some(&label) = self.intern.get(text) {
+            return label;
+        }
+        let label = buf.new_label();
+        self.entries.push((label, text.to_vec()));
+        self.intern.insert(text.to_vec(), label);
+        label
+    }
+
+    pub(crate) fn into_entries(self) -> Vec<(usize, Vec<u8>)> {
+        self.entries
+    }
+}
+
 pub(crate) struct EmitCtx<'a> {
     pub(crate) enum_tables: &'a [Vec<String>],
     pub(crate) global_count: usize,
@@ -88,7 +112,7 @@ pub(crate) struct EmitCtx<'a> {
     pub(crate) alloc_label: usize,
     pub(crate) push_label: usize,
     pub(crate) trap_labels: &'a [usize],
-    pub(crate) data_blobs: Vec<(usize, Vec<u8>)>,
+    pub(crate) data_blobs: DataBlobs,
 }
 
 fn emit_print_value(
@@ -148,9 +172,9 @@ pub(crate) fn emit_write_literal(
     buf: &mut CodeBuf,
     fd: u32,
     text: &[u8],
-    data_blobs: &mut Vec<(usize, Vec<u8>)>,
+    data_blobs: &mut DataBlobs,
 ) {
-    let label = buf.new_label();
+    let label = data_blobs.intern(buf, text);
     let len = u32::try_from(text.len()).expect("literal fits u32");
     buf.emit_bytes(&[0xb8]);
     buf.emit_u32(1);
@@ -160,7 +184,6 @@ pub(crate) fn emit_write_literal(
     buf.emit_bytes(&[0xba]);
     buf.emit_u32(len);
     buf.emit_bytes(&[0x0f, 0x05]);
-    data_blobs.push((label, text.to_vec()));
 }
 
 fn emit_instrs(
