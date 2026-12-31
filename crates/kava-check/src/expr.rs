@@ -8,19 +8,8 @@ use crate::env::{
     binop_of, can_widen, expr_pos, f64_op_of, lookup_array, relation_of, widen_target, ArrayInfo,
     FuncSig, ParamType, VarInfo,
 };
-use crate::ir::{ArgExpr, ArrayExpr, ArrayRef, BoolExpr, BoundsCheck, ScalarExpr, OverflowCheck, Var};
+use crate::ir::{ArgExpr, ArrayExpr, BoolExpr, ScalarExpr};
 use crate::refusal::Refusal;
-
-pub(crate) fn bounds_for(
-    array: ArrayRef,
-    idx: &ScalarExpr,
-    proven: &BTreeMap<Var, ArrayRef>,
-) -> BoundsCheck {
-    match idx {
-        ScalarExpr::Var { var, .. } if proven.get(var) == Some(&array) => BoundsCheck::Proven,
-        _ => BoundsCheck::Checked,
-    }
-}
 
 pub(crate) fn infer_scalar_type(
     expr: &parse::Expr,
@@ -62,7 +51,6 @@ fn check_array_expr(
     funcs: &BTreeMap<String, FuncSig>,
     vars: &BTreeMap<String, VarInfo>,
     arrays: &BTreeMap<String, ArrayInfo>,
-    proven: &BTreeMap<Var, ArrayRef>,
 ) -> Result<ArrayExpr, Refusal> {
     match expr {
         parse::Expr::Name(aname, at) => {
@@ -82,14 +70,13 @@ fn check_array_expr(
             else_expr,
             at,
         } => Ok(ArrayExpr::If {
-            cond: check_bool(cond, funcs, vars, arrays, proven, *at)?,
+            cond: check_bool(cond, funcs, vars, arrays, *at)?,
             then_arr: Box::new(check_array_expr(
                 then_expr,
                 expected_elem,
                 funcs,
                 vars,
                 arrays,
-                proven,
             )?),
             else_arr: Box::new(check_array_expr(
                 else_expr,
@@ -97,7 +84,6 @@ fn check_array_expr(
                 funcs,
                 vars,
                 arrays,
-                proven,
             )?),
         }),
         _ => Err(Refusal::ExpectedArray {
@@ -115,7 +101,6 @@ pub(crate) fn check_args(
     funcs: &BTreeMap<String, FuncSig>,
     vars: &BTreeMap<String, VarInfo>,
     arrays: &BTreeMap<String, ArrayInfo>,
-    proven: &BTreeMap<Var, ArrayRef>,
 ) -> Result<Vec<ArgExpr>, Refusal> {
     if args.len() != sig.params.len() {
         return Err(Refusal::WrongArgumentCount {
@@ -129,13 +114,11 @@ pub(crate) fn check_args(
     for (arg, &param_ty) in args.iter().zip(&sig.params) {
         match param_ty {
             ParamType::Scalar(ty) => {
-                checked.push(ArgExpr::Scalar(check_val(
-                    arg, ty, funcs, vars, arrays, proven,
-                )?));
+                checked.push(ArgExpr::Scalar(check_val(arg, ty, funcs, vars, arrays)?));
             }
             ParamType::Array(elem_ty) => {
                 checked.push(ArgExpr::Array(check_array_expr(
-                    arg, elem_ty, funcs, vars, arrays, proven,
+                    arg, elem_ty, funcs, vars, arrays,
                 )?));
             }
         }
@@ -163,7 +146,6 @@ fn check_builtin_call(
     funcs: &BTreeMap<String, FuncSig>,
     vars: &BTreeMap<String, VarInfo>,
     arrays: &BTreeMap<String, ArrayInfo>,
-    proven: &BTreeMap<Var, ArrayRef>,
 ) -> Option<Result<ScalarExpr, Refusal>> {
     if name == "sqrt" {
         return Some((|| {
@@ -181,7 +163,6 @@ fn check_builtin_call(
                 funcs,
                 vars,
                 arrays,
-                proven,
             )?)))
         })());
     }
@@ -213,7 +194,6 @@ fn check_builtin_call(
                     funcs,
                     vars,
                     arrays,
-                    proven,
                 )?),
             })
         })());
@@ -244,7 +224,7 @@ fn check_builtin_call(
             };
             Ok(ScalarExpr::RoundToI64 {
                 rounding,
-                value: Box::new(check_val(&args[0], ScalarType::F64, funcs, vars, arrays, proven)?),
+                value: Box::new(check_val(&args[0], ScalarType::F64, funcs, vars, arrays)?),
             })
         })());
     }
@@ -281,7 +261,6 @@ fn check_builtin_call(
                     funcs,
                     vars,
                     arrays,
-                    proven,
                 )?),
             })
         })());
@@ -308,9 +287,8 @@ pub(crate) fn check_val(
     funcs: &BTreeMap<String, FuncSig>,
     vars: &BTreeMap<String, VarInfo>,
     arrays: &BTreeMap<String, ArrayInfo>,
-    proven: &BTreeMap<Var, ArrayRef>,
 ) -> Result<ScalarExpr, Refusal> {
-    check_val_ctx(expr, expected, funcs, vars, arrays, proven, false)
+    check_val_ctx(expr, expected, funcs, vars, arrays, false)
 }
 
 fn check_val_ctx(
@@ -319,7 +297,6 @@ fn check_val_ctx(
     funcs: &BTreeMap<String, FuncSig>,
     vars: &BTreeMap<String, VarInfo>,
     arrays: &BTreeMap<String, ArrayInfo>,
-    proven: &BTreeMap<Var, ArrayRef>,
     in_op: bool,
 ) -> Result<ScalarExpr, Refusal> {
     match expr {
@@ -365,7 +342,6 @@ fn check_val_ctx(
                         funcs,
                         vars,
                         arrays,
-                        proven,
                         in_op,
                     )?)))
                 }
@@ -395,9 +371,8 @@ fn check_val_ctx(
                             bits: 0,
                         }),
                         right: Box::new(check_val_ctx(
-                            inner, expected, funcs, vars, arrays, proven, in_op,
+                            inner, expected, funcs, vars, arrays, in_op,
                         )?),
-                        overflow: OverflowCheck::Checked,
                     })
                 }
             }
@@ -435,12 +410,8 @@ fn check_val_ctx(
         } => match expected {
             ScalarType::F64 => Ok(ScalarExpr::F64Binary {
                 op: f64_op_of(*op, *at)?,
-                left: Box::new(check_val_ctx(
-                    left, expected, funcs, vars, arrays, proven, true,
-                )?),
-                right: Box::new(check_val_ctx(
-                    right, expected, funcs, vars, arrays, proven, true,
-                )?),
+                left: Box::new(check_val_ctx(left, expected, funcs, vars, arrays, true)?),
+                right: Box::new(check_val_ctx(right, expected, funcs, vars, arrays, true)?),
             }),
             ScalarType::Int(ty) => {
                 if matches!(op, parse::BinOp::Div | parse::BinOp::Rem)
@@ -458,13 +429,8 @@ fn check_val_ctx(
                 Ok(ScalarExpr::Binary {
                     op: binop_of(*op),
                     ty,
-                    left: Box::new(check_val_ctx(
-                        left, expected, funcs, vars, arrays, proven, true,
-                    )?),
-                    right: Box::new(check_val_ctx(
-                        right, expected, funcs, vars, arrays, proven, true,
-                    )?),
-                    overflow: OverflowCheck::Checked,
+                    left: Box::new(check_val_ctx(left, expected, funcs, vars, arrays, true)?),
+                    right: Box::new(check_val_ctx(right, expected, funcs, vars, arrays, true)?),
                 })
             }
         },
@@ -476,12 +442,12 @@ fn check_val_ctx(
             at,
         } => Ok(ScalarExpr::If {
             ty: expected,
-            cond: check_bool(cond, funcs, vars, arrays, proven, *at)?,
+            cond: check_bool(cond, funcs, vars, arrays, *at)?,
             then_expr: Box::new(check_val_ctx(
-                then_expr, expected, funcs, vars, arrays, proven, in_op,
+                then_expr, expected, funcs, vars, arrays, in_op,
             )?),
             else_expr: Box::new(check_val_ctx(
-                else_expr, expected, funcs, vars, arrays, proven, in_op,
+                else_expr, expected, funcs, vars, arrays, in_op,
             )?),
         }),
         parse::Expr::Call {
@@ -490,7 +456,7 @@ fn check_val_ctx(
             args,
         } => {
             if let Some(res) =
-                check_builtin_call(name, *name_at, args, expected, funcs, vars, arrays, proven)
+                check_builtin_call(name, *name_at, args, expected, funcs, vars, arrays)
             {
                 return res;
             }
@@ -511,7 +477,7 @@ fn check_val_ctx(
                     at: *name_at,
                 });
             }
-            let checked_args = check_args(name, *name_at, sig, args, funcs, vars, arrays, proven)?;
+            let checked_args = check_args(name, *name_at, sig, args, funcs, vars, arrays)?;
             Ok(ScalarExpr::Call {
                 func: sig.id,
                 ty: ret_ty,
@@ -538,14 +504,11 @@ fn check_val_ctx(
                 funcs,
                 vars,
                 arrays,
-                proven,
             )?;
-            let bounds = bounds_for(info.reference, &idx, proven);
             Ok(ScalarExpr::ArrayGet {
                 array: info.reference,
                 elem_ty: info.elem_ty,
                 index: Box::new(idx),
-                bounds,
             })
         }
         parse::Expr::Length {
@@ -575,15 +538,14 @@ pub(crate) fn check_pair(
     funcs: &BTreeMap<String, FuncSig>,
     vars: &BTreeMap<String, VarInfo>,
     arrays: &BTreeMap<String, ArrayInfo>,
-    proven: &BTreeMap<Var, ArrayRef>,
 ) -> Result<(ScalarType, ScalarExpr, ScalarExpr), Refusal> {
     let ty = infer_scalar_type(left, funcs, vars, arrays)
         .or_else(|| infer_scalar_type(right, funcs, vars, arrays))
         .ok_or_else(|| Refusal::UntypedLiteral { at: expr_pos(left) })?;
     Ok((
         ty,
-        check_val(left, ty, funcs, vars, arrays, proven)?,
-        check_val(right, ty, funcs, vars, arrays, proven)?,
+        check_val(left, ty, funcs, vars, arrays)?,
+        check_val(right, ty, funcs, vars, arrays)?,
     ))
 }
 
@@ -592,7 +554,6 @@ pub(crate) fn check_bool(
     funcs: &BTreeMap<String, FuncSig>,
     vars: &BTreeMap<String, VarInfo>,
     arrays: &BTreeMap<String, ArrayInfo>,
-    proven: &BTreeMap<Var, ArrayRef>,
     at: Position,
 ) -> Result<BoolExpr, Refusal> {
     match expr {
@@ -602,7 +563,7 @@ pub(crate) fn check_bool(
             right,
             at: _,
         } => {
-            let (ty, cl, cr) = check_pair(left, right, funcs, vars, arrays, proven)?;
+            let (ty, cl, cr) = check_pair(left, right, funcs, vars, arrays)?;
             Ok(BoolExpr::Compare {
                 rel: relation_of(*rel),
                 ty,

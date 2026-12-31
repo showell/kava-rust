@@ -9,9 +9,8 @@ mod refusal;
 mod stmt;
 
 pub use ir::{
-    ArgExpr, ArrayExpr, ArrayGlobalId, ArrayParamId, ArrayRef, BoolExpr, BoundsCheck,
-    CheckedProgram, FuncDef, FuncId, GlobalId, ScalarExpr, LocalId, OverflowCheck, ParamSlot,
-    RangeBound, Stmt, Var,
+    ArgExpr, ArrayExpr, ArrayGlobalId, ArrayParamId, ArrayRef, BoolExpr, CheckedProgram, FuncDef,
+    FuncId, GlobalId, LocalId, ParamSlot, ScalarExpr, Stmt, Var,
 };
 pub use refusal::Refusal;
 
@@ -86,34 +85,17 @@ mod tests {
     }
 
     #[test]
-    fn proves_range_loop_bounds_only_for_matching_array() {
-        let src = b"function f(a: u32[], b: u32[]): void {\n  for (const i of range(0, a.length)) {\n    a[i] = b[i];\n  }\n  for (const j of range(a.length, b.length)) {\n    a.push(b[j]);\n  }\n  for (const k of range(-1, a.length)) {\n    a[k] = 0;\n  }\n}\nconst xs: u32[] = [];\nf(xs, xs);\n";
+    fn preserves_for_range_in_checked_ir() {
+        let src = b"function f(a: u32[]): void {\n  for (const i of range(0, a.length)) {\n    a[i] = 0;\n  }\n}\nconst xs: u32[] = [];\nf(xs);\n";
         let checked = run(&parse::run(&kava_lex::run(src).unwrap()).unwrap()).unwrap();
         let body = &checked.funcs[0].body;
-        // Loop 1: a[i] = b[i]
-        let Stmt::While { body: b1, .. } = &body[2] else {
-            panic!("expected while 1");
-        };
-        let Stmt::ArraySet { bounds: set1, value: ScalarExpr::ArrayGet { bounds: get1, .. }, .. } = &b1[0] else {
-            panic!("expected a[i] = b[i]");
-        };
-        assert_eq!(*set1, BoundsCheck::Proven);
-        assert_eq!(*get1, BoundsCheck::Checked);
-        // Loop 2: a.push(b[j])
-        let Stmt::While { body: b2, .. } = &body[5] else {
-            panic!("expected while 2");
-        };
-        let Stmt::ArrayPush { value: ScalarExpr::ArrayGet { bounds: get2, .. }, .. } = &b2[0] else {
-            panic!("expected a.push(b[j])");
-        };
-        assert_eq!(*get2, BoundsCheck::Proven);
-        // Loop 3: range(-1, a.length) must stay Checked
-        let Stmt::While { body: b3, .. } = &body[8] else {
-            panic!("expected while 3");
-        };
-        let Stmt::ArraySet { bounds: set3, .. } = &b3[0] else {
-            panic!("expected a[k] = 0");
-        };
-        assert_eq!(*set3, BoundsCheck::Checked);
+        assert_eq!(body.len(), 1);
+        assert!(matches!(
+            &body[0],
+            Stmt::ForRange {
+                ty: IntegerType::I64,
+                ..
+            }
+        ));
     }
 }

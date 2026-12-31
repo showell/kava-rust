@@ -1,8 +1,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use kava_check::RangeBound;
+use crate::{ArrayRef, BoundsCheck, Op, Stmt, ValueId, Var};
 
-use crate::{ArrayRef, BoundsCheck, ValueId, Op, Stmt, Var};
+/// Records a proven range loop shape lowered from `CheckedStmt::ForRange`:
+/// `index` starts non-negative, is never mutated by the loop body, and is
+/// bounded above by `limit.length`.
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub(crate) struct RangeBound {
+    pub(crate) index: Var,
+    pub(crate) limit: ArrayRef,
+}
 
 /// An array referenced inside a loop whose header (`ptr`, `len`) is provably
 /// invariant across every iteration.

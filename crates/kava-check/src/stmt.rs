@@ -2,16 +2,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use kava_lex::Position;
 use kava_parse as parse;
-use kava_vocab::{BinOp, IntegerType, PrimaryMap, Relation, ScalarType};
+use kava_vocab::{IntegerType, PrimaryMap, ScalarType};
 
 use crate::env::{
     ensure_fresh_name, expr_pos, lookup_array, relation_of, scalar_type_of, ArrayInfo, Frame,
     FuncSig, Mutability, VarInfo,
 };
-use crate::expr::{bounds_for, check_args, check_bool, check_pair, check_val, infer_scalar_type};
-use crate::ir::{
-    ArrayGlobalId, ArrayRef, BoolExpr, ScalarExpr, OverflowCheck, RangeBound, Stmt, Var,
-};
+use crate::expr::{check_args, check_bool, check_pair, check_val, infer_scalar_type};
+use crate::ir::{ArrayGlobalId, ArrayRef, Stmt, Var};
 use crate::refusal::Refusal;
 
 pub(crate) fn always_returns(stmts: &[Stmt]) -> bool {
@@ -28,6 +26,7 @@ pub(crate) fn always_returns(stmts: &[Stmt]) -> bool {
         | Stmt::ArraySet { .. }
         | Stmt::ArrayPush { .. }
         | Stmt::While { .. }
+        | Stmt::ForRange { .. }
         | Stmt::Expect { .. }
         | Stmt::CallVoid { .. }
         | Stmt::Print { .. }
@@ -87,13 +86,12 @@ fn bind_var(
     frame: &mut Frame<'_>,
     vars: &mut BTreeMap<String, VarInfo>,
     arrays: &BTreeMap<String, ArrayInfo>,
-    proven: &BTreeMap<Var, ArrayRef>,
     allow_lib_public: bool,
     tracker: &mut LetTracker,
 ) -> Result<Stmt, Refusal> {
     ensure_fresh_name(name, name_at, vars, arrays, funcs, allow_lib_public)?;
     let ty = scalar_type_of(ty);
-    let checked = check_val(value, ty, funcs, vars, arrays, proven)?;
+    let checked = check_val(value, ty, funcs, vars, arrays)?;
     let var = frame.mint(ty);
     if mutability == Mutability::Let {
         tracker.lets.push((name.to_owned(), name_at, var));
@@ -117,7 +115,6 @@ pub(crate) fn check_stmts(
     vars: &mut BTreeMap<String, VarInfo>,
     array_table: &mut PrimaryMap<ArrayGlobalId, ()>,
     arrays: &mut BTreeMap<String, ArrayInfo>,
-    proven: &BTreeMap<Var, ArrayRef>,
     in_func: Option<Option<ScalarType>>,
     in_loop: bool,
     allow_lib_public: bool,
@@ -147,7 +144,6 @@ pub(crate) fn check_stmts(
                     frame,
                     vars,
                     arrays,
-                    proven,
                     allow_lib_public,
                     tracker,
                 )?);
@@ -165,7 +161,7 @@ pub(crate) fn check_stmts(
                 let ty = scalar_type_of(*elem_ty);
                 let mut checked_elems = Vec::with_capacity(elements.len());
                 for e in elements {
-                    checked_elems.push(check_val(e, ty, funcs, vars, arrays, proven)?);
+                    checked_elems.push(check_val(e, ty, funcs, vars, arrays)?);
                 }
                 let id = array_table.push(());
                 arrays.insert(
@@ -197,7 +193,6 @@ pub(crate) fn check_stmts(
                     frame,
                     vars,
                     arrays,
-                    proven,
                     allow_lib_public,
                     tracker,
                 )?);
@@ -220,7 +215,7 @@ pub(crate) fn check_stmts(
                 tracker.assigned.insert(info.var);
                 out.push(Stmt::Assign(
                     info.var,
-                    check_val(value, info.ty, funcs, vars, arrays, proven)?,
+                    check_val(value, info.ty, funcs, vars, arrays)?,
                 ));
             }
             parse::Stmt::StoreIndex {
@@ -237,16 +232,13 @@ pub(crate) fn check_stmts(
                     funcs,
                     vars,
                     arrays,
-                    proven,
                 )?;
-                let val = check_val(value, info.elem_ty, funcs, vars, arrays, proven)?;
-                let bounds = bounds_for(info.reference, &idx, proven);
+                let val = check_val(value, info.elem_ty, funcs, vars, arrays)?;
                 out.push(Stmt::ArraySet {
                     array: info.reference,
                     elem_ty: info.elem_ty,
                     index: idx,
                     value: val,
-                    bounds,
                 });
             }
             parse::Stmt::Push {
@@ -256,7 +248,7 @@ pub(crate) fn check_stmts(
                 at: _,
             } => {
                 let info = lookup_array(array, *array_at, arrays)?;
-                let val = check_val(value, info.elem_ty, funcs, vars, arrays, proven)?;
+                let val = check_val(value, info.elem_ty, funcs, vars, arrays)?;
                 out.push(Stmt::ArrayPush {
                     array: info.reference,
                     elem_ty: info.elem_ty,
@@ -268,7 +260,7 @@ pub(crate) fn check_stmts(
                 cond_at,
                 body,
             } => {
-                let checked_cond = check_bool(cond, funcs, vars, arrays, proven, *cond_at)?;
+                let checked_cond = check_bool(cond, funcs, vars, arrays, *cond_at)?;
                 let mut inner_vars = vars.clone();
                 let mut inner_arrays = arrays.clone();
                 let checked_body = check_stmts(
@@ -278,7 +270,6 @@ pub(crate) fn check_stmts(
                     &mut inner_vars,
                     array_table,
                     &mut inner_arrays,
-                    proven,
                     in_func,
                     true,
                     allow_lib_public,
@@ -287,7 +278,6 @@ pub(crate) fn check_stmts(
                 out.push(Stmt::While {
                     cond: checked_cond,
                     body: checked_body,
-                    range_bound: None,
                 });
             }
             parse::Stmt::ForRange {
@@ -298,33 +288,13 @@ pub(crate) fn check_stmts(
                 body,
             } => {
                 ensure_fresh_name(name, *name_at, vars, arrays, funcs, allow_lib_public)?;
-                let (scalar_ty, checked_lo, checked_hi) =
-                    check_pair(lo, hi, funcs, vars, arrays, proven)?;
+                let (scalar_ty, checked_lo, checked_hi) = check_pair(lo, hi, funcs, vars, arrays)?;
                 let ty = match scalar_ty {
                     ScalarType::Int(t) => t,
                     ScalarType::F64 => return Err(Refusal::RangeF64Bounds { at: expr_pos(lo) }),
                 };
                 let cur = frame.mint(scalar_ty);
                 let end = frame.mint(scalar_ty);
-                let mut inner_proven = proven.clone();
-                let mut range_bound = None;
-                if ty == IntegerType::I64 {
-                    let lo_nonneg = matches!(&checked_lo, ScalarExpr::Literal { bits, .. } if (*bits as i64) >= 0)
-                        || matches!(&checked_lo, ScalarExpr::ArrayLen { .. });
-                    if lo_nonneg {
-                        if let ScalarExpr::ArrayLen { array: bound_arr } = &checked_hi {
-                            // `cur` is const and captured `lo >= 0`; `end` is `bound_arr.length`
-                            // and arrays are append-only, so `0 <= cur < end <= bound_arr.length`.
-                            inner_proven.insert(cur, *bound_arr);
-                            range_bound = Some(RangeBound {
-                                index: cur,
-                                limit: *bound_arr,
-                            });
-                        }
-                    }
-                }
-                out.push(Stmt::Bind(cur, checked_lo));
-                out.push(Stmt::Bind(end, checked_hi));
                 let mut inner_vars = vars.clone();
                 inner_vars.insert(
                     name.clone(),
@@ -335,51 +305,25 @@ pub(crate) fn check_stmts(
                     },
                 );
                 let mut inner_arrays = arrays.clone();
-                let mut checked_body = check_stmts(
+                let checked_body = check_stmts(
                     body,
                     funcs,
                     frame,
                     &mut inner_vars,
                     array_table,
                     &mut inner_arrays,
-                    &inner_proven,
                     in_func,
                     true,
                     allow_lib_public,
                     tracker,
                 )?;
-                checked_body.push(Stmt::Assign(
-                    cur,
-                    ScalarExpr::Binary {
-                        op: BinOp::Add,
-                        ty,
-                        left: Box::new(ScalarExpr::Var {
-                            var: cur,
-                            ty: scalar_ty,
-                        }),
-                        right: Box::new(ScalarExpr::Literal {
-                            ty: scalar_ty,
-                            bits: 1,
-                        }),
-                        // Guard `cur < end` guarantees `cur + 1 <= end <= ty::MAX`.
-                        overflow: OverflowCheck::Proven,
-                    },
-                ));
-                out.push(Stmt::While {
-                    cond: BoolExpr::Compare {
-                        rel: Relation::Less,
-                        ty: scalar_ty,
-                        left: Box::new(ScalarExpr::Var {
-                            var: cur,
-                            ty: scalar_ty,
-                        }),
-                        right: Box::new(ScalarExpr::Var {
-                            var: end,
-                            ty: scalar_ty,
-                        }),
-                    },
+                out.push(Stmt::ForRange {
+                    index: cur,
+                    end,
+                    ty,
+                    lo: checked_lo,
+                    hi: checked_hi,
                     body: checked_body,
-                    range_bound,
                 });
             }
             parse::Stmt::If {
@@ -388,7 +332,7 @@ pub(crate) fn check_stmts(
                 then_body,
                 else_body,
             } => {
-                let checked_cond = check_bool(cond, funcs, vars, arrays, proven, *cond_at)?;
+                let checked_cond = check_bool(cond, funcs, vars, arrays, *cond_at)?;
                 let mut then_vars = vars.clone();
                 let mut then_arrays = arrays.clone();
                 let checked_then = check_stmts(
@@ -398,7 +342,6 @@ pub(crate) fn check_stmts(
                     &mut then_vars,
                     array_table,
                     &mut then_arrays,
-                    proven,
                     in_func,
                     in_loop,
                     allow_lib_public,
@@ -413,7 +356,6 @@ pub(crate) fn check_stmts(
                     &mut else_vars,
                     array_table,
                     &mut else_arrays,
-                    proven,
                     in_func,
                     in_loop,
                     allow_lib_public,
@@ -431,7 +373,7 @@ pub(crate) fn check_stmts(
                 right,
                 at,
             } => {
-                let (ty, cl, cr) = check_pair(left, right, funcs, vars, arrays, proven)?;
+                let (ty, cl, cr) = check_pair(left, right, funcs, vars, arrays)?;
                 out.push(Stmt::Expect {
                     rel: relation_of(*rel),
                     ty,
@@ -448,7 +390,7 @@ pub(crate) fn check_stmts(
                 (Some(Some(_)), None) => return Err(Refusal::MissingReturnValue { at: *at }),
                 (Some(Some(ret_ty)), Some(expr)) => {
                     out.push(Stmt::Return(Some(check_val(
-                        expr, ret_ty, funcs, vars, arrays, proven,
+                        expr, ret_ty, funcs, vars, arrays,
                     )?)));
                 }
             },
@@ -466,10 +408,10 @@ pub(crate) fn check_stmts(
                     });
                 }
                 let f64_ty = ScalarType::F64;
-                let x1 = check_val(&args[0], f64_ty, funcs, vars, arrays, proven)?;
-                let y1 = check_val(&args[1], f64_ty, funcs, vars, arrays, proven)?;
-                let x2 = check_val(&args[2], f64_ty, funcs, vars, arrays, proven)?;
-                let y2 = check_val(&args[3], f64_ty, funcs, vars, arrays, proven)?;
+                let x1 = check_val(&args[0], f64_ty, funcs, vars, arrays)?;
+                let y1 = check_val(&args[1], f64_ty, funcs, vars, arrays)?;
+                let x2 = check_val(&args[2], f64_ty, funcs, vars, arrays)?;
+                let y2 = check_val(&args[3], f64_ty, funcs, vars, arrays)?;
                 out.push(Stmt::Line { x1, y1, x2, y2 });
             }
             parse::Stmt::CallStmt {
@@ -489,8 +431,7 @@ pub(crate) fn check_stmts(
                         at: *name_at,
                     });
                 }
-                let checked_args =
-                    check_args(name, *name_at, sig, args, funcs, vars, arrays, proven)?;
+                let checked_args = check_args(name, *name_at, sig, args, funcs, vars, arrays)?;
                 out.push(Stmt::CallVoid {
                     func: sig.id,
                     args: checked_args,
@@ -503,7 +444,7 @@ pub(crate) fn check_stmts(
                     }
                 })?;
                 out.push(Stmt::Print {
-                    value: check_val(value, ty, funcs, vars, arrays, proven)?,
+                    value: check_val(value, ty, funcs, vars, arrays)?,
                     newline: *newline,
                 });
             }

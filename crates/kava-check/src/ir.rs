@@ -71,34 +71,6 @@ pub enum Var {
     Local(LocalId),
 }
 
-/// Whether an array access still needs a runtime bounds check or has been
-/// proven in range (`0 <= index < array.length`) by `kava-check`.
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
-pub enum BoundsCheck {
-    Checked,
-    Proven,
-}
-
-/// Whether an integer operation still needs a runtime overflow/divisor check:
-/// - `Checked`: emit full runtime trap checks.
-/// - `Proven`: `Add`/`Sub`/`Mul` proven not to overflow its `IntegerType`.
-/// - `NonNegDiv`: `Div`/`Rem` proven `lhs >= 0` and `rhs > 0` (cannot divide by
-///   zero or overflow `MIN / -1`, and signed division equals unsigned division).
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
-pub enum OverflowCheck {
-    Checked,
-    Proven,
-    NonNegDiv,
-}
-
-/// Records a proven range loop shape: `index` starts non-negative, is never
-/// mutated by the loop body, and is bounded above by `limit.length`.
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
-pub struct RangeBound {
-    pub index: Var,
-    pub limit: ArrayRef,
-}
-
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Debug)]
 pub enum ArrayRef {
     Global(ArrayGlobalId),
@@ -130,7 +102,6 @@ pub enum ScalarExpr {
         ty: IntegerType,
         left: Box<ScalarExpr>,
         right: Box<ScalarExpr>,
-        overflow: OverflowCheck,
     },
     F64Binary {
         op: F64Op,
@@ -166,7 +137,6 @@ pub enum ScalarExpr {
         array: ArrayRef,
         elem_ty: ScalarType,
         index: Box<ScalarExpr>,
-        bounds: BoundsCheck,
     },
     ArrayLen {
         array: ArrayRef,
@@ -231,7 +201,6 @@ pub enum Stmt {
         elem_ty: ScalarType,
         index: ScalarExpr,
         value: ScalarExpr,
-        bounds: BoundsCheck,
     },
     ArrayPush {
         array: ArrayRef,
@@ -241,7 +210,14 @@ pub enum Stmt {
     While {
         cond: BoolExpr,
         body: Vec<Stmt>,
-        range_bound: Option<RangeBound>,
+    },
+    ForRange {
+        index: Var,
+        end: Var,
+        ty: IntegerType,
+        lo: ScalarExpr,
+        hi: ScalarExpr,
+        body: Vec<Stmt>,
     },
     If {
         cond: BoolExpr,
