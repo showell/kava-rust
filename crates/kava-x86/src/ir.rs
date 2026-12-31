@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use kava_lower::{ArrayGlobalId, ArrayRef, BoundsCheck, FuncId, GlobalId, OverflowCheck};
 use kava_vocab::{BinOp, F64Op, Id, IntegerType, PrimaryMap, Relation, Rounding, ScalarType};
 
-use crate::regs::{FrameSlot, HoistReg};
+use crate::regs::{FrameLayout, FrameSlot, HoistReg};
 
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
 pub(crate) struct BlockId(u32);
@@ -217,6 +217,136 @@ impl Instr {
                 }
         )
     }
+
+    /// Calls `f(slot)` for every frame slot read by `self`.
+    pub(crate) fn visit_uses(&self, mut f: impl FnMut(FrameSlot)) {
+        match self {
+            Instr::MovImm64 { .. }
+            | Instr::LoadGlobal { .. }
+            | Instr::ArrayLen { .. }
+            | Instr::ArrayHandle { .. }
+            | Instr::HoistArray { .. } => {}
+            Instr::Copy { src, .. } | Instr::StoreGlobal { src, .. } => f(*src),
+            Instr::Binary { lhs, rhs, .. } => {
+                f(*lhs);
+                if let Rhs::Slot(r) = *rhs {
+                    f(r);
+                }
+            }
+            Instr::F64Binary { lhs, rhs, .. } | Instr::Expect { lhs, rhs, .. } => {
+                f(*lhs);
+                f(*rhs);
+            }
+            Instr::Select {
+                lhs,
+                rhs,
+                then_val,
+                else_val,
+                ..
+            } => {
+                f(*lhs);
+                if let Rhs::Slot(r) = *rhs {
+                    f(r);
+                }
+                if let Rhs::Slot(t) = *then_val {
+                    f(t);
+                }
+                if let Rhs::Slot(e) = *else_val {
+                    f(e);
+                }
+            }
+            Instr::F64Negate { val, .. }
+            | Instr::Sqrt { val, .. }
+            | Instr::ToF64 { val, .. }
+            | Instr::RoundToI64 { val, .. }
+            | Instr::ArrayPush { val, .. } => f(*val),
+            Instr::InitArray { elem_slots, .. } => {
+                for &s in elem_slots {
+                    f(s);
+                }
+            }
+            Instr::ArrayGet { idx, .. } => f(*idx),
+            Instr::ArraySet { idx, val, .. } => {
+                f(*idx);
+                f(*val);
+            }
+            Instr::Call { arg_slots, .. } => {
+                for &s in arg_slots {
+                    f(s);
+                }
+            }
+            Instr::CallPrint { slot, .. } => f(*slot),
+            Instr::Line { x1, y1, x2, y2 } => {
+                f(*x1);
+                f(*y1);
+                f(*x2);
+                f(*y2);
+            }
+        }
+    }
+
+    /// Rewrites every frame-slot operand and `Rhs` operand read by `self`.
+    pub(crate) fn rewrite_uses(
+        &mut self,
+        mut on_slot: impl FnMut(&mut FrameSlot),
+        mut on_rhs: impl FnMut(&mut Rhs),
+    ) {
+        match self {
+            Instr::MovImm64 { .. }
+            | Instr::LoadGlobal { .. }
+            | Instr::ArrayLen { .. }
+            | Instr::ArrayHandle { .. }
+            | Instr::HoistArray { .. } => {}
+            Instr::Copy { src, .. } | Instr::StoreGlobal { src, .. } => on_slot(src),
+            Instr::Binary { lhs, rhs, .. } => {
+                on_slot(lhs);
+                on_rhs(rhs);
+            }
+            Instr::F64Binary { lhs, rhs, .. } | Instr::Expect { lhs, rhs, .. } => {
+                on_slot(lhs);
+                on_slot(rhs);
+            }
+            Instr::Select {
+                lhs,
+                rhs,
+                then_val,
+                else_val,
+                ..
+            } => {
+                on_slot(lhs);
+                on_rhs(rhs);
+                on_rhs(then_val);
+                on_rhs(else_val);
+            }
+            Instr::F64Negate { val, .. }
+            | Instr::Sqrt { val, .. }
+            | Instr::ToF64 { val, .. }
+            | Instr::RoundToI64 { val, .. }
+            | Instr::ArrayPush { val, .. } => on_slot(val),
+            Instr::InitArray { elem_slots, .. } => {
+                for s in elem_slots {
+                    on_slot(s);
+                }
+            }
+            Instr::ArrayGet { idx, .. } => on_slot(idx),
+            Instr::ArraySet { idx, val, .. } => {
+                on_slot(idx);
+                on_slot(val);
+            }
+            Instr::Call { arg_slots, .. } => {
+                for s in arg_slots {
+                    on_slot(s);
+                }
+            }
+            Instr::CallPrint { slot, .. } => on_slot(slot),
+            Instr::Line { x1, y1, x2, y2 } => {
+                on_slot(x1);
+                on_slot(y1);
+                on_slot(x2);
+                on_slot(y2);
+            }
+        }
+    }
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -246,6 +376,44 @@ pub(crate) enum Term {
     Exit,
 }
 
+impl Term {
+    pub(crate) fn visit_uses(&self, mut f: impl FnMut(FrameSlot)) {
+        match self {
+            Term::Jump(_)
+            | Term::Exit
+            | Term::BranchArrayLenGe { .. }
+            | Term::BranchArrayLenGeImm { .. }
+            | Term::Return(None) => {}
+            Term::Branch { lhs, rhs, .. } => {
+                f(*lhs);
+                if let Rhs::Slot(r) = *rhs {
+                    f(r);
+                }
+            }
+            Term::Return(Some(s)) => f(*s),
+        }
+    }
+
+    pub(crate) fn rewrite_uses(
+        &mut self,
+        mut on_slot: impl FnMut(&mut FrameSlot),
+        mut on_rhs: impl FnMut(&mut Rhs, bool),
+    ) {
+        match self {
+            Term::Jump(_)
+            | Term::Exit
+            | Term::Return(None)
+            | Term::BranchArrayLenGe { .. }
+            | Term::BranchArrayLenGeImm { .. } => {}
+            Term::Branch { ty, lhs, rhs, .. } => {
+                on_slot(lhs);
+                on_rhs(rhs, !ty.is_f64());
+            }
+            Term::Return(Some(s)) => on_slot(s),
+        }
+    }
+}
+
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub(crate) struct Block {
     pub(crate) instrs: Vec<Instr>,
@@ -255,9 +423,9 @@ pub(crate) struct Block {
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub(crate) struct Func {
     pub(crate) param_slots: Vec<FrameSlot>,
+    pub(crate) array_param_slots: BTreeSet<FrameSlot>,
     pub(crate) f64_slots: BTreeSet<FrameSlot>,
-    pub(crate) arr_base_slot: FrameSlot,
-    pub(crate) frame_bytes: u32,
+    pub(crate) layout: FrameLayout,
     pub(crate) blocks: PrimaryMap<BlockId, Block>,
 }
 

@@ -8,6 +8,7 @@ mod encode;
 mod f64;
 mod facts;
 mod ir;
+mod loops;
 mod opt;
 mod regs;
 mod routines;

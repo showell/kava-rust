@@ -1,9 +1,9 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use kava_vocab::{Id, PrimaryMap};
 
 use crate::facts::{collect_facts, visit_instr_slots, visit_term_uses};
-use crate::ir::{Block, BlockId, Func, Instr, Rhs, Term};
+use crate::ir::{Block, BlockId, Func, Instr, Rhs};
 use crate::regs::{FrameSlot, HoistReg, HomeReg, RegAlloc, XmmReg};
 
 fn resolve_copy(copies: &BTreeMap<FrameSlot, FrameSlot>, mut slot: FrameSlot) -> FrameSlot {
@@ -41,89 +41,6 @@ fn resolve_rhs(
     }
 }
 
-fn rewrite_instr_uses(
-    instr: &mut Instr,
-    copies: &BTreeMap<FrameSlot, FrameSlot>,
-    imms: &BTreeMap<FrameSlot, i32>,
-) {
-    match instr {
-        Instr::MovImm64 { .. }
-        | Instr::LoadGlobal { .. }
-        | Instr::ArrayLen { .. }
-        | Instr::ArrayHandle { .. }
-        | Instr::HoistArray { .. } => {}
-        Instr::Copy { src, .. } | Instr::StoreGlobal { src, .. } => {
-            *src = resolve_copy(copies, *src);
-        }
-        Instr::Binary { lhs, rhs, .. } => {
-            *lhs = resolve_copy(copies, *lhs);
-            *rhs = resolve_rhs(copies, imms, *rhs, true);
-        }
-        Instr::F64Binary { lhs, rhs, .. } | Instr::Expect { lhs, rhs, .. } => {
-            *lhs = resolve_copy(copies, *lhs);
-            *rhs = resolve_copy(copies, *rhs);
-        }
-        Instr::Select {
-            lhs,
-            rhs,
-            then_val,
-            else_val,
-            ..
-        } => {
-            *lhs = resolve_copy(copies, *lhs);
-            *rhs = resolve_rhs(copies, imms, *rhs, true);
-            *then_val = resolve_rhs(copies, imms, *then_val, true);
-            *else_val = resolve_rhs(copies, imms, *else_val, true);
-        }
-        Instr::F64Negate { val, .. }
-        | Instr::Sqrt { val, .. }
-        | Instr::ToF64 { val, .. }
-        | Instr::RoundToI64 { val, .. }
-        | Instr::ArrayPush { val, .. } => *val = resolve_copy(copies, *val),
-        Instr::InitArray { elem_slots, .. } => {
-            for s in elem_slots {
-                *s = resolve_copy(copies, *s);
-            }
-        }
-        Instr::ArrayGet { idx, .. } => *idx = resolve_copy(copies, *idx),
-        Instr::ArraySet { idx, val, .. } => {
-            *idx = resolve_copy(copies, *idx);
-            *val = resolve_copy(copies, *val);
-        }
-        Instr::Call { arg_slots, .. } => {
-            for s in arg_slots {
-                *s = resolve_copy(copies, *s);
-            }
-        }
-        Instr::CallPrint { slot, .. } => *slot = resolve_copy(copies, *slot),
-        Instr::Line { x1, y1, x2, y2 } => {
-            *x1 = resolve_copy(copies, *x1);
-            *y1 = resolve_copy(copies, *y1);
-            *x2 = resolve_copy(copies, *x2);
-            *y2 = resolve_copy(copies, *y2);
-        }
-    }
-}
-
-fn rewrite_term_uses(
-    term: &mut Term,
-    copies: &BTreeMap<FrameSlot, FrameSlot>,
-    imms: &BTreeMap<FrameSlot, i32>,
-) {
-    match term {
-        Term::Jump(_)
-        | Term::Exit
-        | Term::Return(None)
-        | Term::BranchArrayLenGe { .. }
-        | Term::BranchArrayLenGeImm { .. } => {}
-        Term::Branch { ty, lhs, rhs, .. } => {
-            *lhs = resolve_copy(copies, *lhs);
-            *rhs = resolve_rhs(copies, imms, *rhs, !ty.is_f64());
-        }
-        Term::Return(Some(s)) => *s = resolve_copy(copies, *s),
-    }
-}
-
 /// Runs local slot copy propagation, `Imm32` constant folding, dead-def
 /// elimination, and single-use `Op { dst: tmp }; Copy { dst, src: tmp }`
 /// destination fusion across a function's CFG using facts from `facts::collect_facts`.
@@ -139,15 +56,16 @@ pub(crate) fn optimize_blocks(blocks: &mut PrimaryMap<BlockId, Block>) {
             match instr {
                 Instr::Copy { dst, src } => {
                     let root = resolve_copy(&copies, src);
+                    if root == dst {
+                        continue;
+                    }
                     let imm = imms.get(&root).copied();
                     invalidate_slot(&mut copies, dst);
                     imms.remove(&dst);
-                    if root != dst {
-                        out.push(Instr::Copy { dst, src: root });
-                        copies.insert(dst, root);
-                        if let Some(v) = imm {
-                            imms.insert(dst, v);
-                        }
+                    out.push(Instr::Copy { dst, src: root });
+                    copies.insert(dst, root);
+                    if let Some(v) = imm {
+                        imms.insert(dst, v);
                     }
                 }
                 Instr::MovImm64 { dst, bits } => {
@@ -160,7 +78,10 @@ pub(crate) fn optimize_blocks(blocks: &mut PrimaryMap<BlockId, Block>) {
                     out.push(Instr::MovImm64 { dst, bits });
                 }
                 _ => {
-                    rewrite_instr_uses(&mut instr, &copies, &imms);
+                    instr.rewrite_uses(
+                        |s| *s = resolve_copy(&copies, *s),
+                        |r| *r = resolve_rhs(&copies, &imms, *r, true),
+                    );
                     if let Some(dst) = instr.dst() {
                         invalidate_slot(&mut copies, dst);
                         imms.remove(&dst);
@@ -169,7 +90,10 @@ pub(crate) fn optimize_blocks(blocks: &mut PrimaryMap<BlockId, Block>) {
                 }
             }
         }
-        rewrite_term_uses(&mut block.term, &copies, &imms);
+        block.term.rewrite_uses(
+            |s| *s = resolve_copy(&copies, *s),
+            |r, allow_imm| *r = resolve_rhs(&copies, &imms, *r, allow_imm),
+        );
         block.instrs = out;
     }
 
@@ -248,19 +172,12 @@ pub(crate) fn optimize_blocks(blocks: &mut PrimaryMap<BlockId, Block>) {
 /// every slot; caller-saved `r8` (and `rsi` when not used by `HoistReg`) are
 /// open to slots that never cross a call/push/print/expect/init/signed-div.
 pub(crate) fn allocate_func(func: &Func) -> RegAlloc {
-    let arr_base_off = func.arr_base_slot.offset_bytes();
     let facts = collect_facts(&func.blocks, &func.param_slots);
-    let excluded: BTreeSet<FrameSlot> = func
-        .param_slots
-        .iter()
-        .copied()
-        .filter(|s| s.offset_bytes() >= arr_base_off)
-        .collect();
 
     let mut ranked: Vec<(FrameSlot, u64)> = facts
         .slot_scores
         .into_iter()
-        .filter(|(s, score)| *score > 0 && !excluded.contains(s))
+        .filter(|(s, score)| *score > 0 && !func.array_param_slots.contains(s))
         .collect();
     ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
 
@@ -314,6 +231,9 @@ pub(crate) fn allocate_func(func: &Func) -> RegAlloc {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ir::Term;
+    use crate::regs::FrameLayout;
+    use std::collections::BTreeSet;
 
     #[test]
     fn propagates_copies_and_fuses_dead_temp_stores() {
@@ -418,9 +338,9 @@ mod tests {
         });
         let func = Func {
             param_slots: vec![f_keep, f_tmp, i_slot],
+            array_param_slots: BTreeSet::new(),
             f64_slots: [f_keep, f_tmp].into_iter().collect(),
-            arr_base_slot: FrameSlot::from_index(3),
-            frame_bytes: 32,
+            layout: FrameLayout::for_func(3, 0, 0),
             blocks,
         };
         let alloc = allocate_func(&func);

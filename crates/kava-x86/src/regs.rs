@@ -224,7 +224,7 @@ impl RegAlloc {
 
 /// Typed stack-frame layout separating locals, array-param header pointers,
 /// and SSA temporaries.
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub(crate) struct FrameLayout {
     arr_base: usize,
     val_base: usize,

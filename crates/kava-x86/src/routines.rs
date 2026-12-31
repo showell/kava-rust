@@ -111,7 +111,7 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
         buf.emit_bytes(&[0x55]);
         buf.emit_bytes(&[0x48, 0x89, 0xe5]);
         buf.emit_bytes(&[0x48, 0x81, 0xec]);
-        buf.emit_u32(func.frame_bytes);
+        buf.emit_u32(func.layout.frame_bytes());
         for &reg in alloc.used_regs() {
             buf.push_r(reg.gpr()); // push r12..r14 (below frame_bytes)
         }
@@ -127,7 +127,13 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
             }
         }
 
-        emit_blocks(&mut buf, &func.blocks, func.arr_base_slot, &alloc, &mut ctx);
+        emit_blocks(
+            &mut buf,
+            &func.blocks,
+            func.layout.arr_base_slot(),
+            &alloc,
+            &mut ctx,
+        );
     }
 
     buf.bind_label(print_signed);

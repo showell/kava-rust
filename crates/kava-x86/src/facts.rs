@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use kava_vocab::{BinOp, Id, PrimaryMap};
 
-use crate::ir::{Block, BlockId, Instr, Rhs, Term};
+use crate::ir::{Block, BlockId, Instr, Term};
 use crate::regs::{FrameSlot, HoistReg};
 
 /// Pure analysis facts collected over a function's basic-block CFG before any
@@ -42,90 +42,15 @@ pub(crate) fn successors(term: &Term) -> Vec<BlockId> {
 /// Calls `f(slot, is_def)` for every frame slot read or written by `instr`.
 /// Always visits uses before defs so liveness tracks `x = x + 1` accurately.
 pub(crate) fn visit_instr_slots(instr: &Instr, mut f: impl FnMut(FrameSlot, bool)) {
-    match instr {
-        Instr::MovImm64 { .. }
-        | Instr::LoadGlobal { .. }
-        | Instr::ArrayLen { .. }
-        | Instr::ArrayHandle { .. }
-        | Instr::HoistArray { .. } => {}
-        Instr::Copy { src, .. } | Instr::StoreGlobal { src, .. } => f(*src, false),
-        Instr::Binary { lhs, rhs, .. } => {
-            f(*lhs, false);
-            if let Rhs::Slot(r) = *rhs {
-                f(r, false);
-            }
-        }
-        Instr::F64Binary { lhs, rhs, .. } | Instr::Expect { lhs, rhs, .. } => {
-            f(*lhs, false);
-            f(*rhs, false);
-        }
-        Instr::Select {
-            lhs,
-            rhs,
-            then_val,
-            else_val,
-            ..
-        } => {
-            f(*lhs, false);
-            if let Rhs::Slot(r) = *rhs {
-                f(r, false);
-            }
-            if let Rhs::Slot(t) = *then_val {
-                f(t, false);
-            }
-            if let Rhs::Slot(e) = *else_val {
-                f(e, false);
-            }
-        }
-        Instr::F64Negate { val, .. }
-        | Instr::Sqrt { val, .. }
-        | Instr::ToF64 { val, .. }
-        | Instr::RoundToI64 { val, .. }
-        | Instr::ArrayPush { val, .. } => f(*val, false),
-        Instr::InitArray { elem_slots, .. } => {
-            for &s in elem_slots {
-                f(s, false);
-            }
-        }
-        Instr::ArrayGet { idx, .. } => f(*idx, false),
-        Instr::ArraySet { idx, val, .. } => {
-            f(*idx, false);
-            f(*val, false);
-        }
-        Instr::Call { arg_slots, .. } => {
-            for &s in arg_slots {
-                f(s, false);
-            }
-        }
-        Instr::CallPrint { slot, .. } => f(*slot, false),
-        Instr::Line { x1, y1, x2, y2 } => {
-            f(*x1, false);
-            f(*y1, false);
-            f(*x2, false);
-            f(*y2, false);
-        }
-    }
+    instr.visit_uses(|s| f(s, false));
     if let Some(dst) = instr.dst() {
         f(dst, true);
     }
 }
 
 /// Calls `on_use(slot)` for every frame slot read by a block terminator.
-pub(crate) fn visit_term_uses(term: &Term, mut on_use: impl FnMut(FrameSlot)) {
-    match term {
-        Term::Jump(_)
-        | Term::Exit
-        | Term::BranchArrayLenGe { .. }
-        | Term::BranchArrayLenGeImm { .. } => {}
-        Term::Branch { lhs, rhs, .. } => {
-            on_use(*lhs);
-            if let Rhs::Slot(r) = *rhs {
-                on_use(r);
-            }
-        }
-        Term::Return(Some(s)) => on_use(*s),
-        Term::Return(None) => {}
-    }
+pub(crate) fn visit_term_uses(term: &Term, on_use: impl FnMut(FrameSlot)) {
+    term.visit_uses(on_use);
 }
 
 /// Identifies blocks inside natural back-edge loops (where an edge targets a
@@ -355,6 +280,7 @@ pub(crate) fn collect_facts(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ir::Rhs;
     use kava_vocab::Relation;
 
     #[test]
