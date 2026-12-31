@@ -6,6 +6,7 @@ mod elf;
 mod emit;
 mod encode;
 mod f64;
+mod f64_print;
 mod facts;
 mod ir;
 mod loops;

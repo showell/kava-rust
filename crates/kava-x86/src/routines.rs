@@ -2,13 +2,14 @@ use kava_vocab::{Trap, DEPTH_LIMIT};
 
 use crate::arith::emit_store_rax;
 use crate::arrays;
-use crate::elf::DATA_VADDR;
+use crate::elf::{heap_start_vaddr, DATA_VADDR};
 use crate::emit::{emit_blocks, emit_write_literal, EmitCtx};
-use crate::encode::CodeBuf;
+use crate::encode::{Cc, CodeBuf};
 use crate::f64;
+use crate::f64_print;
 use crate::ir::Program;
 use crate::opt::allocate_func;
-use crate::regs::{FrameSlot, RegAlloc};
+use crate::regs::{FrameSlot, Gpr, RegAlloc};
 
 fn emit_print_int_body(buf: &mut CodeBuf, signed: bool) {
     let no_nl = buf.new_label();
@@ -84,12 +85,10 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
     };
 
     buf.emit_bytes(&[0x45, 0x31, 0xff]); // xor r15d, r15d (depth = 0)
-    buf.emit_bytes(&[0x48, 0xb9]); // mov rcx, DATA_VADDR
-    buf.emit_i64(DATA_VADDR as i64);
-    buf.emit_bytes(&[0x48, 0xb8]); // mov rax, heap_start_vaddr
-    buf.emit_i64(arrays::heap_start_vaddr(program.global_count, program.array_count) as i64);
-    buf.emit_bytes(&[0x48, 0x89, 0x01]); // mov [rcx], rax
-    buf.emit_bytes(&[0x48, 0x89, 0xe5]); // mov rbp, rsp
+    buf.mov_ri64(Gpr::Rcx, DATA_VADDR);
+    buf.mov_ri64(Gpr::Rax, heap_start_vaddr(program.global_count, program.array_count));
+    buf.mov_mbase_r(Gpr::Rcx, 0, Gpr::Rax);
+    buf.mov_rr(Gpr::Rbp, Gpr::Rsp);
     buf.emit_bytes(&[0x48, 0x81, 0xec]);
     buf.emit_u32(program.main_frame_bytes);
     let empty_alloc = RegAlloc::empty();
@@ -107,9 +106,9 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
         buf.emit_bytes(&[0x49, 0xff, 0xc7]);
         buf.emit_bytes(&[0x49, 0x81, 0xff]);
         buf.emit_u32(DEPTH_LIMIT);
-        buf.emit_rel32(&[0x0f, 0x8f], trap_labels[Trap::CallTooDeep.index()]);
-        buf.emit_bytes(&[0x55]);
-        buf.emit_bytes(&[0x48, 0x89, 0xe5]);
+        buf.jcc(Cc::G, trap_labels[Trap::CallTooDeep.index()]);
+        buf.push_r(Gpr::Rbp);
+        buf.mov_rr(Gpr::Rbp, Gpr::Rsp);
         buf.emit_bytes(&[0x48, 0x81, 0xec]);
         buf.emit_u32(func.layout.frame_bytes());
         for &reg in alloc.used_regs() {
@@ -145,7 +144,7 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
     buf.emit_bytes(&[0xc3]);
 
     buf.bind_label(print_f64);
-    f64::emit_print_f64_body(&mut buf, &mut ctx.data_blobs);
+    f64_print::emit_print_f64_body(&mut buf, &mut ctx.data_blobs);
     buf.emit_bytes(&[0xc3]);
 
     buf.bind_label(alloc_label);

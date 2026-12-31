@@ -1,9 +1,61 @@
+use kava_vocab::LIMBS_OF_ANY_F64;
+
 const BASE_VADDR: u64 = 0x40_0000;
 pub(crate) const DATA_VADDR: u64 = 0x1000_0000;
 pub(crate) const HEAP_BYTES: u64 = 256 * 1024 * 1024;
 const EHDR_SIZE: u64 = 64;
 const PHDR_SIZE: u64 = 56;
 pub(crate) const HEADERS_SIZE: usize = (EHDR_SIZE + PHDR_SIZE * 2) as usize; // 176 bytes
+
+// Unified BSS layout at `DATA_VADDR`:
+//   +0..+8:        heap bump pointer (u64)
+//   +8..+808:      f64 printer limbs (LIMBS_OF_ANY_F64 * u32)
+//   +1024..+2624:  f64 printer digits buffer (4 * LIMBS_OF_ANY_F64 bytes)
+//   +3072..+3104:  f64 printer kept[0..17]
+//   +3104..+3168:  f64 printer formatted output buffer
+//   +4088..+4096:  logical heap_used byte counter (u64)
+//   +4096..:       scalar globals (8 B each), array headers (24 B each), then heap
+pub(crate) const F64_LIMBS_OFFSET: u64 = 8;
+pub(crate) const F64_DIGITS_OFFSET: u64 = 1024;
+pub(crate) const F64_KEPT_OFFSET: u64 = 3072;
+pub(crate) const F64_OUT_OFFSET: u64 = 3104;
+pub(crate) const ARRAY_HEADERS_OFFSET: u64 = 4096;
+pub(crate) const HEAP_USED_OFFSET: u64 = ARRAY_HEADERS_OFFSET - 8;
+pub(crate) const ARRAY_HEADER_BYTES: u64 = 24; // [ptr: u64, len: u64, cap: u64]
+
+const _: () = {
+    let limbs_bytes = (LIMBS_OF_ANY_F64 as u64) * 4;
+    let digits_bytes = (LIMBS_OF_ANY_F64 as u64) * 4 * 2;
+    assert!(F64_LIMBS_OFFSET + limbs_bytes <= F64_DIGITS_OFFSET);
+    assert!(F64_DIGITS_OFFSET + digits_bytes <= F64_KEPT_OFFSET);
+    assert!(F64_KEPT_OFFSET + 32 <= F64_OUT_OFFSET);
+    assert!(F64_OUT_OFFSET + 64 <= HEAP_USED_OFFSET);
+    assert!(HEAP_USED_OFFSET + 8 == ARRAY_HEADERS_OFFSET);
+};
+
+pub(crate) const F64_LIMBS_VADDR: u64 = DATA_VADDR + F64_LIMBS_OFFSET;
+pub(crate) const F64_DIGITS_VADDR: u64 = DATA_VADDR + F64_DIGITS_OFFSET;
+pub(crate) const F64_KEPT_VADDR: u64 = DATA_VADDR + F64_KEPT_OFFSET;
+pub(crate) const F64_OUT_VADDR: u64 = DATA_VADDR + F64_OUT_OFFSET;
+pub(crate) const HEAP_USED_VADDR: u64 = DATA_VADDR + HEAP_USED_OFFSET;
+
+pub(crate) fn global_vaddr(id_index: usize) -> u64 {
+    DATA_VADDR + ARRAY_HEADERS_OFFSET + (id_index as u64) * 8
+}
+
+pub(crate) fn array_header_vaddr(global_count: usize, id_index: usize) -> u64 {
+    DATA_VADDR
+        + ARRAY_HEADERS_OFFSET
+        + (global_count as u64) * 8
+        + (id_index as u64) * ARRAY_HEADER_BYTES
+}
+
+pub(crate) fn heap_start_vaddr(global_count: usize, array_count: usize) -> u64 {
+    DATA_VADDR
+        + ARRAY_HEADERS_OFFSET
+        + (global_count as u64) * 8
+        + (array_count as u64) * ARRAY_HEADER_BYTES
+}
 
 pub(crate) fn wrap_executable(code: &[u8]) -> Vec<u8> {
     let total_size =

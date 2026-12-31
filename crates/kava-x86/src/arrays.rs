@@ -2,25 +2,9 @@ use kava_lower::{ArrayRef, BoundsCheck};
 use kava_vocab::{Id, IntegerType, ScalarType, HEAP_BUDGET};
 
 use crate::arith::emit_load_rax;
-use crate::elf::{DATA_VADDR, HEAP_BYTES};
-use crate::encode::CodeBuf;
-use crate::f64::ARRAY_HEADERS_OFFSET;
+use crate::elf::{array_header_vaddr, DATA_VADDR, HEAP_BYTES, HEAP_USED_VADDR};
+use crate::encode::{Cc, CodeBuf};
 use crate::regs::{rex, FrameSlot, Gpr, HoistReg, HomeReg, RegAlloc, XmmReg};
-
-pub(crate) const ARRAY_HEADER_BYTES: u64 = 24; // [ptr: u64, len: u64, cap: u64]
-pub(crate) const HEAP_USED_VADDR: u64 = DATA_VADDR + ARRAY_HEADERS_OFFSET - 8;
-
-pub(crate) fn global_vaddr(id_index: usize) -> u64 {
-    DATA_VADDR + ARRAY_HEADERS_OFFSET + (id_index as u64) * 8
-}
-
-pub(crate) fn array_header_vaddr(global_count: usize, id_index: usize) -> u64 {
-    DATA_VADDR + ARRAY_HEADERS_OFFSET + (global_count as u64) * 8 + (id_index as u64) * ARRAY_HEADER_BYTES
-}
-
-pub(crate) fn heap_start_vaddr(global_count: usize, array_count: usize) -> u64 {
-    DATA_VADDR + ARRAY_HEADERS_OFFSET + (global_count as u64) * 8 + (array_count as u64) * ARRAY_HEADER_BYTES
-}
 
 // Loads header pointer into rbx.
 pub(crate) fn emit_load_header_rbx(
@@ -31,14 +15,12 @@ pub(crate) fn emit_load_header_rbx(
 ) {
     match array {
         ArrayRef::Global(id) => {
-            buf.emit_bytes(&[0x48, 0xbb]); // mov rbx, imm64
-            buf.emit_i64(array_header_vaddr(global_count, id.index()) as i64);
+            buf.mov_ri64(Gpr::Rbx, array_header_vaddr(global_count, id.index()));
         }
         ArrayRef::Param(id) => {
             let slot = arr_base_slot + u32::try_from(id.index()).expect("id fits u32") * 8;
             let disp = -i32::try_from(slot).expect("slot fits i32");
-            buf.emit_bytes(&[0x48, 0x8b, 0x9d]); // mov rbx, [rbp - slot]
-            buf.emit_bytes(&disp.to_le_bytes());
+            buf.mov_r_mbase(Gpr::Rbx, Gpr::Rbp, disp);
         }
     }
 }
@@ -98,7 +80,7 @@ pub(crate) fn emit_elem_addr_rdi(
             debug_assert!(loaded_header);
             buf.emit_bytes(&[0x48, 0x3b, 0x43, 0x08]); // cmp rax, [rbx + 8] (len)
         }
-        buf.emit_rel32(&[0x0f, 0x83], oob_label); // jae oob (catches negative + >= len)
+        buf.jcc(Cc::Ae, oob_label); // catches negative + >= len
     }
     let scale_bits = elem_ty.byte_shift() as u8;
     if let Some(pr) = hoisted_ptr {
@@ -143,7 +125,7 @@ pub(crate) fn emit_direct_bounds_check(
 ) {
     let pair_start = buf.pos();
     buf.cmp_rr(idx_reg.gpr(), len_reg.gpr());
-    buf.emit_jcc_within_32b(pair_start, &[0x0f, 0x83], oob_label); // jae oob
+    buf.jcc_within_32b(pair_start, Cc::Ae, oob_label);
 }
 
 pub(crate) fn emit_direct_elem_load(
@@ -241,23 +223,20 @@ pub(crate) fn emit_direct_f64_store(
 
 // Bump allocator: rdi = requested byte size -> returns ptr in rax. Clobbers rcx, rdx.
 pub(crate) fn emit_alloc_body(buf: &mut CodeBuf, oom_label: usize) {
-    // rcx = DATA_VADDR (holds heap_ptr at [DATA_VADDR])
-    buf.emit_bytes(&[0x48, 0xb9]);
-    buf.emit_i64(DATA_VADDR as i64);
-    buf.emit_bytes(&[0x48, 0x8b, 0x01]); // mov rax, [rcx]
+    buf.mov_ri64(Gpr::Rcx, DATA_VADDR);
+    buf.mov_r_mbase(Gpr::Rax, Gpr::Rcx, 0);
     // align up to 8
     buf.emit_bytes(&[0x48, 0x83, 0xc0, 0x07]);
     buf.emit_bytes(&[0x48, 0x83, 0xe0, 0xf8]);
     // rdx = rax + rdi (check wrap)
-    buf.emit_bytes(&[0x48, 0x89, 0xc2]);
+    buf.mov_rr(Gpr::Rdx, Gpr::Rax);
     buf.emit_bytes(&[0x48, 0x01, 0xfa]);
-    buf.emit_rel32(&[0x0f, 0x82], oom_label); // jc oom
+    buf.jcc(Cc::B, oom_label);
     // check rdx <= DATA_VADDR + HEAP_BYTES
-    buf.emit_bytes(&[0x49, 0xb8]);
-    buf.emit_i64((DATA_VADDR + HEAP_BYTES) as i64);
-    buf.emit_bytes(&[0x4c, 0x39, 0xc2]); // cmp rdx, r8
-    buf.emit_rel32(&[0x0f, 0x87], oom_label); // ja oom
-    buf.emit_bytes(&[0x48, 0x89, 0x11]); // mov [rcx], rdx
+    buf.mov_ri64(Gpr::R8, DATA_VADDR + HEAP_BYTES);
+    buf.cmp_rr(Gpr::Rdx, Gpr::R8);
+    buf.jcc(Cc::A, oom_label);
+    buf.mov_mbase_r(Gpr::Rcx, 0, Gpr::Rdx);
 }
 
 // rbx = header, rdi = elem_size, r10 = val. Preserves r12-r15.
@@ -270,77 +249,75 @@ pub(crate) fn emit_push_body(buf: &mut CodeBuf, alloc_label: usize, oom_label: u
     let store_done = buf.new_label();
 
     // Enforce exact shared logical heap budget before growing or storing.
-    buf.emit_bytes(&[0x48, 0xb9]); // mov rcx, HEAP_USED_VADDR
-    buf.emit_i64(HEAP_USED_VADDR as i64);
-    buf.emit_bytes(&[0x48, 0x8b, 0x01]); // mov rax, [rcx]
+    buf.mov_ri64(Gpr::Rcx, HEAP_USED_VADDR);
+    buf.mov_r_mbase(Gpr::Rax, Gpr::Rcx, 0);
     buf.emit_bytes(&[0x48, 0x01, 0xf8]); // add rax, rdi
-    buf.emit_rel32(&[0x0f, 0x82], oom_label); // jc oom
-    buf.emit_bytes(&[0x49, 0xb8]); // mov r8, HEAP_BUDGET
-    buf.emit_i64(HEAP_BUDGET as i64);
-    buf.emit_bytes(&[0x4c, 0x39, 0xc0]); // cmp rax, r8
-    buf.emit_rel32(&[0x0f, 0x87], oom_label); // ja oom
-    buf.emit_bytes(&[0x48, 0x89, 0x01]); // mov [rcx], rax
+    buf.jcc(Cc::B, oom_label);
+    buf.mov_ri64(Gpr::R8, HEAP_BUDGET);
+    buf.cmp_rr(Gpr::Rax, Gpr::R8);
+    buf.jcc(Cc::A, oom_label);
+    buf.mov_mbase_r(Gpr::Rcx, 0, Gpr::Rax);
 
     // Save callee-saved regs r12 (elem_size), r13 (val), r14 (header).
-    buf.emit_bytes(&[0x41, 0x54]); // push r12
-    buf.emit_bytes(&[0x41, 0x55]); // push r13
-    buf.emit_bytes(&[0x41, 0x56]); // push r14
+    buf.push_r(Gpr::R12);
+    buf.push_r(Gpr::R13);
+    buf.push_r(Gpr::R14);
 
-    buf.emit_bytes(&[0x49, 0x89, 0xfc]); // mov r12, rdi
-    buf.emit_bytes(&[0x4d, 0x89, 0xd5]); // mov r13, r10
-    buf.emit_bytes(&[0x49, 0x89, 0xde]); // mov r14, rbx
+    buf.mov_rr(Gpr::R12, Gpr::Rdi);
+    buf.mov_rr(Gpr::R13, Gpr::R10);
+    buf.mov_rr(Gpr::R14, Gpr::Rbx);
 
     // rax = len, rcx = cap
-    buf.emit_bytes(&[0x49, 0x8b, 0x46, 0x08]); // mov rax, [r14 + 8]
-    buf.emit_bytes(&[0x49, 0x8b, 0x4e, 0x10]); // mov rcx, [r14 + 16]
-    buf.emit_bytes(&[0x48, 0x39, 0xc8]); // cmp rax, rcx
-    buf.emit_rel32(&[0x0f, 0x85], no_grow); // jne no_grow
+    buf.mov_r_mbase(Gpr::Rax, Gpr::R14, 8);
+    buf.mov_r_mbase(Gpr::Rcx, Gpr::R14, 16);
+    buf.cmp_rr(Gpr::Rax, Gpr::Rcx);
+    buf.jcc(Cc::Ne, no_grow);
 
     // new_cap = if cap == 0 { 4 } else { cap * 2 }
     buf.emit_bytes(&[0x48, 0x85, 0xc9]); // test rcx, rcx
-    buf.emit_rel32(&[0x0f, 0x85], has_cap);
+    buf.jcc(Cc::Ne, has_cap);
     buf.emit_bytes(&[0xb9]); // mov ecx, 4
     buf.emit_u32(4);
-    buf.emit_rel32(&[0xe9], alloc_go);
+    buf.jmp(alloc_go);
 
     buf.bind_label(has_cap);
     buf.emit_bytes(&[0x48, 0xd1, 0xe1]); // shl rcx, 1
 
     buf.bind_label(alloc_go);
-    buf.emit_bytes(&[0x48, 0x89, 0xcb]); // mov rbx, rcx (save new_cap; alloc preserves rbx)
-    buf.emit_bytes(&[0x48, 0x89, 0xcf]); // mov rdi, rcx
+    buf.mov_rr(Gpr::Rbx, Gpr::Rcx); // save new_cap; alloc preserves rbx
+    buf.mov_rr(Gpr::Rdi, Gpr::Rcx);
     buf.emit_bytes(&[0x49, 0x0f, 0xaf, 0xfc]); // imul rdi, r12
-    buf.emit_rel32(&[0xe8], alloc_label); // rax = new_ptr
+    buf.call(alloc_label); // rax = new_ptr
 
     // Copy len * elem_size bytes from old_ptr ([r14]) to new_ptr (rax).
-    buf.emit_bytes(&[0x48, 0x89, 0xc7]); // mov rdi, rax
-    buf.emit_bytes(&[0x49, 0x8b, 0x76, 0x00]); // mov rsi, [r14] (disp8=0 required for r14)
-    buf.emit_bytes(&[0x49, 0x8b, 0x4e, 0x08]); // mov rcx, [r14 + 8]
+    buf.mov_rr(Gpr::Rdi, Gpr::Rax);
+    buf.mov_r_mbase(Gpr::Rsi, Gpr::R14, 0);
+    buf.mov_r_mbase(Gpr::Rcx, Gpr::R14, 8);
     buf.emit_bytes(&[0x49, 0x0f, 0xaf, 0xcc]); // imul rcx, r12
     buf.emit_bytes(&[0xfc]); // cld
     buf.emit_bytes(&[0xf3, 0xa4]); // rep movsb
 
     // Update header: ptr = new_ptr, cap = new_cap.
-    buf.emit_bytes(&[0x49, 0x89, 0x46, 0x00]); // mov [r14], rax
-    buf.emit_bytes(&[0x49, 0x89, 0x5e, 0x10]); // mov [r14 + 16], rbx
+    buf.mov_mbase_r(Gpr::R14, 0, Gpr::Rax);
+    buf.mov_mbase_r(Gpr::R14, 16, Gpr::Rbx);
 
     buf.bind_label(no_grow);
     // rdi = ptr + len * elem_size, rax = val.
-    buf.emit_bytes(&[0x49, 0x8b, 0x7e, 0x08]); // mov rdi, [r14 + 8]
+    buf.mov_r_mbase(Gpr::Rdi, Gpr::R14, 8);
     buf.emit_bytes(&[0x49, 0x0f, 0xaf, 0xfc]); // imul rdi, r12
     buf.emit_bytes(&[0x49, 0x03, 0x7e, 0x00]); // add rdi, [r14]
-    buf.emit_bytes(&[0x4c, 0x89, 0xe8]); // mov rax, r13
+    buf.mov_rr(Gpr::Rax, Gpr::R13);
 
     buf.emit_bytes(&[0x49, 0x83, 0xfc, 0x01]); // cmp r12, 1
-    buf.emit_rel32(&[0x0f, 0x84], store_u8);
+    buf.jcc(Cc::E, store_u8);
     buf.emit_bytes(&[0x49, 0x83, 0xfc, 0x04]); // cmp r12, 4
-    buf.emit_rel32(&[0x0f, 0x84], store_u32);
-    buf.emit_bytes(&[0x48, 0x89, 0x07]); // mov [rdi], rax
-    buf.emit_rel32(&[0xe9], store_done);
+    buf.jcc(Cc::E, store_u32);
+    buf.mov_mbase_r(Gpr::Rdi, 0, Gpr::Rax);
+    buf.jmp(store_done);
 
     buf.bind_label(store_u8);
     buf.emit_bytes(&[0x88, 0x07]); // mov [rdi], al
-    buf.emit_rel32(&[0xe9], store_done);
+    buf.jmp(store_done);
 
     buf.bind_label(store_u32);
     buf.emit_bytes(&[0x89, 0x07]); // mov [rdi], eax
@@ -348,7 +325,7 @@ pub(crate) fn emit_push_body(buf: &mut CodeBuf, alloc_label: usize, oom_label: u
     buf.bind_label(store_done);
     buf.emit_bytes(&[0x49, 0xff, 0x46, 0x08]); // inc qword [r14 + 8]
 
-    buf.emit_bytes(&[0x41, 0x5e]); // pop r14
-    buf.emit_bytes(&[0x41, 0x5d]); // pop r13
-    buf.emit_bytes(&[0x41, 0x5c]); // pop r12
+    buf.pop_r(Gpr::R14);
+    buf.pop_r(Gpr::R13);
+    buf.pop_r(Gpr::R12);
 }

@@ -8,10 +8,74 @@ use crate::arith::{
     try_emit_direct_add_sub, try_emit_direct_select,
 };
 use crate::arrays;
-use crate::encode::CodeBuf;
+use crate::elf::{array_header_vaddr, global_vaddr, HEAP_USED_VADDR};
+use crate::encode::{Cc, CodeBuf};
 use crate::f64;
 use crate::ir::{Block, BlockId, Instr, Rhs, Term};
-use crate::regs::{FrameSlot, Gpr, RegAlloc};
+use crate::regs::{FrameSlot, Gpr, RegAlloc, XmmReg};
+
+/// Block-local register & EFLAGS cache maintained while emitting a basic block.
+/// Centralizing updates prevents missed invalidations across instruction arms.
+#[derive(Default)]
+struct BlockState {
+    rax_holds: Vec<FrameSlot>,
+    flags_cmp: Option<(IntegerType, FrameSlot, Rhs)>,
+}
+
+impl BlockState {
+    fn rax_if_holds(&self, slot: FrameSlot) -> Option<FrameSlot> {
+        self.rax_holds.contains(&slot).then_some(slot)
+    }
+
+    fn set_rax(&mut self, slot: FrameSlot) {
+        self.rax_holds.clear();
+        self.rax_holds.push(slot);
+    }
+
+    fn also_holds_rax(&mut self, slot: FrameSlot) {
+        if !self.rax_holds.contains(&slot) {
+            self.rax_holds.push(slot);
+        }
+    }
+
+    fn clear_rax(&mut self) {
+        self.rax_holds.clear();
+    }
+
+    fn kill_slot(&mut self, written: FrameSlot) {
+        self.rax_holds.retain(|s| *s != written);
+        if let Some((_, l, r)) = self.flags_cmp {
+            if l == written || r == Rhs::Slot(written) {
+                self.flags_cmp = None;
+            }
+        }
+    }
+
+    fn clobber_flags(&mut self) {
+        self.flags_cmp = None;
+    }
+
+    fn clobber_all(&mut self) {
+        self.rax_holds.clear();
+        self.flags_cmp = None;
+    }
+
+    fn matches_flags(&self, ty: IntegerType, lhs: FrameSlot, rhs: Rhs) -> bool {
+        self.flags_cmp == Some((ty, lhs, rhs))
+    }
+
+    fn set_flags(&mut self, ty: IntegerType, lhs: FrameSlot, rhs: Rhs) {
+        self.flags_cmp = Some((ty, lhs, rhs));
+    }
+
+    fn kill_flags_for(&mut self, written: FrameSlot) {
+        if let Some((_, l, r)) = self.flags_cmp {
+            if l == written || r == Rhs::Slot(written) {
+                self.flags_cmp = None;
+            }
+        }
+    }
+}
 
 pub(crate) struct EmitCtx<'a> {
     pub(crate) global_count: usize,
@@ -58,35 +122,24 @@ fn emit_instrs(
     arr_base_slot: FrameSlot,
     alloc: &RegAlloc,
     ctx: &mut EmitCtx<'_>,
-) -> Vec<FrameSlot> {
+) -> BlockState {
     let oob_label = ctx.trap_labels[Trap::IndexOutOfBounds.index()];
     let arr_base = arr_base_slot.offset_bytes();
-    let mut rax_holds: Vec<FrameSlot> = Vec::new();
-    let mut flags_cmp: Option<(IntegerType, FrameSlot, Rhs)> = None;
-    let kills_flags = |fc: &mut Option<(IntegerType, FrameSlot, Rhs)>, written: FrameSlot| {
-        if let Some((_, l, r)) = *fc {
-            if l == written || r == Rhs::Slot(written) {
-                *fc = None;
-            }
-        }
-    };
+    let mut st = BlockState::default();
     for instr in instrs {
         match instr {
             Instr::MovImm64 { dst, bits } => {
                 if *bits == 0 {
                     if let Some(d) = alloc.xmm_of(*dst) {
                         f64::emit_xorpd_zero(buf, d);
-                        rax_holds.retain(|s| s != dst);
-                        kills_flags(&mut flags_cmp, *dst);
+                        st.kill_slot(*dst);
                         continue;
                     }
                 }
-                buf.emit_bytes(&[0x48, 0xb8]);
-                buf.emit_i64(*bits as i64);
+                buf.mov_ri64(Gpr::Rax, *bits);
                 emit_store_rax(buf, *dst, alloc);
-                rax_holds.clear();
-                rax_holds.push(*dst);
-                kills_flags(&mut flags_cmp, *dst);
+                st.set_rax(*dst);
+                st.kill_flags_for(*dst);
             }
             Instr::Copy { dst, src } => {
                 if src == dst {
@@ -94,50 +147,40 @@ fn emit_instrs(
                 }
                 if alloc.xmm_of(*src).is_some() || alloc.xmm_of(*dst).is_some() {
                     if let Some(d) = alloc.xmm_of(*dst) {
-                        f64::emit_load_xmm(buf, d.num(), *src, alloc);
+                        f64::emit_load_xmm(buf, d, *src, alloc);
                     } else if let Some(s) = alloc.xmm_of(*src) {
-                        f64::emit_store_xmm(buf, s.num(), *dst, alloc);
+                        f64::emit_store_xmm(buf, s, *dst, alloc);
                     }
-                    rax_holds.retain(|s| s != dst);
-                    kills_flags(&mut flags_cmp, *dst);
+                    st.kill_slot(*dst);
                     continue;
                 }
                 if let (Some(d), Some(s)) = (alloc.home_of(*dst), alloc.home_of(*src)) {
                     buf.mov_rr(d.gpr(), s.gpr());
-                    rax_holds.retain(|x| x != dst);
-                    kills_flags(&mut flags_cmp, *dst);
+                    st.kill_slot(*dst);
                     continue;
                 }
-                if !rax_holds.contains(src) {
+                if st.rax_if_holds(*src).is_none() {
                     emit_load_rax(buf, *src, alloc);
-                    rax_holds.clear();
-                    rax_holds.push(*src);
+                    st.set_rax(*src);
                 }
                 emit_store_rax(buf, *dst, alloc);
-                if !rax_holds.contains(dst) {
-                    rax_holds.push(*dst);
-                }
-                kills_flags(&mut flags_cmp, *dst);
+                st.also_holds_rax(*dst);
+                st.kill_flags_for(*dst);
             }
             Instr::LoadGlobal { dst, id } => {
-                buf.emit_bytes(&[0x48, 0xbb]); // mov rbx, global_vaddr
-                buf.emit_i64(arrays::global_vaddr(id.index()) as i64);
+                buf.mov_ri64(Gpr::Rbx, global_vaddr(id.index()));
                 buf.mov_r_mbase(Gpr::Rax, Gpr::Rbx, 0);
                 emit_store_rax(buf, *dst, alloc);
-                rax_holds.clear();
-                rax_holds.push(*dst);
-                kills_flags(&mut flags_cmp, *dst);
+                st.set_rax(*dst);
+                st.kill_flags_for(*dst);
             }
             Instr::StoreGlobal { id, src } => {
-                if !rax_holds.contains(src) {
+                if st.rax_if_holds(*src).is_none() {
                     emit_load_rax(buf, *src, alloc);
-                    rax_holds.clear();
-                    rax_holds.push(*src);
+                    st.set_rax(*src);
                 }
-                buf.emit_bytes(&[0x48, 0xbb]); // mov rbx, global_vaddr
-                buf.emit_i64(arrays::global_vaddr(id.index()) as i64);
+                buf.mov_ri64(Gpr::Rbx, global_vaddr(id.index()));
                 buf.mov_mbase_r(Gpr::Rbx, 0, Gpr::Rax);
-                // rax is untouched by StoreGlobal, so rax_holds stays valid.
             }
             Instr::Binary {
                 dst,
@@ -159,7 +202,7 @@ fn emit_instrs(
                         alloc,
                         ctx.trap_labels,
                     ) {
-                        rax_holds.retain(|s| *s != d);
+                        st.kill_slot(d);
                         // `sub dst, imm` sets EFLAGS identically to `cmp lhs, imm`
                         // when `lhs != dst` and `rhs` is a non-negative Imm32 or live slot.
                         if *op == BinOp::Sub
@@ -168,9 +211,9 @@ fn emit_instrs(
                             && *rhs != Rhs::Slot(d)
                             && !matches!(*rhs, Rhs::Imm32(v) if v < 0)
                         {
-                            flags_cmp = Some((*ty, *lhs, *rhs));
+                            st.set_flags(*ty, *lhs, *rhs);
                         } else {
-                            flags_cmp = None;
+                            st.clobber_flags();
                         }
                         continue;
                     }
@@ -183,15 +226,14 @@ fn emit_instrs(
                     *rhs,
                     *overflow,
                     alloc,
-                    rax_holds.contains(lhs).then_some(*lhs),
+                    st.rax_if_holds(*lhs),
                     ctx.trap_labels,
                 );
-                rax_holds.clear();
+                st.clobber_all();
                 if let Some(d) = *dst {
                     emit_store_rax(buf, d, alloc);
-                    rax_holds.push(d);
+                    st.set_rax(d);
                 }
-                flags_cmp = None;
             }
             Instr::Select {
                 dst,
@@ -202,13 +244,13 @@ fn emit_instrs(
                 then_val,
                 else_val,
             } => {
-                let skip_cmp = flags_cmp == Some((*ty, *lhs, *rhs));
+                let skip_cmp = st.matches_flags(*ty, *lhs, *rhs);
                 if try_emit_direct_select(
                     buf, *rel, *ty, *lhs, *rhs, *then_val, *else_val, *dst, alloc, skip_cmp,
                 ) {
-                    rax_holds.retain(|s| s != dst);
-                    flags_cmp = Some((*ty, *lhs, *rhs));
-                    kills_flags(&mut flags_cmp, *dst);
+                    st.kill_slot(*dst);
+                    st.set_flags(*ty, *lhs, *rhs);
+                    st.kill_flags_for(*dst);
                     continue;
                 }
                 emit_select(
@@ -220,38 +262,33 @@ fn emit_instrs(
                     *then_val,
                     *else_val,
                     alloc,
-                    rax_holds.contains(lhs).then_some(*lhs),
+                    st.rax_if_holds(*lhs),
                     skip_cmp,
                 );
                 emit_store_rax(buf, *dst, alloc);
-                rax_holds.clear();
-                rax_holds.push(*dst);
-                flags_cmp = Some((*ty, *lhs, *rhs));
-                kills_flags(&mut flags_cmp, *dst);
+                st.set_rax(*dst);
+                st.set_flags(*ty, *lhs, *rhs);
+                st.kill_flags_for(*dst);
             }
             Instr::F64Binary { dst, op, lhs, rhs } => {
                 f64::emit_f64_binary_direct(buf, *op, *lhs, *rhs, *dst, alloc);
-                rax_holds.retain(|s| s != dst);
-                kills_flags(&mut flags_cmp, *dst);
+                st.kill_slot(*dst);
             }
             Instr::F64Negate { dst, val } => {
                 f64::emit_f64_negate(buf, *val, alloc);
                 emit_store_rax(buf, *dst, alloc);
-                rax_holds.clear();
-                rax_holds.push(*dst);
-                flags_cmp = None;
+                st.set_rax(*dst);
+                st.clobber_flags();
             }
             Instr::Sqrt { dst, val } => {
                 f64::emit_f64_sqrt_direct(buf, *val, *dst, alloc);
-                rax_holds.retain(|s| s != dst);
-                kills_flags(&mut flags_cmp, *dst);
+                st.kill_slot(*dst);
             }
             Instr::ToF64 { dst, from, val } => {
                 f64::emit_to_f64(buf, *from, *val, alloc);
                 emit_store_rax(buf, *dst, alloc);
-                rax_holds.clear();
-                rax_holds.push(*dst);
-                flags_cmp = None;
+                st.set_rax(*dst);
+                st.clobber_flags();
             }
             Instr::RoundToI64 { dst, rounding, val } => {
                 f64::emit_round_to_i64(
@@ -261,12 +298,11 @@ fn emit_instrs(
                     alloc,
                     ctx.trap_labels[Trap::NoI64.index()],
                 );
-                rax_holds.clear();
+                st.clobber_all();
                 if let Some(d) = *dst {
                     emit_store_rax(buf, d, alloc);
-                    rax_holds.push(d);
+                    st.set_rax(d);
                 }
-                flags_cmp = None;
             }
             Instr::InitArray {
                 id,
@@ -278,29 +314,24 @@ fn emit_instrs(
                     let esz = elem_ty.byte_size();
                     let bytes = (elem_slots.len() as u64) * (esz as u64);
                     let oom_label = ctx.trap_labels[Trap::OutOfMemory.index()];
-                    buf.emit_bytes(&[0x48, 0xb9]); // mov rcx, HEAP_USED_VADDR
-                    buf.emit_i64(arrays::HEAP_USED_VADDR as i64);
-                    buf.emit_bytes(&[0x48, 0x8b, 0x01]); // mov rax, [rcx]
-                    buf.emit_bytes(&[0x48, 0xbb]); // mov rbx, bytes
-                    buf.emit_i64(bytes as i64);
+                    buf.mov_ri64(Gpr::Rcx, HEAP_USED_VADDR);
+                    buf.mov_r_mbase(Gpr::Rax, Gpr::Rcx, 0);
+                    buf.mov_ri64(Gpr::Rbx, bytes);
                     buf.emit_bytes(&[0x48, 0x01, 0xd8]); // add rax, rbx
-                    buf.emit_rel32(&[0x0f, 0x82], oom_label); // jc oom
-                    buf.emit_bytes(&[0x48, 0xbb]); // mov rbx, HEAP_BUDGET
-                    buf.emit_i64(HEAP_BUDGET as i64);
-                    buf.emit_bytes(&[0x48, 0x39, 0xd8]); // cmp rax, rbx
-                    buf.emit_rel32(&[0x0f, 0x87], oom_label); // ja oom
-                    buf.emit_bytes(&[0x48, 0x89, 0x01]); // mov [rcx], rax
-                    buf.emit_bytes(&[0x48, 0xbf]); // mov rdi, bytes
-                    buf.emit_i64(bytes as i64);
-                    buf.emit_rel32(&[0xe8], ctx.alloc_label); // rax = ptr
-                    buf.emit_bytes(&[0x48, 0xbb]); // mov rbx, header_vaddr
-                    buf.emit_i64(arrays::array_header_vaddr(ctx.global_count, id.index()) as i64);
-                    buf.emit_bytes(&[0x48, 0x89, 0x03]); // mov [rbx], rax
+                    buf.jcc(Cc::B, oom_label);
+                    buf.mov_ri64(Gpr::Rbx, HEAP_BUDGET);
+                    buf.cmp_rr(Gpr::Rax, Gpr::Rbx);
+                    buf.jcc(Cc::A, oom_label);
+                    buf.mov_mbase_r(Gpr::Rcx, 0, Gpr::Rax);
+                    buf.mov_ri64(Gpr::Rdi, bytes);
+                    buf.call(ctx.alloc_label); // rax = ptr
+                    buf.mov_ri64(Gpr::Rbx, array_header_vaddr(ctx.global_count, id.index()));
+                    buf.mov_mbase_r(Gpr::Rbx, 0, Gpr::Rax);
                     buf.emit_bytes(&[0x48, 0xc7, 0x43, 0x08]); // mov qword [rbx+8], count
                     buf.emit_bytes(&count.to_le_bytes());
                     buf.emit_bytes(&[0x48, 0xc7, 0x43, 0x10]); // mov qword [rbx+16], count
                     buf.emit_bytes(&count.to_le_bytes());
-                    buf.emit_bytes(&[0x48, 0x89, 0xc7]); // mov rdi, rax
+                    buf.mov_rr(Gpr::Rdi, Gpr::Rax);
                     for (i, slot) in elem_slots.iter().enumerate() {
                         emit_load_rax(buf, *slot, alloc);
                         arrays::emit_elem_store_rax(buf, *elem_ty);
@@ -309,8 +340,7 @@ fn emit_instrs(
                         }
                     }
                 } else {
-                    buf.emit_bytes(&[0x48, 0xbb]); // mov rbx, header_vaddr
-                    buf.emit_i64(arrays::array_header_vaddr(ctx.global_count, id.index()) as i64);
+                    buf.mov_ri64(Gpr::Rbx, array_header_vaddr(ctx.global_count, id.index()));
                     buf.emit_bytes(&[0x48, 0xc7, 0x03]);
                     buf.emit_u32(0);
                     buf.emit_bytes(&[0x48, 0xc7, 0x43, 0x08]);
@@ -318,8 +348,7 @@ fn emit_instrs(
                     buf.emit_bytes(&[0x48, 0xc7, 0x43, 0x10]);
                     buf.emit_u32(0);
                 }
-                rax_holds.clear();
-                flags_cmp = None;
+                st.clobber_all();
             }
             Instr::HoistArray {
                 array,
@@ -334,7 +363,7 @@ fn emit_instrs(
                     ctx.global_count,
                     arr_base,
                 );
-                // HoistArray only touches rbx/r9/r10/r11/rsi, never rax.
+                // HoistArray only touches rbx/r9/r10/r11/rsi, never rax or flags.
             }
             Instr::ArrayGet {
                 dst,
@@ -362,11 +391,9 @@ fn emit_instrs(
                                 arrays::emit_direct_elem_load(
                                     buf, dst_reg, *elem_ty, ptr_reg, idx_reg,
                                 );
-                                rax_holds.retain(|s| *s != d);
+                                st.kill_slot(d);
                                 if *bounds == kava_lower::BoundsCheck::Checked {
-                                    flags_cmp = None;
-                                } else {
-                                    kills_flags(&mut flags_cmp, d);
+                                    st.clobber_flags();
                                 }
                                 continue;
                             } else if *elem_ty == ScalarType::F64 {
@@ -380,11 +407,9 @@ fn emit_instrs(
                                         );
                                     }
                                     arrays::emit_direct_f64_load(buf, xr, ptr_reg, idx_reg);
-                                    rax_holds.retain(|s| *s != d);
+                                    st.kill_slot(d);
                                     if *bounds == kava_lower::BoundsCheck::Checked {
-                                        flags_cmp = None;
-                                    } else {
-                                        kills_flags(&mut flags_cmp, d);
+                                        st.clobber_flags();
                                     }
                                     continue;
                                 }
@@ -403,21 +428,20 @@ fn emit_instrs(
                             ctx.global_count,
                             arr_base,
                             alloc,
-                            rax_holds.contains(idx).then_some(*idx),
+                            st.rax_if_holds(*idx),
                             oob_label,
                         );
                         if let Some(xr) = alloc.xmm_of(d) {
-                            f64::emit_movsd_load_rdi(buf, xr.num());
+                            f64::emit_movsd_load_rdi(buf, xr);
                         } else {
-                            f64::emit_movsd_load_rdi(buf, 0);
-                            f64::emit_store_xmm(buf, 0, d, alloc);
+                            f64::emit_movsd_load_rdi(buf, XmmReg::XMM0);
+                            f64::emit_store_xmm(buf, XmmReg::XMM0, d, alloc);
                         }
-                        rax_holds.clear();
-                        rax_holds.push(*idx);
+                        st.set_rax(*idx);
                         if *bounds == kava_lower::BoundsCheck::Checked {
-                            flags_cmp = None;
+                            st.clobber_flags();
                         } else {
-                            kills_flags(&mut flags_cmp, d);
+                            st.kill_flags_for(d);
                         }
                         continue;
                     }
@@ -433,23 +457,23 @@ fn emit_instrs(
                     ctx.global_count,
                     arr_base,
                     alloc,
-                    rax_holds.contains(idx).then_some(*idx),
+                    st.rax_if_holds(*idx),
                     oob_label,
                 );
-                rax_holds.clear();
+                st.clear_rax();
                 if let Some(d) = *dst {
                     arrays::emit_elem_load_rax(buf, *elem_ty);
                     emit_store_rax(buf, d, alloc);
-                    rax_holds.push(d);
+                    st.set_rax(d);
                     if *bounds == kava_lower::BoundsCheck::Checked {
-                        flags_cmp = None;
+                        st.clobber_flags();
                     } else {
-                        kills_flags(&mut flags_cmp, d);
+                        st.kill_flags_for(d);
                     }
                 } else {
-                    rax_holds.push(*idx);
+                    st.set_rax(*idx);
                     if *bounds == kava_lower::BoundsCheck::Checked {
-                        flags_cmp = None;
+                        st.clobber_flags();
                     }
                 }
             }
@@ -465,17 +489,15 @@ fn emit_instrs(
                     buf.mov_r_mbase(Gpr::Rax, Gpr::Rbx, 8);
                 }
                 emit_store_rax(buf, *dst, alloc);
-                rax_holds.clear();
-                rax_holds.push(*dst);
-                kills_flags(&mut flags_cmp, *dst);
+                st.set_rax(*dst);
+                st.kill_flags_for(*dst);
             }
             Instr::ArrayHandle { dst, array } => {
                 arrays::emit_load_header_rbx(buf, *array, ctx.global_count, arr_base);
                 buf.mov_rr(Gpr::Rax, Gpr::Rbx);
                 emit_store_rax(buf, *dst, alloc);
-                rax_holds.clear();
-                rax_holds.push(*dst);
-                kills_flags(&mut flags_cmp, *dst);
+                st.set_rax(*dst);
+                st.kill_flags_for(*dst);
             }
             Instr::ArraySet {
                 array,
@@ -499,7 +521,7 @@ fn emit_instrs(
                             }
                             arrays::emit_direct_elem_store(buf, val_reg, *elem_ty, ptr_reg, idx_reg);
                             if *bounds == kava_lower::BoundsCheck::Checked {
-                                flags_cmp = None;
+                                st.clobber_flags();
                             }
                             continue;
                         } else if *elem_ty == ScalarType::F64 {
@@ -514,7 +536,7 @@ fn emit_instrs(
                                 }
                                 arrays::emit_direct_f64_store(buf, xr, ptr_reg, idx_reg);
                                 if *bounds == kava_lower::BoundsCheck::Checked {
-                                    flags_cmp = None;
+                                    st.clobber_flags();
                                 }
                                 continue;
                             }
@@ -532,28 +554,26 @@ fn emit_instrs(
                     ctx.global_count,
                     arr_base,
                     alloc,
-                    rax_holds.contains(idx).then_some(*idx),
+                    st.rax_if_holds(*idx),
                     oob_label,
                 );
                 if *elem_ty == ScalarType::F64 {
                     if let Some(xr) = alloc.xmm_of(*val) {
-                        f64::emit_movsd_store_rdi(buf, xr.num());
+                        f64::emit_movsd_store_rdi(buf, xr);
                     } else {
-                        f64::emit_load_xmm(buf, 0, *val, alloc);
-                        f64::emit_movsd_store_rdi(buf, 0);
+                        f64::emit_load_xmm(buf, XmmReg::XMM0, *val, alloc);
+                        f64::emit_movsd_store_rdi(buf, XmmReg::XMM0);
                     }
-                    rax_holds.clear();
-                    rax_holds.push(*idx);
+                    st.set_rax(*idx);
                 } else {
                     if *idx != *val {
                         emit_load_rax(buf, *val, alloc);
                     }
                     arrays::emit_elem_store_rax(buf, *elem_ty);
-                    rax_holds.clear();
-                    rax_holds.push(*val);
+                    st.set_rax(*val);
                 }
                 if *bounds == kava_lower::BoundsCheck::Checked {
-                    flags_cmp = None;
+                    st.clobber_flags();
                 }
             }
             Instr::ArrayPush {
@@ -572,9 +592,8 @@ fn emit_instrs(
                     let disp = -i32::try_from(val.offset_bytes()).expect("slot fits i32");
                     buf.mov_r_mbase(Gpr::R10, Gpr::Rbp, disp);
                 }
-                buf.emit_rel32(&[0xe8], ctx.push_label);
-                rax_holds.clear();
-                flags_cmp = None;
+                buf.call(ctx.push_label);
+                st.clobber_all();
             }
             Instr::Expect {
                 rel,
@@ -594,10 +613,10 @@ fn emit_instrs(
                     *lhs,
                     Rhs::Slot(*rhs),
                     alloc,
-                    rax_holds.contains(lhs).then_some(*lhs),
+                    st.rax_if_holds(*lhs),
                     fail_label,
                 );
-                buf.emit_rel32(&[0xe9], ok_label);
+                buf.jmp(ok_label);
                 buf.bind_label(fail_label);
 
                 let prefix = expect_prefix(*line, *column);
@@ -607,14 +626,14 @@ fn emit_instrs(
                 buf.emit_u32(2);
                 buf.emit_bytes(&[0x41, 0xb9]);
                 buf.emit_u32(0);
-                buf.emit_rel32(&[0xe8], print_fn);
+                buf.call(print_fn);
                 emit_write_literal(buf, 2, rel.expect_middle().as_bytes(), &mut ctx.data_blobs);
                 emit_load_rax(buf, *rhs, alloc);
                 buf.emit_bytes(&[0xbf]);
                 buf.emit_u32(2);
                 buf.emit_bytes(&[0x41, 0xb9]);
                 buf.emit_u32(0);
-                buf.emit_rel32(&[0xe8], print_fn);
+                buf.call(print_fn);
                 emit_write_literal(buf, 2, b"\n", &mut ctx.data_blobs);
                 buf.emit_bytes(&[0xb8]);
                 buf.emit_u32(60);
@@ -623,8 +642,7 @@ fn emit_instrs(
                 buf.emit_bytes(&[0x0f, 0x05]);
 
                 buf.bind_label(ok_label);
-                rax_holds.clear();
-                flags_cmp = None;
+                st.clobber_all();
             }
             Instr::Call {
                 dst,
@@ -643,31 +661,29 @@ fn emit_instrs(
                         buf.emit_bytes(&disp.to_le_bytes());
                     }
                 }
-                buf.emit_rel32(&[0xe8], ctx.func_labels[func.index()]);
+                buf.call(ctx.func_labels[func.index()]);
                 if !arg_slots.is_empty() {
                     let bytes = u32::try_from(arg_slots.len() * 8).expect("arg bytes fit u32");
                     buf.emit_bytes(&[0x48, 0x81, 0xc4]); // add rsp, bytes
                     buf.emit_u32(bytes);
                 }
-                rax_holds.clear();
+                st.clobber_all();
                 if let Some(d) = *dst {
                     emit_store_rax(buf, d, alloc);
-                    rax_holds.push(d);
+                    st.set_rax(d);
                 }
-                flags_cmp = None;
             }
             Instr::CallPrint { ty, slot, newline } => {
                 let print_fn = print_label_for(*ty, ctx);
-                if !rax_holds.contains(slot) {
+                if st.rax_if_holds(*slot).is_none() {
                     emit_load_rax(buf, *slot, alloc);
                 }
                 buf.emit_bytes(&[0xbf]);
                 buf.emit_u32(1);
                 buf.emit_bytes(&[0x41, 0xb9]);
                 buf.emit_u32(u32::from(*newline));
-                buf.emit_rel32(&[0xe8], print_fn);
-                rax_holds.clear();
-                flags_cmp = None;
+                buf.call(print_fn);
+                st.clobber_all();
             }
             Instr::Line { x1, y1, x2, y2 } => {
                 emit_write_literal(buf, 1, LINE_PREFIX.as_bytes(), &mut ctx.data_blobs);
@@ -677,17 +693,16 @@ fn emit_instrs(
                     buf.emit_u32(1);
                     buf.emit_bytes(&[0x41, 0xb9]);
                     buf.emit_u32(u32::from(k == 3));
-                    buf.emit_rel32(&[0xe8], ctx.print_f64);
+                    buf.call(ctx.print_f64);
                     if k < 3 {
                         emit_write_literal(buf, 1, b" ", &mut ctx.data_blobs);
                     }
                 }
-                rax_holds.clear();
-                flags_cmp = None;
+                st.clobber_all();
             }
         }
     }
-    rax_holds
+    st
 }
 
 pub(crate) fn emit_blocks(
@@ -718,7 +733,7 @@ pub(crate) fn emit_blocks(
             }
         }
         buf.bind_label(labels[id.index()]);
-        let rax_holds = emit_instrs(buf, &block.instrs, arr_base_slot, alloc, ctx);
+        let st = emit_instrs(buf, &block.instrs, arr_base_slot, alloc, ctx);
         match &block.term {
             Term::Jump(target) => {
                 if next != Some(*target) {
@@ -740,11 +755,11 @@ pub(crate) fn emit_blocks(
                     *lhs,
                     *rhs,
                     alloc,
-                    rax_holds.contains(lhs).then_some(*lhs),
+                    st.rax_if_holds(*lhs),
                     labels[else_block.index()],
                 );
                 if next != Some(*then_block) {
-                    buf.emit_rel32(&[0xe9], labels[then_block.index()]);
+                    buf.jmp(labels[then_block.index()]);
                 }
             }
             Term::BranchArrayLenGe {
@@ -755,12 +770,12 @@ pub(crate) fn emit_blocks(
             } => {
                 let arr_base = arr_base_slot.offset_bytes();
                 arrays::emit_load_header_rbx(buf, *other, ctx.global_count, arr_base);
-                buf.emit_bytes(&[0x48, 0x8b, 0x43, 0x08]); // mov rax, [rbx + 8] (other.len)
+                buf.mov_r_mbase(Gpr::Rax, Gpr::Rbx, 8); // other.len
                 arrays::emit_load_header_rbx(buf, *limit, ctx.global_count, arr_base);
                 buf.emit_bytes(&[0x48, 0x3b, 0x43, 0x08]); // cmp rax, [rbx + 8] (limit.len)
-                buf.emit_rel32(&[0x0f, 0x82], labels[else_block.index()]); // jb else_block
+                buf.jcc(Cc::B, labels[else_block.index()]);
                 if next != Some(*then_block) {
-                    buf.emit_rel32(&[0xe9], labels[then_block.index()]);
+                    buf.jmp(labels[then_block.index()]);
                 }
             }
             Term::BranchArrayLenGeImm {
@@ -771,26 +786,25 @@ pub(crate) fn emit_blocks(
             } => {
                 let arr_base = arr_base_slot.offset_bytes();
                 arrays::emit_load_header_rbx(buf, *array, ctx.global_count, arr_base);
-                buf.emit_bytes(&[0x48, 0x8b, 0x43, 0x08]); // mov rax, [rbx + 8] (array.len)
-                buf.emit_bytes(&[0x48, 0xb9]); // mov rcx, min_len
-                buf.emit_i64(*min_len as i64);
-                buf.emit_bytes(&[0x48, 0x39, 0xc8]); // cmp rax, rcx
-                buf.emit_rel32(&[0x0f, 0x82], labels[else_block.index()]); // jb else_block
+                buf.mov_r_mbase(Gpr::Rax, Gpr::Rbx, 8); // array.len
+                buf.mov_ri64(Gpr::Rcx, *min_len);
+                buf.cmp_rr(Gpr::Rax, Gpr::Rcx);
+                buf.jcc(Cc::B, labels[else_block.index()]);
                 if next != Some(*then_block) {
-                    buf.emit_rel32(&[0xe9], labels[then_block.index()]);
+                    buf.jmp(labels[then_block.index()]);
                 }
             }
             Term::Return(slot) => {
                 if let Some(s) = slot {
-                    if !rax_holds.contains(s) {
+                    if st.rax_if_holds(*s).is_none() {
                         emit_load_rax(buf, *s, alloc);
                     }
                 }
                 for &reg in alloc.used_regs().iter().rev() {
                     buf.pop_r(reg.gpr());
                 }
-                buf.emit_bytes(&[0x48, 0x89, 0xec]); // mov rsp, rbp
-                buf.emit_bytes(&[0x5d]); // pop rbp
+                buf.mov_rr(Gpr::Rsp, Gpr::Rbp);
+                buf.pop_r(Gpr::Rbp);
                 buf.emit_bytes(&[0x49, 0xff, 0xcf]); // dec r15
                 buf.emit_bytes(&[0xc3]); // ret
             }

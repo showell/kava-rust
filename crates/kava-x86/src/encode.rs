@@ -1,6 +1,33 @@
 use crate::elf::HEADERS_SIZE;
 use crate::regs::{rex, Gpr, XmmReg};
 
+/// x86-64 condition codes (`0x0..=0xf` low nibble of `0x0f 0x8x` Jcc / `0x0f 0x4x` CMOVcc).
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+#[repr(u8)]
+#[allow(dead_code)]
+pub(crate) enum Cc {
+    O = 0x0,
+    B = 0x2,
+    Ae = 0x3,
+    E = 0x4,
+    Ne = 0x5,
+    Be = 0x6,
+    A = 0x7,
+    S = 0x8,
+    Ns = 0x9,
+    P = 0xa,
+    L = 0xc,
+    Ge = 0xd,
+    Le = 0xe,
+    G = 0xf,
+}
+
+impl Cc {
+    pub(crate) const fn jcc_op(self) -> [u8; 2] {
+        [0x0f, 0x80 | (self as u8)]
+    }
+}
+
 const NOPS: [&[u8]; 9] = [
     &[],
     &[0x90],
@@ -71,6 +98,35 @@ impl CodeBuf {
 
     pub(crate) fn emit_i64(&mut self, value: i64) {
         self.bytes.extend_from_slice(&value.to_le_bytes());
+    }
+
+    /// Emits `movabs dst, imm64`.
+    pub(crate) fn mov_ri64(&mut self, dst: Gpr, value: u64) {
+        let p = rex(true, false, false, dst.is_ext());
+        self.emit_bytes(&[p, 0xb8 | dst.low_bits()]);
+        self.emit_i64(value as i64);
+    }
+
+    /// Emits unconditional `jmp rel32`.
+    pub(crate) fn jmp(&mut self, target: usize) {
+        self.emit_rel32(&[0xe9], target);
+    }
+
+    /// Emits `call rel32`.
+    pub(crate) fn call(&mut self, target: usize) {
+        self.emit_rel32(&[0xe8], target);
+    }
+
+    /// Emits conditional `j<cc> rel32`.
+    pub(crate) fn jcc(&mut self, cc: Cc, target: usize) {
+        let op = cc.jcc_op();
+        self.emit_rel32(&op, target);
+    }
+
+    /// Emits conditional `j<cc> rel32` guarded against the 32B JCC erratum.
+    pub(crate) fn jcc_within_32b(&mut self, pair_start: usize, cc: Cc, target: usize) {
+        let op = cc.jcc_op();
+        self.emit_jcc_within_32b(pair_start, &op, target);
     }
 
     /// Emits 64-bit `mov dst, src`.
@@ -327,5 +383,15 @@ mod tests {
             buf.lea_sib(Gpr::Rdi, hr.gpr(), Gpr::Rax, 3);
             assert_eq!(buf.finish(), want, "lea rdi, [{hr:?} + rax*8]");
         }
+
+        let mut buf = CodeBuf::new();
+        buf.mov_ri64(Gpr::R8, 0x1122_3344_5566_7788);
+        assert_eq!(
+            buf.finish(),
+            [0x49, 0xb8, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11]
+        );
+        assert_eq!(Cc::B.jcc_op(), [0x0f, 0x82]);
+        assert_eq!(Cc::Ae.jcc_op(), [0x0f, 0x83]);
+        assert_eq!(Cc::A.jcc_op(), [0x0f, 0x87]);
     }
 }

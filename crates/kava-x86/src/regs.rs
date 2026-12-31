@@ -148,6 +148,9 @@ impl HoistReg {
 pub(crate) struct XmmReg(u8);
 
 impl XmmReg {
+    pub(crate) const XMM0: XmmReg = XmmReg(0);
+    pub(crate) const XMM1: XmmReg = XmmReg(1);
+
     pub(crate) const ALL: [XmmReg; 14] = [
         XmmReg(2),
         XmmReg(3),
@@ -164,10 +167,6 @@ impl XmmReg {
         XmmReg(14),
         XmmReg(15),
     ];
-
-    pub(crate) const fn num(self) -> u8 {
-        self.0
-    }
 
     pub(crate) const fn is_ext(self) -> bool {
         self.0 >= 8
