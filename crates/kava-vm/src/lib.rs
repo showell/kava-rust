@@ -25,12 +25,23 @@ mod tests {
         assert_eq!(execute(b"NOPE", &mut |_| {}), Err(DecodeError { at_byte: 0 }));
     }
 
+    fn header_v_current() -> Vec<u8> {
+        let mut out = Vec::with_capacity(5);
+        out.extend_from_slice(codec::MAGIC);
+        out.push(codec::VERSION);
+        out
+    }
+
     #[test]
     fn rejects_untrusted_huge_counts_without_oom() {
-        // MAGIC + VERSION(16) + enums=0 + strings=0 + globals=0 + arrays=0 + func_count=u32::MAX
-        let bad =
-            b"KRVM\x10\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff\xff\xff";
-        assert!(execute(bad, &mut |_| {}).is_err());
+        // MAGIC + current VERSION + enums=0 + strings=0 + globals=0 + arrays=0 + func_count=u32::MAX
+        let mut bad = header_v_current();
+        for _ in 0..4 {
+            bad.extend_from_slice(&0u32.to_le_bytes());
+        }
+        bad.extend_from_slice(&u32::MAX.to_le_bytes());
+        let err = execute(&bad, &mut |_| {}).unwrap_err();
+        assert!(err.at_byte > 4, "must fail past version header, got {err:?}");
     }
 
     #[test]
@@ -75,8 +86,7 @@ mod tests {
         use kava_vocab::{Id, ScalarType};
 
         // 1. Tiny input claiming 1,000,000 global arrays -> rejected without allocating 24 MB.
-        let mut huge_arrays = Vec::new();
-        huge_arrays.extend_from_slice(b"KRVM\x10");
+        let mut huge_arrays = header_v_current();
         huge_arrays.extend_from_slice(&0u32.to_le_bytes()); // enums = 0
         huge_arrays.extend_from_slice(&0u32.to_le_bytes()); // strings = 0
         huge_arrays.extend_from_slice(&0u32.to_le_bytes()); // globals = 0
@@ -84,7 +94,8 @@ mod tests {
         huge_arrays.extend_from_slice(&0u32.to_le_bytes()); // funcs = 0
         huge_arrays.extend_from_slice(&0u32.to_le_bytes()); // main_values = 0
         huge_arrays.extend_from_slice(&0u32.to_le_bytes()); // stmts = 0
-        assert!(codec::decode(&huge_arrays).is_err());
+        let err = codec::decode(&huge_arrays).unwrap_err();
+        assert!(err.at_byte > 4, "must fail past version header, got {err:?}");
 
         // 2. Return inside main -> rejected.
         let bad_ret = LowerProgram {
@@ -235,8 +246,7 @@ mod tests {
         assert!(codec::decode(&emit(&bad_str_expect)).is_err());
 
         // 6. Invalid UTF-8 in `.kvm` string table must be rejected.
-        let mut bad_utf8 = Vec::new();
-        bad_utf8.extend_from_slice(b"KRVM\x10");
+        let mut bad_utf8 = header_v_current();
         bad_utf8.extend_from_slice(&0u32.to_le_bytes()); // enums = 0
         bad_utf8.extend_from_slice(&1u32.to_le_bytes()); // strings = 1
         bad_utf8.extend_from_slice(&2u32.to_le_bytes()); // len = 2
@@ -246,7 +256,71 @@ mod tests {
         bad_utf8.extend_from_slice(&0u32.to_le_bytes()); // funcs = 0
         bad_utf8.extend_from_slice(&0u32.to_le_bytes()); // main_values = 0
         bad_utf8.extend_from_slice(&0u32.to_le_bytes()); // stmts = 0
-        assert!(codec::decode(&bad_utf8).is_err());
+        let err = codec::decode(&bad_utf8).unwrap_err();
+        assert!(err.at_byte > 4, "must fail past version header, got {err:?}");
+
+        // 7. v17 validator rejects Break/Continue outside loop, out-of-range ArrayPop/Clear, and <2-dst CallMulti.
+        let bad_break = LowerProgram {
+            enum_tables: vec![],
+            strings: vec![],
+            global_types: vec![],
+            array_count: 0,
+            funcs: vec![],
+            main_value_types: vec![],
+            stmts: vec![Stmt::Break],
+        };
+        assert!(codec::decode(&emit(&bad_break)).is_err());
+
+        let bad_continue = LowerProgram {
+            enum_tables: vec![],
+            strings: vec![],
+            global_types: vec![],
+            array_count: 0,
+            funcs: vec![],
+            main_value_types: vec![],
+            stmts: vec![Stmt::Continue],
+        };
+        assert!(codec::decode(&emit(&bad_continue)).is_err());
+
+        let bad_pop = LowerProgram {
+            enum_tables: vec![],
+            strings: vec![],
+            global_types: vec![],
+            array_count: 0,
+            funcs: vec![],
+            main_value_types: vec![],
+            stmts: vec![Stmt::ArrayPop {
+                array: kava_lower::ArrayRef::Global(kava_lower::ArrayGlobalId::from_index(0)),
+                elem_ty: ScalarType::Int(IntegerType::I64),
+                bounds: kava_lower::BoundsCheck::Checked,
+            }],
+        };
+        assert!(codec::decode(&emit(&bad_pop)).is_err());
+
+        let bad_call_multi = LowerProgram {
+            enum_tables: vec![],
+            strings: vec![],
+            global_types: vec![],
+            array_count: 0,
+            funcs: vec![LowerFunc {
+                params: vec![],
+                local_types: vec![],
+                array_param_count: 0,
+                ret_tys: vec![ScalarType::F64],
+                value_types: vec![ScalarType::F64],
+                body: vec![
+                    Stmt::Def(ValueId::from_index(0), Op::ConstBits(1.0f64.to_bits())),
+                    Stmt::Return(vec![ValueId::from_index(0)]),
+                ],
+            }],
+            main_value_types: vec![ScalarType::F64],
+            stmts: vec![Stmt::CallMulti {
+                dsts: vec![ValueId::from_index(0)],
+                func: FuncId::from_index(0),
+                args: vec![],
+            }],
+        };
+        assert!(codec::decode(&emit(&bad_call_multi)).is_err());
     }
 
     #[test]

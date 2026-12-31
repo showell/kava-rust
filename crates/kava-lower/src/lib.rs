@@ -46,26 +46,6 @@ impl StringPool {
     }
 }
 
-const SCALAR_BUCKETS: [ScalarType; 6] = [
-    ScalarType::Int(IntegerType::U8),
-    ScalarType::Int(IntegerType::U32),
-    ScalarType::Int(IntegerType::I32),
-    ScalarType::Int(IntegerType::U64),
-    ScalarType::Int(IntegerType::I64),
-    ScalarType::F64,
-];
-
-fn scalar_bucket(sty: ScalarType) -> usize {
-    match sty {
-        ScalarType::Int(IntegerType::U8) => 0,
-        ScalarType::Int(IntegerType::U32) => 1,
-        ScalarType::Int(IntegerType::I32) => 2,
-        ScalarType::Int(IntegerType::U64) => 3,
-        ScalarType::Int(IntegerType::I64) => 4,
-        ScalarType::F64 => 5,
-    }
-}
-
 pub(crate) struct RecordLayout {
     pub(crate) leaves: Vec<ScalarType>,
     pub(crate) field_ranges: Vec<(usize, usize)>,
@@ -120,7 +100,7 @@ fn ensure_enum_layout(
             let mut fl = Vec::new();
             push_scalar_types(fty, records, enums, rec_layouts, enum_layouts, &mut fl);
             for &sty in &fl {
-                counts[scalar_bucket(sty)] += 1;
+                counts[sty.bucket_index()] += 1;
             }
             f_leaves.push(fl);
         }
@@ -132,10 +112,10 @@ fn ensure_enum_layout(
 
     let mut leaves = vec![ScalarType::Int(IntegerType::U8)];
     let mut bucket_base = [0usize; 6];
-    for b in 0..6 {
+    for b in 0..ScalarType::ALL.len() {
         bucket_base[b] = leaves.len();
         for _ in 0..max_counts[b] {
-            leaves.push(SCALAR_BUCKETS[b]);
+            leaves.push(ScalarType::ALL[b]);
         }
     }
 
@@ -146,7 +126,7 @@ fn ensure_enum_layout(
         for fl in f_leaves {
             let mut slots = Vec::with_capacity(fl.len());
             for sty in fl {
-                let b = scalar_bucket(sty);
+                let b = sty.bucket_index();
                 let slot = cursor[b];
                 cursor[b] += 1;
                 debug_assert_eq!(leaves[slot], sty);

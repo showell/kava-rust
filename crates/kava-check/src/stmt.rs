@@ -12,7 +12,7 @@ use crate::expr::{check_args, check_bool, check_pair, check_val, infer_value_typ
 use crate::ir::{
     ArrayGlobalId, ArrayRef, EnumDef, EnumId, MatchArm, RecordDef, RecordId, Stmt, ValueType, Var,
 };
-use crate::refusal::Refusal;
+use crate::refusal::{ExitKind, Refusal};
 
 pub(crate) fn always_returns(stmts: &[Stmt]) -> bool {
     stmts.iter().any(|stmt| match stmt {
@@ -45,33 +45,50 @@ pub(crate) fn always_returns(stmts: &[Stmt]) -> bool {
     })
 }
 
-fn always_exits_block(stmts: &[Stmt]) -> bool {
-    stmts.iter().any(|stmt| match stmt {
-        Stmt::Return(_) | Stmt::Break | Stmt::Continue => true,
-        Stmt::If {
-            then_body,
-            else_body,
-            ..
-        } => always_exits_block(then_body) && always_exits_block(else_body),
-        Stmt::Match { arms, .. } => {
-            !arms.is_empty() && arms.iter().all(|a| always_exits_block(&a.body))
+fn combine_exit_kinds(a: Option<ExitKind>, b: Option<ExitKind>) -> Option<ExitKind> {
+    match (a, b) {
+        (Some(x), Some(y)) => Some(if x == y { x } else { ExitKind::Branch }),
+        _ => None,
+    }
+}
+
+fn block_exit_kind(stmts: &[Stmt]) -> Option<ExitKind> {
+    for stmt in stmts {
+        let exit = match stmt {
+            Stmt::Return(_) => Some(ExitKind::Return),
+            Stmt::Break => Some(ExitKind::Break),
+            Stmt::Continue => Some(ExitKind::Continue),
+            Stmt::If {
+                then_body,
+                else_body,
+                ..
+            } => combine_exit_kinds(block_exit_kind(then_body), block_exit_kind(else_body)),
+            Stmt::Match { arms, .. } => {
+                let mut iter = arms.iter().map(|a| block_exit_kind(&a.body));
+                let first = iter.next()?;
+                iter.fold(first, combine_exit_kinds)
+            }
+            Stmt::Bind(..)
+            | Stmt::Assign(..)
+            | Stmt::InitArray { .. }
+            | Stmt::ArraySet { .. }
+            | Stmt::ArrayPush { .. }
+            | Stmt::ArrayPop { .. }
+            | Stmt::ArrayClear { .. }
+            | Stmt::While { .. }
+            | Stmt::ForRange { .. }
+            | Stmt::Expect { .. }
+            | Stmt::CallVoid { .. }
+            | Stmt::Print { .. }
+            | Stmt::Line { .. }
+            | Stmt::Background { .. }
+            | Stmt::Stroke { .. } => None,
+        };
+        if exit.is_some() {
+            return exit;
         }
-        Stmt::Bind(..)
-        | Stmt::Assign(..)
-        | Stmt::InitArray { .. }
-        | Stmt::ArraySet { .. }
-        | Stmt::ArrayPush { .. }
-        | Stmt::ArrayPop { .. }
-        | Stmt::ArrayClear { .. }
-        | Stmt::While { .. }
-        | Stmt::ForRange { .. }
-        | Stmt::Expect { .. }
-        | Stmt::CallVoid { .. }
-        | Stmt::Print { .. }
-        | Stmt::Line { .. }
-        | Stmt::Background { .. }
-        | Stmt::Stroke { .. } => false,
-    })
+    }
+    None
 }
 
 pub(crate) struct LetTracker {
@@ -214,10 +231,13 @@ impl CheckCtx<'_> {
 
     pub(crate) fn check_stmts(&mut self, stmts_in: &[parse::Stmt]) -> Result<Vec<Stmt>, Refusal> {
         let mut out = Vec::with_capacity(stmts_in.len());
-        let mut terminated = false;
+        let mut terminated: Option<ExitKind> = None;
         for stmt in stmts_in {
-            if terminated {
-                return Err(Refusal::UnreachableCode { at: stmt_pos(stmt) });
+            if let Some(after) = terminated {
+                return Err(Refusal::UnreachableCode {
+                    after,
+                    at: stmt_pos(stmt),
+                });
             }
             let start_len = out.len();
             match stmt {
@@ -673,8 +693,8 @@ impl CheckCtx<'_> {
                     });
                 }
             }
-            if always_exits_block(&out[start_len..]) {
-                terminated = true;
+            if let Some(exit) = block_exit_kind(&out[start_len..]) {
+                terminated = Some(exit);
             }
         }
         Ok(out)

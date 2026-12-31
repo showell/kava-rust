@@ -48,10 +48,10 @@ The workspace is a strict dependency DAG mirroring the compiler pipeline:
 | `kava-lex` | `kava-vocab` | Byte-level lexer and UTF-8 / string-escape validation |
 | `kava-parse` | `kava-lex`, `kava-vocab` | Recursive-descent parser and surface AST |
 | `kava-check` | `kava-lex`, `kava-parse`, `kava-vocab` | Name/type checking, exhaustiveness, refusal diagnostics, and `math.kava` linking |
-| `kava-lower` | `kava-check`, `kava-vocab` | Lowering to flat SSA IR (record scalarization, short-circuit conditions, `match`), post-inline optimization proofs, and always-on IR verifier |
+| `kava-lower` | `kava-check`, `kava-vocab` | Lowering to flat SSA IR (record/enum scalarization, SoA `Record[]`/`Enum[]`, tagged-union slot sharing, short-circuit conditions, `match`), post-inline optimization proofs, and always-on IR verifier |
 | `kava-vm` | `kava-lower`, `kava-vocab` | Hardened `.kvm` binary codec, validator, and reference executor |
 | `kava-wasm` | `kava-lower`, `kava-vocab` | Standalone WASI preview1 `.wasm` emitter |
-| `kava-x86` | `kava-lower`, `kava-vocab` | CFG selector, register coloring, machine-code encoder, and static ELF64 x86-64 emitter |
+| `kava-x86` | `kava-lower`, `kava-vocab` | CFG selector, dense-bitset register coloring, machine-code encoder, and static ELF64 x86-64 emitter |
 | `kava-pascal` | `kava-lower`, `kava-vocab` | Standalone Free Pascal emitter + `runtime/kava_runtime.pas` |
 | `kava-cli` | all pipeline crates | CLI subcommands: `tokens`, `vm`, `wasm`, `x86`, `pascal`, `run-vm` |
 | `kava-playground` | `kava-vocab`..`kava-pascal` | Zero-dependency `wasm32-unknown-unknown` `cdylib` powering `browser-playground/` |
@@ -112,13 +112,15 @@ default, `gate.shale` compares emitted `.pas` byte-for-byte against
   emitting Shale's `--flat` v1 tree format.
 - `shale shale-testing-tools/rust_survey_symptoms.shale [group=1] [save=F] [baseline=F] [self_test=1]` —
   AST-driven census of seam symptoms (`guard_arm`, `ir_wildcard`,
-  `raw_int_table`, `id_escape`, `partial_unwrap`, `param_bloat`).
+  `raw_int_table`, `unit_primary_map`, `id_escape`, `partial_unwrap`,
+  `param_bloat`).
 - `shale shale-testing-tools/rust_find_seams.shale path=FILE [impl=Type] [flat=1] [self_test=1]` —
   AST-driven intra-file (or `impl`-level) dependency graph, hub detector,
   lowest-crossing cut profile, and caller-hub grouping.
 - `shale shale-testing-tools/bench_fib.shale`, `race_fib_roc.shale`,
-  `race_rocco_roc.shale`, `race_wasm_and_micro.shale` — CPU-1 wall-time
-  and Callgrind harnesses against `roc-benchmark-twins/`.
+  `race_rocco_roc.shale`, `race_rocco_records_roc.shale`,
+  `race_wasm_and_micro.shale` — CPU-1 wall-time and Callgrind harnesses
+  against `roc-benchmark-twins/`.
 
 ## 5. Language-design leans and deferred debt
 
@@ -130,9 +132,11 @@ Design leans (not rigid rules):
   idiomatic Kava rather than bending the compiler toward JS.
 - **Explicit animation state:** prefer an explicit state parameter/record
   over unrestricted mutable top-level `let`s inside functions.
-- **Staged Records:** immutable value records (Stage 1) → arrays of
-  records via SoA lowering in `kava-lower` (Stage 2) → mutability only if
-  motivated by real `xmas_card` needs.
+- **Value records & tagged unions:** immutable value records (Stage 1),
+  arrays of records/enums via SoA lowering in `kava-lower` (Stage 2), and
+  tagged unions (payload enums with per-`ScalarType` slot sharing and
+  arm-scoped `const` bindings) are shipped; record mutability stays
+  deferred unless motivated by real `xmas_card` needs.
 
 Tracked deferred debt:
 - `kava-pascal` intentionally ignores `BoundsCheck::Proven`,

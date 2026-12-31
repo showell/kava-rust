@@ -43,7 +43,7 @@ fn resolve_rhs(
 
 /// Runs local slot copy propagation, `Imm32` constant folding, dead-def
 /// elimination, and single-use `Op { dst: tmp }; Copy { dst, src: tmp }`
-/// destination fusion across a function's CFG using facts from `facts::collect_facts`.
+/// destination fusion across a function's CFG using `facts::compute_liveness`.
 pub(crate) fn optimize_blocks(blocks: &mut PrimaryMap<BlockId, Block>) {
     // Pass 1: local copy propagation and Imm32 folding within each basic block.
     for idx in 0..blocks.len() {
@@ -472,5 +472,46 @@ mod tests {
         let alloc = allocate_func(&func);
         assert_eq!(alloc.xmm_of(out), alloc.xmm_of(a));
         assert_ne!(alloc.xmm_of(out), alloc.xmm_of(b));
+    }
+
+    #[test]
+    fn allocates_across_more_than_64_interfering_slots() {
+        // 70 simultaneously live f64 slots span 2 SlotSet words; the top 15
+        // highest-scored slots should receive distinct XMM registers and the rest spill.
+        let mut blocks = PrimaryMap::new();
+        let mut instrs = Vec::new();
+        let mut rets = Vec::new();
+        let mut f64_slots = BTreeSet::new();
+        for i in 0..70 {
+            let s = FrameSlot::from_index(i);
+            f64_slots.insert(s);
+            instrs.push(Instr::MovImm64 {
+                dst: s,
+                bits: (i as f64).to_bits(),
+            });
+            rets.push(s);
+        }
+        blocks.push(Block {
+            instrs,
+            term: Term::ReturnMulti(rets),
+        });
+        let func = Func {
+            param_slots: vec![],
+            array_param_slots: BTreeSet::new(),
+            f64_slots,
+            layout: FrameLayout::for_func(0, 0, 70, 70),
+            blocks,
+        };
+        let alloc = allocate_func(&func);
+        let mut assigned_regs = BTreeSet::new();
+        for i in 0..70 {
+            if let Some(reg) = alloc.xmm_of(FrameSlot::from_index(i)) {
+                assert!(
+                    assigned_regs.insert(reg),
+                    "interfering slots must not share {reg:?}"
+                );
+            }
+        }
+        assert_eq!(assigned_regs.len(), XmmReg::ALL.len());
     }
 }

@@ -25,7 +25,7 @@ pub struct LoopArrayUse {
 /// Declares that if every array in `guarded_arrays` satisfies
 /// `array.length >= limit.length` at loop entry, any `Checked` access to those
 /// arrays indexed by `index` can be elided in a fast loop clone (sound because
-/// `stable_arrays` proves no array grows inside the loop).
+/// `stable_arrays` proves no array resizes inside the loop).
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct LoopBoundGuard {
     pub index: Var,
@@ -105,8 +105,9 @@ impl LoopGuard {
 /// `kava-lower` and consumed by any backend that wants to optimize loops.
 #[derive(Clone, Eq, PartialEq, Debug, Default)]
 pub struct LoopFacts {
-    /// Non-empty when neither `cond_stmts` nor `body` contains `ArrayPush`
-    /// or any call (so every array's `ptr` and `len` are loop-invariant).
+    /// Non-empty when neither `cond_stmts` nor `body` contains `ArrayPush`,
+    /// `ArrayPop`, `ArrayClear`, `InitArray`, or any call (so every array's
+    /// `ptr` and `len` are loop-invariant).
     pub stable_arrays: Vec<LoopArrayUse>,
     /// True when the loop also avoids `Print`, `Expect`, and `InitArray`
     /// (allowing scratch registers to stay live across the whole loop).

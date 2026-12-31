@@ -45,6 +45,7 @@ impl SlotSet {
     }
 
     pub(crate) fn union_with(&mut self, other: &SlotSet) -> bool {
+        debug_assert_eq!(self.words.len(), other.words.len());
         let mut changed = false;
         for (dst, &src) in self.words.iter_mut().zip(&other.words) {
             let next = *dst | src;
@@ -58,6 +59,9 @@ impl SlotSet {
 
     /// Computes `self = uses | (out & !defs)`, returning whether `self` changed.
     fn assign_live_in(&mut self, uses: &SlotSet, out: &SlotSet, defs: &SlotSet) -> bool {
+        debug_assert_eq!(self.words.len(), uses.words.len());
+        debug_assert_eq!(self.words.len(), out.words.len());
+        debug_assert_eq!(self.words.len(), defs.words.len());
         let mut changed = false;
         for (dst, ((&u, &o), &d)) in self
             .words
@@ -503,14 +507,16 @@ pub(crate) fn collect_facts(
         }
     }
 
-    // Remove self-loops and symmetrize interference edges once across all slots.
+    // Remove self-loops and symmetrize interference edges once using a single scratch buffer.
+    let mut neighbors_buf = Vec::new();
     for d_idx in 0..slot_count {
         let d = FrameSlot::from_index(d_idx);
         interference[d_idx].remove(d);
-        let row = interference[d_idx].clone();
-        row.for_each(|other| {
+        neighbors_buf.clear();
+        interference[d_idx].for_each(|other| neighbors_buf.push(other));
+        for &other in &neighbors_buf {
             interference[other.slot_index()].insert(d);
-        });
+        }
     }
 
     CfgFacts {
@@ -679,5 +685,24 @@ mod tests {
         assert!(facts.interference[s130.slot_index()].contains(s64));
         assert!(facts.interference[s64.slot_index()].contains(s130));
         assert!(!facts.interference[s64.slot_index()].contains(s64));
+    }
+
+    #[test]
+    fn handles_empty_blocks_and_unused_high_index_params() {
+        let empty_blocks: PrimaryMap<BlockId, Block> = PrimaryMap::new();
+        let empty_facts = collect_facts(&empty_blocks, &[]);
+        assert_eq!(empty_facts.slot_count, 0);
+        assert!(empty_facts.slot_scores.is_empty());
+
+        let high_param = FrameSlot::from_index(70);
+        let mut blocks = PrimaryMap::new();
+        blocks.push(Block {
+            instrs: vec![],
+            term: Term::Return(None),
+        });
+        let facts = collect_facts(&blocks, &[high_param]);
+        assert_eq!(facts.slot_count, 71);
+        assert_eq!(facts.slot_scores[high_param.slot_index()], 0);
+        assert!(facts.interference[high_param.slot_index()].is_empty());
     }
 }

@@ -15,17 +15,6 @@ use crate::stmt::{always_returns, CheckCtx, LetTracker};
 
 const MAX_AGGREGATE_LEAVES: usize = 64;
 
-fn scalar_bucket(sty: ScalarType) -> usize {
-    match sty {
-        ScalarType::Int(IntegerType::U8) => 0,
-        ScalarType::Int(IntegerType::U32) => 1,
-        ScalarType::Int(IntegerType::I32) => 2,
-        ScalarType::Int(IntegerType::U64) => 3,
-        ScalarType::Int(IntegerType::I64) => 4,
-        ScalarType::F64 => 5,
-    }
-}
-
 fn value_scalar_counts(
     ty: ValueType,
     record_counts: &PrimaryMap<RecordId, [usize; 6]>,
@@ -33,8 +22,8 @@ fn value_scalar_counts(
 ) -> [usize; 6] {
     let mut out = [0usize; 6];
     match ty {
-        ValueType::Scalar(s) => out[scalar_bucket(s)] = 1,
-        ValueType::String => out[scalar_bucket(ScalarType::Int(IntegerType::U64))] = 1,
+        ValueType::Scalar(s) => out[s.bucket_index()] = 1,
+        ValueType::String => out[ScalarType::Int(IntegerType::U64).bucket_index()] = 1,
         ValueType::Record(id) => out = *record_counts.get(id),
         ValueType::Enum(id) => out = *enum_counts.get(id),
     }
@@ -141,8 +130,8 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                     });
                 }
                 let mut total_counts = max_payload;
-                total_counts[scalar_bucket(ScalarType::Int(IntegerType::U8))] =
-                    total_counts[scalar_bucket(ScalarType::Int(IntegerType::U8))].saturating_add(1);
+                let u8_bucket = ScalarType::Int(IntegerType::U8).bucket_index();
+                total_counts[u8_bucket] = total_counts[u8_bucket].saturating_add(1);
                 let leaves = sum_counts(total_counts);
                 if leaves > MAX_AGGREGATE_LEAVES {
                     return Err(Refusal::EnumTooLarge {

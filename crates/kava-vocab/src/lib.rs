@@ -283,6 +283,18 @@ impl ScalarType {
         matches!(self, ScalarType::F64)
     }
 
+    /// Dense `0..ScalarType::ALL.len()` index matching `ScalarType::ALL`.
+    pub fn bucket_index(self) -> usize {
+        match self {
+            ScalarType::Int(IntegerType::U8) => 0,
+            ScalarType::Int(IntegerType::U32) => 1,
+            ScalarType::Int(IntegerType::I32) => 2,
+            ScalarType::Int(IntegerType::U64) => 3,
+            ScalarType::Int(IntegerType::I64) => 4,
+            ScalarType::F64 => 5,
+        }
+    }
+
     pub fn byte_size(self) -> u32 {
         match self {
             ScalarType::Int(ty) => ty.byte_size(),
@@ -594,8 +606,9 @@ mod tests {
                 assert_eq!(ty.min_bits(), 0);
             }
         }
-        for s in ScalarType::ALL {
-            assert_eq!(ScalarType::from_tag(s.tag()), Some(s));
+        for (i, s) in ScalarType::ALL.iter().enumerate() {
+            assert_eq!(ScalarType::from_tag(s.tag()), Some(*s));
+            assert_eq!(s.bucket_index(), i);
         }
         for (i, trap) in Trap::ALL.iter().enumerate() {
             assert_eq!(trap.index(), i);

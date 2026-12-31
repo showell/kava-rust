@@ -13,7 +13,7 @@ pub use ir::{
     EnumId, EnumVariant, FuncDef, FuncId, GlobalId, LocalId, MatchArm, ParamSlot, RecordDef,
     RecordField, RecordId, ScalarExpr, Stmt, ToStringType, ValueType, Var,
 };
-pub use refusal::Refusal;
+pub use refusal::{ExitKind, Refusal};
 
 pub fn run(program: &kava_parse::Program) -> Result<CheckedProgram, Refusal> {
     check::run(program)

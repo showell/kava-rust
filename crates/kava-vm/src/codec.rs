@@ -8,8 +8,8 @@ use kava_vocab::{BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType};
 
 use crate::validate::validate_program;
 
-const MAGIC: &[u8; 4] = b"KRVM";
-const VERSION: u8 = 17;
+pub(crate) const MAGIC: &[u8; 4] = b"KRVM";
+pub(crate) const VERSION: u8 = 17;
 
 const TAG_FMT_SCALAR: u8 = 1;
 const TAG_FMT_ENUM: u8 = 2;

@@ -120,7 +120,8 @@ fn collect_nested_inits(stmts: &[Stmt], out: &mut BTreeSet<ArrayGlobalId>) {
 
 /// Computes `(fixed_lens, escaping_globals)`:
 /// - `fixed_lens`: global arrays initialized once by top-level `InitArray`,
-///   never `ArrayPush`ed, and never passed as an `ArrayHandle` to any remaining call.
+///   never resized (`ArrayPush`, `ArrayPop`, `ArrayClear`), and never passed as
+///   an `ArrayHandle` to any remaining call.
 /// - `escaping_globals`: global arrays whose `ArrayHandle` reaches any remaining call.
 fn analyze_global_arrays(
     program: &LowerProgram,

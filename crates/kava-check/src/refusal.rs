@@ -1,6 +1,25 @@
 use kava_lex::Position;
 use kava_vocab::IntegerType;
 
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum ExitKind {
+    Return,
+    Break,
+    Continue,
+    Branch,
+}
+
+impl ExitKind {
+    fn phrase(self) -> &'static str {
+        match self {
+            ExitKind::Return => "after return",
+            ExitKind::Break => "after break",
+            ExitKind::Continue => "after continue",
+            ExitKind::Branch => "after terminating branch",
+        }
+    }
+}
+
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum Refusal {
     EmptyProgram,
@@ -31,7 +50,7 @@ pub enum Refusal {
     FieldOnNonRecord { ty: String, member: String, at: Position },
     AssignToConst { name: String, at: Position },
     UnusedLet { name: String, at: Position },
-    UnreachableCode { at: Position },
+    UnreachableCode { after: ExitKind, at: Position },
     UnknownName { name: String, at: Position },
     UnknownFunction { name: String, at: Position },
     WrongArgumentCount { name: String, expected: usize, found: usize, at: Position },
@@ -196,9 +215,11 @@ impl Refusal {
                 "kava: refused: `let {name}` is never reassigned; declare it `const` (line {}, column {})\n",
                 at.line, at.column
             ),
-            Refusal::UnreachableCode { at } => format!(
-                "kava: refused: unreachable code after return (line {}, column {})\n",
-                at.line, at.column
+            Refusal::UnreachableCode { after, at } => format!(
+                "kava: refused: unreachable code {} (line {}, column {})\n",
+                after.phrase(),
+                at.line,
+                at.column
             ),
             Refusal::UnknownName { name, at } => format!(
                 "kava: refused: unknown name `{name}` (line {}, column {})\n",
