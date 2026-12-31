@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use kava_parse as parse;
 use kava_vocab::{PrimaryMap, ScalarType};
@@ -98,16 +98,9 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                 let mut locals: PrimaryMap<LocalId, ScalarType> = PrimaryMap::new();
                 let mut array_params_map: PrimaryMap<ArrayParamId, ()> = PrimaryMap::new();
                 let mut local_vars: BTreeMap<String, VarInfo> = global_consts;
-                let mut seen_params: BTreeSet<String> = BTreeSet::new();
                 let mut func_arrays = global_arrays.clone();
                 let mut param_slots = Vec::with_capacity(f.params.len());
                 for p in &f.params {
-                    if !seen_params.insert(p.name.clone()) {
-                        return Err(Refusal::DuplicateName {
-                            name: p.name.clone(),
-                            at: p.at,
-                        });
-                    }
                     ensure_fresh_name(
                         &p.name,
                         p.at,

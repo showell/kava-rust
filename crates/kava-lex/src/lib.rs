@@ -72,9 +72,12 @@ impl Magnitude {
     pub const LARGEST: u64 = u64::MAX;
 
     pub fn of_digits(digits: &[u8]) -> Option<Self> {
+        if digits.is_empty() {
+            return None;
+        }
         let mut acc: u64 = 0;
         for &b in digits {
-            let digit = u64::from(b - b'0');
+            let digit = u64::from(b.checked_sub(b'0').filter(|&d| d <= 9)?);
             if acc > (Self::LARGEST - digit) / 10 {
                 return None;
             }

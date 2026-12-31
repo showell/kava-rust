@@ -287,7 +287,7 @@ impl<'a> Parser<'a> {
             {
                 return Err(Refusal::DoubleNegation { at: *second_at });
             }
-            let inner = self.parse_unary()?;
+            let inner = self.parse_atom()?;
             Ok(Expr::Negate(Box::new(inner), at))
         } else {
             self.parse_atom()

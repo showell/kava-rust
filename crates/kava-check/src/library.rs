@@ -45,8 +45,17 @@ fn rewrite_expr_names(expr: &mut parse::Expr, private_names: &BTreeSet<String>) 
                 rewrite_expr_names(a, private_names);
             }
         }
-        parse::Expr::Index { index, .. } => rewrite_expr_names(index, private_names),
-        parse::Expr::Length { .. } => {}
+        parse::Expr::Index { array, index, .. } => {
+            if private_names.contains(array) {
+                *array = mangle_private(array);
+            }
+            rewrite_expr_names(index, private_names);
+        }
+        parse::Expr::Length { array, .. } => {
+            if private_names.contains(array) {
+                *array = mangle_private(array);
+            }
+        }
     }
 }
 
@@ -54,15 +63,33 @@ fn rewrite_stmt_names(stmt: &mut parse::Stmt, private_names: &BTreeSet<String>) 
     match stmt {
         parse::Stmt::Const { value, .. }
         | parse::Stmt::Let { value, .. }
-        | parse::Stmt::Assign { value, .. }
-        | parse::Stmt::Print { value, .. }
-        | parse::Stmt::Push { value, .. } => rewrite_expr_names(value, private_names),
+        | parse::Stmt::Print { value, .. } => rewrite_expr_names(value, private_names),
+        parse::Stmt::Assign { name, value, .. } => {
+            if private_names.contains(name) {
+                *name = mangle_private(name);
+            }
+            rewrite_expr_names(value, private_names);
+        }
+        parse::Stmt::Push { array, value, .. } => {
+            if private_names.contains(array) {
+                *array = mangle_private(array);
+            }
+            rewrite_expr_names(value, private_names);
+        }
         parse::Stmt::ConstArray { elements, .. } => {
             for e in elements {
                 rewrite_expr_names(e, private_names);
             }
         }
-        parse::Stmt::StoreIndex { index, value, .. } => {
+        parse::Stmt::StoreIndex {
+            array,
+            index,
+            value,
+            ..
+        } => {
+            if private_names.contains(array) {
+                *array = mangle_private(array);
+            }
             rewrite_expr_names(index, private_names);
             rewrite_expr_names(value, private_names);
         }
@@ -141,8 +168,13 @@ fn collect_expr_refs(expr: &parse::Expr, vars: &mut BTreeSet<String>, calls: &mu
                 collect_expr_refs(a, vars, calls);
             }
         }
-        parse::Expr::Index { index, .. } => collect_expr_refs(index, vars, calls),
-        parse::Expr::Length { .. } => {}
+        parse::Expr::Index { array, index, .. } => {
+            vars.insert(array.clone());
+            collect_expr_refs(index, vars, calls);
+        }
+        parse::Expr::Length { array, .. } => {
+            vars.insert(array.clone());
+        }
     }
 }
 
@@ -150,15 +182,27 @@ fn collect_stmt_refs(stmt: &parse::Stmt, vars: &mut BTreeSet<String>, calls: &mu
     match stmt {
         parse::Stmt::Const { value, .. }
         | parse::Stmt::Let { value, .. }
-        | parse::Stmt::Assign { value, .. }
-        | parse::Stmt::Print { value, .. }
-        | parse::Stmt::Push { value, .. } => collect_expr_refs(value, vars, calls),
+        | parse::Stmt::Print { value, .. } => collect_expr_refs(value, vars, calls),
+        parse::Stmt::Assign { name, value, .. } => {
+            vars.insert(name.clone());
+            collect_expr_refs(value, vars, calls);
+        }
+        parse::Stmt::Push { array, value, .. } => {
+            vars.insert(array.clone());
+            collect_expr_refs(value, vars, calls);
+        }
         parse::Stmt::ConstArray { elements, .. } => {
             for e in elements {
                 collect_expr_refs(e, vars, calls);
             }
         }
-        parse::Stmt::StoreIndex { index, value, .. } => {
+        parse::Stmt::StoreIndex {
+            array,
+            index,
+            value,
+            ..
+        } => {
+            vars.insert(array.clone());
             collect_expr_refs(index, vars, calls);
             collect_expr_refs(value, vars, calls);
         }

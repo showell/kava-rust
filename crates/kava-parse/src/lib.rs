@@ -40,4 +40,29 @@ mod tests {
         assert_eq!(funcs[2].ret_ty, ReturnType::Void);
         assert_eq!(stmts_count, 1);
     }
+
+    #[test]
+    fn refuses_double_negation_subtract_negation_and_block_scoping_rules() {
+        let parse_src = |s: &[u8]| run(&kava_lex::run(s).unwrap());
+        assert!(matches!(
+            parse_src(b"const x: i64 = 1; print_line(--x);"),
+            Err(Refusal::DoubleNegation { .. })
+        ));
+        assert!(matches!(
+            parse_src(b"const x: i64 = 1; print_line(x - -x);"),
+            Err(Refusal::SubtractNegation { .. })
+        ));
+        assert!(matches!(
+            parse_src(b"const x: i64 = 1; if (x < 2) { const y: i64 = 1; print_line(y); }"),
+            Err(Refusal::ConstInIf { .. })
+        ));
+        assert!(matches!(
+            parse_src(b"const x: i64 = 1; while (x < 0) { let y: i64 = 1; print_line(y); }"),
+            Err(Refusal::LetInBlock { .. })
+        ));
+        assert!(matches!(
+            parse_src(b"const x: i64 = 1; if (x < 2) {}"),
+            Err(Refusal::EmptyBlock { .. })
+        ));
+    }
 }
