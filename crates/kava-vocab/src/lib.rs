@@ -222,6 +222,18 @@ impl IntegerType {
         bits <= self.max_unsigned()
     }
 
+    /// True when `self` strictly widens without loss into `to`.
+    pub fn can_widen_to(self, to: IntegerType) -> bool {
+        matches!(
+            (self, to),
+            (
+                IntegerType::U8,
+                IntegerType::U32 | IntegerType::U64 | IntegerType::I32 | IntegerType::I64
+            ) | (IntegerType::U32, IntegerType::U64 | IntegerType::I64)
+                | (IntegerType::I32, IntegerType::I64)
+        )
+    }
+
     pub fn from_tag(tag: u8) -> Option<Self> {
         match tag {
             1 => Some(IntegerType::U8),
@@ -285,6 +297,15 @@ impl ScalarType {
             ScalarType::Int(IntegerType::U32 | IntegerType::I32) => 2,
             ScalarType::Int(IntegerType::U64 | IntegerType::I64) | ScalarType::F64 => 3,
         }
+    }
+
+    /// True when a value of type `self` can flow directly into a slot of type `to`
+    /// (exact match or lossless zero-cost integer widening).
+    pub fn can_assign_to(self, to: ScalarType) -> bool {
+        if self == to {
+            return true;
+        }
+        matches!((self, to), (ScalarType::Int(a), ScalarType::Int(b)) if a.can_widen_to(b))
     }
 
     pub fn tag(self) -> u8 {

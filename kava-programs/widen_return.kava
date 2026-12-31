@@ -1,0 +1,32 @@
+// Regression test for returning widened integer values directly, through a
+// forwarded const, through an identity fold (+ 0), and inside a record return.
+record Pair {
+    a: i64,
+    b: u64,
+}
+
+function direct(x: u8): i64 {
+    return to_i64(x);
+}
+
+function via_const(x: u8): i64 {
+    const y: i64 = to_i64(x);
+    return y;
+}
+
+function via_identity(x: u32): i64 {
+    return to_i64(x) + 0;
+}
+
+function in_record(x: u8, y: u32): Pair {
+    return Pair { a: to_i64(x), b: to_u64(y) };
+}
+
+const a: u8 = 200;
+const b: u32 = 100000;
+print_line(direct(a));
+print_line(via_const(a));
+print_line(via_identity(b));
+const p: Pair = in_record(a, b);
+print_line(p.a);
+print_line(p.b);

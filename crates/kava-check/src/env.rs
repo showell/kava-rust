@@ -270,12 +270,5 @@ pub(crate) fn ensure_fresh_name(
 }
 
 pub(crate) fn can_widen(from: IntegerType, to: IntegerType) -> bool {
-    matches!(
-        (from, to),
-        (
-            IntegerType::U8,
-            IntegerType::U32 | IntegerType::U64 | IntegerType::I32 | IntegerType::I64
-        ) | (IntegerType::U32, IntegerType::U64 | IntegerType::I64)
-            | (IntegerType::I32, IntegerType::I64)
-    )
+    from.can_widen_to(to)
 }

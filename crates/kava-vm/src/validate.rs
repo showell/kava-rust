@@ -8,24 +8,7 @@ use crate::codec::DecodeError;
 /// True when a `ValueId` of type `from` can flow into a slot/operand of type `to`
 /// (exact match or kava's zero-cost integer widening).
 fn can_assign(from: ScalarType, to: ScalarType) -> bool {
-    if from == to {
-        return true;
-    }
-    matches!(
-        (from, to),
-        (
-            ScalarType::Int(IntegerType::U8),
-            ScalarType::Int(
-                IntegerType::U32 | IntegerType::I32 | IntegerType::U64 | IntegerType::I64
-            )
-        ) | (
-            ScalarType::Int(IntegerType::U32),
-            ScalarType::Int(IntegerType::U64 | IntegerType::I64)
-        ) | (
-            ScalarType::Int(IntegerType::I32),
-            ScalarType::Int(IntegerType::I64)
-        )
-    )
+    from.can_assign_to(to)
 }
 
 fn fits_scalar_bits(ty: ScalarType, bits: u64) -> bool {

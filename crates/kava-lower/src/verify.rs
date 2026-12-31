@@ -318,7 +318,7 @@ impl Scope<'_> {
                         }
                         for (&v, &ty) in vals.iter().zip(expected.iter()) {
                             self.check_val(v, in_scope)?;
-                            if self.value_types[v.index()] != ty {
+                            if !self.value_types[v.index()].can_assign_to(ty) {
                                 return Err(format!(
                                     "{}: Return value type {:?} mismatches signature {:?}",
                                     self.ctx,
