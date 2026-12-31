@@ -1,0 +1,16 @@
+// Optimizer soundness test: a non-inlined (recursive) call that clears an array
+// inside a `for i of range(0, xs.length)` loop must invalidate bounds proofs.
+const xs: i64[] = [10, 20, 30];
+
+function maybe_clear(a: i64[], n: i64): void {
+  if (n <= 0) {
+    a.clear();
+    return;
+  }
+  maybe_clear(a, n - 1);
+}
+
+for (const i of range(0, xs.length)) {
+  print_line(xs[i]);
+  maybe_clear(xs, 1);
+}

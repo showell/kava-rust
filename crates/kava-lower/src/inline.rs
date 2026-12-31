@@ -28,6 +28,8 @@ fn collect_calls(stmts: &[Stmt], out: &mut BTreeSet<FuncId>) {
         | Stmt::InitArray { .. }
         | Stmt::ArraySet { .. }
         | Stmt::ArrayPush { .. }
+        | Stmt::ArrayPop { .. }
+        | Stmt::ArrayClear { .. }
         | Stmt::IfElse { .. }
         | Stmt::IfStmt { .. }
         | Stmt::While { .. }
@@ -67,6 +69,8 @@ fn always_returns_in_block(stmts: &[Stmt]) -> bool {
             | Stmt::InitArray { .. }
             | Stmt::ArraySet { .. }
             | Stmt::ArrayPush { .. }
+            | Stmt::ArrayPop { .. }
+            | Stmt::ArrayClear { .. }
             | Stmt::IfElse { .. }
             | Stmt::IfStmt { .. }
             | Stmt::While { .. }
@@ -145,6 +149,8 @@ fn can_inline_branch_returns(stmts: &[Stmt], expected_ret_len: usize) -> bool {
             | Stmt::InitArray { .. }
             | Stmt::ArraySet { .. }
             | Stmt::ArrayPush { .. }
+            | Stmt::ArrayPop { .. }
+            | Stmt::ArrayClear { .. }
             | Stmt::Expect { .. }
             | Stmt::StoreVar(_, _)
             | Stmt::CallVoid { .. }
@@ -343,6 +349,19 @@ impl Remap<'_> {
                     elem_ty: *elem_ty,
                     value: self.val(*value),
                 }),
+                Stmt::ArrayPop {
+                    array,
+                    elem_ty,
+                    bounds,
+                } => out.push(Stmt::ArrayPop {
+                    array: self.arr(*array),
+                    elem_ty: *elem_ty,
+                    bounds: *bounds,
+                }),
+                Stmt::ArrayClear { array, elem_ty } => out.push(Stmt::ArrayClear {
+                    array: self.arr(*array),
+                    elem_ty: *elem_ty,
+                }),
                 Stmt::IfElse {
                     cond,
                     then_stmts,
@@ -512,6 +531,8 @@ impl Remap<'_> {
                 | Stmt::InitArray { .. }
                 | Stmt::ArraySet { .. }
                 | Stmt::ArrayPush { .. }
+                | Stmt::ArrayPop { .. }
+                | Stmt::ArrayClear { .. }
                 | Stmt::IfElse { .. }
                 | Stmt::While { .. }
                 | Stmt::Expect { .. }

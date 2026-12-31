@@ -42,6 +42,8 @@ procedure Make_array(reference, elem_size: Int64; const items: array of Int64; c
 function Index(reference, at: Int64; const text: AnsiString; status: LongInt): Int64;
 procedure Assign_index(reference, at, value: Int64; const text: AnsiString; status: LongInt);
 procedure Push(reference, elem_size, value: Int64; const text: AnsiString; status: LongInt);
+procedure Pop(reference, elem_size: Int64; const text: AnsiString; status: LongInt);
+procedure Clear(reference, elem_size: Int64);
 function Length(reference: Int64): Int64;
 function Less_signed(a, b: Int64): Boolean;
 function Less_equal_signed(a, b: Int64): Boolean;
@@ -371,6 +373,19 @@ begin
   end;
   arrays[reference].items[arrays[reference].length] := value;
   Inc(arrays[reference].length);
+end;
+
+procedure Pop(reference, elem_size: Int64; const text: AnsiString; status: LongInt);
+begin
+  if arrays[reference].length = 0 then Trap(text, status);
+  Dec(arrays[reference].length);
+  Dec(heap_used, elem_size);
+end;
+
+procedure Clear(reference, elem_size: Int64);
+begin
+  Dec(heap_used, arrays[reference].length * elem_size);
+  arrays[reference].length := 0;
 end;
 
 function Length(reference: Int64): Int64;

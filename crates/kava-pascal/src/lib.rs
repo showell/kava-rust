@@ -388,6 +388,29 @@ fn emit_stmts(
                 )
                 .expect("write");
             }
+            Stmt::ArrayPop {
+                array,
+                elem_ty,
+                bounds: _,
+            } => {
+                writeln!(
+                    out,
+                    "{indent}Pop({}, {}, {});",
+                    array_ref(*array),
+                    elem_ty.byte_size(),
+                    trap_args(Trap::IndexOutOfBounds)
+                )
+                .expect("write");
+            }
+            Stmt::ArrayClear { array, elem_ty } => {
+                writeln!(
+                    out,
+                    "{indent}Clear({}, {});",
+                    array_ref(*array),
+                    elem_ty.byte_size()
+                )
+                .expect("write");
+            }
             Stmt::IfElse {
                 cond,
                 then_stmts,

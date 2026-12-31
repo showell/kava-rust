@@ -368,6 +368,23 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                 let val = frame.values[value.index()];
                 st.arrays[resolve_array(*array, frame.array_params)].push(val);
             }
+            Stmt::ArrayPop {
+                array,
+                elem_ty,
+                bounds: _,
+            } => {
+                let arr = &mut st.arrays[resolve_array(*array, frame.array_params)];
+                if arr.pop().is_none() {
+                    return Err(Stop::Trap(Trap::IndexOutOfBounds));
+                }
+                st.heap_used = st.heap_used.saturating_sub(u64::from(elem_ty.byte_size()));
+            }
+            Stmt::ArrayClear { array, elem_ty } => {
+                let arr = &mut st.arrays[resolve_array(*array, frame.array_params)];
+                let refund = (arr.len() as u64).saturating_mul(u64::from(elem_ty.byte_size()));
+                arr.clear();
+                st.heap_used = st.heap_used.saturating_sub(refund);
+            }
             Stmt::IfElse {
                 cond,
                 then_stmts,

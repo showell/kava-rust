@@ -1,0 +1,7 @@
+// Optimizer soundness test: popping inside a `for i of range(0, xs.length)` loop
+// must NOT allow `xs[i]` to have its bounds check elided on later iterations.
+const xs: i64[] = [10, 20, 30];
+for (const i of range(0, xs.length)) {
+  print_line(xs[i]);
+  xs.pop();
+}

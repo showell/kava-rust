@@ -107,7 +107,9 @@ pub(crate) const FN_ALLOC_STRING: u32 = FN_WRITE_BYTES + 9;
 pub(crate) const FN_STR_CONCAT: u32 = FN_WRITE_BYTES + 10;
 pub(crate) const FN_INT_TO_STR: u32 = FN_WRITE_BYTES + 11;
 pub(crate) const FN_F64_TO_STR: u32 = FN_WRITE_BYTES + 12;
-pub(crate) const FN_USER_BASE: u32 = FN_WRITE_BYTES + 13;
+pub(crate) const FN_ARRAY_POP: u32 = FN_WRITE_BYTES + 13;
+pub(crate) const FN_ARRAY_CLEAR: u32 = FN_WRITE_BYTES + 14;
+pub(crate) const FN_USER_BASE: u32 = FN_WRITE_BYTES + 15;
 
 pub(crate) fn fn_trap(trap: Trap) -> u32 {
     FN_TRAP_BASE + u32::try_from(trap.index()).expect("trap index fits u32")
@@ -251,6 +253,63 @@ pub(crate) fn build_alloc_bytes() -> Vec<u8> {
     global_set(&mut code, GLOBAL_HEAP);
     local_get(&mut code, 1);
     encode_func_body(&[(4, VAL_I32)], &code)
+}
+
+pub(crate) fn build_array_pop() -> Vec<u8> {
+    // params: 0 hdr (i32), 1 elem_size (i32), 2 check_empty (i32)
+    // locals: 3 len (i32)
+    const HDR: u32 = 0;
+    const ESZ: u32 = 1;
+    const CHECK: u32 = 2;
+    const LEN: u32 = 3;
+
+    let mut code = Vec::new();
+    local_get(&mut code, HDR);
+    i32_load(&mut code, 4);
+    local_set(&mut code, LEN);
+    local_get(&mut code, CHECK);
+    code.push(0x04);
+    code.push(VOID);
+    local_get(&mut code, LEN);
+    code.push(0x45); // i32.eqz
+    code.push(0x04);
+    code.push(VOID);
+    emit_trap_call(&mut code, Trap::IndexOutOfBounds);
+    code.push(0x0b);
+    code.push(0x0b);
+    local_get(&mut code, HDR);
+    local_get(&mut code, LEN);
+    i32_const(&mut code, 1);
+    code.push(0x6b); // i32.sub
+    i32_store(&mut code, 4);
+    global_get(&mut code, GLOBAL_HEAP_USED);
+    local_get(&mut code, ESZ);
+    code.push(0x6b); // i32.sub
+    global_set(&mut code, GLOBAL_HEAP_USED);
+    encode_func_body(&[(1, VAL_I32)], &code)
+}
+
+pub(crate) fn build_array_clear() -> Vec<u8> {
+    // params: 0 hdr (i32), 1 elem_size (i32)
+    // locals: 2 len (i32)
+    const HDR: u32 = 0;
+    const ESZ: u32 = 1;
+    const LEN: u32 = 2;
+
+    let mut code = Vec::new();
+    local_get(&mut code, HDR);
+    i32_load(&mut code, 4);
+    local_set(&mut code, LEN);
+    local_get(&mut code, HDR);
+    i32_const(&mut code, 0);
+    i32_store(&mut code, 4);
+    global_get(&mut code, GLOBAL_HEAP_USED);
+    local_get(&mut code, LEN);
+    local_get(&mut code, ESZ);
+    code.push(0x6c); // i32.mul
+    code.push(0x6b); // i32.sub
+    global_set(&mut code, GLOBAL_HEAP_USED);
+    encode_func_body(&[(1, VAL_I32)], &code)
 }
 
 pub(crate) fn build_array_push() -> Vec<u8> {

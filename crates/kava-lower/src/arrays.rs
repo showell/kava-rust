@@ -32,6 +32,14 @@ fn collect_escaping_handles_in_stmts(
             Stmt::ArrayPush {
                 array: ArrayRef::Global(g),
                 ..
+            }
+            | Stmt::ArrayPop {
+                array: ArrayRef::Global(g),
+                ..
+            }
+            | Stmt::ArrayClear {
+                array: ArrayRef::Global(g),
+                ..
             } => {
                 grows.insert(*g);
             }
@@ -79,6 +87,14 @@ fn collect_escaping_handles_in_stmts(
             | Stmt::InitArray { .. }
             | Stmt::ArraySet { .. }
             | Stmt::ArrayPush {
+                array: ArrayRef::Param(_),
+                ..
+            }
+            | Stmt::ArrayPop {
+                array: ArrayRef::Param(_),
+                ..
+            }
+            | Stmt::ArrayClear {
                 array: ArrayRef::Param(_),
                 ..
             }
@@ -138,6 +154,8 @@ fn analyze_global_arrays(
             Stmt::Def(_, _)
             | Stmt::ArraySet { .. }
             | Stmt::ArrayPush { .. }
+            | Stmt::ArrayPop { .. }
+            | Stmt::ArrayClear { .. }
             | Stmt::Expect { .. }
             | Stmt::StoreVar(_, _)
             | Stmt::Return(_)
@@ -216,7 +234,10 @@ fn collect_mutations(stmts: &[Stmt], out: &mut Mutations) {
         Stmt::StoreVar(var, _) => {
             out.vars.insert(*var);
         }
-        Stmt::ArraySet { array, .. } | Stmt::ArrayPush { array, .. } => match *array {
+        Stmt::ArraySet { array, .. }
+        | Stmt::ArrayPush { array, .. }
+        | Stmt::ArrayPop { array, .. }
+        | Stmt::ArrayClear { array, .. } => match *array {
             ArrayRef::Global(g) => {
                 out.arrays.insert(g);
             }
@@ -502,6 +523,28 @@ impl BlockSimplifier<'_> {
                         value: val,
                     });
                 }
+                Stmt::ArrayPop {
+                    array,
+                    elem_ty,
+                    bounds,
+                } => {
+                    match array {
+                        ArrayRef::Global(g) => known_elems.retain(|&(ag, _), _| ag != g),
+                        ArrayRef::Param(_) => known_elems.clear(),
+                    }
+                    out.push(Stmt::ArrayPop {
+                        array,
+                        elem_ty,
+                        bounds,
+                    });
+                }
+                Stmt::ArrayClear { array, elem_ty } => {
+                    match array {
+                        ArrayRef::Global(g) => known_elems.retain(|&(ag, _), _| ag != g),
+                        ArrayRef::Param(_) => known_elems.clear(),
+                    }
+                    out.push(Stmt::ArrayClear { array, elem_ty });
+                }
                 Stmt::IfElse {
                     mut cond,
                     then_stmts,
@@ -690,6 +733,8 @@ fn drop_write_only_sets(stmts: &mut Vec<Stmt>, readable: &BTreeSet<ArrayGlobalId
         | Stmt::InitArray { .. }
         | Stmt::ArraySet { .. }
         | Stmt::ArrayPush { .. }
+        | Stmt::ArrayPop { .. }
+        | Stmt::ArrayClear { .. }
         | Stmt::Expect { .. }
         | Stmt::StoreVar(_, _)
         | Stmt::Return(_)

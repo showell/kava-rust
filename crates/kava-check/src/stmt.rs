@@ -28,6 +28,8 @@ pub(crate) fn always_returns(stmts: &[Stmt]) -> bool {
         | Stmt::InitArray { .. }
         | Stmt::ArraySet { .. }
         | Stmt::ArrayPush { .. }
+        | Stmt::ArrayPop { .. }
+        | Stmt::ArrayClear { .. }
         | Stmt::While { .. }
         | Stmt::ForRange { .. }
         | Stmt::Expect { .. }
@@ -73,7 +75,10 @@ fn stmt_pos(stmt: &parse::Stmt) -> Position {
         | parse::Stmt::Assign { name_at, .. }
         | parse::Stmt::ForRange { name_at, .. }
         | parse::Stmt::CallStmt { name_at, .. } => *name_at,
-        parse::Stmt::StoreIndex { array_at, .. } | parse::Stmt::Push { array_at, .. } => *array_at,
+        parse::Stmt::StoreIndex { array_at, .. }
+        | parse::Stmt::Push { array_at, .. }
+        | parse::Stmt::Pop { array_at, .. }
+        | parse::Stmt::Clear { array_at, .. } => *array_at,
         parse::Stmt::While { cond_at, .. } | parse::Stmt::If { cond_at, .. } => *cond_at,
         parse::Stmt::Match { at, .. }
         | parse::Stmt::Expect { at, .. }
@@ -280,6 +285,28 @@ impl CheckCtx<'_> {
                         array: info.reference,
                         elem_ty: info.elem_ty,
                         value: val,
+                    });
+                }
+                parse::Stmt::Pop {
+                    array,
+                    array_at,
+                    at: _,
+                } => {
+                    let info = self.env().lookup_array(array, *array_at)?;
+                    out.push(Stmt::ArrayPop {
+                        array: info.reference,
+                        elem_ty: info.elem_ty,
+                    });
+                }
+                parse::Stmt::Clear {
+                    array,
+                    array_at,
+                    at: _,
+                } => {
+                    let info = self.env().lookup_array(array, *array_at)?;
+                    out.push(Stmt::ArrayClear {
+                        array: info.reference,
+                        elem_ty: info.elem_ty,
                     });
                 }
                 parse::Stmt::While {

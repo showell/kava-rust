@@ -16,9 +16,9 @@ use crate::leb::{
 };
 use crate::routines::{
     emit_elem_load, emit_elem_store, emit_trap_call, fn_print, i32_load, ARRAY_HEADERS_BASE,
-    ARRAY_HEADER_BYTES, FN_ALLOC_BYTES, FN_ARRAY_PUSH, FN_F64_TO_STR, FN_INT_TO_STR, FN_PRINT_STR,
-    FN_PROC_EXIT, FN_STR_CONCAT, FN_STR_EQ, FN_USER_BASE, FN_WRITE_BYTES, GLOBAL_DEPTH,
-    GLOBAL_HEAP_USED, GLOBAL_USER_BASE,
+    ARRAY_HEADER_BYTES, FN_ALLOC_BYTES, FN_ARRAY_CLEAR, FN_ARRAY_POP, FN_ARRAY_PUSH, FN_F64_TO_STR,
+    FN_INT_TO_STR, FN_PRINT_STR, FN_PROC_EXIT, FN_STR_CONCAT, FN_STR_EQ, FN_USER_BASE,
+    FN_WRITE_BYTES, GLOBAL_DEPTH, GLOBAL_HEAP_USED, GLOBAL_USER_BASE,
 };
 
 pub(crate) struct DataPool {
@@ -887,6 +887,21 @@ fn emit_stmts_with(
                     code.push(0xbd); // i64.reinterpret_f64
                 }
                 call(code, FN_ARRAY_PUSH);
+            }
+            Stmt::ArrayPop {
+                array,
+                elem_ty,
+                bounds,
+            } => {
+                push_header_addr(code, *array, ctx);
+                i32_const(code, elem_ty.byte_size());
+                i32_const(code, u32::from(*bounds == BoundsCheck::Checked));
+                call(code, FN_ARRAY_POP);
+            }
+            Stmt::ArrayClear { array, elem_ty } => {
+                push_header_addr(code, *array, ctx);
+                i32_const(code, elem_ty.byte_size());
+                call(code, FN_ARRAY_CLEAR);
             }
             Stmt::IfElse {
                 cond,

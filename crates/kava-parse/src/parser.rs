@@ -1011,7 +1011,7 @@ impl<'a> Parser<'a> {
                         }) => {
                             let at = *at;
                             self.pos += 1;
-                            let (method, method_at) = self.expect_name("`push`")?;
+                            let (method, method_at) = self.expect_name("`push`, `pop`, or `clear`")?;
                             if method == "push"
                                 && matches!(
                                     self.peek(),
@@ -1031,6 +1031,31 @@ impl<'a> Parser<'a> {
                                     value,
                                     at,
                                 })
+                            } else if (method == "pop" || method == "clear")
+                                && matches!(
+                                    self.peek(),
+                                    Some(Token {
+                                        kind: Kind::Punctuation(Punctuation::OpenParen),
+                                        ..
+                                    })
+                                )
+                            {
+                                self.expect_punct(Punctuation::OpenParen, "`(`")?;
+                                self.expect_punct(Punctuation::CloseParen, "`)`")?;
+                                self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                                if method == "pop" {
+                                    Ok(Stmt::Pop {
+                                        array: name,
+                                        array_at: name_at,
+                                        at,
+                                    })
+                                } else {
+                                    Ok(Stmt::Clear {
+                                        array: name,
+                                        array_at: name_at,
+                                        at,
+                                    })
+                                }
                             } else {
                                 let after_method_at = self.current_at();
                                 // Check for chained `.field = ...` to give a clean immutability refusal.
@@ -1051,9 +1076,9 @@ impl<'a> Parser<'a> {
                                 {
                                     return Err(Refusal::ImmutableRecordField { at: *eq_at });
                                 }
-                                if method != "push" {
+                                if method != "push" && method != "pop" && method != "clear" {
                                     return Err(Refusal::Expected {
-                                        expected: "`push`",
+                                        expected: "`push`, `pop`, or `clear`",
                                         at: method_at,
                                     });
                                 }

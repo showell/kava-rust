@@ -164,6 +164,8 @@ fn summarize_loop(cond_stmts: &[Stmt], body: &[Stmt]) -> Option<(Vec<LoopArrayUs
         }
         Stmt::InitArray { .. }
         | Stmt::ArrayPush { .. }
+        | Stmt::ArrayPop { .. }
+        | Stmt::ArrayClear { .. }
         | Stmt::CallVoid { .. }
         | Stmt::CallMulti { .. } => {
             can_grow = true;
@@ -228,6 +230,8 @@ fn scan_guarded_arrays(
         | Stmt::InitArray { .. }
         | Stmt::ArraySet { .. }
         | Stmt::ArrayPush { .. }
+        | Stmt::ArrayPop { .. }
+        | Stmt::ArrayClear { .. }
         | Stmt::IfElse { .. }
         | Stmt::IfStmt { .. }
         | Stmt::While { .. }
@@ -285,11 +289,16 @@ struct BoundsState {
 }
 
 impl BoundsState {
+    fn invalidate_all_arrays(&mut self) {
+        self.len_vals.clear();
+        self.len_vars.clear();
+        self.proven_index_vals.clear();
+        self.proven_index_vars.clear();
+    }
+
     fn invalidate_globals(&mut self) {
         self.nonneg_vars.retain(|v| !matches!(v, Var::Global(_)));
-        self.len_vars.retain(|v, _| !matches!(v, Var::Global(_)));
-        self.proven_index_vars
-            .retain(|v, _| !matches!(v, Var::Global(_)));
+        self.invalidate_all_arrays();
     }
 
     fn invalidate_array(&mut self, array: ArrayRef) {
@@ -311,11 +320,55 @@ impl BoundsState {
     }
 }
 
+fn can_shrink_arrays(stmts: &[Stmt]) -> bool {
+    let mut shrinks = false;
+    visit_stmts(stmts, &mut |stmt| match stmt {
+        Stmt::InitArray { .. }
+        | Stmt::ArrayPop { .. }
+        | Stmt::ArrayClear { .. }
+        | Stmt::Def(_, Op::Call { .. })
+        | Stmt::CallVoid { .. }
+        | Stmt::CallMulti { .. } => shrinks = true,
+        Stmt::Def(_, _)
+        | Stmt::ArraySet { .. }
+        | Stmt::ArrayPush { .. }
+        | Stmt::IfElse { .. }
+        | Stmt::IfStmt { .. }
+        | Stmt::While { .. }
+        | Stmt::Expect { .. }
+        | Stmt::StoreVar(_, _)
+        | Stmt::Return(_)
+        | Stmt::Print { .. }
+        | Stmt::Line { .. }
+        | Stmt::Background { .. }
+        | Stmt::Stroke { .. } => {}
+    });
+    shrinks
+}
+
 fn invalidate_reinit_arrays(stmts: &[Stmt], state: &mut BoundsState) {
-    visit_stmts(stmts, &mut |stmt| {
-        if let Stmt::InitArray { id, .. } = stmt {
+    visit_stmts(stmts, &mut |stmt| match stmt {
+        Stmt::InitArray { id, .. } => {
             state.invalidate_array(ArrayRef::Global(*id));
         }
+        Stmt::ArrayPop { .. } | Stmt::ArrayClear { .. } => {
+            state.invalidate_all_arrays();
+        }
+        Stmt::Def(_, _)
+        | Stmt::ArraySet { .. }
+        | Stmt::ArrayPush { .. }
+        | Stmt::IfElse { .. }
+        | Stmt::IfStmt { .. }
+        | Stmt::While { .. }
+        | Stmt::Expect { .. }
+        | Stmt::StoreVar(_, _)
+        | Stmt::Return(_)
+        | Stmt::CallVoid { .. }
+        | Stmt::CallMulti { .. }
+        | Stmt::Print { .. }
+        | Stmt::Line { .. }
+        | Stmt::Background { .. }
+        | Stmt::Stroke { .. } => {}
     });
 }
 
@@ -339,6 +392,9 @@ fn detect_array_range_bound(
     else {
         return None;
     };
+    if can_shrink_arrays(cond_stmts) || can_shrink_arrays(body) {
+        return None;
+    }
 
     let mut cond_loads: BTreeMap<ValueId, Var> = BTreeMap::new();
     let mut cond_lens: BTreeMap<ValueId, ArrayRef> = BTreeMap::new();
@@ -567,6 +623,9 @@ fn analyze_stmts(stmts: &mut [Stmt], value_types: &[ScalarType], state: &mut Bou
             }
             Stmt::InitArray { id, .. } => {
                 state.invalidate_array(ArrayRef::Global(*id));
+            }
+            Stmt::ArrayPop { .. } | Stmt::ArrayClear { .. } => {
+                state.invalidate_all_arrays();
             }
             Stmt::ArrayPush { .. }
             | Stmt::Expect { .. }

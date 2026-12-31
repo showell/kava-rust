@@ -1,0 +1,5 @@
+record Vec2 { x: f64, y: f64 }
+const pts: Vec2[] = [Vec2 { x: 1.0, y: 2.0 }];
+pts.pop();
+pts.pop();
+print_line(pts.length);

@@ -53,6 +53,8 @@ fn rewrite_const_loads(stmts: &mut [Stmt], consts: &BTreeMap<GlobalId, ConstGlob
             Stmt::InitArray { .. }
             | Stmt::ArraySet { .. }
             | Stmt::ArrayPush { .. }
+            | Stmt::ArrayPop { .. }
+            | Stmt::ArrayClear { .. }
             | Stmt::Expect { .. }
             | Stmt::StoreVar(_, _)
             | Stmt::Return(_)
@@ -97,6 +99,8 @@ pub(crate) fn fold_const_globals(program: &mut LowerProgram) {
             Stmt::Def(_, Op::Call { .. })
             | Stmt::InitArray { .. }
             | Stmt::ArrayPush { .. }
+            | Stmt::ArrayPop { .. }
+            | Stmt::ArrayClear { .. }
             | Stmt::IfElse { .. }
             | Stmt::IfStmt { .. }
             | Stmt::While { .. }
@@ -346,6 +350,8 @@ fn fold_select_block(stmts: &mut [Stmt], value_types: &mut Vec<ScalarType>) {
             | Stmt::InitArray { .. }
             | Stmt::ArraySet { .. }
             | Stmt::ArrayPush { .. }
+            | Stmt::ArrayPop { .. }
+            | Stmt::ArrayClear { .. }
             | Stmt::Expect { .. }
             | Stmt::Return(_)
             | Stmt::Print { .. }

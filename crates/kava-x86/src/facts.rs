@@ -206,7 +206,9 @@ fn clobbers_caller_saved(instr: &Instr) -> bool {
         | Instr::ArrayGet { .. }
         | Instr::ArrayLen { .. }
         | Instr::ArrayHandle { .. }
-        | Instr::ArraySet { .. } => false,
+        | Instr::ArraySet { .. }
+        | Instr::ArrayPop { .. }
+        | Instr::ArrayClear { .. } => false,
     }
 }
 
@@ -296,6 +298,8 @@ pub(crate) fn collect_facts(
                 | Instr::ArrayHandle { .. }
                 | Instr::ArraySet { .. }
                 | Instr::ArrayPush { .. }
+                | Instr::ArrayPop { .. }
+                | Instr::ArrayClear { .. }
                 | Instr::Expect { .. }
                 | Instr::Call { .. }
                 | Instr::CallMulti { .. }

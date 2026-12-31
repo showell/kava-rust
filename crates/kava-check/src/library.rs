@@ -92,6 +92,11 @@ fn rewrite_stmt_names(stmt: &mut parse::Stmt, private_names: &BTreeSet<String>) 
             }
             rewrite_expr_names(value, private_names);
         }
+        parse::Stmt::Pop { array, .. } | parse::Stmt::Clear { array, .. } => {
+            if private_names.contains(array) {
+                *array = mangle_private(array);
+            }
+        }
         parse::Stmt::ConstArray { elements, .. } => {
             for e in elements {
                 rewrite_expr_names(e, private_names);
@@ -228,6 +233,9 @@ fn collect_stmt_refs(stmt: &parse::Stmt, vars: &mut BTreeSet<String>, calls: &mu
         parse::Stmt::Push { array, value, .. } => {
             vars.insert(array.clone());
             collect_expr_refs(value, vars, calls);
+        }
+        parse::Stmt::Pop { array, .. } | parse::Stmt::Clear { array, .. } => {
+            vars.insert(array.clone());
         }
         parse::Stmt::ConstArray { elements, .. } => {
             for e in elements {

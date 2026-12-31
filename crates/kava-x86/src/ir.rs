@@ -106,6 +106,15 @@ pub(crate) enum Instr {
         elem_ty: ScalarType,
         val: FrameSlot,
     },
+    ArrayPop {
+        array: ArrayRef,
+        elem_ty: ScalarType,
+        bounds: BoundsCheck,
+    },
+    ArrayClear {
+        array: ArrayRef,
+        elem_ty: ScalarType,
+    },
     Expect {
         rel: Relation,
         fmt: ValueFmt,
@@ -162,6 +171,8 @@ impl Instr {
             | Instr::HoistArray { .. }
             | Instr::ArraySet { .. }
             | Instr::ArrayPush { .. }
+            | Instr::ArrayPop { .. }
+            | Instr::ArrayClear { .. }
             | Instr::Expect { .. }
             | Instr::CallMulti { .. }
             | Instr::CallPrint { .. }
@@ -202,6 +213,8 @@ impl Instr {
             | Instr::HoistArray { .. }
             | Instr::ArraySet { .. }
             | Instr::ArrayPush { .. }
+            | Instr::ArrayPop { .. }
+            | Instr::ArrayClear { .. }
             | Instr::Expect { .. }
             | Instr::CallMulti { .. }
             | Instr::CallPrint { .. }
@@ -250,6 +263,8 @@ impl Instr {
             | Instr::ArrayHandle { .. }
             | Instr::ArraySet { .. }
             | Instr::ArrayPush { .. }
+            | Instr::ArrayPop { .. }
+            | Instr::ArrayClear { .. }
             | Instr::Expect { .. }
             | Instr::CallMulti { .. }
             | Instr::CallPrint { .. }
@@ -295,7 +310,9 @@ impl Instr {
             | Instr::LoadGlobal { .. }
             | Instr::ArrayLen { .. }
             | Instr::ArrayHandle { .. }
-            | Instr::HoistArray { .. } => {}
+            | Instr::HoistArray { .. }
+            | Instr::ArrayPop { .. }
+            | Instr::ArrayClear { .. } => {}
             Instr::Copy { src, .. }
             | Instr::StoreGlobal { src, .. }
             | Instr::StringLen { src, .. }
@@ -379,7 +396,9 @@ impl Instr {
             | Instr::LoadGlobal { .. }
             | Instr::ArrayLen { .. }
             | Instr::ArrayHandle { .. }
-            | Instr::HoistArray { .. } => {}
+            | Instr::HoistArray { .. }
+            | Instr::ArrayPop { .. }
+            | Instr::ArrayClear { .. } => {}
             Instr::Copy { src, .. }
             | Instr::StoreGlobal { src, .. }
             | Instr::StringLen { src, .. }

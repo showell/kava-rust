@@ -1,0 +1,56 @@
+record Vec2 { x: f64, y: f64 }
+
+const nums: i64[] = [10, 20, 30];
+const pts: Vec2[] = [];
+const scratch: i64[] = [];
+
+function pop_param(a: Vec2[]): void {
+  a.pop();
+}
+
+function clear_param(a: Vec2[]): void {
+  a.clear();
+}
+
+// Verify fixed_lens and known_elems are properly invalidated by pop/clear.
+print_line(nums.length);
+nums.pop();
+print_line(nums.length);
+print_line(nums[1]);
+nums[0] = 77;
+nums.clear();
+print_line(nums.length);
+nums.push(99);
+print_line(nums[0]);
+
+// Record[] push, pop, clear through both global and param refs.
+pts.push(Vec2 { x: 1.0, y: 2.0 });
+pts.push(Vec2 { x: 3.0, y: 4.0 });
+pts.push(Vec2 { x: 5.0, y: 6.0 });
+print_line(pts.length);
+pop_param(pts);
+print_line(pts.length);
+print_line(pts[1].x);
+print_line(pts[1].y);
+clear_param(pts);
+print_line(pts.length);
+pts.push(Vec2 { x: 8.0, y: 9.0 });
+print_line(pts[0].x);
+print_line(pts[0].y);
+
+// Repeated clear + push reuses capacity and refunds logical heap_used (no OOM).
+const FRAMES: i64 = 200;
+const PER_FRAME: i64 = 64;
+let total: i64 = 0;
+for (const f of range(0, FRAMES)) {
+  scratch.clear();
+  for (const k of range(0, PER_FRAME)) {
+    scratch.push(f + k);
+  }
+  while (scratch.length > 4) {
+    scratch.pop();
+  }
+  total = total + scratch[scratch.length - 1];
+}
+print_line(scratch.length);
+print_line(total);

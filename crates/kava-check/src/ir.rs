@@ -317,6 +317,14 @@ pub enum Stmt {
         elem_ty: ValueType,
         value: ScalarExpr,
     },
+    ArrayPop {
+        array: ArrayRef,
+        elem_ty: ValueType,
+    },
+    ArrayClear {
+        array: ArrayRef,
+        elem_ty: ValueType,
+    },
     While {
         cond: BoolExpr,
         body: Vec<Stmt>,

@@ -260,6 +260,9 @@ impl ValidateCtx<'_> {
                     self.check_array_elem_ty(*array, *elem_ty)?;
                     self.check_val(*value, *elem_ty)?;
                 }
+                Stmt::ArrayPop { array, elem_ty, .. } | Stmt::ArrayClear { array, elem_ty } => {
+                    self.check_array_elem_ty(*array, *elem_ty)?;
+                }
                 Stmt::IfElse {
                     cond,
                     then_stmts,

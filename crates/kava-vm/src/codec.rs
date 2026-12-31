@@ -9,7 +9,7 @@ use kava_vocab::{BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType};
 use crate::validate::validate_program;
 
 const MAGIC: &[u8; 4] = b"KRVM";
-const VERSION: u8 = 16;
+const VERSION: u8 = 17;
 
 const TAG_FMT_SCALAR: u8 = 1;
 const TAG_FMT_ENUM: u8 = 2;
@@ -60,6 +60,8 @@ const TAG_STMT_LINE: u8 = 13;
 const TAG_STMT_BACKGROUND: u8 = 14;
 const TAG_STMT_STROKE: u8 = 15;
 const TAG_STMT_CALL_MULTI: u8 = 16;
+const TAG_STMT_ARRAY_POP: u8 = 17;
+const TAG_STMT_ARRAY_CLEAR: u8 = 18;
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub struct DecodeError {
@@ -306,6 +308,20 @@ fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
                 out.push(elem_ty.tag());
                 write_array_ref(out, *array);
                 write_val(out, *value);
+            }
+            Stmt::ArrayPop {
+                array,
+                elem_ty,
+                bounds: _,
+            } => {
+                out.push(TAG_STMT_ARRAY_POP);
+                out.push(elem_ty.tag());
+                write_array_ref(out, *array);
+            }
+            Stmt::ArrayClear { array, elem_ty } => {
+                out.push(TAG_STMT_ARRAY_CLEAR);
+                out.push(elem_ty.tag());
+                write_array_ref(out, *array);
             }
             Stmt::IfElse {
                 cond,
@@ -743,6 +759,15 @@ impl<'a> Reader<'a> {
                     elem_ty: self.read_tag(ScalarType::from_tag)?,
                     array: self.read_array_ref(c)?,
                     value: self.read_val(c)?,
+                },
+                TAG_STMT_ARRAY_POP => Stmt::ArrayPop {
+                    elem_ty: self.read_tag(ScalarType::from_tag)?,
+                    array: self.read_array_ref(c)?,
+                    bounds: kava_lower::BoundsCheck::Checked,
+                },
+                TAG_STMT_ARRAY_CLEAR => Stmt::ArrayClear {
+                    elem_ty: self.read_tag(ScalarType::from_tag)?,
+                    array: self.read_array_ref(c)?,
                 },
                 TAG_STMT_IF_ELSE => Stmt::IfElse {
                     cond: self.read_cond(c)?,

@@ -173,6 +173,15 @@ pub enum Stmt {
         elem_ty: ScalarType,
         value: ValueId,
     },
+    ArrayPop {
+        array: ArrayRef,
+        elem_ty: ScalarType,
+        bounds: BoundsCheck,
+    },
+    ArrayClear {
+        array: ArrayRef,
+        elem_ty: ScalarType,
+    },
     IfElse {
         cond: Cond,
         then_stmts: Vec<Stmt>,
@@ -301,6 +310,8 @@ pub fn visit_stmts(stmts: &[Stmt], f: &mut impl FnMut(&Stmt)) {
             | Stmt::InitArray { .. }
             | Stmt::ArraySet { .. }
             | Stmt::ArrayPush { .. }
+            | Stmt::ArrayPop { .. }
+            | Stmt::ArrayClear { .. }
             | Stmt::Expect { .. }
             | Stmt::StoreVar(_, _)
             | Stmt::Return(_)
@@ -332,6 +343,8 @@ pub(crate) fn collect_mutations(
         | Stmt::InitArray { .. }
         | Stmt::ArraySet { .. }
         | Stmt::ArrayPush { .. }
+        | Stmt::ArrayPop { .. }
+        | Stmt::ArrayClear { .. }
         | Stmt::IfElse { .. }
         | Stmt::IfStmt { .. }
         | Stmt::While { .. }

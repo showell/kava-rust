@@ -464,6 +464,8 @@ fn analyze_stmts(
             }
             Stmt::InitArray { .. }
             | Stmt::ArrayPush { .. }
+            | Stmt::ArrayPop { .. }
+            | Stmt::ArrayClear { .. }
             | Stmt::Expect { .. }
             | Stmt::Return(_)
             | Stmt::Print { .. }

@@ -251,6 +251,9 @@ impl Scope<'_> {
                     self.check_array(*array)?;
                     self.check_val(*value, in_scope)?;
                 }
+                Stmt::ArrayPop { array, .. } | Stmt::ArrayClear { array, .. } => {
+                    self.check_array(*array)?;
+                }
                 Stmt::IfElse {
                     cond,
                     then_stmts,

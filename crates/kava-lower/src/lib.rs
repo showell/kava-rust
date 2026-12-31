@@ -713,6 +713,33 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
                     });
                 }
             }
+            CheckedStmt::ArrayPop { array, elem_ty } => {
+                let slots = ctx.tables.array_slots(*array);
+                let leaf_tys = leaf_scalar_types(*elem_ty, ctx.tables.layouts);
+                debug_assert_eq!(slots.len(), leaf_tys.len());
+                for (col_i, (slot, sty)) in slots.into_iter().zip(leaf_tys).enumerate() {
+                    out.push(Stmt::ArrayPop {
+                        array: slot,
+                        elem_ty: sty,
+                        bounds: if col_i == 0 {
+                            BoundsCheck::Checked
+                        } else {
+                            BoundsCheck::Proven
+                        },
+                    });
+                }
+            }
+            CheckedStmt::ArrayClear { array, elem_ty } => {
+                let slots = ctx.tables.array_slots(*array);
+                let leaf_tys = leaf_scalar_types(*elem_ty, ctx.tables.layouts);
+                debug_assert_eq!(slots.len(), leaf_tys.len());
+                for (slot, sty) in slots.into_iter().zip(leaf_tys) {
+                    out.push(Stmt::ArrayClear {
+                        array: slot,
+                        elem_ty: sty,
+                    });
+                }
+            }
             CheckedStmt::While { cond, body } => {
                 let mut cond_stmts = Vec::new();
                 let lowered_cond = lower_cond(cond, ctx, &mut cond_stmts);

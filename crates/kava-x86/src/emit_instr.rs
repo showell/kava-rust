@@ -446,6 +446,51 @@ impl BlockEmitter<'_, '_> {
         }
     }
 
+    fn emit_array_pop(
+        &mut self,
+        array: kava_lower::ArrayRef,
+        elem_ty: ScalarType,
+        bounds: kava_lower::BoundsCheck,
+    ) {
+        arrays::emit_load_header_rbx(
+            self.buf,
+            array,
+            self.ctx.global_count,
+            self.arr_frame.arr_base_slot,
+        );
+        self.buf.mov_r_mbase(Gpr::Rax, Gpr::Rbx, 8); // rax = len
+        if bounds == kava_lower::BoundsCheck::Checked {
+            self.buf.emit_bytes(&[0x48, 0x85, 0xc0]); // test rax, rax
+            self.buf.jcc(Cc::E, self.arr_frame.oob_label);
+        }
+        self.buf.emit_bytes(&[0x48, 0x83, 0xe8, 0x01]); // sub rax, 1
+        self.buf.mov_mbase_r(Gpr::Rbx, 8, Gpr::Rax);
+        self.buf.mov_ri64(Gpr::Rcx, HEAP_USED_VADDR);
+        self.buf
+            .emit_bytes(&[0x48, 0x83, 0x29, elem_ty.byte_size() as u8]); // sub qword [rcx], elem_size
+        self.st.clear_rax();
+        self.st.clobber_flags();
+    }
+
+    fn emit_array_clear(&mut self, array: kava_lower::ArrayRef, elem_ty: ScalarType) {
+        arrays::emit_load_header_rbx(
+            self.buf,
+            array,
+            self.ctx.global_count,
+            self.arr_frame.arr_base_slot,
+        );
+        self.buf.mov_r_mbase(Gpr::Rax, Gpr::Rbx, 8); // rax = len
+        self.buf.emit_bytes(&[0x48, 0xc7, 0x43, 0x08, 0, 0, 0, 0]); // mov qword [rbx+8], 0
+        let shift = elem_ty.byte_shift() as u8;
+        if shift > 0 {
+            self.buf.emit_bytes(&[0x48, 0xc1, 0xe0, shift]); // shl rax, shift
+        }
+        self.buf.mov_ri64(Gpr::Rcx, HEAP_USED_VADDR);
+        self.buf.emit_bytes(&[0x48, 0x29, 0x01]); // sub qword [rcx], rax
+        self.st.clear_rax();
+        self.st.clobber_flags();
+    }
+
     fn emit_array_push(&mut self, array: ArrayRef, elem_ty: ScalarType, val: FrameSlot) {
         arrays::emit_load_header_rbx(
             self.buf,
@@ -870,6 +915,12 @@ impl BlockEmitter<'_, '_> {
                 elem_ty,
                 val,
             } => self.emit_array_push(*array, *elem_ty, *val),
+            Instr::ArrayPop {
+                array,
+                elem_ty,
+                bounds,
+            } => self.emit_array_pop(*array, *elem_ty, *bounds),
+            Instr::ArrayClear { array, elem_ty } => self.emit_array_clear(*array, *elem_ty),
             Instr::Expect {
                 rel,
                 fmt,

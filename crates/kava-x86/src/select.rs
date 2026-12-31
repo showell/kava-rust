@@ -362,6 +362,23 @@ pub(crate) fn select_stmts(stmts: &[Stmt], ctx: &mut SelectCtx<'_>, scope: Selec
                     val: layout.value(*value),
                 });
             }
+            Stmt::ArrayPop {
+                array,
+                elem_ty,
+                bounds,
+            } => {
+                ctx.b.push(Instr::ArrayPop {
+                    array: *array,
+                    elem_ty: *elem_ty,
+                    bounds: *bounds,
+                });
+            }
+            Stmt::ArrayClear { array, elem_ty } => {
+                ctx.b.push(Instr::ArrayClear {
+                    array: *array,
+                    elem_ty: *elem_ty,
+                });
+            }
             Stmt::IfElse {
                 cond,
                 then_stmts,

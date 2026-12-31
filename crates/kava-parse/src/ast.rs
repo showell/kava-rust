@@ -167,6 +167,16 @@ pub enum Stmt {
         value: Expr,
         at: Position,
     },
+    Pop {
+        array: String,
+        array_at: Position,
+        at: Position,
+    },
+    Clear {
+        array: String,
+        array_at: Position,
+        at: Position,
+    },
     While {
         cond: Expr,
         cond_at: Position,
