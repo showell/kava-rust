@@ -1,0 +1,486 @@
+// Idiomatic Kava port of xmas_card/v4/crew/operator/fit.mjs:
+// Iterative pinhole camera auto-framing solver using Records + Tagged Unions.
+
+record Vec3 {
+  x: f64,
+  y: f64,
+  z: f64
+}
+
+record Axes {
+  f: Vec3,
+  r: Vec3,
+  u: Vec3
+}
+
+record CamState {
+  pos: Vec3,
+  yaw: f64,
+  tilt: f64,
+  aspect: f64
+}
+
+enum FeetSpec {
+  HoldTilt,
+  AtFraction(f64)
+}
+
+record FitWant {
+  fov: f64,
+  side: f64,
+  top: f64,
+  bottom: f64,
+  feet: FeetSpec
+}
+
+record FitPose {
+  yaw: f64,
+  tilt: f64,
+  fov: f64
+}
+
+enum PlanePoint {
+  Behind,
+  Hit(f64, f64)
+}
+
+enum BoundOpt {
+  None,
+  At(f64)
+}
+
+record SideBounds {
+  left: BoundOpt,
+  right: BoundOpt
+}
+
+record LeavePt {
+  group_id: i64,
+  p: Vec3
+}
+
+enum FitResult {
+  Ok(FitPose),
+  BehindCamera,
+  TooWide(f64),
+  Conflict
+}
+
+const DEG_180: f64 = 180.0;
+const DEG_TO_RAD: f64 = PI / DEG_180;
+const WIDEST_DEG: f64 = 88.0;
+const EDGE_PAD: f64 = 0.01;
+const PASSES: i64 = 5;
+const AHEAD_RATIO: f64 = 0.05;
+const EPS: f64 = 0.000000001;
+const ZERO: f64 = 0.0;
+const ONE: f64 = 1.0;
+const HALF: f64 = 0.5;
+const SCALE_THOUSAND: f64 = 1000.0;
+const FRAME_W: f64 = 16.0;
+const FRAME_H: f64 = 9.0;
+
+function v3(x: f64, y: f64, z: f64): Vec3 {
+  return Vec3 { x: x, y: y, z: z };
+}
+
+function hypot2(a: f64, b: f64): f64 {
+  return sqrt(a * a + b * b);
+}
+
+function hypot3(a: f64, b: f64, c: f64): f64 {
+  return sqrt(a * a + b * b + c * c);
+}
+
+function make_axes(yaw: f64, tilt: f64): Axes {
+  const ct: f64 = cos(tilt);
+  const f: Vec3 = v3(sin(yaw) * ct, sin(tilt), cos(yaw) * ct);
+  const rn: f64 = hypot2(f.z, -f.x);
+  const r_len: f64 = rn > ZERO ? rn : ONE;
+  const r: Vec3 = v3(f.z / r_len, ZERO, -f.x / r_len);
+  const u: Vec3 = v3(
+    f.y * r.z - f.z * r.y,
+    f.z * r.x - f.x * r.z,
+    f.x * r.y - f.y * r.x
+  );
+  return Axes { f: f, r: r, u: u };
+}
+
+function on_plane(cam_pos: Vec3, a: Axes, p: Vec3): PlanePoint {
+  const dx: f64 = p.x - cam_pos.x;
+  const dy: f64 = p.y - cam_pos.y;
+  const dz: f64 = p.z - cam_pos.z;
+  const z: f64 = dx * a.f.x + dy * a.f.y + dz * a.f.z;
+  const dist: f64 = hypot3(dx, dy, dz);
+  if (z <= AHEAD_RATIO * dist) {
+    return PlanePoint.Behind;
+  }
+  const across: f64 = (dx * a.r.x + dy * a.r.y + dz * a.r.z) / z;
+  const up: f64 = (dx * a.u.x + dy * a.u.y + dz * a.u.z) / z;
+  return PlanePoint.Hit(across, up);
+}
+
+function middle_bearing(cam_pos: Vec3, pts: Vec3[]): f64 {
+  let sx: f64 = ZERO;
+  let sz: f64 = ZERO;
+  for (const i of range(0, pts.length)) {
+    const dx: f64 = pts[i].x - cam_pos.x;
+    const dz: f64 = pts[i].z - cam_pos.z;
+    const n_raw: f64 = hypot2(dx, dz);
+    const n: f64 = n_raw > ZERO ? n_raw : ONE;
+    sx = sx + dx / n;
+    sz = sz + dz / n;
+  }
+  return atan2(sx, sz);
+}
+
+function min_bound(cur: BoundOpt, val: f64): BoundOpt {
+  match (cur) {
+    BoundOpt.None => {
+      return BoundOpt.At(val);
+    }
+    BoundOpt.At(prev) => {
+      return BoundOpt.At(min(prev, val));
+    }
+  }
+}
+
+function max_bound(cur: BoundOpt, val: f64): BoundOpt {
+  match (cur) {
+    BoundOpt.None => {
+      return BoundOpt.At(val);
+    }
+    BoundOpt.At(prev) => {
+      return BoundOpt.At(max(prev, val));
+    }
+  }
+}
+
+function compute_leave_bounds(
+  cam_pos: Vec3,
+  a: Axes,
+  leave: LeavePt[],
+  group_count: i64,
+  mid: f64
+): SideBounds {
+  let left_b: BoundOpt = BoundOpt.None;
+  let right_b: BoundOpt = BoundOpt.None;
+  let sum_x: f64 = ZERO;
+  let cnt: i64 = 0;
+  let g_min: f64 = ZERO;
+  let g_max: f64 = ZERO;
+
+  for (const g of range(0, group_count)) {
+    sum_x = ZERO;
+    cnt = 0;
+    for (const i of range(0, leave.length)) {
+      if (leave[i].group_id != g) {
+        continue;
+      }
+      match (on_plane(cam_pos, a, leave[i].p)) {
+        PlanePoint.Behind => {
+          continue;
+        }
+        PlanePoint.Hit(px, py) => {
+          if (cnt == 0) {
+            g_min = px;
+            g_max = px;
+          } else {
+            g_min = min(g_min, px);
+            g_max = max(g_max, px);
+          }
+          sum_x = sum_x + px + ZERO * py;
+          cnt = cnt + 1;
+        }
+      }
+    }
+    if (cnt == 0) {
+      continue;
+    }
+    const avg_x: f64 = sum_x / to_f64(cnt);
+    if (avg_x > mid) {
+      right_b = min_bound(right_b, g_min);
+    } else {
+      left_b = max_bound(left_b, g_max);
+    }
+  }
+  return SideBounds { left: left_b, right: right_b };
+}
+
+function clamp_right(cx: f64, half_w: f64, b: BoundOpt): f64 {
+  match (b) {
+    BoundOpt.None => {
+      return cx;
+    }
+    BoundOpt.At(r) => {
+      return min(cx, r - half_w * (ONE + EDGE_PAD));
+    }
+  }
+}
+
+function clamp_left(cx: f64, half_w: f64, b: BoundOpt): f64 {
+  match (b) {
+    BoundOpt.None => {
+      return cx;
+    }
+    BoundOpt.At(l) => {
+      return max(cx, l + half_w * (ONE + EDGE_PAD));
+    }
+  }
+}
+
+function clamp_cx_by_bounds(cx: f64, half_w: f64, b: SideBounds): f64 {
+  return clamp_left(clamp_right(cx, half_w, b.right), half_w, b.left);
+}
+
+function held_tilt_cy(a: Axes, cx: f64, held: f64): f64 {
+  const ax: f64 = a.f.x + cx * a.r.x;
+  const az: f64 = a.f.z + cx * a.r.z;
+  const yw: f64 = atan2(ax, az);
+  const gx: f64 = sin(yw) * cos(held);
+  const gy: f64 = sin(held);
+  const gz: f64 = cos(yw) * cos(held);
+  const gu: f64 = gx * a.u.x + gy * a.u.y + gz * a.u.z;
+  const gf: f64 = gx * a.f.x + gy * a.f.y + gz * a.f.z;
+  return gu / gf;
+}
+
+function fit_camera(
+  cam: CamState,
+  keep: Vec3[],
+  leave: LeavePt[],
+  leave_groups: i64,
+  want: FitWant
+): FitResult {
+  const inside: f64 = ONE - 2.0 * want.side;
+  const most: f64 = tan(WIDEST_DEG * DEG_TO_RAD * HALF);
+  const min_t: f64 = tan(want.fov * DEG_TO_RAD * HALF);
+  const held: f64 = cam.tilt;
+
+  let yaw: f64 = middle_bearing(cam.pos, keep);
+  let tilt: f64 = held;
+  let half_w: f64 = ZERO;
+
+  let min_x: f64 = ZERO;
+  let max_x: f64 = ZERO;
+  let min_y: f64 = ZERO;
+  let max_y: f64 = ZERO;
+  let cy: f64 = ZERO;
+
+  for (const pass of range(0, PASSES)) {
+    const a: Axes = make_axes(yaw, tilt);
+    for (const i of range(0, keep.length)) {
+      match (on_plane(cam.pos, a, keep[i])) {
+        PlanePoint.Behind => {
+          return FitResult.BehindCamera;
+        }
+        PlanePoint.Hit(px, py) => {
+          if (i == 0) {
+            min_x = px;
+            max_x = px;
+            min_y = py;
+            max_y = py;
+          } else {
+            min_x = min(min_x, px);
+            max_x = max(max_x, px);
+            min_y = min(min_y, py);
+            max_y = max(max_y, py);
+          }
+        }
+      }
+    }
+
+    const mid: f64 = (min_x + max_x) * HALF;
+    const horiz_t: f64 = (max_x - min_x) / (2.0 * inside);
+    const vert_t: f64 = (max_y - min_y) / (2.0 * cam.aspect * (ONE - want.top - want.bottom));
+    half_w = max(min_t, max(horiz_t, vert_t));
+    if (half_w > most * (ONE + EPS)) {
+      return FitResult.TooWide((2.0 * atan(half_w)) / DEG_TO_RAD);
+    }
+
+    const bounds: SideBounds = compute_leave_bounds(cam.pos, a, leave, leave_groups, mid);
+    const cx_bounded: f64 = clamp_cx_by_bounds(mid, half_w, bounds);
+    const keep_lo: f64 = max_x - inside * half_w;
+    const keep_hi: f64 = min_x + inside * half_w;
+    if (pass == PASSES - 1 and (cx_bounded < keep_lo - EPS or cx_bounded > keep_hi + EPS)) {
+      return FitResult.Conflict;
+    }
+    const cx: f64 = min(max(cx_bounded, keep_lo), keep_hi);
+
+    const half_h: f64 = half_w * cam.aspect;
+    const lowest: f64 = min_y + half_h * (ONE - 2.0 * want.bottom);
+    const highest: f64 = max_y - half_h * (ONE - 2.0 * want.top);
+
+    match (want.feet) {
+      FeetSpec.HoldTilt => {
+        cy = held_tilt_cy(a, cx, held);
+      }
+      FeetSpec.AtFraction(frac) => {
+        cy = min_y + half_h * (ONE - 2.0 * frac);
+      }
+    }
+    cy = min(max(cy, highest), lowest);
+
+    const dx: f64 = a.f.x + cx * a.r.x + cy * a.u.x;
+    const dy: f64 = a.f.y + cx * a.r.y + cy * a.u.y;
+    const dz: f64 = a.f.z + cx * a.r.z + cy * a.u.z;
+    yaw = atan2(dx, dz);
+    tilt = atan2(dy, hypot2(dx, dz));
+  }
+
+  const final_yaw: f64 = cam.yaw + atan2(sin(yaw - cam.yaw), cos(yaw - cam.yaw));
+  const final_fov: f64 = (2.0 * atan(half_w)) / DEG_TO_RAD;
+  return FitResult.Ok(FitPose {
+    yaw: final_yaw,
+    tilt: tilt,
+    fov: final_fov
+  });
+}
+
+function check_keep_in(px: f64, py: f64, half_w: f64, half_h: f64, want: FitWant): i64 {
+  const u: f64 = HALF + px / (2.0 * half_w);
+  const v: f64 = HALF - py / (2.0 * half_h);
+  if (u < want.side - EPS or u > ONE - want.side + EPS or v < want.top - EPS or v > ONE - want.bottom + EPS) {
+    return 1;
+  }
+  return 0;
+}
+
+function check_leave_out(px: f64, py: f64, half_w: f64, half_h: f64): i64 {
+  const u: f64 = HALF + px / (2.0 * half_w);
+  const v: f64 = HALF - py / (2.0 * half_h);
+  if (u > ZERO and u < ONE and v > ZERO and v < ONE) {
+    return 1;
+  }
+  return 0;
+}
+
+function verify_pose(
+  cam_pos: Vec3,
+  aspect: f64,
+  pose: FitPose,
+  keep: Vec3[],
+  leave: LeavePt[],
+  want: FitWant
+): i64 {
+  const a: Axes = make_axes(pose.yaw, pose.tilt);
+  const half_w: f64 = tan(pose.fov * DEG_TO_RAD * HALF);
+  const half_h: f64 = half_w * aspect;
+  let violations: i64 = 0;
+
+  for (const i of range(0, keep.length)) {
+    match (on_plane(cam_pos, a, keep[i])) {
+      PlanePoint.Behind => {
+        violations = violations + 1;
+      }
+      PlanePoint.Hit(px, py) => {
+        violations = violations + check_keep_in(px, py, half_w, half_h, want);
+      }
+    }
+  }
+
+  for (const i of range(0, leave.length)) {
+    match (on_plane(cam_pos, a, leave[i].p)) {
+      PlanePoint.Behind => {
+        continue;
+      }
+      PlanePoint.Hit(px, py) => {
+        violations = violations + check_leave_out(px, py, half_w, half_h);
+      }
+    }
+  }
+  return violations;
+}
+
+function report_fit(
+  name: string,
+  cam: CamState,
+  keep: Vec3[],
+  leave: LeavePt[],
+  leave_groups: i64,
+  want: FitWant
+): void {
+  print(name + ": ");
+  match (fit_camera(cam, keep, leave, leave_groups, want)) {
+    FitResult.Ok(pose) => {
+      print("ok yaw=");
+      print(round_to_i64((pose.yaw / DEG_TO_RAD) * SCALE_THOUSAND));
+      print(" tilt=");
+      print(round_to_i64((pose.tilt / DEG_TO_RAD) * SCALE_THOUSAND));
+      print(" fov=");
+      print(round_to_i64(pose.fov * SCALE_THOUSAND));
+      print(" bad=");
+      print_line(verify_pose(cam.pos, cam.aspect, pose, keep, leave, want));
+    }
+    FitResult.BehindCamera => {
+      print_line("behind_camera");
+    }
+    FitResult.TooWide(deg) => {
+      print("too_wide deg=");
+      print_line(round_to_i64(deg));
+    }
+    FitResult.Conflict => {
+      print_line("conflict");
+    }
+  }
+}
+
+const cam: CamState = CamState {
+  pos: v3(0.0, 1.6, -8.0),
+  yaw: 0.0,
+  tilt: -0.05,
+  aspect: FRAME_H / FRAME_W
+};
+
+const want_hold: FitWant = FitWant {
+  fov: 35.0,
+  side: 0.08,
+  top: 0.06,
+  bottom: 0.07,
+  feet: FeetSpec.HoldTilt
+};
+
+const want_feet: FitWant = FitWant {
+  ...want_hold,
+  feet: FeetSpec.AtFraction(0.12)
+};
+
+// Case 1 & 2: Husband + tree centered, HoldTilt vs FeetSpec.AtFraction
+const keep_main: Vec3[] = [
+  v3(-1.2, 0.0, 1.5),
+  v3(-1.2, 2.1, 1.5),
+  v3(1.1, 0.0, 2.0),
+  v3(1.1, 2.4, 2.0)
+];
+const no_leave: LeavePt[] = [];
+
+report_fit("hold_tilt", cam, keep_main, no_leave, 0, want_hold);
+report_fit("feet_12pct", cam, keep_main, no_leave, 0, want_feet);
+
+// Case 3: Exclude parked truck on the right while keeping husband + tree inside
+const leave_truck: LeavePt[] = [
+  LeavePt { group_id: 0, p: v3(2.2, 0.0, 1.8) },
+  LeavePt { group_id: 0, p: v3(4.2, 1.9, 1.8) }
+];
+report_fit("exclude_truck", cam, keep_main, leave_truck, 1, want_feet);
+
+// Case 4: Subject standing behind the camera
+const keep_behind: Vec3[] = [
+  v3(0.0, 1.0, 2.0),
+  v3(0.0, 1.0, -12.0)
+];
+report_fit("behind", cam, keep_behind, no_leave, 0, want_hold);
+
+// Case 5: Subjects too wide for 88-degree lens
+const keep_wide: Vec3[] = [
+  v3(-12.0, 0.0, -7.0),
+  v3(12.0, 2.0, -7.0)
+];
+report_fit("too_wide", cam, keep_wide, no_leave, 0, want_hold);
+
+// Case 6: Conflict — left-out obstacle overlaps kept span
+const leave_conflict: LeavePt[] = [
+  LeavePt { group_id: 0, p: v3(0.5, 0.5, 1.6) },
+  LeavePt { group_id: 0, p: v3(0.8, 1.8, 1.6) }
+];
+report_fit("conflict", cam, keep_main, leave_conflict, 1, want_hold);

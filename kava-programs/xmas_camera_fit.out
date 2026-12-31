@@ -1,0 +1,6 @@
+hold_tilt: ok yaw=-456 tilt=-2865 fov=35000 bad=0
+feet_12pct: ok yaw=-458 tilt=-1874 fov=35000 bad=0
+exclude_truck: ok yaw=-5091 tilt=-1816 fov=35000 bad=0
+behind: behind_camera
+too_wide: too_wide deg=172
+conflict: conflict
