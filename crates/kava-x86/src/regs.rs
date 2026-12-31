@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use kava_lower::{ArrayParamId, ValueId, LocalId};
 use kava_vocab::Id;
 
@@ -11,6 +9,10 @@ impl FrameSlot {
     pub(crate) fn from_index(index: usize) -> Self {
         let bytes = u32::try_from((index + 1) * 8).expect("stack slot fits in u32");
         Self(bytes)
+    }
+
+    pub(crate) fn slot_index(self) -> usize {
+        (self.0 as usize) / 8 - 1
     }
 
     pub(crate) fn offset_bytes(self) -> u32 {
@@ -91,6 +93,16 @@ impl HomeReg {
     pub(crate) const fn low_bits(self) -> u8 {
         self.gpr().low_bits()
     }
+
+    pub(crate) const fn bit(self) -> u32 {
+        match self {
+            HomeReg::R12 => 1 << 0,
+            HomeReg::R13 => 1 << 1,
+            HomeReg::R14 => 1 << 2,
+            HomeReg::R8 => 1 << 3,
+            HomeReg::Rsi => 1 << 4,
+        }
+    }
 }
 
 /// Scratch registers untouched by arithmetic, f64 ops, and element indexing,
@@ -168,14 +180,18 @@ impl XmmReg {
     pub(crate) const fn low_bits(self) -> u8 {
         self.0 & 7
     }
+
+    pub(crate) const fn bit(self) -> u32 {
+        1u32 << self.0
+    }
 }
 
 /// Maps integer `FrameSlot`s to GPRs (`r12`..`r14`, `r8`, `rsi`) and `f64`
-/// `FrameSlot`s to XMM registers (`xmm1`..`xmm15`).
+/// `FrameSlot`s to XMM registers (`xmm1`..`xmm15`), indexed by dense `slot_index`.
 #[derive(Clone, Default, Debug)]
 pub(crate) struct RegAlloc {
-    homes: BTreeMap<FrameSlot, HomeReg>,
-    xmm_homes: BTreeMap<FrameSlot, XmmReg>,
+    homes: Vec<Option<HomeReg>>,
+    xmm_homes: Vec<Option<XmmReg>>,
     saved: Vec<HomeReg>,
 }
 
@@ -185,12 +201,12 @@ impl RegAlloc {
     }
 
     pub(crate) fn from_homes_and_xmm(
-        homes: BTreeMap<FrameSlot, HomeReg>,
-        xmm_homes: BTreeMap<FrameSlot, XmmReg>,
+        homes: Vec<Option<HomeReg>>,
+        xmm_homes: Vec<Option<XmmReg>>,
     ) -> Self {
         let mut saved = Vec::new();
         for reg in HomeReg::CALLEE_SAVED {
-            if homes.values().any(|&r| r == reg) {
+            if homes.contains(&Some(reg)) {
                 saved.push(reg);
             }
         }
@@ -202,11 +218,11 @@ impl RegAlloc {
     }
 
     pub(crate) fn home_of(&self, slot: FrameSlot) -> Option<HomeReg> {
-        self.homes.get(&slot).copied()
+        self.homes.get(slot.slot_index()).copied().flatten()
     }
 
     pub(crate) fn xmm_of(&self, slot: FrameSlot) -> Option<XmmReg> {
-        self.xmm_homes.get(&slot).copied()
+        self.xmm_homes.get(slot.slot_index()).copied().flatten()
     }
 
     pub(crate) fn used_regs(&self) -> &[HomeReg] {

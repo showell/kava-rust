@@ -5,22 +5,117 @@ use kava_vocab::{BinOp, F64Op, Id, PrimaryMap};
 use crate::ir::{Block, BlockId, Instr, Rhs, Term};
 use crate::regs::{FrameSlot, HoistReg};
 
+/// Dense bitset over `FrameSlot` indices (`64` slots per `u64` word) for fast
+/// CFG liveness fixpoints and interference-graph construction on large-record functions.
+#[derive(Clone, Eq, PartialEq, Debug)]
+pub(crate) struct SlotSet {
+    words: Vec<u64>,
+}
+
+impl SlotSet {
+    pub(crate) fn new(slot_count: usize) -> Self {
+        Self {
+            words: vec![0u64; slot_count.div_ceil(64)],
+        }
+    }
+
+    pub(crate) fn insert(&mut self, slot: FrameSlot) -> bool {
+        let idx = slot.slot_index();
+        let word = &mut self.words[idx / 64];
+        let mask = 1u64 << (idx % 64);
+        let was_set = (*word & mask) != 0;
+        *word |= mask;
+        !was_set
+    }
+
+    pub(crate) fn remove(&mut self, slot: FrameSlot) -> bool {
+        let idx = slot.slot_index();
+        let word = &mut self.words[idx / 64];
+        let mask = 1u64 << (idx % 64);
+        let was_set = (*word & mask) != 0;
+        *word &= !mask;
+        was_set
+    }
+
+    pub(crate) fn contains(&self, slot: FrameSlot) -> bool {
+        let idx = slot.slot_index();
+        self.words
+            .get(idx / 64)
+            .is_some_and(|&w| (w & (1u64 << (idx % 64))) != 0)
+    }
+
+    pub(crate) fn union_with(&mut self, other: &SlotSet) -> bool {
+        let mut changed = false;
+        for (dst, &src) in self.words.iter_mut().zip(&other.words) {
+            let next = *dst | src;
+            if next != *dst {
+                *dst = next;
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Computes `self = uses | (out & !defs)`, returning whether `self` changed.
+    fn assign_live_in(&mut self, uses: &SlotSet, out: &SlotSet, defs: &SlotSet) -> bool {
+        let mut changed = false;
+        for (dst, ((&u, &o), &d)) in self
+            .words
+            .iter_mut()
+            .zip(uses.words.iter().zip(&out.words).zip(&defs.words))
+        {
+            let next = u | (o & !d);
+            if next != *dst {
+                *dst = next;
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    pub(crate) fn for_each(&self, mut f: impl FnMut(FrameSlot)) {
+        for (wi, &word) in self.words.iter().enumerate() {
+            let mut w = word;
+            while w != 0 {
+                let bit = w.trailing_zeros() as usize;
+                f(FrameSlot::from_index(wi * 64 + bit));
+                w &= w - 1;
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.words.iter().all(|&w| w == 0)
+    }
+}
+
 /// Pure analysis facts collected over a function's basic-block CFG before any
 /// optimization or register-allocation algorithm runs.
 pub(crate) struct CfgFacts {
-    pub(crate) live_out: Vec<BTreeSet<FrameSlot>>,
-    pub(crate) slot_scores: BTreeMap<FrameSlot, u64>,
-    pub(crate) interference: BTreeMap<FrameSlot, BTreeSet<FrameSlot>>,
-    pub(crate) live_across_clobber: BTreeSet<FrameSlot>,
-    pub(crate) live_across_call: BTreeSet<FrameSlot>,
-    pub(crate) live_across_xmm1: BTreeSet<FrameSlot>,
-    pub(crate) prefer_same: BTreeMap<FrameSlot, BTreeMap<FrameSlot, u64>>,
-    pub(crate) avoid_same: BTreeMap<FrameSlot, BTreeMap<FrameSlot, u64>>,
+    pub(crate) slot_count: usize,
+    pub(crate) slot_scores: Vec<u64>,
+    pub(crate) interference: Vec<SlotSet>,
+    pub(crate) live_across_clobber: SlotSet,
+    pub(crate) live_across_call: SlotSet,
+    pub(crate) live_across_xmm1: SlotSet,
+    pub(crate) prefer_same: Vec<Vec<(FrameSlot, u64)>>,
+    pub(crate) avoid_same: Vec<Vec<(FrameSlot, u64)>>,
     pub(crate) hoisted_regs: BTreeSet<HoistReg>,
 }
 
+fn add_directed_weight(entries: &mut Vec<(FrameSlot, u64)>, other: FrameSlot, weight: u64) {
+    for (slot, w) in entries.iter_mut() {
+        if *slot == other {
+            *w = w.saturating_add(weight);
+            return;
+        }
+    }
+    entries.push((other, weight));
+}
+
 fn add_pair_weight(
-    table: &mut BTreeMap<FrameSlot, BTreeMap<FrameSlot, u64>>,
+    table: &mut [Vec<(FrameSlot, u64)>],
     a: FrameSlot,
     b: FrameSlot,
     weight: u64,
@@ -28,10 +123,26 @@ fn add_pair_weight(
     if a == b {
         return;
     }
-    let e = table.entry(a).or_default().entry(b).or_insert(0);
-    *e = e.saturating_add(weight);
-    let e = table.entry(b).or_default().entry(a).or_insert(0);
-    *e = e.saturating_add(weight);
+    add_directed_weight(&mut table[a.slot_index()], b, weight);
+    add_directed_weight(&mut table[b.slot_index()], a, weight);
+}
+
+fn count_slots(blocks: &PrimaryMap<BlockId, Block>, param_slots: &[FrameSlot]) -> usize {
+    let mut max_plus_one: usize = 0;
+    for &p in param_slots {
+        max_plus_one = max_plus_one.max(p.slot_index() + 1);
+    }
+    for (_, block) in blocks.iter() {
+        for instr in &block.instrs {
+            visit_instr_slots(instr, |s, _| {
+                max_plus_one = max_plus_one.max(s.slot_index() + 1);
+            });
+        }
+        visit_term_uses(&block.term, |s| {
+            max_plus_one = max_plus_one.max(s.slot_index() + 1);
+        });
+    }
+    max_plus_one
 }
 
 /// Computes block successors from a terminator.
@@ -111,13 +222,22 @@ fn compute_loop_weights(blocks: &PrimaryMap<BlockId, Block>) -> Vec<u64> {
     weights
 }
 
-/// Computes backward liveness (`live_in[b]`, `live_out[b]`) over the CFG.
+/// Computes backward liveness (`live_in[b]`, `live_out[b]`) over the CFG using
+/// dense `SlotSet` bitsets.
 pub(crate) fn compute_liveness(
     blocks: &PrimaryMap<BlockId, Block>,
-) -> (Vec<BTreeSet<FrameSlot>>, Vec<BTreeSet<FrameSlot>>) {
+) -> (Vec<SlotSet>, Vec<SlotSet>) {
+    let slot_count = count_slots(blocks, &[]);
+    compute_liveness_with_slots(blocks, slot_count)
+}
+
+fn compute_liveness_with_slots(
+    blocks: &PrimaryMap<BlockId, Block>,
+    slot_count: usize,
+) -> (Vec<SlotSet>, Vec<SlotSet>) {
     let n = blocks.len();
-    let mut uses: Vec<BTreeSet<FrameSlot>> = vec![BTreeSet::new(); n];
-    let mut defs: Vec<BTreeSet<FrameSlot>> = vec![BTreeSet::new(); n];
+    let mut uses: Vec<SlotSet> = (0..n).map(|_| SlotSet::new(slot_count)).collect();
+    let mut defs: Vec<SlotSet> = (0..n).map(|_| SlotSet::new(slot_count)).collect();
     for (id, block) in blocks.iter() {
         let u = &mut uses[id.index()];
         let d = &mut defs[id.index()];
@@ -125,40 +245,41 @@ pub(crate) fn compute_liveness(
             visit_instr_slots(instr, |s, is_def| {
                 if is_def {
                     d.insert(s);
-                } else if !d.contains(&s) {
+                } else if !d.contains(s) {
                     u.insert(s);
                 }
             });
         }
         visit_term_uses(&block.term, |s| {
-            if !d.contains(&s) {
+            if !d.contains(s) {
                 u.insert(s);
             }
         });
     }
 
-    let mut live_in: Vec<BTreeSet<FrameSlot>> = vec![BTreeSet::new(); n];
-    let mut live_out: Vec<BTreeSet<FrameSlot>> = vec![BTreeSet::new(); n];
+    let mut live_in: Vec<SlotSet> = (0..n).map(|_| SlotSet::new(slot_count)).collect();
+    let mut live_out: Vec<SlotSet> = (0..n).map(|_| SlotSet::new(slot_count)).collect();
     let mut changed = true;
     while changed {
         changed = false;
         for idx in (0..n).rev() {
-            let block = blocks.get(BlockId::from_index(idx));
-            let mut new_out = BTreeSet::new();
-            for succ in successors(&block.term) {
-                for &s in &live_in[succ.index()] {
-                    new_out.insert(s);
+            let block_id = BlockId::from_index(idx);
+            let block = blocks.get(block_id);
+            let succs = successors(&block.term);
+            let mut out_changed = false;
+            for succ in succs {
+                if succ == block_id {
+                    // Self-loop: borrow split via clone of own live_in.
+                    let own = live_in[idx].clone();
+                    if live_out[idx].union_with(&own) {
+                        out_changed = true;
+                    }
+                } else if live_out[idx].union_with(&live_in[succ.index()]) {
+                    out_changed = true;
                 }
             }
-            let mut new_in = uses[idx].clone();
-            for &s in &new_out {
-                if !defs[idx].contains(&s) {
-                    new_in.insert(s);
-                }
-            }
-            if new_out != live_out[idx] || new_in != live_in[idx] {
-                live_out[idx] = new_out;
-                live_in[idx] = new_in;
+            let in_changed = live_in[idx].assign_live_in(&uses[idx], &live_out[idx], &defs[idx]);
+            if out_changed || in_changed {
                 changed = true;
             }
         }
@@ -220,15 +341,16 @@ pub(crate) fn collect_facts(
     blocks: &PrimaryMap<BlockId, Block>,
     param_slots: &[FrameSlot],
 ) -> CfgFacts {
+    let slot_count = count_slots(blocks, param_slots);
     let loop_weights = compute_loop_weights(blocks);
-    let (live_in, live_out) = compute_liveness(blocks);
-    let mut slot_scores: BTreeMap<FrameSlot, u64> = BTreeMap::new();
-    let mut interference: BTreeMap<FrameSlot, BTreeSet<FrameSlot>> = BTreeMap::new();
-    let mut live_across_clobber: BTreeSet<FrameSlot> = BTreeSet::new();
-    let mut live_across_call: BTreeSet<FrameSlot> = BTreeSet::new();
-    let mut live_across_xmm1: BTreeSet<FrameSlot> = BTreeSet::new();
-    let mut prefer_same: BTreeMap<FrameSlot, BTreeMap<FrameSlot, u64>> = BTreeMap::new();
-    let mut avoid_same: BTreeMap<FrameSlot, BTreeMap<FrameSlot, u64>> = BTreeMap::new();
+    let (live_in, live_out) = compute_liveness_with_slots(blocks, slot_count);
+    let mut slot_scores: Vec<u64> = vec![0u64; slot_count];
+    let mut interference: Vec<SlotSet> = (0..slot_count).map(|_| SlotSet::new(slot_count)).collect();
+    let mut live_across_clobber = SlotSet::new(slot_count);
+    let mut live_across_call = SlotSet::new(slot_count);
+    let mut live_across_xmm1 = SlotSet::new(slot_count);
+    let mut prefer_same: Vec<Vec<(FrameSlot, u64)>> = vec![Vec::new(); slot_count];
+    let mut avoid_same: Vec<Vec<(FrameSlot, u64)>> = vec![Vec::new(); slot_count];
     let mut hoisted_regs: BTreeSet<HoistReg> = BTreeSet::new();
 
     for (id, block) in blocks.iter() {
@@ -310,12 +432,12 @@ pub(crate) fn collect_facts(
                 | Instr::Stroke { .. } => {}
             }
             visit_instr_slots(instr, |s, _is_def| {
-                let e = slot_scores.entry(s).or_insert(0);
+                let e = &mut slot_scores[s.slot_index()];
                 *e = e.saturating_add(w);
             });
         }
         visit_term_uses(&block.term, |s| {
-            let e = slot_scores.entry(s).or_insert(0);
+            let e = &mut slot_scores[s.slot_index()];
             *e = e.saturating_add(w);
         });
 
@@ -323,9 +445,11 @@ pub(crate) fn collect_facts(
         visit_term_uses(&block.term, |s| {
             live.insert(s);
         });
+        let mut defs = Vec::new();
+        let mut uses = Vec::new();
         for instr in block.instrs.iter().rev() {
-            let mut defs = Vec::new();
-            let mut uses = Vec::new();
+            defs.clear();
+            uses.clear();
             visit_instr_slots(instr, |s, is_def| {
                 if is_def {
                     defs.push(s);
@@ -336,38 +460,26 @@ pub(crate) fn collect_facts(
             // Every def interferes with every live slot AND every sibling def
             // (including dead defs, whose write still clobbers its home reg).
             for (i, &d) in defs.iter().enumerate() {
-                for &l in &live {
-                    if l != d {
-                        interference.entry(d).or_default().insert(l);
-                        interference.entry(l).or_default().insert(d);
-                    }
-                }
+                interference[d.slot_index()].union_with(&live);
                 for &other_d in &defs[i + 1..] {
                     if other_d != d {
-                        interference.entry(d).or_default().insert(other_d);
-                        interference.entry(other_d).or_default().insert(d);
+                        interference[d.slot_index()].insert(other_d);
                     }
                 }
             }
             for &d in &defs {
-                live.remove(&d);
+                live.remove(d);
             }
             if matches!(instr, Instr::Call { .. } | Instr::CallMulti { .. }) {
-                for &l in &live {
-                    live_across_call.insert(l);
-                }
+                live_across_call.union_with(&live);
             }
             if matches!(instr, Instr::RoundToI64 { .. }) {
-                for &l in &live {
-                    live_across_xmm1.insert(l);
-                }
+                live_across_xmm1.union_with(&live);
             }
             if clobbers_caller_saved(instr) {
-                for &l in &live {
-                    live_across_clobber.insert(l);
-                }
-                // `Expect` and `InitArray` read their operands after clobbering
-                // caller-saved scratch registers (write literal / bump alloc).
+                live_across_clobber.union_with(&live);
+                // `Expect`, `InitArray`, and `Line` read their operands after
+                // clobbering caller-saved scratch registers.
                 if matches!(
                     instr,
                     Instr::Expect { .. } | Instr::InitArray { .. } | Instr::Line { .. }
@@ -377,7 +489,7 @@ pub(crate) fn collect_facts(
                     }
                 }
             }
-            for u in uses {
+            for &u in &uses {
                 live.insert(u);
             }
         }
@@ -386,18 +498,23 @@ pub(crate) fn collect_facts(
     if !param_slots.is_empty() && !live_in.is_empty() {
         let mut live = live_in[0].clone();
         for &p in param_slots.iter().rev() {
-            for &l in &live {
-                if l != p {
-                    interference.entry(p).or_default().insert(l);
-                    interference.entry(l).or_default().insert(p);
-                }
-            }
-            live.remove(&p);
+            interference[p.slot_index()].union_with(&live);
+            live.remove(p);
         }
     }
 
+    // Remove self-loops and symmetrize interference edges once across all slots.
+    for d_idx in 0..slot_count {
+        let d = FrameSlot::from_index(d_idx);
+        interference[d_idx].remove(d);
+        let row = interference[d_idx].clone();
+        row.for_each(|other| {
+            interference[other.slot_index()].insert(d);
+        });
+    }
+
     CfgFacts {
-        live_out,
+        slot_count,
         slot_scores,
         interference,
         live_across_clobber,
@@ -440,10 +557,10 @@ mod tests {
             term: Term::Return(None),
         });
         let (live_in, live_out) = compute_liveness(&blocks);
-        assert!(live_in[b1.index()].contains(&s0));
-        assert!(live_in[b1.index()].contains(&s1));
-        assert!(live_out[b0.index()].contains(&s0));
-        assert!(live_out[b1.index()].contains(&s1));
+        assert!(live_in[b1.index()].contains(s0));
+        assert!(live_in[b1.index()].contains(s1));
+        assert!(live_out[b0.index()].contains(s0));
+        assert!(live_out[b1.index()].contains(s1));
         assert!(live_in[b2.index()].is_empty());
 
         let weights = compute_loop_weights(&blocks);
@@ -467,8 +584,8 @@ mod tests {
             term: Term::Return(None),
         });
         let facts = collect_facts(&blocks, &[p0, p1]);
-        assert!(facts.interference.get(&p0).is_some_and(|s| s.contains(&p1)));
-        assert!(facts.interference.get(&p1).is_some_and(|s| s.contains(&p0)));
+        assert!(facts.interference[p0.slot_index()].contains(p1));
+        assert!(facts.interference[p1.slot_index()].contains(p0));
     }
 
     #[test]
@@ -490,12 +607,12 @@ mod tests {
             term: Term::ReturnMulti(vec![keep, d1]),
         });
         let facts = collect_facts(&blocks, &[]);
-        assert!(facts.interference.get(&d0).is_some_and(|s| s.contains(&d1)));
-        assert!(facts.interference.get(&d0).is_some_and(|s| s.contains(&keep)));
-        assert!(facts.interference.get(&d1).is_some_and(|s| s.contains(&keep)));
-        assert!(facts.live_across_call.contains(&keep));
-        assert!(!facts.live_across_call.contains(&d0));
-        assert!(!facts.live_across_call.contains(&d1));
+        assert!(facts.interference[d0.slot_index()].contains(d1));
+        assert!(facts.interference[d0.slot_index()].contains(keep));
+        assert!(facts.interference[d1.slot_index()].contains(keep));
+        assert!(facts.live_across_call.contains(keep));
+        assert!(!facts.live_across_call.contains(d0));
+        assert!(!facts.live_across_call.contains(d1));
     }
 
     #[test]
@@ -528,6 +645,39 @@ mod tests {
         let weights = compute_loop_weights(&blocks);
         assert_eq!(weights[header.index()], 10);
         let facts = collect_facts(&blocks, &[]);
-        assert!(facts.slot_scores[&s0] < 10_000);
+        assert!(facts.slot_scores[s0.slot_index()] < 10_000);
+    }
+
+    #[test]
+    fn slot_set_handles_multi_word_boundaries_and_self_loops() {
+        let s0 = FrameSlot::from_index(0);
+        let s63 = FrameSlot::from_index(63);
+        let s64 = FrameSlot::from_index(64);
+        let s130 = FrameSlot::from_index(130);
+        let mut blocks = PrimaryMap::new();
+        blocks.push(Block {
+            instrs: vec![
+                Instr::Copy { dst: s64, src: s0 },
+                Instr::Copy { dst: s130, src: s63 },
+            ],
+            term: Term::Branch {
+                rel: Relation::Less,
+                ty: kava_vocab::ScalarType::Int(kava_vocab::IntegerType::I64),
+                lhs: s64,
+                rhs: Rhs::Slot(s130),
+                then_block: BlockId::from_index(0),
+                else_block: BlockId::from_index(1),
+            },
+        });
+        blocks.push(Block {
+            instrs: vec![],
+            term: Term::Return(Some(s130)),
+        });
+        let facts = collect_facts(&blocks, &[s0, s63]);
+        assert!(facts.interference[s64.slot_index()].contains(s63));
+        assert!(facts.interference[s63.slot_index()].contains(s64));
+        assert!(facts.interference[s130.slot_index()].contains(s64));
+        assert!(facts.interference[s64.slot_index()].contains(s130));
+        assert!(!facts.interference[s64.slot_index()].contains(s64));
     }
 }

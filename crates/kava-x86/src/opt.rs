@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use kava_vocab::{Id, PrimaryMap};
 
-use crate::facts::{collect_facts, visit_instr_slots, visit_term_uses};
+use crate::facts::{collect_facts, compute_liveness, visit_instr_slots, visit_term_uses, SlotSet};
 use crate::ir::{Block, BlockId, Func, Instr, Rhs};
 use crate::regs::{FrameSlot, HoistReg, HomeReg, RegAlloc, XmmReg};
 
@@ -98,9 +98,9 @@ pub(crate) fn optimize_blocks(blocks: &mut PrimaryMap<BlockId, Block>) {
     }
 
     // Pass 2: backward dead-def elimination and single-use destination fusion.
-    let facts = collect_facts(blocks, &[]);
+    let (_live_in, live_out) = compute_liveness(blocks);
     for idx in 0..blocks.len() {
-        let mut live = facts.live_out[idx].clone();
+        let mut live = live_out[idx].clone();
         let block = blocks.get_mut(BlockId::from_index(idx));
         visit_term_uses(&block.term, |s| {
             live.insert(s);
@@ -111,16 +111,16 @@ pub(crate) fn optimize_blocks(blocks: &mut PrimaryMap<BlockId, Block>) {
         while i > 0 {
             let instr = &old[i - 1];
             if let Instr::Copy { dst, src } = *instr {
-                if !live.contains(&dst) {
+                if !live.contains(dst) {
                     i -= 1;
                     continue;
                 }
                 // Fuse `Producer { dst: tmp }; Copy { dst, src: tmp }` when `tmp`
                 // is dead after the copy -> `Producer { dst }`.
-                if i >= 2 && old[i - 2].dst() == Some(src) && !live.contains(&src) {
+                if i >= 2 && old[i - 2].dst() == Some(src) && !live.contains(src) {
                     let mut fused = old[i - 2].clone();
                     if fused.set_dst(dst) {
-                        live.remove(&dst);
+                        live.remove(dst);
                         visit_instr_slots(&fused, |s, is_def| {
                             if !is_def {
                                 live.insert(s);
@@ -141,7 +141,7 @@ pub(crate) fn optimize_blocks(blocks: &mut PrimaryMap<BlockId, Block>) {
                 let mut new_dsts = Vec::with_capacity(dsts.len());
                 for &d_opt in dsts {
                     if let Some(d) = d_opt {
-                        if live.remove(&d) {
+                        if live.remove(d) {
                             new_dsts.push(Some(d));
                         } else {
                             new_dsts.push(None);
@@ -162,7 +162,7 @@ pub(crate) fn optimize_blocks(blocks: &mut PrimaryMap<BlockId, Block>) {
                 continue;
             }
             if let Some(dst) = instr.dst() {
-                if !live.contains(&dst) {
+                if !live.contains(dst) {
                     if instr.is_pure() {
                         i -= 1;
                         continue;
@@ -181,7 +181,7 @@ pub(crate) fn optimize_blocks(blocks: &mut PrimaryMap<BlockId, Block>) {
                 }
             }
             if let Some(dst) = instr.dst() {
-                live.remove(&dst);
+                live.remove(dst);
             }
             visit_instr_slots(instr, |s, is_def| {
                 if !is_def {
@@ -197,34 +197,33 @@ pub(crate) fn optimize_blocks(blocks: &mut PrimaryMap<BlockId, Block>) {
 }
 
 fn pick_best_reg<R: Copy + Eq>(
-    slot: FrameSlot,
     candidates: &[R],
-    neighbors: Option<&std::collections::BTreeSet<FrameSlot>>,
-    assigned: &BTreeMap<FrameSlot, R>,
-    prefer_same: &BTreeMap<FrameSlot, BTreeMap<FrameSlot, u64>>,
-    avoid_same: &BTreeMap<FrameSlot, BTreeMap<FrameSlot, u64>>,
+    reg_bit: impl Fn(R) -> u32,
+    neighbors: &SlotSet,
+    assigned: &[Option<R>],
+    prefs: &[(FrameSlot, u64)],
+    avoids: &[(FrameSlot, u64)],
 ) -> Option<R> {
-    let prefs = prefer_same.get(&slot);
-    let avoids = avoid_same.get(&slot);
+    let mut used_mask: u32 = 0;
+    neighbors.for_each(|n| {
+        if let Some(r) = assigned[n.slot_index()] {
+            used_mask |= reg_bit(r);
+        }
+    });
     let mut best: Option<(i128, R)> = None;
     for &reg in candidates {
-        let conflict = neighbors.is_some_and(|ns| ns.iter().any(|n| assigned.get(n) == Some(&reg)));
-        if conflict {
+        if (used_mask & reg_bit(reg)) != 0 {
             continue;
         }
         let mut score: i128 = 0;
-        if let Some(ps) = prefs {
-            for (&other, &w) in ps {
-                if assigned.get(&other) == Some(&reg) {
-                    score += i128::from(w);
-                }
+        for &(other, w) in prefs {
+            if assigned[other.slot_index()] == Some(reg) {
+                score += i128::from(w);
             }
         }
-        if let Some(av) = avoids {
-            for (&other, &w) in av {
-                if assigned.get(&other) == Some(&reg) {
-                    score -= 2 * i128::from(w);
-                }
+        for &(other, w) in avoids {
+            if assigned[other.slot_index()] == Some(reg) {
+                score -= 2 * i128::from(w);
             }
         }
         if best.is_none_or(|(best_score, _)| score > best_score) {
@@ -244,8 +243,15 @@ pub(crate) fn allocate_func(func: &Func) -> RegAlloc {
 
     let mut ranked: Vec<(FrameSlot, u64)> = facts
         .slot_scores
-        .into_iter()
-        .filter(|(s, score)| *score > 0 && !func.array_param_slots.contains(s))
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &score)| {
+            if score == 0 {
+                return None;
+            }
+            let s = FrameSlot::from_index(i);
+            (!func.array_param_slots.contains(&s)).then_some((s, score))
+        })
         .collect();
     ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
 
@@ -254,32 +260,35 @@ pub(crate) fn allocate_func(func: &Func) -> RegAlloc {
         caller_pool.push(HomeReg::Rsi);
     }
 
-    let mut homes: BTreeMap<FrameSlot, HomeReg> = BTreeMap::new();
-    let mut xmm_homes: BTreeMap<FrameSlot, XmmReg> = BTreeMap::new();
+    let mut homes: Vec<Option<HomeReg>> = vec![None; facts.slot_count];
+    let mut xmm_homes: Vec<Option<XmmReg>> = vec![None; facts.slot_count];
     for (slot, _) in ranked {
-        let neighbors = facts.interference.get(&slot);
+        let s_idx = slot.slot_index();
+        let neighbors = &facts.interference[s_idx];
+        let prefs = &facts.prefer_same[s_idx];
+        let avoids = &facts.avoid_same[s_idx];
         if func.f64_slots.contains(&slot) {
-            if facts.live_across_call.contains(&slot) {
+            if facts.live_across_call.contains(slot) {
                 continue;
             }
-            let xmm_candidates = if facts.live_across_xmm1.contains(&slot) {
+            let xmm_candidates = if facts.live_across_xmm1.contains(slot) {
                 &XmmReg::ALL[..14]
             } else {
                 &XmmReg::ALL[..]
             };
             if let Some(reg) = pick_best_reg(
-                slot,
                 xmm_candidates,
+                XmmReg::bit,
                 neighbors,
                 &xmm_homes,
-                &facts.prefer_same,
-                &facts.avoid_same,
+                prefs,
+                avoids,
             ) {
-                xmm_homes.insert(slot, reg);
+                xmm_homes[s_idx] = Some(reg);
             }
             continue;
         }
-        let crosses = facts.live_across_clobber.contains(&slot);
+        let crosses = facts.live_across_clobber.contains(slot);
         // Prefer caller-saved regs for short-lived non-crossing temps so
         // callee-saved r12..r14 stay available for values that cross calls.
         let candidates: Vec<HomeReg> = if crosses {
@@ -290,14 +299,14 @@ pub(crate) fn allocate_func(func: &Func) -> RegAlloc {
             v
         };
         if let Some(reg) = pick_best_reg(
-            slot,
             &candidates,
+            HomeReg::bit,
             neighbors,
             &homes,
-            &facts.prefer_same,
-            &facts.avoid_same,
+            prefs,
+            avoids,
         ) {
-            homes.insert(slot, reg);
+            homes[s_idx] = Some(reg);
         }
     }
     RegAlloc::from_homes_and_xmm(homes, xmm_homes)
