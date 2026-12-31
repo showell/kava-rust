@@ -73,6 +73,7 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
     let push_label = buf.new_label();
     let trap_labels: Vec<usize> = Trap::ALL.iter().map(|_| buf.new_label()).collect();
     let mut ctx = EmitCtx {
+        enum_tables: &program.enum_tables,
         global_count: program.global_count,
         func_labels: &func_labels,
         print_signed,

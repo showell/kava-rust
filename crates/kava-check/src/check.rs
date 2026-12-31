@@ -1,14 +1,15 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use kava_parse as parse;
-use kava_vocab::{PrimaryMap, ScalarType};
+use kava_vocab::PrimaryMap;
 
 use crate::env::{
-    ensure_fresh_name, is_reserved_name, ArrayInfo, Frame, FuncSig, Mutability, ParamType, VarInfo,
+    ensure_fresh_name, is_reserved_name, ArrayInfo, ExprEnv, Frame, FuncSig, Mutability, ParamType,
+    VarInfo,
 };
 use crate::ir::{
-    ArrayGlobalId, ArrayParamId, ArrayRef, CheckedProgram, FuncDef, FuncId, GlobalId, LocalId,
-    ParamSlot, Var,
+    ArrayGlobalId, ArrayParamId, ArrayRef, CheckedProgram, EnumDef, EnumId, FuncDef, FuncId,
+    GlobalId, LocalId, ParamSlot, ValueType, Var,
 };
 use crate::refusal::Refusal;
 use crate::stmt::{always_returns, CheckCtx, LetTracker};
@@ -27,9 +28,11 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
         None => (program, 0),
     };
 
+    let mut enum_defs: PrimaryMap<EnumId, EnumDef> = PrimaryMap::new();
+    let mut enum_names: BTreeMap<String, EnumId> = BTreeMap::new();
     let mut func_table: PrimaryMap<FuncId, ()> = PrimaryMap::new();
     let mut func_names: BTreeMap<String, FuncSig> = BTreeMap::new();
-    let mut global_table: PrimaryMap<GlobalId, ScalarType> = PrimaryMap::new();
+    let mut global_table: PrimaryMap<GlobalId, ValueType> = PrimaryMap::new();
     let mut array_table: PrimaryMap<ArrayGlobalId, ()> = PrimaryMap::new();
     let mut global_vars: BTreeMap<String, VarInfo> = BTreeMap::new();
     let mut global_arrays: BTreeMap<String, ArrayInfo> = BTreeMap::new();
@@ -40,9 +43,52 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
     for (item_idx, item) in program.items.iter().enumerate() {
         let is_lib = item_idx < lib_count;
         match item {
+            parse::TopItem::Enum(e) => {
+                if enum_names.contains_key(&e.name) {
+                    return Err(Refusal::DuplicateEnum {
+                        name: e.name.clone(),
+                        at: e.name_at,
+                    });
+                }
+                if func_names.contains_key(&e.name)
+                    || global_vars.contains_key(&e.name)
+                    || global_arrays.contains_key(&e.name)
+                    || (!is_lib && is_reserved_name(&e.name))
+                {
+                    return Err(Refusal::DuplicateName {
+                        name: e.name.clone(),
+                        at: e.name_at,
+                    });
+                }
+                if e.variants.len() > 256 {
+                    return Err(Refusal::TooManyVariants {
+                        enum_name: e.name.clone(),
+                        at: e.name_at,
+                    });
+                }
+                let mut seen = BTreeSet::new();
+                let mut variants = Vec::with_capacity(e.variants.len());
+                for (vname, vat) in &e.variants {
+                    if !seen.insert(vname.as_str()) {
+                        return Err(Refusal::DuplicateVariant {
+                            enum_name: e.name.clone(),
+                            variant: vname.clone(),
+                            at: *vat,
+                        });
+                    }
+                    variants.push(vname.clone());
+                }
+                let id = enum_defs.push(EnumDef {
+                    name: e.name.clone(),
+                    variants,
+                });
+                enum_names.insert(e.name.clone(), id);
+            }
             parse::TopItem::Stmt(stmt) => {
                 let mut ctx = CheckCtx {
                     funcs: &func_names,
+                    enums: &enum_names,
+                    enum_defs: &enum_defs,
                     frame: Frame::Global(&mut global_table),
                     vars: &mut global_vars,
                     array_table: &mut array_table,
@@ -62,7 +108,8 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                         at: f.name_at,
                     });
                 }
-                if global_vars.contains_key(&f.name)
+                if enum_names.contains_key(&f.name)
+                    || global_vars.contains_key(&f.name)
                     || global_arrays.contains_key(&f.name)
                     || (!is_lib && is_reserved_name(&f.name))
                 {
@@ -71,42 +118,60 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                         at: f.name_at,
                     });
                 }
-                let id = func_table.push(());
-                let ret_ty = match f.ret_ty {
-                    parse::ReturnType::Scalar(t) => Some(t),
+                let resolve_env = ExprEnv {
+                    funcs: &func_names,
+                    enums: &enum_names,
+                    enum_defs: &enum_defs,
+                    vars: &global_vars,
+                    arrays: &global_arrays,
+                };
+                let ret_ty = match &f.ret_ty {
+                    parse::ReturnType::Value(t) => Some(resolve_env.resolve_type(t)?),
                     parse::ReturnType::Void => None,
                 };
-                let params = f
-                    .params
-                    .iter()
-                    .map(|p| match p.ty {
-                        parse::TypeSpec::Scalar(t) => ParamType::Scalar(t),
-                        parse::TypeSpec::Array(t) => ParamType::Array(t),
-                    })
-                    .collect();
-                func_names.insert(f.name.clone(), FuncSig { id, params, ret_ty });
+                let mut params = Vec::with_capacity(f.params.len());
+                for p in &f.params {
+                    match &p.ty {
+                        parse::TypeSpec::Single(t) => {
+                            params.push(ParamType::Scalar(resolve_env.resolve_type(t)?));
+                        }
+                        parse::TypeSpec::Array(t) => {
+                            params.push(ParamType::Array(resolve_env.resolve_type(t)?));
+                        }
+                    }
+                }
+                let id = func_table.push(());
+                func_names.insert(
+                    f.name.clone(),
+                    FuncSig {
+                        id,
+                        params: params.clone(),
+                        ret_ty,
+                    },
+                );
 
                 let global_consts: BTreeMap<String, VarInfo> = global_vars
                     .iter()
                     .filter(|(_, info)| info.mutability == Mutability::Const)
                     .map(|(k, v)| (k.clone(), *v))
                     .collect();
-                let mut locals: PrimaryMap<LocalId, ScalarType> = PrimaryMap::new();
+                let mut locals: PrimaryMap<LocalId, ValueType> = PrimaryMap::new();
                 let mut array_params_map: PrimaryMap<ArrayParamId, ()> = PrimaryMap::new();
                 let mut local_vars: BTreeMap<String, VarInfo> = global_consts;
                 let mut func_arrays = global_arrays.clone();
                 let mut param_slots = Vec::with_capacity(f.params.len());
-                for p in &f.params {
+                for (p, &param_ty) in f.params.iter().zip(&params) {
                     ensure_fresh_name(
                         &p.name,
                         p.at,
                         &local_vars,
                         &func_arrays,
                         &func_names,
+                        &enum_names,
                         is_lib,
                     )?;
-                    match p.ty {
-                        parse::TypeSpec::Scalar(ty) => {
+                    match param_ty {
+                        ParamType::Scalar(ty) => {
                             let id = locals.push(ty);
                             param_slots.push(ParamSlot::Scalar(id));
                             local_vars.insert(
@@ -118,7 +183,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                                 },
                             );
                         }
-                        parse::TypeSpec::Array(elem_ty) => {
+                        ParamType::Array(elem_ty) => {
                             let id = array_params_map.push(());
                             param_slots.push(ParamSlot::Array(id));
                             func_arrays.insert(
@@ -134,6 +199,8 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
                 let mut func_tracker = LetTracker::new();
                 let mut ctx = CheckCtx {
                     funcs: &func_names,
+                    enums: &enum_names,
+                    enum_defs: &enum_defs,
                     frame: Frame::Local(&mut locals),
                     vars: &mut local_vars,
                     array_table: &mut array_table,
@@ -167,6 +234,7 @@ pub(crate) fn run(program: &parse::Program) -> Result<CheckedProgram, Refusal> {
     global_tracker.verify()?;
 
     Ok(CheckedProgram {
+        enums: enum_defs.iter().map(|(_, d)| d.clone()).collect(),
         global_types: global_table.iter().map(|(_, &ty)| ty).collect(),
         array_count: array_table.len(),
         funcs: checked_funcs,

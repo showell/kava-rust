@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
 use kava_lower::{
-    ArrayRef, BoundsCheck, Cond, LoopGuard, LowerArg, Op, OverflowCheck, Stmt, ValueId, Var,
+    ArrayRef, BoundsCheck, Cond, LoopGuard, LowerArg, Op, OverflowCheck, Stmt, ValueFmt, ValueId,
+    Var,
 };
 use kava_vocab::{
     expect_prefix, BinOp, F64Op, Id, Rounding, ScalarType, Trap, FAILURE_STATUS, HEAP_BUDGET,
@@ -55,6 +56,7 @@ pub(crate) struct EmitCtx<'a> {
     pub(crate) active_hoists: BTreeMap<ArrayRef, (u32, Option<u32>)>,
     pub(crate) index_vars: BTreeMap<ValueId, Var>,
     pub(crate) data: &'a mut DataPool,
+    pub(crate) enum_tables: &'a [Vec<String>],
     pub(crate) expect_mids: [(u32, u32); 6],
     pub(crate) newline: (u32, u32),
     pub(crate) line_prefix: (u32, u32),
@@ -68,6 +70,46 @@ impl EmitCtx<'_> {
 
     fn val_is_f64(&self, v: ValueId) -> bool {
         self.val_types[v.index()].is_f64()
+    }
+}
+
+fn emit_print_value(
+    code: &mut Vec<u8>,
+    fmt: ValueFmt,
+    val_loc: u32,
+    fd: u32,
+    newline: bool,
+    ctx: &mut EmitCtx<'_>,
+) {
+    match fmt {
+        ValueFmt::Scalar(ty) => {
+            local_get(code, val_loc);
+            if ty.is_f64() {
+                code.push(0xbd); // i64.reinterpret_f64
+            }
+            i32_const(code, fd);
+            i32_const(code, u32::from(newline));
+            call(code, fn_print(ty));
+        }
+        ValueFmt::Enum(idx) => {
+            for (tag, name) in ctx.enum_tables[idx as usize].iter().enumerate() {
+                let mut bytes = name.as_bytes().to_vec();
+                if newline {
+                    bytes.push(b'\n');
+                }
+                let (addr, len) = ctx.data.push(&bytes);
+                local_get(code, val_loc);
+                i64_const(code, tag as i64);
+                code.push(0x51); // i64.eq
+                code.push(0x04);
+                code.push(VOID);
+                i32_const(code, addr);
+                i32_const(code, len);
+                i32_const(code, fd);
+                call(code, FN_WRITE_BYTES);
+                code.push(0x0b);
+            }
+        }
     }
 }
 
@@ -625,17 +667,18 @@ fn emit_stmts_with(
             }
             Stmt::Expect {
                 rel,
-                ty,
+                fmt,
                 left,
                 right,
                 line,
                 column,
             } => {
+                let ty = fmt.scalar_type();
                 let li = ctx.val_loc(*left);
                 let ri = ctx.val_loc(*right);
                 local_get(code, li);
                 local_get(code, ri);
-                code.push(compare_opcode(*rel, *ty));
+                code.push(compare_opcode(*rel, ty));
                 code.push(0x45);
                 code.push(0x04);
                 code.push(VOID);
@@ -645,25 +688,13 @@ fn emit_stmts_with(
                 i32_const(code, plen);
                 i32_const(code, 2);
                 call(code, FN_WRITE_BYTES);
-                local_get(code, li);
-                if ty.is_f64() {
-                    code.push(0xbd); // i64.reinterpret_f64
-                }
-                i32_const(code, 2);
-                i32_const(code, 0);
-                call(code, fn_print(*ty));
+                emit_print_value(code, *fmt, li, 2, false, ctx);
                 let mid = ctx.expect_mids[rel.index()];
                 i32_const(code, mid.0);
                 i32_const(code, mid.1);
                 i32_const(code, 2);
                 call(code, FN_WRITE_BYTES);
-                local_get(code, ri);
-                if ty.is_f64() {
-                    code.push(0xbd); // i64.reinterpret_f64
-                }
-                i32_const(code, 2);
-                i32_const(code, 0);
-                call(code, fn_print(*ty));
+                emit_print_value(code, *fmt, ri, 2, false, ctx);
                 i32_const(code, ctx.newline.0);
                 i32_const(code, ctx.newline.1);
                 i32_const(code, 2);
@@ -706,14 +737,12 @@ fn emit_stmts_with(
                     FN_USER_BASE + u32::try_from(func.index()).expect("func id fits u32"),
                 );
             }
-            Stmt::Print { ty, value, newline } => {
-                local_get(code, ctx.val_loc(*value));
-                if ty.is_f64() {
-                    code.push(0xbd); // i64.reinterpret_f64
-                }
-                i32_const(code, 1);
-                i32_const(code, u32::from(*newline));
-                call(code, fn_print(*ty));
+            Stmt::Print {
+                fmt,
+                value,
+                newline,
+            } => {
+                emit_print_value(code, *fmt, ctx.val_loc(*value), 1, *newline, ctx);
             }
             Stmt::Line { x1, y1, x2, y2 } => {
                 let (laddr, llen) = ctx.line_prefix;

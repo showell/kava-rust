@@ -461,7 +461,7 @@ pub(crate) fn select_stmts(
             }
             Stmt::Expect {
                 rel,
-                ty,
+                fmt,
                 left,
                 right,
                 line,
@@ -469,7 +469,7 @@ pub(crate) fn select_stmts(
             } => {
                 b.push(Instr::Expect {
                     rel: *rel,
-                    ty: *ty,
+                    fmt: *fmt,
                     lhs: layout.value(*left),
                     rhs: layout.value(*right),
                     line: *line,
@@ -503,9 +503,13 @@ pub(crate) fn select_stmts(
                     arg_slots: select_args(args, layout),
                 });
             }
-            Stmt::Print { ty, value, newline } => {
+            Stmt::Print {
+                fmt,
+                value,
+                newline,
+            } => {
                 b.push(Instr::CallPrint {
-                    ty: *ty,
+                    fmt: *fmt,
                     slot: layout.value(*value),
                     newline: *newline,
                 });
@@ -600,6 +604,7 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
     crate::opt::optimize_blocks(&mut main_blocks);
 
     Program {
+        enum_tables: program.enum_tables.clone(),
         global_count: program.global_count(),
         array_count: program.array_count,
         funcs,

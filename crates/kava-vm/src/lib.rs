@@ -26,8 +26,8 @@ mod tests {
 
     #[test]
     fn rejects_untrusted_huge_counts_without_oom() {
-        // MAGIC + VERSION(12) + globals=0 + arrays=0 + func_count=u32::MAX
-        let bad = b"KRVM\x0c\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff\xff\xff";
+        // MAGIC + VERSION(13) + enums=0 + globals=0 + arrays=0 + func_count=u32::MAX
+        let bad = b"KRVM\x0d\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff\xff\xff";
         assert!(execute(bad, &mut |_| {}).is_err());
     }
 
@@ -37,6 +37,7 @@ mod tests {
         use kava_vocab::{Id, ScalarType};
 
         let prog = LowerProgram {
+            enum_tables: vec![],
             global_types: vec![
                 ScalarType::Int(IntegerType::U8),
                 ScalarType::F64,
@@ -67,12 +68,13 @@ mod tests {
 
     #[test]
     fn rejects_array_dos_return_in_main_and_f64_int_type_mismatch() {
-        use kava_lower::{LowerProgram, Op, Stmt, ValueId};
+        use kava_lower::{LowerProgram, Op, Stmt, ValueFmt, ValueId};
         use kava_vocab::{Id, ScalarType};
 
         // 1. Tiny input claiming 1,000,000 global arrays -> rejected without allocating 24 MB.
         let mut huge_arrays = Vec::new();
-        huge_arrays.extend_from_slice(b"KRVM\x0c");
+        huge_arrays.extend_from_slice(b"KRVM\x0d");
+        huge_arrays.extend_from_slice(&0u32.to_le_bytes()); // enums = 0
         huge_arrays.extend_from_slice(&0u32.to_le_bytes()); // globals = 0
         huge_arrays.extend_from_slice(&1_000_000u32.to_le_bytes()); // arrays = 1M
         huge_arrays.extend_from_slice(&0u32.to_le_bytes()); // funcs = 0
@@ -82,6 +84,7 @@ mod tests {
 
         // 2. Return inside main -> rejected.
         let bad_ret = LowerProgram {
+            enum_tables: vec![],
             global_types: vec![],
             array_count: 0,
             funcs: vec![],
@@ -90,8 +93,9 @@ mod tests {
         };
         assert!(codec::decode(&emit(&bad_ret)).is_err());
 
-        // 3. F64 value fed to i64 Print -> rejected by v12 type validator.
+        // 3. F64 value fed to i64 Print -> rejected by v13 type validator.
         let bad_ty = LowerProgram {
+            enum_tables: vec![],
             global_types: vec![],
             array_count: 0,
             funcs: vec![],
@@ -99,7 +103,7 @@ mod tests {
             stmts: vec![
                 Stmt::Def(ValueId::from_index(0), Op::ConstBits(1.0f64.to_bits())),
                 Stmt::Print {
-                    ty: ScalarType::Int(IntegerType::I64),
+                    fmt: ValueFmt::Scalar(ScalarType::Int(IntegerType::I64)),
                     value: ValueId::from_index(0),
                     newline: true,
                 },

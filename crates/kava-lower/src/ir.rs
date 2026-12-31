@@ -35,6 +35,24 @@ impl Id for ValueId {
     }
 }
 
+/// Formatting/display descriptor for `Stmt::Print` and `Stmt::Expect`:
+/// either a plain `ScalarType` or an enum tag (`u8`) whose variant display
+/// names live in `LowerProgram::enum_tables[idx]`.
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum ValueFmt {
+    Scalar(ScalarType),
+    Enum(u32),
+}
+
+impl ValueFmt {
+    pub fn scalar_type(self) -> ScalarType {
+        match self {
+            ValueFmt::Scalar(ty) => ty,
+            ValueFmt::Enum(_) => ScalarType::Int(IntegerType::U8),
+        }
+    }
+}
+
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum LowerArg {
     Scalar(ValueId),
@@ -132,7 +150,7 @@ pub enum Stmt {
     },
     Expect {
         rel: Relation,
-        ty: ScalarType,
+        fmt: ValueFmt,
         left: ValueId,
         right: ValueId,
         line: usize,
@@ -145,7 +163,7 @@ pub enum Stmt {
         args: Vec<LowerArg>,
     },
     Print {
-        ty: ScalarType,
+        fmt: ValueFmt,
         value: ValueId,
         newline: bool,
     },
@@ -179,6 +197,7 @@ impl LowerFunc {
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct LowerProgram {
+    pub enum_tables: Vec<Vec<String>>,
     pub global_types: Vec<ScalarType>,
     pub array_count: usize,
     pub funcs: Vec<LowerFunc>,

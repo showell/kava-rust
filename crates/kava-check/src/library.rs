@@ -61,9 +61,9 @@ fn rewrite_expr_names(expr: &mut parse::Expr, private_names: &BTreeSet<String>) 
             }
             rewrite_expr_names(index, private_names);
         }
-        parse::Expr::Length { array, .. } => {
-            if private_names.contains(array) {
-                *array = mangle_private(array);
+        parse::Expr::Member { base, .. } => {
+            if private_names.contains(base) {
+                *base = mangle_private(base);
             }
         }
     }
@@ -130,6 +130,16 @@ fn rewrite_stmt_names(stmt: &mut parse::Stmt, private_names: &BTreeSet<String>) 
                 rewrite_stmt_names(s, private_names);
             }
         }
+        parse::Stmt::Match {
+            scrutinee, arms, ..
+        } => {
+            rewrite_expr_names(scrutinee, private_names);
+            for arm in arms {
+                for s in &mut arm.body {
+                    rewrite_stmt_names(s, private_names);
+                }
+            }
+        }
         parse::Stmt::Expect { left, right, .. } => {
             rewrite_expr_names(left, private_names);
             rewrite_expr_names(right, private_names);
@@ -186,8 +196,8 @@ fn collect_expr_refs(expr: &parse::Expr, vars: &mut BTreeSet<String>, calls: &mu
             vars.insert(array.clone());
             collect_expr_refs(index, vars, calls);
         }
-        parse::Expr::Length { array, .. } => {
-            vars.insert(array.clone());
+        parse::Expr::Member { base, .. } => {
+            vars.insert(base.clone());
         }
     }
 }
@@ -247,6 +257,16 @@ fn collect_stmt_refs(stmt: &parse::Stmt, vars: &mut BTreeSet<String>, calls: &mu
                 collect_stmt_refs(s, vars, calls);
             }
         }
+        parse::Stmt::Match {
+            scrutinee, arms, ..
+        } => {
+            collect_expr_refs(scrutinee, vars, calls);
+            for arm in arms {
+                for s in &arm.body {
+                    collect_stmt_refs(s, vars, calls);
+                }
+            }
+        }
         parse::Stmt::Expect { left, right, .. } => {
             collect_expr_refs(left, vars, calls);
             collect_expr_refs(right, vars, calls);
@@ -274,6 +294,7 @@ pub(crate) fn link_if_used(program: &parse::Program) -> Option<(parse::Program, 
     let mut user_calls = BTreeSet::new();
     for item in &program.items {
         match item {
+            parse::TopItem::Enum(_) => {}
             parse::TopItem::Stmt(s) => collect_stmt_refs(s, &mut user_vars, &mut user_calls),
             parse::TopItem::Func(f) => {
                 for s in &f.body {
@@ -306,6 +327,7 @@ pub(crate) fn link_if_used(program: &parse::Program) -> Option<(parse::Program, 
     }
     for item in &mut lib.items {
         match item {
+            parse::TopItem::Enum(_) => {}
             parse::TopItem::Stmt(s) => {
                 if let parse::Stmt::Const { name, .. } = s {
                     if private_names.contains(name) {

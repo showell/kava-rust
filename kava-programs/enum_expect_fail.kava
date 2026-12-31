@@ -1,0 +1,7 @@
+enum Light {
+  Red,
+  Green,
+}
+
+const cur: Light = Light.Red;
+expect cur == Light.Green;

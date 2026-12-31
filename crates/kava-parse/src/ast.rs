@@ -1,15 +1,21 @@
 use kava_lex::{F64Literal, Magnitude, Position};
 use kava_vocab::{BinOp, Relation, ScalarType};
 
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
-pub enum TypeSpec {
+#[derive(Clone, Eq, PartialEq, Debug)]
+pub enum TypeName {
     Scalar(ScalarType),
-    Array(ScalarType),
+    Named(String, Position),
 }
 
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+#[derive(Clone, Eq, PartialEq, Debug)]
+pub enum TypeSpec {
+    Single(TypeName),
+    Array(TypeName),
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
 pub enum ReturnType {
-    Scalar(ScalarType),
+    Value(TypeName),
     Void,
 }
 
@@ -59,9 +65,11 @@ pub enum Expr {
         index: Box<Expr>,
         at: Position,
     },
-    Length {
-        array: String,
-        array_at: Position,
+    Member {
+        base: String,
+        base_at: Position,
+        member: String,
+        member_at: Position,
         at: Position,
     },
 }
@@ -84,23 +92,39 @@ pub struct FuncDef {
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
+pub struct EnumDef {
+    pub name: String,
+    pub name_at: Position,
+    pub variants: Vec<(String, Position)>,
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
+pub struct MatchArm {
+    pub enum_name: String,
+    pub enum_at: Position,
+    pub variant: String,
+    pub variant_at: Position,
+    pub body: Vec<Stmt>,
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
 pub enum Stmt {
     Const {
         name: String,
         name_at: Position,
-        ty: ScalarType,
+        ty: TypeName,
         value: Expr,
     },
     ConstArray {
         name: String,
         name_at: Position,
-        elem_ty: ScalarType,
+        elem_ty: TypeName,
         elements: Vec<Expr>,
     },
     Let {
         name: String,
         name_at: Position,
-        ty: ScalarType,
+        ty: TypeName,
         value: Expr,
     },
     Assign {
@@ -139,6 +163,12 @@ pub enum Stmt {
         then_body: Vec<Stmt>,
         else_body: Vec<Stmt>,
     },
+    Match {
+        scrutinee: Expr,
+        scrutinee_at: Position,
+        arms: Vec<MatchArm>,
+        at: Position,
+    },
     Expect {
         rel: Relation,
         left: Expr,
@@ -162,6 +192,7 @@ pub enum Stmt {
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum TopItem {
+    Enum(EnumDef),
     Func(FuncDef),
     Stmt(Stmt),
 }

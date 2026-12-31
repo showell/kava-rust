@@ -24,6 +24,7 @@ pub enum Punctuation {
     GreaterEqual,
     DoubleEqual,
     NotEqual,
+    FatArrow,
     Question,
     Colon,
     Semicolon,
@@ -52,6 +53,7 @@ impl Punctuation {
             Punctuation::GreaterEqual => ">=",
             Punctuation::DoubleEqual => "==",
             Punctuation::NotEqual => "!=",
+            Punctuation::FatArrow => "=>",
             Punctuation::Question => "?",
             Punctuation::Colon => ":",
             Punctuation::Semicolon => ";",
@@ -132,6 +134,8 @@ pub enum Kind {
     Let,
     Const,
     Function,
+    Enum,
+    Match,
     Return,
     While,
     For,
@@ -156,6 +160,8 @@ impl Kind {
             Kind::Let => "let".to_owned(),
             Kind::Const => "const".to_owned(),
             Kind::Function => "function".to_owned(),
+            Kind::Enum => "enum".to_owned(),
+            Kind::Match => "match".to_owned(),
             Kind::Return => "return".to_owned(),
             Kind::While => "while".to_owned(),
             Kind::For => "for".to_owned(),
@@ -271,6 +277,8 @@ fn word(spelling: &[u8]) -> Kind {
         b"let" => Kind::Let,
         b"const" => Kind::Const,
         b"function" => Kind::Function,
+        b"enum" => Kind::Enum,
+        b"match" => Kind::Match,
         b"return" => Kind::Return,
         b"while" => Kind::While,
         b"for" => Kind::For,
@@ -325,6 +333,14 @@ pub fn run(source: &[u8]) -> Result<Tokens, Refusal> {
             (b'=', Some(b'=')) => {
                 tokens.push(Token {
                     kind: Kind::Punctuation(Punctuation::DoubleEqual),
+                    at,
+                });
+                i += 2;
+                column += 2;
+            }
+            (b'=', Some(b'>')) => {
+                tokens.push(Token {
+                    kind: Kind::Punctuation(Punctuation::FatArrow),
                     at,
                 });
                 i += 2;
@@ -564,9 +580,19 @@ mod tests {
     }
 
     #[test]
-    fn lexes_logical_keywords() {
-        let res = run(b"and or not").unwrap();
+    fn lexes_logical_and_enum_keywords() {
+        let res = run(b"and or not enum match =>").unwrap();
         let kinds: Vec<Kind> = res.tokens.into_iter().map(|t| t.kind).collect();
-        assert_eq!(kinds, vec![Kind::And, Kind::Or, Kind::Not]);
+        assert_eq!(
+            kinds,
+            vec![
+                Kind::And,
+                Kind::Or,
+                Kind::Not,
+                Kind::Enum,
+                Kind::Match,
+                Kind::Punctuation(Punctuation::FatArrow),
+            ]
+        );
     }
 }

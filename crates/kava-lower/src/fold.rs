@@ -364,6 +364,7 @@ mod tests {
         let v1 = ValueId::from_index(1);
         let u32_ty = ScalarType::Int(IntegerType::U32);
         let mut prog = LowerProgram {
+            enum_tables: vec![],
             global_types: vec![u32_ty],
             array_count: 0,
             funcs: vec![crate::LowerFunc {
@@ -411,6 +412,7 @@ mod tests {
             right: v_base1,
         };
         let mut prog = LowerProgram {
+            enum_tables: vec![],
             global_types: vec![],
             array_count: 0,
             funcs: vec![],

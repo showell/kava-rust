@@ -4,7 +4,7 @@ use kava_lex::Position;
 use kava_parse as parse;
 use kava_vocab::{BinOp, F64Op, IntegerType, PrimaryMap, ScalarType};
 
-use crate::ir::{ArrayRef, FuncId, GlobalId, LocalId, Var};
+use crate::ir::{ArrayRef, EnumDef, EnumId, FuncId, GlobalId, LocalId, ValueType, Var};
 use crate::refusal::Refusal;
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
@@ -15,33 +15,33 @@ pub(crate) enum Mutability {
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub(crate) enum ParamType {
-    Scalar(ScalarType),
-    Array(ScalarType),
+    Scalar(ValueType),
+    Array(ValueType),
 }
 
 #[derive(Clone)]
 pub(crate) struct FuncSig {
     pub(crate) id: FuncId,
     pub(crate) params: Vec<ParamType>,
-    pub(crate) ret_ty: Option<ScalarType>,
+    pub(crate) ret_ty: Option<ValueType>,
 }
 
 #[derive(Copy, Clone)]
 pub(crate) struct VarInfo {
     pub(crate) var: Var,
-    pub(crate) ty: ScalarType,
+    pub(crate) ty: ValueType,
     pub(crate) mutability: Mutability,
 }
 
 #[derive(Copy, Clone)]
 pub(crate) struct ArrayInfo {
     pub(crate) reference: ArrayRef,
-    pub(crate) elem_ty: ScalarType,
+    pub(crate) elem_ty: ValueType,
 }
 
 pub(crate) enum Frame<'a> {
-    Global(&'a mut PrimaryMap<GlobalId, ScalarType>),
-    Local(&'a mut PrimaryMap<LocalId, ScalarType>),
+    Global(&'a mut PrimaryMap<GlobalId, ValueType>),
+    Local(&'a mut PrimaryMap<LocalId, ValueType>),
 }
 
 impl Frame<'_> {
@@ -52,7 +52,7 @@ impl Frame<'_> {
         }
     }
 
-    pub(crate) fn mint(&mut self, ty: ScalarType) -> Var {
+    pub(crate) fn mint(&mut self, ty: ValueType) -> Var {
         match self {
             Frame::Global(t) => Var::Global(t.push(ty)),
             Frame::Local(t) => Var::Local(t.push(ty)),
@@ -63,6 +63,8 @@ impl Frame<'_> {
 #[derive(Copy, Clone)]
 pub(crate) struct ExprEnv<'a> {
     pub(crate) funcs: &'a BTreeMap<String, FuncSig>,
+    pub(crate) enums: &'a BTreeMap<String, EnumId>,
+    pub(crate) enum_defs: &'a PrimaryMap<EnumId, EnumDef>,
     pub(crate) vars: &'a BTreeMap<String, VarInfo>,
     pub(crate) arrays: &'a BTreeMap<String, ArrayInfo>,
 }
@@ -76,6 +78,47 @@ impl ExprEnv<'_> {
                 name: name.to_owned(),
                 at,
             })
+    }
+
+    pub(crate) fn type_name(&self, ty: ValueType) -> String {
+        match ty {
+            ValueType::Scalar(s) => s.as_str().to_owned(),
+            ValueType::Enum(id) => self.enum_defs.get(id).name.clone(),
+        }
+    }
+
+    pub(crate) fn resolve_type(&self, ty: &parse::TypeName) -> Result<ValueType, Refusal> {
+        match ty {
+            parse::TypeName::Scalar(s) => Ok(ValueType::Scalar(*s)),
+            parse::TypeName::Named(name, at) => self
+                .enums
+                .get(name)
+                .copied()
+                .map(ValueType::Enum)
+                .ok_or_else(|| Refusal::UnknownType {
+                    name: name.clone(),
+                    at: *at,
+                }),
+        }
+    }
+
+    pub(crate) fn lookup_variant(
+        &self,
+        enum_id: EnumId,
+        variant: &str,
+        at: Position,
+    ) -> Result<u8, Refusal> {
+        let def = self.enum_defs.get(enum_id);
+        let pos = def
+            .variants
+            .iter()
+            .position(|v| v == variant)
+            .ok_or_else(|| Refusal::UnknownVariant {
+                enum_name: def.name.clone(),
+                variant: variant.to_owned(),
+                at,
+            })?;
+        Ok(u8::try_from(pos).expect("variant count <= 256"))
     }
 }
 
@@ -103,7 +146,7 @@ pub(crate) fn expr_pos(expr: &parse::Expr) -> Position {
         | parse::Expr::Ternary { at, .. }
         | parse::Expr::Call { name_at: at, .. }
         | parse::Expr::Index { at, .. }
-        | parse::Expr::Length { at, .. } => *at,
+        | parse::Expr::Member { at, .. } => *at,
     }
 }
 
@@ -156,11 +199,13 @@ pub(crate) fn ensure_fresh_name(
     vars: &BTreeMap<String, VarInfo>,
     arrays: &BTreeMap<String, ArrayInfo>,
     funcs: &BTreeMap<String, FuncSig>,
+    enums: &BTreeMap<String, EnumId>,
     allow_lib_public: bool,
 ) -> Result<(), Refusal> {
     if vars.contains_key(name)
         || arrays.contains_key(name)
         || funcs.contains_key(name)
+        || enums.contains_key(name)
         || (!allow_lib_public && is_reserved_name(name))
     {
         return Err(Refusal::DuplicateName {

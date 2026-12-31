@@ -262,14 +262,14 @@ impl Remap<'_> {
                 }
                 Stmt::Expect {
                     rel,
-                    ty,
+                    fmt,
                     left,
                     right,
                     line,
                     column,
                 } => out.push(Stmt::Expect {
                     rel: *rel,
-                    ty: *ty,
+                    fmt: *fmt,
                     left: self.val(*left),
                     right: self.val(*right),
                     line: *line,
@@ -281,8 +281,12 @@ impl Remap<'_> {
                     func: *func,
                     args: args.iter().map(|a| self.arg(a)).collect(),
                 }),
-                Stmt::Print { ty, value, newline } => out.push(Stmt::Print {
-                    ty: *ty,
+                Stmt::Print {
+                    fmt,
+                    value,
+                    newline,
+                } => out.push(Stmt::Print {
+                    fmt: *fmt,
                     value: self.val(*value),
                     newline: *newline,
                 }),
@@ -672,6 +676,7 @@ mod tests {
             ],
         };
         let mut prog = LowerProgram {
+            enum_tables: vec![],
             global_types: vec![],
             array_count: 1,
             funcs: vec![f0, f1],
@@ -727,6 +732,7 @@ mod tests {
             ],
         };
         let mut prog = LowerProgram {
+            enum_tables: vec![],
             global_types: vec![i64_ty],
             array_count: 0,
             funcs: vec![leaf, rec],

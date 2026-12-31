@@ -1,3 +1,4 @@
+use kava_lower::ValueFmt;
 use kava_vocab::{
     expect_prefix, BinOp, Id, IntegerType, PrimaryMap, ScalarType, Trap, FAILURE_STATUS,
     HEAP_BUDGET, LINE_PREFIX,
@@ -78,6 +79,7 @@ impl BlockState {
 }
 
 pub(crate) struct EmitCtx<'a> {
+    pub(crate) enum_tables: &'a [Vec<String>],
     pub(crate) global_count: usize,
     pub(crate) func_labels: &'a [usize],
     pub(crate) print_signed: usize,
@@ -87,6 +89,51 @@ pub(crate) struct EmitCtx<'a> {
     pub(crate) push_label: usize,
     pub(crate) trap_labels: &'a [usize],
     pub(crate) data_blobs: Vec<(usize, Vec<u8>)>,
+}
+
+fn emit_print_value(
+    buf: &mut CodeBuf,
+    fmt: ValueFmt,
+    slot: FrameSlot,
+    fd: u32,
+    newline: bool,
+    alloc: &RegAlloc,
+    st: &BlockState,
+    ctx: &mut EmitCtx<'_>,
+) {
+    match fmt {
+        ValueFmt::Scalar(ty) => {
+            let print_fn = print_label_for(ty, ctx);
+            if st.rax_if_holds(slot).is_none() {
+                emit_load_rax(buf, slot, alloc);
+            }
+            buf.emit_bytes(&[0xbf]);
+            buf.emit_u32(fd);
+            buf.emit_bytes(&[0x41, 0xb9]);
+            buf.emit_u32(u32::from(newline));
+            buf.call(print_fn);
+        }
+        ValueFmt::Enum(idx) => {
+            let done = buf.new_label();
+            if st.rax_if_holds(slot).is_none() {
+                emit_load_rax(buf, slot, alloc);
+            }
+            for (tag, name) in ctx.enum_tables[idx as usize].iter().enumerate() {
+                let next = buf.new_label();
+                buf.emit_bytes(&[0x48, 0x3d]); // cmp rax, imm32
+                buf.emit_u32(u32::try_from(tag).expect("tag fits u32"));
+                buf.jcc(Cc::Ne, next);
+                let mut bytes = name.as_bytes().to_vec();
+                if newline {
+                    bytes.push(b'\n');
+                }
+                emit_write_literal(buf, fd, &bytes, &mut ctx.data_blobs);
+                buf.jmp(done);
+                buf.bind_label(next);
+            }
+            buf.bind_label(done);
+        }
+    }
 }
 
 fn print_label_for(ty: ScalarType, ctx: &EmitCtx<'_>) -> usize {
@@ -597,7 +644,7 @@ fn emit_instrs(
             }
             Instr::Expect {
                 rel,
-                ty,
+                fmt,
                 lhs,
                 rhs,
                 line,
@@ -605,11 +652,11 @@ fn emit_instrs(
             } => {
                 let fail_label = buf.new_label();
                 let ok_label = buf.new_label();
-                let print_fn = print_label_for(*ty, ctx);
+                let ty = fmt.scalar_type();
                 emit_branch_if_false(
                     buf,
                     *rel,
-                    *ty,
+                    ty,
                     *lhs,
                     Rhs::Slot(*rhs),
                     alloc,
@@ -621,19 +668,10 @@ fn emit_instrs(
 
                 let prefix = expect_prefix(*line, *column);
                 emit_write_literal(buf, 2, prefix.as_bytes(), &mut ctx.data_blobs);
-                emit_load_rax(buf, *lhs, alloc);
-                buf.emit_bytes(&[0xbf]);
-                buf.emit_u32(2);
-                buf.emit_bytes(&[0x41, 0xb9]);
-                buf.emit_u32(0);
-                buf.call(print_fn);
+                let empty_st = BlockState::default();
+                emit_print_value(buf, *fmt, *lhs, 2, false, alloc, &empty_st, ctx);
                 emit_write_literal(buf, 2, rel.expect_middle().as_bytes(), &mut ctx.data_blobs);
-                emit_load_rax(buf, *rhs, alloc);
-                buf.emit_bytes(&[0xbf]);
-                buf.emit_u32(2);
-                buf.emit_bytes(&[0x41, 0xb9]);
-                buf.emit_u32(0);
-                buf.call(print_fn);
+                emit_print_value(buf, *fmt, *rhs, 2, false, alloc, &empty_st, ctx);
                 emit_write_literal(buf, 2, b"\n", &mut ctx.data_blobs);
                 buf.emit_bytes(&[0xb8]);
                 buf.emit_u32(60);
@@ -673,16 +711,8 @@ fn emit_instrs(
                     st.set_rax(d);
                 }
             }
-            Instr::CallPrint { ty, slot, newline } => {
-                let print_fn = print_label_for(*ty, ctx);
-                if st.rax_if_holds(*slot).is_none() {
-                    emit_load_rax(buf, *slot, alloc);
-                }
-                buf.emit_bytes(&[0xbf]);
-                buf.emit_u32(1);
-                buf.emit_bytes(&[0x41, 0xb9]);
-                buf.emit_u32(u32::from(*newline));
-                buf.call(print_fn);
+            Instr::CallPrint { fmt, slot, newline } => {
+                emit_print_value(buf, *fmt, *slot, 1, *newline, alloc, &st, ctx);
                 st.clobber_all();
             }
             Instr::Line { x1, y1, x2, y2 } => {

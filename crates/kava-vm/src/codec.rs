@@ -1,11 +1,14 @@
 use kava_lower::{
     ArrayGlobalId, ArrayParamId, ArrayRef, Cond, FuncId, LocalId, LowerArg, LowerFunc,
-    LowerProgram, Op, ParamSlot, Stmt, ValueId, Var,
+    LowerProgram, Op, ParamSlot, Stmt, ValueFmt, ValueId, Var,
 };
 use kava_vocab::{BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType};
 
 const MAGIC: &[u8; 4] = b"KRVM";
-const VERSION: u8 = 12;
+const VERSION: u8 = 13;
+
+const TAG_FMT_SCALAR: u8 = 1;
+const TAG_FMT_ENUM: u8 = 2;
 
 const TAG_VAR_GLOBAL: u8 = 1;
 const TAG_VAR_LOCAL: u8 = 2;
@@ -196,6 +199,19 @@ fn write_op(out: &mut Vec<u8>, op: &Op) {
     }
 }
 
+fn write_value_fmt(out: &mut Vec<u8>, fmt: ValueFmt) {
+    match fmt {
+        ValueFmt::Scalar(ty) => {
+            out.push(TAG_FMT_SCALAR);
+            out.push(ty.tag());
+        }
+        ValueFmt::Enum(idx) => {
+            out.push(TAG_FMT_ENUM);
+            write_u32(out, idx);
+        }
+    }
+}
+
 fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
     write_usize(out, stmts.len());
     for stmt in stmts {
@@ -280,7 +296,7 @@ fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
             }
             Stmt::Expect {
                 rel,
-                ty,
+                fmt,
                 left,
                 right,
                 line,
@@ -288,7 +304,7 @@ fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
             } => {
                 out.push(TAG_STMT_EXPECT);
                 out.push(rel.tag());
-                out.push(ty.tag());
+                write_value_fmt(out, *fmt);
                 write_usize(out, *line);
                 write_usize(out, *column);
                 write_val(out, *left);
@@ -314,9 +330,13 @@ fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
                 write_usize(out, func.index());
                 write_args(out, args);
             }
-            Stmt::Print { ty, value, newline } => {
+            Stmt::Print {
+                fmt,
+                value,
+                newline,
+            } => {
                 out.push(TAG_STMT_PRINT);
-                out.push(ty.tag());
+                write_value_fmt(out, *fmt);
                 out.push(u8::from(*newline));
                 write_val(out, *value);
             }
@@ -342,6 +362,14 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(MAGIC);
     out.push(VERSION);
+    write_usize(&mut out, program.enum_tables.len());
+    for table in &program.enum_tables {
+        write_usize(&mut out, table.len());
+        for name in table {
+            write_usize(&mut out, name.len());
+            out.extend_from_slice(name.as_bytes());
+        }
+    }
     write_scalar_types(&mut out, &program.global_types);
     write_usize(&mut out, program.array_count);
     write_usize(&mut out, program.funcs.len());
@@ -372,6 +400,7 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
 
 #[derive(Copy, Clone)]
 struct Counts {
+    enums: usize,
     globals: usize,
     arrays: usize,
     funcs: usize,
@@ -390,6 +419,25 @@ impl<'a> Reader<'a> {
         let b = *self.bytes.get(self.pos).ok_or(DecodeError { at_byte: self.pos })?;
         self.pos += 1;
         Ok(b)
+    }
+
+    fn slice(&mut self, len: usize) -> Result<&'a [u8], DecodeError> {
+        let end = self.pos.checked_add(len).ok_or(DecodeError { at_byte: self.pos })?;
+        let out = self.bytes.get(self.pos..end).ok_or(DecodeError { at_byte: self.pos })?;
+        self.pos = end;
+        Ok(out)
+    }
+
+    fn read_value_fmt(&mut self, enum_count: usize) -> Result<ValueFmt, DecodeError> {
+        let at = self.pos;
+        match self.byte()? {
+            TAG_FMT_SCALAR => Ok(ValueFmt::Scalar(self.read_tag(ScalarType::from_tag)?)),
+            TAG_FMT_ENUM => {
+                let idx = self.read_index(enum_count)?;
+                Ok(ValueFmt::Enum(u32::try_from(idx).expect("enum idx fits u32")))
+            }
+            _ => Err(DecodeError { at_byte: at }),
+        }
     }
 
     fn read_bool(&mut self) -> Result<bool, DecodeError> {
@@ -612,7 +660,7 @@ impl<'a> Reader<'a> {
                 },
                 TAG_STMT_EXPECT => Stmt::Expect {
                     rel: self.read_tag(Relation::from_tag)?,
-                    ty: self.read_tag(ScalarType::from_tag)?,
+                    fmt: self.read_value_fmt(c.enums)?,
                     line: self.u32()? as usize,
                     column: self.u32()? as usize,
                     left: self.read_val(c)?,
@@ -631,10 +679,10 @@ impl<'a> Reader<'a> {
                     args: self.read_args(c)?,
                 },
                 TAG_STMT_PRINT => {
-                    let ty = self.read_tag(ScalarType::from_tag)?;
+                    let fmt = self.read_value_fmt(c.enums)?;
                     let newline = self.read_bool()?;
                     Stmt::Print {
-                        ty,
+                        fmt,
                         value: self.read_val(c)?,
                         newline,
                     }
@@ -868,10 +916,11 @@ impl<'a> ValidateCtx<'a> {
                     self.validate_stmts(body)?;
                 }
                 Stmt::Expect {
-                    ty, left, right, ..
+                    fmt, left, right, ..
                 } => {
-                    self.check_val(*left, *ty)?;
-                    self.check_val(*right, *ty)?;
+                    let ty = fmt.scalar_type();
+                    self.check_val(*left, ty)?;
+                    self.check_val(*right, ty)?;
                 }
                 Stmt::StoreVar(var, val) => {
                     self.check_val(*val, self.var_ty(*var))?;
@@ -882,7 +931,7 @@ impl<'a> ValidateCtx<'a> {
                     _ => return Err(self.err()),
                 },
                 Stmt::CallVoid { func, args } => self.check_call(*func, args, None)?,
-                Stmt::Print { ty, value, .. } => self.check_val(*value, *ty)?,
+                Stmt::Print { fmt, value, .. } => self.check_val(*value, fmt.scalar_type())?,
                 Stmt::Line { x1, y1, x2, y2 } => {
                     for &v in [x1, y1, x2, y2].iter() {
                         self.check_val(*v, ScalarType::F64)?;
@@ -902,6 +951,24 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
     let mut reader = Reader { bytes, pos: 4 };
     if reader.byte()? != VERSION {
         return Err(DecodeError { at_byte: 4 });
+    }
+    let enum_count = reader.read_count(4)?;
+    let mut enum_tables = Vec::with_capacity(enum_count);
+    for _ in 0..enum_count {
+        let v_at = reader.pos;
+        let vcount = reader.read_count(4)?;
+        if vcount == 0 || vcount > 256 {
+            return Err(DecodeError { at_byte: v_at });
+        }
+        let mut variants = Vec::with_capacity(vcount);
+        for _ in 0..vcount {
+            let s_at = reader.pos;
+            let slen = reader.read_count(1)?;
+            let slice = reader.slice(slen)?;
+            let name = String::from_utf8(slice.to_vec()).map_err(|_| DecodeError { at_byte: s_at })?;
+            variants.push(name);
+        }
+        enum_tables.push(variants);
     }
     let global_types = reader.read_scalar_types(MAX_SLOTS)?;
     let globals = global_types.len();
@@ -965,6 +1032,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
             return Err(DecodeError { at_byte: l_at });
         }
         let c = Counts {
+            enums: enum_count,
             globals,
             arrays,
             funcs: func_count,
@@ -985,6 +1053,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
     let main_value_types = reader.read_scalar_types(MAX_SLOTS)?;
     let main_values = main_value_types.len();
     let main_c = Counts {
+        enums: enum_count,
         globals,
         arrays,
         funcs: func_count,
@@ -1019,6 +1088,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
     };
     main_vctx.validate_stmts(&stmts)?;
     Ok(LowerProgram {
+        enum_tables,
         global_types,
         array_count: arrays,
         funcs,

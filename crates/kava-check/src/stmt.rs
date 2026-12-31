@@ -2,13 +2,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use kava_lex::Position;
 use kava_parse as parse;
-use kava_vocab::{IntegerType, PrimaryMap, ScalarType};
+use kava_vocab::{IntegerType, PrimaryMap, Relation, ScalarType};
 
 use crate::env::{
     ensure_fresh_name, expr_pos, ArrayInfo, Builtin, ExprEnv, Frame, FuncSig, Mutability, VarInfo,
 };
-use crate::expr::{check_args, check_bool, check_pair, check_val, infer_scalar_type};
-use crate::ir::{ArrayGlobalId, ArrayRef, Stmt, Var};
+use crate::expr::{check_args, check_bool, check_pair, check_val, infer_value_type};
+use crate::ir::{ArrayGlobalId, ArrayRef, EnumDef, EnumId, Stmt, ValueType, Var};
 use crate::refusal::Refusal;
 
 pub(crate) fn always_returns(stmts: &[Stmt]) -> bool {
@@ -19,6 +19,7 @@ pub(crate) fn always_returns(stmts: &[Stmt]) -> bool {
             else_body,
             ..
         } => always_returns(then_body) && always_returns(else_body),
+        Stmt::Match { arms, .. } => !arms.is_empty() && arms.iter().all(|a| always_returns(a)),
         Stmt::Bind(..)
         | Stmt::Assign(..)
         | Stmt::InitArray { .. }
@@ -69,18 +70,22 @@ fn stmt_pos(stmt: &parse::Stmt) -> Position {
         | parse::Stmt::CallStmt { name_at, .. } => *name_at,
         parse::Stmt::StoreIndex { array_at, .. } | parse::Stmt::Push { array_at, .. } => *array_at,
         parse::Stmt::While { cond_at, .. } | parse::Stmt::If { cond_at, .. } => *cond_at,
-        parse::Stmt::Expect { at, .. } | parse::Stmt::Return { at, .. } => *at,
+        parse::Stmt::Match { at, .. }
+        | parse::Stmt::Expect { at, .. }
+        | parse::Stmt::Return { at, .. } => *at,
         parse::Stmt::Print { value, .. } => expr_pos(value),
     }
 }
 
 pub(crate) struct CheckCtx<'a> {
     pub(crate) funcs: &'a BTreeMap<String, FuncSig>,
+    pub(crate) enums: &'a BTreeMap<String, EnumId>,
+    pub(crate) enum_defs: &'a PrimaryMap<EnumId, EnumDef>,
     pub(crate) frame: Frame<'a>,
     pub(crate) vars: &'a mut BTreeMap<String, VarInfo>,
     pub(crate) array_table: &'a mut PrimaryMap<ArrayGlobalId, ()>,
     pub(crate) arrays: &'a mut BTreeMap<String, ArrayInfo>,
-    pub(crate) in_func: Option<Option<ScalarType>>,
+    pub(crate) in_func: Option<Option<ValueType>>,
     pub(crate) in_loop: bool,
     pub(crate) allow_lib_public: bool,
     pub(crate) tracker: &'a mut LetTracker,
@@ -90,6 +95,8 @@ impl CheckCtx<'_> {
     fn env(&self) -> ExprEnv<'_> {
         ExprEnv {
             funcs: self.funcs,
+            enums: self.enums,
+            enum_defs: self.enum_defs,
             vars: self.vars,
             arrays: self.arrays,
         }
@@ -102,6 +109,7 @@ impl CheckCtx<'_> {
             self.vars,
             self.arrays,
             self.funcs,
+            self.enums,
             self.allow_lib_public,
         )
     }
@@ -110,11 +118,12 @@ impl CheckCtx<'_> {
         &mut self,
         name: &str,
         name_at: Position,
-        ty: ScalarType,
+        ty: &parse::TypeName,
         value: &parse::Expr,
         mutability: Mutability,
     ) -> Result<Stmt, Refusal> {
         self.ensure_fresh(name, name_at)?;
+        let ty = self.env().resolve_type(ty)?;
         let checked = check_val(value, ty, self.env())?;
         let var = self.frame.mint(ty);
         if mutability == Mutability::Let {
@@ -144,6 +153,8 @@ impl CheckCtx<'_> {
         let mut child_arrays = self.arrays.clone();
         let mut child = CheckCtx {
             funcs: self.funcs,
+            enums: self.enums,
+            enum_defs: self.enum_defs,
             frame: self.frame.reborrow(),
             vars: &mut child_vars,
             array_table: self.array_table,
@@ -171,7 +182,7 @@ impl CheckCtx<'_> {
                     ty,
                     value,
                 } => {
-                    out.push(self.bind_var(name, *name_at, *ty, value, Mutability::Const)?);
+                    out.push(self.bind_var(name, *name_at, ty, value, Mutability::Const)?);
                 }
                 parse::Stmt::ConstArray {
                     name,
@@ -183,7 +194,7 @@ impl CheckCtx<'_> {
                         return Err(Refusal::ArrayOutsideTopLevel { at: *name_at });
                     }
                     self.ensure_fresh(name, *name_at)?;
-                    let ty = *elem_ty;
+                    let ty = self.env().resolve_type(elem_ty)?;
                     let mut checked_elems = Vec::with_capacity(elements.len());
                     for e in elements {
                         checked_elems.push(check_val(e, ty, self.env())?);
@@ -208,7 +219,7 @@ impl CheckCtx<'_> {
                     ty,
                     value,
                 } => {
-                    out.push(self.bind_var(name, *name_at, *ty, value, Mutability::Let)?);
+                    out.push(self.bind_var(name, *name_at, ty, value, Mutability::Let)?);
                 }
                 parse::Stmt::Assign {
                     name,
@@ -240,7 +251,11 @@ impl CheckCtx<'_> {
                 } => {
                     let env = self.env();
                     let info = env.lookup_array(array, *array_at)?;
-                    let idx = check_val(index, ScalarType::Int(IntegerType::I64), env)?;
+                    let idx = check_val(
+                        index,
+                        ValueType::Scalar(ScalarType::Int(IntegerType::I64)),
+                        env,
+                    )?;
                     let val = check_val(value, info.elem_ty, env)?;
                     out.push(Stmt::ArraySet {
                         array: info.reference,
@@ -284,19 +299,22 @@ impl CheckCtx<'_> {
                     body,
                 } => {
                     self.ensure_fresh(name, *name_at)?;
-                    let (scalar_ty, checked_lo, checked_hi) = check_pair(lo, hi, self.env())?;
-                    let ty = match scalar_ty {
-                        ScalarType::Int(t) => t,
-                        ScalarType::F64 => {
+                    let (val_ty, checked_lo, checked_hi) = check_pair(lo, hi, self.env())?;
+                    let ty = match val_ty {
+                        ValueType::Scalar(ScalarType::Int(t)) => t,
+                        ValueType::Scalar(ScalarType::F64) => {
                             return Err(Refusal::RangeF64Bounds { at: expr_pos(lo) });
                         }
+                        ValueType::Enum(_) => {
+                            return Err(Refusal::RangeEnumBounds { at: expr_pos(lo) });
+                        }
                     };
-                    let cur = self.frame.mint(scalar_ty);
+                    let cur = self.frame.mint(val_ty);
                     let loop_var = (
                         name.clone(),
                         VarInfo {
                             var: cur,
-                            ty: scalar_ty,
+                            ty: val_ty,
                             mutability: Mutability::Const,
                         },
                     );
@@ -324,6 +342,59 @@ impl CheckCtx<'_> {
                         else_body: checked_else,
                     });
                 }
+                parse::Stmt::Match {
+                    scrutinee,
+                    scrutinee_at,
+                    arms,
+                    at,
+                } => {
+                    let env = self.env();
+                    let scrut_ty = infer_value_type(scrutinee, env)?;
+                    let Some(ValueType::Enum(enum_id)) = scrut_ty else {
+                        return Err(Refusal::MatchNonEnum { at: *scrutinee_at });
+                    };
+                    let checked_scrutinee = check_val(scrutinee, ValueType::Enum(enum_id), env)?;
+                    let enum_name = self.enum_defs.get(enum_id).name.clone();
+                    let variant_count = self.enum_defs.get(enum_id).variants.len();
+                    let mut checked_arms: Vec<Option<Vec<Stmt>>> = vec![None; variant_count];
+                    for arm in arms {
+                        if arm.enum_name != enum_name {
+                            return Err(Refusal::MatchWrongEnum {
+                                expected: enum_name,
+                                found: arm.enum_name.clone(),
+                                at: arm.enum_at,
+                            });
+                        }
+                        let tag = self.env().lookup_variant(enum_id, &arm.variant, arm.variant_at)?;
+                        if checked_arms[usize::from(tag)].is_some() {
+                            return Err(Refusal::MatchDuplicateArm {
+                                enum_name,
+                                variant: arm.variant.clone(),
+                                at: arm.variant_at,
+                            });
+                        }
+                        let checked_body = self.check_child_block(&arm.body, false, None)?;
+                        checked_arms[usize::from(tag)] = Some(checked_body);
+                    }
+                    let mut ordered = Vec::with_capacity(variant_count);
+                    for (tag, slot) in checked_arms.into_iter().enumerate() {
+                        match slot {
+                            Some(body) => ordered.push(body),
+                            None => {
+                                return Err(Refusal::MatchMissingVariant {
+                                    enum_name,
+                                    variant: self.enum_defs.get(enum_id).variants[tag].clone(),
+                                    at: *at,
+                                });
+                            }
+                        }
+                    }
+                    out.push(Stmt::Match {
+                        enum_id,
+                        scrutinee: checked_scrutinee,
+                        arms: ordered,
+                    });
+                }
                 parse::Stmt::Expect {
                     rel,
                     left,
@@ -331,6 +402,14 @@ impl CheckCtx<'_> {
                     at,
                 } => {
                     let (ty, cl, cr) = check_pair(left, right, self.env())?;
+                    if let ValueType::Enum(id) = ty {
+                        if !matches!(rel, Relation::Equal | Relation::NotEqual) {
+                            return Err(Refusal::EnumOrderedCompare {
+                                enum_name: self.enum_defs.get(id).name.clone(),
+                                at: *at,
+                            });
+                        }
+                    }
                     out.push(Stmt::Expect {
                         rel: *rel,
                         ty,
@@ -366,7 +445,7 @@ impl CheckCtx<'_> {
                                     });
                                 }
                                 let env = self.env();
-                                let f64_ty = ScalarType::F64;
+                                let f64_ty = ValueType::Scalar(ScalarType::F64);
                                 let x1 = check_val(&args[0], f64_ty, env)?;
                                 let y1 = check_val(&args[1], f64_ty, env)?;
                                 let x2 = check_val(&args[2], f64_ty, env)?;
@@ -407,7 +486,7 @@ impl CheckCtx<'_> {
                 }
                 parse::Stmt::Print { value, newline } => {
                     let env = self.env();
-                    let ty = infer_scalar_type(value, env)?.ok_or_else(|| {
+                    let ty = infer_value_type(value, env)?.ok_or_else(|| {
                         Refusal::UntypedLiteral {
                             at: expr_pos(value),
                         }

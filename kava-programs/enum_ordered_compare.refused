@@ -1,0 +1,1 @@
+kava: refused: enum `Light` only supports `==` and `!=` (line 2, column 15)

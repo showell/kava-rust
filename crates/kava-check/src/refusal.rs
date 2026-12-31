@@ -1,5 +1,5 @@
 use kava_lex::Position;
-use kava_vocab::{IntegerType, ScalarType};
+use kava_vocab::IntegerType;
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum Refusal {
@@ -7,6 +7,12 @@ pub enum Refusal {
     NothingRuns,
     DuplicateName { name: String, at: Position },
     DuplicateFunction { name: String, at: Position },
+    DuplicateEnum { name: String, at: Position },
+    DuplicateVariant { enum_name: String, variant: String, at: Position },
+    TooManyVariants { enum_name: String, at: Position },
+    UnknownType { name: String, at: Position },
+    UnknownVariant { enum_name: String, variant: String, at: Position },
+    UnknownMember { base: String, member: String, at: Position },
     AssignToConst { name: String, at: Position },
     UnusedLet { name: String, at: Position },
     UnreachableCode { at: Position },
@@ -14,11 +20,11 @@ pub enum Refusal {
     UnknownFunction { name: String, at: Position },
     WrongArgumentCount { name: String, expected: usize, found: usize, at: Position },
     LiteralOutOfRange { ty: IntegerType, at: Position },
-    TypeMismatch { expected: ScalarType, found: ScalarType, at: Position },
+    TypeMismatch { expected: String, found: String, at: Position },
     ExpectedArray { name: String, at: Position },
     ExpectedScalar { at: Position },
     ExpectedBool { at: Position },
-    ArrayElemMismatch { expected: ScalarType, found: ScalarType, at: Position },
+    ArrayElemMismatch { expected: String, found: String, at: Position },
     F64Remainder { at: Position },
     F64WhereInteger { at: Position },
     IntegerLiteralWhereF64 { at: Position },
@@ -26,9 +32,16 @@ pub enum Refusal {
     BareLiteralInOp { at: Position },
     ZeroDivisor { at: Position },
     ToF64OfF64 { at: Position },
-    NoConversion { from: ScalarType, to: ScalarType, at: Position },
+    NoConversion { from: String, to: String, at: Position },
     UnsignedNegation { ty: IntegerType, at: Position },
     RangeF64Bounds { at: Position },
+    RangeEnumBounds { at: Position },
+    EnumOrderedCompare { enum_name: String, at: Position },
+    EnumArithmetic { enum_name: String, at: Position },
+    MatchNonEnum { at: Position },
+    MatchWrongEnum { expected: String, found: String, at: Position },
+    MatchDuplicateArm { enum_name: String, variant: String, at: Position },
+    MatchMissingVariant { enum_name: String, variant: String, at: Position },
     ArrayWhereScalar { name: String, at: Position },
     VoidAsValue { name: String, at: Position },
     NonVoidAsStatement { name: String, at: Position },
@@ -52,6 +65,30 @@ impl Refusal {
             ),
             Refusal::DuplicateFunction { name, at } => format!(
                 "kava: refused: function `{name}` is already defined (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::DuplicateEnum { name, at } => format!(
+                "kava: refused: enum `{name}` is already defined (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::DuplicateVariant { enum_name, variant, at } => format!(
+                "kava: refused: duplicate variant `{variant}` in enum `{enum_name}` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::TooManyVariants { enum_name, at } => format!(
+                "kava: refused: enum `{enum_name}` has more than 256 variants (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::UnknownType { name, at } => format!(
+                "kava: refused: unknown type `{name}` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::UnknownVariant { enum_name, variant, at } => format!(
+                "kava: refused: enum `{enum_name}` has no variant `{variant}` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::UnknownMember { base, member, at } => format!(
+                "kava: refused: `{base}` has no member `{member}` (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::AssignToConst { name, at } => format!(
@@ -85,11 +122,8 @@ impl Refusal {
                 at.column
             ),
             Refusal::TypeMismatch { expected, found, at } => format!(
-                "kava: refused: expected {}, got {} (line {}, column {})\n",
-                expected.as_str(),
-                found.as_str(),
-                at.line,
-                at.column
+                "kava: refused: expected {expected}, got {found} (line {}, column {})\n",
+                at.line, at.column
             ),
             Refusal::ExpectedArray { name, at } => format!(
                 "kava: refused: `{name}` is not an array (line {}, column {})\n",
@@ -104,11 +138,8 @@ impl Refusal {
                 at.line, at.column
             ),
             Refusal::ArrayElemMismatch { expected, found, at } => format!(
-                "kava: refused: expected {}[], got {}[] (line {}, column {})\n",
-                expected.as_str(),
-                found.as_str(),
-                at.line,
-                at.column
+                "kava: refused: expected {expected}[], got {found}[] (line {}, column {})\n",
+                at.line, at.column
             ),
             Refusal::F64Remainder { at } => format!(
                 "kava: refused: `%` is not defined for f64 (line {}, column {})\n",
@@ -139,11 +170,8 @@ impl Refusal {
                 at.line, at.column
             ),
             Refusal::NoConversion { from, to, at } => format!(
-                "kava: refused: no conversion from {} to {} (line {}, column {})\n",
-                from.as_str(),
-                to.as_str(),
-                at.line,
-                at.column
+                "kava: refused: no conversion from {from} to {to} (line {}, column {})\n",
+                at.line, at.column
             ),
             Refusal::UnsignedNegation { ty, at } => format!(
                 "kava: refused: cannot negate unsigned {} (line {}, column {})\n",
@@ -153,6 +181,34 @@ impl Refusal {
             ),
             Refusal::RangeF64Bounds { at } => format!(
                 "kava: refused: range bounds must be integers, not f64 (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::RangeEnumBounds { at } => format!(
+                "kava: refused: range bounds must be integers, not an enum (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::EnumOrderedCompare { enum_name, at } => format!(
+                "kava: refused: enum `{enum_name}` only supports `==` and `!=` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::EnumArithmetic { enum_name, at } => format!(
+                "kava: refused: arithmetic is not defined for enum `{enum_name}` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::MatchNonEnum { at } => format!(
+                "kava: refused: `match` requires an enum value (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::MatchWrongEnum { expected, found, at } => format!(
+                "kava: refused: `match` arm names `{found}`, expected `{expected}` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::MatchDuplicateArm { enum_name, variant, at } => format!(
+                "kava: refused: duplicate `match` arm `{enum_name}.{variant}` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::MatchMissingVariant { enum_name, variant, at } => format!(
+                "kava: refused: `match` on `{enum_name}` is missing variant `{enum_name}.{variant}` (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::ArrayWhereScalar { name, at } => format!(

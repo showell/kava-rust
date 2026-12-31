@@ -26,12 +26,13 @@ pub fn emit(program: &LowerProgram) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kava_lower::{ValueId, Op, Stmt};
+    use kava_lower::{Op, Stmt, ValueFmt, ValueId};
     use kava_vocab::{Id, IntegerType, ScalarType};
 
     #[test]
     fn emits_elf64_header() {
         let program = LowerProgram {
+            enum_tables: vec![],
             global_types: vec![],
             array_count: 0,
             funcs: vec![],
@@ -39,7 +40,7 @@ mod tests {
             stmts: vec![
                 Stmt::Def(ValueId::from_index(0), Op::ConstBits(11)),
                 Stmt::Print {
-                    ty: ScalarType::Int(IntegerType::I64),
+                    fmt: ValueFmt::Scalar(ScalarType::Int(IntegerType::I64)),
                     value: ValueId::from_index(0),
                     newline: true,
                 },

@@ -337,6 +337,7 @@ mod tests {
         let v2 = ValueId::from_index(2);
 
         let prog = LowerProgram {
+            enum_tables: vec![],
             global_types: vec![],
             array_count: 3,
             funcs: vec![LowerFunc {

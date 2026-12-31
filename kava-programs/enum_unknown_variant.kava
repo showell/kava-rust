@@ -1,0 +1,3 @@
+enum Light { Red, Green }
+const x: Light = Light.Purple;
+print_line(x);

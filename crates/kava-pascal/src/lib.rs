@@ -2,7 +2,9 @@
 
 use std::fmt::Write as _;
 
-use kava_lower::{ArrayRef, Cond, ValueId, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, Var};
+use kava_lower::{
+    ArrayRef, Cond, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, ValueFmt, ValueId, Var,
+};
 use kava_vocab::{
     expect_prefix, BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType, DEPTH_LIMIT,
     FAILURE_STATUS, HEAP_BUDGET, LIMBS_OF_ANY_F64, Trap,
@@ -226,7 +228,31 @@ fn op_text(op: &Op) -> String {
     }
 }
 
-fn emit_stmts(out: &mut String, indent: &str, stmts: &[Stmt]) {
+fn emit_enum_text(
+    out: &mut String,
+    indent: &str,
+    val: ValueId,
+    enum_idx: u32,
+    diagnostic: bool,
+    newline: bool,
+    enum_tables: &[Vec<String>],
+) {
+    let inner = format!("{indent}  ");
+    writeln!(out, "{indent}case {} of", temp_name(val)).expect("write");
+    for (tag, name) in enum_tables[enum_idx as usize].iter().enumerate() {
+        let lit = pascal_string(name);
+        if diagnostic {
+            writeln!(out, "{inner}{tag}: Diagnostic_text({lit});").expect("write");
+        } else if newline {
+            writeln!(out, "{inner}{tag}: WriteLn({lit});").expect("write");
+        } else {
+            writeln!(out, "{inner}{tag}: Write({lit});").expect("write");
+        }
+    }
+    writeln!(out, "{indent}end;").expect("write");
+}
+
+fn emit_stmts(out: &mut String, indent: &str, stmts: &[Stmt], enum_tables: &[Vec<String>]) {
     let inner = format!("{indent}  ");
     for stmt in stmts {
         match stmt {
@@ -293,10 +319,10 @@ fn emit_stmts(out: &mut String, indent: &str, stmts: &[Stmt]) {
                 dst,
             } => {
                 writeln!(out, "{indent}if {} then begin", cond_text(cond)).expect("write");
-                emit_stmts(out, &inner, then_stmts);
+                emit_stmts(out, &inner, then_stmts, enum_tables);
                 writeln!(out, "{inner}{} := {};", temp_name(*dst), temp_name(*then_result)).expect("write");
                 writeln!(out, "{indent}end else begin").expect("write");
-                emit_stmts(out, &inner, else_stmts);
+                emit_stmts(out, &inner, else_stmts, enum_tables);
                 writeln!(out, "{inner}{} := {};", temp_name(*dst), temp_name(*else_result)).expect("write");
                 writeln!(out, "{indent}end;").expect("write");
             }
@@ -306,9 +332,9 @@ fn emit_stmts(out: &mut String, indent: &str, stmts: &[Stmt]) {
                 else_stmts,
             } => {
                 writeln!(out, "{indent}if {} then begin", cond_text(cond)).expect("write");
-                emit_stmts(out, &inner, then_stmts);
+                emit_stmts(out, &inner, then_stmts, enum_tables);
                 writeln!(out, "{indent}end else begin").expect("write");
-                emit_stmts(out, &inner, else_stmts);
+                emit_stmts(out, &inner, else_stmts, enum_tables);
                 writeln!(out, "{indent}end;").expect("write");
             }
             Stmt::While {
@@ -318,32 +344,42 @@ fn emit_stmts(out: &mut String, indent: &str, stmts: &[Stmt]) {
                 facts: _,
             } => {
                 writeln!(out, "{indent}while True do begin").expect("write");
-                emit_stmts(out, &inner, cond_stmts);
+                emit_stmts(out, &inner, cond_stmts, enum_tables);
                 writeln!(out, "{inner}if not ({}) then Break;", cond_text(cond)).expect("write");
-                emit_stmts(out, &inner, body);
+                emit_stmts(out, &inner, body, enum_tables);
                 writeln!(out, "{indent}end;").expect("write");
             }
             Stmt::Expect {
                 rel,
-                ty,
+                fmt,
                 left,
                 right,
                 line,
                 column,
             } => {
-                let diag = format!("Diagnostic_{}", scalar_kind(*ty));
+                let ty = fmt.scalar_type();
                 writeln!(
                     out,
                     "{indent}if not ({}({}, {})) then begin",
-                    relation_fn(*rel, *ty),
+                    relation_fn(*rel, ty),
                     temp_name(*left),
                     temp_name(*right)
                 )
                 .expect("write");
                 writeln!(out, "{inner}Diagnostic_text({});", pascal_string(&expect_prefix(*line, *column))).expect("write");
-                writeln!(out, "{inner}{diag}({});", temp_name(*left)).expect("write");
-                writeln!(out, "{inner}Diagnostic_text({});", pascal_string(rel.expect_middle())).expect("write");
-                writeln!(out, "{inner}{diag}({});", temp_name(*right)).expect("write");
+                match *fmt {
+                    ValueFmt::Scalar(s) => {
+                        let diag = format!("Diagnostic_{}", scalar_kind(s));
+                        writeln!(out, "{inner}{diag}({});", temp_name(*left)).expect("write");
+                        writeln!(out, "{inner}Diagnostic_text({});", pascal_string(rel.expect_middle())).expect("write");
+                        writeln!(out, "{inner}{diag}({});", temp_name(*right)).expect("write");
+                    }
+                    ValueFmt::Enum(idx) => {
+                        emit_enum_text(out, &inner, *left, idx, true, false, enum_tables);
+                        writeln!(out, "{inner}Diagnostic_text({});", pascal_string(rel.expect_middle())).expect("write");
+                        emit_enum_text(out, &inner, *right, idx, true, false, enum_tables);
+                    }
+                }
                 writeln!(out, "{inner}Diagnostic_text(#10);").expect("write");
                 writeln!(out, "{inner}Diagnostic_end({FAILURE_STATUS});").expect("write");
                 writeln!(out, "{indent}end;").expect("write");
@@ -359,16 +395,25 @@ fn emit_stmts(out: &mut String, indent: &str, stmts: &[Stmt]) {
                 let rendered: Vec<String> = args.iter().map(arg_text).collect();
                 writeln!(out, "{indent}{}({});", func_name(func.index()), rendered.join(", ")).expect("write");
             }
-            Stmt::Print { ty, value, newline } => {
-                let suffix = if *newline { "_newline" } else { "" };
-                writeln!(
-                    out,
-                    "{indent}Print_{}{suffix}({});",
-                    scalar_kind(*ty),
-                    temp_name(*value)
-                )
-                .expect("write");
-            }
+            Stmt::Print {
+                fmt,
+                value,
+                newline,
+            } => match *fmt {
+                ValueFmt::Scalar(ty) => {
+                    let suffix = if *newline { "_newline" } else { "" };
+                    writeln!(
+                        out,
+                        "{indent}Print_{}{suffix}({});",
+                        scalar_kind(ty),
+                        temp_name(*value)
+                    )
+                    .expect("write");
+                }
+                ValueFmt::Enum(idx) => {
+                    emit_enum_text(out, indent, *value, idx, false, *newline, enum_tables);
+                }
+            },
             Stmt::Line { x1, y1, x2, y2 } => {
                 writeln!(out, "{indent}Write('line ');").expect("write");
                 writeln!(out, "{indent}Print_f64({});", temp_name(*x1)).expect("write");
@@ -450,7 +495,7 @@ pub fn emit(program: &LowerProgram) -> String {
             trap_args(Trap::CallTooDeep)
         )
         .expect("write");
-        emit_stmts(&mut out, "  ", &func.body);
+        emit_stmts(&mut out, "  ", &func.body, &program.enum_tables);
         if func.ret_ty.is_none() {
             writeln!(out, "  Leave_call;").expect("write");
         }
@@ -463,7 +508,7 @@ pub fn emit(program: &LowerProgram) -> String {
     writeln!(out, "begin").expect("write");
     writeln!(out, "  Size_array_table({}, {HEAP_BUDGET});", program.array_count).expect("write");
     writeln!(out, "  Size_f64_limbs({LIMBS_OF_ANY_F64});").expect("write");
-    emit_stmts(&mut out, "  ", &program.stmts);
+    emit_stmts(&mut out, "  ", &program.stmts, &program.enum_tables);
     writeln!(out, "end.").expect("write");
     out
 }
@@ -475,6 +520,7 @@ mod tests {
     #[test]
     fn emits_pascal_program_header() {
         let program = LowerProgram {
+            enum_tables: vec![],
             global_types: vec![],
             array_count: 0,
             funcs: vec![],
@@ -482,7 +528,7 @@ mod tests {
             stmts: vec![
                 Stmt::Def(ValueId::from_index(0), Op::ConstBits(11)),
                 Stmt::Print {
-                    ty: ScalarType::Int(IntegerType::I64),
+                    fmt: ValueFmt::Scalar(ScalarType::Int(IntegerType::I64)),
                     value: ValueId::from_index(0),
                     newline: true,
                 },

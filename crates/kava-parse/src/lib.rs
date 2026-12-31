@@ -4,7 +4,8 @@ mod ast;
 mod parser;
 
 pub use ast::{
-    Expr, FuncDef, Param, Program, Refusal, ReturnType, Stmt, TopItem, TypeSpec,
+    EnumDef, Expr, FuncDef, MatchArm, Param, Program, Refusal, ReturnType, Stmt, TopItem,
+    TypeName, TypeSpec,
 };
 use kava_lex::Tokens;
 
@@ -25,7 +26,7 @@ mod tests {
             .iter()
             .filter_map(|i| match i {
                 TopItem::Func(f) => Some(f),
-                TopItem::Stmt(_) => None,
+                TopItem::Enum(_) | TopItem::Stmt(_) => None,
             })
             .collect();
         let stmts_count = program
@@ -63,5 +64,14 @@ mod tests {
             parse_src(b"const x: i64 = 1; if (x < 2) {}"),
             Err(Refusal::EmptyBlock { .. })
         ));
+    }
+
+    #[test]
+    fn parses_enum_and_match() {
+        let src = b"enum Status { Searching, Found, }\nconst s: Status = Status.Found;\nmatch (s) { Status.Searching => { print_line(s); } Status.Found => { print_line(s); } }\n";
+        let program = run(&kava_lex::run(src).unwrap()).unwrap();
+        assert_eq!(program.items.len(), 3);
+        assert!(matches!(&program.items[0], TopItem::Enum(e) if e.name == "Status" && e.variants.len() == 2));
+        assert!(matches!(&program.items[2], TopItem::Stmt(Stmt::Match { arms, .. }) if arms.len() == 2));
     }
 }

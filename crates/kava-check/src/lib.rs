@@ -9,8 +9,8 @@ mod refusal;
 mod stmt;
 
 pub use ir::{
-    ArgExpr, ArrayExpr, ArrayGlobalId, ArrayParamId, ArrayRef, BoolExpr, CheckedProgram, FuncDef,
-    FuncId, GlobalId, LocalId, ParamSlot, ScalarExpr, Stmt, Var,
+    ArgExpr, ArrayExpr, ArrayGlobalId, ArrayParamId, ArrayRef, BoolExpr, CheckedProgram, EnumDef,
+    EnumId, FuncDef, FuncId, GlobalId, LocalId, ParamSlot, ScalarExpr, Stmt, ValueType, Var,
 };
 pub use refusal::Refusal;
 

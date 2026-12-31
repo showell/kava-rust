@@ -1,0 +1,7 @@
+enum Light { Red, Green }
+enum Paint { Red, Blue }
+const c: Light = Light.Red;
+match (c) {
+  Paint.Red => { print_line(c); }
+  Light.Green => { print_line(c); }
+}

@@ -66,6 +66,31 @@ impl Id for ArrayParamId {
 }
 
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Debug)]
+pub struct EnumId(u32);
+
+impl Id for EnumId {
+    fn from_index(index: usize) -> Self {
+        Self(u32::try_from(index).expect("enum id fits in u32"))
+    }
+
+    fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
+pub struct EnumDef {
+    pub name: String,
+    pub variants: Vec<String>,
+}
+
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum ValueType {
+    Scalar(ScalarType),
+    Enum(EnumId),
+}
+
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Debug)]
 pub enum Var {
     Global(GlobalId),
     Local(LocalId),
@@ -96,7 +121,8 @@ pub enum ArgExpr {
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum ScalarExpr {
     Literal { ty: ScalarType, bits: u64 },
-    Var { var: Var, ty: ScalarType },
+    EnumVariant { enum_id: EnumId, tag: u8 },
+    Var { var: Var, ty: ValueType },
     Binary {
         op: BinOp,
         ty: IntegerType,
@@ -123,19 +149,19 @@ pub enum ScalarExpr {
         value: Box<ScalarExpr>,
     },
     If {
-        ty: ScalarType,
+        ty: ValueType,
         cond: BoolExpr,
         then_expr: Box<ScalarExpr>,
         else_expr: Box<ScalarExpr>,
     },
     Call {
         func: FuncId,
-        ty: ScalarType,
+        ty: ValueType,
         args: Vec<ArgExpr>,
     },
     ArrayGet {
         array: ArrayRef,
-        elem_ty: ScalarType,
+        elem_ty: ValueType,
         index: Box<ScalarExpr>,
     },
     ArrayLen {
@@ -144,20 +170,23 @@ pub enum ScalarExpr {
 }
 
 impl ScalarExpr {
-    pub fn ty(&self) -> ScalarType {
+    pub fn ty(&self) -> ValueType {
         match self {
-            ScalarExpr::Literal { ty, .. }
-            | ScalarExpr::Var { ty, .. }
+            ScalarExpr::Literal { ty, .. } => ValueType::Scalar(*ty),
+            ScalarExpr::EnumVariant { enum_id, .. } => ValueType::Enum(*enum_id),
+            ScalarExpr::Var { ty, .. }
             | ScalarExpr::If { ty, .. }
             | ScalarExpr::Call { ty, .. } => *ty,
-            ScalarExpr::Binary { ty, .. } | ScalarExpr::Widen { to: ty, .. } => ScalarType::Int(*ty),
-            ScalarExpr::RoundToI64 { .. } => ScalarType::Int(IntegerType::I64),
+            ScalarExpr::Binary { ty, .. } | ScalarExpr::Widen { to: ty, .. } => {
+                ValueType::Scalar(ScalarType::Int(*ty))
+            }
+            ScalarExpr::RoundToI64 { .. } => ValueType::Scalar(ScalarType::Int(IntegerType::I64)),
             ScalarExpr::F64Binary { .. }
             | ScalarExpr::F64Negate(_)
             | ScalarExpr::Sqrt(_)
-            | ScalarExpr::ToF64 { .. } => ScalarType::F64,
+            | ScalarExpr::ToF64 { .. } => ValueType::Scalar(ScalarType::F64),
             ScalarExpr::ArrayGet { elem_ty, .. } => *elem_ty,
-            ScalarExpr::ArrayLen { .. } => ScalarType::Int(IntegerType::I64),
+            ScalarExpr::ArrayLen { .. } => ValueType::Scalar(ScalarType::Int(IntegerType::I64)),
         }
     }
 }
@@ -166,7 +195,7 @@ impl ScalarExpr {
 pub enum BoolExpr {
     Compare {
         rel: Relation,
-        ty: ScalarType,
+        ty: ValueType,
         left: Box<ScalarExpr>,
         right: Box<ScalarExpr>,
     },
@@ -184,9 +213,9 @@ pub enum ParamSlot {
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct FuncDef {
     pub params: Vec<ParamSlot>,
-    pub local_types: Vec<ScalarType>,
+    pub local_types: Vec<ValueType>,
     pub array_param_count: usize,
-    pub ret_ty: Option<ScalarType>,
+    pub ret_ty: Option<ValueType>,
     pub body: Vec<Stmt>,
 }
 
@@ -196,18 +225,18 @@ pub enum Stmt {
     Assign(Var, ScalarExpr),
     InitArray {
         id: ArrayGlobalId,
-        elem_ty: ScalarType,
+        elem_ty: ValueType,
         elements: Vec<ScalarExpr>,
     },
     ArraySet {
         array: ArrayRef,
-        elem_ty: ScalarType,
+        elem_ty: ValueType,
         index: ScalarExpr,
         value: ScalarExpr,
     },
     ArrayPush {
         array: ArrayRef,
-        elem_ty: ScalarType,
+        elem_ty: ValueType,
         value: ScalarExpr,
     },
     While {
@@ -226,9 +255,15 @@ pub enum Stmt {
         then_body: Vec<Stmt>,
         else_body: Vec<Stmt>,
     },
+    Match {
+        enum_id: EnumId,
+        scrutinee: ScalarExpr,
+        /// Exhaustive arms indexed by variant tag `0..enums[enum_id].variants.len()`.
+        arms: Vec<Vec<Stmt>>,
+    },
     Expect {
         rel: Relation,
-        ty: ScalarType,
+        ty: ValueType,
         left: ScalarExpr,
         right: ScalarExpr,
         line: usize,
@@ -253,7 +288,8 @@ pub enum Stmt {
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct CheckedProgram {
-    pub global_types: Vec<ScalarType>,
+    pub enums: Vec<EnumDef>,
+    pub global_types: Vec<ValueType>,
     pub array_count: usize,
     pub funcs: Vec<FuncDef>,
     pub stmts: Vec<Stmt>,

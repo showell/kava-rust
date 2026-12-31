@@ -570,14 +570,14 @@ fn simplify_block(
             }
             Stmt::Expect {
                 rel,
-                ty,
+                fmt,
                 left,
                 right,
                 line,
                 column,
             } => out.push(Stmt::Expect {
                 rel,
-                ty,
+                fmt,
                 left: resolve(aliases, left),
                 right: resolve(aliases, right),
                 line,
@@ -595,8 +595,12 @@ fn simplify_block(
                 known_elems.clear();
                 out.push(Stmt::CallVoid { func, args });
             }
-            Stmt::Print { ty, value, newline } => out.push(Stmt::Print {
-                ty,
+            Stmt::Print {
+                fmt,
+                value,
+                newline,
+            } => out.push(Stmt::Print {
+                fmt,
                 value: resolve(aliases, value),
                 newline,
             }),
@@ -812,6 +816,7 @@ mod tests {
         };
         let m0 = ValueId::from_index(0);
         let mut prog = LowerProgram {
+            enum_tables: vec![],
             global_types: vec![],
             array_count: 1,
             funcs: vec![f0],

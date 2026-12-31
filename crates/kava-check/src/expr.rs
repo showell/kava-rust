@@ -1,23 +1,23 @@
 use kava_lex::Position;
 use kava_parse as parse;
-use kava_vocab::{BinOp, IntegerType, Rounding, ScalarType};
+use kava_vocab::{BinOp, IntegerType, Relation, Rounding, ScalarType};
 
 use crate::env::{can_widen, expr_pos, f64_op_of, Builtin, ExprEnv, FuncSig, ParamType};
-use crate::ir::{ArgExpr, ArrayExpr, BoolExpr, ScalarExpr};
+use crate::ir::{ArgExpr, ArrayExpr, BoolExpr, ScalarExpr, ValueType};
 use crate::refusal::Refusal;
 
-pub(crate) fn infer_scalar_type(
+pub(crate) fn infer_value_type(
     expr: &parse::Expr,
     env: ExprEnv<'_>,
-) -> Result<Option<ScalarType>, Refusal> {
+) -> Result<Option<ValueType>, Refusal> {
     match expr {
         parse::Expr::Integer(_, _) => Ok(None),
         parse::Expr::Compare { at, .. }
         | parse::Expr::Not(_, at)
         | parse::Expr::And { at, .. }
         | parse::Expr::Or { at, .. } => Err(Refusal::ExpectedScalar { at: *at }),
-        parse::Expr::F64(_, _) => Ok(Some(ScalarType::F64)),
-        parse::Expr::Negate(inner, _) => infer_scalar_type(inner, env),
+        parse::Expr::F64(_, _) => Ok(Some(ValueType::Scalar(ScalarType::F64))),
+        parse::Expr::Negate(inner, _) => infer_value_type(inner, env),
         parse::Expr::Name(name, at) => {
             if let Some(info) = env.vars.get(name) {
                 Ok(Some(info.ty))
@@ -33,23 +33,23 @@ pub(crate) fn infer_scalar_type(
                 })
             }
         }
-        parse::Expr::Binary { left, right, .. } => match infer_scalar_type(left, env)? {
+        parse::Expr::Binary { left, right, .. } => match infer_value_type(left, env)? {
             Some(ty) => Ok(Some(ty)),
-            None => infer_scalar_type(right, env),
+            None => infer_value_type(right, env),
         },
         parse::Expr::Ternary {
             then_expr,
             else_expr,
             ..
-        } => match infer_scalar_type(then_expr, env)? {
+        } => match infer_value_type(then_expr, env)? {
             Some(ty) => Ok(Some(ty)),
-            None => infer_scalar_type(else_expr, env),
+            None => infer_value_type(else_expr, env),
         },
         parse::Expr::Call { name, name_at, .. } => {
             if let Some(builtin) = Builtin::from_name(name) {
                 return builtin
                     .ret_ty()
-                    .map(Some)
+                    .map(|s| Some(ValueType::Scalar(s)))
                     .ok_or_else(|| Refusal::VoidAsValue {
                         name: name.clone(),
                         at: *name_at,
@@ -67,18 +67,33 @@ pub(crate) fn infer_scalar_type(
         parse::Expr::Index {
             array, array_at, ..
         } => Ok(Some(env.lookup_array(array, *array_at)?.elem_ty)),
-        parse::Expr::Length {
-            array, array_at, ..
+        parse::Expr::Member {
+            base,
+            base_at,
+            member,
+            member_at,
+            ..
         } => {
-            env.lookup_array(array, *array_at)?;
-            Ok(Some(ScalarType::Int(IntegerType::I64)))
+            if let Some(&enum_id) = env.enums.get(base) {
+                env.lookup_variant(enum_id, member, *member_at)?;
+                Ok(Some(ValueType::Enum(enum_id)))
+            } else if member == "length" {
+                env.lookup_array(base, *base_at)?;
+                Ok(Some(ValueType::Scalar(ScalarType::Int(IntegerType::I64))))
+            } else {
+                Err(Refusal::UnknownMember {
+                    base: base.clone(),
+                    member: member.clone(),
+                    at: *member_at,
+                })
+            }
         }
     }
 }
 
 fn check_array_expr(
     expr: &parse::Expr,
-    expected_elem: ScalarType,
+    expected_elem: ValueType,
     env: ExprEnv<'_>,
 ) -> Result<ArrayExpr, Refusal> {
     match expr {
@@ -86,8 +101,8 @@ fn check_array_expr(
             let info = env.lookup_array(aname, *at)?;
             if info.elem_ty != expected_elem {
                 return Err(Refusal::ArrayElemMismatch {
-                    expected: expected_elem,
-                    found: info.elem_ty,
+                    expected: env.type_name(expected_elem),
+                    found: env.type_name(info.elem_ty),
                     at: *at,
                 });
             }
@@ -156,7 +171,7 @@ fn check_builtin_call(
     name: &str,
     name_at: Position,
     args: &[parse::Expr],
-    expected: ScalarType,
+    expected: ValueType,
     env: ExprEnv<'_>,
 ) -> Result<ScalarExpr, Refusal> {
     let ret_ty = builtin.ret_ty().ok_or_else(|| Refusal::VoidAsValue {
@@ -164,44 +179,56 @@ fn check_builtin_call(
         at: name_at,
     })?;
     check_single_arg(name, name_at, args)?;
-    if expected != ret_ty {
+    let ret_val_ty = ValueType::Scalar(ret_ty);
+    if expected != ret_val_ty {
         return Err(Refusal::TypeMismatch {
-            expected,
-            found: ret_ty,
+            expected: env.type_name(expected),
+            found: env.type_name(ret_val_ty),
             at: name_at,
         });
     }
     match builtin {
         Builtin::Sqrt => Ok(ScalarExpr::Sqrt(Box::new(check_val(
             &args[0],
-            ScalarType::F64,
+            ValueType::Scalar(ScalarType::F64),
             env,
         )?))),
         Builtin::ToF64 => {
-            let arg_ty = infer_scalar_type(&args[0], env)?.ok_or_else(|| {
+            let arg_ty = infer_value_type(&args[0], env)?.ok_or_else(|| {
                 Refusal::UntypedLiteral {
                     at: expr_pos(&args[0]),
                 }
             })?;
             let from = match arg_ty {
-                ScalarType::Int(ty) => ty,
-                ScalarType::F64 => {
+                ValueType::Scalar(ScalarType::Int(ty)) => ty,
+                ValueType::Scalar(ScalarType::F64) => {
                     return Err(Refusal::ToF64OfF64 {
+                        at: expr_pos(&args[0]),
+                    });
+                }
+                ValueType::Enum(_) => {
+                    return Err(Refusal::NoConversion {
+                        from: env.type_name(arg_ty),
+                        to: ScalarType::F64.as_str().to_owned(),
                         at: expr_pos(&args[0]),
                     });
                 }
             };
             Ok(ScalarExpr::ToF64 {
                 from,
-                value: Box::new(check_val(&args[0], ScalarType::Int(from), env)?),
+                value: Box::new(check_val(
+                    &args[0],
+                    ValueType::Scalar(ScalarType::Int(from)),
+                    env,
+                )?),
             })
         }
         Builtin::RoundToI64 | Builtin::TruncateToI64 => {
-            if let Some(arg_ty) = infer_scalar_type(&args[0], env)? {
-                if arg_ty != ScalarType::F64 {
+            if let Some(arg_ty) = infer_value_type(&args[0], env)? {
+                if arg_ty != ValueType::Scalar(ScalarType::F64) {
                     return Err(Refusal::NoConversion {
-                        from: arg_ty,
-                        to: ScalarType::Int(IntegerType::I64),
+                        from: env.type_name(arg_ty),
+                        to: ScalarType::Int(IntegerType::I64).as_str().to_owned(),
                         at: expr_pos(&args[0]),
                     });
                 }
@@ -213,28 +240,36 @@ fn check_builtin_call(
             };
             Ok(ScalarExpr::RoundToI64 {
                 rounding,
-                value: Box::new(check_val(&args[0], ScalarType::F64, env)?),
+                value: Box::new(check_val(
+                    &args[0],
+                    ValueType::Scalar(ScalarType::F64),
+                    env,
+                )?),
             })
         }
         Builtin::Widen(to) => {
-            let from_s = infer_scalar_type(&args[0], env)?.ok_or_else(|| {
+            let from_s = infer_value_type(&args[0], env)?.ok_or_else(|| {
                 Refusal::UntypedLiteral {
                     at: expr_pos(&args[0]),
                 }
             })?;
             let from = match from_s {
-                ScalarType::Int(t) if can_widen(t, to) => t,
+                ValueType::Scalar(ScalarType::Int(t)) if can_widen(t, to) => t,
                 _ => {
                     return Err(Refusal::NoConversion {
-                        from: from_s,
-                        to: ScalarType::Int(to),
+                        from: env.type_name(from_s),
+                        to: ScalarType::Int(to).as_str().to_owned(),
                         at: expr_pos(&args[0]),
                     });
                 }
             };
             Ok(ScalarExpr::Widen {
                 to,
-                value: Box::new(check_val(&args[0], ScalarType::Int(from), env)?),
+                value: Box::new(check_val(
+                    &args[0],
+                    ValueType::Scalar(ScalarType::Int(from)),
+                    env,
+                )?),
             })
         }
         Builtin::Line | Builtin::Print { .. } => unreachable!("handled by ret_ty check above"),
@@ -256,7 +291,7 @@ fn is_small_f64(bits: u64) -> bool {
 
 pub(crate) fn check_val(
     expr: &parse::Expr,
-    expected: ScalarType,
+    expected: ValueType,
     env: ExprEnv<'_>,
 ) -> Result<ScalarExpr, Refusal> {
     check_val_ctx(expr, expected, env, false)
@@ -264,14 +299,19 @@ pub(crate) fn check_val(
 
 fn check_val_ctx(
     expr: &parse::Expr,
-    expected: ScalarType,
+    expected: ValueType,
     env: ExprEnv<'_>,
     in_op: bool,
 ) -> Result<ScalarExpr, Refusal> {
     match expr {
         parse::Expr::Integer(mag, at) => match expected {
-            ScalarType::F64 => Err(Refusal::IntegerLiteralWhereF64 { at: *at }),
-            ScalarType::Int(ty) => {
+            ValueType::Scalar(ScalarType::F64) => Err(Refusal::IntegerLiteralWhereF64 { at: *at }),
+            ValueType::Enum(_) => Err(Refusal::TypeMismatch {
+                expected: env.type_name(expected),
+                found: "integer".to_owned(),
+                at: *at,
+            }),
+            ValueType::Scalar(ScalarType::Int(ty)) => {
                 let bits = mag.bits();
                 if in_op && bits > 2 {
                     return Err(Refusal::BareLiteralInOp { at: *at });
@@ -279,11 +319,14 @@ fn check_val_ctx(
                 if !ty.fits_literal(bits) {
                     return Err(Refusal::LiteralOutOfRange { ty, at: *at });
                 }
-                Ok(ScalarExpr::Literal { ty: expected, bits })
+                Ok(ScalarExpr::Literal {
+                    ty: ScalarType::Int(ty),
+                    bits,
+                })
             }
         },
         parse::Expr::F64(lit, at) => match expected {
-            ScalarType::F64 => {
+            ValueType::Scalar(ScalarType::F64) => {
                 if in_op && !is_small_f64(lit.bits()) {
                     return Err(Refusal::BareLiteralInOp { at: *at });
                 }
@@ -292,10 +335,19 @@ fn check_val_ctx(
                     bits: lit.bits(),
                 })
             }
-            ScalarType::Int(_) => Err(Refusal::F64WhereInteger { at: *at }),
+            ValueType::Scalar(ScalarType::Int(_)) => Err(Refusal::F64WhereInteger { at: *at }),
+            ValueType::Enum(_) => Err(Refusal::TypeMismatch {
+                expected: env.type_name(expected),
+                found: "f64".to_owned(),
+                at: *at,
+            }),
         },
         parse::Expr::Negate(inner, at) => match expected {
-            ScalarType::F64 => {
+            ValueType::Enum(id) => Err(Refusal::EnumArithmetic {
+                enum_name: env.enum_defs.get(id).name.clone(),
+                at: *at,
+            }),
+            ValueType::Scalar(ScalarType::F64) => {
                 if let parse::Expr::F64(lit, lit_at) = inner.as_ref() {
                     if in_op && !is_small_f64(lit.bits()) {
                         return Err(Refusal::BareLiteralInOp { at: *lit_at });
@@ -307,13 +359,13 @@ fn check_val_ctx(
                 } else {
                     Ok(ScalarExpr::F64Negate(Box::new(check_val_ctx(
                         inner,
-                        ScalarType::F64,
+                        ValueType::Scalar(ScalarType::F64),
                         env,
                         in_op,
                     )?)))
                 }
             }
-            ScalarType::Int(ty) => {
+            ValueType::Scalar(ScalarType::Int(ty)) => {
                 if !ty.is_signed() {
                     return Err(Refusal::UnsignedNegation { ty, at: *at });
                 }
@@ -326,7 +378,7 @@ fn check_val_ctx(
                         return Err(Refusal::LiteralOutOfRange { ty, at: *lit_at });
                     }
                     Ok(ScalarExpr::Literal {
-                        ty: expected,
+                        ty: ScalarType::Int(ty),
                         bits: 0u64.wrapping_sub(mag.bits()),
                     })
                 } else {
@@ -334,7 +386,7 @@ fn check_val_ctx(
                         op: BinOp::Sub,
                         ty,
                         left: Box::new(ScalarExpr::Literal {
-                            ty: expected,
+                            ty: ScalarType::Int(ty),
                             bits: 0,
                         }),
                         right: Box::new(check_val_ctx(inner, expected, env, in_op)?),
@@ -346,8 +398,8 @@ fn check_val_ctx(
             if let Some(info) = env.vars.get(name).copied() {
                 if info.ty != expected {
                     return Err(Refusal::TypeMismatch {
-                        expected,
-                        found: info.ty,
+                        expected: env.type_name(expected),
+                        found: env.type_name(info.ty),
                         at: *at,
                     });
                 }
@@ -373,19 +425,23 @@ fn check_val_ctx(
             right,
             at,
         } => match expected {
-            ScalarType::F64 => Ok(ScalarExpr::F64Binary {
+            ValueType::Enum(id) => Err(Refusal::EnumArithmetic {
+                enum_name: env.enum_defs.get(id).name.clone(),
+                at: *at,
+            }),
+            ValueType::Scalar(ScalarType::F64) => Ok(ScalarExpr::F64Binary {
                 op: f64_op_of(*op, *at)?,
                 left: Box::new(check_val_ctx(left, expected, env, true)?),
                 right: Box::new(check_val_ctx(right, expected, env, true)?),
             }),
-            ScalarType::Int(ty) => {
+            ValueType::Scalar(ScalarType::Int(ty)) => {
                 if matches!(op, BinOp::Div | BinOp::Rem) && is_zero_int_literal(right) {
                     return Err(Refusal::ZeroDivisor {
                         at: expr_pos(right),
                     });
                 }
-                if infer_scalar_type(left, env)?.is_none()
-                    && infer_scalar_type(right, env)?.is_none()
+                if infer_value_type(left, env)?.is_none()
+                    && infer_value_type(right, env)?.is_none()
                 {
                     return Err(Refusal::UntypedLiteral { at: expr_pos(left) });
                 }
@@ -430,8 +486,8 @@ fn check_val_ctx(
             })?;
             if ret_ty != expected {
                 return Err(Refusal::TypeMismatch {
-                    expected,
-                    found: ret_ty,
+                    expected: env.type_name(expected),
+                    found: env.type_name(ret_ty),
                     at: *name_at,
                 });
             }
@@ -451,35 +507,60 @@ fn check_val_ctx(
             let info = env.lookup_array(array, *array_at)?;
             if info.elem_ty != expected {
                 return Err(Refusal::TypeMismatch {
-                    expected,
-                    found: info.elem_ty,
+                    expected: env.type_name(expected),
+                    found: env.type_name(info.elem_ty),
                     at: *at,
                 });
             }
-            let idx = check_val(index, ScalarType::Int(IntegerType::I64), env)?;
+            let idx = check_val(
+                index,
+                ValueType::Scalar(ScalarType::Int(IntegerType::I64)),
+                env,
+            )?;
             Ok(ScalarExpr::ArrayGet {
                 array: info.reference,
                 elem_ty: info.elem_ty,
                 index: Box::new(idx),
             })
         }
-        parse::Expr::Length {
-            array,
-            array_at,
+        parse::Expr::Member {
+            base,
+            base_at,
+            member,
+            member_at,
             at,
         } => {
-            let info = env.lookup_array(array, *array_at)?;
-            let i64_ty = ScalarType::Int(IntegerType::I64);
-            if expected != i64_ty {
-                return Err(Refusal::TypeMismatch {
-                    expected,
-                    found: i64_ty,
-                    at: *at,
-                });
+            if let Some(&enum_id) = env.enums.get(base) {
+                let tag = env.lookup_variant(enum_id, member, *member_at)?;
+                let found = ValueType::Enum(enum_id);
+                if expected != found {
+                    return Err(Refusal::TypeMismatch {
+                        expected: env.type_name(expected),
+                        found: env.type_name(found),
+                        at: *base_at,
+                    });
+                }
+                Ok(ScalarExpr::EnumVariant { enum_id, tag })
+            } else if member == "length" {
+                let info = env.lookup_array(base, *base_at)?;
+                let i64_ty = ValueType::Scalar(ScalarType::Int(IntegerType::I64));
+                if expected != i64_ty {
+                    return Err(Refusal::TypeMismatch {
+                        expected: env.type_name(expected),
+                        found: env.type_name(i64_ty),
+                        at: *at,
+                    });
+                }
+                Ok(ScalarExpr::ArrayLen {
+                    array: info.reference,
+                })
+            } else {
+                Err(Refusal::UnknownMember {
+                    base: base.clone(),
+                    member: member.clone(),
+                    at: *member_at,
+                })
             }
-            Ok(ScalarExpr::ArrayLen {
-                array: info.reference,
-            })
         }
     }
 }
@@ -488,10 +569,10 @@ pub(crate) fn check_pair(
     left: &parse::Expr,
     right: &parse::Expr,
     env: ExprEnv<'_>,
-) -> Result<(ScalarType, ScalarExpr, ScalarExpr), Refusal> {
-    let ty = match infer_scalar_type(left, env)? {
+) -> Result<(ValueType, ScalarExpr, ScalarExpr), Refusal> {
+    let ty = match infer_value_type(left, env)? {
         Some(ty) => ty,
-        None => infer_scalar_type(right, env)?.ok_or_else(|| Refusal::UntypedLiteral {
+        None => infer_value_type(right, env)?.ok_or_else(|| Refusal::UntypedLiteral {
             at: expr_pos(left),
         })?,
     };
@@ -508,9 +589,17 @@ pub(crate) fn check_bool(
             rel,
             left,
             right,
-            at: _,
+            at: cmp_at,
         } => {
             let (ty, cl, cr) = check_pair(left, right, env)?;
+            if let ValueType::Enum(id) = ty {
+                if !matches!(rel, Relation::Equal | Relation::NotEqual) {
+                    return Err(Refusal::EnumOrderedCompare {
+                        enum_name: env.enum_defs.get(id).name.clone(),
+                        at: *cmp_at,
+                    });
+                }
+            }
             Ok(BoolExpr::Compare {
                 rel: *rel,
                 ty,

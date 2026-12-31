@@ -1,0 +1,102 @@
+// Simple enums across const/let, params/returns, arrays, ternary, ==/!=,
+// expect, print/print_line, and exhaustive match.
+enum Light {
+  Red,
+  Yellow,
+  Green,
+}
+
+// Same variant name `Red` in a second enum stays completely distinct.
+enum Paint {
+  Red,
+  Blue,
+}
+
+enum Primality {
+  Prime,
+  Composite,
+}
+
+function next_light(cur: Light): Light {
+  match (cur) {
+    Light.Red => {
+      return Light.Green;
+    }
+    Light.Green => {
+      return Light.Yellow;
+    }
+    Light.Yellow => {
+      return Light.Red;
+    }
+  }
+}
+
+function light_code(cur: Light): i64 {
+  match (cur) {
+    Light.Red => {
+      return 10;
+    }
+    Light.Yellow => {
+      return 20;
+    }
+    Light.Green => {
+      return 30;
+    }
+  }
+}
+
+function count_green(xs: Light[]): i64 {
+  let n: i64 = 0;
+  for (const i of range(0, xs.length)) {
+    if (xs[i] == Light.Green) {
+      n = n + 1;
+    }
+  }
+  return n;
+}
+
+function classify_prime(n: i64): Primality {
+  if (n < 2) {
+    return Primality.Composite;
+  }
+  let d: i64 = 2;
+  while (d * d <= n) {
+    if (n % d == 0) {
+      return Primality.Composite;
+    }
+    d = d + 1;
+  }
+  return Primality.Prime;
+}
+
+let sig: Light = Light.Red;
+expect sig == Light.Red;
+expect sig != Light.Green;
+print(sig);
+print_line(next_light(sig));
+sig = next_light(sig);
+print_line(sig);
+print_line(light_code(sig));
+sig = next_light(sig);
+print_line(sig);
+print_line(light_code(sig));
+
+const chosen: Light = (light_code(sig) == 20) ? Light.Green : Light.Red;
+print_line(chosen);
+
+const coat: Paint = Paint.Red;
+print_line(coat);
+
+const seq: Light[] = [Light.Red, Light.Green];
+seq.push(Light.Yellow);
+seq.push(Light.Green);
+seq[0] = Light.Green;
+print_line(count_green(seq));
+for (const i of range(0, seq.length)) {
+  print_line(seq[i]);
+}
+
+const SEVEN: i64 = 7;
+const NINE: i64 = 9;
+print_line(classify_prime(SEVEN));
+print_line(classify_prime(NINE));

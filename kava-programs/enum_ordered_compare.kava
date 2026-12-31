@@ -1,0 +1,4 @@
+enum Light { Red, Green }
+if (Light.Red < Light.Green) {
+  print_line(Light.Red);
+}

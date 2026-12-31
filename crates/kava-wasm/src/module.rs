@@ -140,6 +140,7 @@ impl LocalLayout {
         self,
         val_types: &'a [ScalarType],
         data: &'a mut DataPool,
+        enum_tables: &'a [Vec<String>],
         strings: SharedStrings,
     ) -> (EmitCtx<'a>, Vec<(u32, u8)>) {
         let ctx = EmitCtx {
@@ -152,6 +153,7 @@ impl LocalLayout {
             active_hoists: BTreeMap::new(),
             index_vars: BTreeMap::new(),
             data,
+            enum_tables,
             expect_mids: strings.expect_mids,
             newline: strings.newline,
             line_prefix: strings.line_prefix,
@@ -161,7 +163,12 @@ impl LocalLayout {
     }
 }
 
-fn build_user_func(func: &LowerFunc, data: &mut DataPool, strings: SharedStrings) -> Vec<u8> {
+fn build_user_func(
+    func: &LowerFunc,
+    data: &mut DataPool,
+    enum_tables: &[Vec<String>],
+    strings: SharedStrings,
+) -> Vec<u8> {
     let layout = LocalLayout::allocate(
         &func.params,
         &func.local_types,
@@ -169,7 +176,7 @@ fn build_user_func(func: &LowerFunc, data: &mut DataPool, strings: SharedStrings
         &func.value_types,
         &func.body,
     );
-    let (mut ctx, groups) = layout.into_ctx(&func.value_types, data, strings);
+    let (mut ctx, groups) = layout.into_ctx(&func.value_types, data, enum_tables, strings);
 
     let mut code = Vec::new();
     global_get(&mut code, GLOBAL_DEPTH);
@@ -200,7 +207,8 @@ fn build_user_func(func: &LowerFunc, data: &mut DataPool, strings: SharedStrings
 
 fn build_start(program: &LowerProgram, data: &mut DataPool, strings: SharedStrings) -> Vec<u8> {
     let layout = LocalLayout::allocate(&[], &[], 0, &program.main_value_types, &program.stmts);
-    let (mut ctx, groups) = layout.into_ctx(&program.main_value_types, data, strings);
+    let (mut ctx, groups) =
+        layout.into_ctx(&program.main_value_types, data, &program.enum_tables, strings);
     let mut code = Vec::new();
     emit_stmts(&mut code, &program.stmts, &mut ctx);
     encode_func_body(&groups, &code)
@@ -325,7 +333,12 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     code.extend_from_slice(&build_array_push());
     code.extend_from_slice(&build_print_f64());
     for func in &program.funcs {
-        code.extend_from_slice(&build_user_func(func, &mut data_pool, strings));
+        code.extend_from_slice(&build_user_func(
+            func,
+            &mut data_pool,
+            &program.enum_tables,
+            strings,
+        ));
     }
     code.extend_from_slice(&build_start(program, &mut data_pool, strings));
 

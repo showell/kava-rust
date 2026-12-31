@@ -1,8 +1,9 @@
 use kava_lex::{Kind, Position, Punctuation, Token, Tokens};
-use kava_vocab::{BinOp, Relation, ScalarType};
+use kava_vocab::{BinOp, Relation};
 
 use crate::ast::{
-    Expr, FuncDef, Param, Program, Refusal, ReturnType, Stmt, TopItem, TypeSpec,
+    EnumDef, Expr, FuncDef, MatchArm, Param, Program, Refusal, ReturnType, Stmt, TopItem,
+    TypeName, TypeSpec,
 };
 
 #[derive(Copy, Clone, Eq, PartialEq)]
@@ -45,7 +46,7 @@ impl<'a> Parser<'a> {
         self.expect_kind(Kind::Punctuation(want), label)
     }
 
-    fn expect_scalar_type(&mut self) -> Result<ScalarType, Refusal> {
+    fn expect_type_name(&mut self) -> Result<TypeName, Refusal> {
         match self.peek() {
             Some(Token {
                 kind: Kind::Type(ty),
@@ -53,7 +54,15 @@ impl<'a> Parser<'a> {
             }) => {
                 let ty = *ty;
                 self.pos += 1;
-                Ok(ty)
+                Ok(TypeName::Scalar(ty))
+            }
+            Some(Token {
+                kind: Kind::Name(name),
+                at,
+            }) => {
+                let out = TypeName::Named(name.clone(), *at);
+                self.pos += 1;
+                Ok(out)
             }
             _ => Err(Refusal::Expected {
                 expected: "a type",
@@ -63,7 +72,7 @@ impl<'a> Parser<'a> {
     }
 
     fn expect_type_spec(&mut self) -> Result<TypeSpec, Refusal> {
-        let ty = self.expect_scalar_type()?;
+        let ty = self.expect_type_name()?;
         if matches!(
             self.peek(),
             Some(Token {
@@ -75,7 +84,7 @@ impl<'a> Parser<'a> {
             self.expect_punct(Punctuation::CloseBracket, "`]`")?;
             Ok(TypeSpec::Array(ty))
         } else {
-            Ok(TypeSpec::Scalar(ty))
+            Ok(TypeSpec::Single(ty))
         }
     }
 
@@ -113,7 +122,7 @@ impl<'a> Parser<'a> {
             self.pos += 1;
             Ok(ReturnType::Void)
         } else {
-            Ok(ReturnType::Scalar(self.expect_scalar_type()?))
+            Ok(ReturnType::Value(self.expect_type_name()?))
         }
     }
 
@@ -222,16 +231,12 @@ impl<'a> Parser<'a> {
                         }) => {
                             let at = *at;
                             self.pos += 1;
-                            let (field, field_at) = self.expect_name("`length`")?;
-                            if field != "length" {
-                                return Err(Refusal::Expected {
-                                    expected: "`length`",
-                                    at: field_at,
-                                });
-                            }
-                            Ok(Expr::Length {
-                                array: name,
-                                array_at: name_at,
+                            let (member, member_at) = self.expect_name("a member name")?;
+                            Ok(Expr::Member {
+                                base: name,
+                                base_at: name_at,
+                                member,
+                                member_at,
                                 at,
                             })
                         }
@@ -529,6 +534,97 @@ impl<'a> Parser<'a> {
         Ok(params)
     }
 
+    fn parse_enum(&mut self) -> Result<EnumDef, Refusal> {
+        self.expect_kind(Kind::Enum, "`enum`")?;
+        let (name, name_at) = self.expect_name("an enum name")?;
+        self.expect_punct(Punctuation::OpenBrace, "`{`")?;
+        let mut variants = Vec::new();
+        while !matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::CloseBrace),
+                ..
+            })
+        ) {
+            if self.peek().is_none() {
+                return Err(Refusal::Expected {
+                    expected: "`}`",
+                    at: self.end_at,
+                });
+            }
+            variants.push(self.expect_name("a variant name")?);
+            if matches!(
+                self.peek(),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::Comma),
+                    ..
+                })
+            ) {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+        let close_at = self.current_at();
+        self.expect_punct(Punctuation::CloseBrace, "`}`")?;
+        if variants.is_empty() {
+            return Err(Refusal::EmptyBlock { at: close_at });
+        }
+        Ok(EnumDef {
+            name,
+            name_at,
+            variants,
+        })
+    }
+
+    fn parse_match(&mut self) -> Result<Stmt, Refusal> {
+        let at = self.current_at();
+        self.expect_kind(Kind::Match, "`match`")?;
+        self.expect_punct(Punctuation::OpenParen, "`(`")?;
+        let scrutinee_at = self.current_at();
+        let scrutinee = self.parse_expr()?;
+        self.expect_punct(Punctuation::CloseParen, "`)`")?;
+        self.expect_punct(Punctuation::OpenBrace, "`{`")?;
+        let mut arms = Vec::new();
+        while !matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::CloseBrace),
+                ..
+            })
+        ) {
+            if self.peek().is_none() {
+                return Err(Refusal::Expected {
+                    expected: "`}`",
+                    at: self.end_at,
+                });
+            }
+            let (enum_name, enum_at) = self.expect_name("an enum name")?;
+            self.expect_punct(Punctuation::Dot, "`.`")?;
+            let (variant, variant_at) = self.expect_name("a variant name")?;
+            self.expect_punct(Punctuation::FatArrow, "`=>`")?;
+            let (body, _) = self.parse_block(StmtCtx::IfBody)?;
+            arms.push(MatchArm {
+                enum_name,
+                enum_at,
+                variant,
+                variant_at,
+                body,
+            });
+        }
+        let close_at = self.current_at();
+        self.expect_punct(Punctuation::CloseBrace, "`}`")?;
+        if arms.is_empty() {
+            return Err(Refusal::EmptyBlock { at: close_at });
+        }
+        Ok(Stmt::Match {
+            scrutinee,
+            scrutinee_at,
+            arms,
+            at,
+        })
+    }
+
     fn parse_func(&mut self) -> Result<FuncDef, Refusal> {
         self.expect_kind(Kind::Function, "`function`")?;
         let (name, name_at) = self.expect_name("a function name")?;
@@ -556,7 +652,7 @@ impl<'a> Parser<'a> {
                 let (name, name_at) = self.expect_name("a name after `const`")?;
                 self.expect_punct(Punctuation::Colon, "`:`")?;
                 match self.expect_type_spec()? {
-                    TypeSpec::Scalar(ty) => {
+                    TypeSpec::Single(ty) => {
                         self.expect_punct(Punctuation::Equals, "`=`")?;
                         let value = self.parse_expr()?;
                         self.expect_punct(Punctuation::Semicolon, "`;`")?;
@@ -587,7 +683,7 @@ impl<'a> Parser<'a> {
                 self.pos += 1;
                 let (name, name_at) = self.expect_name("a name after `let`")?;
                 self.expect_punct(Punctuation::Colon, "`:`")?;
-                let ty = self.expect_scalar_type()?;
+                let ty = self.expect_type_name()?;
                 self.expect_punct(Punctuation::Equals, "`=`")?;
                 let value = self.parse_expr()?;
                 self.expect_punct(Punctuation::Semicolon, "`;`")?;
@@ -634,6 +730,7 @@ impl<'a> Parser<'a> {
                 Ok(Stmt::Return { value, at })
             }
             Some(tok) if tok.kind == Kind::If => self.parse_if(),
+            Some(tok) if tok.kind == Kind::Match => self.parse_match(),
             Some(tok) if tok.kind == Kind::While => {
                 self.pos += 1;
                 self.expect_punct(Punctuation::OpenParen, "`(`")?;
@@ -778,7 +875,9 @@ pub(crate) fn run(tokens: &Tokens) -> Result<Program, Refusal> {
     };
     let mut items = Vec::new();
     while let Some(tok) = parser.peek() {
-        if tok.kind == Kind::Function {
+        if tok.kind == Kind::Enum {
+            items.push(TopItem::Enum(parser.parse_enum()?));
+        } else if tok.kind == Kind::Function {
             items.push(TopItem::Func(parser.parse_func()?));
         } else {
             items.push(TopItem::Stmt(parser.parse_stmt(StmtCtx::TopLevel)?));

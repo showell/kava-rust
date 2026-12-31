@@ -23,6 +23,7 @@ mod tests {
         leb::leb_i64(&mut buf, -1);
         assert_eq!(buf, vec![0x7f]);
         let prog = LowerProgram {
+            enum_tables: vec![],
             global_types: vec![],
             array_count: 0,
             funcs: vec![],
@@ -35,14 +36,14 @@ mod tests {
 
     #[test]
     fn large_expect_data_pool_does_not_collide_with_f64_or_array_headers() {
-        use kava_lower::{ValueId, Op, Stmt};
+        use kava_lower::{Op, Stmt, ValueFmt, ValueId};
         use kava_vocab::{Id, IntegerType, Relation, ScalarType};
         let i64_ty = ScalarType::Int(IntegerType::I64);
         let mut stmts = vec![Stmt::Def(ValueId::from_index(0), Op::ConstBits(1))];
         for line in 1..=800 {
             stmts.push(Stmt::Expect {
                 rel: Relation::Equal,
-                ty: i64_ty,
+                fmt: ValueFmt::Scalar(i64_ty),
                 left: ValueId::from_index(0),
                 right: ValueId::from_index(0),
                 line,
@@ -50,6 +51,7 @@ mod tests {
             });
         }
         let prog = LowerProgram {
+            enum_tables: vec![],
             global_types: vec![],
             array_count: 2,
             funcs: vec![],

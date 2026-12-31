@@ -9,13 +9,30 @@ mod range;
 
 pub use facts::{LoopArrayUse, LoopBoundGuard, LoopConstGuard, LoopFacts, LoopGuard};
 pub use ir::{
-    BoundsCheck, Cond, LowerArg, LowerFunc, LowerProgram, Op, OverflowCheck, Stmt, ValueId,
+    BoundsCheck, Cond, LowerArg, LowerFunc, LowerProgram, Op, OverflowCheck, Stmt, ValueFmt,
+    ValueId,
 };
 pub use kava_check::{
     ArrayGlobalId, ArrayParamId, ArrayRef, FuncId, GlobalId, LocalId, ParamSlot, Var,
 };
-use kava_check::{ArgExpr, ArrayExpr, BoolExpr, CheckedProgram, ScalarExpr, Stmt as CheckedStmt};
+use kava_check::{
+    ArgExpr, ArrayExpr, BoolExpr, CheckedProgram, ScalarExpr, Stmt as CheckedStmt, ValueType,
+};
 use kava_vocab::{BinOp, Id, IntegerType, PrimaryMap, Relation, ScalarType};
+
+fn lower_value_type(ty: ValueType) -> ScalarType {
+    match ty {
+        ValueType::Scalar(s) => s,
+        ValueType::Enum(_) => ScalarType::Int(IntegerType::U8),
+    }
+}
+
+fn lower_value_fmt(ty: ValueType) -> ValueFmt {
+    match ty {
+        ValueType::Scalar(s) => ValueFmt::Scalar(s),
+        ValueType::Enum(id) => ValueFmt::Enum(u32::try_from(id.index()).expect("enum id fits u32")),
+    }
+}
 
 enum VarFrame<'a> {
     Global(&'a mut Vec<ScalarType>),
@@ -124,19 +141,19 @@ fn lower_cond(
             right,
         } => Cond::Compare {
             rel: *rel,
-            ty: *ty,
+            ty: lower_value_type(*ty),
             left: lower_val(left, values, out),
             right: lower_val(right, values, out),
         },
         BoolExpr::Not(inner) => match inner.as_ref() {
             BoolExpr::Compare {
                 rel,
-                ty: ScalarType::Int(it),
+                ty,
                 left,
                 right,
-            } => Cond::Compare {
+            } if !lower_value_type(*ty).is_f64() => Cond::Compare {
                 rel: rel.invert(),
-                ty: ScalarType::Int(*it),
+                ty: lower_value_type(*ty),
                 left: lower_val(left, values, out),
                 right: lower_val(right, values, out),
             },
@@ -230,8 +247,13 @@ fn lower_val(
             out.push(Stmt::Def(id, Op::ConstBits(*bits)));
             id
         }
+        ScalarExpr::EnumVariant { tag, .. } => {
+            let id = values.push(ScalarType::Int(IntegerType::U8));
+            out.push(Stmt::Def(id, Op::ConstBits(u64::from(*tag))));
+            id
+        }
         ScalarExpr::Var { var, ty } => {
-            let id = values.push(*ty);
+            let id = values.push(lower_value_type(*ty));
             out.push(Stmt::Def(id, Op::LoadVar(*var)));
             id
         }
@@ -312,13 +334,14 @@ fn lower_val(
             elem_ty,
             index,
         } => {
+            let elem_ty = lower_value_type(*elem_ty);
             let idx = lower_val(index, values, out);
-            let id = values.push(*elem_ty);
+            let id = values.push(elem_ty);
             out.push(Stmt::Def(
                 id,
                 Op::ArrayGet {
                     array: *array,
-                    elem_ty: *elem_ty,
+                    elem_ty,
                     index: idx,
                     bounds: BoundsCheck::Checked,
                 },
@@ -341,7 +364,7 @@ fn lower_val(
             let then_result = lower_val(then_expr, values, &mut then_stmts);
             let mut else_stmts = Vec::new();
             let else_result = lower_val(else_expr, values, &mut else_stmts);
-            let dst = values.push(*ty);
+            let dst = values.push(lower_value_type(*ty));
             out.push(Stmt::IfElse {
                 cond: lowered_cond,
                 then_stmts,
@@ -354,7 +377,7 @@ fn lower_val(
         }
         ScalarExpr::Call { func, ty, args } => {
             let lowered_args = lower_args(args, values, out);
-            let id = values.push(*ty);
+            let id = values.push(lower_value_type(*ty));
             out.push(Stmt::Def(
                 id,
                 Op::Call {
@@ -390,7 +413,7 @@ fn lower_stmts(
                     .collect();
                 out.push(Stmt::InitArray {
                     id: *id,
-                    elem_ty: *elem_ty,
+                    elem_ty: lower_value_type(*elem_ty),
                     elements: elems,
                 });
             }
@@ -404,7 +427,7 @@ fn lower_stmts(
                 let val = lower_val(value, values, out);
                 out.push(Stmt::ArraySet {
                     array: *array,
-                    elem_ty: *elem_ty,
+                    elem_ty: lower_value_type(*elem_ty),
                     index: idx,
                     value: val,
                     bounds: BoundsCheck::Checked,
@@ -418,7 +441,7 @@ fn lower_stmts(
                 let val = lower_val(value, values, out);
                 out.push(Stmt::ArrayPush {
                     array: *array,
-                    elem_ty: *elem_ty,
+                    elem_ty: lower_value_type(*elem_ty),
                     value: val,
                 });
             }
@@ -503,6 +526,41 @@ fn lower_stmts(
                     else_stmts,
                 });
             }
+            CheckedStmt::Match {
+                enum_id: _,
+                scrutinee,
+                arms,
+            } => {
+                let scrut_val = lower_val(scrutinee, values, out);
+                let u8_ty = ScalarType::Int(IntegerType::U8);
+                let mut lowered_arms: Vec<Vec<Stmt>> = Vec::with_capacity(arms.len());
+                for arm in arms {
+                    let mut body = Vec::new();
+                    lower_stmts(arm, frame, values, &mut body);
+                    lowered_arms.push(body);
+                }
+                if lowered_arms.len() == 1 {
+                    out.append(&mut lowered_arms[0]);
+                } else {
+                    let mut cur_else = lowered_arms.pop().expect("non-empty match");
+                    for (tag, arm_body) in lowered_arms.into_iter().enumerate().rev() {
+                        let tag_val = values.push(u8_ty);
+                        let check_stmt = Stmt::Def(tag_val, Op::ConstBits(tag as u64));
+                        let if_stmt = Stmt::IfStmt {
+                            cond: Cond::Compare {
+                                rel: Relation::Equal,
+                                ty: u8_ty,
+                                left: scrut_val,
+                                right: tag_val,
+                            },
+                            then_stmts: arm_body,
+                            else_stmts: cur_else,
+                        };
+                        cur_else = vec![check_stmt, if_stmt];
+                    }
+                    out.extend(cur_else);
+                }
+            }
             CheckedStmt::Expect {
                 rel,
                 ty,
@@ -515,7 +573,7 @@ fn lower_stmts(
                 let r = lower_val(right, values, out);
                 out.push(Stmt::Expect {
                     rel: *rel,
-                    ty: *ty,
+                    fmt: lower_value_fmt(*ty),
                     left: l,
                     right: r,
                     line: *line,
@@ -534,10 +592,10 @@ fn lower_stmts(
                 });
             }
             CheckedStmt::Print { value, newline } => {
-                let ty = value.ty();
+                let fmt = lower_value_fmt(value.ty());
                 let lowered_val = lower_val(value, values, out);
                 out.push(Stmt::Print {
-                    ty,
+                    fmt,
                     value: lowered_val,
                     newline: *newline,
                 });
@@ -554,9 +612,20 @@ fn lower_stmts(
 }
 
 pub fn run(program: &CheckedProgram) -> LowerProgram {
+    let enum_tables: Vec<Vec<String>> = program
+        .enums
+        .iter()
+        .map(|def| {
+            def.variants
+                .iter()
+                .map(|v| format!("{}.{v}", def.name))
+                .collect()
+        })
+        .collect();
     let mut funcs = Vec::with_capacity(program.funcs.len());
     for func in &program.funcs {
-        let mut local_types = func.local_types.clone();
+        let mut local_types: Vec<ScalarType> =
+            func.local_types.iter().copied().map(lower_value_type).collect();
         let mut values: PrimaryMap<ValueId, ScalarType> = PrimaryMap::new();
         let mut body = Vec::new();
         lower_stmts(
@@ -569,13 +638,18 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
             params: func.params.clone(),
             local_types,
             array_param_count: func.array_param_count,
-            ret_ty: func.ret_ty,
+            ret_ty: func.ret_ty.map(lower_value_type),
             value_types: values.iter().map(|(_, &ty)| ty).collect(),
             body,
         });
     }
 
-    let mut global_types = program.global_types.clone();
+    let mut global_types: Vec<ScalarType> = program
+        .global_types
+        .iter()
+        .copied()
+        .map(lower_value_type)
+        .collect();
     let mut main_values: PrimaryMap<ValueId, ScalarType> = PrimaryMap::new();
     let mut stmts = Vec::new();
     lower_stmts(
@@ -586,6 +660,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
     );
 
     let mut lowered = LowerProgram {
+        enum_tables,
         global_types,
         array_count: program.array_count,
         funcs,
@@ -609,6 +684,7 @@ mod tests {
     #[test]
     fn lowers_void_return_and_statement_call() {
         let checked = CheckedProgram {
+            enums: vec![],
             global_types: vec![],
             array_count: 0,
             funcs: vec![kava_check::FuncDef {
@@ -632,14 +708,14 @@ mod tests {
     fn preserves_scalar_types_on_locals_values_and_globals() {
         let f = kava_check::FuncDef {
             params: vec![ParamSlot::Scalar(LocalId::from_index(0))],
-            local_types: vec![ScalarType::F64],
+            local_types: vec![ValueType::Scalar(ScalarType::F64)],
             array_param_count: 0,
-            ret_ty: Some(ScalarType::F64),
+            ret_ty: Some(ValueType::Scalar(ScalarType::F64)),
             body: vec![CheckedStmt::Return(Some(ScalarExpr::F64Binary {
                 op: kava_vocab::F64Op::Add,
                 left: Box::new(ScalarExpr::Var {
                     var: Var::Local(LocalId::from_index(0)),
-                    ty: ScalarType::F64,
+                    ty: ValueType::Scalar(ScalarType::F64),
                 }),
                 right: Box::new(ScalarExpr::Literal {
                     ty: ScalarType::F64,
@@ -648,7 +724,8 @@ mod tests {
             }))],
         };
         let checked = CheckedProgram {
-            global_types: vec![ScalarType::Int(IntegerType::I64)],
+            enums: vec![],
+            global_types: vec![ValueType::Scalar(ScalarType::Int(IntegerType::I64))],
             array_count: 0,
             funcs: vec![f],
             stmts: vec![],
@@ -665,6 +742,8 @@ mod tests {
         let b = ArrayRef::Param(ArrayParamId::from_index(1));
         let i64_ty = ScalarType::Int(IntegerType::I64);
         let u32_ty = ScalarType::Int(IntegerType::U32);
+        let i64_vt = ValueType::Scalar(i64_ty);
+        let u32_vt = ValueType::Scalar(u32_ty);
         let i_var = Var::Local(LocalId::from_index(0));
         let j_var = Var::Local(LocalId::from_index(1));
         let k_var = Var::Local(LocalId::from_index(2));
@@ -674,7 +753,7 @@ mod tests {
                 ParamSlot::Array(ArrayParamId::from_index(0)),
                 ParamSlot::Array(ArrayParamId::from_index(1)),
             ],
-            local_types: vec![i64_ty; 3],
+            local_types: vec![i64_vt; 3],
             array_param_count: 2,
             ret_ty: None,
             body: vec![
@@ -686,17 +765,17 @@ mod tests {
                     hi: ScalarExpr::ArrayLen { array: a },
                     body: vec![CheckedStmt::ArraySet {
                         array: a,
-                        elem_ty: u32_ty,
+                        elem_ty: u32_vt,
                         index: ScalarExpr::Var {
                             var: i_var,
-                            ty: i64_ty,
+                            ty: i64_vt,
                         },
                         value: ScalarExpr::ArrayGet {
                             array: b,
-                            elem_ty: u32_ty,
+                            elem_ty: u32_vt,
                             index: Box::new(ScalarExpr::Var {
                                 var: i_var,
-                                ty: i64_ty,
+                                ty: i64_vt,
                             }),
                         },
                     }],
@@ -709,13 +788,13 @@ mod tests {
                     hi: ScalarExpr::ArrayLen { array: b },
                     body: vec![CheckedStmt::ArrayPush {
                         array: a,
-                        elem_ty: u32_ty,
+                        elem_ty: u32_vt,
                         value: ScalarExpr::ArrayGet {
                             array: b,
-                            elem_ty: u32_ty,
+                            elem_ty: u32_vt,
                             index: Box::new(ScalarExpr::Var {
                                 var: j_var,
-                                ty: i64_ty,
+                                ty: i64_vt,
                             }),
                         },
                     }],
@@ -731,10 +810,10 @@ mod tests {
                     hi: ScalarExpr::ArrayLen { array: a },
                     body: vec![CheckedStmt::ArraySet {
                         array: a,
-                        elem_ty: u32_ty,
+                        elem_ty: u32_vt,
                         index: ScalarExpr::Var {
                             var: k_var,
-                            ty: i64_ty,
+                            ty: i64_vt,
                         },
                         value: ScalarExpr::Literal { ty: u32_ty, bits: 0 },
                     }],
@@ -742,6 +821,7 @@ mod tests {
             ],
         };
         let checked = CheckedProgram {
+            enums: vec![],
             global_types: vec![],
             array_count: 0,
             funcs: vec![func],
@@ -816,6 +896,8 @@ mod tests {
     fn proves_bounds_after_const_global_folding_and_inlining() {
         let i64_ty = ScalarType::Int(IntegerType::I64);
         let u32_ty = ScalarType::Int(IntegerType::U32);
+        let i64_vt = ValueType::Scalar(i64_ty);
+        let u32_vt = ValueType::Scalar(u32_ty);
         let start_global = Var::Global(GlobalId::from_index(0));
         let arr_param = ArrayRef::Param(ArrayParamId::from_index(0));
         let helper_idx = Var::Local(LocalId::from_index(0));
@@ -827,15 +909,15 @@ mod tests {
                 ParamSlot::Array(ArrayParamId::from_index(0)),
                 ParamSlot::Scalar(LocalId::from_index(0)),
             ],
-            local_types: vec![i64_ty],
+            local_types: vec![i64_vt],
             array_param_count: 1,
-            ret_ty: Some(u32_ty),
+            ret_ty: Some(u32_vt),
             body: vec![CheckedStmt::Return(Some(ScalarExpr::ArrayGet {
                 array: arr_param,
-                elem_ty: u32_ty,
+                elem_ty: u32_vt,
                 index: Box::new(ScalarExpr::Var {
                     var: helper_idx,
-                    ty: i64_ty,
+                    ty: i64_vt,
                 }),
             }))],
         };
@@ -846,7 +928,7 @@ mod tests {
         // }
         let caller = kava_check::FuncDef {
             params: vec![ParamSlot::Array(ArrayParamId::from_index(0))],
-            local_types: vec![i64_ty],
+            local_types: vec![i64_vt],
             array_param_count: 1,
             ret_ty: None,
             body: vec![CheckedStmt::ForRange {
@@ -854,24 +936,24 @@ mod tests {
                 ty: IntegerType::I64,
                 lo: ScalarExpr::Var {
                     var: start_global,
-                    ty: i64_ty,
+                    ty: i64_vt,
                 },
                 hi: ScalarExpr::ArrayLen { array: arr_param },
                 body: vec![CheckedStmt::ArraySet {
                     array: arr_param,
-                    elem_ty: u32_ty,
+                    elem_ty: u32_vt,
                     index: ScalarExpr::Var {
                         var: loop_i,
-                        ty: i64_ty,
+                        ty: i64_vt,
                     },
                     value: ScalarExpr::Call {
                         func: FuncId::from_index(0),
-                        ty: u32_ty,
+                        ty: u32_vt,
                         args: vec![
                             ArgExpr::Array(ArrayExpr::Ref(arr_param)),
                             ArgExpr::Scalar(ScalarExpr::Var {
                                 var: loop_i,
-                                ty: i64_ty,
+                                ty: i64_vt,
                             }),
                         ],
                     },
@@ -880,7 +962,8 @@ mod tests {
         };
 
         let checked = CheckedProgram {
-            global_types: vec![i64_ty],
+            enums: vec![],
+            global_types: vec![i64_vt],
             array_count: 0,
             funcs: vec![helper, caller],
             stmts: vec![CheckedStmt::Bind(

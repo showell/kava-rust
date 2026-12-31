@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use kava_lower::{ArrayGlobalId, ArrayRef, BoundsCheck, FuncId, GlobalId, OverflowCheck};
+use kava_lower::{ArrayGlobalId, ArrayRef, BoundsCheck, FuncId, GlobalId, OverflowCheck, ValueFmt};
 use kava_vocab::{BinOp, F64Op, Id, IntegerType, PrimaryMap, Relation, Rounding, ScalarType};
 
 use crate::regs::{FrameLayout, FrameSlot, HoistReg};
@@ -102,14 +102,14 @@ pub(crate) enum Instr {
     },
     Expect {
         rel: Relation,
-        ty: ScalarType,
+        fmt: ValueFmt,
         lhs: FrameSlot,
         rhs: FrameSlot,
         line: usize,
         column: usize,
     },
     Call { dst: Option<FrameSlot>, func: FuncId, arg_slots: Vec<FrameSlot> },
-    CallPrint { ty: ScalarType, slot: FrameSlot, newline: bool },
+    CallPrint { fmt: ValueFmt, slot: FrameSlot, newline: bool },
     Line {
         x1: FrameSlot,
         y1: FrameSlot,
@@ -431,6 +431,7 @@ pub(crate) struct Func {
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub(crate) struct Program {
+    pub(crate) enum_tables: Vec<Vec<String>>,
     pub(crate) global_count: usize,
     pub(crate) array_count: usize,
     pub(crate) funcs: Vec<Func>,

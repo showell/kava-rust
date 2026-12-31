@@ -1,4 +1,4 @@
-use kava_lower::{ArrayRef, Cond, FuncId, LowerArg, LowerFunc, Op, ParamSlot, Stmt, Var};
+use kava_lower::{ArrayRef, Cond, FuncId, LowerArg, LowerFunc, Op, ParamSlot, Stmt, ValueFmt, Var};
 use kava_vocab::{
     expect_prefix, f64_text, F64Op, Id, Relation, Rounding, ScalarType, Trap, DEPTH_LIMIT,
     HEAP_BUDGET, I64_MIN_F64, I64_UPPER_F64, LINE_PREFIX,
@@ -20,6 +20,7 @@ enum Stop {
 }
 
 struct State<'a> {
+    enum_tables: &'a [Vec<String>],
     funcs: &'a [LowerFunc],
     globals: Vec<u64>,
     arrays: Vec<Vec<u64>>,
@@ -45,6 +46,17 @@ fn charge_heap(st: &mut State<'_>, bytes: u64) -> Result<(), Trap> {
 fn format_line(values: &[u64], x1: kava_lower::ValueId, y1: kava_lower::ValueId, x2: kava_lower::ValueId, y2: kava_lower::ValueId) -> String {
     let f = |v: kava_lower::ValueId| format_value(ScalarType::F64, values[v.index()]);
     format!("{LINE_PREFIX}{} {} {} {}\n", f(x1), f(y1), f(x2), f(y2))
+}
+
+fn format_fmt(fmt: ValueFmt, bits: u64, enum_tables: &[Vec<String>]) -> String {
+    match fmt {
+        ValueFmt::Scalar(ty) => format_value(ty, bits),
+        ValueFmt::Enum(idx) => enum_tables
+            .get(idx as usize)
+            .and_then(|t| t.get(bits as usize))
+            .cloned()
+            .unwrap_or_else(|| format!("<enum {idx}:{bits}>")),
+    }
 }
 
 fn format_value(ty: ScalarType, bits: u64) -> String {
@@ -308,7 +320,7 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
             },
             Stmt::Expect {
                 rel,
-                ty,
+                fmt,
                 left,
                 right,
                 line,
@@ -316,13 +328,13 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
             } => {
                 let l = frame.values[left.index()];
                 let r = frame.values[right.index()];
-                if !eval_relation(*rel, *ty, l, r) {
+                if !eval_relation(*rel, fmt.scalar_type(), l, r) {
                     return Err(Stop::ExpectFailed(format!(
                         "{}{}{}{}\n",
                         expect_prefix(*line, *column),
-                        format_value(*ty, l),
+                        format_fmt(*fmt, l, st.enum_tables),
                         rel.expect_middle(),
-                        format_value(*ty, r)
+                        format_fmt(*fmt, r, st.enum_tables)
                     )));
                 }
             }
@@ -338,8 +350,12 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
             Stmt::CallVoid { func, args } => {
                 let _ = eval_call(st, *func, args, frame)?;
             }
-            Stmt::Print { ty, value, newline } => {
-                let text = format_value(*ty, frame.values[value.index()]);
+            Stmt::Print {
+                fmt,
+                value,
+                newline,
+            } => {
+                let text = format_fmt(*fmt, frame.values[value.index()], st.enum_tables);
                 if *newline {
                     (st.emit)(&format!("{text}\n"));
                 } else {
@@ -357,6 +373,7 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
 pub(crate) fn execute(bytes: &[u8], emit: &mut dyn FnMut(&str)) -> Result<Outcome, DecodeError> {
     let program = decode(bytes)?;
     let mut st = State {
+        enum_tables: &program.enum_tables,
         funcs: &program.funcs,
         globals: vec![0u64; program.global_count()],
         arrays: vec![Vec::new(); program.array_count],
