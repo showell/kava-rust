@@ -1,16 +1,67 @@
-use kava_vocab::{ScalarType, Trap, HEAP_BUDGET};
+use kava_vocab::{ScalarType, Trap, HEAP_BUDGET, LIMBS_OF_ANY_F64};
 
 use crate::leb::{
     call, encode_func_body, global_get, global_set, i32_const, i32_store, i32_store8, i64_const,
     leb_u32, local_get, local_set, VAL_I32, VAL_I64, VOID,
 };
 
+// Static linear-memory layout (below ARRAY_HEADERS_BASE = 65536):
+//   0..640:       trap messages (Trap::ALL.len() * TRAP_STRIDE)
+//   704..712:     WASI iovec { ptr, len }
+//   712..716:     WASI nwritten
+//   736..768:     integer digit scratch (32 B; max 21 B for i64 + '\n')
+//   32768..33568: f64 printer limbs (LIMBS_OF_ANY_F64 * 4 B)
+//   33792..35392: f64 printer decimal digits (4 * LIMBS_OF_ANY_F64 * 2 B)
+//   35840..35936: f64 printer kept[0..17] (+0..+32) + formatted output (+32..+96)
+//   36096..36173: f64 static literals (inf, -inf, nan, 0, -0, \n)
+//   65536..:      array headers (12 B each), DataPool (expect/line strings), 8-B aligned heap
 pub(crate) const TRAP_STRIDE: u32 = 64;
 pub(crate) const IOVEC_ADDR: u32 = 704;
 pub(crate) const NWRITTEN_ADDR: u32 = 712;
-const DIGIT_BUF_END: u32 = 768; // [736..768)
+const DIGIT_BUF_START: u32 = 736;
+const DIGIT_BUF_END: u32 = 768;
+pub(crate) const F64_LIMBS_ADDR: u32 = 32768;
+pub(crate) const F64_DIGITS_ADDR: u32 = 33792;
+pub(crate) const F64_OUT_ADDR: u32 = 35840;
+pub(crate) const LIT_INF: u32 = 36096; // "inf" (3)
+pub(crate) const LIT_NEG_INF: u32 = 36100; // "-inf" (4)
+pub(crate) const LIT_NAN: u32 = 36108; // "nan" (3)
+pub(crate) const LIT_ZERO: u32 = 36116; // "0.0000000000000000e+00" (22)
+pub(crate) const LIT_NEG_ZERO: u32 = 36144; // "-0.0000000000000000e+00" (23)
+pub(crate) const LIT_NL: u32 = 36172; // "\n" (1)
 pub(crate) const ARRAY_HEADERS_BASE: u32 = 65536;
 pub(crate) const ARRAY_HEADER_BYTES: u32 = 12; // [ptr: i32, len: i32, cap: i32]
+
+pub(crate) const F64_STATIC_LITERALS: [(u32, &[u8]); 6] = [
+    (LIT_INF, b"inf"),
+    (LIT_NEG_INF, b"-inf"),
+    (LIT_NAN, b"nan"),
+    (LIT_ZERO, b"0.0000000000000000e+00"),
+    (LIT_NEG_ZERO, b"-0.0000000000000000e+00"),
+    (LIT_NL, b"\n"),
+];
+
+const _: () = {
+    assert!((Trap::ALL.len() as u32) * TRAP_STRIDE <= IOVEC_ADDR);
+    assert!(IOVEC_ADDR + 8 <= NWRITTEN_ADDR);
+    assert!(NWRITTEN_ADDR + 4 <= DIGIT_BUF_START);
+    assert!(DIGIT_BUF_START + 21 <= DIGIT_BUF_END);
+    assert!(DIGIT_BUF_END <= F64_LIMBS_ADDR);
+    let limbs_bytes = (LIMBS_OF_ANY_F64 as u32) * 4;
+    let digits_bytes = (LIMBS_OF_ANY_F64 as u32) * 4 * 2;
+    assert!(F64_LIMBS_ADDR + limbs_bytes <= F64_DIGITS_ADDR);
+    assert!(F64_DIGITS_ADDR + digits_bytes <= F64_OUT_ADDR);
+    assert!(F64_OUT_ADDR + 96 <= LIT_INF);
+    let mut i = 0;
+    while i + 1 < F64_STATIC_LITERALS.len() {
+        let (addr, bytes) = F64_STATIC_LITERALS[i];
+        let (next_addr, _) = F64_STATIC_LITERALS[i + 1];
+        assert!(addr + (bytes.len() as u32) <= next_addr);
+        i += 1;
+    }
+    let (last_addr, last_bytes) = F64_STATIC_LITERALS[F64_STATIC_LITERALS.len() - 1];
+    assert!(last_addr + (last_bytes.len() as u32) <= ARRAY_HEADERS_BASE);
+};
 
 // Global indices:
 //   0: depth (i32)
@@ -150,7 +201,7 @@ pub(crate) fn build_alloc_bytes() -> Vec<u8> {
     code.push(0x49); // i32.lt_u
     code.push(0x04);
     code.push(VOID);
-    call(&mut code, fn_trap(Trap::OutOfMemory));
+    emit_trap_call(&mut code, Trap::OutOfMemory);
     code.push(0x0b);
     // cur_bytes = memory.size * 65536
     code.push(0x3f);
@@ -179,7 +230,7 @@ pub(crate) fn build_alloc_bytes() -> Vec<u8> {
     code.push(0x46); // eq -1
     code.push(0x04);
     code.push(VOID);
-    call(&mut code, fn_trap(Trap::OutOfMemory));
+    emit_trap_call(&mut code, Trap::OutOfMemory);
     code.push(0x0b);
     code.push(0x0b);
     local_get(&mut code, 2);
@@ -211,7 +262,7 @@ pub(crate) fn build_array_push() -> Vec<u8> {
     fixed.push(0x49); // i32.lt_u (budget - esz < used)
     fixed.push(0x04);
     fixed.push(VOID);
-    call(&mut fixed, fn_trap(Trap::OutOfMemory));
+    emit_trap_call(&mut fixed, Trap::OutOfMemory);
     fixed.push(0x0b);
     global_get(&mut fixed, GLOBAL_HEAP_USED);
     local_get(&mut fixed, ESZ);

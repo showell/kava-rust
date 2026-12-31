@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 
-use kava_lower::{LowerFunc, LowerProgram, ParamSlot};
-use kava_vocab::{Id, Relation, ScalarType, Trap, DEPTH_LIMIT};
+use kava_lower::{ArrayRef, LowerFunc, LowerProgram, ParamSlot, Stmt};
+use kava_vocab::{Id, Relation, ScalarType, Trap, DEPTH_LIMIT, LINE_PREFIX};
 
-use crate::f64_print::{build_print_f64, F64_STATIC_LITERALS};
+use crate::f64_print::build_print_f64;
 use crate::leb::{
     encode_func_body, f64_const, global_get, global_set, i32_const, i64_const, leb_u32, write_name,
     write_section, SEC_CODE, SEC_DATA, SEC_EXPORT, SEC_FUNCTION, SEC_GLOBAL, SEC_IMPORT,
@@ -11,8 +11,8 @@ use crate::leb::{
 };
 use crate::routines::{
     build_alloc_bytes, build_array_push, build_print_fn, build_trap_fn, build_write_bytes,
-    emit_trap_call, fn_trap, trap_msg_addr, ARRAY_HEADERS_BASE, ARRAY_HEADER_BYTES, FN_TRAP_BASE,
-    FN_USER_BASE, GLOBAL_DEPTH, GLOBAL_USER_BASE,
+    emit_trap_call, fn_trap, trap_msg_addr, ARRAY_HEADERS_BASE, ARRAY_HEADER_BYTES,
+    F64_STATIC_LITERALS, FN_TRAP_BASE, FN_USER_BASE, GLOBAL_DEPTH, GLOBAL_USER_BASE,
 };
 use crate::stmt::{alloc_hoist_slots, emit_stmts, DataPool, EmitCtx};
 
@@ -38,81 +38,138 @@ fn func_param_wasm_types(func: &LowerFunc) -> Vec<u8> {
         .collect()
 }
 
-fn build_user_func(
-    func: &LowerFunc,
-    data: &mut DataPool,
+#[derive(Copy, Clone)]
+struct SharedStrings {
     expect_mids: [(u32, u32); 6],
     newline: (u32, u32),
     line_prefix: (u32, u32),
     space: (u32, u32),
-) -> Vec<u8> {
-    let mut local_var_locals = vec![0u32; func.local_count()];
-    let mut array_param_locals = vec![0u32; func.array_param_count];
-    let mut is_param_local = vec![false; func.local_count()];
-    for (pos, p) in func.params.iter().enumerate() {
-        let widx = u32::try_from(pos).expect("param fits u32");
-        match p {
-            ParamSlot::Scalar(id) => {
-                local_var_locals[id.index()] = widx;
-                is_param_local[id.index()] = true;
+}
+
+struct LocalLayout {
+    val_locals: Vec<u32>,
+    local_var_locals: Vec<u32>,
+    array_param_locals: Vec<u32>,
+    init_ptr_tmp: u32,
+    hoist_slots: BTreeMap<ArrayRef, (u32, Option<u32>)>,
+    groups: Vec<(u32, u8)>,
+}
+
+impl LocalLayout {
+    fn allocate(
+        params: &[ParamSlot],
+        local_types: &[ScalarType],
+        array_param_count: usize,
+        value_types: &[ScalarType],
+        stmts: &[Stmt],
+    ) -> Self {
+        let mut local_var_locals = vec![0u32; local_types.len()];
+        let mut array_param_locals = vec![0u32; array_param_count];
+        let mut is_param_local = vec![false; local_types.len()];
+        for (pos, p) in params.iter().enumerate() {
+            let widx = u32::try_from(pos).expect("param fits u32");
+            match p {
+                ParamSlot::Scalar(id) => {
+                    local_var_locals[id.index()] = widx;
+                    is_param_local[id.index()] = true;
+                }
+                ParamSlot::Array(id) => array_param_locals[id.index()] = widx,
             }
-            ParamSlot::Array(id) => array_param_locals[id.index()] = widx,
+        }
+
+        let mut next_local = u32::try_from(params.len()).expect("params fit u32");
+        let mut val_locals = vec![0u32; value_types.len()];
+
+        // Group extra locals by Wasm type: VAL_I64, then VAL_F64, then VAL_I32.
+        let i64_start = next_local;
+        for (i, &ty) in local_types.iter().enumerate() {
+            if !is_param_local[i] && !ty.is_f64() {
+                local_var_locals[i] = next_local;
+                next_local += 1;
+            }
+        }
+        for (i, &ty) in value_types.iter().enumerate() {
+            if !ty.is_f64() {
+                val_locals[i] = next_local;
+                next_local += 1;
+            }
+        }
+        let n_i64 = next_local - i64_start;
+
+        let f64_start = next_local;
+        for (i, &ty) in local_types.iter().enumerate() {
+            if !is_param_local[i] && ty.is_f64() {
+                local_var_locals[i] = next_local;
+                next_local += 1;
+            }
+        }
+        for (i, &ty) in value_types.iter().enumerate() {
+            if ty.is_f64() {
+                val_locals[i] = next_local;
+                next_local += 1;
+            }
+        }
+        let n_f64 = next_local - f64_start;
+
+        let init_ptr_tmp = next_local;
+        let (hoist_slots, hoist_i32) = alloc_hoist_slots(stmts, init_ptr_tmp + 1);
+        let n_i32 = 1 + hoist_i32;
+
+        let mut groups = Vec::new();
+        if n_i64 > 0 {
+            groups.push((n_i64, VAL_I64));
+        }
+        if n_f64 > 0 {
+            groups.push((n_f64, VAL_F64));
+        }
+        if n_i32 > 0 {
+            groups.push((n_i32, VAL_I32));
+        }
+
+        Self {
+            val_locals,
+            local_var_locals,
+            array_param_locals,
+            init_ptr_tmp,
+            hoist_slots,
+            groups,
         }
     }
 
-    let mut next_local = u32::try_from(func.params.len()).expect("params fit u32");
-    let mut val_locals = vec![0u32; func.value_count()];
-
-    // Group extra locals by Wasm type: VAL_I64, then VAL_F64, then VAL_I32.
-    let i64_start = next_local;
-    for (i, &ty) in func.local_types.iter().enumerate() {
-        if !is_param_local[i] && !ty.is_f64() {
-            local_var_locals[i] = next_local;
-            next_local += 1;
-        }
+    fn into_ctx<'a>(
+        self,
+        val_types: &'a [ScalarType],
+        data: &'a mut DataPool,
+        strings: SharedStrings,
+    ) -> (EmitCtx<'a>, Vec<(u32, u8)>) {
+        let ctx = EmitCtx {
+            val_locals: self.val_locals,
+            val_types,
+            init_ptr_tmp: self.init_ptr_tmp,
+            array_param_locals: self.array_param_locals,
+            local_var_locals: self.local_var_locals,
+            hoist_slots: self.hoist_slots,
+            active_hoists: BTreeMap::new(),
+            index_vars: BTreeMap::new(),
+            data,
+            expect_mids: strings.expect_mids,
+            newline: strings.newline,
+            line_prefix: strings.line_prefix,
+            space: strings.space,
+        };
+        (ctx, self.groups)
     }
-    for (i, &ty) in func.value_types.iter().enumerate() {
-        if !ty.is_f64() {
-            val_locals[i] = next_local;
-            next_local += 1;
-        }
-    }
-    let n_i64 = next_local - i64_start;
+}
 
-    let f64_start = next_local;
-    for (i, &ty) in func.local_types.iter().enumerate() {
-        if !is_param_local[i] && ty.is_f64() {
-            local_var_locals[i] = next_local;
-            next_local += 1;
-        }
-    }
-    for (i, &ty) in func.value_types.iter().enumerate() {
-        if ty.is_f64() {
-            val_locals[i] = next_local;
-            next_local += 1;
-        }
-    }
-    let n_f64 = next_local - f64_start;
-
-    let init_ptr_tmp = next_local;
-    let (hoist_slots, hoist_i32) = alloc_hoist_slots(&func.body, init_ptr_tmp + 1);
-    let n_i32 = 1 + hoist_i32;
-
-    let mut ctx = EmitCtx {
-        val_locals,
-        val_types: &func.value_types,
-        init_ptr_tmp,
-        array_param_locals,
-        local_var_locals,
-        hoist_slots,
-        active_hoists: BTreeMap::new(),
-        index_vars: BTreeMap::new(),
-        data,
-        expect_mids,
-        newline,
-        line_prefix,
-        space,
-    };
+fn build_user_func(func: &LowerFunc, data: &mut DataPool, strings: SharedStrings) -> Vec<u8> {
+    let layout = LocalLayout::allocate(
+        &func.params,
+        &func.local_types,
+        func.array_param_count,
+        &func.value_types,
+        &func.body,
+    );
+    let (mut ctx, groups) = layout.into_ctx(&func.value_types, data, strings);
 
     let mut code = Vec::new();
     global_get(&mut code, GLOBAL_DEPTH);
@@ -138,79 +195,23 @@ fn build_user_func(
         global_set(&mut code, GLOBAL_DEPTH);
     }
 
-    let mut groups = Vec::new();
-    if n_i64 > 0 {
-        groups.push((n_i64, VAL_I64));
-    }
-    if n_f64 > 0 {
-        groups.push((n_f64, VAL_F64));
-    }
-    if n_i32 > 0 {
-        groups.push((n_i32, VAL_I32));
-    }
     encode_func_body(&groups, &code)
 }
 
-fn build_start(
-    program: &LowerProgram,
-    data: &mut DataPool,
-    expect_mids: [(u32, u32); 6],
-    newline: (u32, u32),
-    line_prefix: (u32, u32),
-    space: (u32, u32),
-) -> Vec<u8> {
-    let mut next_local = 0u32;
-    let mut val_locals = vec![0u32; program.main_value_count()];
-
-    for (i, &ty) in program.main_value_types.iter().enumerate() {
-        if !ty.is_f64() {
-            val_locals[i] = next_local;
-            next_local += 1;
-        }
-    }
-    let n_i64 = next_local;
-
-    let f64_start = next_local;
-    for (i, &ty) in program.main_value_types.iter().enumerate() {
-        if ty.is_f64() {
-            val_locals[i] = next_local;
-            next_local += 1;
-        }
-    }
-    let n_f64 = next_local - f64_start;
-
-    let init_ptr_tmp = next_local;
-    let (hoist_slots, hoist_i32) = alloc_hoist_slots(&program.stmts, init_ptr_tmp + 1);
-    let n_i32 = 1 + hoist_i32;
-
-    let mut ctx = EmitCtx {
-        val_locals,
-        val_types: &program.main_value_types,
-        init_ptr_tmp,
-        array_param_locals: Vec::new(),
-        local_var_locals: Vec::new(),
-        hoist_slots,
-        active_hoists: BTreeMap::new(),
-        index_vars: BTreeMap::new(),
-        data,
-        expect_mids,
-        newline,
-        line_prefix,
-        space,
-    };
+fn build_start(program: &LowerProgram, data: &mut DataPool, strings: SharedStrings) -> Vec<u8> {
+    let layout = LocalLayout::allocate(&[], &[], 0, &program.main_value_types, &program.stmts);
+    let (mut ctx, groups) = layout.into_ctx(&program.main_value_types, data, strings);
     let mut code = Vec::new();
     emit_stmts(&mut code, &program.stmts, &mut ctx);
-    let mut groups = Vec::new();
-    if n_i64 > 0 {
-        groups.push((n_i64, VAL_I64));
-    }
-    if n_f64 > 0 {
-        groups.push((n_f64, VAL_F64));
-    }
-    if n_i32 > 0 {
-        groups.push((n_i32, VAL_I32));
-    }
     encode_func_body(&groups, &code)
+}
+
+fn push_data_segment(data: &mut Vec<u8>, addr: u32, bytes: &[u8]) {
+    data.push(0x00);
+    i32_const(data, addr);
+    data.push(0x0b);
+    leb_u32(data, u32::try_from(bytes.len()).expect("segment fits u32"));
+    data.extend_from_slice(bytes);
 }
 
 pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
@@ -218,10 +219,12 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     let data_base = ARRAY_HEADERS_BASE
         + u32::try_from(program.array_count).expect("arrays fit u32") * ARRAY_HEADER_BYTES;
     let mut data_pool = DataPool::new(data_base);
-    let expect_mids = Relation::ALL.map(|rel| data_pool.push(rel.expect_middle().as_bytes()));
-    let newline = data_pool.push(b"\n");
-    let line_prefix = data_pool.push(b"line ");
-    let space = data_pool.push(b" ");
+    let strings = SharedStrings {
+        expect_mids: Relation::ALL.map(|rel| data_pool.push(rel.expect_middle().as_bytes())),
+        newline: data_pool.push(b"\n"),
+        line_prefix: data_pool.push(LINE_PREFIX.as_bytes()),
+        space: data_pool.push(b" "),
+    };
 
     // Fixed types:
     //   0: fd_write    (i32,i32,i32,i32)->i32
@@ -322,23 +325,9 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     code.extend_from_slice(&build_array_push());
     code.extend_from_slice(&build_print_f64());
     for func in &program.funcs {
-        code.extend_from_slice(&build_user_func(
-            func,
-            &mut data_pool,
-            expect_mids,
-            newline,
-            line_prefix,
-            space,
-        ));
+        code.extend_from_slice(&build_user_func(func, &mut data_pool, strings));
     }
-    code.extend_from_slice(&build_start(
-        program,
-        &mut data_pool,
-        expect_mids,
-        newline,
-        line_prefix,
-        space,
-    ));
+    code.extend_from_slice(&build_start(program, &mut data_pool, strings));
 
     let heap_start = (data_pool.end_addr().checked_add(7).expect("heap fits u32")) & !7;
     let initial_pages = heap_start.div_ceil(65536).max(1);
@@ -396,26 +385,13 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     let mut data = Vec::new();
     leb_u32(&mut data, u32::try_from(total_segs).expect("segs fit u32"));
     for trap in Trap::ALL {
-        let msg = trap.text().as_bytes();
-        data.push(0x00);
-        i32_const(&mut data, trap_msg_addr(trap));
-        data.push(0x0b);
-        leb_u32(&mut data, u32::try_from(msg.len()).expect("msg fits u32"));
-        data.extend_from_slice(msg);
+        push_data_segment(&mut data, trap_msg_addr(trap), trap.text().as_bytes());
     }
     for (addr, bytes) in F64_STATIC_LITERALS {
-        data.push(0x00);
-        i32_const(&mut data, addr);
-        data.push(0x0b);
-        leb_u32(&mut data, u32::try_from(bytes.len()).expect("seg fits u32"));
-        data.extend_from_slice(bytes);
+        push_data_segment(&mut data, addr, bytes);
     }
     for (addr, bytes) in data_pool.segments {
-        data.push(0x00);
-        i32_const(&mut data, addr);
-        data.push(0x0b);
-        leb_u32(&mut data, u32::try_from(bytes.len()).expect("seg fits u32"));
-        data.extend_from_slice(&bytes);
+        push_data_segment(&mut data, addr, &bytes);
     }
     write_section(&mut out, SEC_DATA, &data);
 

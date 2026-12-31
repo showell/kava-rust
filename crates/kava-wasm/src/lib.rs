@@ -59,4 +59,15 @@ mod tests {
         let bytes = emit(&prog);
         assert_eq!(&bytes[0..8], &leb::WASM_MAGIC);
     }
+
+    #[test]
+    fn trap_messages_fit_within_trap_stride() {
+        for trap in kava_vocab::Trap::ALL {
+            assert!(
+                trap.text().len() <= routines::TRAP_STRIDE as usize,
+                "trap {:?} text exceeds TRAP_STRIDE",
+                trap
+            );
+        }
+    }
 }

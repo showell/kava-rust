@@ -2,28 +2,10 @@ use crate::leb::{
     call, encode_func_body, i32_const, i32_store, i32_store8, i64_const, leb_u32, local_get,
     local_set, VAL_I32, VAL_I64, VOID,
 };
-use crate::routines::{i32_load, FN_WRITE_BYTES};
-
-// Scratch buffers in linear memory (well above static expect strings, below ARRAY_HEADERS_BASE=65536).
-const F64_LIMBS_ADDR: u32 = 32768; // 200 * 4 = 800 bytes
-const F64_DIGITS_ADDR: u32 = 33792; // up to ~1500 decimal digits
-const F64_OUT_ADDR: u32 = 35840; // kept[0..17] + formatted string at +32
-
-const LIT_INF: u32 = 36096; // "inf" (3)
-const LIT_NEG_INF: u32 = 36100; // "-inf" (4)
-const LIT_NAN: u32 = 36108; // "nan" (3)
-const LIT_ZERO: u32 = 36116; // "0.0000000000000000e+00" (22)
-const LIT_NEG_ZERO: u32 = 36144; // "-0.0000000000000000e+00" (23)
-const LIT_NL: u32 = 36172; // "\n" (1)
-
-pub(crate) const F64_STATIC_LITERALS: [(u32, &[u8]); 6] = [
-    (LIT_INF, b"inf"),
-    (LIT_NEG_INF, b"-inf"),
-    (LIT_NAN, b"nan"),
-    (LIT_ZERO, b"0.0000000000000000e+00"),
-    (LIT_NEG_ZERO, b"-0.0000000000000000e+00"),
-    (LIT_NL, b"\n"),
-];
+use crate::routines::{
+    i32_load, F64_DIGITS_ADDR, F64_LIMBS_ADDR, F64_OUT_ADDR, FN_WRITE_BYTES, LIT_INF, LIT_NAN,
+    LIT_NEG_INF, LIT_NEG_ZERO, LIT_NL, LIT_ZERO,
+};
 
 fn i32_load8_u(code: &mut Vec<u8>, offset: u32) {
     code.push(0x2d);
