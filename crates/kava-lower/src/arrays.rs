@@ -253,405 +253,390 @@ fn apply_mutations(
     }
 }
 
-fn simplify_block(
-    stmts: Vec<Stmt>,
-    fixed_lens: &BTreeMap<ArrayGlobalId, usize>,
-    aliases: &mut BTreeMap<ValueId, ValueId>,
-    consts: &mut BTreeMap<ValueId, u64>,
-    var_vals: &mut BTreeMap<Var, ValueId>,
-    known_elems: &mut BTreeMap<(ArrayGlobalId, u64), ValueId>,
-) -> Vec<Stmt> {
-    let mut out = Vec::with_capacity(stmts.len());
-    for stmt in stmts {
-        match stmt {
-            Stmt::Def(v, op) => match op {
-                Op::ConstBits(bits) => {
-                    consts.insert(v, bits);
-                    out.push(Stmt::Def(v, Op::ConstBits(bits)));
-                }
-                Op::ConstString(idx) => {
-                    out.push(Stmt::Def(v, Op::ConstString(idx)));
-                }
-                Op::StringConcat { left, right } => {
-                    out.push(Stmt::Def(
-                        v,
-                        Op::StringConcat {
-                            left: resolve(aliases, left),
-                            right: resolve(aliases, right),
-                        },
-                    ));
-                }
-                Op::StringLen(s) => {
-                    out.push(Stmt::Def(v, Op::StringLen(resolve(aliases, s))));
-                }
-                Op::ToString { fmt, value } => {
-                    out.push(Stmt::Def(
-                        v,
-                        Op::ToString {
-                            fmt,
-                            value: resolve(aliases, value),
-                        },
-                    ));
-                }
-                Op::LoadVar(var) => {
-                    if let Some(&src) = var_vals.get(&var) {
-                        let root = resolve(aliases, src);
-                        aliases.insert(v, root);
-                    } else {
-                        out.push(Stmt::Def(v, Op::LoadVar(var)));
-                    }
-                }
-                Op::Binary {
-                    op,
-                    ty,
-                    left,
-                    right,
-                    overflow,
-                } => {
-                    let l = resolve(aliases, left);
-                    let r = resolve(aliases, right);
-                    if let (Some(&lc), Some(&rc)) = (consts.get(&l), consts.get(&r)) {
-                        if let Some(res) = checked_const_binop(ty, op, lc, rc) {
-                            consts.insert(v, res);
-                            out.push(Stmt::Def(v, Op::ConstBits(res)));
-                            continue;
-                        }
-                    }
-                    let l_const = consts.get(&l).copied();
-                    let r_const = consts.get(&r).copied();
-                    let identity = match op {
-                        BinOp::Add if r_const == Some(0) => Some(l),
-                        BinOp::Add if l_const == Some(0) => Some(r),
-                        BinOp::Sub if r_const == Some(0) => Some(l),
-                        BinOp::Mul if r_const == Some(1) => Some(l),
-                        BinOp::Mul if l_const == Some(1) => Some(r),
-                        BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem => None,
-                    };
-                    if let Some(id_val) = identity {
-                        aliases.insert(v, id_val);
-                        continue;
-                    }
-                    out.push(Stmt::Def(
-                        v,
-                        Op::Binary {
-                            op,
-                            ty,
-                            left: l,
-                            right: r,
-                            overflow,
-                        },
-                    ));
-                }
-                Op::F64Binary { op, left, right } => {
-                    out.push(Stmt::Def(
-                        v,
-                        Op::F64Binary {
-                            op,
-                            left: resolve(aliases, left),
-                            right: resolve(aliases, right),
-                        },
-                    ));
-                }
-                Op::F64Negate(x) => out.push(Stmt::Def(v, Op::F64Negate(resolve(aliases, x)))),
-                Op::Sqrt(x) => out.push(Stmt::Def(v, Op::Sqrt(resolve(aliases, x)))),
-                Op::ToF64 { from, value } => out.push(Stmt::Def(
-                    v,
-                    Op::ToF64 {
-                        from,
-                        value: resolve(aliases, value),
-                    },
-                )),
-                Op::RoundToI64 { rounding, value } => out.push(Stmt::Def(
-                    v,
-                    Op::RoundToI64 {
-                        rounding,
-                        value: resolve(aliases, value),
-                    },
-                )),
-                Op::ArrayGet {
-                    array,
-                    elem_ty,
-                    index,
-                    mut bounds,
-                } => {
-                    let idx = resolve(aliases, index);
-                    if let ArrayRef::Global(g) = array {
-                        if let Some(&k) = consts.get(&idx) {
-                            if fixed_lens.get(&g).is_some_and(|&len| {
-                                (k as i64) >= 0 && usize::try_from(k).is_ok_and(|u| u < len)
-                            }) {
-                                bounds = BoundsCheck::Proven;
-                                if let Some(&fwd) = known_elems.get(&(g, k)) {
-                                    let root = resolve(aliases, fwd);
-                                    aliases.insert(v, root);
-                                    continue;
-                                }
-                            }
-                        }
-                    }
-                    out.push(Stmt::Def(
-                        v,
-                        Op::ArrayGet {
-                            array,
-                            elem_ty,
-                            index: idx,
-                            bounds,
-                        },
-                    ));
-                }
-                Op::ArrayLen(a) => out.push(Stmt::Def(v, Op::ArrayLen(a))),
-                Op::ArrayHandle(a) => out.push(Stmt::Def(v, Op::ArrayHandle(a))),
-                Op::Call { func, mut args } => {
-                    rewrite_args(&mut args, aliases);
-                    var_vals.retain(|var, _| matches!(var, Var::Local(_)));
-                    known_elems.clear();
-                    out.push(Stmt::Def(v, Op::Call { func, args }));
-                }
-            },
-            Stmt::InitArray {
-                id,
-                elem_ty,
-                mut elements,
-            } => {
-                for e in &mut elements {
-                    *e = resolve(aliases, *e);
-                }
-                out.push(Stmt::InitArray {
-                    id,
-                    elem_ty,
-                    elements,
-                });
+struct BlockSimplifier<'a> {
+    fixed_lens: &'a BTreeMap<ArrayGlobalId, usize>,
+    aliases: &'a mut BTreeMap<ValueId, ValueId>,
+    consts: &'a mut BTreeMap<ValueId, u64>,
+}
+
+impl BlockSimplifier<'_> {
+    fn simplify_op(
+        &mut self,
+        v: ValueId,
+        op: Op,
+        var_vals: &mut BTreeMap<Var, ValueId>,
+        known_elems: &mut BTreeMap<(ArrayGlobalId, u64), ValueId>,
+    ) -> Option<Stmt> {
+        match op {
+            Op::ConstBits(bits) => {
+                self.consts.insert(v, bits);
+                Some(Stmt::Def(v, Op::ConstBits(bits)))
             }
-            Stmt::ArraySet {
+            Op::ConstString(idx) => Some(Stmt::Def(v, Op::ConstString(idx))),
+            Op::StringConcat { left, right } => Some(Stmt::Def(
+                v,
+                Op::StringConcat {
+                    left: resolve(self.aliases, left),
+                    right: resolve(self.aliases, right),
+                },
+            )),
+            Op::StringLen(s) => Some(Stmt::Def(v, Op::StringLen(resolve(self.aliases, s)))),
+            Op::ToString { fmt, value } => Some(Stmt::Def(
+                v,
+                Op::ToString {
+                    fmt,
+                    value: resolve(self.aliases, value),
+                },
+            )),
+            Op::LoadVar(var) => {
+                if let Some(&src) = var_vals.get(&var) {
+                    let root = resolve(self.aliases, src);
+                    self.aliases.insert(v, root);
+                    None
+                } else {
+                    Some(Stmt::Def(v, Op::LoadVar(var)))
+                }
+            }
+            Op::Binary {
+                op,
+                ty,
+                left,
+                right,
+                overflow,
+            } => {
+                let l = resolve(self.aliases, left);
+                let r = resolve(self.aliases, right);
+                if let (Some(&lc), Some(&rc)) = (self.consts.get(&l), self.consts.get(&r)) {
+                    if let Some(res) = checked_const_binop(ty, op, lc, rc) {
+                        self.consts.insert(v, res);
+                        return Some(Stmt::Def(v, Op::ConstBits(res)));
+                    }
+                }
+                let l_const = self.consts.get(&l).copied();
+                let r_const = self.consts.get(&r).copied();
+                let identity = match op {
+                    BinOp::Add if r_const == Some(0) => Some(l),
+                    BinOp::Add if l_const == Some(0) => Some(r),
+                    BinOp::Sub if r_const == Some(0) => Some(l),
+                    BinOp::Mul if r_const == Some(1) => Some(l),
+                    BinOp::Mul if l_const == Some(1) => Some(r),
+                    BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem => None,
+                };
+                if let Some(id_val) = identity {
+                    self.aliases.insert(v, id_val);
+                    return None;
+                }
+                Some(Stmt::Def(
+                    v,
+                    Op::Binary {
+                        op,
+                        ty,
+                        left: l,
+                        right: r,
+                        overflow,
+                    },
+                ))
+            }
+            Op::F64Binary { op, left, right } => Some(Stmt::Def(
+                v,
+                Op::F64Binary {
+                    op,
+                    left: resolve(self.aliases, left),
+                    right: resolve(self.aliases, right),
+                },
+            )),
+            Op::F64Negate(x) => Some(Stmt::Def(v, Op::F64Negate(resolve(self.aliases, x)))),
+            Op::Sqrt(x) => Some(Stmt::Def(v, Op::Sqrt(resolve(self.aliases, x)))),
+            Op::ToF64 { from, value } => Some(Stmt::Def(
+                v,
+                Op::ToF64 {
+                    from,
+                    value: resolve(self.aliases, value),
+                },
+            )),
+            Op::RoundToI64 { rounding, value } => Some(Stmt::Def(
+                v,
+                Op::RoundToI64 {
+                    rounding,
+                    value: resolve(self.aliases, value),
+                },
+            )),
+            Op::ArrayGet {
                 array,
                 elem_ty,
                 index,
-                value,
                 mut bounds,
             } => {
-                let idx = resolve(aliases, index);
-                let val = resolve(aliases, value);
-                match array {
-                    ArrayRef::Global(g) => {
-                        if let Some(&k) = consts.get(&idx) {
-                            if fixed_lens.get(&g).is_some_and(|&len| {
-                                (k as i64) >= 0 && usize::try_from(k).is_ok_and(|u| u < len)
-                            }) {
-                                bounds = BoundsCheck::Proven;
-                                known_elems.insert((g, k), val);
-                            } else {
-                                known_elems.retain(|&(ag, _), _| ag != g);
+                let idx = resolve(self.aliases, index);
+                if let ArrayRef::Global(g) = array {
+                    if let Some(&k) = self.consts.get(&idx) {
+                        if self.fixed_lens.get(&g).is_some_and(|&len| {
+                            (k as i64) >= 0 && usize::try_from(k).is_ok_and(|u| u < len)
+                        }) {
+                            bounds = BoundsCheck::Proven;
+                            if let Some(&fwd) = known_elems.get(&(g, k)) {
+                                let root = resolve(self.aliases, fwd);
+                                self.aliases.insert(v, root);
+                                return None;
                             }
-                        } else {
-                            known_elems.retain(|&(ag, _), _| ag != g);
                         }
                     }
-                    ArrayRef::Param(_) => known_elems.clear(),
                 }
-                out.push(Stmt::ArraySet {
-                    array,
-                    elem_ty,
-                    index: idx,
-                    value: val,
-                    bounds,
-                });
+                Some(Stmt::Def(
+                    v,
+                    Op::ArrayGet {
+                        array,
+                        elem_ty,
+                        index: idx,
+                        bounds,
+                    },
+                ))
             }
-            Stmt::ArrayPush {
-                array,
-                elem_ty,
-                value,
-            } => {
-                let val = resolve(aliases, value);
-                match array {
-                    ArrayRef::Global(g) => known_elems.retain(|&(ag, _), _| ag != g),
-                    ArrayRef::Param(_) => known_elems.clear(),
-                }
-                out.push(Stmt::ArrayPush {
-                    array,
-                    elem_ty,
-                    value: val,
-                });
-            }
-            Stmt::IfElse {
-                mut cond,
-                then_stmts,
-                then_result,
-                else_stmts,
-                else_result,
-                dst,
-            } => {
-                rewrite_cond(&mut cond, aliases);
-                let mut muts = Mutations::default();
-                collect_mutations(&then_stmts, &mut muts);
-                collect_mutations(&else_stmts, &mut muts);
-                let mut then_vars = var_vals.clone();
-                let mut then_elems = known_elems.clone();
-                let ts = simplify_block(
-                    then_stmts,
-                    fixed_lens,
-                    aliases,
-                    consts,
-                    &mut then_vars,
-                    &mut then_elems,
-                );
-                let tr = resolve(aliases, then_result);
-                let mut else_vars = var_vals.clone();
-                let mut else_elems = known_elems.clone();
-                let es = simplify_block(
-                    else_stmts,
-                    fixed_lens,
-                    aliases,
-                    consts,
-                    &mut else_vars,
-                    &mut else_elems,
-                );
-                let er = resolve(aliases, else_result);
-                apply_mutations(&muts, var_vals, known_elems);
-                out.push(Stmt::IfElse {
-                    cond,
-                    then_stmts: ts,
-                    then_result: tr,
-                    else_stmts: es,
-                    else_result: er,
-                    dst,
-                });
-            }
-            Stmt::IfStmt {
-                mut cond,
-                then_stmts,
-                else_stmts,
-            } => {
-                rewrite_cond(&mut cond, aliases);
-                let mut muts = Mutations::default();
-                collect_mutations(&then_stmts, &mut muts);
-                collect_mutations(&else_stmts, &mut muts);
-                let mut then_vars = var_vals.clone();
-                let mut then_elems = known_elems.clone();
-                let ts = simplify_block(
-                    then_stmts,
-                    fixed_lens,
-                    aliases,
-                    consts,
-                    &mut then_vars,
-                    &mut then_elems,
-                );
-                let mut else_vars = var_vals.clone();
-                let mut else_elems = known_elems.clone();
-                let es = simplify_block(
-                    else_stmts,
-                    fixed_lens,
-                    aliases,
-                    consts,
-                    &mut else_vars,
-                    &mut else_elems,
-                );
-                apply_mutations(&muts, var_vals, known_elems);
-                out.push(Stmt::IfStmt {
-                    cond,
-                    then_stmts: ts,
-                    else_stmts: es,
-                });
-            }
-            Stmt::While {
-                cond_stmts,
-                mut cond,
-                body,
-                facts,
-            } => {
-                let mut muts = Mutations::default();
-                collect_mutations(&cond_stmts, &mut muts);
-                collect_mutations(&body, &mut muts);
-                apply_mutations(&muts, var_vals, known_elems);
-                let mut loop_vars = var_vals.clone();
-                let mut loop_elems = known_elems.clone();
-                let cs = simplify_block(
-                    cond_stmts,
-                    fixed_lens,
-                    aliases,
-                    consts,
-                    &mut loop_vars,
-                    &mut loop_elems,
-                );
-                rewrite_cond(&mut cond, aliases);
-                let bs = simplify_block(
-                    body,
-                    fixed_lens,
-                    aliases,
-                    consts,
-                    &mut loop_vars,
-                    &mut loop_elems,
-                );
-                out.push(Stmt::While {
-                    cond_stmts: cs,
-                    cond,
-                    body: bs,
-                    facts,
-                });
-            }
-            Stmt::Expect {
-                rel,
-                fmt,
-                left,
-                right,
-                line,
-                column,
-            } => out.push(Stmt::Expect {
-                rel,
-                fmt,
-                left: resolve(aliases, left),
-                right: resolve(aliases, right),
-                line,
-                column,
-            }),
-            Stmt::StoreVar(var, val) => {
-                let resolved = resolve(aliases, val);
-                var_vals.insert(var, resolved);
-                out.push(Stmt::StoreVar(var, resolved));
-            }
-            Stmt::Return(vals) => out.push(Stmt::Return(
-                vals.into_iter().map(|v| resolve(aliases, v)).collect(),
-            )),
-            Stmt::CallVoid { func, mut args } => {
-                rewrite_args(&mut args, aliases);
+            Op::ArrayLen(a) => Some(Stmt::Def(v, Op::ArrayLen(a))),
+            Op::ArrayHandle(a) => Some(Stmt::Def(v, Op::ArrayHandle(a))),
+            Op::Call { func, mut args } => {
+                rewrite_args(&mut args, self.aliases);
                 var_vals.retain(|var, _| matches!(var, Var::Local(_)));
                 known_elems.clear();
-                out.push(Stmt::CallVoid { func, args });
+                Some(Stmt::Def(v, Op::Call { func, args }))
             }
-            Stmt::CallMulti {
-                dsts,
-                func,
-                mut args,
-            } => {
-                rewrite_args(&mut args, aliases);
-                var_vals.retain(|var, _| matches!(var, Var::Local(_)));
-                known_elems.clear();
-                out.push(Stmt::CallMulti { dsts, func, args });
-            }
-            Stmt::Print {
-                fmt,
-                value,
-                newline,
-            } => out.push(Stmt::Print {
-                fmt,
-                value: resolve(aliases, value),
-                newline,
-            }),
-            Stmt::Line { x1, y1, x2, y2 } => out.push(Stmt::Line {
-                x1: resolve(aliases, x1),
-                y1: resolve(aliases, y1),
-                x2: resolve(aliases, x2),
-                y2: resolve(aliases, y2),
-            }),
-            Stmt::Background { color } => out.push(Stmt::Background {
-                color: resolve(aliases, color),
-            }),
-            Stmt::Stroke { color, width } => out.push(Stmt::Stroke {
-                color: resolve(aliases, color),
-                width: resolve(aliases, width),
-            }),
         }
     }
-    out
+
+    fn simplify_array_set(
+        &self,
+        array: ArrayRef,
+        elem_ty: kava_vocab::ScalarType,
+        index: ValueId,
+        value: ValueId,
+        mut bounds: BoundsCheck,
+        known_elems: &mut BTreeMap<(ArrayGlobalId, u64), ValueId>,
+    ) -> Stmt {
+        let idx = resolve(self.aliases, index);
+        let val = resolve(self.aliases, value);
+        match array {
+            ArrayRef::Global(g) => {
+                if let Some(&k) = self.consts.get(&idx) {
+                    if self.fixed_lens.get(&g).is_some_and(|&len| {
+                        (k as i64) >= 0 && usize::try_from(k).is_ok_and(|u| u < len)
+                    }) {
+                        bounds = BoundsCheck::Proven;
+                        known_elems.insert((g, k), val);
+                    } else {
+                        known_elems.retain(|&(ag, _), _| ag != g);
+                    }
+                } else {
+                    known_elems.retain(|&(ag, _), _| ag != g);
+                }
+            }
+            ArrayRef::Param(_) => known_elems.clear(),
+        }
+        Stmt::ArraySet {
+            array,
+            elem_ty,
+            index: idx,
+            value: val,
+            bounds,
+        }
+    }
+
+    fn simplify_block(
+        &mut self,
+        stmts: Vec<Stmt>,
+        var_vals: &mut BTreeMap<Var, ValueId>,
+        known_elems: &mut BTreeMap<(ArrayGlobalId, u64), ValueId>,
+    ) -> Vec<Stmt> {
+        let mut out = Vec::with_capacity(stmts.len());
+        for stmt in stmts {
+            match stmt {
+                Stmt::Def(v, op) => {
+                    if let Some(s) = self.simplify_op(v, op, var_vals, known_elems) {
+                        out.push(s);
+                    }
+                }
+                Stmt::InitArray {
+                    id,
+                    elem_ty,
+                    mut elements,
+                } => {
+                    for e in &mut elements {
+                        *e = resolve(self.aliases, *e);
+                    }
+                    out.push(Stmt::InitArray {
+                        id,
+                        elem_ty,
+                        elements,
+                    });
+                }
+                Stmt::ArraySet {
+                    array,
+                    elem_ty,
+                    index,
+                    value,
+                    bounds,
+                } => out.push(self.simplify_array_set(
+                    array,
+                    elem_ty,
+                    index,
+                    value,
+                    bounds,
+                    known_elems,
+                )),
+                Stmt::ArrayPush {
+                    array,
+                    elem_ty,
+                    value,
+                } => {
+                    let val = resolve(self.aliases, value);
+                    match array {
+                        ArrayRef::Global(g) => known_elems.retain(|&(ag, _), _| ag != g),
+                        ArrayRef::Param(_) => known_elems.clear(),
+                    }
+                    out.push(Stmt::ArrayPush {
+                        array,
+                        elem_ty,
+                        value: val,
+                    });
+                }
+                Stmt::IfElse {
+                    mut cond,
+                    then_stmts,
+                    then_result,
+                    else_stmts,
+                    else_result,
+                    dst,
+                } => {
+                    rewrite_cond(&mut cond, self.aliases);
+                    let mut muts = Mutations::default();
+                    collect_mutations(&then_stmts, &mut muts);
+                    collect_mutations(&else_stmts, &mut muts);
+                    let mut then_vars = var_vals.clone();
+                    let mut then_elems = known_elems.clone();
+                    let ts = self.simplify_block(then_stmts, &mut then_vars, &mut then_elems);
+                    let tr = resolve(self.aliases, then_result);
+                    let mut else_vars = var_vals.clone();
+                    let mut else_elems = known_elems.clone();
+                    let es = self.simplify_block(else_stmts, &mut else_vars, &mut else_elems);
+                    let er = resolve(self.aliases, else_result);
+                    apply_mutations(&muts, var_vals, known_elems);
+                    out.push(Stmt::IfElse {
+                        cond,
+                        then_stmts: ts,
+                        then_result: tr,
+                        else_stmts: es,
+                        else_result: er,
+                        dst,
+                    });
+                }
+                Stmt::IfStmt {
+                    mut cond,
+                    then_stmts,
+                    else_stmts,
+                } => {
+                    rewrite_cond(&mut cond, self.aliases);
+                    let mut muts = Mutations::default();
+                    collect_mutations(&then_stmts, &mut muts);
+                    collect_mutations(&else_stmts, &mut muts);
+                    let mut then_vars = var_vals.clone();
+                    let mut then_elems = known_elems.clone();
+                    let ts = self.simplify_block(then_stmts, &mut then_vars, &mut then_elems);
+                    let mut else_vars = var_vals.clone();
+                    let mut else_elems = known_elems.clone();
+                    let es = self.simplify_block(else_stmts, &mut else_vars, &mut else_elems);
+                    apply_mutations(&muts, var_vals, known_elems);
+                    out.push(Stmt::IfStmt {
+                        cond,
+                        then_stmts: ts,
+                        else_stmts: es,
+                    });
+                }
+                Stmt::While {
+                    cond_stmts,
+                    mut cond,
+                    body,
+                    facts,
+                } => {
+                    let mut muts = Mutations::default();
+                    collect_mutations(&cond_stmts, &mut muts);
+                    collect_mutations(&body, &mut muts);
+                    apply_mutations(&muts, var_vals, known_elems);
+                    let mut loop_vars = var_vals.clone();
+                    let mut loop_elems = known_elems.clone();
+                    let cs = self.simplify_block(cond_stmts, &mut loop_vars, &mut loop_elems);
+                    rewrite_cond(&mut cond, self.aliases);
+                    let bs = self.simplify_block(body, &mut loop_vars, &mut loop_elems);
+                    out.push(Stmt::While {
+                        cond_stmts: cs,
+                        cond,
+                        body: bs,
+                        facts,
+                    });
+                }
+                Stmt::Expect {
+                    rel,
+                    fmt,
+                    left,
+                    right,
+                    line,
+                    column,
+                } => out.push(Stmt::Expect {
+                    rel,
+                    fmt,
+                    left: resolve(self.aliases, left),
+                    right: resolve(self.aliases, right),
+                    line,
+                    column,
+                }),
+                Stmt::StoreVar(var, val) => {
+                    let resolved = resolve(self.aliases, val);
+                    var_vals.insert(var, resolved);
+                    out.push(Stmt::StoreVar(var, resolved));
+                }
+                Stmt::Return(vals) => out.push(Stmt::Return(
+                    vals.into_iter().map(|v| resolve(self.aliases, v)).collect(),
+                )),
+                Stmt::CallVoid { func, mut args } => {
+                    rewrite_args(&mut args, self.aliases);
+                    var_vals.retain(|var, _| matches!(var, Var::Local(_)));
+                    known_elems.clear();
+                    out.push(Stmt::CallVoid { func, args });
+                }
+                Stmt::CallMulti {
+                    dsts,
+                    func,
+                    mut args,
+                } => {
+                    rewrite_args(&mut args, self.aliases);
+                    var_vals.retain(|var, _| matches!(var, Var::Local(_)));
+                    known_elems.clear();
+                    out.push(Stmt::CallMulti { dsts, func, args });
+                }
+                Stmt::Print {
+                    fmt,
+                    value,
+                    newline,
+                } => out.push(Stmt::Print {
+                    fmt,
+                    value: resolve(self.aliases, value),
+                    newline,
+                }),
+                Stmt::Line { x1, y1, x2, y2 } => out.push(Stmt::Line {
+                    x1: resolve(self.aliases, x1),
+                    y1: resolve(self.aliases, y1),
+                    x2: resolve(self.aliases, x2),
+                    y2: resolve(self.aliases, y2),
+                }),
+                Stmt::Background { color } => out.push(Stmt::Background {
+                    color: resolve(self.aliases, color),
+                }),
+                Stmt::Stroke { color, width } => out.push(Stmt::Stroke {
+                    color: resolve(self.aliases, color),
+                    width: resolve(self.aliases, width),
+                }),
+            }
+        }
+        out
+    }
 }
 
 fn collect_read_globals(stmts: &[Stmt], reads: &mut BTreeSet<ArrayGlobalId>) {
@@ -725,14 +710,12 @@ pub(crate) fn optimize_fixed_arrays(program: &mut LowerProgram) {
         let mut var_vals = BTreeMap::new();
         let mut known_elems = BTreeMap::new();
         let body = std::mem::take(&mut func.body);
-        func.body = simplify_block(
-            body,
-            &fixed_lens,
-            &mut aliases,
-            &mut consts,
-            &mut var_vals,
-            &mut known_elems,
-        );
+        let mut simplifier = BlockSimplifier {
+            fixed_lens: &fixed_lens,
+            aliases: &mut aliases,
+            consts: &mut consts,
+        };
+        func.body = simplifier.simplify_block(body, &mut var_vals, &mut known_elems);
     }
 
     let mut aliases = BTreeMap::new();
@@ -740,14 +723,12 @@ pub(crate) fn optimize_fixed_arrays(program: &mut LowerProgram) {
     let mut var_vals = BTreeMap::new();
     let mut known_elems = BTreeMap::new();
     let stmts = std::mem::take(&mut program.stmts);
-    program.stmts = simplify_block(
-        stmts,
-        &fixed_lens,
-        &mut aliases,
-        &mut consts,
-        &mut var_vals,
-        &mut known_elems,
-    );
+    let mut simplifier = BlockSimplifier {
+        fixed_lens: &fixed_lens,
+        aliases: &mut aliases,
+        consts: &mut consts,
+    };
+    program.stmts = simplifier.simplify_block(stmts, &mut var_vals, &mut known_elems);
 
     let mut readable = escaping;
     collect_read_globals(&program.stmts, &mut readable);
