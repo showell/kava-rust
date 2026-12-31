@@ -1,6 +1,7 @@
 #![deny(dead_code, unused, unreachable_patterns)]
 
 mod ast;
+mod expr;
 mod parser;
 
 pub use ast::{
