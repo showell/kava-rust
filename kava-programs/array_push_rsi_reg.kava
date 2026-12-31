@@ -1,0 +1,18 @@
+// Regression test: x86 ArrayPush with a value homed in caller-saved HomeReg::Rsi.
+const ONE: i64 = 1;
+const TWO: i64 = 2;
+const THREE: i64 = 3;
+const TEN: i64 = 10;
+const TWENTY: i64 = 20;
+const buf: i64[] = [];
+
+function push_second(arr: i64[], x: i64, y: i64): i64 {
+  const t1: i64 = x + ONE;
+  const t2: i64 = y + TWO;
+  const s: i64 = t1 + THREE;
+  arr.push(t2);
+  return s;
+}
+
+print_line(push_second(buf, TEN, TWENTY));
+print_line(buf[0]);

@@ -1,0 +1,11 @@
+// Regression test: f64-valued ternary with integer condition inside a function
+// (both arms live in XMM registers when lowered to branchless Select).
+const A: f64 = 3.5;
+const B: f64 = -1.25;
+
+function pick(c: i64, a: f64, b: f64): f64 {
+  return c > 0 ? a : b;
+}
+
+print_line(pick(1, A, B));
+print_line(pick(0, A, B));

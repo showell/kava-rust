@@ -572,8 +572,8 @@ fn emit_instrs(
                 buf.emit_bytes(&[0xbf]); // mov edi, elem_size
                 buf.emit_u32(elem_ty.byte_size() as u32);
                 if let Some(reg) = alloc.home_of(*val) {
-                    let rex = if reg.is_ext() { 0x4d } else { 0x4c };
-                    buf.emit_bytes(&[rex, 0x89, 0xc2 | (reg.low_bits() << 3)]); // mov r10, home
+                    let p = rex(true, reg.is_ext(), false, true);
+                    buf.emit_bytes(&[p, 0x89, 0xc2 | (reg.low_bits() << 3)]); // mov r10, home
                 } else if let Some(xr) = alloc.xmm_of(*val) {
                     let p = rex(true, xr.is_ext(), false, true);
                     buf.emit_bytes(&[0x66, p, 0x0f, 0x7e, 0xc2 | (xr.low_bits() << 3)]); // movq r10, xmm
@@ -766,7 +766,7 @@ pub(crate) fn emit_blocks(
                 buf.emit_bytes(&[0x48, 0x8b, 0x43, 0x08]); // mov rax, [rbx + 8] (other.len)
                 arrays::emit_load_header_rbx(buf, *limit, ctx.global_count, arr_base);
                 buf.emit_bytes(&[0x48, 0x3b, 0x43, 0x08]); // cmp rax, [rbx + 8] (limit.len)
-                buf.emit_rel32(&[0x0f, 0x8c], labels[else_block.index()]); // jl else_block
+                buf.emit_rel32(&[0x0f, 0x82], labels[else_block.index()]); // jb else_block
                 if next != Some(*then_block) {
                     buf.emit_rel32(&[0xe9], labels[then_block.index()]);
                 }
