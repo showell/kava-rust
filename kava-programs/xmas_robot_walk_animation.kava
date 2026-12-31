@@ -1,6 +1,7 @@
-// Seamless 16-frame animated 3D flat-shaded walking robot ported from
+// Seamless 16-frame animated 3D flat-shaded walking robot showcase inspired by
 // xmas_card/v4 (world/robot_walk.mjs + world/limb.mjs + draw/robot/*.mjs),
-// driven by `show_frame(ms)` for real-time looping playback in the browser playground.
+// driven by `show_frame(ms)` for real-time looping playback in the browser
+// playground. Standalone Kava showcase rendering (not a JS-oracle port).
 
 enum SpineEnd { Hind, Front }
 

@@ -4,3 +4,6 @@ exclude_truck: ok yaw=-5091 tilt=-1816 fov=35000 bad=0
 behind: behind_camera
 too_wide: too_wide deg=172
 conflict: conflict
+reach_right: ok yaw=6458 tilt=-2865 fov=35000 bad=0
+reach_left: ok yaw=-4593 tilt=-2865 fov=35000 bad=0
+reach_both: ok yaw=909 tilt=-2865 fov=45950 bad=0

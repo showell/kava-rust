@@ -10,10 +10,10 @@
 -- Steps:
 --   1. Build kava-rust-x86, roc (--opt=speed), and optional kava-x86.
 --   2. Verify F(n) against node BigInt (verify_fibonacci.js, untimed).
---   3. Optional A/A calibration (same kava-rust-x86 binary on CPU 1 lock).
+--   3. Optional A/A calibration (same kava-rust-x86 binary).
 --   4. Optional Callgrind exact totals (Ir, Bc, Bcm) at cg_n.
---   5. Interleaved race on CPU 1 (timing = true), with CPU 1 steal% and
---      median settling (two medians within 10%, max 4 batches).
+--   5. Interleaved race (unpinned `timing = true`), with aggregate host
+--      `/proc/stat` steal% and median settling (two medians within 10%, max 4).
 -- budget: steps=20000000 arena_bytes=268435456 programs=500
 
 const KAVA_RUST_BIN = "target/debug/kava-rust"
@@ -47,17 +47,17 @@ function median(xs)
   return rows[(#rows + 1) // 2].v
 end
 
-function cpu1_jiffies()
-  local r = must(run({"cat", "/proc/stat"}, {timeout_ms = 10000, whole = 200000, want = "race: read CPU 1 steal from /proc/stat"}))
+function host_cpu_jiffies()
+  local r = must(run({"cat", "/proc/stat"}, {timeout_ms = 10000, whole = 200000, want = "race: read aggregate host steal from /proc/stat"}))
   for l in lines(r.out) do
-    local f = split(l, " ")
-    if f[1] == "cpu1" then
+    local f = words(l)
+    if f[1] == "cpu" then
       local total = 0
       for k = 2, 9 do total = total + tonumber(f[k]) end
       return {steal = tonumber(f[9]), total = total}
     end
   end
-  fail("race_fib_roc: /proc/stat has no cpu1 line")
+  fail("race_fib_roc: /proc/stat has no aggregate cpu line")
 end
 
 function steal_pct(before, after)
@@ -194,7 +194,7 @@ end
 
 -- 4. Interleaved wall/CPU time race on CPU 1
 print("=== interleaved race F(" .. n .. ") ===")
-local before = cpu1_jiffies()
+local before = host_cpu_jiffies()
 local all_walls = {}
 local all_cpus = {}
 for c in cs do
@@ -236,6 +236,6 @@ else
     print("summary " .. c.name .. ": median=" .. median(all_walls[c.name]) .. " ms wall (" .. median(all_cpus[c.name]) .. " ms cpu)")
   end
 end
-local after = cpu1_jiffies()
-print("cpu1 steal during race: " .. steal_pct(before, after))
+local after = host_cpu_jiffies()
+print("host cpu steal during race: " .. steal_pct(before, after))
 remove_tree(work)

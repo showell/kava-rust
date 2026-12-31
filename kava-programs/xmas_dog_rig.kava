@@ -1,6 +1,11 @@
-// Idiomatic Kava port of xmas_card/v4 quadruped dog rig:
+// Direct Kava port of the xmas_card/v4 quadruped dog rig math:
 // world/spine.mjs + world/quadruped.mjs + world/quadruped_rig.mjs +
 // actors/dog/{parts,poses,pose_blend,skeleton,trot,rig}.mjs.
+// All 20 logged checkpoint coordinates match `actors/dog/rig.mjs` under
+// `shale-testing-tools/verify_xmas_oracles.shale` (with Kava's ties-to-even
+// `round_to_i64` rounding 290.5 -> 290 where JS `Math.round` gives 291).
+// The canvas projection/filled drawing pass is a standalone Kava demo inspired
+// by draw/dog.mjs rather than a pixel-exact port.
 
 record Vec2 {
   x: f64,

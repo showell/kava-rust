@@ -1,7 +1,15 @@
 -- race_rocco_records_roc.shale: fair apples-to-apples rocco race comparing
 -- kava-rust (records SoA on x86 and wasm, plus parallel arrays on x86)
 -- against Roc (records twin + no-records twin) with Callgrind counts,
--- CPU-1 pinned interleaved wall/cpu medians, and /proc/stat steal checks.
+-- interleaved wall/cpu medians, and aggregate `/proc/stat` steal checks.
+--
+-- Notes on methodology:
+--   - Runs are interleaved (including settling batches) without `taskset`
+--     pinning; `/proc/stat` reports aggregate host `cpu` steal%.
+--   - `wasmtime` wall times include Cranelift JIT compilation + startup.
+--   - Both Kava and Roc use compile-time constants for NODES=63 and
+--     POINTS=1000; Roc reads only the outer ROUNDS count from argv (1 loop
+--     bound check per 60,000 frames) and truncates the checksum once at exit.
 --
 --   cd ~/showell_repos/kava-rust && shale shale-testing-tools/race_rocco_records_roc.shale
 --   ... rounds=60000 runs=5 cg_rounds=1000 settle=1
@@ -41,17 +49,17 @@ function median(xs)
   return rows[(#rows + 1) // 2].v
 end
 
-function cpu1_jiffies()
-  local r = must(run({"cat", "/proc/stat"}, {timeout_ms = 10000, whole = 200000, want = "race: read CPU 1 steal from /proc/stat"}))
+function host_cpu_jiffies()
+  local r = must(run({"cat", "/proc/stat"}, {timeout_ms = 10000, whole = 200000, want = "race: read aggregate host steal from /proc/stat"}))
   for l in lines(r.out) do
-    local f = split(l, " ")
-    if f[1] == "cpu1" then
+    local f = words(l)
+    if f[1] == "cpu" then
       local total = 0
       for k = 2, 9 do total = total + tonumber(f[k]) end
       return {steal = tonumber(f[9]), total = total}
     end
   end
-  fail("race_rocco_records_roc: /proc/stat has no cpu1 line")
+  fail("race_rocco_records_roc: /proc/stat has no aggregate cpu line")
 end
 
 function steal_pct(before, after)
@@ -98,7 +106,7 @@ function build_contestants(dir, rounds, roc_rec_out, roc_arr_out, include_wasm)
   if include_wasm then
     local kr_rec_wasm = real(dir) .. "/rocco_rec_" .. rounds .. ".wasm"
     must(run({real(KAVA_RUST_BIN), "wasm", real(rec_src), kr_rec_wasm}, {timeout_ms = 60000, tail = 20, want = "race: compile rocco_records wasm"}))
-    push(cs, {name = "kava-rust-wasm-records", argv = {"wasmtime", kr_rec_wasm}, want = "race: kava-rust wasm records"})
+    push(cs, {name = "kava-rust-wasm-records (wasmtime, incl. JIT)", argv = {"wasmtime", kr_rec_wasm}, want = "race: kava-rust wasm records"})
   end
   return cs
 end
@@ -157,48 +165,67 @@ if cg_rounds > 0 then
   end
 end
 
-print("=== interleaved race (" .. rounds .. " rounds) ===")
-local before = cpu1_jiffies()
+print("=== interleaved race (" .. rounds .. " rounds, 1 untimed warm-up) ===")
+for c in cs do
+  local w = must(run(c.argv, {timeout_ms = TIMEOUT_MS, whole = 10000, want = c.want}))
+  if first_line(w.out) ~= wanted then fail("race_rocco_records_roc: " .. c.name .. " warmup checksum WRONG: got " .. first_line(w.out)) end
+end
+local before = host_cpu_jiffies()
 local all_walls = {}
 local all_cpus = {}
+local batch_meds = {}
 for c in cs do
   all_walls[c.name] = {}
   all_cpus[c.name] = {}
+  batch_meds[c.name] = {}
 end
+local first_batch = {}
+for c in cs do first_batch[c.name] = {} end
 for run_i = 1, runs do
   for c in cs do
     local r = must(run(c.argv, {timeout_ms = TIMEOUT_MS, whole = 10000, timing = true, want = c.want}))
     if first_line(r.out) ~= wanted then fail("race_rocco_records_roc: " .. c.name .. " checksum WRONG: got " .. first_line(r.out)) end
     push(all_walls[c.name], r.ms)
     push(all_cpus[c.name], r.cpu_ms)
+    push(first_batch[c.name], r.ms)
     print("run " .. run_i .. " " .. c.name .. ": " .. r.ms .. " ms wall, " .. r.cpu_ms .. " ms cpu")
   end
 end
+for c in cs do push(batch_meds[c.name], median(first_batch[c.name])) end
 
 if settle then
-  for c in cs do
-    local meds = {median(all_walls[c.name])}
-    while not medians_agree(meds) and #meds < SETTLE_MEDIANS do
-      print(c.name .. ": settling medians " .. join(map_text(meds), ", ") .. " ms -> running " .. runs .. " more")
-      local batch = {}
-      for run_i = 1, runs do
+  for batch_i = 2, SETTLE_MEDIANS do
+    local pending = {}
+    for c in cs do
+      if not medians_agree(batch_meds[c.name]) then push(pending, c) end
+    end
+    if #pending == 0 then break end
+    local batch = {}
+    for c in pending do
+      batch[c.name] = {}
+      print(c.name .. ": settling medians " .. join(map_text(batch_meds[c.name]), ", ") .. " ms -> batch " .. batch_i)
+    end
+    for run_i = 1, runs do
+      for c in pending do
         local r = must(run(c.argv, {timeout_ms = TIMEOUT_MS, whole = 10000, timing = true, want = c.want}))
         if first_line(r.out) ~= wanted then fail("race_rocco_records_roc: " .. c.name .. " checksum WRONG") end
         push(all_walls[c.name], r.ms)
         push(all_cpus[c.name], r.cpu_ms)
-        push(batch, r.ms)
+        push(batch[c.name], r.ms)
       end
-      push(meds, median(batch))
     end
+    for c in pending do push(batch_meds[c.name], median(batch[c.name])) end
+  end
+  for c in cs do
     local status = "UNSETTLED"
-    if medians_agree(meds) then status = "settled" end
-    print("summary " .. c.name .. ": " .. status .. ", median=" .. median(all_walls[c.name]) .. " ms wall (" .. median(all_cpus[c.name]) .. " ms cpu), batches=" .. join(map_text(meds), ","))
+    if medians_agree(batch_meds[c.name]) then status = "settled" end
+    print("summary " .. c.name .. ": " .. status .. ", median=" .. median(all_walls[c.name]) .. " ms wall (" .. median(all_cpus[c.name]) .. " ms cpu), batches=" .. join(map_text(batch_meds[c.name]), ","))
   end
 else
   for c in cs do
     print("summary " .. c.name .. ": median=" .. median(all_walls[c.name]) .. " ms wall (" .. median(all_cpus[c.name]) .. " ms cpu)")
   end
 end
-local after = cpu1_jiffies()
-print("cpu1 steal during race: " .. steal_pct(before, after))
+local after = host_cpu_jiffies()
+print("host cpu steal during race: " .. steal_pct(before, after))
 remove_tree(work)

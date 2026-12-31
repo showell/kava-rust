@@ -1,5 +1,7 @@
-// Idiomatic Kava port of xmas_card/v4 heterogeneous scene primitives,
-// painter's depth order, and solid collision reporting using Records + Tagged Unions.
+// Standalone Kava scene-primitives demo inspired by xmas_card/v4
+// (heterogeneous tagged-union primitives, painter's depth sort, and AABB
+// collision reporting); simplified standalone test fixtures rather than a
+// JS-oracle port.
 
 record Vec3 {
   x: f64,

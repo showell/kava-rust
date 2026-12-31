@@ -1,6 +1,8 @@
-// Flat-shaded 3D Christmas living room ported from xmas_card/v4
-// (draw/block.mjs, draw/colour.mjs, props/tree_art.mjs) using fill(),
-// polygon(), circle(), Records, and Tagged Unions with painter's depth order.
+// Standalone flat-shaded 3D Christmas living room showcase inspired by
+// xmas_card/v4 (draw/block.mjs, draw/colour.mjs, props/tree_art.mjs).
+// Uses Kava's fill(), polygon(), circle(), Records, Tagged Unions, and
+// painter's depth order; room geometry, camera, and palette are standalone
+// showcase art rather than a direct JS-oracle port.
 
 record Vec3 {
   x: f64,

@@ -1,9 +1,8 @@
-// Idiomatic xmas_card/v4 walking robot scene using filled 3D primitives,
-// Records, Tagged Unions, .clear(), and painter's depth order:
-//   - world/robot_walk.mjs: walkFeet() stride/lift/bob cycle
-//   - world/spine.mjs + world/limb.mjs: 2D planar leg IK + 3D twoBone arm IK
-//   - draw/robot/{figure,torso,head,limbs}.mjs: flat-shaded 3D torso & head boxes,
-//     chest panel & green status light, antenna bobble, eyes, and outlined limbs
+// Standalone 3D walking robot showcase inspired by xmas_card/v4:
+//   - Walk cycle and 2D/3D limb IK adapted from world/robot_walk.mjs,
+//     world/spine.mjs, and world/limb.mjs
+//   - Flat-shaded 3D torso/head boxes, limbs, and scene framing are standalone
+//     Kava showcase rendering (not a JS-oracle snapshot of draw/robot/*.mjs)
 //
 // Evaluates 4 walk keyframes along a path, logs deterministic kinematic totals,
 // and renders the final stride frame onto the 400x400 canvas.

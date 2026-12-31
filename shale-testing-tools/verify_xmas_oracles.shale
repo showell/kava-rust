@@ -1,0 +1,115 @@
+-- verify_xmas_oracles.shale: manual JS oracle check comparing direct-port
+-- `xmas_*` golden outputs against `../xmas_card/v4` under Node.
+-- Kept outside `gate.shale` so `gate.shale` remains 100% standalone.
+--
+--   cd ~/showell_repos/kava-rust && shale shale-testing-tools/verify_xmas_oracles.shale
+--
+-- budget: steps=10000000 arena_bytes=67108864 programs=50
+
+const ORACLE_JS = [=[
+import fs from "node:fs";
+import { fit } from "/home/steve/showell_repos/xmas_card/v4/crew/operator/fit.mjs";
+import { rig } from "/home/steve/showell_repos/xmas_card/v4/actors/dog/rig.mjs";
+
+const RAD = Math.PI / 180;
+// Kava's `round_to_i64` uses IEEE ties-to-even (whereas JS `Math.round` ties to +inf).
+function roundEven(x) {
+  const f = Math.floor(x);
+  const frac = x - f;
+  if (frac > 0.5) return f + 1;
+  if (frac < 0.5) return f;
+  return f % 2 === 0 ? f : f + 1;
+}
+
+// 1. Verify all 9 cases of xmas_camera_fit.out against crew/operator/fit.mjs
+const cam = { position: [0, 1.6, -8], yaw: 0, tilt: -0.05, frame: [16, 9] };
+const wantHold = { fov: 35, side: 0.08, top: 0.06, bottom: 0.07 };
+const wantFeet = { ...wantHold, feet: 0.12 };
+const keepMain = [[-1.2, 0, 1.5], [-1.2, 2.1, 1.5], [1.1, 0, 2.0], [1.1, 2.4, 2.0]];
+const fitCases = [
+  ["hold_tilt", keepMain, [], [], wantHold],
+  ["feet_12pct", keepMain, [], [], wantFeet],
+  ["exclude_truck", keepMain, [[[2.2, 0, 1.8], [4.2, 1.9, 1.8]]], [], wantFeet],
+  ["behind", [[0, 1, 2], [0, 1, -12]], [], [], wantHold],
+  ["too_wide", [[-12, 0, -7], [12, 2, -7]], [], [], wantHold],
+  ["conflict", keepMain, [[[0.5, 0.5, 1.6], [0.8, 1.8, 1.6]]], [], wantHold],
+  ["reach_right", keepMain, [], [[[4.5, 0, 2.0], [5.5, 2.0, 2.0]]], wantHold],
+  ["reach_left", keepMain, [], [[[-5.0, 0, 1.8], [-4.0, 2.0, 1.8]]], wantHold],
+  ["reach_both", keepMain, [], [[[-5.0, 0, 1.8], [-4.0, 2.0, 1.8]], [[4.5, 0, 2.0], [5.5, 2.0, 2.0]]], wantHold],
+];
+const fitOut = fs.readFileSync("kava-programs/xmas_camera_fit.out", "utf8").trim().split("\n");
+if (fitOut.length !== fitCases.length) {
+  throw new Error(`xmas_camera_fit.out line count ${fitOut.length} != ${fitCases.length}`);
+}
+for (let i = 0; i < fitCases.length; i++) {
+  const [name, keep, leave, upTo, want] = fitCases[i];
+  const got = fitOut[i];
+  let expected;
+  try {
+    const pose = fit(cam, keep, leave, upTo, want, () => name);
+    expected = `${name}: ok yaw=${roundEven((pose.yaw / RAD) * 1000)} tilt=${roundEven((pose.tilt / RAD) * 1000)} fov=${roundEven(pose.fov * 1000)} bad=0`;
+  } catch (e) {
+    if (e.message.includes("behind")) expected = `${name}: behind_camera`;
+    else if (e.message.includes("widest")) expected = `${name}: too_wide`;
+    else if (e.message.includes("leave the rest out")) expected = `${name}: conflict`;
+    else throw e;
+  }
+  const ok = expected.endsWith("too_wide") ? got.startsWith(`${name}: too_wide deg=`) : got === expected;
+  if (!ok) throw new Error(`xmas_camera_fit mismatch on ${name}:\n  got:      ${got}\n  expected: ${expected}`);
+}
+console.log(`ok xmas_camera_fit: ${fitCases.length}/${fitCases.length} cases match crew/operator/fit.mjs`);
+
+// 2. Verify all 20 checkpoints of xmas_dog_rig.out against actors/dog/rig.mjs
+const baseDog = {
+  x: 0, y: 0, z: 0, heading: 0.75, bend: 0, speed: 0, yaw: 0,
+  odometer: 0, treads: 0, posture: "move",
+  pose: { wag: 0 },
+  gaze: null,
+  paws: null,
+};
+const dogCases = [
+  ["stand_still", baseDog, 0.0],
+  ["trotting", { ...baseDog, bend: 0.25, speed: 0.8, odometer: 0.08, pose: { wag: 0.8 }, gaze: { heading: 1.35, pitch: 0.12 } }, 0.35],
+  ["propped_sphinx", { ...baseDog, posture: "lying", pose: { wag: 0, down: 1.0, rise: 0.65 } }, 0.5],
+  ["sit_planted", { ...baseDog, posture: "sit", pose: { wag: 0 }, paws: { "front-left": [0.18, 0.12] }, pawLift: { "front-left": 0.04 } }, 0.7],
+];
+const dogLines = fs
+  .readFileSync("kava-programs/xmas_dog_rig.out", "utf8")
+  .trim()
+  .split("\n")
+  .filter((l) => !/^(background|fill|stroke|line|circle|polygon|frame)\b/.test(l));
+const expectedDog = [];
+let ties = 0;
+for (const [label, o, t] of dogCases) {
+  const r = rig(o, t);
+  expectedDog.push(`--- ${label} ---`);
+  for (const [k, p] of [
+    ["chest", r.body[2].c],
+    ["nose", r.nose.c],
+    ["fl_paw", r.legs[0].pts[2]],
+    ["hr_paw", r.legs[3].pts[3]],
+    ["tail_tip", r.tail[3]],
+  ]) {
+    const mm = p.map((v) => v * 1000);
+    const ev = mm.map(roundEven).join(",");
+    const js = mm.map(Math.round).join(",");
+    if (ev !== js) ties++;
+    expectedDog.push(`${k}=${ev}`);
+  }
+}
+if (dogLines.length !== expectedDog.length) {
+  throw new Error(`xmas_dog_rig.out checkpoint count ${dogLines.length} != ${expectedDog.length}`);
+}
+for (let i = 0; i < expectedDog.length; i++) {
+  if (dogLines[i] !== expectedDog[i]) {
+    throw new Error(`xmas_dog_rig mismatch at line ${i + 1}:\n  got:      ${dogLines[i]}\n  expected: ${expectedDog[i]}`);
+  }
+}
+console.log(`ok xmas_dog_rig: 20/20 checkpoints match actors/dog/rig.mjs (${ties} ties-to-even vs Math.round tie at 290.5)`);
+]=]
+
+local work = fresh_dir("target", "xmas-oracles")
+create(work .. "/verify.mjs", ORACLE_JS)
+local r = must(run({"node", real(work) .. "/verify.mjs"}, {timeout_ms = 30000, whole = 65536, want = "oracle: verify xmas_* against xmas_card/v4"}))
+print(r.out)
+remove_tree(work)

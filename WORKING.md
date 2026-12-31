@@ -119,8 +119,10 @@ default, `gate.shale` compares emitted `.pas` byte-for-byte against
   lowest-crossing cut profile, and caller-hub grouping.
 - `shale shale-testing-tools/bench_fib.shale`, `race_fib_roc.shale`,
   `race_rocco_roc.shale`, `race_rocco_records_roc.shale`,
-  `race_wasm_and_micro.shale` — CPU-1 wall-time and Callgrind harnesses
+  `race_wasm_and_micro.shale` — interleaved wall/cpu and Callgrind harnesses
   against `roc-benchmark-twins/`.
+- `shale shale-testing-tools/verify_xmas_oracles.shale` — manual Node oracle
+  comparing direct-port `xmas_*` goldens against `../xmas_card/v4`.
 
 ## 5. Language-design leans and deferred debt
 

@@ -1,5 +1,6 @@
-// Idiomatic Kava port of xmas_card/v4/crew/operator/fit.mjs:
-// Iterative pinhole camera auto-framing solver using Records + Tagged Unions.
+// Direct Kava port of xmas_card/v4/crew/operator/fit.mjs (including `leave`,
+// `upTo`/`reach`, `HoldTilt`, and `AtFraction` branches), verified against
+// `../xmas_card/v4/crew/operator/fit.mjs` via `shale-testing-tools/verify_xmas_oracles.shale`.
 
 record Vec3 {
   x: f64,
@@ -229,8 +230,70 @@ function clamp_left(cx: f64, half_w: f64, b: BoundOpt): f64 {
   }
 }
 
+function merge_min(a: BoundOpt, b: BoundOpt): BoundOpt {
+  match (b) {
+    BoundOpt.None => {
+      return a;
+    }
+    BoundOpt.At(val) => {
+      return min_bound(a, val);
+    }
+  }
+}
+
+function merge_max(a: BoundOpt, b: BoundOpt): BoundOpt {
+  match (b) {
+    BoundOpt.None => {
+      return a;
+    }
+    BoundOpt.At(val) => {
+      return max_bound(a, val);
+    }
+  }
+}
+
 function clamp_cx_by_bounds(cx: f64, half_w: f64, b: SideBounds): f64 {
   return clamp_left(clamp_right(cx, half_w, b.right), half_w, b.left);
+}
+
+record ReachAdjust {
+  half_w: f64,
+  cx: f64
+}
+
+function apply_reach(
+  half_w: f64,
+  mid: f64,
+  min_x: f64,
+  max_x: f64,
+  inside: f64,
+  reach: SideBounds
+): ReachAdjust {
+  match (reach.right) {
+    BoundOpt.At(rr) => {
+      match (reach.left) {
+        BoundOpt.At(rl) => {
+          const t: f64 = max(half_w, (rr - rl) / (2.0 * (ONE + EDGE_PAD)));
+          return ReachAdjust { half_w: t, cx: (rr + rl) * HALF };
+        }
+        BoundOpt.None => {
+          const t: f64 = max(half_w, (rr - min_x) / (ONE + inside + EDGE_PAD));
+          return ReachAdjust { half_w: t, cx: rr - t * (ONE + EDGE_PAD) };
+        }
+      }
+    }
+    BoundOpt.None => {
+      match (reach.left) {
+        BoundOpt.At(rl) => {
+          const t: f64 = max(half_w, (max_x - rl) / (ONE + inside + EDGE_PAD));
+          return ReachAdjust { half_w: t, cx: rl + t * (ONE + EDGE_PAD) };
+        }
+        BoundOpt.None => {
+          return ReachAdjust { half_w: half_w, cx: mid };
+        }
+      }
+    }
+  }
 }
 
 function held_tilt_cy(a: Axes, cx: f64, held: f64): f64 {
@@ -250,6 +313,8 @@ function fit_camera(
   keep: Vec3[],
   leave: LeavePt[],
   leave_groups: i64,
+  up_to: LeavePt[],
+  up_to_groups: i64,
   want: FitWant
 ): FitResult {
   const inside: f64 = ONE - 2.0 * want.side;
@@ -291,15 +356,22 @@ function fit_camera(
     }
 
     const mid: f64 = (min_x + max_x) * HALF;
+    const out_bounds: SideBounds = compute_leave_bounds(cam.pos, a, leave, leave_groups, mid);
+    const reach: SideBounds = compute_leave_bounds(cam.pos, a, up_to, up_to_groups, mid);
     const horiz_t: f64 = (max_x - min_x) / (2.0 * inside);
     const vert_t: f64 = (max_y - min_y) / (2.0 * cam.aspect * (ONE - want.top - want.bottom));
-    half_w = max(min_t, max(horiz_t, vert_t));
+    const base_t: f64 = max(min_t, max(horiz_t, vert_t));
+    const adj: ReachAdjust = apply_reach(base_t, mid, min_x, max_x, inside, reach);
+    half_w = adj.half_w;
     if (half_w > most * (ONE + EPS)) {
       return FitResult.TooWide((2.0 * atan(half_w)) / DEG_TO_RAD);
     }
 
-    const bounds: SideBounds = compute_leave_bounds(cam.pos, a, leave, leave_groups, mid);
-    const cx_bounded: f64 = clamp_cx_by_bounds(mid, half_w, bounds);
+    const combined: SideBounds = SideBounds {
+      left: merge_max(out_bounds.left, reach.left),
+      right: merge_min(out_bounds.right, reach.right)
+    };
+    const cx_bounded: f64 = clamp_cx_by_bounds(adj.cx, half_w, combined);
     const keep_lo: f64 = max_x - inside * half_w;
     const keep_hi: f64 = min_x + inside * half_w;
     if (pass == PASSES - 1 and (cx_bounded < keep_lo - EPS or cx_bounded > keep_hi + EPS)) {
@@ -361,6 +433,7 @@ function verify_pose(
   pose: FitPose,
   keep: Vec3[],
   leave: LeavePt[],
+  up_to: LeavePt[],
   want: FitWant
 ): i64 {
   const a: Axes = make_axes(pose.yaw, pose.tilt);
@@ -389,6 +462,17 @@ function verify_pose(
       }
     }
   }
+
+  for (const i of range(0, up_to.length)) {
+    match (on_plane(cam_pos, a, up_to[i].p)) {
+      PlanePoint.Behind => {
+        continue;
+      }
+      PlanePoint.Hit(px, py) => {
+        violations = violations + check_leave_out(px, py, half_w, half_h);
+      }
+    }
+  }
   return violations;
 }
 
@@ -398,10 +482,12 @@ function report_fit(
   keep: Vec3[],
   leave: LeavePt[],
   leave_groups: i64,
+  up_to: LeavePt[],
+  up_to_groups: i64,
   want: FitWant
 ): void {
   print(name + ": ");
-  match (fit_camera(cam, keep, leave, leave_groups, want)) {
+  match (fit_camera(cam, keep, leave, leave_groups, up_to, up_to_groups, want)) {
     FitResult.Ok(pose) => {
       print("ok yaw=");
       print(round_to_i64((pose.yaw / DEG_TO_RAD) * SCALE_THOUSAND));
@@ -410,7 +496,7 @@ function report_fit(
       print(" fov=");
       print(round_to_i64(pose.fov * SCALE_THOUSAND));
       print(" bad=");
-      print_line(verify_pose(cam.pos, cam.aspect, pose, keep, leave, want));
+      print_line(verify_pose(cam.pos, cam.aspect, pose, keep, leave, up_to, want));
     }
     FitResult.BehindCamera => {
       print_line("behind_camera");
@@ -454,33 +540,52 @@ const keep_main: Vec3[] = [
 ];
 const no_leave: LeavePt[] = [];
 
-report_fit("hold_tilt", cam, keep_main, no_leave, 0, want_hold);
-report_fit("feet_12pct", cam, keep_main, no_leave, 0, want_feet);
+report_fit("hold_tilt", cam, keep_main, no_leave, 0, no_leave, 0, want_hold);
+report_fit("feet_12pct", cam, keep_main, no_leave, 0, no_leave, 0, want_feet);
 
 // Case 3: Exclude parked truck on the right while keeping husband + tree inside
 const leave_truck: LeavePt[] = [
   LeavePt { group_id: 0, p: v3(2.2, 0.0, 1.8) },
   LeavePt { group_id: 0, p: v3(4.2, 1.9, 1.8) }
 ];
-report_fit("exclude_truck", cam, keep_main, leave_truck, 1, want_feet);
+report_fit("exclude_truck", cam, keep_main, leave_truck, 1, no_leave, 0, want_feet);
 
 // Case 4: Subject standing behind the camera
 const keep_behind: Vec3[] = [
   v3(0.0, 1.0, 2.0),
   v3(0.0, 1.0, -12.0)
 ];
-report_fit("behind", cam, keep_behind, no_leave, 0, want_hold);
+report_fit("behind", cam, keep_behind, no_leave, 0, no_leave, 0, want_hold);
 
 // Case 5: Subjects too wide for 88-degree lens
 const keep_wide: Vec3[] = [
   v3(-12.0, 0.0, -7.0),
   v3(12.0, 2.0, -7.0)
 ];
-report_fit("too_wide", cam, keep_wide, no_leave, 0, want_hold);
+report_fit("too_wide", cam, keep_wide, no_leave, 0, no_leave, 0, want_hold);
 
 // Case 6: Conflict — left-out obstacle overlaps kept span
 const leave_conflict: LeavePt[] = [
   LeavePt { group_id: 0, p: v3(0.5, 0.5, 1.6) },
   LeavePt { group_id: 0, p: v3(0.8, 1.8, 1.6) }
 ];
-report_fit("conflict", cam, keep_main, leave_conflict, 1, want_hold);
+report_fit("conflict", cam, keep_main, leave_conflict, 1, no_leave, 0, want_hold);
+
+// Case 7-9: `upTo` reach branches (right only, left only, both sides)
+const reach_right: LeavePt[] = [
+  LeavePt { group_id: 0, p: v3(4.5, 0.0, 2.0) },
+  LeavePt { group_id: 0, p: v3(5.5, 2.0, 2.0) }
+];
+const reach_left: LeavePt[] = [
+  LeavePt { group_id: 0, p: v3(-5.0, 0.0, 1.8) },
+  LeavePt { group_id: 0, p: v3(-4.0, 2.0, 1.8) }
+];
+const reach_both: LeavePt[] = [
+  LeavePt { group_id: 0, p: v3(-5.0, 0.0, 1.8) },
+  LeavePt { group_id: 0, p: v3(-4.0, 2.0, 1.8) },
+  LeavePt { group_id: 1, p: v3(4.5, 0.0, 2.0) },
+  LeavePt { group_id: 1, p: v3(5.5, 2.0, 2.0) }
+];
+report_fit("reach_right", cam, keep_main, no_leave, 0, reach_right, 1, want_hold);
+report_fit("reach_left", cam, keep_main, no_leave, 0, reach_left, 1, want_hold);
+report_fit("reach_both", cam, keep_main, no_leave, 0, reach_both, 2, want_hold);

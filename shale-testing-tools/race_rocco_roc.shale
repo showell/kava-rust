@@ -41,17 +41,17 @@ function median(xs)
   return rows[(#rows + 1) // 2].v
 end
 
-function cpu1_jiffies()
-  local r = must(run({"cat", "/proc/stat"}, {timeout_ms = 10000, whole = 200000, want = "race: read CPU 1 steal from /proc/stat"}))
+function host_cpu_jiffies()
+  local r = must(run({"cat", "/proc/stat"}, {timeout_ms = 10000, whole = 200000, want = "race: read aggregate host steal from /proc/stat"}))
   for l in lines(r.out) do
-    local f = split(l, " ")
-    if f[1] == "cpu1" then
+    local f = words(l)
+    if f[1] == "cpu" then
       local total = 0
       for k = 2, 9 do total = total + tonumber(f[k]) end
       return {steal = tonumber(f[9]), total = total}
     end
   end
-  fail("race_rocco_roc: /proc/stat has no cpu1 line")
+  fail("race_rocco_roc: /proc/stat has no aggregate cpu line")
 end
 
 function steal_pct(before, after)
@@ -149,7 +149,7 @@ if cg_rounds > 0 then
 end
 
 print("=== interleaved race (" .. rounds .. " rounds) ===")
-local before = cpu1_jiffies()
+local before = host_cpu_jiffies()
 local all_walls = {}
 local all_cpus = {}
 for c in cs do
@@ -190,6 +190,6 @@ else
     print("summary " .. c.name .. ": median=" .. median(all_walls[c.name]) .. " ms wall (" .. median(all_cpus[c.name]) .. " ms cpu)")
   end
 end
-local after = cpu1_jiffies()
-print("cpu1 steal during race: " .. steal_pct(before, after))
+local after = host_cpu_jiffies()
+print("host cpu steal during race: " .. steal_pct(before, after))
 remove_tree(work)

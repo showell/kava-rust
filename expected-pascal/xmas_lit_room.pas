@@ -13186,7 +13186,7 @@ begin
   t1318 := Length(Int64($0000000000000002));
   t1319 := Int64($0000000000000048);
   if not (Equal_integer(t1318, t1319)) then begin
-    Diagnostic_text('kava: expect failed (line 636, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 638, column 1): got ');
     Diagnostic_signed(t1318);
     Diagnostic_text(', expected == ');
     Diagnostic_signed(t1319);
@@ -13200,7 +13200,7 @@ begin
   t1324 := Subtract_i64(t1322, t1323, 'kava: i64 overflow'#10, 1);
   t1325 := Index(Int64($0000000000000002), t1324, 'kava: index out of bounds'#10, 1);
   if not (Greater_equal_f64(t1321, t1325)) then begin
-    Diagnostic_text('kava: expect failed (line 637, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 639, column 1): got ');
     Diagnostic_f64(t1321);
     Diagnostic_text(', expected >= ');
     Diagnostic_f64(t1325);
