@@ -178,6 +178,37 @@ Phase 8 (`race_wasm_and_micro.shale`, `576a32a`, CPU 1 medians):
 | `cross_scratch_arrays` (600k rds) | **2,506 ms** | **2,381 ms** *(was 11,692)* | **2,421 ms** *(was 7,776)* | 2,752 ms | 6,464 / 5,525 ms | 2,706 ms |
 | `range_loop_two_arrays` (300k swps) | **205 ms** | 526–688 ms *(was 929)* | **482 ms** *(was 1,048)* | 212 ms | 600–637 / 476 ms | — |
 
+**Roc benchmark fairness audit (Roc `0.1.0_RC1`, `--opt=speed`, CPU-1 medians + Callgrind):**
+
+Auditing the three `.roc` twins from `../kava` uncovered real fairness penalties stacked against Roc in both `rocco.roc` and `fibonacci_bignum.roc` (and confirmed why `cross_scratch_arrays` converges near the FP latency floor). All variants below match the exact bit-for-bit oracle checksums/outputs:
+
+| Benchmark & Contestant | Callgrind `Ir` | Callgrind `Bc` | CPU-1 Wall | vs `kava-rust x86` |
+|---|---:|---:|---:|---|
+| **`rocco` (1k `Ir` / 60k wall, checksum `-42564921633626`)** | | | | |
+| `kava-rust x86` (parallel `f64[]`, const `NODES=63`) | 266.66M | 13.93M | **1,387 ms** | 1.00× |
+| `roc` as-raced (`rocco.roc`: no records, 1 list, `${place.to_str()}` crash, CLI `nodes/points`) | 383.14M | 64.57M | 2,905 ms | 2.09× slower |
+| `roc` no-records + plain `crash "oob"` (unblocks `vector_cross` inlining) | 244.26M | 48.12M | 2,058 ms | 1.48× slower |
+| `roc` no-records + plain crash + const `nodes=63, points=1000` (eliminates `div`) | 236.22M | 39.92M | 1,514 ms | 1.09× slower |
+| `roc` idiomatic records (`00b3881`, CLI `nodes/points`) | 64.28M | 3.86M | **1,124 ms** | **1.23× faster** |
+| `roc` idiomatic records + const `nodes=63, points=1000` (matches `.kava` consts) | 75.08M | 3.86M | **687 ms** | **2.02× faster** |
+| **`fibonacci_bignum` (`F(5k)` `Ir` / `F(740k)` wall, 154,651 digits)** | | | | |
+| `kava-rust x86` (`u32[]` in-place `addInto`, 2-step `steps`) | 7.54M | 1.16M | **10,917 ms** | 1.00× |
+| `roc` as-raced (`fibonacci_bignum.roc`: in-place `.set` with per-element RC/slice check) | 18.73M | 4.18M | 39,751 ms | 3.64× slower |
+| `roc` 2-step loop (matches `.kava`'s `steps`, still `.set`) | 16.03M | 3.05M | 38,071 ms | 3.49× slower |
+| `roc` idiomatic `List.with_capacity` + `.append` (hoists RC/slice check) | 9.00M | 1.99M | 21,089 ms | 1.93× slower |
+| `roc` `List.with_capacity` + `.append` + 2-loop `common` split | 8.76M | 1.64M | **19,308 ms** | **1.77× slower** |
+| **`cross_scratch_arrays` (3k `Ir` / 600k wall, checksum `-191249943749`)** | | | | |
+| `kava-rust x86` (3 `f64[]`, scalarized scratch) | 138.49M | 3.06M | **2,379 ms** | 1.00× |
+| `roc` as-raced (1 merged `List(F64)`) | 165.39M | 24.03M | 2,604 ms | 1.09× slower |
+| `roc` 3 separate `List(F64)` (no records) | 117.34M | 21.03M | 2,723 ms | 1.14× slower |
+| `roc` idiomatic `Vec3` record (no scratch list; FP `addsd` latency floor) | 51.09M | 1.51M | **2,311 ms** | **1.03× faster** |
+
+Key audit takeaways:
+1. **`rocco.roc` had three stacked penalties:** (a) intentionally removing records (`1410ea0`) and packing 24 arrays into one `List(F64)` cost ~2.2×; (b) string-interpolated `crash "no number at ${place.to_str()}"` in `at`/`put` inflated LLVM's inline-cost estimate, stopping `vector_cross` from inlining into `rotation_rotate` (+41% wall, +57% `Ir`, and also caused the bogus 214k/1.07M Callgrind BHT aliasing mispredicts on Loop D's back-edge); (c) passing `NODES=63`/`POINTS=1000` on argv forced a 64-bit hardware `div` on every point, while `kava-rust` baked `const NODES = 63` and strength-reduced `% 63` to multiply-shift (+36% on no-records, +64% on records). Keeping only `ROUNDS` as a CLI arg prevents Roc compile-time evaluation without hiding `NODES=63`.
+2. **`fibonacci_bignum.roc` hit a Roc `List.set` codegen cliff:** in-place `.set` emitted a ~25-instruction seamless-slice + refcount check and carry stack-spill on *every* limb; writing idiomatic functional Roc (`List.with_capacity(addend_len + 1)` + `.append` with the same `0..common` split) cut Roc's time in half (**39.8 s → 19.3 s**). `kava-rust x86` still leads genuinely by **1.77×** (`10.9 s` vs `19.3 s`) thanks to true zero-allocation in-place mutation with proven bounds.
+3. **`cross_scratch_arrays` is FP-latency-bound:** idiomatic `Vec3` Roc uses **2.7× fewer instructions** than `kava-rust x86` (51.1M vs 138.5M), yet both land at ~2.3 s because strict left-to-right `sum + x + y + z` is bottlenecked by 3 dependent `addsd`s per point (~12 cycles × 600M points).
+4. **Toolchain flags (`--target=x64glibc` vs default `x64musl`, `U64` vs `U32`, `List.with_capacity` on `.set`):** negligible (`0–4%`).
+
 ## 5. Toolchain and workflow
 
 - **Rust:** `rustc 1.98.0` / `cargo 1.98.0` via `cargo:` and `rustup:`
@@ -226,8 +257,8 @@ Current language-design leans (not rigid rules):
 - **Staged Records:** records of primitives → records of arrays ↔ arrays of records (discuss order when we get there).
 
 Tracked queued items / deferred tech debt:
-- **Roc benchmark fairness audit:** review our Roc implementations (`fibonacci_bignum`, `rocco`, `cross_scratch_arrays`) to make sure the races are genuinely fair to Roc.
 - `kava-pascal` currently ignores `BoundsCheck::Proven`, `OverflowCheck::{Proven,NonNegDiv}`, and `LoopFacts` (deferred intentionally to avoid unnecessary `expected-pascal/` churn).
+- **Roc benchmark fairness audit (done):** documented in Section 4 above — when we add Records to Kava, race `rocco` against *both* `roc` no-records (plain crash + const `nodes`/`points`) and idiomatic `roc` with records (`687 ms`), and compare `fibonacci_bignum` against `roc` `List.with_capacity` + `.append` (`19.3 s`).
 
 Next sequence:
-1. Immutable `string` + canvas primitives (`fractal_tree`, `turtle_spiral`, emulating `../kava`'s canvas paradigm) + `wasm32-unknown-unknown` browser playground shell, or Roc benchmark fairness audit.
+1. Immutable `string` + canvas primitives (`fractal_tree`, `turtle_spiral`, emulating `../kava`'s canvas paradigm) + `wasm32-unknown-unknown` browser playground shell.
