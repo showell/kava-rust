@@ -196,10 +196,49 @@ pub(crate) fn optimize_blocks(blocks: &mut PrimaryMap<BlockId, Block>) {
     }
 }
 
+fn pick_best_reg<R: Copy + Eq>(
+    slot: FrameSlot,
+    candidates: &[R],
+    neighbors: Option<&std::collections::BTreeSet<FrameSlot>>,
+    assigned: &BTreeMap<FrameSlot, R>,
+    prefer_same: &BTreeMap<FrameSlot, BTreeMap<FrameSlot, u64>>,
+    avoid_same: &BTreeMap<FrameSlot, BTreeMap<FrameSlot, u64>>,
+) -> Option<R> {
+    let prefs = prefer_same.get(&slot);
+    let avoids = avoid_same.get(&slot);
+    let mut best: Option<(i128, R)> = None;
+    for &reg in candidates {
+        let conflict = neighbors.is_some_and(|ns| ns.iter().any(|n| assigned.get(n) == Some(&reg)));
+        if conflict {
+            continue;
+        }
+        let mut score: i128 = 0;
+        if let Some(ps) = prefs {
+            for (&other, &w) in ps {
+                if assigned.get(&other) == Some(&reg) {
+                    score += i128::from(w);
+                }
+            }
+        }
+        if let Some(av) = avoids {
+            for (&other, &w) in av {
+                if assigned.get(&other) == Some(&reg) {
+                    score -= 2 * i128::from(w);
+                }
+            }
+        }
+        if best.is_none_or(|(best_score, _)| score > best_score) {
+            best = Some((score, reg));
+        }
+    }
+    best.map(|(_, reg)| reg)
+}
+
 /// Allocates scalar slots to home registers using greedy interference-graph
-/// coloring over `facts::collect_facts`. Callee-saved `r12`..`r14` are open to
-/// every slot; caller-saved `r8` (and `rsi` when not used by `HoistReg`) are
-/// open to slots that never cross a call/push/print/expect/init/signed-div.
+/// coloring over `facts::collect_facts`, guided by 2-address coalescing and
+/// non-commutative anti-coalescing preferences. Callee-saved `r12`..`r14` are
+/// open to every slot; caller-saved `r8` (and `rsi` when not used by `HoistReg`)
+/// are open to slots that never cross a call/push/print/expect/init/signed-div.
 pub(crate) fn allocate_func(func: &Func) -> RegAlloc {
     let facts = collect_facts(&func.blocks, &func.param_slots);
 
@@ -223,14 +262,20 @@ pub(crate) fn allocate_func(func: &Func) -> RegAlloc {
             if facts.live_across_call.contains(&slot) {
                 continue;
             }
-            for reg in XmmReg::ALL {
-                let conflict = neighbors.is_some_and(|ns| {
-                    ns.iter().any(|n| xmm_homes.get(n) == Some(&reg))
-                });
-                if !conflict {
-                    xmm_homes.insert(slot, reg);
-                    break;
-                }
+            let xmm_candidates = if facts.live_across_xmm1.contains(&slot) {
+                &XmmReg::ALL[..14]
+            } else {
+                &XmmReg::ALL[..]
+            };
+            if let Some(reg) = pick_best_reg(
+                slot,
+                xmm_candidates,
+                neighbors,
+                &xmm_homes,
+                &facts.prefer_same,
+                &facts.avoid_same,
+            ) {
+                xmm_homes.insert(slot, reg);
             }
             continue;
         }
@@ -244,14 +289,15 @@ pub(crate) fn allocate_func(func: &Func) -> RegAlloc {
             v.extend_from_slice(&HomeReg::CALLEE_SAVED);
             v
         };
-        for reg in candidates {
-            let conflict = neighbors.is_some_and(|ns| {
-                ns.iter().any(|n| homes.get(n) == Some(&reg))
-            });
-            if !conflict {
-                homes.insert(slot, reg);
-                break;
-            }
+        if let Some(reg) = pick_best_reg(
+            slot,
+            &candidates,
+            neighbors,
+            &homes,
+            &facts.prefer_same,
+            &facts.avoid_same,
+        ) {
+            homes.insert(slot, reg);
         }
     }
     RegAlloc::from_homes_and_xmm(homes, xmm_homes)
@@ -379,5 +425,43 @@ mod tests {
         assert!(alloc.home_of(f_keep).is_none());
         assert!(alloc.home_of(i_slot).is_some());
         assert!(alloc.xmm_of(i_slot).is_none());
+    }
+
+    #[test]
+    fn coalesces_f64_sub_dst_with_lhs_and_avoids_rhs() {
+        let a = FrameSlot::from_index(0);
+        let b = FrameSlot::from_index(1);
+        let out = FrameSlot::from_index(2);
+        let mut blocks = PrimaryMap::new();
+        // `b` is scored higher than `a` (extra self-add) so `b` gets colored first
+        // with `xmm2` and `a` gets `xmm3`; `out = a - b` (both dead after) should
+        // still pick `a`'s register (`xmm3`) rather than `b`'s (`xmm2`).
+        blocks.push(Block {
+            instrs: vec![
+                Instr::F64Binary {
+                    dst: b,
+                    op: kava_vocab::F64Op::Add,
+                    lhs: b,
+                    rhs: b,
+                },
+                Instr::F64Binary {
+                    dst: out,
+                    op: kava_vocab::F64Op::Sub,
+                    lhs: a,
+                    rhs: b,
+                },
+            ],
+            term: Term::Return(Some(out)),
+        });
+        let func = Func {
+            param_slots: vec![a, b],
+            array_param_slots: BTreeSet::new(),
+            f64_slots: [a, b, out].into_iter().collect(),
+            layout: FrameLayout::for_func(3, 0, 0, 0),
+            blocks,
+        };
+        let alloc = allocate_func(&func);
+        assert_eq!(alloc.xmm_of(out), alloc.xmm_of(a));
+        assert_ne!(alloc.xmm_of(out), alloc.xmm_of(b));
     }
 }

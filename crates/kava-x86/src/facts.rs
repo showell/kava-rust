@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use kava_vocab::{BinOp, Id, PrimaryMap};
+use kava_vocab::{BinOp, F64Op, Id, PrimaryMap};
 
-use crate::ir::{Block, BlockId, Instr, Term};
+use crate::ir::{Block, BlockId, Instr, Rhs, Term};
 use crate::regs::{FrameSlot, HoistReg};
 
 /// Pure analysis facts collected over a function's basic-block CFG before any
@@ -13,7 +13,23 @@ pub(crate) struct CfgFacts {
     pub(crate) interference: BTreeMap<FrameSlot, BTreeSet<FrameSlot>>,
     pub(crate) live_across_clobber: BTreeSet<FrameSlot>,
     pub(crate) live_across_call: BTreeSet<FrameSlot>,
+    pub(crate) live_across_xmm1: BTreeSet<FrameSlot>,
+    pub(crate) prefer_same: BTreeMap<FrameSlot, BTreeMap<FrameSlot, u64>>,
+    pub(crate) avoid_same: BTreeMap<FrameSlot, BTreeMap<FrameSlot, u64>>,
     pub(crate) hoisted_regs: BTreeSet<HoistReg>,
+}
+
+fn add_pair_weight(
+    table: &mut BTreeMap<FrameSlot, BTreeMap<FrameSlot, u64>>,
+    a: FrameSlot,
+    b: FrameSlot,
+    weight: u64,
+) {
+    if a == b {
+        return;
+    }
+    *table.entry(a).or_default().entry(b).or_insert(0) += weight;
+    *table.entry(b).or_default().entry(a).or_insert(0) += weight;
 }
 
 /// Computes block successors from a terminator.
@@ -205,21 +221,83 @@ pub(crate) fn collect_facts(
     let mut interference: BTreeMap<FrameSlot, BTreeSet<FrameSlot>> = BTreeMap::new();
     let mut live_across_clobber: BTreeSet<FrameSlot> = BTreeSet::new();
     let mut live_across_call: BTreeSet<FrameSlot> = BTreeSet::new();
+    let mut live_across_xmm1: BTreeSet<FrameSlot> = BTreeSet::new();
+    let mut prefer_same: BTreeMap<FrameSlot, BTreeMap<FrameSlot, u64>> = BTreeMap::new();
+    let mut avoid_same: BTreeMap<FrameSlot, BTreeMap<FrameSlot, u64>> = BTreeMap::new();
     let mut hoisted_regs: BTreeSet<HoistReg> = BTreeSet::new();
 
     for (id, block) in blocks.iter() {
         let w = loop_weights[id.index()];
         for instr in &block.instrs {
-            if let Instr::HoistArray {
-                ptr_reg, len_reg, ..
-            } = instr
-            {
-                if let Some(p) = ptr_reg {
-                    hoisted_regs.insert(*p);
+            match instr {
+                Instr::HoistArray {
+                    ptr_reg, len_reg, ..
+                } => {
+                    if let Some(p) = ptr_reg {
+                        hoisted_regs.insert(*p);
+                    }
+                    if let Some(l) = len_reg {
+                        hoisted_regs.insert(*l);
+                    }
                 }
-                if let Some(l) = len_reg {
-                    hoisted_regs.insert(*l);
+                Instr::Copy { dst, src } => {
+                    add_pair_weight(&mut prefer_same, *dst, *src, w);
                 }
+                Instr::F64Binary { dst, op, lhs, rhs } => {
+                    add_pair_weight(&mut prefer_same, *dst, *lhs, w);
+                    match op {
+                        F64Op::Add | F64Op::Mul => {
+                            add_pair_weight(&mut prefer_same, *dst, *rhs, w);
+                        }
+                        F64Op::Sub | F64Op::Div => {
+                            add_pair_weight(&mut avoid_same, *dst, *rhs, w);
+                        }
+                    }
+                }
+                Instr::Binary {
+                    dst: Some(dst),
+                    op,
+                    lhs,
+                    rhs: Rhs::Slot(rhs),
+                    ..
+                } => {
+                    add_pair_weight(&mut prefer_same, *dst, *lhs, w);
+                    match op {
+                        BinOp::Add | BinOp::Mul => {
+                            add_pair_weight(&mut prefer_same, *dst, *rhs, w);
+                        }
+                        BinOp::Sub => {
+                            add_pair_weight(&mut avoid_same, *dst, *rhs, w);
+                        }
+                        BinOp::Div | BinOp::Rem => {}
+                    }
+                }
+                Instr::MovImm64 { .. }
+                | Instr::ConstString { .. }
+                | Instr::StringConcat { .. }
+                | Instr::StringLen { .. }
+                | Instr::ToString { .. }
+                | Instr::LoadGlobal { .. }
+                | Instr::StoreGlobal { .. }
+                | Instr::Binary { .. }
+                | Instr::Select { .. }
+                | Instr::F64Negate { .. }
+                | Instr::Sqrt { .. }
+                | Instr::ToF64 { .. }
+                | Instr::RoundToI64 { .. }
+                | Instr::InitArray { .. }
+                | Instr::ArrayGet { .. }
+                | Instr::ArrayLen { .. }
+                | Instr::ArrayHandle { .. }
+                | Instr::ArraySet { .. }
+                | Instr::ArrayPush { .. }
+                | Instr::Expect { .. }
+                | Instr::Call { .. }
+                | Instr::CallMulti { .. }
+                | Instr::CallPrint { .. }
+                | Instr::Line { .. }
+                | Instr::Background { .. }
+                | Instr::Stroke { .. } => {}
             }
             visit_instr_slots(instr, |s, _is_def| {
                 *slot_scores.entry(s).or_insert(0) += w;
@@ -267,6 +345,11 @@ pub(crate) fn collect_facts(
                     live_across_call.insert(l);
                 }
             }
+            if matches!(instr, Instr::RoundToI64 { .. }) {
+                for &l in &live {
+                    live_across_xmm1.insert(l);
+                }
+            }
             if clobbers_caller_saved(instr) {
                 for &l in &live {
                     live_across_clobber.insert(l);
@@ -307,6 +390,9 @@ pub(crate) fn collect_facts(
         interference,
         live_across_clobber,
         live_across_call,
+        live_across_xmm1,
+        prefer_same,
+        avoid_same,
         hoisted_regs,
     }
 }

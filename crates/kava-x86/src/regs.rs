@@ -142,8 +142,8 @@ impl HoistReg {
     }
 }
 
-/// Allocatable SSE2 scalar float registers (`xmm2`..`xmm15`); `xmm0`/`xmm1`
-/// stay scratch for spilled operands and conversions.
+/// Allocatable SSE2 scalar float registers (`xmm2`..`xmm15`, plus `xmm1` when
+/// not live across `RoundToI64`); `xmm0` stays scratch for spilled operands.
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
 pub(crate) struct XmmReg(u8);
 
@@ -151,7 +151,7 @@ impl XmmReg {
     pub(crate) const XMM0: XmmReg = XmmReg(0);
     pub(crate) const XMM1: XmmReg = XmmReg(1);
 
-    pub(crate) const ALL: [XmmReg; 14] = [
+    pub(crate) const ALL: [XmmReg; 15] = [
         XmmReg(2),
         XmmReg(3),
         XmmReg(4),
@@ -166,6 +166,7 @@ impl XmmReg {
         XmmReg(13),
         XmmReg(14),
         XmmReg(15),
+        XmmReg(1),
     ];
 
     pub(crate) const fn is_ext(self) -> bool {
