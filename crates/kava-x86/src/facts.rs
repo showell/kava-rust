@@ -28,8 +28,10 @@ fn add_pair_weight(
     if a == b {
         return;
     }
-    *table.entry(a).or_default().entry(b).or_insert(0) += weight;
-    *table.entry(b).or_default().entry(a).or_insert(0) += weight;
+    let e = table.entry(a).or_default().entry(b).or_insert(0);
+    *e = e.saturating_add(weight);
+    let e = table.entry(b).or_default().entry(a).or_insert(0);
+    *e = e.saturating_add(weight);
 }
 
 /// Computes block successors from a terminator.
@@ -258,20 +260,23 @@ pub(crate) fn collect_facts(
                     dst: Some(dst),
                     op,
                     lhs,
-                    rhs: Rhs::Slot(rhs),
+                    rhs,
                     ..
-                } => {
-                    add_pair_weight(&mut prefer_same, *dst, *lhs, w);
-                    match op {
-                        BinOp::Add | BinOp::Mul => {
+                } => match op {
+                    BinOp::Add => {
+                        add_pair_weight(&mut prefer_same, *dst, *lhs, w);
+                        if let Rhs::Slot(rhs) = rhs {
                             add_pair_weight(&mut prefer_same, *dst, *rhs, w);
                         }
-                        BinOp::Sub => {
+                    }
+                    BinOp::Sub => {
+                        add_pair_weight(&mut prefer_same, *dst, *lhs, w);
+                        if let Rhs::Slot(rhs) = rhs {
                             add_pair_weight(&mut avoid_same, *dst, *rhs, w);
                         }
-                        BinOp::Div | BinOp::Rem => {}
                     }
-                }
+                    BinOp::Mul | BinOp::Div | BinOp::Rem => {}
+                },
                 Instr::MovImm64 { .. }
                 | Instr::ConstString { .. }
                 | Instr::StringConcat { .. }

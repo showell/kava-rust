@@ -202,19 +202,24 @@ pub(crate) fn try_emit_direct_add_sub(
     if !matches!((op, ty), (BinOp::Add | BinOp::Sub, IntegerType::U32 | IntegerType::I64)) {
         return false;
     }
-    let (Some(dst_reg), Some(lhs_reg)) = (alloc.home_of(dst), alloc.home_of(lhs)) else {
+    let (Some(dst_reg), Some(mut lhs_reg)) = (alloc.home_of(dst), alloc.home_of(lhs)) else {
         return false;
     };
-    if lhs_reg != dst_reg && matches!(rhs, Rhs::Slot(r) if alloc.home_of(r) == Some(dst_reg)) {
-        return false;
-    }
-    let rhs_reg = match rhs {
+    let mut rhs_reg = match rhs {
         Rhs::Slot(r) => match alloc.home_of(r) {
             Some(hr) => Some(hr),
             None => return false,
         },
         Rhs::Imm32(_) => None,
     };
+    if lhs_reg != dst_reg && rhs_reg == Some(dst_reg) {
+        if op == BinOp::Add {
+            rhs_reg = Some(lhs_reg);
+            lhs_reg = dst_reg;
+        } else {
+            return false;
+        }
+    }
 
     let wide = ty == IntegerType::I64;
     if lhs_reg != dst_reg {

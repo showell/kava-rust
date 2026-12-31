@@ -171,7 +171,7 @@ impl XmmReg {
 }
 
 /// Maps integer `FrameSlot`s to GPRs (`r12`..`r14`, `r8`, `rsi`) and `f64`
-/// `FrameSlot`s to XMM registers (`xmm2`..`xmm15`).
+/// `FrameSlot`s to XMM registers (`xmm1`..`xmm15`).
 #[derive(Clone, Default, Debug)]
 pub(crate) struct RegAlloc {
     homes: BTreeMap<FrameSlot, HomeReg>,

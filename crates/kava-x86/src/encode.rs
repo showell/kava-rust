@@ -418,5 +418,18 @@ mod tests {
         let mut buf = CodeBuf::new();
         buf.lea_r_rbp(Gpr::Rax, -256);
         assert_eq!(buf.finish(), [0x48, 0x8d, 0x85, 0x00, 0xff, 0xff, 0xff]);
+
+        let mut buf = CodeBuf::new();
+        buf.mov_r_mabs32(Gpr::Rdi, 0x1000_1260);
+        assert_eq!(
+            buf.finish(),
+            [0x48, 0x8b, 0x3c, 0x25, 0x60, 0x12, 0x00, 0x10]
+        );
+        let mut buf = CodeBuf::new();
+        buf.mov_r_mabs32(Gpr::R11, 0x1000_1000);
+        assert_eq!(
+            buf.finish(),
+            [0x4c, 0x8b, 0x1c, 0x25, 0x00, 0x10, 0x00, 0x10]
+        );
     }
 }

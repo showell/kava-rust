@@ -365,7 +365,13 @@ impl BlockEmitter<'_, '_> {
                 }
             }
         }
-        if elem.hoisted_ptr.is_none() && elem.bounds == kava_lower::BoundsCheck::Proven {
+        if elem.hoisted_ptr.is_none()
+            && elem.bounds == kava_lower::BoundsCheck::Proven
+            && (elem.elem_ty == ScalarType::F64
+                || self.alloc.home_of(elem.idx).is_some()
+                || self.alloc.home_of(val).is_some()
+                || elem.idx == val)
+        {
             arrays::emit_load_ptr_rdi(
                 self.buf,
                 elem.array,
@@ -398,7 +404,7 @@ impl BlockEmitter<'_, '_> {
                     idx_gpr,
                 );
                 return;
-            } else if idx_gpr != Gpr::Rax {
+            } else {
                 if self.st.rax_if_holds(val).is_none() {
                     emit_load_rax(self.buf, val, self.alloc);
                 }
