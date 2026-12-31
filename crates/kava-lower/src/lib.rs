@@ -170,7 +170,7 @@ fn emit_array_gets(
     ctx: &mut LowerCtx<'_, '_>,
     out: &mut Vec<Stmt>,
 ) -> Vec<ValueId> {
-    debug_assert_eq!(slots.len(), leaf_tys.len());
+    assert_eq!(slots.len(), leaf_tys.len());
     slots
         .iter()
         .copied()
@@ -281,7 +281,7 @@ fn lower_array_expr(
             let then_vals = lower_array_expr(then_arr, ctx, &mut then_stmts);
             let mut else_stmts = Vec::new();
             let else_vals = lower_array_expr(else_arr, ctx, &mut else_stmts);
-            debug_assert_eq!(then_vals.len(), else_vals.len());
+            assert_eq!(then_vals.len(), else_vals.len());
             if then_vals.len() == 1 {
                 let dst = ctx.values.push(ptr_ty);
                 out.push(Stmt::IfElse {
@@ -346,7 +346,7 @@ pub(crate) fn lower_val(
     out: &mut Vec<Stmt>,
 ) -> ValueId {
     let vals = lower_expr(expr, ctx, out);
-    debug_assert_eq!(vals.len(), 1, "expected 1-leaf scalar expression");
+    assert_eq!(vals.len(), 1, "expected 1-leaf scalar expression");
     vals[0]
 }
 
@@ -375,10 +375,10 @@ pub(crate) fn lower_expr(
             let mut result: Vec<Option<ValueId>> = vec![None; layout.leaves.len()];
             result[0] = Some(tag_val);
             let field_slots = &layout.variant_field_slots[usize::from(*tag)];
-            debug_assert_eq!(payload.len(), field_slots.len());
+            assert_eq!(payload.len(), field_slots.len());
             for (fexpr, slots) in payload.iter().zip(field_slots) {
                 let vals = lower_expr(fexpr, ctx, out);
-                debug_assert_eq!(vals.len(), slots.len());
+                assert_eq!(vals.len(), slots.len());
                 for (&slot_idx, val) in slots.iter().zip(vals) {
                     result[slot_idx] = Some(val);
                 }
@@ -405,7 +405,7 @@ pub(crate) fn lower_expr(
         ScalarExpr::Var { var, ty } => {
             let slots = ctx.tables.var_slots(*var);
             let leaf_tys = leaf_scalar_types(*ty, ctx.tables.layouts, ctx.tables.enum_layouts);
-            debug_assert_eq!(slots.len(), leaf_tys.len());
+            assert_eq!(slots.len(), leaf_tys.len());
             slots
                 .into_iter()
                 .zip(leaf_tys)
@@ -537,7 +537,7 @@ pub(crate) fn lower_expr(
             for (field_idx, fexpr) in fields {
                 let vals = lower_expr(fexpr, ctx, out);
                 let (start, end) = layout.field_ranges[*field_idx];
-                debug_assert_eq!(vals.len(), end - start);
+                assert_eq!(vals.len(), end - start);
                 for (slot, val) in result[start..end].iter_mut().zip(vals) {
                     *slot = Some(val);
                 }
@@ -557,7 +557,7 @@ pub(crate) fn lower_expr(
             for (field_idx, fexpr) in updates {
                 let vals = lower_expr(fexpr, ctx, out);
                 let (start, end) = layout.field_ranges[*field_idx];
-                debug_assert_eq!(vals.len(), end - start);
+                assert_eq!(vals.len(), end - start);
                 result[start..end].copy_from_slice(&vals);
             }
             result
@@ -677,7 +677,7 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
             CheckedStmt::Bind(var, expr) | CheckedStmt::Assign(var, expr) => {
                 let vals = lower_expr(expr, ctx, out);
                 let slots = ctx.tables.var_slots(*var);
-                debug_assert_eq!(vals.len(), slots.len());
+                assert_eq!(vals.len(), slots.len());
                 for (slot, val) in slots.into_iter().zip(vals) {
                     out.push(Stmt::StoreVar(slot, val));
                 }
@@ -690,13 +690,13 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
                 let slots = ctx.tables.array_slots(ArrayRef::Global(*id));
                 let leaf_tys =
                     leaf_scalar_types(*elem_ty, ctx.tables.layouts, ctx.tables.enum_layouts);
-                debug_assert_eq!(slots.len(), leaf_tys.len());
+                assert_eq!(slots.len(), leaf_tys.len());
                 let mut columns: Vec<Vec<ValueId>> = (0..leaf_tys.len())
                     .map(|_| Vec::with_capacity(elements.len()))
                     .collect();
                 for e in elements {
                     let vals = lower_expr(e, ctx, out);
-                    debug_assert_eq!(vals.len(), leaf_tys.len());
+                    assert_eq!(vals.len(), leaf_tys.len());
                     for (col, val) in columns.iter_mut().zip(vals) {
                         col.push(val);
                     }
@@ -723,8 +723,8 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
                 let slots = ctx.tables.array_slots(*array);
                 let leaf_tys =
                     leaf_scalar_types(*elem_ty, ctx.tables.layouts, ctx.tables.enum_layouts);
-                debug_assert_eq!(vals.len(), slots.len());
-                debug_assert_eq!(vals.len(), leaf_tys.len());
+                assert_eq!(vals.len(), slots.len());
+                assert_eq!(vals.len(), leaf_tys.len());
                 for (col_i, ((slot, sty), val)) in
                     slots.into_iter().zip(leaf_tys).zip(vals).enumerate()
                 {
@@ -750,8 +750,8 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
                 let slots = ctx.tables.array_slots(*array);
                 let leaf_tys =
                     leaf_scalar_types(*elem_ty, ctx.tables.layouts, ctx.tables.enum_layouts);
-                debug_assert_eq!(vals.len(), slots.len());
-                debug_assert_eq!(vals.len(), leaf_tys.len());
+                assert_eq!(vals.len(), slots.len());
+                assert_eq!(vals.len(), leaf_tys.len());
                 for ((slot, sty), val) in slots.into_iter().zip(leaf_tys).zip(vals) {
                     out.push(Stmt::ArrayPush {
                         array: slot,
@@ -764,7 +764,7 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
                 let slots = ctx.tables.array_slots(*array);
                 let leaf_tys =
                     leaf_scalar_types(*elem_ty, ctx.tables.layouts, ctx.tables.enum_layouts);
-                debug_assert_eq!(slots.len(), leaf_tys.len());
+                assert_eq!(slots.len(), leaf_tys.len());
                 for (col_i, (slot, sty)) in slots.into_iter().zip(leaf_tys).enumerate() {
                     out.push(Stmt::ArrayPop {
                         array: slot,
@@ -781,7 +781,7 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
                 let slots = ctx.tables.array_slots(*array);
                 let leaf_tys =
                     leaf_scalar_types(*elem_ty, ctx.tables.layouts, ctx.tables.enum_layouts);
-                debug_assert_eq!(slots.len(), leaf_tys.len());
+                assert_eq!(slots.len(), leaf_tys.len());
                 for (slot, sty) in slots.into_iter().zip(leaf_tys) {
                     out.push(Stmt::ArrayClear {
                         array: slot,
@@ -872,10 +872,10 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
                 for (tag, arm) in arms.iter().enumerate() {
                     let mut body = Vec::new();
                     let field_slots = &enum_layout.variant_field_slots[tag];
-                    debug_assert_eq!(arm.bindings.len(), field_slots.len());
+                    assert_eq!(arm.bindings.len(), field_slots.len());
                     for (&binding_var, slots) in arm.bindings.iter().zip(field_slots) {
                         let var_slots = ctx.tables.var_slots(binding_var);
-                        debug_assert_eq!(var_slots.len(), slots.len());
+                        assert_eq!(var_slots.len(), slots.len());
                         for (vslot, &enum_slot) in var_slots.into_iter().zip(slots) {
                             body.push(Stmt::StoreVar(vslot, scrut_vals[enum_slot]));
                         }

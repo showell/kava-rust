@@ -260,6 +260,15 @@ pub(crate) fn allocate_func(func: &Func) -> RegAlloc {
         caller_pool.push(HomeReg::Rsi);
     }
 
+    // Explicit filter so `XMM1` exclusion does not depend on `XmmReg::ALL` order.
+    // Note: `RoundToI64` is the only non-call instruction that clobbers `XMM1`
+    // (runtime helpers in `routines.rs` and `f64_print.rs` are pure GPR code).
+    let xmm_without_xmm1: Vec<XmmReg> = XmmReg::ALL
+        .iter()
+        .copied()
+        .filter(|&r| r != XmmReg::XMM1)
+        .collect();
+
     let mut homes: Vec<Option<HomeReg>> = vec![None; facts.slot_count];
     let mut xmm_homes: Vec<Option<XmmReg>> = vec![None; facts.slot_count];
     for (slot, _) in ranked {
@@ -271,10 +280,10 @@ pub(crate) fn allocate_func(func: &Func) -> RegAlloc {
             if facts.live_across_call.contains(slot) {
                 continue;
             }
-            let xmm_candidates = if facts.live_across_xmm1.contains(slot) {
-                &XmmReg::ALL[..14]
+            let xmm_candidates: &[XmmReg] = if facts.live_across_xmm1.contains(slot) {
+                &xmm_without_xmm1
             } else {
-                &XmmReg::ALL[..]
+                &XmmReg::ALL
             };
             if let Some(reg) = pick_best_reg(
                 xmm_candidates,
@@ -513,5 +522,51 @@ mod tests {
             }
         }
         assert_eq!(assigned_regs.len(), XmmReg::ALL.len());
+    }
+
+    #[test]
+    fn excludes_xmm1_for_slots_live_across_round_to_i64() {
+        // 15 f64 slots all live across RoundToI64: at most 14 get XMM registers
+        // and none of them may receive XMM1.
+        let mut blocks = PrimaryMap::new();
+        let mut instrs = Vec::new();
+        let mut f64_slots = BTreeSet::new();
+        let mut rets = Vec::new();
+        for i in 0..15 {
+            let s = FrameSlot::from_index(i);
+            f64_slots.insert(s);
+            instrs.push(Instr::MovImm64 {
+                dst: s,
+                bits: (i as f64).to_bits(),
+            });
+            rets.push(s);
+        }
+        let rounded = FrameSlot::from_index(15);
+        instrs.push(Instr::RoundToI64 {
+            dst: Some(rounded),
+            val: FrameSlot::from_index(0),
+            rounding: kava_vocab::Rounding::TiesToEven,
+        });
+        rets.push(rounded);
+        blocks.push(Block {
+            instrs,
+            term: Term::ReturnMulti(rets),
+        });
+        let func = Func {
+            param_slots: vec![],
+            array_param_slots: BTreeSet::new(),
+            f64_slots,
+            layout: FrameLayout::for_func(0, 0, 16, 16),
+            blocks,
+        };
+        let alloc = allocate_func(&func);
+        let mut assigned = BTreeSet::new();
+        for i in 0..15 {
+            if let Some(reg) = alloc.xmm_of(FrameSlot::from_index(i)) {
+                assert_ne!(reg, XmmReg::XMM1, "slot {i} live across RoundToI64 got XMM1");
+                assigned.insert(reg);
+            }
+        }
+        assert_eq!(assigned.len(), XmmReg::ALL.len() - 1);
     }
 }

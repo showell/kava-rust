@@ -171,8 +171,8 @@ pub(crate) fn emit_direct_elem_load(
     ptr_gpr: Gpr,
     idx_gpr: Gpr,
 ) {
-    debug_assert!(!matches!(ptr_gpr, Gpr::Rsp | Gpr::R12 | Gpr::Rbp | Gpr::R13));
-    debug_assert!(idx_gpr != Gpr::Rsp);
+    assert!(!matches!(ptr_gpr, Gpr::Rsp | Gpr::R12 | Gpr::Rbp | Gpr::R13));
+    assert!(idx_gpr != Gpr::Rsp);
     let sib = (elem_scale_bits(elem_ty) << 6) | (idx_gpr.low_bits() << 3) | ptr_gpr.low_bits();
     let modrm = 0x04 | (dst_gpr.low_bits() << 3);
     match elem_ty {
@@ -205,8 +205,8 @@ pub(crate) fn emit_direct_elem_store(
     ptr_gpr: Gpr,
     idx_gpr: Gpr,
 ) {
-    debug_assert!(!matches!(ptr_gpr, Gpr::Rsp | Gpr::R12 | Gpr::Rbp | Gpr::R13));
-    debug_assert!(idx_gpr != Gpr::Rsp);
+    assert!(!matches!(ptr_gpr, Gpr::Rsp | Gpr::R12 | Gpr::Rbp | Gpr::R13));
+    assert!(idx_gpr != Gpr::Rsp);
     let sib = (elem_scale_bits(elem_ty) << 6) | (idx_gpr.low_bits() << 3) | ptr_gpr.low_bits();
     let modrm = 0x04 | (val_gpr.low_bits() << 3);
     match elem_ty {
@@ -235,8 +235,8 @@ pub(crate) fn emit_direct_f64_load(
     ptr_gpr: Gpr,
     idx_gpr: Gpr,
 ) {
-    debug_assert!(!matches!(ptr_gpr, Gpr::Rsp | Gpr::R12 | Gpr::Rbp | Gpr::R13));
-    debug_assert!(idx_gpr != Gpr::Rsp);
+    assert!(!matches!(ptr_gpr, Gpr::Rsp | Gpr::R12 | Gpr::Rbp | Gpr::R13));
+    assert!(idx_gpr != Gpr::Rsp);
     let sib = (3u8 << 6) | (idx_gpr.low_bits() << 3) | ptr_gpr.low_bits();
     let modrm = 0x04 | (dst.low_bits() << 3);
     let prefix = rex(false, dst.is_ext(), idx_gpr.is_ext(), ptr_gpr.is_ext());
@@ -253,8 +253,8 @@ pub(crate) fn emit_direct_f64_store(
     ptr_gpr: Gpr,
     idx_gpr: Gpr,
 ) {
-    debug_assert!(!matches!(ptr_gpr, Gpr::Rsp | Gpr::R12 | Gpr::Rbp | Gpr::R13));
-    debug_assert!(idx_gpr != Gpr::Rsp);
+    assert!(!matches!(ptr_gpr, Gpr::Rsp | Gpr::R12 | Gpr::Rbp | Gpr::R13));
+    assert!(idx_gpr != Gpr::Rsp);
     let sib = (3u8 << 6) | (idx_gpr.low_bits() << 3) | ptr_gpr.low_bits();
     let modrm = 0x04 | (src.low_bits() << 3);
     let prefix = rex(false, src.is_ext(), idx_gpr.is_ext(), ptr_gpr.is_ext());

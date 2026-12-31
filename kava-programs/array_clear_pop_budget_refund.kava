@@ -1,0 +1,33 @@
+// Verifies that both `.clear()` and `.pop()` refund logical `HEAP_BUDGET`
+// (64 MiB = 8,388,608 i64s) across all four backends:
+// 1. Push 32 MiB into `a`, then `a.clear()` (refunds 32 MiB).
+// 2. Push 32 MiB into `b`, then `b.pop()` 10 times (refunds 80 bytes).
+// 3. Push 32 MiB + 80 bytes into `a`, landing on the exact 64 MiB budget edge
+//    after pushing 96 MiB total. Any missed refund in `clear()` or `pop()`
+//    would trap OutOfMemory here.
+const a: i64[] = [];
+const b: i64[] = [];
+const HALF: i64 = 4194304;
+const POPS: i64 = 10;
+const FILL: i64 = 4194314;
+
+for (const i of range(0, HALF)) {
+  a.push(i);
+}
+a.clear();
+
+for (const i of range(0, HALF)) {
+  b.push(i);
+}
+for (const p of range(0, POPS)) {
+  b.pop();
+}
+
+for (const i of range(0, FILL)) {
+  a.push(i);
+}
+
+print_line(a.length);
+print_line(b.length);
+print_line(a[FILL - 1]);
+print_line(b[HALF - POPS - 1]);

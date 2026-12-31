@@ -153,7 +153,7 @@ impl CodeBuf {
 
     /// Emits 64-bit `mov dst, [base + disp]` (for non-RSP/R12 base registers).
     pub(crate) fn mov_r_mbase(&mut self, dst: Gpr, base: Gpr, disp: i32) {
-        debug_assert!(!matches!(base, Gpr::Rsp | Gpr::R12));
+        assert!(!matches!(base, Gpr::Rsp | Gpr::R12));
         let p = rex(true, dst.is_ext(), false, base.is_ext());
         if disp == 0 && !matches!(base, Gpr::Rbp | Gpr::R13) {
             self.emit_bytes(&[p, 0x8b, (dst.low_bits() << 3) | base.low_bits()]);
@@ -172,7 +172,7 @@ impl CodeBuf {
 
     /// Emits 64-bit `mov [base + disp], src` (for non-RSP/R12 base registers).
     pub(crate) fn mov_mbase_r(&mut self, base: Gpr, disp: i32, src: Gpr) {
-        debug_assert!(!matches!(base, Gpr::Rsp | Gpr::R12));
+        assert!(!matches!(base, Gpr::Rsp | Gpr::R12));
         let p = rex(true, src.is_ext(), false, base.is_ext());
         if disp == 0 && !matches!(base, Gpr::Rbp | Gpr::R13) {
             self.emit_bytes(&[p, 0x89, (src.low_bits() << 3) | base.low_bits()]);
@@ -232,8 +232,8 @@ impl CodeBuf {
 
     /// Emits `lea dst, [base + index * (1 << scale_bits)]` (non-RBP/R13 base, non-RSP index).
     pub(crate) fn lea_sib(&mut self, dst: Gpr, base: Gpr, index: Gpr, scale_bits: u8) {
-        debug_assert!(!matches!(base, Gpr::Rbp | Gpr::R13));
-        debug_assert!(index != Gpr::Rsp);
+        assert!(!matches!(base, Gpr::Rbp | Gpr::R13));
+        assert!(index != Gpr::Rsp);
         let p = rex(true, dst.is_ext(), index.is_ext(), base.is_ext());
         let modrm = 0x04 | (dst.low_bits() << 3);
         let sib = (scale_bits << 6) | (index.low_bits() << 3) | base.low_bits();

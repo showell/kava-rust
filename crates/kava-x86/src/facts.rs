@@ -45,7 +45,7 @@ impl SlotSet {
     }
 
     pub(crate) fn union_with(&mut self, other: &SlotSet) -> bool {
-        debug_assert_eq!(self.words.len(), other.words.len());
+        assert_eq!(self.words.len(), other.words.len());
         let mut changed = false;
         for (dst, &src) in self.words.iter_mut().zip(&other.words) {
             let next = *dst | src;
@@ -59,9 +59,9 @@ impl SlotSet {
 
     /// Computes `self = uses | (out & !defs)`, returning whether `self` changed.
     fn assign_live_in(&mut self, uses: &SlotSet, out: &SlotSet, defs: &SlotSet) -> bool {
-        debug_assert_eq!(self.words.len(), uses.words.len());
-        debug_assert_eq!(self.words.len(), out.words.len());
-        debug_assert_eq!(self.words.len(), defs.words.len());
+        assert_eq!(self.words.len(), uses.words.len());
+        assert_eq!(self.words.len(), out.words.len());
+        assert_eq!(self.words.len(), defs.words.len());
         let mut changed = false;
         for (dst, ((&u, &o), &d)) in self
             .words

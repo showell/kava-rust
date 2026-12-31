@@ -42,7 +42,8 @@ mod tests {
         }
         bad.extend_from_slice(&u32::MAX.to_le_bytes());
         let err = execute(&bad, &mut |_| {}).unwrap_err();
-        assert!(err.at_byte > 4, "must fail past version header, got {err:?}");
+        // 4 (MAGIC) + 1 (VERSION) + 4*4 (enums/strings/globals/arrays) = byte 21 (func_count).
+        assert_eq!(err, DecodeError { at_byte: 21 });
     }
 
     #[test]
@@ -96,9 +97,10 @@ mod tests {
         huge_arrays.extend_from_slice(&0u32.to_le_bytes()); // main_values = 0
         huge_arrays.extend_from_slice(&0u32.to_le_bytes()); // stmts = 0
         let err = codec::decode(&huge_arrays).unwrap_err();
-        assert!(err.at_byte > 4, "must fail past version header, got {err:?}");
+        // 4 (MAGIC) + 1 (VERSION) + 3*4 (enums/strings/globals) = byte 17 (array_count).
+        assert_eq!(err, DecodeError { at_byte: 17 });
 
-        // 2. Return inside main -> rejected.
+        // 2. Return inside main -> rejected by validator at end of stream.
         let bad_ret = LowerProgram {
             enum_tables: vec![],
             strings: vec![],
@@ -108,9 +110,15 @@ mod tests {
             main_value_types: vec![],
             stmts: vec![Stmt::Return(vec![])],
         };
-        assert!(codec::decode(&emit(&bad_ret)).is_err());
+        let bytes = emit(&bad_ret);
+        assert_eq!(
+            codec::decode(&bytes),
+            Err(DecodeError {
+                at_byte: bytes.len()
+            })
+        );
 
-        // 3. F64 value fed to i64 Print -> rejected by v14 type validator.
+        // 3. F64 value fed to i64 Print -> rejected by validator at end of stream.
         let bad_ty = LowerProgram {
             enum_tables: vec![],
             strings: vec![],
@@ -127,7 +135,13 @@ mod tests {
                 },
             ],
         };
-        assert!(codec::decode(&emit(&bad_ty)).is_err());
+        let bytes = emit(&bad_ty);
+        assert_eq!(
+            codec::decode(&bytes),
+            Err(DecodeError {
+                at_byte: bytes.len()
+            })
+        );
     }
 
     #[test]
@@ -161,9 +175,15 @@ mod tests {
                 },
             )],
         };
-        assert!(codec::decode(&emit(&narrow_ret)).is_err());
+        let bytes = emit(&narrow_ret);
+        assert_eq!(
+            codec::decode(&bytes),
+            Err(DecodeError {
+                at_byte: bytes.len()
+            })
+        );
 
-        // 2. Out-of-range ConstBits for u8 / i32 must be rejected.
+        // 2. Out-of-range ConstBits for u8 / i32 must be rejected by validator.
         let bad_u8_const = LowerProgram {
             enum_tables: vec![],
             strings: vec![],
@@ -173,7 +193,13 @@ mod tests {
             main_value_types: vec![ScalarType::Int(IntegerType::U8)],
             stmts: vec![Stmt::Def(ValueId::from_index(0), Op::ConstBits(300))],
         };
-        assert!(codec::decode(&emit(&bad_u8_const)).is_err());
+        let bytes = emit(&bad_u8_const);
+        assert_eq!(
+            codec::decode(&bytes),
+            Err(DecodeError {
+                at_byte: bytes.len()
+            })
+        );
 
         let bad_i32_const = LowerProgram {
             enum_tables: vec![],
@@ -187,9 +213,15 @@ mod tests {
                 Op::ConstBits(0x1_0000_0000),
             )],
         };
-        assert!(codec::decode(&emit(&bad_i32_const)).is_err());
+        let bytes = emit(&bad_i32_const);
+        assert_eq!(
+            codec::decode(&bytes),
+            Err(DecodeError {
+                at_byte: bytes.len()
+            })
+        );
 
-        // 3. Duplicate or empty variant name in enum_tables must be rejected.
+        // 3. Duplicate or empty variant name in enum_tables must be rejected during decode.
         let dup_enum = LowerProgram {
             enum_tables: vec![vec!["E.A".to_owned(), "E.A".to_owned()]],
             strings: vec![],
@@ -199,7 +231,9 @@ mod tests {
             main_value_types: vec![],
             stmts: vec![],
         };
-        assert!(codec::decode(&emit(&dup_enum)).is_err());
+        let bytes = emit(&dup_enum);
+        let err = codec::decode(&bytes).unwrap_err();
+        assert!(err.at_byte > 5 && err.at_byte < bytes.len(), "expected enum-table decode error, got {err:?}");
 
         let empty_variant = LowerProgram {
             enum_tables: vec![vec![String::new()]],
@@ -210,9 +244,11 @@ mod tests {
             main_value_types: vec![],
             stmts: vec![],
         };
-        assert!(codec::decode(&emit(&empty_variant)).is_err());
+        let bytes = emit(&empty_variant);
+        let err = codec::decode(&bytes).unwrap_err();
+        assert!(err.at_byte > 5 && err.at_byte < bytes.len(), "expected enum-table decode error, got {err:?}");
 
-        // 4. Out-of-range ConstString index must be rejected.
+        // 4. Out-of-range ConstString index must be rejected during decode.
         let bad_str = LowerProgram {
             enum_tables: vec![],
             strings: vec!["ok".to_owned()],
@@ -222,9 +258,11 @@ mod tests {
             main_value_types: vec![ScalarType::Int(IntegerType::U64)],
             stmts: vec![Stmt::Def(ValueId::from_index(0), Op::ConstString(1))],
         };
-        assert!(codec::decode(&emit(&bad_str)).is_err());
+        let bytes = emit(&bad_str);
+        let err = codec::decode(&bytes).unwrap_err();
+        assert!(err.at_byte > 5 && err.at_byte < bytes.len(), "expected ConstString decode error, got {err:?}");
 
-        // 5. Ordered Expect on ValueFmt::String and non-u64 ConstString must be rejected.
+        // 5. Ordered Expect on ValueFmt::String must be rejected by validator.
         let bad_str_expect = LowerProgram {
             enum_tables: vec![],
             strings: vec!["a".to_owned()],
@@ -244,13 +282,19 @@ mod tests {
                 },
             ],
         };
-        assert!(codec::decode(&emit(&bad_str_expect)).is_err());
+        let bytes = emit(&bad_str_expect);
+        assert_eq!(
+            codec::decode(&bytes),
+            Err(DecodeError {
+                at_byte: bytes.len()
+            })
+        );
 
-        // 6. Invalid UTF-8 in `.kvm` string table must be rejected.
+        // 6. Invalid UTF-8 in `.kvm` string table must be rejected at the string entry offset.
         let mut bad_utf8 = header_v_current();
         bad_utf8.extend_from_slice(&0u32.to_le_bytes()); // enums = 0
         bad_utf8.extend_from_slice(&1u32.to_le_bytes()); // strings = 1
-        bad_utf8.extend_from_slice(&2u32.to_le_bytes()); // len = 2
+        bad_utf8.extend_from_slice(&2u32.to_le_bytes()); // len = 2 (entry starts at byte 13)
         bad_utf8.extend_from_slice(&[0xff, 0xfe]); // invalid utf-8
         bad_utf8.extend_from_slice(&0u32.to_le_bytes()); // globals = 0
         bad_utf8.extend_from_slice(&0u32.to_le_bytes()); // arrays = 0
@@ -258,7 +302,7 @@ mod tests {
         bad_utf8.extend_from_slice(&0u32.to_le_bytes()); // main_values = 0
         bad_utf8.extend_from_slice(&0u32.to_le_bytes()); // stmts = 0
         let err = codec::decode(&bad_utf8).unwrap_err();
-        assert!(err.at_byte > 4, "must fail past version header, got {err:?}");
+        assert_eq!(err, DecodeError { at_byte: 13 });
 
         // 7. v17 validator rejects Break/Continue outside loop, out-of-range ArrayPop/Clear, and <2-dst CallMulti.
         let bad_break = LowerProgram {
@@ -270,7 +314,13 @@ mod tests {
             main_value_types: vec![],
             stmts: vec![Stmt::Break],
         };
-        assert!(codec::decode(&emit(&bad_break)).is_err());
+        let bytes = emit(&bad_break);
+        assert_eq!(
+            codec::decode(&bytes),
+            Err(DecodeError {
+                at_byte: bytes.len()
+            })
+        );
 
         let bad_continue = LowerProgram {
             enum_tables: vec![],
@@ -281,7 +331,13 @@ mod tests {
             main_value_types: vec![],
             stmts: vec![Stmt::Continue],
         };
-        assert!(codec::decode(&emit(&bad_continue)).is_err());
+        let bytes = emit(&bad_continue);
+        assert_eq!(
+            codec::decode(&bytes),
+            Err(DecodeError {
+                at_byte: bytes.len()
+            })
+        );
 
         let bad_pop = LowerProgram {
             enum_tables: vec![],
@@ -296,7 +352,9 @@ mod tests {
                 bounds: kava_lower::BoundsCheck::Checked,
             }],
         };
-        assert!(codec::decode(&emit(&bad_pop)).is_err());
+        let bytes = emit(&bad_pop);
+        let err = codec::decode(&bytes).unwrap_err();
+        assert!(err.at_byte > 5 && err.at_byte < bytes.len(), "expected ArrayPop decode error, got {err:?}");
 
         let bad_call_multi = LowerProgram {
             enum_tables: vec![],
@@ -321,7 +379,13 @@ mod tests {
                 args: vec![],
             }],
         };
-        assert!(codec::decode(&emit(&bad_call_multi)).is_err());
+        let bytes = emit(&bad_call_multi);
+        assert_eq!(
+            codec::decode(&bytes),
+            Err(DecodeError {
+                at_byte: bytes.len()
+            })
+        );
 
         // 8. v18 validator rejects non-f64[] array in Stmt::Polygon and non-u64 Fill color.
         let bad_polygon_elem = LowerProgram {
@@ -348,7 +412,13 @@ mod tests {
                 },
             ],
         };
-        assert!(codec::decode(&emit(&bad_polygon_elem)).is_err());
+        let bytes = emit(&bad_polygon_elem);
+        assert_eq!(
+            codec::decode(&bytes),
+            Err(DecodeError {
+                at_byte: bytes.len()
+            })
+        );
 
         let bad_fill_ty = LowerProgram {
             enum_tables: vec![],
@@ -364,7 +434,13 @@ mod tests {
                 },
             ],
         };
-        assert!(codec::decode(&emit(&bad_fill_ty)).is_err());
+        let bytes = emit(&bad_fill_ty);
+        assert_eq!(
+            codec::decode(&bytes),
+            Err(DecodeError {
+                at_byte: bytes.len()
+            })
+        );
 
         // 9. v19 validator rejects non-f64 ms in Stmt::Frame.
         let bad_frame_ty = LowerProgram {
@@ -381,7 +457,13 @@ mod tests {
                 },
             ],
         };
-        assert!(codec::decode(&emit(&bad_frame_ty)).is_err());
+        let bytes = emit(&bad_frame_ty);
+        assert_eq!(
+            codec::decode(&bytes),
+            Err(DecodeError {
+                at_byte: bytes.len()
+            })
+        );
     }
 
     #[test]

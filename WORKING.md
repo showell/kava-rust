@@ -137,6 +137,10 @@ Design leans (not rigid rules):
   tagged unions (payload enums with per-`ScalarType` slot sharing and
   arm-scoped `const` bindings) are shipped; record mutability stays
   deferred unless motivated by real `xmas_card` needs.
+- **Array `.pop()` / `.clear()` exemption:** `kava-rust` intentionally ships
+  `arr.pop()` and `arr.clear()` (and `break`/`continue`) ahead of the OCaml
+  `../kava` reference compiler to support `xmas_card` scratch buffers and
+  convex-hull / polygon geometry stacks (approved by Steve).
 
 Tracked deferred debt:
 - `kava-pascal` intentionally ignores `BoundsCheck::Proven`,
