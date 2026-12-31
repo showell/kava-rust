@@ -4,6 +4,7 @@ mod arith;
 mod arrays;
 mod elf;
 mod emit;
+mod emit_arrays;
 mod emit_instr;
 mod encode;
 mod f64;

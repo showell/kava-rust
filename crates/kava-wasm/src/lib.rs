@@ -2,10 +2,12 @@
 
 mod arith;
 mod f64_print;
+mod io;
 mod leb;
 mod module;
 mod routines;
 mod stmt;
+mod string_routines;
 
 use kava_lower::LowerProgram;
 

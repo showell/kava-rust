@@ -13,13 +13,15 @@ use crate::leb::{
     SEC_MEMORY, SEC_TYPE, VAL_F64, VAL_I32, VAL_I64, VOID, WASM_MAGIC,
 };
 use crate::routines::{
-    build_alloc_bytes, build_alloc_string, build_array_clear, build_array_pop, build_array_push,
-    build_draw_polygon, build_int_to_str, build_print_fn, build_print_str, build_str_concat,
-    build_str_eq, build_trap_fn, build_write_bytes, emit_trap_call, fn_trap, trap_msg_addr,
+    build_alloc_bytes, build_array_clear, build_array_pop, build_array_push, build_print_fn,
+    build_print_str, build_trap_fn, build_write_bytes, emit_trap_call, fn_trap, trap_msg_addr,
     ARRAY_HEADERS_BASE, ARRAY_HEADER_BYTES, F64_STATIC_LITERALS, FN_TRAP_BASE, FN_USER_BASE,
     GLOBAL_DEPTH, GLOBAL_USER_BASE,
 };
 use crate::stmt::{alloc_hoist_slots, emit_stmts, DataPool, EmitCtx};
+use crate::string_routines::{
+    build_alloc_string, build_draw_polygon, build_int_to_str, build_str_concat, build_str_eq,
+};
 
 fn wasm_val_type(ty: ScalarType) -> u8 {
     if ty.is_f64() {

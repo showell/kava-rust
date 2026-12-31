@@ -2,23 +2,26 @@ use std::collections::BTreeMap;
 
 use kava_lower::{
     visit_stmts, ArrayGlobalId, ArrayRef, BoundsCheck, Cond, LoopGuard, LowerArg, Op,
-    OverflowCheck, Stmt, ToStringFmt, ValueFmt, ValueId, Var,
+    OverflowCheck, Stmt, ToStringFmt, ValueId, Var,
 };
 use kava_vocab::{
-    expect_prefix, BinOp, F64Op, Id, Rounding, ScalarType, Trap, FAILURE_STATUS, HEAP_BUDGET,
-    I64_MIN_F64, I64_UPPER_F64,
+    BinOp, F64Op, Id, Rounding, ScalarType, Trap, HEAP_BUDGET, I64_MIN_F64, I64_UPPER_F64,
 };
 
 use crate::arith::{compare_opcode, emit_binary, BinaryOp};
+use crate::io::{
+    emit_draw_background, emit_draw_circle, emit_draw_fill, emit_draw_line, emit_draw_polygon,
+    emit_draw_stroke, emit_expect, emit_print_value, ExpectArgs,
+};
 use crate::leb::{
     call, f64_const, global_get, global_set, i32_const, i32_store, i64_const, leb_u32, local_get,
     local_set, VOID,
 };
 use crate::routines::{
-    emit_elem_load, emit_elem_store, emit_trap_call, fn_print, i32_load, ARRAY_HEADERS_BASE,
-    ARRAY_HEADER_BYTES, FN_ALLOC_BYTES, FN_ARRAY_CLEAR, FN_ARRAY_POP, FN_ARRAY_PUSH,
-    FN_DRAW_POLYGON, FN_F64_TO_STR, FN_INT_TO_STR, FN_PRINT_STR, FN_PROC_EXIT, FN_STR_CONCAT,
-    FN_STR_EQ, FN_USER_BASE, FN_WRITE_BYTES, GLOBAL_DEPTH, GLOBAL_HEAP_USED, GLOBAL_USER_BASE,
+    emit_elem_load, emit_elem_store, emit_trap_call, i32_load, ARRAY_HEADERS_BASE,
+    ARRAY_HEADER_BYTES, FN_ALLOC_BYTES, FN_ARRAY_CLEAR, FN_ARRAY_POP, FN_ARRAY_PUSH, FN_F64_TO_STR,
+    FN_INT_TO_STR, FN_STR_CONCAT, FN_STR_EQ, FN_USER_BASE, GLOBAL_DEPTH, GLOBAL_HEAP_USED,
+    GLOBAL_USER_BASE,
 };
 
 pub(crate) struct DataPool {
@@ -113,57 +116,12 @@ pub(crate) struct EmitCtx<'a> {
 }
 
 impl EmitCtx<'_> {
-    fn val_loc(&self, v: ValueId) -> u32 {
+    pub(crate) fn val_loc(&self, v: ValueId) -> u32 {
         self.val_locals[v.index()]
     }
 
     fn val_is_f64(&self, v: ValueId) -> bool {
         self.val_types[v.index()].is_f64()
-    }
-}
-
-fn emit_print_value(
-    code: &mut Vec<u8>,
-    fmt: ValueFmt,
-    val_loc: u32,
-    fd: u32,
-    newline: bool,
-    ctx: &mut EmitCtx<'_>,
-) {
-    match fmt {
-        ValueFmt::Scalar(ty) => {
-            local_get(code, val_loc);
-            if ty.is_f64() {
-                code.push(0xbd); // i64.reinterpret_f64
-            }
-            i32_const(code, fd);
-            i32_const(code, u32::from(newline));
-            call(code, fn_print(ty));
-        }
-        ValueFmt::Enum(idx) => {
-            for (tag, name) in ctx.enum_tables[idx as usize].iter().enumerate() {
-                let mut with_nl = name.as_bytes().to_vec();
-                with_nl.push(b'\n');
-                let (addr, full_len) = ctx.data.push(&with_nl);
-                let len = if newline { full_len } else { full_len - 1 };
-                local_get(code, val_loc);
-                i64_const(code, tag as i64);
-                code.push(0x51); // i64.eq
-                code.push(0x04);
-                code.push(VOID);
-                i32_const(code, addr);
-                i32_const(code, len);
-                i32_const(code, fd);
-                call(code, FN_WRITE_BYTES);
-                code.push(0x0b);
-            }
-        }
-        ValueFmt::String => {
-            local_get(code, val_loc);
-            i32_const(code, fd);
-            i32_const(code, u32::from(newline));
-            call(code, FN_PRINT_STR);
-        }
     }
 }
 
@@ -224,7 +182,7 @@ pub(crate) fn alloc_hoist_slots(
     (slots, next - first_i32_local)
 }
 
-fn push_header_addr(code: &mut Vec<u8>, array: ArrayRef, ctx: &EmitCtx<'_>) {
+pub(crate) fn push_header_addr(code: &mut Vec<u8>, array: ArrayRef, ctx: &EmitCtx<'_>) {
     match array {
         ArrayRef::Global(id) => {
             i32_const(
@@ -758,159 +716,6 @@ fn emit_while_stmt(
         }
     }
     emit_while_loop(code, parts, scope, ctx);
-}
-
-struct ExpectArgs {
-    rel: kava_vocab::Relation,
-    fmt: ValueFmt,
-    left: ValueId,
-    right: ValueId,
-    line: usize,
-    column: usize,
-}
-
-fn emit_expect(code: &mut Vec<u8>, args: ExpectArgs, ctx: &mut EmitCtx<'_>) {
-    let li = ctx.val_loc(args.left);
-    let ri = ctx.val_loc(args.right);
-    match args.fmt {
-        ValueFmt::String => {
-            local_get(code, li);
-            local_get(code, ri);
-            call(code, FN_STR_EQ);
-            if args.rel == kava_vocab::Relation::NotEqual {
-                code.push(0x45); // i32.eqz
-            }
-        }
-        ValueFmt::Scalar(_) | ValueFmt::Enum(_) => {
-            let ty = args.fmt.scalar_type();
-            local_get(code, li);
-            local_get(code, ri);
-            code.push(compare_opcode(args.rel, ty));
-        }
-    }
-    code.push(0x45);
-    code.push(0x04);
-    code.push(VOID);
-    let prefix = expect_prefix(args.line, args.column);
-    let (paddr, plen) = ctx.data.push(prefix.as_bytes());
-    i32_const(code, paddr);
-    i32_const(code, plen);
-    i32_const(code, 2);
-    call(code, FN_WRITE_BYTES);
-    emit_print_value(code, args.fmt, li, 2, false, ctx);
-    let mid = ctx.expect_mids[args.rel.index()];
-    i32_const(code, mid.0);
-    i32_const(code, mid.1);
-    i32_const(code, 2);
-    call(code, FN_WRITE_BYTES);
-    emit_print_value(code, args.fmt, ri, 2, false, ctx);
-    i32_const(code, ctx.newline.0);
-    i32_const(code, ctx.newline.1);
-    i32_const(code, 2);
-    call(code, FN_WRITE_BYTES);
-    i32_const(
-        code,
-        u32::try_from(FAILURE_STATUS).expect("status fits u32"),
-    );
-    call(code, FN_PROC_EXIT);
-    code.push(0x00);
-    code.push(0x0b);
-}
-
-fn emit_draw_line(code: &mut Vec<u8>, coords: [ValueId; 4], ctx: &EmitCtx<'_>) {
-    let (laddr, llen) = ctx.line_prefix;
-    let (saddr, slen) = ctx.space;
-    i32_const(code, laddr);
-    i32_const(code, llen);
-    i32_const(code, 1);
-    call(code, FN_WRITE_BYTES);
-    for (i, v) in coords.iter().enumerate() {
-        local_get(code, ctx.val_loc(*v));
-        code.push(0xbd); // i64.reinterpret_f64
-        i32_const(code, 1);
-        i32_const(code, u32::from(i == 3));
-        call(code, fn_print(ScalarType::F64));
-        if i < 3 {
-            i32_const(code, saddr);
-            i32_const(code, slen);
-            i32_const(code, 1);
-            call(code, FN_WRITE_BYTES);
-        }
-    }
-}
-
-fn emit_draw_background(code: &mut Vec<u8>, color: ValueId, ctx: &EmitCtx<'_>) {
-    let (baddr, blen) = ctx.background_prefix;
-    i32_const(code, baddr);
-    i32_const(code, blen);
-    i32_const(code, 1);
-    call(code, FN_WRITE_BYTES);
-    local_get(code, ctx.val_loc(color));
-    i32_const(code, 1);
-    i32_const(code, 1);
-    call(code, FN_PRINT_STR);
-}
-
-fn emit_draw_stroke(code: &mut Vec<u8>, color: ValueId, width: ValueId, ctx: &EmitCtx<'_>) {
-    let (staddr, stlen) = ctx.stroke_prefix;
-    let (saddr, slen) = ctx.space;
-    i32_const(code, staddr);
-    i32_const(code, stlen);
-    i32_const(code, 1);
-    call(code, FN_WRITE_BYTES);
-    local_get(code, ctx.val_loc(width));
-    code.push(0xbd); // i64.reinterpret_f64
-    i32_const(code, 1);
-    i32_const(code, 0);
-    call(code, fn_print(ScalarType::F64));
-    i32_const(code, saddr);
-    i32_const(code, slen);
-    i32_const(code, 1);
-    call(code, FN_WRITE_BYTES);
-    local_get(code, ctx.val_loc(color));
-    i32_const(code, 1);
-    i32_const(code, 1);
-    call(code, FN_PRINT_STR);
-}
-
-fn emit_draw_fill(code: &mut Vec<u8>, color: ValueId, ctx: &EmitCtx<'_>) {
-    let (faddr, flen) = ctx.fill_prefix;
-    i32_const(code, faddr);
-    i32_const(code, flen);
-    i32_const(code, 1);
-    call(code, FN_WRITE_BYTES);
-    local_get(code, ctx.val_loc(color));
-    i32_const(code, 1);
-    i32_const(code, 1);
-    call(code, FN_PRINT_STR);
-}
-
-fn emit_draw_circle(code: &mut Vec<u8>, coords: [ValueId; 3], ctx: &EmitCtx<'_>) {
-    let (caddr, clen) = ctx.circle_prefix;
-    let (saddr, slen) = ctx.space;
-    i32_const(code, caddr);
-    i32_const(code, clen);
-    i32_const(code, 1);
-    call(code, FN_WRITE_BYTES);
-    for (i, v) in coords.iter().enumerate() {
-        local_get(code, ctx.val_loc(*v));
-        code.push(0xbd); // i64.reinterpret_f64
-        i32_const(code, 1);
-        i32_const(code, u32::from(i == 2));
-        call(code, fn_print(ScalarType::F64));
-        if i < 2 {
-            i32_const(code, saddr);
-            i32_const(code, slen);
-            i32_const(code, 1);
-            call(code, FN_WRITE_BYTES);
-        }
-    }
-}
-
-fn emit_draw_polygon(code: &mut Vec<u8>, xs: ArrayRef, ys: ArrayRef, ctx: &EmitCtx<'_>) {
-    push_header_addr(code, xs, ctx);
-    push_header_addr(code, ys, ctx);
-    call(code, FN_DRAW_POLYGON);
 }
 
 fn emit_stmts_with(

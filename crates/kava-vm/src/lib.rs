@@ -1,6 +1,7 @@
 #![deny(dead_code, unused, unreachable_patterns)]
 
 mod codec;
+mod decode;
 mod exec;
 mod validate;
 

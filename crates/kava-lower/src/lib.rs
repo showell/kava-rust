@@ -5,11 +5,14 @@ mod cond;
 mod facts;
 mod fold;
 mod inline;
+mod inline_remap;
 mod ir;
 mod layout;
 mod range;
 mod verify;
 
+#[cfg(test)]
+mod inline_tests;
 #[cfg(test)]
 mod tests;
 
