@@ -1,6 +1,6 @@
 import { parseOutput, renderCommands } from "./canvas_protocol.mjs";
 import { loadPlayground } from "./loader.mjs";
-import { PROGRAMS } from "./programs.js";
+import { PROGRAMS, MODULES } from "./programs.js";
 
 const CONSOLE_ONLY = new Set([
   "prime_sieve",
@@ -22,6 +22,31 @@ const animStatus = document.getElementById("anim-status");
 const consolePane = document.getElementById("console");
 const pascalDialog = document.getElementById("pascal");
 const pascalText = document.getElementById("pascal-text");
+const showModules = document.getElementById("show-modules");
+const modulesDialog = document.getElementById("modules");
+const moduleSelect = document.getElementById("module-select");
+const modulesText = document.getElementById("modules-text");
+
+for (const name of Object.keys(MODULES)) {
+  moduleSelect.add(new Option(`${name}.kava`, name));
+}
+const showSelectedModule = () => {
+  modulesText.textContent = MODULES[moduleSelect.value] ?? "";
+};
+moduleSelect.addEventListener("change", showSelectedModule);
+showModules.addEventListener("click", () => {
+  const matches = [...source.value.matchAll(/^\s*import\s+([A-Za-z_][A-Za-z0-9_]*)\s*;/gm)];
+  for (let i = matches.length - 1; i >= 0; i--) {
+    const name = matches[i][1];
+    if (Object.prototype.hasOwnProperty.call(MODULES, name)) {
+      moduleSelect.value = name;
+      break;
+    }
+  }
+  showSelectedModule();
+  modulesDialog.showModal();
+});
+document.getElementById("close-modules").addEventListener("click", () => modulesDialog.close());
 
 let animTimer = null;
 let animFrames = [];
@@ -116,6 +141,10 @@ try {
     throw new Error(`failed to fetch kava_playground.wasm (${response.status})`);
   }
   const kava = await loadPlayground(await response.arrayBuffer());
+  kava.clearModules();
+  for (const [name, modSrc] of Object.entries(MODULES)) {
+    kava.setModule(name, modSrc);
+  }
 
   const go = () => {
     stopAnimation();

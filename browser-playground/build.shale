@@ -39,7 +39,18 @@ for entry in SHOWCASE do
   local text = read("kava-programs/" .. entry.name .. ".kava")
   push(items, "  { name: " .. json_write(entry.name) .. ", title: " .. json_write(entry.title) .. ", source: " .. json_write(text) .. " },")
 end
-create(SITE .. "/programs.js", "export const PROGRAMS = [\n" .. join(items, "\n") .. "\n];\n")
+
+local mod_items = {}
+for mname in {"xmas_math", "xmas_stage", "xmas_door_physics", "xmas_truck_physics"} do
+  local mp = "kava-programs/modules/" .. mname .. ".kava"
+  push(mod_items, "  " .. json_write(mname) .. ": " .. json_write(read(mp)) .. ",")
+end
+
+create(
+  SITE .. "/programs.js",
+  "export const PROGRAMS = [\n" .. join(items, "\n") .. "\n];\n\n"
+    .. "export const MODULES = {\n" .. join(mod_items, "\n") .. "\n};\n"
+)
 
 const verify = must(run(
   {"node", real("browser-playground/verify_under_node.mjs"), real(SITE)},

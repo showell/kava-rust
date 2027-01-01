@@ -15,10 +15,14 @@ if (!siteArg) {
 const siteDir = resolve(siteArg);
 const { loadPlayground } = await import(pathToFileURL(join(siteDir, "loader.mjs")).href);
 const { parseOutput } = await import(pathToFileURL(join(siteDir, "canvas_protocol.mjs")).href);
-const { PROGRAMS } = await import(pathToFileURL(join(siteDir, "programs.js")).href);
+const { PROGRAMS, MODULES } = await import(pathToFileURL(join(siteDir, "programs.js")).href);
 
 const wasmBytes = readFileSync(join(siteDir, "kava_playground.wasm"));
 const kava = await loadPlayground(wasmBytes);
+kava.clearModules();
+for (const [name, modSrc] of Object.entries(MODULES)) {
+  kava.setModule(name, modSrc);
+}
 
 function assertEq(label, got, want) {
   if (got !== want) {

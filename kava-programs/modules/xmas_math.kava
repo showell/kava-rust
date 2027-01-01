@@ -1,0 +1,43 @@
+// Shared scalar math, easing, and cyclic helpers for xmas_card physics & demos.
+
+function clamp(v: f64, lo: f64, hi: f64): f64 {
+  return min(hi, max(lo, v));
+}
+
+function approach(cur: f64, target: f64, step: f64): f64 {
+  return cur + clamp(target - cur, -step, step);
+}
+
+function sign_f64(v: f64): f64 {
+  if (v > 0.0) {
+    return 1.0;
+  }
+  if (v < 0.0) {
+    return -1.0;
+  }
+  return 0.0;
+}
+
+function wrap_angle(a: f64): f64 {
+  return atan2(sin(a), cos(a));
+}
+
+function smooth(u: f64): f64 {
+  const c: f64 = clamp(u, 0.0, 1.0);
+  return c * c * (3.0 - 2.0 * c);
+}
+
+function lerp(a: f64, b: f64, k: f64): f64 {
+  return a + (b - a) * k;
+}
+
+function frac01(x: f64): f64 {
+  let c: f64 = x;
+  while (c < 0.0) {
+    c = c + 1.0;
+  }
+  while (c >= 1.0) {
+    c = c - 1.0;
+  }
+  return c;
+}

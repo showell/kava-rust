@@ -1,0 +1,411 @@
+// Shared 3D affine stage for xmas_card animations:
+//   - Nominal spaces `World` (x east, y up, z north, meters) and `Screen` (canvas px)
+//   - Un-mirrored 3D pinhole camera + exact perspective horizon calculation
+//   - 3D two-bone IK + `walk_foot` gait (world/limb.mjs + world/robot_walk.mjs)
+//   - 6-face shaded 3D boxes, capsules, discs, and reusable 3D robot torso/head/sockets
+
+import xmas_math;
+
+space World;
+space Screen;
+
+record Camera {
+  pos: Point3<World>,
+  fwd: Vec3<World>,
+  right: Vec3<World>,
+  up: Vec3<World>,
+  focal: f64,
+  cx: f64,
+  cy: f64,
+}
+
+record FootStep {
+  dx: f64,
+  lift: f64,
+}
+
+record RobotPalette {
+  paint: string,
+  front_torso: string,
+  front_head: string,
+  side_torso: string,
+  top: string,
+  dark: string,
+  trim: string,
+}
+
+record RobotDims {
+  torso_h: f64,
+  torso_drop: f64,
+  torso_hw: f64,
+  torso_hd: f64,
+  sh_up: f64,
+  sh_side: f64,
+  neck_h: f64,
+  head_h: f64,
+  head_hw: f64,
+  head_hd: f64,
+  ant_h: f64,
+}
+
+function unit3(v: Vec3<World>): Vec3<World> {
+  const l: f64 = v.length;
+  return l > 0.000001 ? v / l : Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
+}
+
+function lerp_pt3(a: Point3<World>, b: Point3<World>, k: f64): Point3<World> {
+  return a + (b - a) * k;
+}
+
+function lerp_vec3(a: Vec3<World>, b: Vec3<World>, k: f64): Vec3<World> {
+  return a + (b - a) * k;
+}
+
+function fwd3(heading: f64): Vec3<World> {
+  return Vec3<World> { x: sin(heading), y: 0.0, z: cos(heading) };
+}
+
+function rgt3(heading: f64): Vec3<World> {
+  return Vec3<World> { x: cos(heading), y: 0.0, z: -sin(heading) };
+}
+
+// Un-mirrored 3D camera basis for (x east, y up, z north):
+// right = unit(UP x fwd), up = fwd x right -> det(right, up, fwd) = +1.
+function make_camera(
+  pos: Point3<World>,
+  target: Point3<World>,
+  focal: f64,
+  cx: f64,
+  cy: f64
+): Camera {
+  const fwd: Vec3<World> = unit3(target - pos);
+  const right: Vec3<World> = unit3(cross(Vec3<World> { x: 0.0, y: 1.0, z: 0.0 }, fwd));
+  const up: Vec3<World> = cross(fwd, right);
+  return Camera {
+    pos: pos,
+    fwd: fwd,
+    right: right,
+    up: up,
+    focal: focal,
+    cx: cx,
+    cy: cy,
+  };
+}
+
+function depth(cam: Camera, p: Point3<World>): f64 {
+  return dot(p - cam.pos, cam.fwd);
+}
+
+function project(cam: Camera, p: Point3<World>): Point2<Screen> {
+  const rel: Vec3<World> = p - cam.pos;
+  const dz: f64 = max(0.25, dot(rel, cam.fwd));
+  const rx: f64 = dot(rel, cam.right);
+  const ry: f64 = dot(rel, cam.up);
+  return Point2<Screen> {
+    x: cam.cx + (rx / dz) * cam.focal,
+    y: cam.cy - (ry / dz) * cam.focal,
+  };
+}
+
+function horizon_y(cam: Camera): f64 {
+  const horiz: Vec3<World> = unit3(Vec3<World> { x: cam.fwd.x, y: 0.0, z: cam.fwd.z });
+  const dz: f64 = max(0.05, dot(horiz, cam.fwd));
+  const ry: f64 = dot(horiz, cam.up);
+  return cam.cy - (ry / dz) * cam.focal;
+}
+
+function px_scale(cam: Camera, p: Point3<World>, meters: f64): f64 {
+  return (meters / max(0.5, depth(cam, p))) * cam.focal;
+}
+
+function faces_cam(cam: Camera, center: Point3<World>, normal: Vec3<World>): i64 {
+  return dot(normal, cam.pos - center) > 0.02 ? 1 : 0;
+}
+
+// --- 3D Two-bone IK & Robot Walk ---
+function two_bone(
+  root: Point3<World>,
+  end: Point3<World>,
+  l1: f64,
+  l2: f64,
+  hint: Vec3<World>
+): Point3<World> {
+  const v: Vec3<World> = end - root;
+  const d: f64 = v.length;
+  ensure d <= l1 + l2 + 0.0005 else "limb end past reach";
+  ensure d >= abs(l1 - l2) - 0.0005 else "limb end inside inner reach";
+  const ds: f64 = max(d, 0.001);
+  const dc: f64 = min(ds, l1 + l2 - 0.0001);
+  const a: f64 = (dc * dc + l1 * l1 - l2 * l2) / (2.0 * dc);
+  const h: f64 = sqrt(max(0.0, l1 * l1 - a * a));
+  const n: Vec3<World> = v / ds;
+  const q: Vec3<World> = hint - n * dot(hint, n);
+  const ql: f64 = q.length;
+  const p: Vec3<World> = ql > 0.000001 ? q / ql : unit3(cross(n, Vec3<World> { x: 0.0, y: 1.0, z: 0.0 }));
+  return root + n * a + p * h;
+}
+
+function clamp_reach(root: Point3<World>, target: Point3<World>, max_d: f64): Point3<World> {
+  const v: Vec3<World> = target - root;
+  const d: f64 = v.length;
+  if (d <= max_d) {
+    return target;
+  }
+  return root + (v / d) * max_d;
+}
+
+function walk_foot(along: f64, stride: f64, lift_max: f64, offset: f64): FootStep {
+  const c: f64 = xmas_math.frac01(along / (2.0 * stride) + offset);
+  if (c < 0.5) {
+    return FootStep { dx: stride * 0.5 - (c / 0.5) * stride, lift: 0.0 };
+  }
+  const u: f64 = (c - 0.5) / 0.5;
+  return FootStep {
+    dx: -stride * 0.5 + xmas_math.smooth(u) * stride,
+    lift: sin(u * PI) * lift_max,
+  };
+}
+
+// --- Shared 3D Drawing Primitives ---
+function draw_seg(cam: Camera, a: Point3<World>, b: Point3<World>, color: string, width: f64): void {
+  const pa: Point2<Screen> = project(cam, a);
+  const pb: Point2<Screen> = project(cam, b);
+  stroke(color, width);
+  line(pa.x, pa.y, pb.x, pb.y);
+}
+
+function draw_limb(
+  cam: Camera,
+  a: Point3<World>,
+  b: Point3<World>,
+  meters_r: f64,
+  fill_col: string,
+  trim_col: string,
+  outlined: i64
+): void {
+  const pa: Point2<Screen> = project(cam, a);
+  const pb: Point2<Screen> = project(cam, b);
+  const w: f64 = max(3.0, px_scale(cam, lerp_pt3(a, b, 0.5), meters_r * 2.0));
+  if (outlined == 1) {
+    stroke(trim_col, w + 2.2);
+    line(pa.x, pa.y, pb.x, pb.y);
+  }
+  stroke(fill_col, w);
+  line(pa.x, pa.y, pb.x, pb.y);
+}
+
+function draw_disc(p: Point2<Screen>, r: f64, fill_col: string, rim_col: string, rim: f64): void {
+  fill(rim_col);
+  circle(p.x, p.y, r + rim);
+  fill(fill_col);
+  circle(p.x, p.y, r);
+}
+
+function draw_quad(
+  cam: Camera,
+  a: Point3<World>,
+  b: Point3<World>,
+  c: Point3<World>,
+  d: Point3<World>,
+  fill_col: string
+): void {
+  const pa: Point2<Screen> = project(cam, a);
+  const pb: Point2<Screen> = project(cam, b);
+  const pc: Point2<Screen> = project(cam, c);
+  const pd: Point2<Screen> = project(cam, d);
+  const xs: f64[] = [pa.x, pb.x, pc.x, pd.x];
+  const ys: f64[] = [pa.y, pb.y, pc.y, pd.y];
+  fill(fill_col);
+  polygon(xs, ys);
+}
+
+function draw_sky_and_snow(
+  cam: Camera,
+  sky_col: string,
+  snow_col: string,
+  horizon_col: string
+): void {
+  background(sky_col);
+  const hy: f64 = horizon_y(cam);
+  const xs: f64[] = [0.0, 400.0, 400.0, 0.0];
+  const ys: f64[] = [hy, hy, 400.0, 400.0];
+  fill(snow_col);
+  polygon(xs, ys);
+  if (horizon_col != "") {
+    stroke(horizon_col, 1.4);
+    line(0.0, hy, 400.0, hy);
+  }
+}
+
+// 6-face back-face-culled oriented 3D box (includes bottom `-up_n` for leaning actors).
+function draw_box(
+  cam: Camera,
+  c000: Point3<World>,
+  c100: Point3<World>,
+  c110: Point3<World>,
+  c010: Point3<World>,
+  c001: Point3<World>,
+  c101: Point3<World>,
+  c111: Point3<World>,
+  c011: Point3<World>,
+  fwd_n: Vec3<World>,
+  up_n: Vec3<World>,
+  rgt_n: Vec3<World>,
+  front_col: string,
+  left_col: string,
+  right_col: string,
+  top_col: string,
+  dark_col: string
+): void {
+  if (faces_cam(cam, lerp_pt3(c000, c101, 0.5), -up_n) == 1) {
+    draw_quad(cam, c000, c100, c101, c001, dark_col);
+  }
+  if (faces_cam(cam, lerp_pt3(c000, c011, 0.5), -fwd_n) == 1) {
+    draw_quad(cam, c000, c001, c011, c010, dark_col);
+  }
+  if (faces_cam(cam, lerp_pt3(c001, c111, 0.5), rgt_n) == 1) {
+    draw_quad(cam, c001, c101, c111, c011, right_col);
+  }
+  if (faces_cam(cam, lerp_pt3(c000, c110, 0.5), -rgt_n) == 1) {
+    draw_quad(cam, c000, c100, c110, c010, left_col);
+  }
+  if (faces_cam(cam, lerp_pt3(c100, c111, 0.5), fwd_n) == 1) {
+    draw_quad(cam, c100, c101, c111, c110, front_col);
+  }
+  if (faces_cam(cam, lerp_pt3(c010, c111, 0.5), up_n) == 1) {
+    draw_quad(cam, c010, c110, c111, c011, top_col);
+  }
+}
+
+// --- Shared 3D Robot Torso, Head & Shoulder Socket Helpers ---
+function torso_pt(
+  hips: Point3<World>,
+  t_fwd: Vec3<World>,
+  t_up: Vec3<World>,
+  rgt: Vec3<World>,
+  dims: RobotDims,
+  f: f64,
+  u: f64,
+  s: f64
+): Point3<World> {
+  return hips + t_fwd * f + t_up * (u - dims.torso_drop) + rgt * s;
+}
+
+function head_pt(
+  neck: Point3<World>,
+  h_fwd: Vec3<World>,
+  h_up: Vec3<World>,
+  rgt: Vec3<World>,
+  dims: RobotDims,
+  f: f64,
+  u: f64,
+  s: f64
+): Point3<World> {
+  const base: Point3<World> = neck + h_up * dims.neck_h;
+  return base + h_fwd * f + h_up * u + rgt * s;
+}
+
+function draw_torso_box(
+  cam: Camera,
+  dims: RobotDims,
+  pal: RobotPalette,
+  hips: Point3<World>,
+  t_fwd: Vec3<World>,
+  t_up: Vec3<World>,
+  rgt: Vec3<World>,
+  near_left: i64
+): void {
+  const th: f64 = dims.torso_h + dims.torso_drop;
+  const hd: f64 = dims.torso_hd;
+  const hw: f64 = dims.torso_hw;
+  draw_box(
+    cam,
+    torso_pt(hips, t_fwd, t_up, rgt, dims, -hd, 0.0, -hw),
+    torso_pt(hips, t_fwd, t_up, rgt, dims, hd, 0.0, -hw),
+    torso_pt(hips, t_fwd, t_up, rgt, dims, hd, th, -hw),
+    torso_pt(hips, t_fwd, t_up, rgt, dims, -hd, th, -hw),
+    torso_pt(hips, t_fwd, t_up, rgt, dims, -hd, 0.0, hw),
+    torso_pt(hips, t_fwd, t_up, rgt, dims, hd, 0.0, hw),
+    torso_pt(hips, t_fwd, t_up, rgt, dims, hd, th, hw),
+    torso_pt(hips, t_fwd, t_up, rgt, dims, -hd, th, hw),
+    t_fwd,
+    t_up,
+    rgt,
+    pal.front_torso,
+    near_left == 1 ? pal.side_torso : pal.dark,
+    near_left == 1 ? pal.dark : pal.side_torso,
+    pal.top,
+    pal.dark
+  );
+}
+
+function draw_head_box(
+  cam: Camera,
+  dims: RobotDims,
+  pal: RobotPalette,
+  neck: Point3<World>,
+  h_fwd: Vec3<World>,
+  h_up: Vec3<World>,
+  rgt: Vec3<World>,
+  neck_r: f64,
+  near_left: i64
+): void {
+  const hh: f64 = dims.head_h;
+  const hd: f64 = dims.head_hd;
+  const hw: f64 = dims.head_hw;
+  draw_limb(cam, neck, neck + h_up * (dims.neck_h + 0.02), neck_r, pal.trim, pal.trim, 0);
+  draw_box(
+    cam,
+    head_pt(neck, h_fwd, h_up, rgt, dims, -hd, 0.0, -hw),
+    head_pt(neck, h_fwd, h_up, rgt, dims, hd, 0.0, -hw),
+    head_pt(neck, h_fwd, h_up, rgt, dims, hd, hh, -hw),
+    head_pt(neck, h_fwd, h_up, rgt, dims, -hd, hh, -hw),
+    head_pt(neck, h_fwd, h_up, rgt, dims, -hd, 0.0, hw),
+    head_pt(neck, h_fwd, h_up, rgt, dims, hd, 0.0, hw),
+    head_pt(neck, h_fwd, h_up, rgt, dims, hd, hh, hw),
+    head_pt(neck, h_fwd, h_up, rgt, dims, -hd, hh, hw),
+    h_fwd,
+    h_up,
+    rgt,
+    pal.front_head,
+    near_left == 1 ? pal.paint : pal.dark,
+    near_left == 1 ? pal.dark : pal.paint,
+    pal.top,
+    pal.dark
+  );
+  const ant0: Point3<World> = head_pt(neck, h_fwd, h_up, rgt, dims, -0.02, hh, 0.0);
+  const ant1: Point3<World> = head_pt(neck, h_fwd, h_up, rgt, dims, -0.035, hh + dims.ant_h, 0.0);
+  draw_seg(cam, ant0, ant1, pal.trim, 1.7);
+  draw_disc(project(cam, ant1), 2.6, "#f2c230", pal.trim, 0.85);
+}
+
+function draw_shoulder_socket(
+  cam: Camera,
+  hips: Point3<World>,
+  t_fwd: Vec3<World>,
+  t_up: Vec3<World>,
+  rgt: Vec3<World>,
+  dims: RobotDims,
+  side: f64,
+  shoulder: Point3<World>,
+  radius_m: f64,
+  trim_col: string,
+  with_cap: i64
+): void {
+  const wall: Point3<World> = torso_pt(
+    hips,
+    t_fwd,
+    t_up,
+    rgt,
+    dims,
+    0.0,
+    dims.sh_up + dims.torso_drop,
+    side * dims.torso_hw
+  );
+  draw_limb(cam, wall, shoulder, radius_m, trim_col, trim_col, 0);
+  if (with_cap == 1) {
+    const sp: Point2<Screen> = project(cam, shoulder);
+    fill(trim_col);
+    circle(sp.x, sp.y, max(3.6, px_scale(cam, shoulder, radius_m * 1.08)));
+  }
+}
