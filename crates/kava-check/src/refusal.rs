@@ -118,6 +118,7 @@ pub enum Refusal {
     ArrayOutsideTopLevel { at: Position },
     LocalArrayInRecursiveFunc { name: String, at: Position },
     DuplicateImport { module: String, at: Position },
+    RedundantImportAlias { name: String, at: Position },
     ModuleNotFound { module: String, at: Position },
     AmbiguousModule { module: String, direct: String, modules_dir: String, at: Position },
     ImportCycle { chain: String, at: Position },
@@ -526,6 +527,10 @@ impl Refusal {
             ),
             Refusal::DuplicateImport { module, at } => format!(
                 "kava: refused: module `{module}` is already imported (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::RedundantImportAlias { name, at } => format!(
+                "kava: refused: redundant alias `as {name}` matches the original name (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::ModuleNotFound { module, at } => format!(

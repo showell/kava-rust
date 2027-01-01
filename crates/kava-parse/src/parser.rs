@@ -4,7 +4,7 @@ use kava_lex::{Kind, Position, Punctuation, Token, Tokens};
 use kava_vocab::MAX_STMT_NESTING;
 
 use crate::ast::{
-    AffineKind, Expr, FuncDef, ImportDecl, MatchArm, Param, Program, Refusal, ReturnType, Stmt,
+    AffineKind, Expr, FuncDef, ImportKind, MatchArm, Param, Program, Refusal, ReturnType, Stmt,
     TopItem, TypeName, TypeSpec,
 };
 
@@ -774,35 +774,6 @@ impl<'a> Parser<'a> {
             }),
         }
     }
-
-    fn parse_import(&mut self) -> Result<ImportDecl, Refusal> {
-        let at = self.current_at();
-        self.expect_kind(Kind::Import, "`import`")?;
-        let (module, module_at) = self.expect_name("a module name")?;
-        if !is_valid_module_name(&module) {
-            return Err(Refusal::InvalidModuleName {
-                name: module,
-                at: module_at,
-            });
-        }
-        self.expect_punct(Punctuation::Semicolon, "`;`")?;
-        Ok(ImportDecl {
-            module,
-            module_at,
-            at,
-        })
-    }
-}
-
-fn is_valid_module_name(name: &str) -> bool {
-    let bytes = name.as_bytes();
-    let Some(&first) = bytes.first() else {
-        return false;
-    };
-    first.is_ascii_lowercase()
-        && bytes[1..]
-            .iter()
-            .all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 pub(crate) fn run(tokens: &Tokens) -> Result<Program, Refusal> {
@@ -817,7 +788,10 @@ pub(crate) fn run(tokens: &Tokens) -> Result<Program, Refusal> {
     let mut imports = Vec::new();
     while matches!(parser.peek(), Some(Token { kind: Kind::Import, .. })) {
         let decl = parser.parse_import()?;
-        parser.imported_modules.insert(decl.module.clone());
+        if let ImportKind::Module { alias } = &decl.kind {
+            let ns = alias.as_ref().map_or(&decl.module, |(a, _)| a);
+            parser.imported_modules.insert(ns.clone());
+        }
         imports.push(decl);
     }
     let mut items = Vec::new();

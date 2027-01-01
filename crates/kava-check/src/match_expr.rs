@@ -18,7 +18,7 @@ pub(crate) fn resolve_match_arm_enum(
     match module {
         Some((mod_name, mod_at)) => {
             let exports = env.lookup_module(mod_name, *mod_at)?;
-            exports.check_access(mod_name, enum_name, enum_at)?;
+            exports.check_access(enum_name, enum_at)?;
             match exports.enums.get(enum_name).copied() {
                 Some(id) => Ok(id),
                 None if exports.records.contains_key(enum_name)
@@ -32,11 +32,7 @@ pub(crate) fn resolve_match_arm_enum(
                         at: enum_at,
                     })
                 }
-                None => Err(Refusal::UnknownModuleMember {
-                    module: mod_name.clone(),
-                    member: enum_name.to_owned(),
-                    at: enum_at,
-                }),
+                None => Err(exports.unknown_member(enum_name, enum_at)),
             }
         }
         None => match env.enums.get(enum_name).copied() {
@@ -45,7 +41,8 @@ pub(crate) fn resolve_match_arm_enum(
                 || env.spaces.contains_key(enum_name)
                 || env.funcs.contains_key(enum_name)
                 || env.lookup_var_ty(enum_name).is_some()
-                || env.arrays.contains_key(enum_name) =>
+                || env.arrays.contains_key(enum_name)
+                || env.modules.contains_key(enum_name) =>
             {
                 Err(Refusal::NotAnEnum {
                     name: enum_name.to_owned(),

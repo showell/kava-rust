@@ -67,9 +67,23 @@ pub enum TypeName {
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
+pub struct ImportItem {
+    pub name: String,
+    pub name_at: Position,
+    pub alias: Option<(String, Position)>,
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
+pub enum ImportKind {
+    Module { alias: Option<(String, Position)> },
+    Items(Vec<ImportItem>),
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
 pub struct ImportDecl {
     pub module: String,
     pub module_at: Position,
+    pub kind: ImportKind,
     pub at: Position,
 }
 
@@ -393,6 +407,7 @@ pub enum Refusal {
     TooDeeplyNested { at: Position },
     ImportNotAtTop { at: Position },
     InvalidModuleName { name: String, at: Position },
+    EmptyImportList { at: Position },
 }
 
 impl Refusal {
@@ -460,6 +475,10 @@ impl Refusal {
             ),
             Refusal::InvalidModuleName { name, at } => format!(
                 "kava: refused: invalid module name `{name}`; use lowercase letters, digits, and `_` starting with a letter (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::EmptyImportList { at } => format!(
+                "kava: refused: selective import list must name at least one symbol (line {}, column {})\n",
                 at.line, at.column
             ),
         }

@@ -39,7 +39,7 @@ impl CheckCtx<'_> {
                 });
             }
         };
-        exports.check_access(mod_name, name, name_at)?;
+        exports.check_access(name, name_at)?;
         let sig = match exports.funcs.get(name) {
             Some(sig) => sig,
             None if exports.vars.contains_key(name)
@@ -54,11 +54,7 @@ impl CheckCtx<'_> {
                 });
             }
             None => {
-                return Err(Refusal::UnknownModuleMember {
-                    module: mod_name.to_owned(),
-                    member: name.to_owned(),
-                    at: name_at,
-                });
+                return Err(exports.unknown_member(name, name_at));
             }
         };
         let qname = format!("{mod_name}.{name}");

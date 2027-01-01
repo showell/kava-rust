@@ -1,0 +1,13 @@
+import xmas_math { clamp, smooth, lerp as mix };
+import affine_geom as ag;
+import affine_geom { World, Truck, truck_to_world as to_w };
+
+const t: f64 = smooth(clamp(0.5, 0.0, 1.0));
+const local_pt: Point3<Truck> = Point3<Truck> { x: mix(1.0, 3.0, t), y: 2.0, z: 4.0 };
+const shifted: Point3<World> = to_w(local_pt, Vec3<World> { x: 10.0, y: 0.0, z: -1.0 });
+const orig: Point3<World> = ag.WORLD_ORIGIN;
+const as: f64 = (shifted - orig).length;
+
+print_line(round_to_i64(shifted.x * 10.0));
+print_line(round_to_i64(shifted.z * 10.0));
+print_line(round_to_i64(as * 100.0));

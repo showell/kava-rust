@@ -1,7 +1,8 @@
 use kava_lex::{Kind, Punctuation, Token};
 
 use crate::ast::{
-    EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, Refusal, SpaceAxes, SpaceDef,
+    EnumDef, EnumVariantDef, ImportDecl, ImportItem, ImportKind, RecordDef, RecordFieldDef,
+    Refusal, SpaceAxes, SpaceDef,
 };
 use crate::parser::Parser;
 
@@ -213,4 +214,105 @@ impl<'a> Parser<'a> {
             axes,
         })
     }
+
+    fn is_contextual_as(&self) -> bool {
+        matches!(self.peek(), Some(Token { kind: Kind::Name(s), .. }) if s == "as")
+    }
+
+    pub(crate) fn parse_import(&mut self) -> Result<ImportDecl, Refusal> {
+        let at = self.current_at();
+        self.expect_kind(Kind::Import, "`import`")?;
+        let (module, module_at) = self.expect_name("a module name")?;
+        if !is_valid_module_name(&module) {
+            return Err(Refusal::InvalidModuleName {
+                name: module,
+                at: module_at,
+            });
+        }
+        let kind = if self.is_contextual_as() {
+            self.pos += 1;
+            let (alias, alias_at) = self.expect_name("a module alias")?;
+            if !is_valid_module_name(&alias) {
+                return Err(Refusal::InvalidModuleName {
+                    name: alias,
+                    at: alias_at,
+                });
+            }
+            ImportKind::Module {
+                alias: Some((alias, alias_at)),
+            }
+        } else if matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::OpenBrace),
+                ..
+            })
+        ) {
+            self.pos += 1;
+            let mut items = Vec::new();
+            while !matches!(
+                self.peek(),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::CloseBrace),
+                    ..
+                })
+            ) {
+                if self.peek().is_none() {
+                    return Err(Refusal::Expected {
+                        expected: "`}`",
+                        at: self.end_at,
+                    });
+                }
+                let (name, name_at) = self.expect_name("an imported symbol name")?;
+                let alias = if self.is_contextual_as() {
+                    self.pos += 1;
+                    Some(self.expect_name("an alias name")?)
+                } else {
+                    None
+                };
+                items.push(ImportItem {
+                    name,
+                    name_at,
+                    alias,
+                });
+                if matches!(
+                    self.peek(),
+                    Some(Token {
+                        kind: Kind::Punctuation(Punctuation::Comma),
+                        ..
+                    })
+                ) {
+                    self.pos += 1;
+                } else {
+                    break;
+                }
+            }
+            let close_at = self.current_at();
+            self.expect_punct(Punctuation::CloseBrace, "`}`")?;
+            if items.is_empty() {
+                return Err(Refusal::EmptyImportList { at: close_at });
+            }
+            ImportKind::Items(items)
+        } else {
+            ImportKind::Module { alias: None }
+        };
+        self.expect_punct(Punctuation::Semicolon, "`;`")?;
+        Ok(ImportDecl {
+            module,
+            module_at,
+            kind,
+            at,
+        })
+    }
+}
+
+fn is_valid_module_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    let Some(&first) = bytes.first() else {
+        return false;
+    };
+    first.is_ascii_lowercase()
+        && bytes[1..]
+            .iter()
+            .all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }

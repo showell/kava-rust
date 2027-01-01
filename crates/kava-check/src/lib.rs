@@ -571,5 +571,117 @@ match (m) {
             check_with(b"const xs: i64[] = [];\nxs.append(1);\n", &[]),
             Err(Refusal::UnknownMember { base, member, .. }) if base == "xs" && member == "append"
         ));
+
+        // Aliased & selective imports: funcs, records, enums, spaces, const vars, readonly arrays,
+        // non-transitivity, privacy, duplicates, and module-name hiding.
+        let geo_mod: &[u8] = b"\
+space World;
+record Box { w: f64 }
+enum Kind { Solid, Hollow(f64) }
+const UNIT: f64 = 1.0;
+const TABLE: f64[] = [2.0, 4.0];
+const _PRIV: f64 = 9.0;
+function mk(x: f64): Point3<World> { return Point3<World> { x: x, y: UNIT, z: 0.0 }; }
+";
+        let reexp_mod: &[u8] = b"\
+import geo { UNIT, World, mk };
+function bumped(): Point3<World> { return mk(UNIT); }
+";
+        assert!(check_with(
+            b"\
+import geo as g;
+import geo { World, Box as B, Kind, UNIT as U, TABLE, mk };
+const p: Point3<World> = mk(U + g.UNIT);
+const b: B = B { w: TABLE[1] };
+const k: Kind = Kind.Hollow(b.w);
+const as: f64 = p.x;
+match (k) {
+  Kind.Solid => { print_line(as); }
+  Kind.Hollow(v) => { print_line(v + g.mk(1.0).x); }
+}
+",
+            &[("geo", geo_mod)],
+        )
+        .is_ok());
+        // Aliased module hides original module name.
+        assert!(matches!(
+            check_with(b"import geo as g;\nprint_line(geo.UNIT);\n", &[("geo", geo_mod)]),
+            Err(Refusal::UnknownName { name, .. }) if name == "geo"
+        ));
+        // Selective import does not bind module namespace.
+        assert!(matches!(
+            check_with(b"import geo { UNIT };\nprint_line(geo.UNIT);\n", &[("geo", geo_mod)]),
+            Err(Refusal::UnknownName { name, .. }) if name == "geo"
+        ));
+        // Selective imports are NOT transitively re-exported.
+        assert!(matches!(
+            check_with(
+                b"import reexp;\nprint_line(reexp.UNIT);\n",
+                &[("geo", geo_mod), ("reexp", reexp_mod)],
+            ),
+            Err(Refusal::UnknownModuleMember { module, member, .. }) if module == "reexp" && member == "UNIT"
+        ));
+        // Selective import respects privacy, readonly arrays, and duplicate/reserved collisions.
+        assert!(matches!(
+            check_with(b"import geo { _PRIV };\nprint_line(1);\n", &[("geo", geo_mod)]),
+            Err(Refusal::PrivateSymbol { member, .. }) if member == "_PRIV"
+        ));
+        assert!(matches!(
+            check_with(b"import geo { TABLE };\nTABLE.push(1.0);\n", &[("geo", geo_mod)]),
+            Err(Refusal::MutateReadonlyArray { name, .. }) if name == "TABLE"
+        ));
+        assert!(matches!(
+            check_with(b"import geo { UNIT, UNIT };\nprint_line(UNIT);\n", &[("geo", geo_mod)]),
+            Err(Refusal::DuplicateName { name, .. }) if name == "UNIT"
+        ));
+        assert!(matches!(
+            check_with(b"import geo as g;\nimport geo { UNIT as g };\nprint_line(1);\n", &[("geo", geo_mod)]),
+            Err(Refusal::DuplicateName { name, .. }) if name == "g"
+        ));
+        assert!(matches!(
+            check_with(b"import geo { UNIT as sin };\nprint_line(1);\n", &[("geo", geo_mod)]),
+            Err(Refusal::DuplicateName { name, .. }) if name == "sin"
+        ));
+        // Alias diagnostics report canonical owning module name, not the alias.
+        assert!(matches!(
+            check_with(b"import geo as g;\nprint_line(g._PRIV);\n", &[("geo", geo_mod)]),
+            Err(Refusal::PrivateSymbol { module, member, .. }) if module == "geo" && member == "_PRIV"
+        ));
+        assert!(matches!(
+            check_with(b"import geo as g;\nprint_line(g.MISSING);\n", &[("geo", geo_mod)]),
+            Err(Refusal::UnknownModuleMember { module, member, .. }) if module == "geo" && member == "MISSING"
+        ));
+        // Redundant self-aliases refused.
+        assert!(matches!(
+            check_with(b"import geo as geo;\nprint_line(1);\n", &[("geo", geo_mod)]),
+            Err(Refusal::RedundantImportAlias { name, .. }) if name == "geo"
+        ));
+        assert!(matches!(
+            check_with(b"import geo { UNIT as UNIT };\nprint_line(1);\n", &[("geo", geo_mod)]),
+            Err(Refusal::RedundantImportAlias { name, .. }) if name == "UNIT"
+        ));
+        // Duplicate module import (bare + aliased), private alias, passing readonly array, match-expr module misuse.
+        assert!(matches!(
+            check_with(b"import geo;\nimport geo as g;\nprint_line(1);\n", &[("geo", geo_mod)]),
+            Err(Refusal::DuplicateImport { module, .. }) if module == "geo"
+        ));
+        assert!(matches!(
+            check_with(b"import geo { _PRIV as P };\nprint_line(1);\n", &[("geo", geo_mod)]),
+            Err(Refusal::PrivateSymbol { module, member, .. }) if module == "geo" && member == "_PRIV"
+        ));
+        assert!(matches!(
+            check_with(
+                b"import geo { TABLE };\nfunction f(xs: f64[]): f64 { return xs[0]; }\nprint_line(f(TABLE));\n",
+                &[("geo", geo_mod)],
+            ),
+            Err(Refusal::PassReadonlyArray { name, .. }) if name == "TABLE"
+        ));
+        assert!(matches!(
+            check_with(
+                b"import geo as g;\nconst k: g.Kind = g.Kind.Solid;\nprint_line(match (k) { g.Solid => 1 });\n",
+                &[("geo", geo_mod)],
+            ),
+            Err(Refusal::NotAnEnum { name, .. }) if name == "g"
+        ));
     }
 }

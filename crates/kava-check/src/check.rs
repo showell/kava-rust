@@ -261,7 +261,11 @@ impl SharedTables {
 
 pub(crate) struct UnitBase<'a> {
     pub(crate) funcs: &'a BTreeMap<String, FuncSig>,
+    pub(crate) enums: &'a BTreeMap<String, EnumId>,
+    pub(crate) records: &'a BTreeMap<String, RecordId>,
+    pub(crate) spaces: &'a BTreeMap<String, SpaceId>,
     pub(crate) vars: &'a BTreeMap<String, VarInfo>,
+    pub(crate) arrays: &'a BTreeMap<String, ArrayInfo>,
     pub(crate) modules: &'a BTreeMap<String, ModuleExports>,
     pub(crate) current_module: Option<&'a str>,
     pub(crate) allow_lib_public: bool,
@@ -281,12 +285,12 @@ pub(crate) fn check_unit(
     tables: &mut SharedTables,
     base: UnitBase<'_>,
 ) -> Result<CheckedUnit, Refusal> {
-    let mut enum_names: BTreeMap<String, EnumId> = BTreeMap::new();
-    let mut record_names: BTreeMap<String, RecordId> = BTreeMap::new();
-    let mut space_names: BTreeMap<String, SpaceId> = BTreeMap::new();
+    let mut enum_names: BTreeMap<String, EnumId> = base.enums.clone();
+    let mut record_names: BTreeMap<String, RecordId> = base.records.clone();
+    let mut space_names: BTreeMap<String, SpaceId> = base.spaces.clone();
     let mut func_names: BTreeMap<String, FuncSig> = base.funcs.clone();
     let mut global_vars: BTreeMap<String, VarInfo> = base.vars.clone();
-    let mut global_arrays: BTreeMap<String, ArrayInfo> = BTreeMap::new();
+    let mut global_arrays: BTreeMap<String, ArrayInfo> = base.arrays.clone();
     let mut global_tracker = LetTracker::new();
     let is_lib = base.allow_lib_public;
 

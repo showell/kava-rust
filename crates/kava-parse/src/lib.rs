@@ -6,9 +6,9 @@ mod expr;
 mod parser;
 
 pub use ast::{
-    AffineKind, EnumDef, EnumVariantDef, Expr, FuncDef, ImportDecl, MatchArm, MatchExprArm, Param,
-    Program, RecordDef, RecordFieldDef, Refusal, ReturnType, SpaceAxes, SpaceDef, Stmt, TopItem,
-    TypeName, TypeSpec,
+    AffineKind, EnumDef, EnumVariantDef, Expr, FuncDef, ImportDecl, ImportItem, ImportKind,
+    MatchArm, MatchExprArm, Param, Program, RecordDef, RecordFieldDef, Refusal, ReturnType,
+    SpaceAxes, SpaceDef, Stmt, TopItem, TypeName, TypeSpec,
 };
 use kava_lex::Tokens;
 
@@ -189,6 +189,30 @@ match (f) {
         assert!(matches!(
             run(&kava_lex::run(b"import _priv;\n").unwrap()),
             Err(Refusal::InvalidModuleName { name, .. }) if name == "_priv"
+        ));
+
+        // Aliased & selective imports, plus contextual `as` still usable as a variable name.
+        let aliased = run(&kava_lex::run(
+            b"import vec as v;\nimport vec { Vec2, EPS as E, };\nconst as: i64 = 3;\nprint_line(as);\n",
+        )
+        .unwrap())
+        .unwrap();
+        assert_eq!(aliased.imports.len(), 2);
+        assert!(matches!(
+            &aliased.imports[0].kind,
+            ImportKind::Module { alias: Some((a, _)) } if a == "v"
+        ));
+        assert!(matches!(
+            &aliased.imports[1].kind,
+            ImportKind::Items(items) if items.len() == 2 && items[1].alias.as_ref().is_some_and(|(a, _)| a == "E")
+        ));
+        assert!(matches!(
+            run(&kava_lex::run(b"import vec {};\n").unwrap()),
+            Err(Refusal::EmptyImportList { .. })
+        ));
+        assert!(matches!(
+            run(&kava_lex::run(b"import vec as Bad;\n").unwrap()),
+            Err(Refusal::InvalidModuleName { name, .. }) if name == "Bad"
         ));
     }
 }

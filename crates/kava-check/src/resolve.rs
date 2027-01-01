@@ -48,7 +48,7 @@ pub(crate) fn resolve_record(
             }),
         Some((mod_name, mod_at)) => {
             let exports = env.lookup_module(mod_name, *mod_at)?;
-            exports.check_access(mod_name, name, name_at)?;
+            exports.check_access(name, name_at)?;
             if let Some(&id) = exports.records.get(name) {
                 Ok(id)
             } else if exports.enums.contains_key(name)
@@ -62,11 +62,7 @@ pub(crate) fn resolve_record(
                     at: name_at,
                 })
             } else {
-                Err(Refusal::UnknownModuleMember {
-                    module: mod_name.clone(),
-                    member: name.to_owned(),
-                    at: name_at,
-                })
+                Err(exports.unknown_member(name, name_at))
             }
         }
     }
@@ -82,7 +78,7 @@ pub(crate) fn resolve_variant_call<'a>(
 ) -> Result<ResolvedVariantCall<'a>, Refusal> {
     if let Some((mod_name, mod_at)) = module {
         let exports = env.lookup_module(mod_name, *mod_at)?;
-        exports.check_access(mod_name, enum_name, enum_at)?;
+        exports.check_access(enum_name, enum_at)?;
         if let Some(&enum_id) = exports.enums.get(enum_name) {
             return Ok(ResolvedVariantCall::EnumVariant(enum_id));
         }
@@ -97,14 +93,10 @@ pub(crate) fn resolve_variant_call<'a>(
                 at: enum_at,
             });
         }
-        return Err(Refusal::UnknownModuleMember {
-            module: mod_name.clone(),
-            member: enum_name.to_owned(),
-            at: enum_at,
-        });
+        return Err(exports.unknown_member(enum_name, enum_at));
     }
     if let Some(exports) = env.modules.get(enum_name) {
-        exports.check_access(enum_name, variant, variant_at)?;
+        exports.check_access(variant, variant_at)?;
         if let Some(sig) = exports.funcs.get(variant) {
             return Ok(ResolvedVariantCall::ModuleFunc {
                 module: enum_name.to_owned(),
@@ -123,11 +115,7 @@ pub(crate) fn resolve_variant_call<'a>(
                 at: variant_at,
             });
         }
-        return Err(Refusal::UnknownModuleMember {
-            module: enum_name.to_owned(),
-            member: variant.to_owned(),
-            at: variant_at,
-        });
+        return Err(exports.unknown_member(variant, variant_at));
     }
     if let Some(&enum_id) = env.enums.get(enum_name) {
         return Ok(ResolvedVariantCall::EnumVariant(enum_id));
@@ -248,7 +236,7 @@ pub(crate) fn resolve_field(
 ) -> Result<ResolvedField, Refusal> {
     if let parse::Expr::Name(name, base_at) = base {
         if let Some(exports) = env.modules.get(name) {
-            exports.check_access(name, member, member_at)?;
+            exports.check_access(member, member_at)?;
             if let Some(&info) = exports.vars.get(member) {
                 return Ok(ResolvedField::ModuleConst(info));
             }
@@ -282,11 +270,7 @@ pub(crate) fn resolve_field(
                     at: member_at,
                 });
             }
-            return Err(Refusal::UnknownModuleMember {
-                module: name.clone(),
-                member: member.to_owned(),
-                at: member_at,
-            });
+            return Err(exports.unknown_member(member, member_at));
         }
         if let Some(&enum_id) = env.enums.get(name) {
             let tag = env.lookup_variant(enum_id, member, member_at)?;
@@ -367,7 +351,7 @@ pub(crate) fn resolve_field(
     {
         if let parse::Expr::Name(mod_name, _) = inner_base.as_ref() {
             if let Some(exports) = env.modules.get(mod_name) {
-                exports.check_access(mod_name, enum_name, *enum_at)?;
+                exports.check_access(enum_name, *enum_at)?;
                 if let Some(&enum_id) = exports.enums.get(enum_name) {
                     let tag = env.lookup_variant(enum_id, member, member_at)?;
                     return Ok(ResolvedField::EnumVariant { enum_id, tag });

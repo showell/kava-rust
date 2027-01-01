@@ -66,6 +66,7 @@ impl Frame<'_> {
 
 #[derive(Clone, Default)]
 pub(crate) struct ModuleExports {
+    pub(crate) module_name: String,
     pub(crate) funcs: BTreeMap<String, FuncSig>,
     pub(crate) enums: BTreeMap<String, EnumId>,
     pub(crate) records: BTreeMap<String, RecordId>,
@@ -76,20 +77,23 @@ pub(crate) struct ModuleExports {
 }
 
 impl ModuleExports {
-    pub(crate) fn check_access(
-        &self,
-        module: &str,
-        member: &str,
-        at: Position,
-    ) -> Result<(), Refusal> {
+    pub(crate) fn check_access(&self, member: &str, at: Position) -> Result<(), Refusal> {
         if self.private_names.contains(member) {
             Err(Refusal::PrivateSymbol {
-                module: module.to_owned(),
+                module: self.module_name.clone(),
                 member: member.to_owned(),
                 at,
             })
         } else {
             Ok(())
+        }
+    }
+
+    pub(crate) fn unknown_member(&self, member: &str, at: Position) -> Refusal {
+        Refusal::UnknownModuleMember {
+            module: self.module_name.clone(),
+            member: member.to_owned(),
+            at,
         }
     }
 }
@@ -232,7 +236,7 @@ impl<'a> ExprEnv<'a> {
                 });
             }
         };
-        exports.check_access(module, name, at)?;
+        exports.check_access(name, at)?;
         if let Some(&info) = exports.arrays.get(name) {
             return Ok(info);
         }
@@ -247,11 +251,7 @@ impl<'a> ExprEnv<'a> {
                 at,
             });
         }
-        Err(Refusal::UnknownModuleMember {
-            module: module.to_owned(),
-            member: name.to_owned(),
-            at,
-        })
+        Err(exports.unknown_member(name, at))
     }
 
     pub(crate) fn enum_display_name(&self, id: EnumId) -> String {
@@ -327,7 +327,7 @@ impl<'a> ExprEnv<'a> {
             }
             Some((mod_name, mod_at)) => {
                 let exports = self.lookup_module(mod_name, *mod_at)?;
-                exports.check_access(mod_name, name, at)?;
+                exports.check_access(name, at)?;
                 if let Some(&id) = exports.spaces.get(name) {
                     Ok(id)
                 } else if exports.enums.contains_key(name)
@@ -341,11 +341,7 @@ impl<'a> ExprEnv<'a> {
                         at,
                     })
                 } else {
-                    Err(Refusal::UnknownModuleMember {
-                        module: mod_name.clone(),
-                        member: name.to_owned(),
-                        at,
-                    })
+                    Err(exports.unknown_member(name, at))
                 }
             }
         }
@@ -404,7 +400,7 @@ impl<'a> ExprEnv<'a> {
                 at,
             } => {
                 let exports = self.lookup_module(mod_name, *mod_at)?;
-                exports.check_access(mod_name, name, *at)?;
+                exports.check_access(name, *at)?;
                 if let Some(&id) = exports.enums.get(name) {
                     Ok(ValueType::Enum(id))
                 } else if let Some(&id) = exports.records.get(name) {
@@ -426,11 +422,7 @@ impl<'a> ExprEnv<'a> {
                         at: *at,
                     })
                 } else {
-                    Err(Refusal::UnknownModuleMember {
-                        module: mod_name.clone(),
-                        member: name.clone(),
-                        at: *at,
-                    })
+                    Err(exports.unknown_member(name, *at))
                 }
             }
             parse::TypeName::Affine {

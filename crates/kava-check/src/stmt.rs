@@ -314,7 +314,7 @@ impl CheckCtx<'_> {
             let arm_enum_id = match &arm.module {
                 Some((mod_name, mod_at)) => {
                     let exports = self.env().lookup_module(mod_name, *mod_at)?;
-                    exports.check_access(mod_name, &arm.enum_name, arm.enum_at)?;
+                    exports.check_access(&arm.enum_name, arm.enum_at)?;
                     match exports.enums.get(&arm.enum_name).copied() {
                         Some(id) => id,
                         None if exports.records.contains_key(&arm.enum_name)
@@ -329,11 +329,7 @@ impl CheckCtx<'_> {
                             });
                         }
                         None => {
-                            return Err(Refusal::UnknownModuleMember {
-                                module: mod_name.clone(),
-                                member: arm.enum_name.clone(),
-                                at: arm.enum_at,
-                            });
+                            return Err(exports.unknown_member(&arm.enum_name, arm.enum_at));
                         }
                     }
                 }

@@ -1,0 +1,2 @@
+import xmas_math {};
+print_line(1);
