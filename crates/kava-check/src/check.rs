@@ -3,191 +3,26 @@ use std::collections::{BTreeMap, BTreeSet};
 use kava_parse as parse;
 use kava_vocab::{IntegerType, PrimaryMap, ScalarType};
 
+use crate::call_scan::check_local_array_cycles;
 use crate::env::{
-    ensure_fresh_name, ArrayInfo, ExprEnv, Frame, FuncSig, ModuleExports, Mutability, ParamType,
+    ensure_fresh_name, ArrayInfo, ExprEnv, FuncSig, ModuleExports, Mutability, ParamType,
     SpaceRecords, VarInfo,
 };
+use crate::generics::{
+    validate_generic_func_def, validate_generic_record_def, GenericFuncDef, GenericFuncId,
+    GenericRecordDef, GenericRecordId, GenericScope,
+};
 use crate::ir::{
-    ArgExpr, ArrayExpr, ArrayGlobalId, ArrayParamId, ArrayRef, BoolExpr, CheckedProgram, EnumDef,
-    EnumId, EnumVariant, FuncDef, FuncId, GlobalId, LocalId, ParamSlot, RecordDef, RecordField,
-    RecordId, ScalarExpr, SpaceId, Stmt, ValueType, Var,
+    ArrayGlobalId, ArrayParamId, ArrayRef, CheckedProgram, EnumDef, EnumId, EnumVariant, FuncDef,
+    FuncId, GlobalId, LocalId, ParamSlot, RecordDef, RecordField, RecordId, SpaceId, Stmt,
+    ValueType, Var,
 };
 use crate::refusal::Refusal;
 use crate::stmt::{always_returns, CheckCtx, LetTracker};
 
-const MAX_AGGREGATE_LEAVES: usize = 64;
+pub(crate) const MAX_AGGREGATE_LEAVES: usize = 64;
 
-fn array_expr_calls_func(target: FuncId, expr: &ArrayExpr) -> bool {
-    match expr {
-        ArrayExpr::Ref(_) => false,
-        ArrayExpr::If {
-            cond,
-            then_arr,
-            else_arr,
-        } => {
-            bool_expr_calls_func(target, cond)
-                || array_expr_calls_func(target, then_arr)
-                || array_expr_calls_func(target, else_arr)
-        }
-    }
-}
-
-fn arg_expr_calls_func(target: FuncId, arg: &ArgExpr) -> bool {
-    match arg {
-        ArgExpr::Scalar(e) => scalar_expr_calls_func(target, e),
-        ArgExpr::Array(a) => array_expr_calls_func(target, a),
-    }
-}
-
-fn bool_expr_calls_func(target: FuncId, cond: &BoolExpr) -> bool {
-    match cond {
-        BoolExpr::Compare { left, right, .. } => {
-            scalar_expr_calls_func(target, left) || scalar_expr_calls_func(target, right)
-        }
-        BoolExpr::Not(inner) => bool_expr_calls_func(target, inner),
-        BoolExpr::And(l, r) | BoolExpr::Or(l, r) => {
-            bool_expr_calls_func(target, l) || bool_expr_calls_func(target, r)
-        }
-    }
-}
-
-fn scalar_expr_calls_func(target: FuncId, expr: &ScalarExpr) -> bool {
-    match expr {
-        ScalarExpr::Literal { .. }
-        | ScalarExpr::StringLiteral(_)
-        | ScalarExpr::Var { .. }
-        | ScalarExpr::MatchBind { .. }
-        | ScalarExpr::ArrayLen { .. } => false,
-        ScalarExpr::EnumVariant { payload, .. } => {
-            payload.iter().any(|e| scalar_expr_calls_func(target, e))
-        }
-        ScalarExpr::Binary { left, right, .. }
-        | ScalarExpr::F64Binary { left, right, .. }
-        | ScalarExpr::StringConcat { left, right }
-        | ScalarExpr::AffineBinary { left, right, .. }
-        | ScalarExpr::AffineDot { left, right }
-        | ScalarExpr::AffineCross { left, right, .. } => {
-            scalar_expr_calls_func(target, left) || scalar_expr_calls_func(target, right)
-        }
-        ScalarExpr::AffineScale { vec, scalar, .. } => {
-            scalar_expr_calls_func(target, vec) || scalar_expr_calls_func(target, scalar)
-        }
-        ScalarExpr::F64Negate(e)
-        | ScalarExpr::Sqrt(e)
-        | ScalarExpr::ToF64 { value: e, .. }
-        | ScalarExpr::RoundToI64 { value: e, .. }
-        | ScalarExpr::Widen { value: e, .. }
-        | ScalarExpr::ArrayGet { index: e, .. }
-        | ScalarExpr::StringLen(e)
-        | ScalarExpr::ToString { value: e, .. }
-        | ScalarExpr::FieldGet { base: e, .. }
-        | ScalarExpr::AffineNegate { inner: e, .. }
-        | ScalarExpr::AffineNorm { inner: e } => scalar_expr_calls_func(target, e),
-        ScalarExpr::If {
-            cond,
-            then_expr,
-            else_expr,
-            ..
-        } => {
-            bool_expr_calls_func(target, cond)
-                || scalar_expr_calls_func(target, then_expr)
-                || scalar_expr_calls_func(target, else_expr)
-        }
-        ScalarExpr::Call { func, args, .. } => {
-            *func == target || args.iter().any(|a| arg_expr_calls_func(target, a))
-        }
-        ScalarExpr::RecordLit { fields, .. } => {
-            fields.iter().any(|(_, e)| scalar_expr_calls_func(target, e))
-        }
-        ScalarExpr::RecordUpdate { base, updates, .. } => {
-            scalar_expr_calls_func(target, base)
-                || updates
-                    .iter()
-                    .any(|(_, e)| scalar_expr_calls_func(target, e))
-        }
-        ScalarExpr::Match {
-            scrutinee, arms, ..
-        } => {
-            scalar_expr_calls_func(target, scrutinee)
-                || arms.iter().any(|a| scalar_expr_calls_func(target, &a.value))
-        }
-    }
-}
-
-fn stmts_call_func(target: FuncId, stmts: &[Stmt]) -> bool {
-    stmts.iter().any(|stmt| match stmt {
-        Stmt::Bind(_, e)
-        | Stmt::Assign(_, e)
-        | Stmt::ArrayPush { value: e, .. }
-        | Stmt::Print { value: e, .. }
-        | Stmt::Background { color: e }
-        | Stmt::Fill { color: e }
-        | Stmt::Frame { ms: e } => scalar_expr_calls_func(target, e),
-        Stmt::InitArray { elements, .. } => {
-            elements.iter().any(|e| scalar_expr_calls_func(target, e))
-        }
-        Stmt::ArraySet { index, value, .. } => {
-            scalar_expr_calls_func(target, index) || scalar_expr_calls_func(target, value)
-        }
-        Stmt::ArrayPop { .. }
-        | Stmt::ArrayClear { .. }
-        | Stmt::Break
-        | Stmt::Continue
-        | Stmt::Polygon { .. } => false,
-        Stmt::While { cond, body } => {
-            bool_expr_calls_func(target, cond) || stmts_call_func(target, body)
-        }
-        Stmt::ForRange { lo, hi, body, .. } => {
-            scalar_expr_calls_func(target, lo)
-                || scalar_expr_calls_func(target, hi)
-                || stmts_call_func(target, body)
-        }
-        Stmt::If {
-            cond,
-            then_body,
-            else_body,
-        } => {
-            bool_expr_calls_func(target, cond)
-                || stmts_call_func(target, then_body)
-                || stmts_call_func(target, else_body)
-        }
-        Stmt::Match {
-            scrutinee, arms, ..
-        } => {
-            scalar_expr_calls_func(target, scrutinee)
-                || arms.iter().any(|a| stmts_call_func(target, &a.body))
-        }
-        Stmt::Expect { left, right, .. } => {
-            scalar_expr_calls_func(target, left) || scalar_expr_calls_func(target, right)
-        }
-        Stmt::Ensure { cond, msg, .. } => {
-            bool_expr_calls_func(target, cond) || scalar_expr_calls_func(target, msg)
-        }
-        Stmt::Fail { msg, .. } => scalar_expr_calls_func(target, msg),
-        Stmt::Return(expr) => expr
-            .as_ref()
-            .is_some_and(|e| scalar_expr_calls_func(target, e)),
-        Stmt::CallVoid { func, args } => {
-            *func == target || args.iter().any(|a| arg_expr_calls_func(target, a))
-        }
-        Stmt::Line { x1, y1, x2, y2 } => {
-            scalar_expr_calls_func(target, x1)
-                || scalar_expr_calls_func(target, y1)
-                || scalar_expr_calls_func(target, x2)
-                || scalar_expr_calls_func(target, y2)
-        }
-        Stmt::Stroke { color, width } => {
-            scalar_expr_calls_func(target, color) || scalar_expr_calls_func(target, width)
-        }
-        Stmt::Circle { cx, cy, r } => {
-            scalar_expr_calls_func(target, cx)
-                || scalar_expr_calls_func(target, cy)
-                || scalar_expr_calls_func(target, r)
-        }
-    })
-}
-
-fn value_scalar_counts(
+pub(crate) fn value_scalar_counts(
     ty: ValueType,
     record_counts: &PrimaryMap<RecordId, [usize; 6]>,
     enum_counts: &PrimaryMap<EnumId, [usize; 6]>,
@@ -202,7 +37,7 @@ fn value_scalar_counts(
     out
 }
 
-fn sum_counts(counts: [usize; 6]) -> usize {
+pub(crate) fn sum_counts(counts: [usize; 6]) -> usize {
     counts
         .into_iter()
         .fold(0usize, |acc, n| acc.saturating_add(n))
@@ -219,10 +54,18 @@ pub(crate) struct SharedTables {
     pub(crate) space_modules: PrimaryMap<SpaceId, Option<String>>,
     pub(crate) space_records: PrimaryMap<SpaceId, SpaceRecords>,
     pub(crate) affine_of_record: BTreeMap<RecordId, (parse::AffineKind, SpaceId)>,
+    pub(crate) generic_records: PrimaryMap<GenericRecordId, GenericRecordDef>,
+    pub(crate) record_insts: BTreeMap<(GenericRecordId, Vec<SpaceId>), RecordId>,
+    pub(crate) generic_origin_of_record: BTreeMap<RecordId, (GenericRecordId, Vec<SpaceId>)>,
+    pub(crate) instantiating_records: BTreeSet<(GenericRecordId, Vec<SpaceId>)>,
+    pub(crate) generic_funcs: PrimaryMap<GenericFuncId, GenericFuncDef>,
+    pub(crate) func_insts: BTreeMap<(GenericFuncId, Vec<SpaceId>), FuncSig>,
     pub(crate) func_table: PrimaryMap<FuncId, String>,
     pub(crate) global_table: PrimaryMap<GlobalId, ValueType>,
     pub(crate) array_table: PrimaryMap<ArrayGlobalId, ValueType>,
-    pub(crate) checked_funcs: Vec<FuncDef>,
+    pub(crate) checked_funcs: PrimaryMap<FuncId, Option<FuncDef>>,
+    pub(crate) func_local_array_sites:
+        PrimaryMap<FuncId, Option<(String, Option<String>, kava_lex::Position)>>,
     pub(crate) stmts: Vec<Stmt>,
 }
 
@@ -239,21 +82,52 @@ impl SharedTables {
             space_modules: PrimaryMap::new(),
             space_records: PrimaryMap::new(),
             affine_of_record: BTreeMap::new(),
+            generic_records: PrimaryMap::new(),
+            record_insts: BTreeMap::new(),
+            generic_origin_of_record: BTreeMap::new(),
+            instantiating_records: BTreeSet::new(),
+            generic_funcs: PrimaryMap::new(),
+            func_insts: BTreeMap::new(),
             func_table: PrimaryMap::new(),
             global_table: PrimaryMap::new(),
             array_table: PrimaryMap::new(),
-            checked_funcs: Vec::new(),
+            checked_funcs: PrimaryMap::new(),
+            func_local_array_sites: PrimaryMap::new(),
             stmts: Vec::new(),
         }
     }
 
+    pub(crate) fn reserve_func(&mut self, name: String) -> FuncId {
+        let id = self.func_table.push(name);
+        let slot_id = self.checked_funcs.push(None);
+        let site_id = self.func_local_array_sites.push(None);
+        debug_assert_eq!(id, slot_id);
+        debug_assert_eq!(id, site_id);
+        id
+    }
+
+    pub(crate) fn finish_func(&mut self, id: FuncId, def: FuncDef) {
+        *self.checked_funcs.get_mut(id) = Some(def);
+    }
+
+    pub(crate) fn verify_local_array_cycles(&self) -> Result<(), Refusal> {
+        check_local_array_cycles(&self.checked_funcs, &self.func_local_array_sites)
+    }
+
     pub(crate) fn into_program(self) -> CheckedProgram {
+        let mut funcs = Vec::with_capacity(self.func_table.len());
+        for (_, slot) in self.checked_funcs.iter() {
+            if let Some(f) = slot {
+                funcs.push(f.clone());
+            }
+        }
+        debug_assert_eq!(funcs.len(), self.func_table.len());
         CheckedProgram {
             enums: self.enum_defs.iter().map(|(_, d)| d.clone()).collect(),
             records: self.record_defs.iter().map(|(_, d)| d.clone()).collect(),
             global_types: self.global_table.iter().map(|(_, &ty)| ty).collect(),
             array_elem_types: self.array_table.iter().map(|(_, &ty)| ty).collect(),
-            funcs: self.checked_funcs,
+            funcs,
             stmts: self.stmts,
         }
     }
@@ -261,8 +135,10 @@ impl SharedTables {
 
 pub(crate) struct UnitBase<'a> {
     pub(crate) funcs: &'a BTreeMap<String, FuncSig>,
+    pub(crate) generic_funcs: &'a BTreeMap<String, GenericFuncId>,
     pub(crate) enums: &'a BTreeMap<String, EnumId>,
     pub(crate) records: &'a BTreeMap<String, RecordId>,
+    pub(crate) generic_records: &'a BTreeMap<String, GenericRecordId>,
     pub(crate) spaces: &'a BTreeMap<String, SpaceId>,
     pub(crate) vars: &'a BTreeMap<String, VarInfo>,
     pub(crate) arrays: &'a BTreeMap<String, ArrayInfo>,
@@ -273,11 +149,136 @@ pub(crate) struct UnitBase<'a> {
 
 pub(crate) struct CheckedUnit {
     pub(crate) funcs: BTreeMap<String, FuncSig>,
+    pub(crate) generic_funcs: BTreeMap<String, GenericFuncId>,
     pub(crate) enums: BTreeMap<String, EnumId>,
     pub(crate) records: BTreeMap<String, RecordId>,
+    pub(crate) generic_records: BTreeMap<String, GenericRecordId>,
     pub(crate) spaces: BTreeMap<String, SpaceId>,
     pub(crate) vars: BTreeMap<String, VarInfo>,
     pub(crate) arrays: BTreeMap<String, ArrayInfo>,
+}
+
+pub(crate) struct FuncBodySpec<'a> {
+    pub(crate) func_id: FuncId,
+    pub(crate) ast: &'a parse::FuncDef,
+    pub(crate) params: &'a [ParamType],
+    pub(crate) ret_ty: Option<ValueType>,
+    pub(crate) funcs: &'a BTreeMap<String, FuncSig>,
+    pub(crate) generic_funcs: &'a BTreeMap<String, GenericFuncId>,
+    pub(crate) enums: &'a BTreeMap<String, EnumId>,
+    pub(crate) records: &'a BTreeMap<String, RecordId>,
+    pub(crate) generic_records: &'a BTreeMap<String, GenericRecordId>,
+    pub(crate) spaces: &'a BTreeMap<String, SpaceId>,
+    pub(crate) global_consts: BTreeMap<String, VarInfo>,
+    pub(crate) global_arrays: BTreeMap<String, ArrayInfo>,
+    pub(crate) modules: &'a BTreeMap<String, ModuleExports>,
+    pub(crate) current_module: Option<&'a str>,
+    pub(crate) allow_lib_public: bool,
+}
+
+pub(crate) fn check_func_body(
+    spec: FuncBodySpec<'_>,
+    tables: &mut SharedTables,
+) -> Result<FuncDef, Refusal> {
+    let mut locals: PrimaryMap<LocalId, ValueType> = PrimaryMap::new();
+    let mut array_params_map: PrimaryMap<ArrayParamId, ValueType> = PrimaryMap::new();
+    let mut local_vars: BTreeMap<String, VarInfo> = spec.global_consts;
+    let mut func_arrays = spec.global_arrays;
+    let mut param_slots = Vec::with_capacity(spec.ast.params.len());
+    for (p, &param_ty) in spec.ast.params.iter().zip(spec.params) {
+        let param_env = ExprEnv {
+            funcs: spec.funcs,
+            generic_funcs: spec.generic_funcs,
+            enums: spec.enums,
+            records: spec.records,
+            generic_records: spec.generic_records,
+            spaces: spec.spaces,
+            vars: &local_vars,
+            arrays: &func_arrays,
+            modules: spec.modules,
+            current_module: spec.current_module,
+            match_binds: None,
+            next_match_bind: 0,
+            allow_lib_public: spec.allow_lib_public,
+            tables,
+        };
+        ensure_fresh_name(&p.name, p.at, &param_env, spec.allow_lib_public)?;
+        match param_ty {
+            ParamType::Scalar(ty) => {
+                let id = locals.push(ty);
+                param_slots.push(ParamSlot::Scalar(id));
+                local_vars.insert(
+                    p.name.clone(),
+                    VarInfo {
+                        var: Var::Local(id),
+                        ty,
+                        mutability: Mutability::Const,
+                    },
+                );
+            }
+            ParamType::Array(elem_ty) => {
+                let id = array_params_map.push(elem_ty);
+                param_slots.push(ParamSlot::Array(id));
+                func_arrays.insert(
+                    p.name.clone(),
+                    ArrayInfo {
+                        reference: ArrayRef::Param(id),
+                        elem_ty,
+                        readonly: false,
+                    },
+                );
+            }
+        }
+    }
+    let mut func_tracker = LetTracker::new();
+    let mut func_local_arrays: Vec<(ArrayGlobalId, ValueType, kava_lex::Position)> = Vec::new();
+    let mut ctx = CheckCtx {
+        funcs: spec.funcs,
+        generic_funcs: spec.generic_funcs,
+        enums: spec.enums,
+        records: spec.records,
+        generic_records: spec.generic_records,
+        spaces: spec.spaces,
+        tables,
+        local_frame: Some(&mut locals),
+        vars: &mut local_vars,
+        arrays: &mut func_arrays,
+        modules: spec.modules,
+        current_module: spec.current_module,
+        in_func: Some(spec.ret_ty),
+        in_loop: false,
+        at_top_level: false,
+        at_func_root: true,
+        func_local_arrays: Some(&mut func_local_arrays),
+        allow_lib_public: spec.allow_lib_public,
+        tracker: &mut func_tracker,
+    };
+    let body = ctx.check_stmts(&spec.ast.body)?;
+    if spec.ret_ty.is_some() && !always_returns(&body) {
+        return Err(Refusal::MissingReturn {
+            name: spec.ast.name.clone(),
+            at: spec.ast.end_at,
+        });
+    }
+    if !func_local_arrays.is_empty() {
+        *tables.func_local_array_sites.get_mut(spec.func_id) = Some((
+            spec.ast.name.clone(),
+            spec.current_module.map(str::to_owned),
+            func_local_arrays[0].2,
+        ));
+    }
+    func_tracker.verify()?;
+    Ok(FuncDef {
+        params: param_slots,
+        local_types: locals.iter().map(|(_, &ty)| ty).collect(),
+        array_param_types: array_params_map.iter().map(|(_, &ty)| ty).collect(),
+        local_arrays: func_local_arrays
+            .into_iter()
+            .map(|(aid, ty, _)| (aid, ty))
+            .collect(),
+        ret_ty: spec.ret_ty,
+        body,
+    })
 }
 
 pub(crate) fn check_unit(
@@ -287,8 +288,11 @@ pub(crate) fn check_unit(
 ) -> Result<CheckedUnit, Refusal> {
     let mut enum_names: BTreeMap<String, EnumId> = base.enums.clone();
     let mut record_names: BTreeMap<String, RecordId> = base.records.clone();
+    let mut generic_record_names: BTreeMap<String, GenericRecordId> =
+        base.generic_records.clone();
     let mut space_names: BTreeMap<String, SpaceId> = base.spaces.clone();
     let mut func_names: BTreeMap<String, FuncSig> = base.funcs.clone();
+    let mut generic_func_names: BTreeMap<String, GenericFuncId> = base.generic_funcs.clone();
     let mut global_vars: BTreeMap<String, VarInfo> = base.vars.clone();
     let mut global_arrays: BTreeMap<String, ArrayInfo> = base.arrays.clone();
     let mut global_tracker = LetTracker::new();
@@ -303,28 +307,25 @@ pub(crate) fn check_unit(
                         at: e.name_at,
                     });
                 }
-                let env = ExprEnv {
-                    funcs: &func_names,
-                    enums: &enum_names,
-                    enum_defs: &tables.enum_defs,
-                    enum_modules: &tables.enum_modules,
-                    records: &record_names,
-                    record_defs: &tables.record_defs,
-                    record_modules: &tables.record_modules,
-                    spaces: &space_names,
-                    space_names: &tables.space_names,
-                    space_modules: &tables.space_modules,
-                    space_records: &tables.space_records,
-                    affine_of_record: &tables.affine_of_record,
-                    vars: &global_vars,
-                    arrays: &global_arrays,
-                    modules: base.modules,
-                    current_module: base.current_module,
-                    match_binds: None,
-                    next_match_bind: 0,
-                    allow_lib_public: is_lib,
-                };
-                ensure_fresh_name(&e.name, e.name_at, env, is_lib)?;
+                {
+                    let env = ExprEnv {
+                        funcs: &func_names,
+                        generic_funcs: &generic_func_names,
+                        enums: &enum_names,
+                        records: &record_names,
+                        generic_records: &generic_record_names,
+                        spaces: &space_names,
+                        vars: &global_vars,
+                        arrays: &global_arrays,
+                        modules: base.modules,
+                        current_module: base.current_module,
+                        match_binds: None,
+                        next_match_bind: 0,
+                        allow_lib_public: is_lib,
+                        tables,
+                    };
+                    ensure_fresh_name(&e.name, e.name_at, &env, is_lib)?;
+                }
                 if e.variants.len() > 256 {
                     return Err(Refusal::TooManyVariants {
                         enum_name: e.name.clone(),
@@ -349,6 +350,7 @@ pub(crate) fn check_unit(
                             module: None,
                             name: tname,
                             at: tat,
+                            ..
                         } = fty
                         {
                             if tname == &e.name {
@@ -358,7 +360,25 @@ pub(crate) fn check_unit(
                                 });
                             }
                         }
-                        let ty = env.resolve_type(fty)?;
+                        let ty = {
+                            let mut env = ExprEnv {
+                                funcs: &func_names,
+                                generic_funcs: &generic_func_names,
+                                enums: &enum_names,
+                                records: &record_names,
+                                generic_records: &generic_record_names,
+                                spaces: &space_names,
+                                vars: &global_vars,
+                                arrays: &global_arrays,
+                                modules: base.modules,
+                                current_module: base.current_module,
+                                match_binds: None,
+                                next_match_bind: 0,
+                                allow_lib_public: is_lib,
+                                tables,
+                            };
+                            env.resolve_type(fty)?
+                        };
                         let fc =
                             value_scalar_counts(ty, &tables.record_counts, &tables.enum_counts);
                         for (dst, src) in v_counts.iter_mut().zip(fc) {
@@ -399,34 +419,56 @@ pub(crate) fn check_unit(
                 enum_names.insert(e.name.clone(), id);
             }
             parse::TopItem::Record(r) => {
-                if record_names.contains_key(&r.name) {
+                if record_names.contains_key(&r.name) || generic_record_names.contains_key(&r.name)
+                {
                     return Err(Refusal::DuplicateRecord {
                         name: r.name.clone(),
                         at: r.name_at,
                     });
                 }
-                let resolve_env = ExprEnv {
-                    funcs: &func_names,
-                    enums: &enum_names,
-                    enum_defs: &tables.enum_defs,
-                    enum_modules: &tables.enum_modules,
-                    records: &record_names,
-                    record_defs: &tables.record_defs,
-                    record_modules: &tables.record_modules,
-                    spaces: &space_names,
-                    space_names: &tables.space_names,
-                    space_modules: &tables.space_modules,
-                    space_records: &tables.space_records,
-                    affine_of_record: &tables.affine_of_record,
-                    vars: &global_vars,
-                    arrays: &global_arrays,
-                    modules: base.modules,
-                    current_module: base.current_module,
-                    match_binds: None,
-                    next_match_bind: 0,
-                    allow_lib_public: is_lib,
-                };
-                ensure_fresh_name(&r.name, r.name_at, resolve_env, is_lib)?;
+                {
+                    let resolve_env = ExprEnv {
+                        funcs: &func_names,
+                        generic_funcs: &generic_func_names,
+                        enums: &enum_names,
+                        records: &record_names,
+                        generic_records: &generic_record_names,
+                        spaces: &space_names,
+                        vars: &global_vars,
+                        arrays: &global_arrays,
+                        modules: base.modules,
+                        current_module: base.current_module,
+                        match_binds: None,
+                        next_match_bind: 0,
+                        allow_lib_public: is_lib,
+                        tables,
+                    };
+                    ensure_fresh_name(&r.name, r.name_at, &resolve_env, is_lib)?;
+                    if !r.space_params.is_empty() {
+                        validate_generic_record_def(r, &resolve_env)?;
+                    }
+                }
+                if !r.space_params.is_empty() {
+                    let scope = GenericScope {
+                        funcs: func_names.clone(),
+                        generic_funcs: generic_func_names.clone(),
+                        enums: enum_names.clone(),
+                        records: record_names.clone(),
+                        generic_records: generic_record_names.clone(),
+                        spaces: space_names.clone(),
+                        vars: BTreeMap::new(),
+                        arrays: BTreeMap::new(),
+                        modules: base.modules.clone(),
+                        current_module: base.current_module.map(str::to_owned),
+                        allow_lib_public: is_lib,
+                    };
+                    let gen_id = tables.generic_records.push(GenericRecordDef {
+                        ast: r.clone(),
+                        scope,
+                    });
+                    generic_record_names.insert(r.name.clone(), gen_id);
+                    continue;
+                }
                 let mut seen = BTreeSet::new();
                 let mut fields = Vec::with_capacity(r.fields.len());
                 let mut total_counts = [0usize; 6];
@@ -442,6 +484,7 @@ pub(crate) fn check_unit(
                         module: None,
                         name: tname,
                         at: tat,
+                        ..
                     } = &f.ty
                     {
                         if tname == &r.name {
@@ -451,7 +494,25 @@ pub(crate) fn check_unit(
                             });
                         }
                     }
-                    let ty = resolve_env.resolve_type(&f.ty)?;
+                    let ty = {
+                        let mut resolve_env = ExprEnv {
+                            funcs: &func_names,
+                            generic_funcs: &generic_func_names,
+                            enums: &enum_names,
+                            records: &record_names,
+                            generic_records: &generic_record_names,
+                            spaces: &space_names,
+                            vars: &global_vars,
+                            arrays: &global_arrays,
+                            modules: base.modules,
+                            current_module: base.current_module,
+                            match_binds: None,
+                            next_match_bind: 0,
+                            allow_lib_public: is_lib,
+                            tables,
+                        };
+                        resolve_env.resolve_type(&f.ty)?
+                    };
                     let fc = value_scalar_counts(ty, &tables.record_counts, &tables.enum_counts);
                     for (dst, src) in total_counts.iter_mut().zip(fc) {
                         *dst = dst.saturating_add(src);
@@ -489,28 +550,25 @@ pub(crate) fn check_unit(
                         at: s.name_at,
                     });
                 }
-                let resolve_env = ExprEnv {
-                    funcs: &func_names,
-                    enums: &enum_names,
-                    enum_defs: &tables.enum_defs,
-                    enum_modules: &tables.enum_modules,
-                    records: &record_names,
-                    record_defs: &tables.record_defs,
-                    record_modules: &tables.record_modules,
-                    spaces: &space_names,
-                    space_names: &tables.space_names,
-                    space_modules: &tables.space_modules,
-                    space_records: &tables.space_records,
-                    affine_of_record: &tables.affine_of_record,
-                    vars: &global_vars,
-                    arrays: &global_arrays,
-                    modules: base.modules,
-                    current_module: base.current_module,
-                    match_binds: None,
-                    next_match_bind: 0,
-                    allow_lib_public: is_lib,
-                };
-                ensure_fresh_name(&s.name, s.name_at, resolve_env, is_lib)?;
+                {
+                    let resolve_env = ExprEnv {
+                        funcs: &func_names,
+                        generic_funcs: &generic_func_names,
+                        enums: &enum_names,
+                        records: &record_names,
+                        generic_records: &generic_record_names,
+                        spaces: &space_names,
+                        vars: &global_vars,
+                        arrays: &global_arrays,
+                        modules: base.modules,
+                        current_module: base.current_module,
+                        match_binds: None,
+                        next_match_bind: 0,
+                        allow_lib_public: is_lib,
+                        tables,
+                    };
+                    ensure_fresh_name(&s.name, s.name_at, &resolve_env, is_lib)?;
+                }
                 if let Some(axes) = &s.axes {
                     let slice: &[(String, kava_lex::Position)] = match axes {
                         parse::SpaceAxes::Two(a) => a,
@@ -596,20 +654,14 @@ pub(crate) fn check_unit(
             parse::TopItem::Stmt(stmt) => {
                 let mut ctx = CheckCtx {
                     funcs: &func_names,
+                    generic_funcs: &generic_func_names,
                     enums: &enum_names,
-                    enum_defs: &tables.enum_defs,
-                    enum_modules: &tables.enum_modules,
                     records: &record_names,
-                    record_defs: &tables.record_defs,
-                    record_modules: &tables.record_modules,
+                    generic_records: &generic_record_names,
                     spaces: &space_names,
-                    space_names: &tables.space_names,
-                    space_modules: &tables.space_modules,
-                    space_records: &tables.space_records,
-                    affine_of_record: &tables.affine_of_record,
-                    frame: Frame::Global(&mut tables.global_table),
+                    tables,
+                    local_frame: None,
                     vars: &mut global_vars,
-                    array_table: &mut tables.array_table,
                     arrays: &mut global_arrays,
                     modules: base.modules,
                     current_module: base.current_module,
@@ -625,51 +677,102 @@ pub(crate) fn check_unit(
                 tables.stmts.append(&mut one);
             }
             parse::TopItem::Func(f) => {
-                if func_names.contains_key(&f.name) {
+                if func_names.contains_key(&f.name) || generic_func_names.contains_key(&f.name) {
                     return Err(Refusal::DuplicateFunction {
                         name: f.name.clone(),
                         at: f.name_at,
                     });
                 }
-                let resolve_env = ExprEnv {
-                    funcs: &func_names,
-                    enums: &enum_names,
-                    enum_defs: &tables.enum_defs,
-                    enum_modules: &tables.enum_modules,
-                    records: &record_names,
-                    record_defs: &tables.record_defs,
-                    record_modules: &tables.record_modules,
-                    spaces: &space_names,
-                    space_names: &tables.space_names,
-                    space_modules: &tables.space_modules,
-                    space_records: &tables.space_records,
-                    affine_of_record: &tables.affine_of_record,
-                    vars: &global_vars,
-                    arrays: &global_arrays,
-                    modules: base.modules,
-                    current_module: base.current_module,
-                    match_binds: None,
-                    next_match_bind: 0,
-                    allow_lib_public: is_lib,
-                };
-                ensure_fresh_name(&f.name, f.name_at, resolve_env, is_lib)?;
-                let ret_ty = match &f.ret_ty {
-                    parse::ReturnType::Value(t) => Some(resolve_env.resolve_type(t)?),
-                    parse::ReturnType::Void => None,
-                };
-                let mut params = Vec::with_capacity(f.params.len());
-                for p in &f.params {
-                    match &p.ty {
-                        parse::TypeSpec::Single(t) => {
-                            params.push(ParamType::Scalar(resolve_env.resolve_type(t)?));
-                        }
-                        parse::TypeSpec::Array(t) => {
-                            let elem_ty = resolve_env.resolve_type(t)?;
-                            params.push(ParamType::Array(elem_ty));
-                        }
+                {
+                    let resolve_env = ExprEnv {
+                        funcs: &func_names,
+                        generic_funcs: &generic_func_names,
+                        enums: &enum_names,
+                        records: &record_names,
+                        generic_records: &generic_record_names,
+                        spaces: &space_names,
+                        vars: &global_vars,
+                        arrays: &global_arrays,
+                        modules: base.modules,
+                        current_module: base.current_module,
+                        match_binds: None,
+                        next_match_bind: 0,
+                        allow_lib_public: is_lib,
+                        tables,
+                    };
+                    ensure_fresh_name(&f.name, f.name_at, &resolve_env, is_lib)?;
+                    if !f.space_params.is_empty() {
+                        validate_generic_func_def(f, &resolve_env)?;
                     }
                 }
-                let id = tables.func_table.push(f.name.clone());
+                let global_consts: BTreeMap<String, VarInfo> = global_vars
+                    .iter()
+                    .filter(|(_, info)| info.mutability == Mutability::Const)
+                    .map(|(k, v)| (k.clone(), *v))
+                    .collect();
+                if !f.space_params.is_empty() {
+                    let scope = GenericScope {
+                        funcs: func_names.clone(),
+                        generic_funcs: generic_func_names.clone(),
+                        enums: enum_names.clone(),
+                        records: record_names.clone(),
+                        generic_records: generic_record_names.clone(),
+                        spaces: space_names.clone(),
+                        vars: global_consts,
+                        arrays: global_arrays.clone(),
+                        modules: base.modules.clone(),
+                        current_module: base.current_module.map(str::to_owned),
+                        allow_lib_public: is_lib,
+                    };
+                    let gen_id = tables.generic_funcs.push(GenericFuncDef {
+                        ast: f.clone(),
+                        scope,
+                    });
+                    tables
+                        .generic_funcs
+                        .get_mut(gen_id)
+                        .scope
+                        .generic_funcs
+                        .insert(f.name.clone(), gen_id);
+                    generic_func_names.insert(f.name.clone(), gen_id);
+                    continue;
+                }
+                let (ret_ty, params) = {
+                    let mut resolve_env = ExprEnv {
+                        funcs: &func_names,
+                        generic_funcs: &generic_func_names,
+                        enums: &enum_names,
+                        records: &record_names,
+                        generic_records: &generic_record_names,
+                        spaces: &space_names,
+                        vars: &global_vars,
+                        arrays: &global_arrays,
+                        modules: base.modules,
+                        current_module: base.current_module,
+                        match_binds: None,
+                        next_match_bind: 0,
+                        allow_lib_public: is_lib,
+                        tables,
+                    };
+                    let ret_ty = match &f.ret_ty {
+                        parse::ReturnType::Value(t) => Some(resolve_env.resolve_type(t)?),
+                        parse::ReturnType::Void => None,
+                    };
+                    let mut params = Vec::with_capacity(f.params.len());
+                    for p in &f.params {
+                        match &p.ty {
+                            parse::TypeSpec::Single(t) => {
+                                params.push(ParamType::Scalar(resolve_env.resolve_type(t)?));
+                            }
+                            parse::TypeSpec::Array(t) => {
+                                let elem_ty = resolve_env.resolve_type(t)?;
+                                params.push(ParamType::Array(elem_ty));
+                            }
+                        }
+                    }
+                    (ret_ty, params)
+                };
+                let id = tables.reserve_func(f.name.clone());
                 func_names.insert(
                     f.name.clone(),
                     FuncSig {
@@ -678,122 +781,27 @@ pub(crate) fn check_unit(
                         ret_ty,
                     },
                 );
-
-                let global_consts: BTreeMap<String, VarInfo> = global_vars
-                    .iter()
-                    .filter(|(_, info)| info.mutability == Mutability::Const)
-                    .map(|(k, v)| (k.clone(), *v))
-                    .collect();
-                let mut locals: PrimaryMap<LocalId, ValueType> = PrimaryMap::new();
-                let mut array_params_map: PrimaryMap<ArrayParamId, ValueType> = PrimaryMap::new();
-                let mut local_vars: BTreeMap<String, VarInfo> = global_consts;
-                let mut func_arrays = global_arrays.clone();
-                let mut param_slots = Vec::with_capacity(f.params.len());
-                for (p, &param_ty) in f.params.iter().zip(&params) {
-                    let param_env = ExprEnv {
+                let checked = check_func_body(
+                    FuncBodySpec {
+                        func_id: id,
+                        ast: f,
+                        params: &params,
+                        ret_ty,
                         funcs: &func_names,
+                        generic_funcs: &generic_func_names,
                         enums: &enum_names,
-                        enum_defs: &tables.enum_defs,
-                        enum_modules: &tables.enum_modules,
                         records: &record_names,
-                        record_defs: &tables.record_defs,
-                        record_modules: &tables.record_modules,
+                        generic_records: &generic_record_names,
                         spaces: &space_names,
-                        space_names: &tables.space_names,
-                        space_modules: &tables.space_modules,
-                        space_records: &tables.space_records,
-                        affine_of_record: &tables.affine_of_record,
-                        vars: &local_vars,
-                        arrays: &func_arrays,
+                        global_consts,
+                        global_arrays: global_arrays.clone(),
                         modules: base.modules,
                         current_module: base.current_module,
-                        match_binds: None,
-                        next_match_bind: 0,
                         allow_lib_public: is_lib,
-                    };
-                    ensure_fresh_name(&p.name, p.at, param_env, is_lib)?;
-                    match param_ty {
-                        ParamType::Scalar(ty) => {
-                            let id = locals.push(ty);
-                            param_slots.push(ParamSlot::Scalar(id));
-                            local_vars.insert(
-                                p.name.clone(),
-                                VarInfo {
-                                    var: Var::Local(id),
-                                    ty,
-                                    mutability: Mutability::Const,
-                                },
-                            );
-                        }
-                        ParamType::Array(elem_ty) => {
-                            let id = array_params_map.push(elem_ty);
-                            param_slots.push(ParamSlot::Array(id));
-                            func_arrays.insert(
-                                p.name.clone(),
-                                ArrayInfo {
-                                    reference: ArrayRef::Param(id),
-                                    elem_ty,
-                                    readonly: false,
-                                },
-                            );
-                        }
-                    }
-                }
-                let mut func_tracker = LetTracker::new();
-                let mut func_local_arrays: Vec<(ArrayGlobalId, ValueType, kava_lex::Position)> =
-                    Vec::new();
-                let mut ctx = CheckCtx {
-                    funcs: &func_names,
-                    enums: &enum_names,
-                    enum_defs: &tables.enum_defs,
-                    enum_modules: &tables.enum_modules,
-                    records: &record_names,
-                    record_defs: &tables.record_defs,
-                    record_modules: &tables.record_modules,
-                    spaces: &space_names,
-                    space_names: &tables.space_names,
-                    space_modules: &tables.space_modules,
-                    space_records: &tables.space_records,
-                    affine_of_record: &tables.affine_of_record,
-                    frame: Frame::Local(&mut locals),
-                    vars: &mut local_vars,
-                    array_table: &mut tables.array_table,
-                    arrays: &mut func_arrays,
-                    modules: base.modules,
-                    current_module: base.current_module,
-                    in_func: Some(ret_ty),
-                    in_loop: false,
-                    at_top_level: false,
-                    at_func_root: true,
-                    func_local_arrays: Some(&mut func_local_arrays),
-                    allow_lib_public: is_lib,
-                    tracker: &mut func_tracker,
-                };
-                let body = ctx.check_stmts(&f.body)?;
-                if ret_ty.is_some() && !always_returns(&body) {
-                    return Err(Refusal::MissingReturn {
-                        name: f.name.clone(),
-                        at: f.end_at,
-                    });
-                }
-                if !func_local_arrays.is_empty() && stmts_call_func(id, &body) {
-                    return Err(Refusal::LocalArrayInRecursiveFunc {
-                        name: f.name.clone(),
-                        at: func_local_arrays[0].2,
-                    });
-                }
-                func_tracker.verify()?;
-                tables.checked_funcs.push(FuncDef {
-                    params: param_slots,
-                    local_types: locals.iter().map(|(_, &ty)| ty).collect(),
-                    array_param_types: array_params_map.iter().map(|(_, &ty)| ty).collect(),
-                    local_arrays: func_local_arrays
-                        .into_iter()
-                        .map(|(aid, ty, _)| (aid, ty))
-                        .collect(),
-                    ret_ty,
-                    body,
-                });
+                    },
+                    tables,
+                )?;
+                tables.finish_func(id, checked);
             }
         }
     }
@@ -801,8 +809,10 @@ pub(crate) fn check_unit(
 
     Ok(CheckedUnit {
         funcs: func_names,
+        generic_funcs: generic_func_names,
         enums: enum_names,
         records: record_names,
+        generic_records: generic_record_names,
         spaces: space_names,
         vars: global_vars,
         arrays: global_arrays,

@@ -5,6 +5,7 @@ use kava_parse as parse;
 
 use crate::check::{check_unit, CheckedUnit, SharedTables, UnitBase};
 use crate::env::{is_reserved_name, ArrayInfo, FuncSig, ModuleExports, VarInfo};
+use crate::generics::{GenericFuncId, GenericRecordId};
 use crate::ir::{CheckedProgram, EnumId, RecordId, SpaceId};
 use crate::refusal::Refusal;
 use crate::stmt::stmt_pos;
@@ -187,8 +188,10 @@ fn validate_pure_module(module: &str, program: &parse::Program) -> Result<(), Re
 struct ResolvedImports {
     modules: BTreeMap<String, ModuleExports>,
     funcs: BTreeMap<String, FuncSig>,
+    generic_funcs: BTreeMap<String, GenericFuncId>,
     enums: BTreeMap<String, EnumId>,
     records: BTreeMap<String, RecordId>,
+    generic_records: BTreeMap<String, GenericRecordId>,
     spaces: BTreeMap<String, SpaceId>,
     vars: BTreeMap<String, VarInfo>,
     arrays: BTreeMap<String, ArrayInfo>,
@@ -216,6 +219,16 @@ fn build_exports(
             exports.funcs.insert(name, sig);
         }
     }
+    for (name, id) in unit.generic_funcs {
+        if imported_symbols.contains(&name) {
+            continue;
+        }
+        if name.starts_with('_') {
+            exports.private_names.insert(name);
+        } else {
+            exports.generic_funcs.insert(name, id);
+        }
+    }
     for (name, id) in unit.enums {
         if imported_symbols.contains(&name) {
             continue;
@@ -234,6 +247,16 @@ fn build_exports(
             exports.private_names.insert(name);
         } else {
             exports.records.insert(name, id);
+        }
+    }
+    for (name, id) in unit.generic_records {
+        if imported_symbols.contains(&name) {
+            continue;
+        }
+        if name.starts_with('_') {
+            exports.private_names.insert(name);
+        } else {
+            exports.generic_records.insert(name, id);
         }
     }
     for (name, id) in unit.spaces {
@@ -300,10 +323,14 @@ fn direct_imports(
                         .map_or_else(|| item.name.clone(), |(a, _)| a.clone());
                     if let Some(sig) = exports.funcs.get(&item.name) {
                         out.funcs.insert(local_name.clone(), sig.clone());
+                    } else if let Some(&id) = exports.generic_funcs.get(&item.name) {
+                        out.generic_funcs.insert(local_name.clone(), id);
                     } else if let Some(&id) = exports.enums.get(&item.name) {
                         out.enums.insert(local_name.clone(), id);
                     } else if let Some(&id) = exports.records.get(&item.name) {
                         out.records.insert(local_name.clone(), id);
+                    } else if let Some(&id) = exports.generic_records.get(&item.name) {
+                        out.generic_records.insert(local_name.clone(), id);
                     } else if let Some(&id) = exports.spaces.get(&item.name) {
                         out.spaces.insert(local_name.clone(), id);
                     } else if let Some(&info) = exports.vars.get(&item.name) {
@@ -347,8 +374,10 @@ pub(crate) fn run_with_loader(
 
     let mut tables = SharedTables::new();
     let empty_funcs: BTreeMap<String, FuncSig> = BTreeMap::new();
+    let empty_generic_funcs: BTreeMap<String, GenericFuncId> = BTreeMap::new();
     let empty_enums: BTreeMap<String, EnumId> = BTreeMap::new();
     let empty_records: BTreeMap<String, RecordId> = BTreeMap::new();
+    let empty_generic_records: BTreeMap<String, GenericRecordId> = BTreeMap::new();
     let empty_spaces: BTreeMap<String, SpaceId> = BTreeMap::new();
     let empty_vars: BTreeMap<String, VarInfo> = BTreeMap::new();
     let empty_arrays: BTreeMap<String, ArrayInfo> = BTreeMap::new();
@@ -361,8 +390,10 @@ pub(crate) fn run_with_loader(
                 &mut tables,
                 UnitBase {
                     funcs: &empty_funcs,
+                    generic_funcs: &empty_generic_funcs,
                     enums: &empty_enums,
                     records: &empty_records,
+                    generic_records: &empty_generic_records,
                     spaces: &empty_spaces,
                     vars: &empty_vars,
                     arrays: &empty_arrays,
@@ -401,8 +432,10 @@ pub(crate) fn run_with_loader(
             &mut tables,
             UnitBase {
                 funcs: &mod_imports.funcs,
+                generic_funcs: &mod_imports.generic_funcs,
                 enums: &mod_imports.enums,
                 records: &mod_imports.records,
+                generic_records: &mod_imports.generic_records,
                 spaces: &mod_imports.spaces,
                 vars: &mod_imports.vars,
                 arrays: &mod_imports.arrays,
@@ -433,8 +466,10 @@ pub(crate) fn run_with_loader(
         &mut tables,
         UnitBase {
             funcs: &main_imports.funcs,
+            generic_funcs: &main_imports.generic_funcs,
             enums: &main_imports.enums,
             records: &main_imports.records,
+            generic_records: &main_imports.generic_records,
             spaces: &main_imports.spaces,
             vars: &main_imports.vars,
             arrays: &main_imports.arrays,
@@ -443,6 +478,8 @@ pub(crate) fn run_with_loader(
             allow_lib_public: false,
         },
     )?;
+
+    tables.verify_local_array_cycles()?;
 
     let user_has_stmt = program
         .items

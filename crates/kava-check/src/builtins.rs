@@ -25,7 +25,7 @@ pub(crate) fn infer_builtin_call(
     name: &str,
     name_at: Position,
     args: &[parse::Expr],
-    env: ExprEnv<'_>,
+    env: &mut ExprEnv<'_>,
 ) -> Result<ValueType, Refusal> {
     if let Some(ty) = builtin.fixed_ret_ty() {
         return Ok(ty);
@@ -39,7 +39,7 @@ fn check_unary_ret(
     args: &[parse::Expr],
     expected: ValueType,
     ret_val_ty: ValueType,
-    env: ExprEnv<'_>,
+    env: &ExprEnv<'_>,
 ) -> Result<(), Refusal> {
     check_single_arg(name, name_at, args)?;
     if expected != ret_val_ty {
@@ -58,7 +58,7 @@ pub(crate) fn check_builtin_call(
     name_at: Position,
     args: &[parse::Expr],
     expected: ValueType,
-    env: ExprEnv<'_>,
+    env: &mut ExprEnv<'_>,
 ) -> Result<ScalarExpr, Refusal> {
     match builtin {
         ExprBuiltin::Dot => check_dot_builtin(name, name_at, args, expected, env),
@@ -199,7 +199,7 @@ pub(crate) fn check_builtin_call(
                 }
                 ValueType::Scalar(s) => ToStringType::Scalar(s),
                 ValueType::Enum(id) => {
-                    let def = env.enum_defs.get(id);
+                    let def = env.tables.enum_defs.get(id);
                     if def.has_payload() {
                         return Err(Refusal::ToStringPayloadEnum {
                             enum_name: def.name.clone(),

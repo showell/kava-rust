@@ -119,7 +119,7 @@ impl<'a> Parser<'a> {
                         });
                     }
                 }
-                if matches!(
+                let (module, name, at) = if matches!(
                     self.peek(),
                     Some(Token {
                         kind: Kind::Punctuation(Punctuation::Dot),
@@ -128,18 +128,27 @@ impl<'a> Parser<'a> {
                 ) {
                     self.pos += 1;
                     let (name, at) = self.expect_name("a type name")?;
-                    Ok(TypeName::Named {
-                        module: Some((first, first_at)),
-                        name,
-                        at,
-                    })
+                    (Some((first, first_at)), name, at)
                 } else {
-                    Ok(TypeName::Named {
-                        module: None,
-                        name: first,
-                        at: first_at,
+                    (None, first, first_at)
+                };
+                let space_args = if matches!(
+                    self.peek(),
+                    Some(Token {
+                        kind: Kind::Punctuation(Punctuation::Less),
+                        ..
                     })
-                }
+                ) {
+                    self.parse_space_args()?
+                } else {
+                    Vec::new()
+                };
+                Ok(TypeName::Named {
+                    module,
+                    name,
+                    space_args,
+                    at,
+                })
             }
             _ => Err(Refusal::Expected {
                 expected: "a type",
@@ -388,6 +397,7 @@ impl<'a> Parser<'a> {
     fn parse_func(&mut self) -> Result<FuncDef, Refusal> {
         self.expect_kind(Kind::Function, "`function`")?;
         let (name, name_at) = self.expect_name("a function name")?;
+        let space_params = self.parse_space_params()?;
         let params = self.parse_params()?;
         self.expect_punct(Punctuation::Colon, "`:`")?;
         let ret_ty = self.expect_return_type()?;
@@ -395,6 +405,7 @@ impl<'a> Parser<'a> {
         Ok(FuncDef {
             name,
             name_at,
+            space_params,
             params,
             ret_ty,
             body,
@@ -583,6 +594,7 @@ impl<'a> Parser<'a> {
                     module: None,
                     name,
                     name_at,
+                    space_args: Vec::new(),
                     args,
                 })
             }
@@ -649,15 +661,23 @@ impl<'a> Parser<'a> {
                         ..
                     })
                 );
-                if is_call
+                let is_space_call =
+                    !is_call && self.peek_space_args_before(Punctuation::OpenParen);
+                if (is_call || is_space_call)
                     && (is_mod || (method != "push" && method != "pop" && method != "clear"))
                 {
+                    let space_args = if is_space_call {
+                        self.parse_space_args()?
+                    } else {
+                        Vec::new()
+                    };
                     let args = self.parse_args()?;
                     self.expect_punct(Punctuation::Semicolon, "`;`")?;
                     Ok(Stmt::CallStmt {
                         module: Some((name, name_at)),
                         name: method,
                         name_at: method_at,
+                        space_args,
                         args,
                     })
                 } else if method == "push" && is_call {
@@ -725,6 +745,18 @@ impl<'a> Parser<'a> {
                 }
             }
             _ => {
+                if self.peek_space_args_before(Punctuation::OpenParen) {
+                    let space_args = self.parse_space_args()?;
+                    let args = self.parse_args()?;
+                    self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                    return Ok(Stmt::CallStmt {
+                        module: None,
+                        name,
+                        name_at,
+                        space_args,
+                        args,
+                    });
+                }
                 self.expect_punct(Punctuation::Equals, "`=`")?;
                 let value = self.parse_expr()?;
                 self.expect_punct(Punctuation::Semicolon, "`;`")?;

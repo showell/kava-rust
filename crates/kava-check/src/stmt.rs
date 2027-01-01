@@ -4,14 +4,15 @@ use kava_lex::Position;
 use kava_parse as parse;
 use kava_vocab::{IntegerType, PrimaryMap, Relation, ScalarType};
 
+use crate::check::SharedTables;
 use crate::env::{
-    ensure_fresh_name, expr_pos, ArrayInfo, ExprEnv, Frame, FuncSig, ModuleExports, Mutability,
-    SpaceRecords, VarInfo,
+    ensure_fresh_name, expr_pos, ArrayInfo, ExprEnv, FuncSig, ModuleExports, Mutability, VarInfo,
 };
 use crate::expr::{check_bool, check_pair, check_val, infer_value_type};
+use crate::generics::{GenericFuncId, GenericRecordId};
 use crate::ir::{
-    ArrayGlobalId, ArrayRef, EnumDef, EnumId, MatchArm, PrintableType, RecordDef, RecordId,
-    SpaceId, Stmt, ValueType, Var,
+    ArrayGlobalId, ArrayRef, EnumId, LocalId, MatchArm, PrintableType, RecordId, SpaceId, Stmt,
+    ValueType, Var,
 };
 use crate::refusal::{ExitKind, Refusal};
 
@@ -172,20 +173,14 @@ pub(crate) fn stmt_pos(stmt: &parse::Stmt) -> Position {
 
 pub(crate) struct CheckCtx<'a> {
     pub(crate) funcs: &'a BTreeMap<String, FuncSig>,
+    pub(crate) generic_funcs: &'a BTreeMap<String, GenericFuncId>,
     pub(crate) enums: &'a BTreeMap<String, EnumId>,
-    pub(crate) enum_defs: &'a PrimaryMap<EnumId, EnumDef>,
-    pub(crate) enum_modules: &'a PrimaryMap<EnumId, Option<String>>,
     pub(crate) records: &'a BTreeMap<String, RecordId>,
-    pub(crate) record_defs: &'a PrimaryMap<RecordId, RecordDef>,
-    pub(crate) record_modules: &'a PrimaryMap<RecordId, Option<String>>,
+    pub(crate) generic_records: &'a BTreeMap<String, GenericRecordId>,
     pub(crate) spaces: &'a BTreeMap<String, SpaceId>,
-    pub(crate) space_names: &'a PrimaryMap<SpaceId, String>,
-    pub(crate) space_modules: &'a PrimaryMap<SpaceId, Option<String>>,
-    pub(crate) space_records: &'a PrimaryMap<SpaceId, SpaceRecords>,
-    pub(crate) affine_of_record: &'a BTreeMap<RecordId, (parse::AffineKind, SpaceId)>,
-    pub(crate) frame: Frame<'a>,
+    pub(crate) tables: &'a mut SharedTables,
+    pub(crate) local_frame: Option<&'a mut PrimaryMap<LocalId, ValueType>>,
     pub(crate) vars: &'a mut BTreeMap<String, VarInfo>,
-    pub(crate) array_table: &'a mut PrimaryMap<ArrayGlobalId, ValueType>,
     pub(crate) arrays: &'a mut BTreeMap<String, ArrayInfo>,
     pub(crate) modules: &'a BTreeMap<String, ModuleExports>,
     pub(crate) current_module: Option<&'a str>,
@@ -199,20 +194,14 @@ pub(crate) struct CheckCtx<'a> {
 }
 
 impl CheckCtx<'_> {
-    pub(crate) fn env(&self) -> ExprEnv<'_> {
+    pub(crate) fn env(&mut self) -> ExprEnv<'_> {
         ExprEnv {
             funcs: self.funcs,
+            generic_funcs: self.generic_funcs,
             enums: self.enums,
-            enum_defs: self.enum_defs,
-            enum_modules: self.enum_modules,
             records: self.records,
-            record_defs: self.record_defs,
-            record_modules: self.record_modules,
+            generic_records: self.generic_records,
             spaces: self.spaces,
-            space_names: self.space_names,
-            space_modules: self.space_modules,
-            space_records: self.space_records,
-            affine_of_record: self.affine_of_record,
             vars: self.vars,
             arrays: self.arrays,
             modules: self.modules,
@@ -220,11 +209,21 @@ impl CheckCtx<'_> {
             match_binds: None,
             next_match_bind: 0,
             allow_lib_public: self.allow_lib_public,
+            tables: self.tables,
         }
     }
 
-    fn ensure_fresh(&self, name: &str, at: Position) -> Result<(), Refusal> {
-        ensure_fresh_name(name, at, self.env(), self.allow_lib_public)
+    fn mint_var(&mut self, ty: ValueType) -> Var {
+        match self.local_frame.as_deref_mut() {
+            Some(locals) => Var::Local(locals.push(ty)),
+            None => Var::Global(self.tables.global_table.push(ty)),
+        }
+    }
+
+    fn ensure_fresh(&mut self, name: &str, at: Position) -> Result<(), Refusal> {
+        let allow = self.allow_lib_public;
+        let env = self.env();
+        ensure_fresh_name(name, at, &env, allow)
     }
 
     fn bind_var(
@@ -237,8 +236,8 @@ impl CheckCtx<'_> {
     ) -> Result<Stmt, Refusal> {
         self.ensure_fresh(name, name_at)?;
         let ty = self.env().resolve_type(ty)?;
-        let checked = check_val(value, ty, self.env())?;
-        let var = self.frame.mint(ty);
+        let checked = check_val(value, ty, &mut self.env())?;
+        let var = self.mint_var(ty);
         if mutability == Mutability::Let {
             self.tracker.lets.push((name.to_owned(), name_at, var));
         }
@@ -266,20 +265,14 @@ impl CheckCtx<'_> {
         let mut child_arrays = self.arrays.clone();
         let mut child = CheckCtx {
             funcs: self.funcs,
+            generic_funcs: self.generic_funcs,
             enums: self.enums,
-            enum_defs: self.enum_defs,
-            enum_modules: self.enum_modules,
             records: self.records,
-            record_defs: self.record_defs,
-            record_modules: self.record_modules,
+            generic_records: self.generic_records,
             spaces: self.spaces,
-            space_names: self.space_names,
-            space_modules: self.space_modules,
-            space_records: self.space_records,
-            affine_of_record: self.affine_of_record,
-            frame: self.frame.reborrow(),
+            tables: self.tables,
+            local_frame: self.local_frame.as_deref_mut(),
             vars: &mut child_vars,
-            array_table: self.array_table,
             arrays: &mut child_arrays,
             modules: self.modules,
             current_module: self.current_module,
@@ -301,14 +294,17 @@ impl CheckCtx<'_> {
         arms: &[parse::MatchArm],
         at: Position,
     ) -> Result<Stmt, Refusal> {
-        let env = self.env();
-        let scrut_ty = infer_value_type(scrutinee, env)?;
-        let Some(ValueType::Enum(enum_id)) = scrut_ty else {
-            return Err(Refusal::MatchNonEnum { at: scrutinee_at });
+        let (enum_id, checked_scrutinee, enum_name) = {
+            let mut env = self.env();
+            let scrut_ty = infer_value_type(scrutinee, &mut env)?;
+            let Some(ValueType::Enum(enum_id)) = scrut_ty else {
+                return Err(Refusal::MatchNonEnum { at: scrutinee_at });
+            };
+            let checked_scrutinee = check_val(scrutinee, ValueType::Enum(enum_id), &mut env)?;
+            let enum_name = env.enum_display_name(enum_id);
+            (enum_id, checked_scrutinee, enum_name)
         };
-        let checked_scrutinee = check_val(scrutinee, ValueType::Enum(enum_id), env)?;
-        let enum_name = env.enum_display_name(enum_id);
-        let variant_count = self.enum_defs.get(enum_id).variants.len();
+        let variant_count = self.tables.enum_defs.get(enum_id).variants.len();
         let mut checked_arms: Vec<Option<MatchArm>> = vec![None; variant_count];
         for arm in arms {
             let arm_enum_id = match &arm.module {
@@ -318,8 +314,10 @@ impl CheckCtx<'_> {
                     match exports.enums.get(&arm.enum_name).copied() {
                         Some(id) => id,
                         None if exports.records.contains_key(&arm.enum_name)
+                            || exports.generic_records.contains_key(&arm.enum_name)
                             || exports.spaces.contains_key(&arm.enum_name)
                             || exports.funcs.contains_key(&arm.enum_name)
+                            || exports.generic_funcs.contains_key(&arm.enum_name)
                             || exports.vars.contains_key(&arm.enum_name)
                             || exports.arrays.contains_key(&arm.enum_name) =>
                         {
@@ -365,7 +363,7 @@ impl CheckCtx<'_> {
                     at: arm.variant_at,
                 });
             }
-            let variant_fields = self.enum_defs.get(enum_id).variants[usize::from(tag)]
+            let variant_fields = self.tables.enum_defs.get(enum_id).variants[usize::from(tag)]
                 .fields
                 .clone();
             if arm.bindings.len() != variant_fields.len() {
@@ -388,7 +386,7 @@ impl CheckCtx<'_> {
                     });
                 }
                 self.ensure_fresh(bname, *bat)?;
-                let var = self.frame.mint(fty);
+                let var = self.mint_var(fty);
                 binding_vars.push(var);
                 extra_vars.push((
                     bname.clone(),
@@ -412,7 +410,7 @@ impl CheckCtx<'_> {
                 None => {
                     return Err(Refusal::MatchMissingVariant {
                         enum_name,
-                        variant: self.enum_defs.get(enum_id).variants[tag].name.clone(),
+                        variant: self.tables.enum_defs.get(enum_id).variants[tag].name.clone(),
                         at,
                     });
                 }
@@ -458,9 +456,9 @@ impl CheckCtx<'_> {
                     let ty = self.env().resolve_type(elem_ty)?;
                     let mut checked_elems = Vec::with_capacity(elements.len());
                     for e in elements {
-                        checked_elems.push(check_val(e, ty, self.env())?);
+                        checked_elems.push(check_val(e, ty, &mut self.env())?);
                     }
-                    let id = self.array_table.push(ty);
+                    let id = self.tables.array_table.push(ty);
                     if let Some(local_arrays) = self.func_local_arrays.as_deref_mut() {
                         local_arrays.push((id, ty, *name_at));
                     }
@@ -505,7 +503,7 @@ impl CheckCtx<'_> {
                         });
                     }
                     self.tracker.assigned.insert(info.var);
-                    let checked = check_val(value, info.ty, self.env())?;
+                    let checked = check_val(value, info.ty, &mut self.env())?;
                     out.push(Stmt::Assign(info.var, checked));
                 }
                 parse::Stmt::StoreIndex {
@@ -515,7 +513,7 @@ impl CheckCtx<'_> {
                     value,
                     at: _,
                 } => {
-                    let env = self.env();
+                    let mut env = self.env();
                     let info = env.lookup_array(array, *array_at)?;
                     if info.readonly {
                         return Err(Refusal::MutateReadonlyArray {
@@ -526,9 +524,9 @@ impl CheckCtx<'_> {
                     let idx = check_val(
                         index,
                         ValueType::Scalar(ScalarType::Int(IntegerType::I64)),
-                        env,
+                        &mut env,
                     )?;
-                    let val = check_val(value, info.elem_ty, env)?;
+                    let val = check_val(value, info.elem_ty, &mut env)?;
                     out.push(Stmt::ArraySet {
                         array: info.reference,
                         elem_ty: info.elem_ty,
@@ -542,7 +540,7 @@ impl CheckCtx<'_> {
                     value,
                     at: _,
                 } => {
-                    let env = self.env();
+                    let mut env = self.env();
                     let info = env.lookup_array(array, *array_at)?;
                     if info.readonly {
                         return Err(Refusal::MutateReadonlyArray {
@@ -550,7 +548,7 @@ impl CheckCtx<'_> {
                             at: *array_at,
                         });
                     }
-                    let val = check_val(value, info.elem_ty, env)?;
+                    let val = check_val(value, info.elem_ty, &mut env)?;
                     out.push(Stmt::ArrayPush {
                         array: info.reference,
                         elem_ty: info.elem_ty,
@@ -596,7 +594,7 @@ impl CheckCtx<'_> {
                     cond_at,
                     body,
                 } => {
-                    let checked_cond = check_bool(cond, self.env(), *cond_at)?;
+                    let checked_cond = check_bool(cond, &mut self.env(), *cond_at)?;
                     let checked_body = self.check_child_block(body, true, &[])?;
                     out.push(Stmt::While {
                         cond: checked_cond,
@@ -614,19 +612,19 @@ impl CheckCtx<'_> {
                     self.ensure_fresh(name, *name_at)?;
                     let (ty, checked_lo, checked_hi) =
                         if let Some((ty_name, ty_at)) = declared_ty {
-                            let env = self.env();
+                            let mut env = self.env();
                             let val_ty = env.resolve_type(ty_name)?;
                             let ty = require_range_int(val_ty, *ty_at)?;
-                            let clo = check_val(lo, val_ty, env)?;
-                            let chi = check_val(hi, val_ty, env)?;
+                            let clo = check_val(lo, val_ty, &mut env)?;
+                            let chi = check_val(hi, val_ty, &mut env)?;
                             (ty, clo, chi)
                         } else {
-                            let (val_ty, clo, chi) = check_pair(lo, hi, self.env())?;
+                            let (val_ty, clo, chi) = check_pair(lo, hi, &mut self.env())?;
                             let ty = require_range_int(val_ty, expr_pos(lo))?;
                             (ty, clo, chi)
                         };
                     let val_ty = ValueType::Scalar(ScalarType::Int(ty));
-                    let cur = self.frame.mint(val_ty);
+                    let cur = self.mint_var(val_ty);
                     let loop_var = (
                         name.clone(),
                         VarInfo {
@@ -650,7 +648,7 @@ impl CheckCtx<'_> {
                     then_body,
                     else_body,
                 } => {
-                    let checked_cond = check_bool(cond, self.env(), *cond_at)?;
+                    let checked_cond = check_bool(cond, &mut self.env(), *cond_at)?;
                     let checked_then = self.check_child_block(then_body, false, &[])?;
                     let checked_else = self.check_child_block(else_body, false, &[])?;
                     out.push(Stmt::If {
@@ -673,11 +671,11 @@ impl CheckCtx<'_> {
                     right,
                     at,
                 } => {
-                    let (ty, cl, cr) = check_pair(left, right, self.env())?;
+                    let (ty, cl, cr) = check_pair(left, right, &mut self.env())?;
                     let print_ty = match ty {
                         ValueType::Scalar(s) => PrintableType::Scalar(s),
                         ValueType::Enum(id) => {
-                            let def = self.enum_defs.get(id);
+                            let def = self.tables.enum_defs.get(id);
                             if def.has_payload() {
                                 return Err(Refusal::ExpectOnPayloadEnum {
                                     enum_name: def.name.clone(),
@@ -720,9 +718,9 @@ impl CheckCtx<'_> {
                     msg,
                     at,
                 } => {
-                    let env = self.env();
-                    let checked_cond = check_bool(cond, env, *cond_at)?;
-                    let checked_msg = check_val(msg, ValueType::String, env)?;
+                    let mut env = self.env();
+                    let checked_cond = check_bool(cond, &mut env, *cond_at)?;
+                    let checked_msg = check_val(msg, ValueType::String, &mut env)?;
                     out.push(Stmt::Ensure {
                         cond: checked_cond,
                         msg: checked_msg,
@@ -736,7 +734,7 @@ impl CheckCtx<'_> {
                     (Some(None), Some(_)) => return Err(Refusal::ReturnValueInVoid { at: *at }),
                     (Some(Some(_)), None) => return Err(Refusal::MissingReturnValue { at: *at }),
                     (Some(Some(ret_ty)), Some(expr)) => {
-                        out.push(Stmt::Return(Some(check_val(expr, ret_ty, self.env())?)));
+                        out.push(Stmt::Return(Some(check_val(expr, ret_ty, &mut self.env())?)));
                     }
                 },
                 parse::Stmt::Break { at } => {
@@ -755,23 +753,25 @@ impl CheckCtx<'_> {
                     module: Some((mod_name, mod_at)),
                     name,
                     name_at,
+                    space_args,
                     args,
                 } => {
                     out.push(self.check_qualified_call_stmt(
-                        mod_name, *mod_at, name, *name_at, args,
+                        mod_name, *mod_at, name, *name_at, space_args, args,
                     )?);
                 }
                 parse::Stmt::CallStmt {
                     module: None,
                     name,
                     name_at,
+                    space_args,
                     args,
                 } => {
-                    out.push(self.check_bare_call_stmt(name, *name_at, args)?);
+                    out.push(self.check_bare_call_stmt(name, *name_at, space_args, args)?);
                 }
                 parse::Stmt::Print { value, newline } => {
-                    let env = self.env();
-                    let ty = infer_value_type(value, env)?.ok_or_else(|| {
+                    let mut env = self.env();
+                    let ty = infer_value_type(value, &mut env)?.ok_or_else(|| {
                         Refusal::UntypedLiteral {
                             at: expr_pos(value),
                         }
@@ -780,7 +780,7 @@ impl CheckCtx<'_> {
                         ValueType::Scalar(s) => PrintableType::Scalar(s),
                         ValueType::String => PrintableType::String,
                         ValueType::Enum(id) => {
-                            let def = self.enum_defs.get(id);
+                            let def = env.tables.enum_defs.get(id);
                             if def.has_payload() {
                                 return Err(Refusal::PrintPayloadEnum {
                                     enum_name: def.name.clone(),
@@ -798,7 +798,7 @@ impl CheckCtx<'_> {
                     };
                     out.push(Stmt::Print {
                         ty: print_ty,
-                        value: check_val(value, ty, env)?,
+                        value: check_val(value, ty, &mut env)?,
                         newline: *newline,
                     });
                 }

@@ -2,173 +2,25 @@ use kava_lex::Position;
 use kava_parse as parse;
 use kava_vocab::{BinOp, IntegerType, Relation, ScalarType};
 
-use crate::affine::{check_affine_binary, check_affine_negate, infer_binary_type};
-use crate::builtins::{check_builtin_call, infer_builtin_call};
+use crate::affine::{check_affine_binary, check_affine_negate};
+use crate::builtins::check_builtin_call;
 use crate::env::{
     expr_pos, f64_op_of, is_print_builtin, ExprBuiltin, ExprEnv, FuncSig, ParamType, StmtBuiltin,
 };
+use crate::generics::resolve_generic_call;
+pub(crate) use crate::infer::infer_value_type;
 use crate::ir::{ArgExpr, ArrayExpr, BoolExpr, RecordId, ScalarExpr, ValueType};
-use crate::match_expr::{check_match_expr, infer_match_expr_type, MatchExprSpec};
+use crate::match_expr::{check_match_expr, MatchExprSpec};
 use crate::refusal::Refusal;
 use crate::resolve::{
     resolve_field, resolve_name, resolve_record, resolve_variant_call, ResolvedField, ResolvedName,
     ResolvedVariantCall,
 };
 
-pub(crate) fn infer_value_type(
-    expr: &parse::Expr,
-    env: ExprEnv<'_>,
-) -> Result<Option<ValueType>, Refusal> {
-    match expr {
-        parse::Expr::Integer(_, _) => Ok(None),
-        parse::Expr::Compare { at, .. }
-        | parse::Expr::Not(_, at)
-        | parse::Expr::And { at, .. }
-        | parse::Expr::Or { at, .. } => Err(Refusal::ExpectedScalar { at: *at }),
-        parse::Expr::F64(_, _) => Ok(Some(ValueType::Scalar(ScalarType::F64))),
-        parse::Expr::String(_, _) => Ok(Some(ValueType::String)),
-        parse::Expr::Negate(inner, at) => {
-            let ty = infer_value_type(inner, env)?;
-            if let Some(t) = ty {
-                if let Some((kind, space)) = env.affine_of_val(t) {
-                    if kind.is_point() {
-                        return Err(Refusal::PointNegation {
-                            ty: env.affine_type_name(kind, space),
-                            at: *at,
-                        });
-                    }
-                }
-            }
-            Ok(ty)
-        }
-        parse::Expr::Name(name, at) => Ok(Some(resolve_name(name, *at, env)?.ty())),
-        parse::Expr::Binary {
-            op,
-            left,
-            right,
-            at,
-        } => infer_binary_type(*op, left, right, *at, env),
-        parse::Expr::Ternary {
-            then_expr,
-            else_expr,
-            ..
-        } => match infer_value_type(then_expr, env)? {
-            Some(ty) => Ok(Some(ty)),
-            None => infer_value_type(else_expr, env),
-        },
-        parse::Expr::Call {
-            name,
-            name_at,
-            args,
-        } => {
-            if let Some(builtin) = ExprBuiltin::from_name(name) {
-                return Ok(Some(infer_builtin_call(builtin, name, *name_at, args, env)?));
-            }
-            if StmtBuiltin::from_name(name).is_some() || is_print_builtin(name) {
-                return Err(Refusal::VoidAsValue {
-                    name: name.clone(),
-                    at: *name_at,
-                });
-            }
-            let sig = env.funcs.get(name).ok_or_else(|| Refusal::UnknownFunction {
-                name: name.clone(),
-                at: *name_at,
-            })?;
-            sig.ret_ty.map(Some).ok_or_else(|| Refusal::VoidAsValue {
-                name: name.clone(),
-                at: *name_at,
-            })
-        }
-        parse::Expr::Index {
-            module,
-            array,
-            array_at,
-            ..
-        } => {
-            let info = match module {
-                Some((mod_name, mod_at)) => {
-                    env.lookup_module_array(mod_name, *mod_at, array, *array_at)?
-                }
-                None => env.lookup_array(array, *array_at)?,
-            };
-            Ok(Some(info.elem_ty))
-        }
-        parse::Expr::Field {
-            base,
-            member,
-            member_at,
-            ..
-        } => match resolve_field(base, member, *member_at, env)? {
-            ResolvedField::EnumVariant { enum_id, .. } => Ok(Some(ValueType::Enum(enum_id))),
-            ResolvedField::ModuleConst(info) => Ok(Some(info.ty)),
-            ResolvedField::ArrayLen(_) | ResolvedField::StringLen => {
-                Ok(Some(ValueType::Scalar(ScalarType::Int(IntegerType::I64))))
-            }
-            ResolvedField::VecLen(_) => Ok(Some(ValueType::Scalar(ScalarType::F64))),
-            ResolvedField::RecordField { field_ty, .. } => Ok(Some(field_ty)),
-        },
-        parse::Expr::VariantCall {
-            module,
-            enum_name,
-            enum_at,
-            variant,
-            variant_at,
-            ..
-        } => match resolve_variant_call(
-            module.as_ref(),
-            enum_name,
-            *enum_at,
-            variant,
-            *variant_at,
-            env,
-        )? {
-            ResolvedVariantCall::EnumVariant(enum_id) => {
-                let _ = env.lookup_variant(enum_id, variant, *variant_at)?;
-                Ok(Some(ValueType::Enum(enum_id)))
-            }
-            ResolvedVariantCall::ModuleFunc {
-                module,
-                func_name,
-                sig,
-            } => sig.ret_ty.map(Some).ok_or_else(|| Refusal::VoidAsValue {
-                name: format!("{module}.{func_name}"),
-                at: *variant_at,
-            }),
-        },
-        parse::Expr::RecordLit {
-            module,
-            name,
-            name_at,
-            ..
-        } => {
-            let record_id = resolve_record(module.as_ref(), name, *name_at, env)?;
-            Ok(Some(ValueType::Record(record_id)))
-        }
-        parse::Expr::AffineLit {
-            kind,
-            space_module,
-            space_name,
-            space_at,
-            at,
-            ..
-        } => {
-            let space_id = env.resolve_space(space_module.as_ref(), space_name, *space_at)?;
-            let record_id = env.resolve_affine_record(*kind, space_id, *at)?;
-            Ok(Some(ValueType::Record(record_id)))
-        }
-        parse::Expr::Match {
-            scrutinee,
-            scrutinee_at,
-            arms,
-            ..
-        } => infer_match_expr_type(scrutinee, *scrutinee_at, arms, env),
-    }
-}
-
 fn check_array_expr(
     expr: &parse::Expr,
     expected_elem: ValueType,
-    env: ExprEnv<'_>,
+    env: &mut ExprEnv<'_>,
 ) -> Result<ArrayExpr, Refusal> {
     match expr {
         parse::Expr::Name(aname, at) => {
@@ -230,7 +82,7 @@ pub(crate) fn check_args(
     name_at: Position,
     sig: &FuncSig,
     args: &[parse::Expr],
-    env: ExprEnv<'_>,
+    env: &mut ExprEnv<'_>,
 ) -> Result<Vec<ArgExpr>, Refusal> {
     if args.len() != sig.params.len() {
         return Err(Refusal::WrongArgumentCount {
@@ -265,7 +117,7 @@ fn is_zero_int_literal(expr: &parse::Expr) -> bool {
 pub(crate) fn check_val(
     expr: &parse::Expr,
     expected: ValueType,
-    env: ExprEnv<'_>,
+    env: &mut ExprEnv<'_>,
 ) -> Result<ScalarExpr, Refusal> {
     check_val_ctx(expr, expected, env, false)
 }
@@ -273,7 +125,7 @@ pub(crate) fn check_val(
 pub(crate) fn check_val_ctx(
     expr: &parse::Expr,
     expected: ValueType,
-    env: ExprEnv<'_>,
+    env: &mut ExprEnv<'_>,
     in_op: bool,
 ) -> Result<ScalarExpr, Refusal> {
     match expr {
@@ -326,11 +178,11 @@ pub(crate) fn check_val_ctx(
         },
         parse::Expr::Negate(inner, at) => match expected {
             ValueType::Enum(id) => Err(Refusal::EnumArithmetic {
-                enum_name: env.enum_defs.get(id).name.clone(),
+                enum_name: env.tables.enum_defs.get(id).name.clone(),
                 at: *at,
             }),
             ValueType::Record(id) => {
-                if env.affine_of_record.contains_key(&id) {
+                if env.tables.affine_of_record.contains_key(&id) {
                     check_affine_negate(inner, *at, expected, env)
                 } else {
                     Err(Refusal::RecordArithmetic {
@@ -409,11 +261,11 @@ pub(crate) fn check_val_ctx(
             at,
         } => match expected {
             ValueType::Enum(id) => Err(Refusal::EnumArithmetic {
-                enum_name: env.enum_defs.get(id).name.clone(),
+                enum_name: env.tables.enum_defs.get(id).name.clone(),
                 at: *at,
             }),
             ValueType::Record(id) => {
-                if env.affine_of_record.contains_key(&id) {
+                if env.tables.affine_of_record.contains_key(&id) {
                     check_affine_binary(*op, left, right, *at, expected, env)
                 } else {
                     Err(Refusal::RecordArithmetic {
@@ -469,9 +321,16 @@ pub(crate) fn check_val_ctx(
         parse::Expr::Call {
             name,
             name_at,
+            space_args,
             args,
         } => {
             if let Some(builtin) = ExprBuiltin::from_name(name) {
+                if !space_args.is_empty() {
+                    return Err(Refusal::NotGeneric {
+                        name: name.clone(),
+                        at: *name_at,
+                    });
+                }
                 return check_builtin_call(builtin, name, *name_at, args, expected, env);
             }
             if StmtBuiltin::from_name(name).is_some() || is_print_builtin(name) {
@@ -480,10 +339,25 @@ pub(crate) fn check_val_ctx(
                     at: *name_at,
                 });
             }
-            let sig = env.funcs.get(name).ok_or_else(|| Refusal::UnknownFunction {
-                name: name.clone(),
-                at: *name_at,
-            })?;
+            let sig = if let Some(&gen_id) = env.generic_funcs.get(name) {
+                resolve_generic_call(gen_id, name, space_args, args, *name_at, env)?
+            } else {
+                let sig = env
+                    .funcs
+                    .get(name)
+                    .cloned()
+                    .ok_or_else(|| Refusal::UnknownFunction {
+                        name: name.clone(),
+                        at: *name_at,
+                    })?;
+                if !space_args.is_empty() {
+                    return Err(Refusal::NotGeneric {
+                        name: name.clone(),
+                        at: *name_at,
+                    });
+                }
+                sig
+            };
             let ret_ty = sig.ret_ty.ok_or_else(|| Refusal::VoidAsValue {
                 name: name.clone(),
                 at: *name_at,
@@ -495,7 +369,7 @@ pub(crate) fn check_val_ctx(
                     at: *name_at,
                 });
             }
-            let checked_args = check_args(name, *name_at, sig, args, env)?;
+            let checked_args = check_args(name, *name_at, &sig, args, env)?;
             Ok(ScalarExpr::Call {
                 func: sig.id,
                 ty: ret_ty,
@@ -548,7 +422,7 @@ pub(crate) fn check_val_ctx(
                         at: expr_pos(base),
                     });
                 }
-                let def = env.enum_defs.get(enum_id);
+                let def = env.tables.enum_defs.get(enum_id);
                 let vdef = &def.variants[usize::from(tag)];
                 if !vdef.fields.is_empty() {
                     return Err(Refusal::VariantNeedsPayload {
@@ -641,6 +515,7 @@ pub(crate) fn check_val_ctx(
             enum_at,
             variant,
             variant_at,
+            space_args,
             args,
             at: _,
         } => match resolve_variant_call(
@@ -657,6 +532,12 @@ pub(crate) fn check_val_ctx(
                 sig,
             } => {
                 let qname = format!("{module}.{func_name}");
+                if !space_args.is_empty() {
+                    return Err(Refusal::NotGeneric {
+                        name: qname,
+                        at: *variant_at,
+                    });
+                }
                 let ret_ty = sig.ret_ty.ok_or_else(|| Refusal::VoidAsValue {
                     name: qname.clone(),
                     at: *variant_at,
@@ -668,7 +549,33 @@ pub(crate) fn check_val_ctx(
                         at: *variant_at,
                     });
                 }
-                let checked_args = check_args(&qname, *variant_at, sig, args, env)?;
+                let checked_args = check_args(&qname, *variant_at, &sig, args, env)?;
+                Ok(ScalarExpr::Call {
+                    func: sig.id,
+                    ty: ret_ty,
+                    args: checked_args,
+                })
+            }
+            ResolvedVariantCall::ModuleGenericFunc {
+                module,
+                func_name,
+                gen_id,
+            } => {
+                let qname = format!("{module}.{func_name}");
+                let sig =
+                    resolve_generic_call(gen_id, &qname, space_args, args, *variant_at, env)?;
+                let ret_ty = sig.ret_ty.ok_or_else(|| Refusal::VoidAsValue {
+                    name: qname.clone(),
+                    at: *variant_at,
+                })?;
+                if ret_ty != expected {
+                    return Err(Refusal::TypeMismatch {
+                        expected: env.type_name(expected),
+                        found: env.type_name(ret_ty),
+                        at: *variant_at,
+                    });
+                }
+                let checked_args = check_args(&qname, *variant_at, &sig, args, env)?;
                 Ok(ScalarExpr::Call {
                     func: sig.id,
                     ty: ret_ty,
@@ -676,6 +583,12 @@ pub(crate) fn check_val_ctx(
                 })
             }
             ResolvedVariantCall::EnumVariant(enum_id) => {
+                if !space_args.is_empty() {
+                    return Err(Refusal::NotGeneric {
+                        name: format!("{enum_name}.{variant}"),
+                        at: *variant_at,
+                    });
+                }
                 let tag = env.lookup_variant(enum_id, variant, *variant_at)?;
                 let found = ValueType::Enum(enum_id);
                 if expected != found {
@@ -685,26 +598,29 @@ pub(crate) fn check_val_ctx(
                         at: *enum_at,
                     });
                 }
-                let def = env.enum_defs.get(enum_id);
-                let vdef = &def.variants[usize::from(tag)];
-                if vdef.fields.is_empty() {
+                let (vname, vfields, ename) = {
+                    let def = env.tables.enum_defs.get(enum_id);
+                    let vdef = &def.variants[usize::from(tag)];
+                    (vdef.name.clone(), vdef.fields.clone(), def.name.clone())
+                };
+                if vfields.is_empty() {
                     return Err(Refusal::VariantHasNoPayload {
-                        enum_name: def.name.clone(),
-                        variant: vdef.name.clone(),
+                        enum_name: ename,
+                        variant: vname,
                         at: *variant_at,
                     });
                 }
-                if args.len() != vdef.fields.len() {
+                if args.len() != vfields.len() {
                     return Err(Refusal::WrongVariantPayloadCount {
-                        enum_name: def.name.clone(),
-                        variant: vdef.name.clone(),
-                        expected: vdef.fields.len(),
+                        enum_name: ename,
+                        variant: vname,
+                        expected: vfields.len(),
                         found: args.len(),
                         at: *variant_at,
                     });
                 }
                 let mut payload = Vec::with_capacity(args.len());
-                for (arg, &fty) in args.iter().zip(&vdef.fields) {
+                for (arg, fty) in args.iter().zip(vfields) {
                     payload.push(check_val(arg, fty, env)?);
                 }
                 Ok(ScalarExpr::EnumVariant {
@@ -718,11 +634,12 @@ pub(crate) fn check_val_ctx(
             module,
             name,
             name_at,
+            space_args,
             base,
             fields,
             at,
         } => {
-            let record_id = resolve_record(module.as_ref(), name, *name_at, env)?;
+            let record_id = resolve_record(module.as_ref(), name, *name_at, space_args, env)?;
             check_record_lit_body(
                 RecordLitBody {
                     record_id,
@@ -788,7 +705,7 @@ struct RecordLitBody<'a> {
 fn check_record_lit_body(
     body: RecordLitBody<'_>,
     expected: ValueType,
-    env: ExprEnv<'_>,
+    env: &mut ExprEnv<'_>,
 ) -> Result<ScalarExpr, Refusal> {
     let RecordLitBody {
         record_id,
@@ -805,8 +722,15 @@ fn check_record_lit_body(
             at: name_at,
         });
     }
-    let def = env.record_defs.get(record_id);
-    let mut seen = vec![false; def.fields.len()];
+    let field_names: Vec<String> = env
+        .tables
+        .record_defs
+        .get(record_id)
+        .fields
+        .iter()
+        .map(|f| f.name.clone())
+        .collect();
+    let mut seen = vec![false; field_names.len()];
     let checked_base = match base {
         Some(b) => Some(Box::new(check_val(b, found, env)?)),
         None => None,
@@ -832,11 +756,11 @@ fn check_record_lit_body(
             updates: checked_fields,
         })
     } else {
-        for (idx, field) in def.fields.iter().enumerate() {
+        for (idx, field_name) in field_names.into_iter().enumerate() {
             if !seen[idx] {
                 return Err(Refusal::MissingField {
                     record_name: env.record_display_name(record_id),
-                    field: field.name.clone(),
+                    field: field_name,
                     at,
                 });
             }
@@ -851,7 +775,7 @@ fn check_record_lit_body(
 pub(crate) fn check_pair(
     left: &parse::Expr,
     right: &parse::Expr,
-    env: ExprEnv<'_>,
+    env: &mut ExprEnv<'_>,
 ) -> Result<(ValueType, ScalarExpr, ScalarExpr), Refusal> {
     let ty = match infer_value_type(left, env)? {
         Some(ty) => ty,
@@ -864,7 +788,7 @@ pub(crate) fn check_pair(
 
 pub(crate) fn check_bool(
     expr: &parse::Expr,
-    env: ExprEnv<'_>,
+    env: &mut ExprEnv<'_>,
     at: Position,
 ) -> Result<BoolExpr, Refusal> {
     match expr {
@@ -879,7 +803,7 @@ pub(crate) fn check_bool(
                 ValueType::Enum(id) => {
                     if !matches!(rel, Relation::Equal | Relation::NotEqual) {
                         return Err(Refusal::EnumOrderedCompare {
-                            enum_name: env.enum_defs.get(id).name.clone(),
+                            enum_name: env.tables.enum_defs.get(id).name.clone(),
                             at: *cmp_at,
                         });
                     }

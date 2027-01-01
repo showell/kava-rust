@@ -1,0 +1,10 @@
+space World;
+space Truck;
+
+function dist<space S>(a: Point3<S>, b: Point3<S>): f64 {
+  return (a - b).length;
+}
+
+const pw: Point3<World> = Point3<World> { x: 0.0, y: 0.0, z: 0.0 };
+const pt: Point3<Truck> = Point3<Truck> { x: 1.0, y: 0.0, z: 0.0 };
+print_line(dist(pw, pt));

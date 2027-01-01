@@ -1,0 +1,51 @@
+import affine_geom { World, Truck };
+
+record Frame3<space S> {
+  origin: Point3<S>,
+  fwd: Vec3<S>,
+  up: Vec3<S>,
+  right: Vec3<S>,
+}
+
+function fwd3<space S>(heading: f64): Vec3<S> {
+  return Vec3<S> { x: sin(heading), y: 0.0, z: cos(heading) };
+}
+
+function frame_at<space S>(fr: Frame3<S>, f: f64, u: f64, r: f64): Point3<S> {
+  return fr.origin + fr.fwd * f + fr.up * u + fr.right * r;
+}
+
+function step_n<space S>(p: Point3<S>, delta: Vec3<S>, n: i64): Point3<S> {
+  if (n <= 0) {
+    return p;
+  }
+  return step_n(p + delta, delta, n - 1);
+}
+
+function print_x10<space S>(p: Point3<S>): void {
+  print_line(round_to_i64(p.x * 10.0));
+}
+
+const wf: Frame3<World> = Frame3<World> {
+  origin: Point3<World> { x: 1.0, y: 2.0, z: 3.0 },
+  fwd: fwd3<World>(0.0),
+  up: Vec3<World> { x: 0.0, y: 1.0, z: 0.0 },
+  right: Vec3<World> { x: 1.0, y: 0.0, z: 0.0 },
+};
+
+const tf: Frame3<Truck> = Frame3<Truck> {
+  origin: Point3<Truck> { x: -2.0, y: 0.5, z: 1.0 },
+  fwd: fwd3<Truck>(PI * 0.5),
+  up: Vec3<Truck> { x: 0.0, y: 1.0, z: 0.0 },
+  right: Vec3<Truck> { x: 0.0, y: 0.0, z: -1.0 },
+};
+
+const wp: Point3<World> = frame_at(wf, 2.0, 0.5, 1.5);
+const tp: Point3<Truck> = frame_at(tf, 3.0, 1.0, 0.0);
+const walked: Point3<World> = step_n(wp, Vec3<World> { x: 0.5, y: 0.0, z: 0.0 }, 4);
+
+print_x10(wp);
+print_x10<World>(walked);
+print_x10(tp);
+print_line(round_to_i64(wp.z * 10.0));
+print_line(round_to_i64(tp.y * 10.0));

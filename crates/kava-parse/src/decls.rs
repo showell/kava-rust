@@ -1,8 +1,8 @@
-use kava_lex::{Kind, Punctuation, Token};
+use kava_lex::{Kind, Position, Punctuation, Token};
 
 use crate::ast::{
     EnumDef, EnumVariantDef, ImportDecl, ImportItem, ImportKind, RecordDef, RecordFieldDef,
-    Refusal, SpaceAxes, SpaceDef,
+    Refusal, SpaceAxes, SpaceDef, SpaceRef,
 };
 use crate::parser::Parser;
 
@@ -99,9 +99,173 @@ impl<'a> Parser<'a> {
         })
     }
 
+    pub(crate) fn parse_space_params(&mut self) -> Result<Vec<(String, Position)>, Refusal> {
+        if !matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::Less),
+                ..
+            })
+        ) {
+            return Ok(Vec::new());
+        }
+        self.pos += 1;
+        let mut params = Vec::new();
+        while !matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::Greater),
+                ..
+            })
+        ) {
+            if self.peek().is_none() {
+                return Err(Refusal::Expected {
+                    expected: "`>`",
+                    at: self.end_at,
+                });
+            }
+            self.expect_kind(Kind::Space, "`space`")?;
+            params.push(self.expect_name("a space parameter name")?);
+            if matches!(
+                self.peek(),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::Comma),
+                    ..
+                })
+            ) {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+        let close_at = self.current_at();
+        self.expect_punct(Punctuation::Greater, "`>`")?;
+        if params.is_empty() {
+            return Err(Refusal::EmptySpaceParams { at: close_at });
+        }
+        Ok(params)
+    }
+
+    pub(crate) fn parse_space_args(&mut self) -> Result<Vec<SpaceRef>, Refusal> {
+        self.expect_punct(Punctuation::Less, "`<`")?;
+        let mut args = Vec::new();
+        while !matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::Greater),
+                ..
+            })
+        ) {
+            if self.peek().is_none() {
+                return Err(Refusal::Expected {
+                    expected: "`>`",
+                    at: self.end_at,
+                });
+            }
+            let (module, name, at) = self.parse_space_ref()?;
+            args.push(SpaceRef { module, name, at });
+            if matches!(
+                self.peek(),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::Comma),
+                    ..
+                })
+            ) {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+        let close_at = self.current_at();
+        self.expect_punct(Punctuation::Greater, "`>`")?;
+        if args.is_empty() {
+            return Err(Refusal::EmptySpaceParams { at: close_at });
+        }
+        Ok(args)
+    }
+
+    pub(crate) fn peek_space_args_before(&self, follow: Punctuation) -> bool {
+        let rest = &self.tokens[self.pos..];
+        if !matches!(
+            rest.first(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::Less),
+                ..
+            })
+        ) {
+            return false;
+        }
+        let mut i = 1;
+        let mut count = 0;
+        loop {
+            if !matches!(rest.get(i), Some(Token { kind: Kind::Name(_), .. })) {
+                return false;
+            }
+            i += 1;
+            if matches!(
+                rest.get(i),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::Dot),
+                    ..
+                })
+            ) {
+                i += 1;
+                if !matches!(rest.get(i), Some(Token { kind: Kind::Name(_), .. })) {
+                    return false;
+                }
+                i += 1;
+            }
+            count += 1;
+            if matches!(
+                rest.get(i),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::Comma),
+                    ..
+                })
+            ) {
+                i += 1;
+                if matches!(
+                    rest.get(i),
+                    Some(Token {
+                        kind: Kind::Punctuation(Punctuation::Greater),
+                        ..
+                    })
+                ) {
+                    break;
+                }
+            } else if matches!(
+                rest.get(i),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::Greater),
+                    ..
+                })
+            ) {
+                break;
+            } else {
+                return false;
+            }
+        }
+        count > 0
+            && matches!(
+                rest.get(i),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::Greater),
+                    ..
+                })
+            )
+            && matches!(
+                rest.get(i + 1),
+                Some(Token {
+                    kind: Kind::Punctuation(p),
+                    ..
+                }) if *p == follow
+            )
+    }
+
     pub(crate) fn parse_record(&mut self) -> Result<RecordDef, Refusal> {
         self.expect_kind(Kind::Record, "`record`")?;
         let (name, name_at) = self.expect_name("a record name")?;
+        let space_params = self.parse_space_params()?;
         self.expect_punct(Punctuation::OpenBrace, "`{`")?;
         let mut fields = Vec::new();
         while !matches!(
@@ -152,6 +316,7 @@ impl<'a> Parser<'a> {
         Ok(RecordDef {
             name,
             name_at,
+            space_params,
             fields,
         })
     }

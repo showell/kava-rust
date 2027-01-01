@@ -1,0 +1,8 @@
+space World;
+
+function fwd3<space S>(h: f64): Vec3<S> {
+  return Vec3<S> { x: sin(h), y: 0.0, z: cos(h) };
+}
+
+const v: Vec3<World> = fwd3(0.0);
+print_line(v.x);

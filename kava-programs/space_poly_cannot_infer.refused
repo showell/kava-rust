@@ -1,0 +1,1 @@
+kava: refused: cannot infer space parameter `S` for `fwd3`; specify it explicitly as `fwd3<Space>(...)` (line 7, column 24)

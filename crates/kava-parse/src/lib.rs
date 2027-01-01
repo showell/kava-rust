@@ -8,7 +8,7 @@ mod parser;
 pub use ast::{
     AffineKind, EnumDef, EnumVariantDef, Expr, FuncDef, ImportDecl, ImportItem, ImportKind,
     MatchArm, MatchExprArm, Param, Program, RecordDef, RecordFieldDef, Refusal, ReturnType,
-    SpaceAxes, SpaceDef, Stmt, TopItem, TypeName, TypeSpec,
+    SpaceAxes, SpaceDef, SpaceRef, Stmt, TopItem, TypeName, TypeSpec,
 };
 use kava_lex::Tokens;
 
@@ -213,6 +213,42 @@ match (f) {
         assert!(matches!(
             run(&kava_lex::run(b"import vec as Bad;\n").unwrap()),
             Err(Refusal::InvalidModuleName { name, .. }) if name == "Bad"
+        ));
+    }
+
+    #[test]
+    fn parses_space_polymorphic_records_and_functions() {
+        let src = b"\
+space World;
+record Frame3<space S> { origin: Point3<S>, fwd: Vec3<S> }
+function fwd3<space S>(h: f64): Vec3<S> {
+  return Vec3<S> { x: h, y: 0.0, z: 0.0 };
+}
+function move_it<space S>(f: Frame3<S>): Point3<S> {
+  const g: Frame3<S> = Frame3<S> { ...f, fwd: fwd3<S>(1.0) };
+  return g.origin + g.fwd;
+}
+function log_pt<space S>(p: Point3<S>): void { print_line(p.x); }
+const f: Frame3<World> = Frame3<World> { origin: Point3<World> { x: 0.0, y: 0.0, z: 0.0 }, fwd: fwd3<World>(1.0) };
+const p: Point3<World> = move_it(f);
+log_pt<World>(p);
+";
+        let program = run(&kava_lex::run(src).unwrap()).unwrap();
+        assert!(matches!(
+            &program.items[1],
+            TopItem::Record(r) if r.name == "Frame3" && r.space_params.len() == 1 && r.space_params[0].0 == "S"
+        ));
+        assert!(matches!(
+            &program.items[2],
+            TopItem::Func(f) if f.name == "fwd3" && f.space_params.len() == 1
+        ));
+        assert!(matches!(
+            run(&kava_lex::run(b"record Bad<> { x: f64 }").unwrap()),
+            Err(Refusal::EmptySpaceParams { .. })
+        ));
+        assert!(matches!(
+            run(&kava_lex::run(b"function bad<>(): void {}").unwrap()),
+            Err(Refusal::EmptySpaceParams { .. })
         ));
     }
 }

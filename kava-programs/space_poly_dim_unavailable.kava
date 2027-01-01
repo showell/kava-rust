@@ -1,0 +1,10 @@
+space Floor(x, z);
+
+record Frame3<space S> {
+  origin: Point3<S>,
+}
+
+const f: Frame3<Floor> = Frame3<Floor> {
+  origin: Point3<Floor> { x: 0.0, y: 0.0, z: 0.0 },
+};
+print_line(f.origin.x);

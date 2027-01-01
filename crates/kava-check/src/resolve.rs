@@ -3,6 +3,7 @@ use kava_parse as parse;
 
 use crate::env::{ExprEnv, FuncSig, VarInfo};
 use crate::expr::infer_value_type;
+use crate::generics::{instantiate_generic_record, resolve_space_args, GenericFuncId};
 use crate::ir::{ArrayRef, EnumId, MatchBindId, RecordId, ValueType};
 use crate::refusal::Refusal;
 
@@ -22,12 +23,17 @@ pub(crate) enum ResolvedField {
     },
 }
 
-pub(crate) enum ResolvedVariantCall<'a> {
+pub(crate) enum ResolvedVariantCall {
     EnumVariant(EnumId),
     ModuleFunc {
         module: String,
         func_name: String,
-        sig: &'a FuncSig,
+        sig: FuncSig,
+    },
+    ModuleGenericFunc {
+        module: String,
+        func_name: String,
+        gen_id: GenericFuncId,
     },
 }
 
@@ -35,25 +41,70 @@ pub(crate) fn resolve_record(
     module: Option<&(String, Position)>,
     name: &str,
     name_at: Position,
-    env: ExprEnv<'_>,
+    space_args: &[parse::SpaceRef],
+    env: &mut ExprEnv<'_>,
 ) -> Result<RecordId, Refusal> {
     match module {
-        None => env
-            .records
-            .get(name)
-            .copied()
-            .ok_or_else(|| Refusal::NotARecord {
-                name: name.to_owned(),
-                at: name_at,
-            }),
+        None => {
+            if let Some(&gen_id) = env.generic_records.get(name) {
+                let expected = env.tables.generic_records.get(gen_id).ast.space_params.len();
+                if space_args.len() != expected {
+                    return Err(Refusal::WrongSpaceArgCount {
+                        name: name.to_owned(),
+                        expected,
+                        found: space_args.len(),
+                        at: name_at,
+                    });
+                }
+                let sids = resolve_space_args(space_args, env)?;
+                let caller_mod = env.current_module;
+                return instantiate_generic_record(env.tables, gen_id, &sids, caller_mod, name_at);
+            }
+            let id = env
+                .records
+                .get(name)
+                .copied()
+                .ok_or_else(|| Refusal::NotARecord {
+                    name: name.to_owned(),
+                    at: name_at,
+                })?;
+            if !space_args.is_empty() {
+                return Err(Refusal::NotGeneric {
+                    name: name.to_owned(),
+                    at: name_at,
+                });
+            }
+            Ok(id)
+        }
         Some((mod_name, mod_at)) => {
             let exports = env.lookup_module(mod_name, *mod_at)?;
             exports.check_access(name, name_at)?;
+            if let Some(&gen_id) = exports.generic_records.get(name) {
+                let expected = env.tables.generic_records.get(gen_id).ast.space_params.len();
+                if space_args.len() != expected {
+                    return Err(Refusal::WrongSpaceArgCount {
+                        name: format!("{mod_name}.{name}"),
+                        expected,
+                        found: space_args.len(),
+                        at: name_at,
+                    });
+                }
+                let sids = resolve_space_args(space_args, env)?;
+                let caller_mod = env.current_module;
+                return instantiate_generic_record(env.tables, gen_id, &sids, caller_mod, name_at);
+            }
             if let Some(&id) = exports.records.get(name) {
+                if !space_args.is_empty() {
+                    return Err(Refusal::NotGeneric {
+                        name: format!("{mod_name}.{name}"),
+                        at: name_at,
+                    });
+                }
                 Ok(id)
             } else if exports.enums.contains_key(name)
                 || exports.spaces.contains_key(name)
                 || exports.funcs.contains_key(name)
+                || exports.generic_funcs.contains_key(name)
                 || exports.vars.contains_key(name)
                 || exports.arrays.contains_key(name)
             {
@@ -68,14 +119,14 @@ pub(crate) fn resolve_record(
     }
 }
 
-pub(crate) fn resolve_variant_call<'a>(
+pub(crate) fn resolve_variant_call(
     module: Option<&(String, Position)>,
     enum_name: &str,
     enum_at: Position,
     variant: &str,
     variant_at: Position,
-    env: ExprEnv<'a>,
-) -> Result<ResolvedVariantCall<'a>, Refusal> {
+    env: &ExprEnv<'_>,
+) -> Result<ResolvedVariantCall, Refusal> {
     if let Some((mod_name, mod_at)) = module {
         let exports = env.lookup_module(mod_name, *mod_at)?;
         exports.check_access(enum_name, enum_at)?;
@@ -83,8 +134,10 @@ pub(crate) fn resolve_variant_call<'a>(
             return Ok(ResolvedVariantCall::EnumVariant(enum_id));
         }
         if exports.records.contains_key(enum_name)
+            || exports.generic_records.contains_key(enum_name)
             || exports.spaces.contains_key(enum_name)
             || exports.funcs.contains_key(enum_name)
+            || exports.generic_funcs.contains_key(enum_name)
             || exports.vars.contains_key(enum_name)
             || exports.arrays.contains_key(enum_name)
         {
@@ -97,15 +150,23 @@ pub(crate) fn resolve_variant_call<'a>(
     }
     if let Some(exports) = env.modules.get(enum_name) {
         exports.check_access(variant, variant_at)?;
+        if let Some(&gen_id) = exports.generic_funcs.get(variant) {
+            return Ok(ResolvedVariantCall::ModuleGenericFunc {
+                module: enum_name.to_owned(),
+                func_name: variant.to_owned(),
+                gen_id,
+            });
+        }
         if let Some(sig) = exports.funcs.get(variant) {
             return Ok(ResolvedVariantCall::ModuleFunc {
                 module: enum_name.to_owned(),
                 func_name: variant.to_owned(),
-                sig,
+                sig: sig.clone(),
             });
         }
         if exports.vars.contains_key(variant)
             || exports.records.contains_key(variant)
+            || exports.generic_records.contains_key(variant)
             || exports.enums.contains_key(variant)
             || exports.spaces.contains_key(variant)
             || exports.arrays.contains_key(variant)
@@ -129,8 +190,10 @@ pub(crate) fn resolve_variant_call<'a>(
     if env.lookup_var_ty(enum_name).is_some()
         || env.arrays.contains_key(enum_name)
         || env.records.contains_key(enum_name)
+        || env.generic_records.contains_key(enum_name)
         || env.spaces.contains_key(enum_name)
         || env.funcs.contains_key(enum_name)
+        || env.generic_funcs.contains_key(enum_name)
     {
         return Err(Refusal::NotAnEnum {
             name: enum_name.to_owned(),
@@ -161,7 +224,7 @@ impl ResolvedName {
 pub(crate) fn resolve_name(
     name: &str,
     at: Position,
-    env: ExprEnv<'_>,
+    env: &ExprEnv<'_>,
 ) -> Result<ResolvedName, Refusal> {
     if let Some(info) = env.vars.get(name).copied() {
         Ok(ResolvedName::Var(info))
@@ -177,7 +240,7 @@ pub(crate) fn resolve_name(
             name: name.to_owned(),
             at,
         })
-    } else if env.records.contains_key(name) {
+    } else if env.records.contains_key(name) || env.generic_records.contains_key(name) {
         Err(Refusal::RecordAsValue {
             name: name.to_owned(),
             at,
@@ -204,10 +267,10 @@ fn resolve_record_member(
     record_id: RecordId,
     member: &str,
     member_at: Position,
-    env: ExprEnv<'_>,
+    env: &ExprEnv<'_>,
 ) -> Result<ResolvedField, Refusal> {
     if member == "length" {
-        if let Some(&(kind, space)) = env.affine_of_record.get(&record_id) {
+        if let Some(&(kind, space)) = env.tables.affine_of_record.get(&record_id) {
             if kind.is_point() {
                 return Err(Refusal::AffineInvalidOp {
                     msg: format!(
@@ -232,7 +295,7 @@ pub(crate) fn resolve_field(
     base: &parse::Expr,
     member: &str,
     member_at: Position,
-    env: ExprEnv<'_>,
+    env: &mut ExprEnv<'_>,
 ) -> Result<ResolvedField, Refusal> {
     if let parse::Expr::Name(name, base_at) = base {
         if let Some(exports) = env.modules.get(name) {
@@ -246,7 +309,8 @@ pub(crate) fn resolve_field(
                     at: member_at,
                 });
             }
-            if exports.records.contains_key(member) {
+            if exports.records.contains_key(member) || exports.generic_records.contains_key(member)
+            {
                 return Err(Refusal::RecordAsValue {
                     name: format!("{name}.{member}"),
                     at: member_at,
@@ -258,7 +322,7 @@ pub(crate) fn resolve_field(
                     at: member_at,
                 });
             }
-            if exports.funcs.contains_key(member) {
+            if exports.funcs.contains_key(member) || exports.generic_funcs.contains_key(member) {
                 return Err(Refusal::FunctionAsValue {
                     name: format!("{name}.{member}"),
                     at: member_at,
@@ -276,7 +340,7 @@ pub(crate) fn resolve_field(
             let tag = env.lookup_variant(enum_id, member, member_at)?;
             return Ok(ResolvedField::EnumVariant { enum_id, tag });
         }
-        if env.records.contains_key(name) {
+        if env.records.contains_key(name) || env.generic_records.contains_key(name) {
             return Err(Refusal::RecordAsValue {
                 name: name.clone(),
                 at: *base_at,
@@ -366,7 +430,9 @@ pub(crate) fn resolve_field(
                         at: member_at,
                     });
                 }
-                if exports.records.contains_key(enum_name) {
+                if exports.records.contains_key(enum_name)
+                    || exports.generic_records.contains_key(enum_name)
+                {
                     return Err(Refusal::RecordAsValue {
                         name: format!("{mod_name}.{enum_name}"),
                         at: *enum_at,

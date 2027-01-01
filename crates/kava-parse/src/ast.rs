@@ -49,12 +49,20 @@ impl AffineKind {
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
+pub struct SpaceRef {
+    pub module: Option<(String, Position)>,
+    pub name: String,
+    pub at: Position,
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
 pub enum TypeName {
     Scalar(ScalarType),
     String,
     Named {
         module: Option<(String, Position)>,
         name: String,
+        space_args: Vec<SpaceRef>,
         at: Position,
     },
     Affine {
@@ -138,6 +146,7 @@ pub enum Expr {
     Call {
         name: String,
         name_at: Position,
+        space_args: Vec<SpaceRef>,
         args: Vec<Expr>,
     },
     Index {
@@ -159,6 +168,7 @@ pub enum Expr {
         enum_at: Position,
         variant: String,
         variant_at: Position,
+        space_args: Vec<SpaceRef>,
         args: Vec<Expr>,
         at: Position,
     },
@@ -166,6 +176,7 @@ pub enum Expr {
         module: Option<(String, Position)>,
         name: String,
         name_at: Position,
+        space_args: Vec<SpaceRef>,
         base: Option<Box<Expr>>,
         fields: Vec<(String, Position, Expr)>,
         at: Position,
@@ -209,6 +220,7 @@ pub struct Param {
 pub struct FuncDef {
     pub name: String,
     pub name_at: Position,
+    pub space_params: Vec<(String, Position)>,
     pub params: Vec<Param>,
     pub ret_ty: ReturnType,
     pub body: Vec<Stmt>,
@@ -240,6 +252,7 @@ pub struct RecordFieldDef {
 pub struct RecordDef {
     pub name: String,
     pub name_at: Position,
+    pub space_params: Vec<(String, Position)>,
     pub fields: Vec<RecordFieldDef>,
 }
 
@@ -366,6 +379,7 @@ pub enum Stmt {
         module: Option<(String, Position)>,
         name: String,
         name_at: Position,
+        space_args: Vec<SpaceRef>,
         args: Vec<Expr>,
     },
     Print {
@@ -408,6 +422,7 @@ pub enum Refusal {
     ImportNotAtTop { at: Position },
     InvalidModuleName { name: String, at: Position },
     EmptyImportList { at: Position },
+    EmptySpaceParams { at: Position },
 }
 
 impl Refusal {
@@ -479,6 +494,10 @@ impl Refusal {
             ),
             Refusal::EmptyImportList { at } => format!(
                 "kava: refused: selective import list must name at least one symbol (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::EmptySpaceParams { at } => format!(
+                "kava: refused: space parameter list `<>` must declare at least one space (line {}, column {})\n",
                 at.line, at.column
             ),
         }

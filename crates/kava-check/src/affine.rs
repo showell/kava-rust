@@ -49,7 +49,7 @@ struct BinSides {
     at: Position,
 }
 
-fn type_label(ty: Option<ValueType>, env: ExprEnv<'_>) -> String {
+fn type_label(ty: Option<ValueType>, env: &ExprEnv<'_>) -> String {
     match ty {
         Some(t) => env.type_name(t),
         None => "integer".to_owned(),
@@ -58,7 +58,7 @@ fn type_label(ty: Option<ValueType>, env: ExprEnv<'_>) -> String {
 
 fn plan_affine_binary(
     sides: BinSides,
-    env: ExprEnv<'_>,
+    env: &ExprEnv<'_>,
 ) -> Result<Option<AffineBinPlan>, Refusal> {
     let la = sides.left_ty.and_then(|t| env.affine_of_val(t));
     let ra = sides.right_ty.and_then(|t| env.affine_of_val(t));
@@ -279,12 +279,12 @@ pub(crate) fn infer_binary_type(
     left: &parse::Expr,
     right: &parse::Expr,
     at: Position,
-    env: ExprEnv<'_>,
+    env: &mut ExprEnv<'_>,
 ) -> Result<Option<ValueType>, Refusal> {
     let left_ty = infer_value_type(left, env)?;
     let needs_right = match left_ty {
         None => true,
-        Some(ValueType::Record(id)) => env.affine_of_record.contains_key(&id),
+        Some(ValueType::Record(id)) => env.tables.affine_of_record.contains_key(&id),
         Some(ValueType::Scalar(ScalarType::F64)) => op == BinOp::Mul,
         Some(_) => false,
     };
@@ -314,7 +314,7 @@ pub(crate) fn check_affine_binary(
     right: &parse::Expr,
     at: Position,
     expected: ValueType,
-    env: ExprEnv<'_>,
+    env: &mut ExprEnv<'_>,
 ) -> Result<ScalarExpr, Refusal> {
     let left_ty = infer_value_type(left, env)?;
     let right_ty = infer_value_type(right, env)?;
@@ -387,7 +387,7 @@ pub(crate) fn check_affine_negate(
     inner: &parse::Expr,
     at: Position,
     expected: ValueType,
-    env: ExprEnv<'_>,
+    env: &mut ExprEnv<'_>,
 ) -> Result<ScalarExpr, Refusal> {
     let inner_ty = infer_value_type(inner, env)?;
     if let Some(t) = inner_ty {
@@ -441,7 +441,7 @@ fn check_arity(
 fn expect_affine_vec(
     name: &str,
     arg: &parse::Expr,
-    env: ExprEnv<'_>,
+    env: &mut ExprEnv<'_>,
 ) -> Result<(AffineKind, SpaceId, RecordId), Refusal> {
     let at = expr_pos(arg);
     let ty = infer_value_type(arg, env)?;
@@ -475,7 +475,7 @@ fn check_matching_affine(
     rk: AffineKind,
     rs: SpaceId,
     at: Position,
-    env: ExprEnv<'_>,
+    env: &ExprEnv<'_>,
 ) -> Result<(), Refusal> {
     if ls != rs {
         return Err(Refusal::SpaceMismatch {
@@ -498,7 +498,7 @@ pub(crate) fn infer_cross_type(
     name: &str,
     name_at: Position,
     args: &[parse::Expr],
-    env: ExprEnv<'_>,
+    env: &mut ExprEnv<'_>,
 ) -> Result<ValueType, Refusal> {
     check_arity(name, name_at, 2, args)?;
     let (lk, ls, l_rec) = expect_affine_vec(name, &args[0], env)?;
@@ -521,7 +521,7 @@ pub(crate) fn check_dot_builtin(
     name_at: Position,
     args: &[parse::Expr],
     expected: ValueType,
-    env: ExprEnv<'_>,
+    env: &mut ExprEnv<'_>,
 ) -> Result<ScalarExpr, Refusal> {
     let f64_ty = ValueType::Scalar(ScalarType::F64);
     check_arity(name, name_at, 2, args)?;
@@ -546,7 +546,7 @@ pub(crate) fn check_cross_builtin(
     name_at: Position,
     args: &[parse::Expr],
     expected: ValueType,
-    env: ExprEnv<'_>,
+    env: &mut ExprEnv<'_>,
 ) -> Result<ScalarExpr, Refusal> {
     let ret_ty = infer_cross_type(name, name_at, args, env)?;
     if expected != ret_ty {

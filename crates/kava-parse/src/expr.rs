@@ -1,7 +1,7 @@
 use kava_lex::{Kind, Position, Punctuation, Token};
 use kava_vocab::{BinOp, Relation};
 
-use crate::ast::{AffineKind, Expr, MatchExprArm, Refusal};
+use crate::ast::{AffineKind, Expr, MatchExprArm, Refusal, SpaceRef};
 use crate::parser::Parser;
 
 impl<'a> Parser<'a> {
@@ -73,6 +73,7 @@ impl<'a> Parser<'a> {
                             Ok(Expr::Call {
                                 name,
                                 name_at,
+                                space_args: Vec::new(),
                                 args,
                             })
                         }
@@ -97,13 +98,30 @@ impl<'a> Parser<'a> {
                             at,
                         }) => {
                             let at = *at;
-                            self.parse_record_lit(None, name, name_at, at)
+                            self.parse_record_lit(None, name, name_at, Vec::new(), at)
                         }
                         _ => {
                             if let Some(kind) = AffineKind::from_name(&name) {
                                 if self.peek_affine_lit() {
                                     return self.parse_affine_lit(kind, name_at);
                                 }
+                            }
+                            if self.peek_space_args_before(Punctuation::OpenBrace) {
+                                let space_args = self.parse_space_args()?;
+                                let brace_at = self.current_at();
+                                return self.parse_record_lit(
+                                    None, name, name_at, space_args, brace_at,
+                                );
+                            }
+                            if self.peek_space_args_before(Punctuation::OpenParen) {
+                                let space_args = self.parse_space_args()?;
+                                let args = self.parse_args()?;
+                                return Ok(Expr::Call {
+                                    name,
+                                    name_at,
+                                    space_args,
+                                    args,
+                                });
                             }
                             Ok(Expr::Name(name, name_at))
                         }
@@ -355,6 +373,7 @@ impl<'a> Parser<'a> {
         module: Option<(String, Position)>,
         name: String,
         name_at: Position,
+        space_args: Vec<SpaceRef>,
         at: Position,
     ) -> Result<Expr, Refusal> {
         let (base, fields) = self.parse_brace_fields()?;
@@ -362,6 +381,7 @@ impl<'a> Parser<'a> {
             module,
             name,
             name_at,
+            space_args,
             base,
             fields,
             at,
@@ -389,6 +409,21 @@ impl<'a> Parser<'a> {
                         Some((mod_name, mod_at)),
                         member,
                         member_at,
+                        Vec::new(),
+                        brace_at,
+                    )?;
+                    continue;
+                }
+            }
+            if self.peek_space_args_before(Punctuation::OpenBrace) {
+                if let Expr::Name(mod_name, mod_at) = expr {
+                    let space_args = self.parse_space_args()?;
+                    let brace_at = self.current_at();
+                    expr = self.parse_record_lit(
+                        Some((mod_name, mod_at)),
+                        member,
+                        member_at,
+                        space_args,
                         brace_at,
                     )?;
                     continue;
@@ -414,15 +449,22 @@ impl<'a> Parser<'a> {
                     continue;
                 }
             }
-            if matches!(
+            let has_call_paren = matches!(
                 self.peek(),
                 Some(Token {
                     kind: Kind::Punctuation(Punctuation::OpenParen),
                     ..
                 })
-            ) {
+            );
+            let has_space_call = !has_call_paren && self.peek_space_args_before(Punctuation::OpenParen);
+            if has_call_paren || has_space_call {
                 match expr {
                     Expr::Name(enum_name, enum_at) => {
+                        let space_args = if has_space_call {
+                            self.parse_space_args()?
+                        } else {
+                            Vec::new()
+                        };
                         let args = self.parse_args()?;
                         expr = Expr::VariantCall {
                             module: None,
@@ -430,6 +472,7 @@ impl<'a> Parser<'a> {
                             enum_at,
                             variant: member,
                             variant_at: member_at,
+                            space_args,
                             args,
                             at,
                         };
@@ -444,6 +487,11 @@ impl<'a> Parser<'a> {
                         let Expr::Name(mod_name, mod_at) = *base else {
                             unreachable!();
                         };
+                        let space_args = if has_space_call {
+                            self.parse_space_args()?
+                        } else {
+                            Vec::new()
+                        };
                         let args = self.parse_args()?;
                         expr = Expr::VariantCall {
                             module: Some((mod_name, mod_at)),
@@ -451,6 +499,7 @@ impl<'a> Parser<'a> {
                             enum_at,
                             variant: member,
                             variant_at: member_at,
+                            space_args,
                             args,
                             at,
                         };

@@ -13,7 +13,7 @@ pub(crate) fn resolve_match_arm_enum(
     module: Option<&(String, Position)>,
     enum_name: &str,
     enum_at: Position,
-    env: ExprEnv<'_>,
+    env: &ExprEnv<'_>,
 ) -> Result<EnumId, Refusal> {
     match module {
         Some((mod_name, mod_at)) => {
@@ -22,8 +22,10 @@ pub(crate) fn resolve_match_arm_enum(
             match exports.enums.get(enum_name).copied() {
                 Some(id) => Ok(id),
                 None if exports.records.contains_key(enum_name)
+                    || exports.generic_records.contains_key(enum_name)
                     || exports.spaces.contains_key(enum_name)
                     || exports.funcs.contains_key(enum_name)
+                    || exports.generic_funcs.contains_key(enum_name)
                     || exports.vars.contains_key(enum_name)
                     || exports.arrays.contains_key(enum_name) =>
                 {
@@ -38,8 +40,10 @@ pub(crate) fn resolve_match_arm_enum(
         None => match env.enums.get(enum_name).copied() {
             Some(id) => Ok(id),
             None if env.records.contains_key(enum_name)
+                || env.generic_records.contains_key(enum_name)
                 || env.spaces.contains_key(enum_name)
                 || env.funcs.contains_key(enum_name)
+                || env.generic_funcs.contains_key(enum_name)
                 || env.lookup_var_ty(enum_name).is_some()
                 || env.arrays.contains_key(enum_name)
                 || env.modules.contains_key(enum_name) =>
@@ -61,7 +65,7 @@ pub(crate) fn infer_match_expr_type(
     scrutinee: &parse::Expr,
     scrutinee_at: Position,
     arms: &[parse::MatchExprArm],
-    env: ExprEnv<'_>,
+    env: &mut ExprEnv<'_>,
 ) -> Result<Option<ValueType>, Refusal> {
     let scrut_ty = infer_value_type(scrutinee, env)?;
     let Some(ValueType::Enum(enum_id)) = scrut_ty else {
@@ -78,7 +82,9 @@ pub(crate) fn infer_match_expr_type(
             });
         }
         let tag = env.lookup_variant(enum_id, &arm.variant, arm.variant_at)?;
-        let field_tys = &env.enum_defs.get(enum_id).variants[usize::from(tag)].fields;
+        let field_tys = env.tables.enum_defs.get(enum_id).variants[usize::from(tag)]
+            .fields
+            .clone();
         if arm.bindings.len() != field_tys.len() {
             return Err(Refusal::WrongBindingCount {
                 enum_name: env.enum_display_name(enum_id),
@@ -91,7 +97,7 @@ pub(crate) fn infer_match_expr_type(
         let mut child_binds = env.match_binds.cloned().unwrap_or_default();
         let mut next_id = env.next_match_bind;
         let mut seen_b = BTreeSet::new();
-        for ((bname, bat), &fty) in arm.bindings.iter().zip(field_tys) {
+        for ((bname, bat), fty) in arm.bindings.iter().zip(field_tys) {
             if !seen_b.insert(bname.as_str()) {
                 return Err(Refusal::DuplicateBinding {
                     name: bname.clone(),
@@ -102,12 +108,23 @@ pub(crate) fn infer_match_expr_type(
             child_binds.insert(bname.clone(), (MatchBindId::from_index(next_id), fty));
             next_id += 1;
         }
-        let child_env = ExprEnv {
+        let mut child_env = ExprEnv {
+            funcs: env.funcs,
+            generic_funcs: env.generic_funcs,
+            enums: env.enums,
+            records: env.records,
+            generic_records: env.generic_records,
+            spaces: env.spaces,
+            vars: env.vars,
+            arrays: env.arrays,
+            modules: env.modules,
+            current_module: env.current_module,
             match_binds: Some(&child_binds),
             next_match_bind: next_id,
-            ..env
+            allow_lib_public: env.allow_lib_public,
+            tables: env.tables,
         };
-        if let Some(ty) = infer_value_type(&arm.value, child_env)? {
+        if let Some(ty) = infer_value_type(&arm.value, &mut child_env)? {
             return Ok(Some(ty));
         }
     }
@@ -124,7 +141,7 @@ pub(crate) struct MatchExprSpec<'a> {
 pub(crate) fn check_match_expr(
     spec: MatchExprSpec<'_>,
     expected: ValueType,
-    env: ExprEnv<'_>,
+    env: &mut ExprEnv<'_>,
     in_op: bool,
 ) -> Result<ScalarExpr, Refusal> {
     let MatchExprSpec {
@@ -139,7 +156,7 @@ pub(crate) fn check_match_expr(
     };
     let checked_scrutinee = check_val(scrutinee, ValueType::Enum(enum_id), env)?;
     let enum_name = env.enum_display_name(enum_id);
-    let variant_count = env.enum_defs.get(enum_id).variants.len();
+    let variant_count = env.tables.enum_defs.get(enum_id).variants.len();
     let mut checked_arms: Vec<Option<MatchExprArm>> = vec![None; variant_count];
     for arm in arms {
         let arm_enum_id =
@@ -159,7 +176,9 @@ pub(crate) fn check_match_expr(
                 at: arm.variant_at,
             });
         }
-        let field_tys = &env.enum_defs.get(enum_id).variants[usize::from(tag)].fields;
+        let field_tys = env.tables.enum_defs.get(enum_id).variants[usize::from(tag)]
+            .fields
+            .clone();
         if arm.bindings.len() != field_tys.len() {
             return Err(Refusal::WrongBindingCount {
                 enum_name: enum_name.clone(),
@@ -173,7 +192,7 @@ pub(crate) fn check_match_expr(
         let mut next_id = env.next_match_bind;
         let mut arm_bindings = Vec::with_capacity(arm.bindings.len());
         let mut seen_b = BTreeSet::new();
-        for ((bname, bat), &fty) in arm.bindings.iter().zip(field_tys) {
+        for ((bname, bat), fty) in arm.bindings.iter().zip(field_tys) {
             if !seen_b.insert(bname.as_str()) {
                 return Err(Refusal::DuplicateBinding {
                     name: bname.clone(),
@@ -186,12 +205,23 @@ pub(crate) fn check_match_expr(
             arm_bindings.push(bind_id);
             next_id += 1;
         }
-        let child_env = ExprEnv {
+        let mut child_env = ExprEnv {
+            funcs: env.funcs,
+            generic_funcs: env.generic_funcs,
+            enums: env.enums,
+            records: env.records,
+            generic_records: env.generic_records,
+            spaces: env.spaces,
+            vars: env.vars,
+            arrays: env.arrays,
+            modules: env.modules,
+            current_module: env.current_module,
             match_binds: Some(&child_binds),
             next_match_bind: next_id,
-            ..env
+            allow_lib_public: env.allow_lib_public,
+            tables: env.tables,
         };
-        let value = check_val_ctx(&arm.value, expected, child_env, in_op)?;
+        let value = check_val_ctx(&arm.value, expected, &mut child_env, in_op)?;
         checked_arms[usize::from(tag)] = Some(MatchExprArm {
             bindings: arm_bindings,
             value,
@@ -204,7 +234,7 @@ pub(crate) fn check_match_expr(
             None => {
                 return Err(Refusal::MatchMissingVariant {
                     enum_name,
-                    variant: env.enum_defs.get(enum_id).variants[tag].name.clone(),
+                    variant: env.tables.enum_defs.get(enum_id).variants[tag].name.clone(),
                     at,
                 });
             }

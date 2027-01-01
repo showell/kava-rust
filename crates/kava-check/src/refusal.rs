@@ -39,6 +39,10 @@ pub enum Refusal {
     SpaceAsType { name: String, hint: String, at: Position },
     SpaceAsValue { name: String, at: Position },
     SpaceMismatch { left: String, right: String, at: Position },
+    NotGeneric { name: String, at: Position },
+    WrongSpaceArgCount { name: String, expected: usize, found: usize, at: Position },
+    CannotInferSpace { name: String, space_param: String, at: Position },
+    GenericInstantiationLimit { name: String, limit: usize, at: Position },
     AffineDimMismatch { left: String, right: String, at: Position },
     PointNegation { ty: String, at: Position },
     AffineInvalidOp { msg: String, at: Position },
@@ -205,6 +209,33 @@ impl Refusal {
             ),
             Refusal::SpaceMismatch { left, right, at } => format!(
                 "kava: refused: cannot combine `{left}` and `{right}` from different spaces (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::NotGeneric { name, at } => format!(
+                "kava: refused: `{name}` does not take space parameters (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::WrongSpaceArgCount {
+                name,
+                expected,
+                found,
+                at,
+            } => format!(
+                "kava: refused: `{name}` expects {expected} space argument{}, got {found} (line {}, column {})\n",
+                if *expected == 1 { "" } else { "s" },
+                at.line,
+                at.column
+            ),
+            Refusal::CannotInferSpace {
+                name,
+                space_param,
+                at,
+            } => format!(
+                "kava: refused: cannot infer space parameter `{space_param}` for `{name}`; specify it explicitly as `{name}<Space>(...)` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::GenericInstantiationLimit { name, limit, at } => format!(
+                "kava: refused: space-polymorphic instantiation depth/count for `{name}` exceeds limit of {limit} (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::AffineDimMismatch { left, right, at } => format!(
