@@ -7,6 +7,8 @@ const SITE = "target/playground-site"
 const RUSTUP = real("cargo:bin") .. "/rustup"
 
 const SHOWCASE = {
+  { name = "xmas_tree_unload_animation", title = "Xmas tree off truck physics (animated canvas)" },
+  { name = "xmas_front_door_animation", title = "Xmas front door physics (animated canvas)" },
   { name = "xmas_lit_room", title = "Xmas 3D lit living room (canvas)" },
   { name = "xmas_robot_walk_animation", title = "Xmas 3D walking robot loop (animated canvas)" },
   { name = "xmas_dog_rig", title = "Xmas 3D dog quadruped rig (canvas)" },
