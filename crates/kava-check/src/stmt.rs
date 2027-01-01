@@ -49,7 +49,9 @@ pub(crate) fn always_returns(stmts: &[Stmt]) -> bool {
         | Stmt::Fill { .. }
         | Stmt::Circle { .. }
         | Stmt::Polygon { .. }
-        | Stmt::Frame { .. } => false,
+        | Stmt::Frame { .. }
+        | Stmt::WriteBin { .. }
+        | Stmt::WriteFlush => false,
     })
 }
 
@@ -96,7 +98,9 @@ fn block_exit_kind(stmts: &[Stmt]) -> Option<ExitKind> {
             | Stmt::Fill { .. }
             | Stmt::Circle { .. }
             | Stmt::Polygon { .. }
-            | Stmt::Frame { .. } => None,
+            | Stmt::Frame { .. }
+            | Stmt::WriteBin { .. }
+            | Stmt::WriteFlush => None,
         };
         if exit.is_some() {
             return exit;

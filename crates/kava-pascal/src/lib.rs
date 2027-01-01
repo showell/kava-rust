@@ -264,6 +264,9 @@ fn op_text(op: &Op, enum_str_bases: &[Option<usize>]) -> String {
             };
             format!("{fn_name}({}, {})", temp_name(*value), trap_args(Trap::NoI64))
         }
+        Op::RoundToU8 { value } => {
+            format!("Round_to_u8({}, {})", temp_name(*value), trap_args(Trap::NoU8))
+        }
         Op::ArrayGet {
             array,
             elem_ty: _,
@@ -635,6 +638,17 @@ fn emit_stmts(
             Stmt::Frame { ms } => {
                 writeln!(out, "{indent}Write('frame ');").expect("write");
                 writeln!(out, "{indent}Print_f64_newline({});", temp_name(*ms)).expect("write");
+            }
+            Stmt::WriteBin { kind, value } => {
+                let proc_name = match kind {
+                    kava_vocab::BinWriteKind::U8 => "Write_u8",
+                    kava_vocab::BinWriteKind::U32 => "Write_u32",
+                    kava_vocab::BinWriteKind::F32 => "Write_f32",
+                };
+                writeln!(out, "{indent}{proc_name}({});", temp_name(*value)).expect("write");
+            }
+            Stmt::WriteFlush => {
+                writeln!(out, "{indent}Write_flush;").expect("write");
             }
         }
     }

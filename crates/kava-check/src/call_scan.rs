@@ -71,6 +71,7 @@ fn collect_scalar_callees(expr: &ScalarExpr, out: &mut BTreeSet<FuncId>) {
         | ScalarExpr::Sqrt(e)
         | ScalarExpr::ToF64 { value: e, .. }
         | ScalarExpr::RoundToI64 { value: e, .. }
+        | ScalarExpr::RoundToU8 { value: e }
         | ScalarExpr::Widen { value: e, .. }
         | ScalarExpr::ArrayGet { index: e, .. }
         | ScalarExpr::StringLen(e)
@@ -125,7 +126,8 @@ fn collect_stmt_callees(stmts: &[Stmt], out: &mut BTreeSet<FuncId>) {
             | Stmt::Print { value: e, .. }
             | Stmt::Background { color: e }
             | Stmt::Fill { color: e }
-            | Stmt::Frame { ms: e } => collect_scalar_callees(e, out),
+            | Stmt::Frame { ms: e }
+            | Stmt::WriteBin { value: e, .. } => collect_scalar_callees(e, out),
             Stmt::InitArray { elements, .. } => {
                 for e in elements {
                     collect_scalar_callees(e, out);
@@ -139,7 +141,8 @@ fn collect_stmt_callees(stmts: &[Stmt], out: &mut BTreeSet<FuncId>) {
             | Stmt::ArrayClear { .. }
             | Stmt::Break
             | Stmt::Continue
-            | Stmt::Polygon { .. } => {}
+            | Stmt::Polygon { .. }
+            | Stmt::WriteFlush => {}
             Stmt::While { cond, body } => {
                 collect_bool_callees(cond, out);
                 collect_stmt_callees(body, out);

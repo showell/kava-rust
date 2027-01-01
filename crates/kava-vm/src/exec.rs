@@ -34,7 +34,7 @@ struct State<'a> {
     globals: Vec<u64>,
     arrays: Vec<Vec<u64>>,
     heap_used: u64,
-    emit: &'a mut dyn FnMut(&str),
+    emit: &'a mut dyn FnMut(&[u8]),
 }
 
 struct Frame<'a> {
@@ -318,6 +318,13 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                         };
                         (rounded as i64) as u64
                     }
+                    Op::RoundToU8 { value } => {
+                        let r = f64::from_bits(frame.values[value.index()]).round_ties_even();
+                        if !(kava_vocab::U8_MIN_F64..=kava_vocab::U8_MAX_F64).contains(&r) {
+                            return Err(Stop::Trap(Trap::NoU8));
+                        }
+                        r as u64
+                    }
                     Op::ArrayGet {
                         array,
                         elem_ty: _,
@@ -520,32 +527,32 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                 let text =
                     format_fmt(*fmt, frame.values[value.index()], st.enum_tables, &st.strings)?;
                 if *newline {
-                    (st.emit)(&format!("{text}\n"));
+                    (st.emit)(format!("{text}\n").as_bytes());
                 } else {
-                    (st.emit)(&text);
+                    (st.emit)(text.as_bytes());
                 }
             }
             Stmt::Line { x1, y1, x2, y2 } => {
-                (st.emit)(&format_line(frame.values, *x1, *y1, *x2, *y2));
+                (st.emit)(format_line(frame.values, *x1, *y1, *x2, *y2).as_bytes());
             }
             Stmt::Background { color } => {
                 let c = string_at(&st.strings, frame.values[color.index()])?;
-                (st.emit)(&format!("{BACKGROUND_PREFIX}{c}\n"));
+                (st.emit)(format!("{BACKGROUND_PREFIX}{c}\n").as_bytes());
             }
             Stmt::Stroke { color, width } => {
                 let w = format_value(ScalarType::F64, frame.values[width.index()]);
                 let c = string_at(&st.strings, frame.values[color.index()])?;
-                (st.emit)(&format!("{STROKE_PREFIX}{w} {c}\n"));
+                (st.emit)(format!("{STROKE_PREFIX}{w} {c}\n").as_bytes());
             }
             Stmt::Fill { color } => {
                 let c = string_at(&st.strings, frame.values[color.index()])?;
-                (st.emit)(&format!("{FILL_PREFIX}{c}\n"));
+                (st.emit)(format!("{FILL_PREFIX}{c}\n").as_bytes());
             }
             Stmt::Circle { cx, cy, r } => {
                 let cx = format_value(ScalarType::F64, frame.values[cx.index()]);
                 let cy = format_value(ScalarType::F64, frame.values[cy.index()]);
                 let r = format_value(ScalarType::F64, frame.values[r.index()]);
-                (st.emit)(&format!("{CIRCLE_PREFIX}{cx} {cy} {r}\n"));
+                (st.emit)(format!("{CIRCLE_PREFIX}{cx} {cy} {r}\n").as_bytes());
             }
             Stmt::Polygon { xs, ys } => {
                 let x_id = resolve_array(*xs, frame.array_params);
@@ -564,19 +571,35 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                         line.push_str(&format_value(ScalarType::F64, st.arrays[y_id][i]));
                     }
                     line.push('\n');
-                    (st.emit)(&line);
+                    (st.emit)(line.as_bytes());
                 }
             }
             Stmt::Frame { ms } => {
                 let ms = format_value(ScalarType::F64, frame.values[ms.index()]);
-                (st.emit)(&format!("{FRAME_PREFIX}{ms}\n"));
+                (st.emit)(format!("{FRAME_PREFIX}{ms}\n").as_bytes());
             }
+            Stmt::WriteBin { kind, value } => {
+                let bits = frame.values[value.index()];
+                match kind {
+                    kava_vocab::BinWriteKind::U8 => {
+                        (st.emit)(&[bits as u8]);
+                    }
+                    kava_vocab::BinWriteKind::U32 => {
+                        (st.emit)(&(bits as u32).to_le_bytes());
+                    }
+                    kava_vocab::BinWriteKind::F32 => {
+                        let f = f64::from_bits(bits) as f32;
+                        (st.emit)(&f.to_le_bytes());
+                    }
+                }
+            }
+            Stmt::WriteFlush => {}
         }
     }
     Ok(())
 }
 
-pub(crate) fn execute(bytes: &[u8], emit: &mut dyn FnMut(&str)) -> Result<Outcome, DecodeError> {
+pub(crate) fn execute(bytes: &[u8], emit: &mut dyn FnMut(&[u8])) -> Result<Outcome, DecodeError> {
     let program = decode(bytes)?;
     let mut strings = program.strings.clone();
     let mut enum_string_handles = Vec::with_capacity(program.enum_tables.len());

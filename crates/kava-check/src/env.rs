@@ -574,6 +574,7 @@ pub(crate) enum ExprBuiltin {
     ToF64,
     RoundToI64,
     TruncateToI64,
+    RoundToU8,
     Widen(IntegerType),
     ToString,
     Dot,
@@ -587,6 +588,7 @@ impl ExprBuiltin {
             "to_f64" => Some(ExprBuiltin::ToF64),
             "round_to_i64" => Some(ExprBuiltin::RoundToI64),
             "truncate_to_i64" => Some(ExprBuiltin::TruncateToI64),
+            "round_to_u8" => Some(ExprBuiltin::RoundToU8),
             "to_u32" => Some(ExprBuiltin::Widen(IntegerType::U32)),
             "to_u64" => Some(ExprBuiltin::Widen(IntegerType::U64)),
             "to_i32" => Some(ExprBuiltin::Widen(IntegerType::I32)),
@@ -606,6 +608,7 @@ impl ExprBuiltin {
             ExprBuiltin::RoundToI64 | ExprBuiltin::TruncateToI64 => {
                 Some(ValueType::Scalar(ScalarType::Int(IntegerType::I64)))
             }
+            ExprBuiltin::RoundToU8 => Some(ValueType::Scalar(ScalarType::Int(IntegerType::U8))),
             ExprBuiltin::Widen(to) => Some(ValueType::Scalar(ScalarType::Int(to))),
             ExprBuiltin::ToString => Some(ValueType::String),
             ExprBuiltin::Cross => None,
@@ -622,6 +625,8 @@ pub(crate) enum StmtBuiltin {
     Circle,
     Polygon,
     Frame,
+    WriteBin(kava_vocab::BinWriteKind),
+    WriteFlush,
     Fail,
 }
 
@@ -635,6 +640,10 @@ impl StmtBuiltin {
             "circle" => Some(StmtBuiltin::Circle),
             "polygon" => Some(StmtBuiltin::Polygon),
             "show_frame" => Some(StmtBuiltin::Frame),
+            "write_u8" => Some(StmtBuiltin::WriteBin(kava_vocab::BinWriteKind::U8)),
+            "write_u32" => Some(StmtBuiltin::WriteBin(kava_vocab::BinWriteKind::U32)),
+            "write_f32" => Some(StmtBuiltin::WriteBin(kava_vocab::BinWriteKind::F32)),
+            "write_flush" => Some(StmtBuiltin::WriteFlush),
             "fail" => Some(StmtBuiltin::Fail),
             _ => None,
         }

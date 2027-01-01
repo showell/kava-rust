@@ -154,7 +154,7 @@ fn main() {
             let stdout = io::stdout();
             let mut out = stdout.lock();
             match kava_vm::execute(&bytes, &mut |piece| {
-                out.write_all(piece.as_bytes()).expect("stdout write");
+                out.write_all(piece).expect("stdout write");
                 out.flush().expect("stdout flush");
             }) {
                 Err(err) => {

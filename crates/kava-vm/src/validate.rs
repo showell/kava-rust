@@ -208,6 +208,12 @@ impl ValidateCtx<'_> {
                         }
                         self.check_val(*value, ScalarType::F64)?;
                     }
+                    Op::RoundToU8 { value } => {
+                        if self.val_ty(*v) != ScalarType::Int(kava_vocab::IntegerType::U8) {
+                            return Err(self.err());
+                        }
+                        self.check_val(*value, ScalarType::F64)?;
+                    }
                     Op::ArrayGet {
                         array,
                         elem_ty,
@@ -392,6 +398,10 @@ impl ValidateCtx<'_> {
                 Stmt::Frame { ms } => {
                     self.check_val(*ms, ScalarType::F64)?;
                 }
+                Stmt::WriteBin { kind, value } => {
+                    self.check_val(*value, kind.expected_scalar_type())?;
+                }
+                Stmt::WriteFlush => {}
             }
         }
         Ok(())

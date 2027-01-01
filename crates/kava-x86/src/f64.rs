@@ -195,6 +195,33 @@ pub(crate) fn emit_round_to_i64(
     buf.emit_bytes(&[0xf2, 0x48, 0x0f, 0x2c, 0xc0]); // cvttsd2si rax, xmm0
 }
 
+pub(crate) fn emit_round_to_u8(
+    buf: &mut CodeBuf,
+    val: FrameSlot,
+    alloc: &RegAlloc,
+    no_u8_label: usize,
+) {
+    emit_load_xmm(buf, XmmReg::XMM0, val, alloc);
+    buf.emit_bytes(&[0x66, 0x0f, 0x3a, 0x0b, 0xc0, 0x00]); // roundsd xmm0, xmm0, 0 (ties to even)
+    // Check r >= 0.0 (jb traps < 0.0 and NaN since NaN sets CF=1).
+    buf.emit_bytes(&[0x66, 0x0f, 0x57, 0xc9]); // xorpd xmm1, xmm1 (0.0)
+    buf.emit_bytes(&[0x66, 0x0f, 0x2e, 0xc1]); // ucomisd xmm0, xmm1
+    buf.jcc(Cc::B, no_u8_label);
+    // Check r <= 255.0 (ja traps > 255.0 and +inf; NaN already trapped).
+    buf.mov_ri64(Gpr::Rcx, kava_vocab::U8_MAX_F64.to_bits());
+    buf.movq_xmm_r(XmmReg::XMM1, Gpr::Rcx);
+    buf.emit_bytes(&[0x66, 0x0f, 0x2e, 0xc1]); // ucomisd xmm0, xmm1
+    buf.jcc(Cc::A, no_u8_label);
+    buf.emit_bytes(&[0xf2, 0x48, 0x0f, 0x2c, 0xc0]); // cvttsd2si rax, xmm0
+}
+
+/// Converts `f64` in `val` to IEEE-754 `f32` bit pattern in `eax` (zero-extended to `rax`).
+pub(crate) fn emit_f64_to_f32_bits(buf: &mut CodeBuf, val: FrameSlot, alloc: &RegAlloc) {
+    emit_load_xmm(buf, XmmReg::XMM0, val, alloc);
+    buf.emit_bytes(&[0xf2, 0x0f, 0x5a, 0xc0]); // cvtsd2ss xmm0, xmm0
+    buf.emit_bytes(&[0x66, 0x0f, 0x7e, 0xc0]); // movd eax, xmm0
+}
+
 pub(crate) fn emit_f64_branch_if_false(
     buf: &mut CodeBuf,
     rel: Relation,

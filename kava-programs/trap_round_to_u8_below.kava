@@ -1,0 +1,6 @@
+// round_to_u8 below -0.5 rounds to -1 and traps with NoU8.
+function rt(x: f64): u8 {
+  return round_to_u8(x);
+}
+print_line(rt(1.0));
+print_line(rt(-0.500001));

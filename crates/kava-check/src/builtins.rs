@@ -133,11 +133,29 @@ pub(crate) fn check_builtin_call(
             };
             Ok(ScalarExpr::RoundToI64 {
                 rounding,
-                value: Box::new(check_val(
-                    &args[0],
-                    ValueType::Scalar(ScalarType::F64),
-                    env,
-                )?),
+                value: Box::new(check_val(&args[0], ValueType::Scalar(ScalarType::F64), env)?),
+            })
+        }
+        ExprBuiltin::RoundToU8 => {
+            check_unary_ret(
+                name,
+                name_at,
+                args,
+                expected,
+                ValueType::Scalar(ScalarType::Int(IntegerType::U8)),
+                env,
+            )?;
+            if let Some(arg_ty) = infer_value_type(&args[0], env)? {
+                if arg_ty != ValueType::Scalar(ScalarType::F64) {
+                    return Err(Refusal::NoConversion {
+                        from: env.type_name(arg_ty),
+                        to: ScalarType::Int(IntegerType::U8).as_str().to_owned(),
+                        at: expr_pos(&args[0]),
+                    });
+                }
+            }
+            Ok(ScalarExpr::RoundToU8 {
+                value: Box::new(check_val(&args[0], ValueType::Scalar(ScalarType::F64), env)?),
             })
         }
         ExprBuiltin::Widen(to) => {

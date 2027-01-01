@@ -307,6 +307,8 @@ fn clobbers_caller_saved(instr: &Instr) -> bool {
         | Instr::Circle { .. }
         | Instr::Polygon { .. }
         | Instr::Frame { .. }
+        | Instr::WriteBin { .. }
+        | Instr::WriteFlush
         | Instr::Expect { .. }
         | Instr::InitArray { .. } => true,
         Instr::Binary {
@@ -333,6 +335,7 @@ fn clobbers_caller_saved(instr: &Instr) -> bool {
         | Instr::Sqrt { .. }
         | Instr::ToF64 { .. }
         | Instr::RoundToI64 { .. }
+        | Instr::RoundToU8 { .. }
         | Instr::HoistArray { .. }
         | Instr::ArrayGet { .. }
         | Instr::ArrayLen { .. }
@@ -423,6 +426,7 @@ pub(crate) fn collect_facts(
                 | Instr::Sqrt { .. }
                 | Instr::ToF64 { .. }
                 | Instr::RoundToI64 { .. }
+        | Instr::RoundToU8 { .. }
                 | Instr::InitArray { .. }
                 | Instr::ArrayGet { .. }
                 | Instr::ArrayLen { .. }
@@ -441,7 +445,9 @@ pub(crate) fn collect_facts(
                 | Instr::Fill { .. }
                 | Instr::Circle { .. }
                 | Instr::Polygon { .. }
-                | Instr::Frame { .. } => {}
+                | Instr::Frame { .. }
+        | Instr::WriteBin { .. }
+        | Instr::WriteFlush => {}
             }
             visit_instr_slots(instr, |s, _is_def| {
                 let e = &mut slot_scores[s.slot_index()];
@@ -485,7 +491,7 @@ pub(crate) fn collect_facts(
             if matches!(instr, Instr::Call { .. } | Instr::CallMulti { .. }) {
                 live_across_call.union_with(&live);
             }
-            if matches!(instr, Instr::RoundToI64 { .. }) {
+            if matches!(instr, Instr::RoundToI64 { .. } | Instr::RoundToU8 { .. }) {
                 live_across_xmm1.union_with(&live);
             }
             if clobbers_caller_saved(instr) {

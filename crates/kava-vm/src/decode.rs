@@ -13,13 +13,14 @@ use crate::codec::{
     TAG_COND_COMPARE, TAG_COND_STRING_EQ, TAG_FMT_ENUM, TAG_FMT_SCALAR, TAG_FMT_STRING,
     TAG_OP_ARRAY_GET, TAG_OP_ARRAY_HANDLE, TAG_OP_ARRAY_LEN, TAG_OP_BINARY, TAG_OP_CALL,
     TAG_OP_CONST, TAG_OP_CONST_STRING, TAG_OP_F64_BINARY, TAG_OP_F64_NEGATE, TAG_OP_LOAD_VAR,
-    TAG_OP_ROUND_TO_I64, TAG_OP_SQRT, TAG_OP_STRING_CONCAT, TAG_OP_STRING_LEN, TAG_OP_TO_F64,
-    TAG_OP_TO_STRING, TAG_STMT_ARRAY_CLEAR, TAG_STMT_ARRAY_POP, TAG_STMT_ARRAY_PUSH,
+    TAG_OP_ROUND_TO_I64, TAG_OP_ROUND_TO_U8, TAG_OP_SQRT, TAG_OP_STRING_CONCAT, TAG_OP_STRING_LEN,
+    TAG_OP_TO_F64, TAG_OP_TO_STRING, TAG_STMT_ARRAY_CLEAR, TAG_STMT_ARRAY_POP, TAG_STMT_ARRAY_PUSH,
     TAG_STMT_ARRAY_SET, TAG_STMT_BACKGROUND, TAG_STMT_BREAK, TAG_STMT_CALL_MULTI,
     TAG_STMT_CALL_VOID, TAG_STMT_CIRCLE, TAG_STMT_CONTINUE, TAG_STMT_DEF, TAG_STMT_EXPECT,
     TAG_STMT_FAIL, TAG_STMT_FILL, TAG_STMT_FRAME, TAG_STMT_IF_ELSE, TAG_STMT_IF_STMT,
     TAG_STMT_INIT_ARRAY, TAG_STMT_LINE, TAG_STMT_POLYGON, TAG_STMT_PRINT, TAG_STMT_RETURN,
-    TAG_STMT_STORE_VAR, TAG_STMT_STROKE, TAG_STMT_WHILE, TAG_VAR_GLOBAL, TAG_VAR_LOCAL, VERSION,
+    TAG_STMT_STORE_VAR, TAG_STMT_STROKE, TAG_STMT_WHILE, TAG_STMT_WRITE_BIN, TAG_STMT_WRITE_FLUSH,
+    TAG_VAR_GLOBAL, TAG_VAR_LOCAL, VERSION,
 };
 use crate::validate::validate_program;
 
@@ -258,6 +259,9 @@ impl<'a> Reader<'a> {
                 rounding: self.read_tag(Rounding::from_tag)?,
                 value: self.read_val(c)?,
             }),
+            TAG_OP_ROUND_TO_U8 => Ok(Op::RoundToU8 {
+                value: self.read_val(c)?,
+            }),
             _ => Err(DecodeError { at_byte: tag_at }),
         }
     }
@@ -405,6 +409,11 @@ impl<'a> Reader<'a> {
                 TAG_STMT_FRAME => Stmt::Frame {
                     ms: self.read_val(c)?,
                 },
+                TAG_STMT_WRITE_BIN => Stmt::WriteBin {
+                    kind: self.read_tag(kava_vocab::BinWriteKind::from_tag)?,
+                    value: self.read_val(c)?,
+                },
+                TAG_STMT_WRITE_FLUSH => Stmt::WriteFlush,
                 _ => return Err(DecodeError { at_byte: tag_at }),
             };
             out.push(stmt);

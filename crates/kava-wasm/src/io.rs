@@ -4,7 +4,8 @@ use kava_vocab::{expect_prefix, FailKind, Relation, ScalarType, FAILURE_STATUS};
 use crate::arith::compare_opcode;
 use crate::leb::{call, i32_const, i64_const, local_get, VOID};
 use crate::routines::{
-    fn_print, FN_DRAW_POLYGON, FN_PRINT_STR, FN_PROC_EXIT, FN_STR_EQ, FN_WRITE_BYTES,
+    fn_print, FN_DRAW_POLYGON, FN_FLUSH_STDOUT, FN_PRINT_STR, FN_PROC_EXIT, FN_STR_EQ,
+    FN_WRITE_BYTES, FN_WRITE_U32, FN_WRITE_U8,
 };
 use crate::stmt::{push_header_addr, EmitCtx};
 
@@ -253,4 +254,27 @@ pub(crate) fn emit_draw_frame(code: &mut Vec<u8>, ms: ValueId, ctx: &EmitCtx<'_>
     i32_const(code, 1);
     i32_const(code, 1);
     call(code, fn_print(ScalarType::F64));
+}
+
+pub(crate) fn emit_write_bin(
+    code: &mut Vec<u8>,
+    kind: kava_vocab::BinWriteKind,
+    value: ValueId,
+    ctx: &EmitCtx<'_>,
+) {
+    local_get(code, ctx.val_loc(value));
+    match kind {
+        kava_vocab::BinWriteKind::U8 => call(code, FN_WRITE_U8),
+        kava_vocab::BinWriteKind::U32 => call(code, FN_WRITE_U32),
+        kava_vocab::BinWriteKind::F32 => {
+            code.push(0xb6); // f32.demote_f64
+            code.push(0xbc); // i32.reinterpret_f32
+            code.push(0xad); // i64.extend_i32_u
+            call(code, FN_WRITE_U32);
+        }
+    }
+}
+
+pub(crate) fn emit_write_flush(code: &mut Vec<u8>) {
+    call(code, FN_FLUSH_STDOUT);
 }

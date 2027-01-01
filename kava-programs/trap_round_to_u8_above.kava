@@ -1,0 +1,6 @@
+// round_to_u8(255.5) rounds ties-to-even to 256 and traps with NoU8.
+function rt(x: f64): u8 {
+  return round_to_u8(x);
+}
+print_line(rt(255.0));
+print_line(rt(255.5));

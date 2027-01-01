@@ -108,6 +108,9 @@ impl Remap<'_> {
                 rounding: *rounding,
                 value: self.val(*value),
             },
+            Op::RoundToU8 { value } => Op::RoundToU8 {
+                value: self.val(*value),
+            },
             Op::ArrayGet {
                 array,
                 elem_ty,
@@ -303,6 +306,11 @@ impl Remap<'_> {
                     ys: self.arr(*ys),
                 }),
                 Stmt::Frame { ms } => out.push(Stmt::Frame { ms: self.val(*ms) }),
+                Stmt::WriteBin { kind, value } => out.push(Stmt::WriteBin {
+                    kind: *kind,
+                    value: self.val(*value),
+                }),
+                Stmt::WriteFlush => out.push(Stmt::WriteFlush),
             }
         }
     }
@@ -389,7 +397,9 @@ impl Remap<'_> {
                 | Stmt::Fill { .. }
                 | Stmt::Circle { .. }
                 | Stmt::Polygon { .. }
-                | Stmt::Frame { .. } => self.stmts(std::slice::from_ref(s), out),
+                | Stmt::Frame { .. }
+                | Stmt::WriteBin { .. }
+                | Stmt::WriteFlush => self.stmts(std::slice::from_ref(s), out),
             }
         }
     }

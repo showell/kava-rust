@@ -90,6 +90,7 @@ pub(crate) fn optimize_blocks(blocks: &mut PrimaryMap<BlockId, Block>) {
                 | Instr::Sqrt { .. }
                 | Instr::ToF64 { .. }
                 | Instr::RoundToI64 { .. }
+                | Instr::RoundToU8 { .. }
                 | Instr::InitArray { .. }
                 | Instr::HoistArray { .. }
                 | Instr::ArrayGet { .. }
@@ -109,7 +110,9 @@ pub(crate) fn optimize_blocks(blocks: &mut PrimaryMap<BlockId, Block>) {
                 | Instr::Fill { .. }
                 | Instr::Circle { .. }
                 | Instr::Polygon { .. }
-                | Instr::Frame { .. } => {
+                | Instr::Frame { .. }
+                | Instr::WriteBin { .. }
+                | Instr::WriteFlush => {
                     instr.rewrite_uses(
                         |s| *s = resolve_copy(&copies, *s),
                         |r| *r = resolve_rhs(&copies, &imms, *r, true),
@@ -293,7 +296,7 @@ pub(crate) fn allocate_func(func: &Func) -> RegAlloc {
     }
 
     // Explicit filter so `XMM1` exclusion does not depend on `XmmReg::ALL` order.
-    // Note: `RoundToI64` is the only non-call instruction that clobbers `XMM1`
+    // Note: `RoundToI64` and `RoundToU8` are the non-call instructions that clobber `XMM1`
     // (runtime helpers in `routines.rs` and `f64_print.rs` are pure GPR code).
     let xmm_without_xmm1: Vec<XmmReg> = XmmReg::ALL
         .iter()
@@ -596,6 +599,49 @@ mod tests {
         for i in 0..15 {
             if let Some(reg) = alloc.xmm_of(FrameSlot::from_index(i)) {
                 assert_ne!(reg, XmmReg::XMM1, "slot {i} live across RoundToI64 got XMM1");
+                assigned.insert(reg);
+            }
+        }
+        assert_eq!(assigned.len(), XmmReg::ALL.len() - 1);
+    }
+
+    #[test]
+    fn excludes_xmm1_for_slots_live_across_round_to_u8() {
+        let mut blocks = PrimaryMap::new();
+        let mut instrs = Vec::new();
+        let mut f64_slots = BTreeSet::new();
+        let mut rets = Vec::new();
+        for i in 0..15 {
+            let s = FrameSlot::from_index(i);
+            f64_slots.insert(s);
+            instrs.push(Instr::MovImm64 {
+                dst: s,
+                bits: (i as f64).to_bits(),
+            });
+            rets.push(s);
+        }
+        let rounded = FrameSlot::from_index(15);
+        instrs.push(Instr::RoundToU8 {
+            dst: Some(rounded),
+            val: FrameSlot::from_index(0),
+        });
+        rets.push(rounded);
+        blocks.push(Block {
+            instrs,
+            term: Term::ReturnMulti(rets),
+        });
+        let func = Func {
+            param_slots: vec![],
+            array_param_slots: BTreeSet::new(),
+            f64_slots,
+            layout: FrameLayout::for_func(0, 0, 16, 16),
+            blocks,
+        };
+        let alloc = allocate_func(&func);
+        let mut assigned = BTreeSet::new();
+        for i in 0..15 {
+            if let Some(reg) = alloc.xmm_of(FrameSlot::from_index(i)) {
+                assert_ne!(reg, XmmReg::XMM1, "slot {i} live across RoundToU8 got XMM1");
                 assigned.insert(reg);
             }
         }

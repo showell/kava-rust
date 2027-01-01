@@ -1,0 +1,17 @@
+// Binary stdout builtins: write_u8, write_u32, write_f32, write_flush.
+const K: u8 = 75;
+const THREE: u8 = 51;
+const D: u8 = 68;
+const ONE: u8 = 49;
+const MAGIC_LE: u32 = 826553163;
+const F32_DCBA: f64 = 12.141422271728515625;
+const NL: u8 = 10;
+
+write_u8(K);
+write_u8(THREE);
+write_u8(D);
+write_u8(ONE);
+write_u32(MAGIC_LE);
+write_f32(F32_DCBA);
+write_u8(NL);
+write_flush();

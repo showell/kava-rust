@@ -1,0 +1,3 @@
+// write_u8 requires u8, not i64.
+const X: i64 = 65;
+write_u8(X);

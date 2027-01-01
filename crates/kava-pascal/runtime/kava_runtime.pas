@@ -67,6 +67,11 @@ function To_f64_signed(a: Int64): Int64;
 function To_f64_unsigned(a: Int64): Int64;
 function Round_to_i64(a: Int64; const text: AnsiString; status: LongInt): Int64;
 function Truncate_to_i64(a: Int64; const text: AnsiString; status: LongInt): Int64;
+function Round_to_u8(a: Int64; const text: AnsiString; status: LongInt): Int64;
+procedure Write_u8(value: Int64);
+procedure Write_u32(value: Int64);
+procedure Write_f32(value: Int64);
+procedure Write_flush;
 function Less_f64(a, b: Int64): Boolean;
 function Less_equal_f64(a, b: Int64): Boolean;
 function Greater_f64(a, b: Int64): Boolean;
@@ -534,6 +539,53 @@ begin
   half := As_double(Int64($3FE0000000000000));
   if (part > half) or ((part = half) and ((whole and 1) <> 0)) then whole := whole + 1;
   Result := whole;
+end;
+
+function Round_to_u8(a: Int64; const text: AnsiString; status: LongInt): Int64;
+var
+  x, below, part, half: Double;
+  whole: Int64;
+begin
+  x := As_double(a);
+  if not ((x >= -0.5) and (x <= 255.5)) then Trap(text, status);
+  whole := Trunc(x);
+  below := whole;
+  if below > x then begin
+    whole := whole - 1;
+    below := whole;
+  end;
+  part := x - below;
+  half := As_double(Int64($3FE0000000000000));
+  if (part > half) or ((part = half) and ((whole and 1) <> 0)) then whole := whole + 1;
+  if (whole < 0) or (whole > 255) then Trap(text, status);
+  Result := whole;
+end;
+
+procedure Write_u8(value: Int64);
+begin
+  Write(Chr(Byte(value and $FF)));
+end;
+
+procedure Write_u32(value: Int64);
+var
+  u: DWord;
+begin
+  u := DWord(value);
+  Write(Chr(Byte(u and $FF)), Chr(Byte((u shr 8) and $FF)), Chr(Byte((u shr 16) and $FF)), Chr(Byte((u shr 24) and $FF)));
+end;
+
+procedure Write_f32(value: Int64);
+var
+  s: Single;
+  u: DWord absolute s;
+begin
+  s := As_double(value);
+  Write(Chr(Byte(u and $FF)), Chr(Byte((u shr 8) and $FF)), Chr(Byte((u shr 16) and $FF)), Chr(Byte((u shr 24) and $FF)));
+end;
+
+procedure Write_flush;
+begin
+  Flush(Output);
 end;
 
 function Less_f64(a, b: Int64): Boolean;

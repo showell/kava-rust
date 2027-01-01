@@ -246,6 +246,9 @@ pub enum ScalarExpr {
         rounding: Rounding,
         value: Box<ScalarExpr>,
     },
+    RoundToU8 {
+        value: Box<ScalarExpr>,
+    },
     Widen {
         to: IntegerType,
         value: Box<ScalarExpr>,
@@ -350,6 +353,7 @@ impl ScalarExpr {
                 ValueType::Scalar(ScalarType::Int(*ty))
             }
             ScalarExpr::RoundToI64 { .. } => ValueType::Scalar(ScalarType::Int(IntegerType::I64)),
+            ScalarExpr::RoundToU8 { .. } => ValueType::Scalar(ScalarType::Int(IntegerType::U8)),
             ScalarExpr::F64Binary { .. }
             | ScalarExpr::F64Negate(_)
             | ScalarExpr::Sqrt(_)
@@ -515,6 +519,11 @@ pub enum Stmt {
     Frame {
         ms: ScalarExpr,
     },
+    WriteBin {
+        kind: kava_vocab::BinWriteKind,
+        value: ScalarExpr,
+    },
+    WriteFlush,
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]

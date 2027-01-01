@@ -274,6 +274,12 @@ pub(crate) fn select_stmts(stmts: &[Stmt], ctx: &mut SelectCtx<'_>, scope: Selec
                             val: layout.value(*value),
                         });
                     }
+                    Op::RoundToU8 { value } => {
+                        ctx.b.push(Instr::RoundToU8 {
+                            dst: Some(dst),
+                            val: layout.value(*value),
+                        });
+                    }
                     Op::ArrayGet {
                         array,
                         elem_ty,
@@ -618,6 +624,15 @@ pub(crate) fn select_stmts(stmts: &[Stmt], ctx: &mut SelectCtx<'_>, scope: Selec
                 ctx.b.push(Instr::Frame {
                     ms: layout.value(*ms),
                 });
+            }
+            Stmt::WriteBin { kind, value } => {
+                ctx.b.push(Instr::WriteBin {
+                    kind: *kind,
+                    val: layout.value(*value),
+                });
+            }
+            Stmt::WriteFlush => {
+                ctx.b.push(Instr::WriteFlush);
             }
         }
     }

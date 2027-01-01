@@ -6,10 +6,10 @@ use crate::leb::{
 };
 
 // Static linear-memory layout (below ARRAY_HEADERS_BASE = 65536):
-//   0..640:       trap messages (Trap::ALL.len() * TRAP_STRIDE)
-//   704..712:     WASI iovec { ptr, len }
-//   712..716:     WASI nwritten
-//   736..768:     integer digit scratch (32 B; max 21 B for i64 + '\n')
+//   0..704:       trap messages (Trap::ALL.len() * TRAP_STRIDE; room up to 1024)
+//   1024..1032:   WASI iovec { ptr, len }
+//   1032..1036:   WASI nwritten
+//   1056..1088:   integer digit scratch (32 B; max 21 B for i64 + '\n')
 //   32768..33568: f64 printer limbs (LIMBS_OF_ANY_F64 * 4 B)
 //   33792..34592: f64 printer decimal digits (4 * LIMBS_OF_ANY_F64 B, 1 B/digit)
 //   35840..35936: f64 printer kept[0..17] (+0..+32) + formatted output (+32..+96)
@@ -17,10 +17,10 @@ use crate::leb::{
 //   40960..49152: buffered stdout staging buffer (8 KiB)
 //   65536..:      array headers (12 B each), DataPool (expect/line strings), 8-B aligned heap
 pub(crate) const TRAP_STRIDE: u32 = 64;
-pub(crate) const IOVEC_ADDR: u32 = 704;
-pub(crate) const NWRITTEN_ADDR: u32 = 712;
-const DIGIT_BUF_START: u32 = 736;
-pub(crate) const DIGIT_BUF_END: u32 = 768;
+pub(crate) const IOVEC_ADDR: u32 = 1024;
+pub(crate) const NWRITTEN_ADDR: u32 = 1032;
+const DIGIT_BUF_START: u32 = 1056;
+pub(crate) const DIGIT_BUF_END: u32 = 1088;
 pub(crate) const F64_LIMBS_ADDR: u32 = 32768;
 pub(crate) const F64_DIGITS_ADDR: u32 = 33792;
 pub(crate) const F64_OUT_ADDR: u32 = 35840;
@@ -86,25 +86,12 @@ pub(crate) const GLOBAL_USER_BASE: u32 = 4;
 // Function indices:
 //   0: import fd_write
 //   1: import proc_exit
-//   2..12: trap_fn(Trap::ALL[0..10])
-//   12: write_bytes(ptr, len, fd)
-//   13: print_signed(val, fd, nl)
-//   14: print_unsigned(val, fd, nl)
-//   15: alloc_bytes(bytes: i32) -> i32
-//   16: array_push(hdr: i32, elem_size: i32, val: i64) -> ()
-//   17: format_f64(bits) -> () [stores ptr, len at IOVEC_ADDR]
-//   18: print_f64(bits, fd, nl)
-//   19: print_str(ptr, fd, nl)
-//   20: str_eq(a, b) -> i32
-//   21: alloc_string(src, len) -> i64
-//   22: str_concat(a, b) -> i64
-//   23: int_to_str(val, signed) -> i64
-//   24: f64_to_str(bits) -> i64
-//   25: array_pop(hdr, elem_size, check_empty) -> ()
-//   26: array_clear(hdr, elem_size) -> ()
-//   27: draw_polygon(xs_hdr, ys_hdr) -> ()
-//   28: flush_stdout() -> ()
-//   29..: user functions
+//   2..2+Trap::ALL.len(): trap_fn(Trap::ALL)
+//   FN_WRITE_BYTES + 0..18: write_bytes, print_signed, print_unsigned, alloc_bytes,
+//     array_push, format_f64, print_f64, print_str, str_eq, alloc_string,
+//     str_concat, int_to_str, f64_to_str, array_pop, array_clear, draw_polygon,
+//     flush_stdout, write_u8, write_u32
+//   FN_USER_BASE..: user functions
 pub(crate) const FN_FD_WRITE: u32 = 0;
 pub(crate) const FN_PROC_EXIT: u32 = 1;
 pub(crate) const FN_TRAP_BASE: u32 = 2;
@@ -125,7 +112,9 @@ pub(crate) const FN_ARRAY_POP: u32 = FN_WRITE_BYTES + 13;
 pub(crate) const FN_ARRAY_CLEAR: u32 = FN_WRITE_BYTES + 14;
 pub(crate) const FN_DRAW_POLYGON: u32 = FN_WRITE_BYTES + 15;
 pub(crate) const FN_FLUSH_STDOUT: u32 = FN_WRITE_BYTES + 16;
-pub(crate) const FN_USER_BASE: u32 = FN_WRITE_BYTES + 17;
+pub(crate) const FN_WRITE_U8: u32 = FN_WRITE_BYTES + 17;
+pub(crate) const FN_WRITE_U32: u32 = FN_WRITE_BYTES + 18;
+pub(crate) const FN_USER_BASE: u32 = FN_WRITE_BYTES + 19;
 
 pub(crate) fn fn_trap(trap: Trap) -> u32 {
     FN_TRAP_BASE + u32::try_from(trap.index()).expect("trap index fits u32")
@@ -451,6 +440,36 @@ pub(crate) fn build_array_clear() -> Vec<u8> {
     code.push(0x6c); // i32.mul
     code.push(0x6b); // i32.sub
     global_set(&mut code, GLOBAL_HEAP_USED);
+    encode_func_body(&[(1, VAL_I32)], &code)
+}
+
+pub(crate) fn build_write_bin_int(bytes: u32) -> Vec<u8> {
+    // param 0: val (i64); local 1: pos (i32)
+    let mut code = Vec::new();
+    global_get(&mut code, GLOBAL_STDOUT_POS);
+    local_set(&mut code, 1);
+    local_get(&mut code, 1);
+    i32_const(&mut code, bytes);
+    code.push(0x6a); // i32.add
+    i32_const(&mut code, STDOUT_BUF_CAP);
+    code.push(0x4b); // i32.gt_u
+    code.push(0x04);
+    code.push(VOID);
+    call(&mut code, FN_FLUSH_STDOUT);
+    i32_const(&mut code, 0);
+    local_set(&mut code, 1);
+    code.push(0x0b);
+    i32_const(&mut code, STDOUT_BUF_ADDR);
+    local_get(&mut code, 1);
+    code.push(0x6a); // i32.add
+    local_get(&mut code, 0);
+    code.push(if bytes == 1 { 0x3c } else { 0x3e }); // i64.store8 / i64.store32
+    leb_u32(&mut code, 0);
+    leb_u32(&mut code, 0);
+    local_get(&mut code, 1);
+    i32_const(&mut code, bytes);
+    code.push(0x6a);
+    global_set(&mut code, GLOBAL_STDOUT_POS);
     encode_func_body(&[(1, VAL_I32)], &code)
 }
 

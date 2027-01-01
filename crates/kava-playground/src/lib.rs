@@ -49,20 +49,20 @@ pub fn run_vm_source(source: &[u8]) -> (i32, Vec<u8>) {
         Err(refusal) => return (REFUSED_STATUS, refusal.into_bytes()),
     };
     let kvm = kava_vm::emit(&lowered);
-    let mut out = String::new();
-    match kava_vm::execute(&kvm, &mut |piece| out.push_str(piece)) {
-        Ok(kava_vm::Outcome::Finished) => (0, out.into_bytes()),
+    let mut out = Vec::<u8>::new();
+    match kava_vm::execute(&kvm, &mut |piece| out.extend_from_slice(piece)) {
+        Ok(kava_vm::Outcome::Finished) => (0, out),
         Ok(kava_vm::Outcome::Trapped(trap)) => {
-            out.push_str(trap.text());
-            (trap.status(), out.into_bytes())
+            out.extend_from_slice(trap.text().as_bytes());
+            (trap.status(), out)
         }
         Ok(kava_vm::Outcome::Failed(msg)) => {
-            out.push_str(&msg);
-            (REFUSED_STATUS, out.into_bytes())
+            out.extend_from_slice(msg.as_bytes());
+            (REFUSED_STATUS, out)
         }
         Ok(kava_vm::Outcome::Broken(msg)) => {
-            out.push_str(&format!("kava-rust: {msg}\n"));
-            (BROKEN_STATUS, out.into_bytes())
+            out.extend_from_slice(format!("kava-rust: {msg}\n").as_bytes());
+            (BROKEN_STATUS, out)
         }
         Err(err) => (
             BROKEN_STATUS,

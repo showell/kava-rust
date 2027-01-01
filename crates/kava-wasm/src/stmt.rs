@@ -11,7 +11,8 @@ use kava_vocab::{
 use crate::arith::{compare_opcode, emit_binary, BinaryOp};
 use crate::io::{
     emit_draw_background, emit_draw_circle, emit_draw_fill, emit_draw_frame, emit_draw_line,
-    emit_draw_polygon, emit_draw_stroke, emit_expect, emit_fail, emit_print_value, ExpectArgs,
+    emit_draw_polygon, emit_draw_stroke, emit_expect, emit_fail, emit_print_value, emit_write_bin,
+    emit_write_flush, ExpectArgs,
 };
 use crate::leb::{
     call, f64_const, global_get, global_set, i32_const, i32_store, i64_const, leb_u32, local_get,
@@ -553,6 +554,27 @@ fn emit_def(
             code.push(0xb0); // i64.trunc_f64_s
             local_set(code, dst);
         }
+        Op::RoundToU8 { value } => {
+            let vi = ctx.val_loc(*value);
+            local_get(code, vi);
+            code.push(0x9e); // f64.nearest
+            f64_const(code, kava_vocab::U8_MIN_F64.to_bits());
+            code.push(0x66); // f64.ge
+            local_get(code, vi);
+            code.push(0x9e); // f64.nearest
+            f64_const(code, kava_vocab::U8_MAX_F64.to_bits());
+            code.push(0x65); // f64.le
+            code.push(0x71); // i32.and
+            code.push(0x45); // i32.eqz
+            code.push(0x04);
+            code.push(VOID);
+            emit_trap_call(code, Trap::NoU8);
+            code.push(0x0b);
+            local_get(code, vi);
+            code.push(0x9e); // f64.nearest
+            code.push(0xb0); // i64.trunc_f64_s
+            local_set(code, dst);
+        }
         Op::ArrayGet {
             array,
             elem_ty,
@@ -927,6 +949,8 @@ fn emit_stmts_with(
             Stmt::Circle { cx, cy, r } => emit_draw_circle(code, [*cx, *cy, *r], ctx),
             Stmt::Polygon { xs, ys } => emit_draw_polygon(code, *xs, *ys, ctx),
             Stmt::Frame { ms } => emit_draw_frame(code, *ms, ctx),
+            Stmt::WriteBin { kind, value } => emit_write_bin(code, *kind, *value, ctx),
+            Stmt::WriteFlush => emit_write_flush(code),
         }
     }
 }

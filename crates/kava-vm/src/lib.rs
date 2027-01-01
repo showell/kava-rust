@@ -12,7 +12,7 @@ pub fn emit(program: &kava_lower::LowerProgram) -> Vec<u8> {
     codec::emit(program)
 }
 
-pub fn execute(bytes: &[u8], emit: &mut dyn FnMut(&str)) -> Result<Outcome, DecodeError> {
+pub fn execute(bytes: &[u8], emit: &mut dyn FnMut(&[u8])) -> Result<Outcome, DecodeError> {
     exec::execute(bytes, emit)
 }
 

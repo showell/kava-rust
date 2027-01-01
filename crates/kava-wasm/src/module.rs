@@ -14,9 +14,10 @@ use crate::leb::{
 };
 use crate::routines::{
     build_alloc_bytes, build_array_clear, build_array_pop, build_array_push, build_flush_stdout,
-    build_print_fn, build_print_str, build_trap_fn, build_write_bytes, emit_trap_call, fn_trap,
-    trap_msg_addr, ARRAY_HEADERS_BASE, ARRAY_HEADER_BYTES, F64_STATIC_LITERALS, FN_FLUSH_STDOUT,
-    FN_TRAP_BASE, FN_USER_BASE, GLOBAL_DEPTH, GLOBAL_USER_BASE,
+    build_print_fn, build_print_str, build_trap_fn, build_write_bin_int, build_write_bytes,
+    emit_trap_call, fn_trap, trap_msg_addr, ARRAY_HEADERS_BASE, ARRAY_HEADER_BYTES,
+    F64_STATIC_LITERALS, FN_FLUSH_STDOUT, FN_TRAP_BASE, FN_USER_BASE, GLOBAL_DEPTH,
+    GLOBAL_USER_BASE,
 };
 use crate::stmt::{alloc_hoist_slots, emit_stmts, DataPool, EmitCtx};
 use crate::string_routines::{
@@ -350,7 +351,7 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     imports.extend_from_slice(&[0x00, 1]);
     write_section(&mut out, SEC_IMPORT, &imports);
 
-    let defined_count = Trap::ALL.len() + 17 + program.funcs.len() + 1;
+    let defined_count = Trap::ALL.len() + 19 + program.funcs.len() + 1;
     let mut funcs = Vec::new();
     leb_u32(
         &mut funcs,
@@ -376,6 +377,8 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     funcs.push(13); // array_clear
     funcs.push(13); // draw_polygon
     funcs.push(2); // flush_stdout
+    funcs.push(8); // write_u8
+    funcs.push(8); // write_u32
     for &tidx in &user_type_indices {
         leb_u32(&mut funcs, tidx);
     }
@@ -409,6 +412,8 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     code.extend_from_slice(&build_array_clear());
     code.extend_from_slice(&build_draw_polygon());
     code.extend_from_slice(&build_flush_stdout());
+    code.extend_from_slice(&build_write_bin_int(1));
+    code.extend_from_slice(&build_write_bin_int(4));
     for func in &program.funcs {
         code.extend_from_slice(&build_user_func(
             func,

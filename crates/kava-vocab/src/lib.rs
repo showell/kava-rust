@@ -82,6 +82,53 @@ pub const STRING_HEADER_BYTES: u64 = 8;
 pub const I64_MIN_F64: f64 = -9_223_372_036_854_775_808.0;
 pub const I64_UPPER_F64: f64 = 9_223_372_036_854_775_808.0;
 
+/// Inclusive bounds (`0.0..=255.0`) on the ties-to-even rounded `f64` for
+/// `round_to_u8` before `Trap::NoU8`.
+pub const U8_MIN_F64: f64 = 0.0;
+pub const U8_MAX_F64: f64 = 255.0;
+
+/// Scalar wire kind emitted by `write_u8`, `write_u32`, and `write_f32`.
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum BinWriteKind {
+    U8,
+    U32,
+    F32,
+}
+
+impl BinWriteKind {
+    pub fn expected_scalar_type(self) -> ScalarType {
+        match self {
+            BinWriteKind::U8 => ScalarType::Int(IntegerType::U8),
+            BinWriteKind::U32 => ScalarType::Int(IntegerType::U32),
+            BinWriteKind::F32 => ScalarType::F64,
+        }
+    }
+
+    pub fn byte_len(self) -> u32 {
+        match self {
+            BinWriteKind::U8 => 1,
+            BinWriteKind::U32 | BinWriteKind::F32 => 4,
+        }
+    }
+
+    pub fn tag(self) -> u8 {
+        match self {
+            BinWriteKind::U8 => 1,
+            BinWriteKind::U32 => 2,
+            BinWriteKind::F32 => 3,
+        }
+    }
+
+    pub fn from_tag(tag: u8) -> Option<Self> {
+        match tag {
+            1 => Some(BinWriteKind::U8),
+            2 => Some(BinWriteKind::U32),
+            3 => Some(BinWriteKind::F32),
+            _ => None,
+        }
+    }
+}
+
 /// Prefixes emitted by canvas drawing builtins across every backend.
 pub const LINE_PREFIX: &str = "line ";
 pub const BACKGROUND_PREFIX: &str = "background ";
@@ -443,10 +490,11 @@ pub enum Trap {
     IndexOutOfBounds,
     OutOfMemory,
     NoI64,
+    NoU8,
 }
 
 impl Trap {
-    pub const ALL: [Trap; 10] = [
+    pub const ALL: [Trap; 11] = [
         Trap::Overflow(IntegerType::U8),
         Trap::Overflow(IntegerType::U32),
         Trap::Overflow(IntegerType::I32),
@@ -457,6 +505,7 @@ impl Trap {
         Trap::IndexOutOfBounds,
         Trap::OutOfMemory,
         Trap::NoI64,
+        Trap::NoU8,
     ];
 
     pub fn text(self) -> &'static str {
@@ -471,6 +520,7 @@ impl Trap {
             Trap::IndexOutOfBounds => "kava: index out of bounds\n",
             Trap::OutOfMemory => "kava: out of memory\n",
             Trap::NoI64 => "kava: no i64 for nan, an infinity or a value past i64\n",
+            Trap::NoU8 => "kava: no u8 for nan, an infinity or a value past u8\n",
         }
     }
 
@@ -490,6 +540,7 @@ impl Trap {
             Trap::IndexOutOfBounds => 7,
             Trap::OutOfMemory => 8,
             Trap::NoI64 => 9,
+            Trap::NoU8 => 10,
         }
     }
 }

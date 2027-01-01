@@ -66,6 +66,7 @@ pub(crate) enum Instr {
     Sqrt { dst: FrameSlot, val: FrameSlot },
     ToF64 { dst: FrameSlot, from: IntegerType, val: FrameSlot },
     RoundToI64 { dst: Option<FrameSlot>, rounding: Rounding, val: FrameSlot },
+    RoundToU8 { dst: Option<FrameSlot>, val: FrameSlot },
     InitArray {
         id: ArrayGlobalId,
         elem_ty: ScalarType,
@@ -160,6 +161,11 @@ pub(crate) enum Instr {
     Frame {
         ms: FrameSlot,
     },
+    WriteBin {
+        kind: kava_vocab::BinWriteKind,
+        val: FrameSlot,
+    },
+    WriteFlush,
 }
 
 impl Instr {
@@ -181,6 +187,7 @@ impl Instr {
             | Instr::ArrayHandle { dst, .. } => Some(*dst),
             Instr::Binary { dst, .. }
             | Instr::RoundToI64 { dst, .. }
+            | Instr::RoundToU8 { dst, .. }
             | Instr::ArrayGet { dst, .. }
             | Instr::Call { dst, .. } => *dst,
             Instr::StoreGlobal { .. }
@@ -199,7 +206,9 @@ impl Instr {
             | Instr::Fill { .. }
             | Instr::Circle { .. }
             | Instr::Polygon { .. }
-            | Instr::Frame { .. } => None,
+            | Instr::Frame { .. }
+            | Instr::WriteBin { .. }
+            | Instr::WriteFlush => None,
         }
     }
 
@@ -224,6 +233,7 @@ impl Instr {
             }
             Instr::Binary { dst, .. }
             | Instr::RoundToI64 { dst, .. }
+            | Instr::RoundToU8 { dst, .. }
             | Instr::ArrayGet { dst, .. }
             | Instr::Call { dst, .. } => {
                 *dst = Some(new_dst);
@@ -245,7 +255,9 @@ impl Instr {
             | Instr::Fill { .. }
             | Instr::Circle { .. }
             | Instr::Polygon { .. }
-            | Instr::Frame { .. } => false,
+            | Instr::Frame { .. }
+            | Instr::WriteBin { .. }
+            | Instr::WriteFlush => false,
         }
     }
 
@@ -264,6 +276,7 @@ impl Instr {
         match self {
             Instr::Binary { dst, .. }
             | Instr::RoundToI64 { dst, .. }
+            | Instr::RoundToU8 { dst, .. }
             | Instr::ArrayGet { dst, .. }
             | Instr::Call { dst, .. } => {
                 *dst = None;
@@ -299,7 +312,9 @@ impl Instr {
             | Instr::Fill { .. }
             | Instr::Circle { .. }
             | Instr::Polygon { .. }
-            | Instr::Frame { .. } => false,
+            | Instr::Frame { .. }
+            | Instr::WriteBin { .. }
+            | Instr::WriteFlush => false,
         }
     }
 
@@ -342,7 +357,8 @@ impl Instr {
             | Instr::HoistArray { .. }
             | Instr::ArrayPop { .. }
             | Instr::ArrayClear { .. }
-            | Instr::Polygon { .. } => {}
+            | Instr::Polygon { .. }
+            | Instr::WriteFlush => {}
             Instr::Copy { src, .. }
             | Instr::StoreGlobal { src, .. }
             | Instr::StringLen { src, .. }
@@ -383,6 +399,7 @@ impl Instr {
             | Instr::Sqrt { val, .. }
             | Instr::ToF64 { val, .. }
             | Instr::RoundToI64 { val, .. }
+            | Instr::RoundToU8 { val, .. }
             | Instr::ArrayPush { val, .. } => f(*val),
             Instr::InitArray { elem_slots, .. } => {
                 for &s in elem_slots {
@@ -408,6 +425,7 @@ impl Instr {
             }
             Instr::Background { color } | Instr::Fill { color } => f(*color),
             Instr::Frame { ms } => f(*ms),
+            Instr::WriteBin { val, .. } => f(*val),
             Instr::Stroke { color, width } => {
                 f(*color);
                 f(*width);
@@ -435,7 +453,8 @@ impl Instr {
             | Instr::HoistArray { .. }
             | Instr::ArrayPop { .. }
             | Instr::ArrayClear { .. }
-            | Instr::Polygon { .. } => {}
+            | Instr::Polygon { .. }
+            | Instr::WriteFlush => {}
             Instr::Copy { src, .. }
             | Instr::StoreGlobal { src, .. }
             | Instr::StringLen { src, .. }
@@ -468,6 +487,7 @@ impl Instr {
             | Instr::Sqrt { val, .. }
             | Instr::ToF64 { val, .. }
             | Instr::RoundToI64 { val, .. }
+            | Instr::RoundToU8 { val, .. }
             | Instr::ArrayPush { val, .. } => on_slot(val),
             Instr::InitArray { elem_slots, .. } => {
                 for s in elem_slots {
@@ -493,6 +513,7 @@ impl Instr {
             }
             Instr::Background { color } | Instr::Fill { color } => on_slot(color),
             Instr::Frame { ms } => on_slot(ms),
+            Instr::WriteBin { val, .. } => on_slot(val),
             Instr::Stroke { color, width } => {
                 on_slot(color);
                 on_slot(width);

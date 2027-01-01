@@ -75,7 +75,9 @@ fn rewrite_const_loads(stmts: &mut [Stmt], consts: &BTreeMap<GlobalId, ConstVal>
             | Stmt::Fill { .. }
             | Stmt::Circle { .. }
             | Stmt::Polygon { .. }
-            | Stmt::Frame { .. } => {}
+            | Stmt::Frame { .. }
+            | Stmt::WriteBin { .. }
+            | Stmt::WriteFlush => {}
         }
     }
     changed
@@ -118,7 +120,9 @@ fn collect_func_read_globals(program: &LowerProgram) -> PrimaryMap<FuncId, BTree
             | Stmt::Fill { .. }
             | Stmt::Circle { .. }
             | Stmt::Polygon { .. }
-            | Stmt::Frame { .. } => {}
+            | Stmt::Frame { .. }
+            | Stmt::WriteBin { .. }
+            | Stmt::WriteFlush => {}
         });
         let fid = reads.push(r);
         let cid = callees.push(c);
@@ -231,7 +235,9 @@ pub(crate) fn fold_const_globals(program: &mut LowerProgram) -> bool {
                         | Stmt::Fill { .. }
                         | Stmt::Circle { .. }
                         | Stmt::Polygon { .. }
-                        | Stmt::Frame { .. } => {}
+                        | Stmt::Frame { .. }
+            | Stmt::WriteBin { .. }
+            | Stmt::WriteFlush => {}
                     });
                 };
                 record_branch_reads(then_stmts);
@@ -264,7 +270,9 @@ pub(crate) fn fold_const_globals(program: &mut LowerProgram) -> bool {
             | Stmt::Fill { .. }
             | Stmt::Circle { .. }
             | Stmt::Polygon { .. }
-            | Stmt::Frame { .. } => {}
+            | Stmt::Frame { .. }
+            | Stmt::WriteBin { .. }
+            | Stmt::WriteFlush => {}
         }
     }
     if consts.is_empty() {
@@ -374,6 +382,18 @@ fn eval_const_scalar_op(
                         Rounding::TowardZero => x.trunc(),
                     };
                     Some(ConstVal::Bits((rounded as i64) as u64))
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        }
+        Op::RoundToU8 { value } => {
+            if let Some(&ConstVal::Bits(bits)) = defs.get(value) {
+                let r = f64::from_bits(bits).round_ties_even();
+                if (kava_vocab::U8_MIN_F64..=kava_vocab::U8_MAX_F64).contains(&r) {
+                    Some(ConstVal::Bits(r as u64))
                 } else {
                     None
                 }
@@ -505,7 +525,8 @@ fn fold_const_ops_block(
                     | Op::F64Negate(_)
                     | Op::Sqrt(_)
                     | Op::ToF64 { .. }
-                    | Op::RoundToI64 { .. } => {
+                    | Op::RoundToI64 { .. }
+                    | Op::RoundToU8 { .. } => {
                         if let Some(cv) = eval_const_scalar_op(op, defs, var_consts) {
                             *op = const_val_op(cv);
                             defs.insert(*v, cv);
@@ -650,7 +671,9 @@ fn fold_const_ops_block(
             | Stmt::Fill { .. }
             | Stmt::Circle { .. }
             | Stmt::Polygon { .. }
-            | Stmt::Frame { .. } => {
+            | Stmt::Frame { .. }
+            | Stmt::WriteBin { .. }
+            | Stmt::WriteFlush => {
                 out.push(stmt);
             }
         }

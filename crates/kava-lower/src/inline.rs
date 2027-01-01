@@ -32,7 +32,9 @@ fn is_straight_line_leaf(stmts: &[Stmt]) -> bool {
         | Stmt::Fill { .. }
         | Stmt::Circle { .. }
         | Stmt::Polygon { .. }
-        | Stmt::Frame { .. } => ok = false,
+        | Stmt::Frame { .. }
+        | Stmt::WriteBin { .. }
+        | Stmt::WriteFlush => ok = false,
         Stmt::Def(_, _)
         | Stmt::InitArray { .. }
         | Stmt::ArraySet { .. }
@@ -95,7 +97,9 @@ pub(crate) fn stmt_nesting_depth(stmts: &[Stmt]) -> usize {
             | Stmt::Fill { .. }
             | Stmt::Circle { .. }
             | Stmt::Polygon { .. }
-            | Stmt::Frame { .. } => 0,
+            | Stmt::Frame { .. }
+        | Stmt::WriteBin { .. }
+        | Stmt::WriteFlush => 0,
         };
         max_d = max_d.max(d);
     }
@@ -176,7 +180,9 @@ pub(crate) fn inlined_branch_return_depth(stmts: &[Stmt]) -> usize {
             | Stmt::Fill { .. }
             | Stmt::Circle { .. }
             | Stmt::Polygon { .. }
-            | Stmt::Frame { .. } => {}
+            | Stmt::Frame { .. }
+        | Stmt::WriteBin { .. }
+        | Stmt::WriteFlush => {}
         }
     }
     max_d
@@ -211,7 +217,9 @@ fn collect_calls(stmts: &[Stmt], out: &mut BTreeSet<FuncId>) {
         | Stmt::Fill { .. }
         | Stmt::Circle { .. }
         | Stmt::Polygon { .. }
-        | Stmt::Frame { .. } => {}
+        | Stmt::Frame { .. }
+        | Stmt::WriteBin { .. }
+        | Stmt::WriteFlush => {}
     });
 }
 
@@ -249,7 +257,9 @@ fn always_returns_in_block(stmts: &[Stmt]) -> bool {
             | Stmt::Fill { .. }
             | Stmt::Circle { .. }
             | Stmt::Polygon { .. }
-            | Stmt::Frame { .. } => {}
+            | Stmt::Frame { .. }
+        | Stmt::WriteBin { .. }
+        | Stmt::WriteFlush => {}
         }
     }
     false
@@ -333,7 +343,9 @@ pub(crate) fn can_inline_branch_returns(stmts: &[Stmt], expected_ret_len: usize)
             | Stmt::Fill { .. }
             | Stmt::Circle { .. }
             | Stmt::Polygon { .. }
-            | Stmt::Frame { .. } => {}
+            | Stmt::Frame { .. }
+        | Stmt::WriteBin { .. }
+        | Stmt::WriteFlush => {}
         }
     }
     false
@@ -778,6 +790,8 @@ pub(crate) fn inline_small_funcs(program: &mut LowerProgram) {
             | Stmt::Circle { .. }
             | Stmt::Polygon { .. }
             | Stmt::Frame { .. }
+        | Stmt::WriteBin { .. }
+        | Stmt::WriteFlush
             | Stmt::Fail { .. } => {}
         });
     };

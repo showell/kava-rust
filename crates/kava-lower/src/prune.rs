@@ -32,7 +32,9 @@ fn collect_calls_into(stmts: &[Stmt], out: &mut Vec<FuncId>) {
         | Stmt::Fill { .. }
         | Stmt::Circle { .. }
         | Stmt::Polygon { .. }
-        | Stmt::Frame { .. } => {}
+        | Stmt::Frame { .. }
+        | Stmt::WriteBin { .. }
+        | Stmt::WriteFlush => {}
     });
 }
 
@@ -86,7 +88,9 @@ fn remap_func_ids(stmts: &mut [Stmt], remap: &PrimaryMap<FuncId, Option<FuncId>>
             | Stmt::Fill { .. }
             | Stmt::Circle { .. }
             | Stmt::Polygon { .. }
-            | Stmt::Frame { .. } => {}
+            | Stmt::Frame { .. }
+            | Stmt::WriteBin { .. }
+            | Stmt::WriteFlush => {}
         }
     }
 }
@@ -225,7 +229,9 @@ fn rewrite_and_drop_dead_globals(
         | Stmt::Fill { .. }
         | Stmt::Circle { .. }
         | Stmt::Polygon { .. }
-        | Stmt::Frame { .. } => true,
+        | Stmt::Frame { .. }
+        | Stmt::WriteBin { .. }
+        | Stmt::WriteFlush => true,
     });
 }
 
@@ -298,6 +304,7 @@ fn collect_used_values(stmts: &[Stmt], used: &mut PrimaryMap<ValueId, bool>) {
             | Op::Sqrt(v)
             | Op::ToF64 { value: v, .. }
             | Op::RoundToI64 { value: v, .. }
+            | Op::RoundToU8 { value: v }
             | Op::ArrayGet { index: v, .. } => {
                 *used.get_mut(*v) = true;
             }
@@ -362,11 +369,15 @@ fn collect_used_values(stmts: &[Stmt], used: &mut PrimaryMap<ValueId, bool>) {
         Stmt::Frame { ms } => {
             *used.get_mut(*ms) = true;
         }
+        Stmt::WriteBin { value, .. } => {
+            *used.get_mut(*value) = true;
+        }
         Stmt::ArrayPop { .. }
         | Stmt::ArrayClear { .. }
         | Stmt::Break
         | Stmt::Continue
-        | Stmt::Polygon { .. } => {}
+        | Stmt::Polygon { .. }
+        | Stmt::WriteFlush => {}
     });
 }
 
@@ -386,6 +397,7 @@ fn is_pure_droppable_op(op: &Op) -> bool {
         | Op::Sqrt(_)
         | Op::ToF64 { .. }
         | Op::RoundToI64 { .. }
+        | Op::RoundToU8 { .. }
         | Op::ArrayGet { .. }
         | Op::Call { .. } => false,
     }
@@ -435,7 +447,9 @@ fn drop_dead_pure_defs(stmts: &mut Vec<Stmt>, used: &PrimaryMap<ValueId, bool>) 
         | Stmt::Fill { .. }
         | Stmt::Circle { .. }
         | Stmt::Polygon { .. }
-        | Stmt::Frame { .. } => true,
+        | Stmt::Frame { .. }
+        | Stmt::WriteBin { .. }
+        | Stmt::WriteFlush => true,
     });
 }
 
@@ -469,7 +483,9 @@ fn collect_defined_values(stmts: &[Stmt], live: &mut PrimaryMap<ValueId, bool>) 
         | Stmt::Fill { .. }
         | Stmt::Circle { .. }
         | Stmt::Polygon { .. }
-        | Stmt::Frame { .. } => {}
+        | Stmt::Frame { .. }
+        | Stmt::WriteBin { .. }
+        | Stmt::WriteFlush => {}
     });
 }
 
@@ -521,6 +537,7 @@ fn remap_value_ids(stmts: &mut [Stmt], remap: &PrimaryMap<ValueId, Option<ValueI
                     | Op::Sqrt(x)
                     | Op::ToF64 { value: x, .. }
                     | Op::RoundToI64 { value: x, .. }
+                    | Op::RoundToU8 { value: x }
                     | Op::ArrayGet { index: x, .. } => map_val(x, remap),
                     Op::Call { args, .. } => remap_args(args, remap),
                 }
@@ -605,11 +622,13 @@ fn remap_value_ids(stmts: &mut [Stmt], remap: &PrimaryMap<ValueId, Option<ValueI
                 map_val(r, remap);
             }
             Stmt::Frame { ms } => map_val(ms, remap),
+            Stmt::WriteBin { value, .. } => map_val(value, remap),
             Stmt::ArrayPop { .. }
             | Stmt::ArrayClear { .. }
             | Stmt::Break
             | Stmt::Continue
-            | Stmt::Polygon { .. } => {}
+            | Stmt::Polygon { .. }
+            | Stmt::WriteFlush => {}
         }
     }
 }

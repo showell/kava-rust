@@ -102,7 +102,9 @@ fn detect_for_range_bound(
             | Stmt::Fill { .. }
             | Stmt::Circle { .. }
             | Stmt::Polygon { .. }
-            | Stmt::Frame { .. } => {}
+            | Stmt::Frame { .. }
+            | Stmt::WriteBin { .. }
+            | Stmt::WriteFlush => {}
         }
     }
     let cur = *cond_loads.get(&left)?;
@@ -201,7 +203,9 @@ fn detect_for_range_bound(
             | Stmt::Fill { .. }
             | Stmt::Circle { .. }
             | Stmt::Polygon { .. }
-            | Stmt::Frame { .. } => {}
+            | Stmt::Frame { .. }
+            | Stmt::WriteBin { .. }
+            | Stmt::WriteFlush => {}
         }
     }
     if !step_ok {
@@ -384,6 +388,7 @@ fn analyze_stmts(
                 | Op::Sqrt(_)
                 | Op::ToF64 { .. }
                 | Op::RoundToI64 { .. }
+                | Op::RoundToU8 { .. }
                 | Op::ArrayHandle(_) => {}
             },
             Stmt::ArraySet {
@@ -534,7 +539,9 @@ fn analyze_stmts(
             | Stmt::Fill { .. }
             | Stmt::Circle { .. }
             | Stmt::Polygon { .. }
-            | Stmt::Frame { .. } => {}
+            | Stmt::Frame { .. }
+            | Stmt::WriteBin { .. }
+            | Stmt::WriteFlush => {}
         }
     }
 }

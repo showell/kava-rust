@@ -1,0 +1,21 @@
+// round_to_u8 rounds f64 ties-to-even into u8 (both constant-folded and runtime via array loop).
+const NEG_HALF: f64 = -0.5;
+const ZERO: f64 = 0.0;
+const HALF: f64 = 0.5;
+const ONE_HALF: f64 = 1.5;
+const TWO_HALF: f64 = 2.5;
+const TWO_FIFTY_FOUR_HALF: f64 = 254.5;
+const MAX_OK: f64 = 255.49999999999997;
+
+print_line(round_to_u8(NEG_HALF));
+print_line(round_to_u8(ZERO));
+print_line(round_to_u8(HALF));
+print_line(round_to_u8(ONE_HALF));
+print_line(round_to_u8(TWO_HALF));
+print_line(round_to_u8(TWO_FIFTY_FOUR_HALF));
+print_line(round_to_u8(MAX_OK));
+
+const XS: f64[] = [NEG_HALF, -0.0, HALF, ONE_HALF, TWO_HALF, TWO_FIFTY_FOUR_HALF, MAX_OK];
+for (const i: i64 of range(0, XS.length)) {
+  print_line(round_to_u8(XS[i]));
+}

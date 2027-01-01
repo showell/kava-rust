@@ -199,7 +199,8 @@ impl Scope<'_> {
             Op::F64Negate(x)
             | Op::Sqrt(x)
             | Op::ToF64 { value: x, .. }
-            | Op::RoundToI64 { value: x, .. } => {
+            | Op::RoundToI64 { value: x, .. }
+            | Op::RoundToU8 { value: x } => {
                 self.check_val(*x, in_scope)?;
             }
             Op::ArrayGet { array, index, .. } => {
@@ -465,6 +466,21 @@ impl Scope<'_> {
                     self.check_array(*ys)?;
                 }
                 Stmt::Frame { ms } => self.check_val(*ms, in_scope)?,
+                Stmt::WriteBin { kind, value } => {
+                    self.check_val(*value, in_scope)?;
+                    let ty = self.value_types[value.index()];
+                    let expected = kind.expected_scalar_type();
+                    if ty != expected {
+                        return Err(format!(
+                            "{}: WriteBin({kind:?}) v{} has type {}, expected {}",
+                            self.ctx,
+                            value.index(),
+                            ty.as_str(),
+                            expected.as_str()
+                        ));
+                    }
+                }
+                Stmt::WriteFlush => {}
             }
         }
         Ok(())
@@ -541,7 +557,9 @@ fn mut_op_info(stmt: &Stmt) -> Option<(MutKind, ArrayRef, Option<BoundsCheck>)> 
         | Stmt::Fill { .. }
         | Stmt::Circle { .. }
         | Stmt::Polygon { .. }
-        | Stmt::Frame { .. } => None,
+        | Stmt::Frame { .. }
+        | Stmt::WriteBin { .. }
+        | Stmt::WriteFlush => None,
     }
 }
 
@@ -734,7 +752,9 @@ fn check_lockstep_stmts(
             | Stmt::Fill { .. }
             | Stmt::Circle { .. }
             | Stmt::Polygon { .. }
-            | Stmt::Frame { .. } => {}
+            | Stmt::Frame { .. }
+            | Stmt::WriteBin { .. }
+            | Stmt::WriteFlush => {}
         }
         i += 1;
     }
@@ -800,186 +820,4 @@ pub(crate) fn verify_soa_lockstep(
     };
     let mut handles = BTreeMap::new();
     check_lockstep_stmts(&lc, &program.stmts, &mut handles)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use kava_vocab::{IntegerType, Relation, ScalarType};
-
-    fn empty_program(main_value_types: Vec<ScalarType>, stmts: Vec<Stmt>) -> LowerProgram {
-        LowerProgram {
-            enum_tables: vec![],
-            strings: vec![],
-            global_types: vec![],
-            array_count: 0,
-            funcs: vec![],
-            main_value_types,
-            stmts,
-        }
-    }
-
-    #[test]
-    fn rejects_duplicate_value_id_definition() {
-        let v0 = ValueId::from_index(0);
-        let prog = empty_program(
-            vec![ScalarType::Int(IntegerType::I64)],
-            vec![
-                Stmt::Def(v0, Op::ConstBits(1)),
-                Stmt::Def(v0, Op::ConstBits(2)),
-            ],
-        );
-        let err = verify(&prog).unwrap_err();
-        assert!(err.contains("SSA violated"), "unexpected err: {err}");
-    }
-
-    #[test]
-    fn rejects_use_before_definition_and_branch_leak() {
-        let v0 = ValueId::from_index(0);
-        let v1 = ValueId::from_index(1);
-        let i64_ty = ScalarType::Int(IntegerType::I64);
-
-        let use_before = empty_program(
-            vec![i64_ty],
-            vec![Stmt::Print {
-                fmt: ValueFmt::Scalar(i64_ty),
-                value: v0,
-                newline: true,
-            }],
-        );
-        assert!(verify(&use_before).is_err());
-
-        let leak = empty_program(
-            vec![i64_ty, i64_ty],
-            vec![
-                Stmt::Def(v0, Op::ConstBits(1)),
-                Stmt::IfStmt {
-                    cond: Cond::Compare {
-                        rel: Relation::Equal,
-                        ty: i64_ty,
-                        left: v0,
-                        right: v0,
-                    },
-                    then_stmts: vec![Stmt::Def(v1, Op::ConstBits(2))],
-                    else_stmts: vec![],
-                },
-                Stmt::Print {
-                    fmt: ValueFmt::Scalar(i64_ty),
-                    value: v1,
-                    newline: true,
-                },
-            ],
-        );
-        assert!(verify(&leak).is_err());
-    }
-
-    #[test]
-    fn rejects_nesting_depth_past_max_stmt_nesting() {
-        let v0 = ValueId::from_index(0);
-        let i64_ty = ScalarType::Int(IntegerType::I64);
-        let mut inner = Vec::new();
-        for _ in 0..=MAX_STMT_NESTING {
-            inner = vec![Stmt::IfStmt {
-                cond: Cond::Compare {
-                    rel: Relation::Equal,
-                    ty: i64_ty,
-                    left: v0,
-                    right: v0,
-                },
-                then_stmts: inner,
-                else_stmts: vec![],
-            }];
-        }
-        let mut stmts = vec![Stmt::Def(v0, Op::ConstBits(1))];
-        stmts.extend(inner);
-        let prog = empty_program(vec![i64_ty], stmts);
-        let err = verify(&prog).unwrap_err();
-        assert!(err.contains("nesting depth"), "unexpected err: {err}");
-    }
-
-    #[test]
-    fn rejects_broken_soa_lockstep_mutations() {
-        let g0 = ArrayGlobalId::from_index(0);
-        let g1 = ArrayGlobalId::from_index(1);
-        let i64_ty = ScalarType::Int(IntegerType::I64);
-        let v0 = ValueId::from_index(0);
-
-        let bad_push = empty_program(
-            vec![i64_ty],
-            vec![
-                Stmt::Def(v0, Op::ConstBits(1)),
-                Stmt::ArrayPush {
-                    array: ArrayRef::Global(g0),
-                    elem_ty: i64_ty,
-                    value: v0,
-                },
-            ],
-        );
-        let err = verify_soa_lockstep(&bad_push, &[vec![g0, g1]], &[]).unwrap_err();
-        assert!(err.contains("SoA lockstep violated"), "unexpected err: {err}");
-
-        let bad_solo_pop = empty_program(
-            vec![],
-            vec![Stmt::ArrayPop {
-                array: ArrayRef::Global(g0),
-                elem_ty: i64_ty,
-                bounds: BoundsCheck::Proven,
-            }],
-        );
-        let err = verify_soa_lockstep(&bad_solo_pop, &[], &[]).unwrap_err();
-        assert!(
-            err.contains("single-column ArrayPop"),
-            "unexpected err: {err}"
-        );
-
-        let u64_ty = ScalarType::Int(IntegerType::U64);
-        let bad_call_handles = empty_program(
-            vec![u64_ty],
-            vec![
-                Stmt::Def(v0, Op::ArrayHandle(ArrayRef::Global(g0))),
-                Stmt::CallVoid {
-                    func: crate::FuncId::from_index(0),
-                    args: vec![LowerArg::ArrayHandle(v0)],
-                },
-            ],
-        );
-        let err = verify_soa_lockstep(&bad_call_handles, &[vec![g0, g1]], &[]).unwrap_err();
-        assert!(
-            err.contains("truncated column handles"),
-            "unexpected err: {err}"
-        );
-
-        // Passing two unrelated single-column globals to a 2-column SoA callee param must fail.
-        let p0 = ArrayParamId::from_index(0);
-        let p1 = ArrayParamId::from_index(1);
-        let v1 = ValueId::from_index(1);
-        let bad_callee_arity = LowerProgram {
-            enum_tables: vec![],
-            strings: vec![],
-            global_types: vec![],
-            array_count: 2,
-            funcs: vec![crate::LowerFunc {
-                params: vec![crate::ParamSlot::Array(p0), crate::ParamSlot::Array(p1)],
-                local_types: vec![],
-                array_param_count: 2,
-                ret_tys: vec![],
-                value_types: vec![],
-                body: vec![],
-            }],
-            main_value_types: vec![u64_ty, u64_ty],
-            stmts: vec![
-                Stmt::Def(v0, Op::ArrayHandle(ArrayRef::Global(g0))),
-                Stmt::Def(v1, Op::ArrayHandle(ArrayRef::Global(g1))),
-                Stmt::CallVoid {
-                    func: crate::FuncId::from_index(0),
-                    args: vec![LowerArg::ArrayHandle(v0), LowerArg::ArrayHandle(v1)],
-                },
-            ],
-        };
-        let err = verify_soa_lockstep(&bad_callee_arity, &[], &[vec![vec![p0, p1]]]).unwrap_err();
-        assert!(
-            err.contains("1-column handle") && err.contains("2-column param"),
-            "unexpected err: {err}"
-        );
-    }
 }

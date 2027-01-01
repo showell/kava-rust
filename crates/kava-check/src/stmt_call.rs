@@ -305,6 +305,33 @@ impl CheckCtx<'_> {
                         check_val(&args[0], ValueType::Scalar(ScalarType::F64), &mut self.env())?;
                     Ok(Stmt::Frame { ms })
                 }
+                StmtBuiltin::WriteBin(kind) => {
+                    if args.len() != 1 {
+                        return Err(Refusal::WrongArgumentCount {
+                            name: name.to_owned(),
+                            expected: 1,
+                            found: args.len(),
+                            at: name_at,
+                        });
+                    }
+                    let value = check_val(
+                        &args[0],
+                        ValueType::Scalar(kind.expected_scalar_type()),
+                        &mut self.env(),
+                    )?;
+                    Ok(Stmt::WriteBin { kind, value })
+                }
+                StmtBuiltin::WriteFlush => {
+                    if !args.is_empty() {
+                        return Err(Refusal::WrongArgumentCount {
+                            name: name.to_owned(),
+                            expected: 0,
+                            found: args.len(),
+                            at: name_at,
+                        });
+                    }
+                    Ok(Stmt::WriteFlush)
+                }
                 StmtBuiltin::Fail => {
                     if args.len() != 1 {
                         return Err(Refusal::WrongArgumentCount {

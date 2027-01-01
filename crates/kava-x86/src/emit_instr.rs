@@ -440,6 +440,34 @@ impl BlockEmitter<'_, '_> {
         self.st.clobber_all();
     }
 
+    fn emit_write_bin(&mut self, kind: kava_vocab::BinWriteKind, val: FrameSlot) {
+        match kind {
+            kava_vocab::BinWriteKind::U8 | kava_vocab::BinWriteKind::U32 => {
+                if self.st.rax_if_holds(val).is_none() {
+                    emit_load_rax(self.buf, val, self.alloc);
+                }
+            }
+            kava_vocab::BinWriteKind::F32 => {
+                f64::emit_f64_to_f32_bits(self.buf, val, self.alloc);
+            }
+        }
+        self.buf.emit_bytes(&[0x48, 0x83, 0xec, 0x10]); // sub rsp, 16
+        self.buf.emit_bytes(&[0x48, 0x89, 0x04, 0x24]); // mov [rsp], rax
+        self.buf.emit_bytes(&[0xbf]); // mov edi, 1
+        self.buf.emit_u32(1);
+        self.buf.emit_bytes(&[0x48, 0x89, 0xe6]); // mov rsi, rsp
+        self.buf.emit_bytes(&[0xba]); // mov edx, byte_len
+        self.buf.emit_u32(kind.byte_len());
+        self.buf.call(self.ctx.write_bytes);
+        self.buf.emit_bytes(&[0x48, 0x83, 0xc4, 0x10]); // add rsp, 16
+        self.st.clobber_all();
+    }
+
+    fn emit_write_flush(&mut self) {
+        self.buf.call(self.ctx.flush_stdout);
+        self.st.clobber_all();
+    }
+
     fn emit_one(&mut self, instr: &Instr) {
         let arr_base = self.arr_frame.arr_base_slot;
         match instr {
@@ -562,6 +590,19 @@ impl BlockEmitter<'_, '_> {
                     *val,
                     self.alloc,
                     self.ctx.trap_labels[Trap::NoI64.index()],
+                );
+                self.st.clobber_all();
+                if let Some(d) = *dst {
+                    emit_store_rax(self.buf, d, self.alloc);
+                    self.st.set_rax(d);
+                }
+            }
+            Instr::RoundToU8 { dst, val } => {
+                f64::emit_round_to_u8(
+                    self.buf,
+                    *val,
+                    self.alloc,
+                    self.ctx.trap_labels[Trap::NoU8.index()],
                 );
                 self.st.clobber_all();
                 if let Some(d) = *dst {
@@ -692,6 +733,8 @@ impl BlockEmitter<'_, '_> {
             Instr::Circle { cx, cy, r } => self.emit_draw_circle([*cx, *cy, *r]),
             Instr::Polygon { xs, ys } => self.emit_draw_polygon(*xs, *ys),
             Instr::Frame { ms } => self.emit_draw_frame(*ms),
+            Instr::WriteBin { kind, val } => self.emit_write_bin(*kind, *val),
+            Instr::WriteFlush => self.emit_write_flush(),
         }
     }
 }

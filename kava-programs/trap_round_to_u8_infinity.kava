@@ -1,0 +1,4 @@
+// round_to_u8(+inf) traps with NoU8.
+const ONE: f64 = 1.0;
+const Z: f64 = 0.0;
+print_line(round_to_u8(ONE / Z));

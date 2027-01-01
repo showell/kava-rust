@@ -7,7 +7,7 @@ use kava_vocab::{Id, ScalarType};
 pub(crate) use crate::decode::decode;
 
 pub(crate) const MAGIC: &[u8; 4] = b"KRVM";
-pub(crate) const VERSION: u8 = 20;
+pub(crate) const VERSION: u8 = 21;
 
 pub(crate) const TAG_FMT_SCALAR: u8 = 1;
 pub(crate) const TAG_FMT_ENUM: u8 = 2;
@@ -41,6 +41,7 @@ pub(crate) const TAG_OP_CONST_STRING: u8 = 13;
 pub(crate) const TAG_OP_STRING_CONCAT: u8 = 14;
 pub(crate) const TAG_OP_STRING_LEN: u8 = 15;
 pub(crate) const TAG_OP_TO_STRING: u8 = 16;
+pub(crate) const TAG_OP_ROUND_TO_U8: u8 = 17;
 
 pub(crate) const TAG_STMT_DEF: u8 = 1;
 pub(crate) const TAG_STMT_INIT_ARRAY: u8 = 2;
@@ -67,6 +68,8 @@ pub(crate) const TAG_STMT_CIRCLE: u8 = 22;
 pub(crate) const TAG_STMT_POLYGON: u8 = 23;
 pub(crate) const TAG_STMT_FRAME: u8 = 24;
 pub(crate) const TAG_STMT_FAIL: u8 = 25;
+pub(crate) const TAG_STMT_WRITE_BIN: u8 = 26;
+pub(crate) const TAG_STMT_WRITE_FLUSH: u8 = 27;
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub struct DecodeError {
@@ -241,6 +244,10 @@ fn write_op(out: &mut Vec<u8>, op: &Op) {
         Op::RoundToI64 { rounding, value } => {
             out.push(TAG_OP_ROUND_TO_I64);
             out.push(rounding.tag());
+            write_val(out, *value);
+        }
+        Op::RoundToU8 { value } => {
+            out.push(TAG_OP_ROUND_TO_U8);
             write_val(out, *value);
         }
     }
@@ -465,6 +472,14 @@ fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
             Stmt::Frame { ms } => {
                 out.push(TAG_STMT_FRAME);
                 write_val(out, *ms);
+            }
+            Stmt::WriteBin { kind, value } => {
+                out.push(TAG_STMT_WRITE_BIN);
+                out.push(kind.tag());
+                write_val(out, *value);
+            }
+            Stmt::WriteFlush => {
+                out.push(TAG_STMT_WRITE_FLUSH);
             }
         }
     }

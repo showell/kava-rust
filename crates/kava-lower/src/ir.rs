@@ -116,6 +116,9 @@ pub enum Op {
         rounding: Rounding,
         value: ValueId,
     },
+    RoundToU8 {
+        value: ValueId,
+    },
     ArrayGet {
         array: ArrayRef,
         elem_ty: ScalarType,
@@ -261,6 +264,11 @@ pub enum Stmt {
     Frame {
         ms: ValueId,
     },
+    WriteBin {
+        kind: kava_vocab::BinWriteKind,
+        value: ValueId,
+    },
+    WriteFlush,
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -350,7 +358,9 @@ pub fn visit_stmts(stmts: &[Stmt], f: &mut impl FnMut(&Stmt)) {
             | Stmt::Fill { .. }
             | Stmt::Circle { .. }
             | Stmt::Polygon { .. }
-            | Stmt::Frame { .. } => {}
+            | Stmt::Frame { .. }
+        | Stmt::WriteBin { .. }
+        | Stmt::WriteFlush => {}
         }
     }
 }
@@ -390,6 +400,8 @@ pub(crate) fn collect_mutations(
         | Stmt::Fill { .. }
         | Stmt::Circle { .. }
         | Stmt::Polygon { .. }
-        | Stmt::Frame { .. } => {}
+        | Stmt::Frame { .. }
+        | Stmt::WriteBin { .. }
+        | Stmt::WriteFlush => {}
     });
 }

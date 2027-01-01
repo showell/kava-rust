@@ -38,6 +38,7 @@ fn pure_var_field_range(
         | ScalarExpr::Sqrt(_)
         | ScalarExpr::ToF64 { .. }
         | ScalarExpr::RoundToI64 { .. }
+        | ScalarExpr::RoundToU8 { .. }
         | ScalarExpr::Widen { .. }
         | ScalarExpr::If { .. }
         | ScalarExpr::Call { .. }
@@ -101,6 +102,7 @@ fn pure_array_field_range<'a>(
         | ScalarExpr::Sqrt(_)
         | ScalarExpr::ToF64 { .. }
         | ScalarExpr::RoundToI64 { .. }
+        | ScalarExpr::RoundToU8 { .. }
         | ScalarExpr::Widen { .. }
         | ScalarExpr::If { .. }
         | ScalarExpr::Call { .. }
@@ -401,6 +403,12 @@ pub(crate) fn lower_expr(
                     value: v,
                 },
             ));
+            vec![id]
+        }
+        ScalarExpr::RoundToU8 { value } => {
+            let v = lower_val(value, ctx, out);
+            let id = ctx.values.push(ScalarType::Int(IntegerType::U8));
+            out.push(Stmt::Def(id, Op::RoundToU8 { value: v }));
             vec![id]
         }
         ScalarExpr::Widen { to: _, value } => {

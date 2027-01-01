@@ -16,11 +16,15 @@ mod range;
 mod verify;
 
 #[cfg(test)]
+mod arrays_tests;
+#[cfg(test)]
 mod fold_tests;
 #[cfg(test)]
 mod inline_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod verify_tests;
 
 pub use facts::{LoopArrayUse, LoopBoundGuard, LoopConstGuard, LoopFacts, LoopGuard};
 pub use ir::{
@@ -604,6 +608,11 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
                 let ms = lower_val(ms, ctx, out);
                 out.push(Stmt::Frame { ms });
             }
+            CheckedStmt::WriteBin { kind, value } => {
+                let value = lower_val(value, ctx, out);
+                out.push(Stmt::WriteBin { kind: *kind, value });
+            }
+            CheckedStmt::WriteFlush => out.push(Stmt::WriteFlush),
         }
     }
 }

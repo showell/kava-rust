@@ -22,7 +22,8 @@ fn is_pure_const_builder(stmts: &[Stmt]) -> bool {
             | Op::F64Negate(_)
             | Op::Sqrt(_)
             | Op::ToF64 { .. }
-            | Op::RoundToI64 { .. } => {}
+            | Op::RoundToI64 { .. }
+            | Op::RoundToU8 { .. } => {}
             Op::StringConcat { .. }
             | Op::StringLen(_)
             | Op::ToString { .. }
@@ -55,7 +56,9 @@ fn is_pure_const_builder(stmts: &[Stmt]) -> bool {
         | Stmt::Fill { .. }
         | Stmt::Circle { .. }
         | Stmt::Polygon { .. }
-        | Stmt::Frame { .. } => ok = false,
+        | Stmt::Frame { .. }
+        | Stmt::WriteBin { .. }
+        | Stmt::WriteFlush => ok = false,
     });
     ok
 }
@@ -189,7 +192,9 @@ pub(crate) fn inline_main_const_builders(program: &mut LowerProgram, can_inline_
             | Stmt::Fill { .. }
             | Stmt::Circle { .. }
             | Stmt::Polygon { .. }
-            | Stmt::Frame { .. } => out.push(stmt),
+            | Stmt::Frame { .. }
+        | Stmt::WriteBin { .. }
+        | Stmt::WriteFlush => out.push(stmt),
         }
     }
     program.stmts = out;

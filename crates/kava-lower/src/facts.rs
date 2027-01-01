@@ -155,6 +155,7 @@ fn summarize_loop(cond_stmts: &[Stmt], body: &[Stmt]) -> Option<(Vec<LoopArrayUs
             | Op::Sqrt(_)
             | Op::ToF64 { .. }
             | Op::RoundToI64 { .. }
+            | Op::RoundToU8 { .. }
             | Op::ArrayHandle(_) => {}
         },
         Stmt::ArraySet { array, bounds, .. } => {
@@ -181,7 +182,9 @@ fn summarize_loop(cond_stmts: &[Stmt], body: &[Stmt]) -> Option<(Vec<LoopArrayUs
         | Stmt::Fill { .. }
         | Stmt::Circle { .. }
         | Stmt::Polygon { .. }
-        | Stmt::Frame { .. } => {
+        | Stmt::Frame { .. }
+        | Stmt::WriteBin { .. }
+        | Stmt::WriteFlush => {
             pure_body = false;
         }
         Stmt::IfElse { .. }
@@ -258,7 +261,9 @@ fn scan_guarded_arrays(
         | Stmt::Fill { .. }
         | Stmt::Circle { .. }
         | Stmt::Polygon { .. }
-        | Stmt::Frame { .. } => {}
+        | Stmt::Frame { .. }
+        | Stmt::WriteBin { .. }
+        | Stmt::WriteFlush => {}
     });
 }
 
@@ -373,7 +378,9 @@ fn compute_may_shrink_arrays(program: &LowerProgram) -> Vec<bool> {
             | Stmt::Fill { .. }
             | Stmt::Circle { .. }
             | Stmt::Polygon { .. }
-            | Stmt::Frame { .. } => {}
+            | Stmt::Frame { .. }
+        | Stmt::WriteBin { .. }
+        | Stmt::WriteFlush => {}
         });
     }
     let mut changed = true;
@@ -421,7 +428,9 @@ fn can_shrink_arrays(stmts: &[Stmt], may_shrink: &[bool]) -> bool {
         | Stmt::Fill { .. }
         | Stmt::Circle { .. }
         | Stmt::Polygon { .. }
-        | Stmt::Frame { .. } => {}
+        | Stmt::Frame { .. }
+        | Stmt::WriteBin { .. }
+        | Stmt::WriteFlush => {}
     });
     shrinks
 }
@@ -455,7 +464,9 @@ fn invalidate_reinit_arrays(stmts: &[Stmt], state: &mut BoundsState) {
         | Stmt::Fill { .. }
         | Stmt::Circle { .. }
         | Stmt::Polygon { .. }
-        | Stmt::Frame { .. } => {}
+        | Stmt::Frame { .. }
+        | Stmt::WriteBin { .. }
+        | Stmt::WriteFlush => {}
     });
 }
 
@@ -636,6 +647,7 @@ fn analyze_stmts(
                 | Op::Sqrt(_)
                 | Op::ToF64 { .. }
                 | Op::RoundToI64 { .. }
+            | Op::RoundToU8 { .. }
                 | Op::ArrayHandle(_) => {}
             },
             Stmt::StoreVar(var, val) => {
@@ -753,7 +765,9 @@ fn analyze_stmts(
             | Stmt::Fill { .. }
             | Stmt::Circle { .. }
             | Stmt::Polygon { .. }
-            | Stmt::Frame { .. } => {}
+            | Stmt::Frame { .. }
+        | Stmt::WriteBin { .. }
+        | Stmt::WriteFlush => {}
         }
     }
 }
