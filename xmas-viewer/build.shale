@@ -18,7 +18,7 @@ const FILES = {
     role = "entry",
     path = "xmas_card.kava",
     src = "xmas-viewer/xmas_card.kava",
-    description = "Top-level 36-frame animation choreography: actor paths, depth-sorting room props and all three actors together, and show_frame() pacing.",
+    description = "Top-level 36-frame animation choreography: breathing camera orbit, warm flickering light, compile-time HERO_RIG & MINI_RIG scales, and depth-sorting room props with all four actors.",
   },
   {
     id = "xmas_vec",
@@ -50,7 +50,7 @@ const FILES = {
     role = "room",
     path = "modules/xmas_room.kava",
     src = "kava-programs/modules/xmas_room.kava",
-    description = "Living room shell, brick fireplace with animated flames & stockings, moonlit snowy window, festive rug, 4-tier Christmas tree, twinkling ornaments, side table, and gifts.",
+    description = "Living room shell, brick fireplace with animated flames & hearth glow, moonlit snowy window, festive rug, compile-time-scaled 4-tier Christmas tree, and read-only ornament & gift data tables.",
   },
   {
     id = "xmas_robot",
@@ -58,7 +58,7 @@ const FILES = {
     role = "robots",
     path = "modules/xmas_robot.kava",
     src = "kava-programs/modules/xmas_robot.kava",
-    description = "Articulated flat-shaded robot actors with 2-bone planar leg IK, 3D arm IK, walking & waving poses, blinking chest LED, and style palettes.",
+    description = "Articulated flat-shaded robot actors with compile-time scale_rig() proportions, 2-bone planar leg IK, 3D arm IK, walking & waving poses, blinking chest LED, and style palettes.",
   },
   {
     id = "xmas_dog",

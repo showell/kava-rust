@@ -342,6 +342,17 @@ function paint_shell(
     "#f4d58d",
     1.0
   );
+  // Warm flickering hearth glow pooling on the floor in front of the fireplace
+  const hearth_r: f64 = 0.78 + 0.06 * sin(phase * 8.0 * PI);
+  xmas_draw.paint_shadow_disc(
+    cam,
+    -1.76,
+    0.18,
+    hearth_r,
+    hearth_r * 1.15,
+    0.0,
+    "rgba(251,146,60,0.14)"
+  );
 }
 
 function _add_block(
