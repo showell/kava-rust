@@ -210,7 +210,7 @@ impl Id for MatchBindId {
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct MatchExprArm {
-    pub bindings: Vec<MatchBindId>,
+    pub bindings: Vec<Option<MatchBindId>>,
     pub value: ScalarExpr,
 }
 
@@ -406,7 +406,7 @@ pub struct FuncDef {
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct MatchArm {
-    pub bindings: Vec<Var>,
+    pub bindings: Vec<Option<Var>>,
     pub body: Vec<Stmt>,
 }
 

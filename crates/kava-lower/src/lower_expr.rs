@@ -614,9 +614,11 @@ pub(crate) fn lower_expr(
             for (tag, arm) in arms.iter().enumerate() {
                 let field_slots = &enum_layout.variant_field_slots[tag];
                 assert_eq!(arm.bindings.len(), field_slots.len());
-                for (&bind_id, slots) in arm.bindings.iter().zip(field_slots) {
-                    let vals: Vec<ValueId> = slots.iter().map(|&s| scrut_vals[s]).collect();
-                    ctx.match_binds.insert(bind_id, vals);
+                for (&bind_opt, slots) in arm.bindings.iter().zip(field_slots) {
+                    if let Some(bind_id) = bind_opt {
+                        let vals: Vec<ValueId> = slots.iter().map(|&s| scrut_vals[s]).collect();
+                        ctx.match_binds.insert(bind_id, vals);
+                    }
                 }
                 let mut arm_stmts = Vec::new();
                 let arm_vals = lower_expr(&arm.value, ctx, &mut arm_stmts);
@@ -624,8 +626,10 @@ pub(crate) fn lower_expr(
                 for (&tv, val) in tmp_vars.iter().zip(arm_vals) {
                     arm_stmts.push(Stmt::StoreVar(tv, val));
                 }
-                for &bind_id in &arm.bindings {
-                    ctx.match_binds.remove(&bind_id);
+                for &bind_opt in &arm.bindings {
+                    if let Some(bind_id) = bind_opt {
+                        ctx.match_binds.remove(&bind_id);
+                    }
                 }
                 lowered_arms.push(arm_stmts);
             }

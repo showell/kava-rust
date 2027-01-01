@@ -1,0 +1,12 @@
+enum Toggle {
+  Off,
+  On,
+}
+
+const t: Toggle = Toggle.On;
+const n: i64 = match (t) {
+  Toggle.Off => 0,
+  Toggle.On => 1,
+  _ => 2,
+};
+print_line(n);

@@ -118,6 +118,8 @@ pub enum Refusal {
     MatchWrongEnum { expected: String, found: String, at: Position },
     MatchDuplicateArm { enum_name: String, variant: String, at: Position },
     MatchMissingVariant { enum_name: String, variant: String, at: Position },
+    MatchWildcardNotLast { at: Position },
+    MatchRedundantWildcard { enum_name: String, at: Position },
     ArrayWhereScalar { name: String, at: Position },
     EnumAsValue { name: String, at: Position },
     RecordAsValue { name: String, at: Position },
@@ -570,6 +572,14 @@ impl Refusal {
             ),
             Refusal::MatchMissingVariant { enum_name, variant, at } => format!(
                 "kava: refused: `match` on `{enum_name}` is missing variant `{enum_name}.{variant}` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::MatchWildcardNotLast { at } => format!(
+                "kava: refused: wildcard `match` arm `_` must be the last arm (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::MatchRedundantWildcard { enum_name, at } => format!(
+                "kava: refused: wildcard `match` arm `_` is redundant because all variants of `{enum_name}` are already handled (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::ArrayWhereScalar { name, at } => format!(

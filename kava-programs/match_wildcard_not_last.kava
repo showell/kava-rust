@@ -1,0 +1,12 @@
+enum Color {
+  Red,
+  Green,
+  Blue,
+}
+
+const c: Color = Color.Red;
+const n: i64 = match (c) {
+  _ => 0,
+  Color.Red => 1,
+};
+print_line(n);

@@ -1,7 +1,7 @@
 use kava_lex::{Kind, Position, Punctuation, Token};
 use kava_vocab::{BinOp, Relation};
 
-use crate::ast::{AffineKind, Expr, MatchExprArm, Refusal, SpaceRef};
+use crate::ast::{AffineKind, Expr, MatchExprArm, MatchPattern, Refusal, SpaceRef};
 use crate::parser::Parser;
 
 impl<'a> Parser<'a> {
@@ -139,20 +139,20 @@ impl<'a> Parser<'a> {
         }
     }
 
-    pub(crate) fn parse_match_arm_head(
-        &mut self,
-    ) -> Result<
-        (
-            Option<(String, Position)>,
-            String,
-            Position,
-            String,
-            Position,
-            Vec<(String, Position)>,
-        ),
-        Refusal,
-    > {
-        let (first, first_at) = self.expect_name("an enum name")?;
+    pub(crate) fn parse_match_arm_head(&mut self) -> Result<MatchPattern, Refusal> {
+        let (first, first_at) = self.expect_name("an enum name or `_`")?;
+        if first == "_"
+            && !matches!(
+                self.peek(),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::Dot),
+                    ..
+                })
+            )
+        {
+            self.expect_punct(Punctuation::FatArrow, "`=>`")?;
+            return Ok(MatchPattern::Wildcard { at: first_at });
+        }
         self.expect_punct(Punctuation::Dot, "`.`")?;
         let (second, second_at) = self.expect_name("a variant name")?;
         let (module, enum_name, enum_at, variant, variant_at) = if matches!(
@@ -205,7 +205,14 @@ impl<'a> Parser<'a> {
             self.expect_punct(Punctuation::CloseParen, "`)`")?;
         }
         self.expect_punct(Punctuation::FatArrow, "`=>`")?;
-        Ok((module, enum_name, enum_at, variant, variant_at, bindings))
+        Ok(MatchPattern::Variant {
+            module,
+            enum_name,
+            enum_at,
+            variant,
+            variant_at,
+            bindings,
+        })
     }
 
     fn parse_match_expr(&mut self, at: Position) -> Result<Expr, Refusal> {
@@ -223,18 +230,9 @@ impl<'a> Parser<'a> {
                 ..
             }) | None
         ) {
-            let (module, enum_name, enum_at, variant, variant_at, bindings) =
-                self.parse_match_arm_head()?;
+            let pattern = self.parse_match_arm_head()?;
             let value = self.parse_expr()?;
-            arms.push(MatchExprArm {
-                module,
-                enum_name,
-                enum_at,
-                variant,
-                variant_at,
-                bindings,
-                value,
-            });
+            arms.push(MatchExprArm { pattern, value });
             if matches!(
                 self.peek(),
                 Some(Token {

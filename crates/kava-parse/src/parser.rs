@@ -368,18 +368,9 @@ impl<'a> Parser<'a> {
                     at: self.end_at,
                 });
             }
-            let (module, enum_name, enum_at, variant, variant_at, bindings) =
-                self.parse_match_arm_head()?;
+            let pattern = self.parse_match_arm_head()?;
             let (body, _) = self.parse_block(StmtCtx::MatchArm)?;
-            arms.push(MatchArm {
-                module,
-                enum_name,
-                enum_at,
-                variant,
-                variant_at,
-                bindings,
-                body,
-            });
+            arms.push(MatchArm { pattern, body });
         }
         let close_at = self.current_at();
         self.expect_punct(Punctuation::CloseBrace, "`}`")?;

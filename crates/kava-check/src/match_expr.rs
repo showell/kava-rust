@@ -71,61 +71,83 @@ pub(crate) fn infer_match_expr_type(
     let Some(ValueType::Enum(enum_id)) = scrut_ty else {
         return Err(Refusal::MatchNonEnum { at: scrutinee_at });
     };
-    for arm in arms {
-        let arm_enum_id =
-            resolve_match_arm_enum(arm.module.as_ref(), &arm.enum_name, arm.enum_at, env)?;
-        if arm_enum_id != enum_id {
-            return Err(Refusal::MatchWrongEnum {
-                expected: env.enum_display_name(enum_id),
-                found: env.enum_display_name(arm_enum_id),
-                at: arm.enum_at,
-            });
-        }
-        let tag = env.lookup_variant(enum_id, &arm.variant, arm.variant_at)?;
-        let field_tys = env.tables.enum_defs.get(enum_id).variants[usize::from(tag)]
-            .fields
-            .clone();
-        if arm.bindings.len() != field_tys.len() {
-            return Err(Refusal::WrongBindingCount {
-                enum_name: env.enum_display_name(enum_id),
-                variant: arm.variant.clone(),
-                expected: field_tys.len(),
-                found: arm.bindings.len(),
-                at: arm.variant_at,
-            });
-        }
-        let mut child_binds = env.match_binds.cloned().unwrap_or_default();
-        let mut next_id = env.next_match_bind;
-        let mut seen_b = BTreeSet::new();
-        for ((bname, bat), fty) in arm.bindings.iter().zip(field_tys) {
-            if !seen_b.insert(bname.as_str()) {
-                return Err(Refusal::DuplicateBinding {
-                    name: bname.clone(),
-                    at: *bat,
-                });
+    for (idx, arm) in arms.iter().enumerate() {
+        match &arm.pattern {
+            parse::MatchPattern::Wildcard { at: wat } => {
+                if idx + 1 != arms.len() {
+                    return Err(Refusal::MatchWildcardNotLast { at: *wat });
+                }
+                if let Some(ty) = infer_value_type(&arm.value, env)? {
+                    return Ok(Some(ty));
+                }
             }
-            ensure_fresh_name(bname, *bat, env, env.allow_lib_public)?;
-            child_binds.insert(bname.clone(), (MatchBindId::from_index(next_id), fty));
-            next_id += 1;
-        }
-        let mut child_env = ExprEnv {
-            funcs: env.funcs,
-            generic_funcs: env.generic_funcs,
-            enums: env.enums,
-            records: env.records,
-            generic_records: env.generic_records,
-            spaces: env.spaces,
-            vars: env.vars,
-            arrays: env.arrays,
-            modules: env.modules,
-            current_module: env.current_module,
-            match_binds: Some(&child_binds),
-            next_match_bind: next_id,
-            allow_lib_public: env.allow_lib_public,
-            tables: env.tables,
-        };
-        if let Some(ty) = infer_value_type(&arm.value, &mut child_env)? {
-            return Ok(Some(ty));
+            parse::MatchPattern::Variant {
+                module,
+                enum_name: arm_ename,
+                enum_at,
+                variant,
+                variant_at,
+                bindings,
+            } => {
+                let arm_enum_id =
+                    resolve_match_arm_enum(module.as_ref(), arm_ename, *enum_at, env)?;
+                if arm_enum_id != enum_id {
+                    return Err(Refusal::MatchWrongEnum {
+                        expected: env.enum_display_name(enum_id),
+                        found: env.enum_display_name(arm_enum_id),
+                        at: *enum_at,
+                    });
+                }
+                let tag = env.lookup_variant(enum_id, variant, *variant_at)?;
+                let field_tys = env.tables.enum_defs.get(enum_id).variants[usize::from(tag)]
+                    .fields
+                    .clone();
+                if bindings.len() != field_tys.len() {
+                    return Err(Refusal::WrongBindingCount {
+                        enum_name: env.enum_display_name(enum_id),
+                        variant: variant.clone(),
+                        expected: field_tys.len(),
+                        found: bindings.len(),
+                        at: *variant_at,
+                    });
+                }
+                let mut child_binds = env.match_binds.cloned().unwrap_or_default();
+                let mut next_id = env.next_match_bind;
+                let mut seen_b = BTreeSet::new();
+                for ((bname, bat), fty) in bindings.iter().zip(field_tys) {
+                    if bname == "_" {
+                        continue;
+                    }
+                    if !seen_b.insert(bname.as_str()) {
+                        return Err(Refusal::DuplicateBinding {
+                            name: bname.clone(),
+                            at: *bat,
+                        });
+                    }
+                    ensure_fresh_name(bname, *bat, env, env.allow_lib_public)?;
+                    child_binds.insert(bname.clone(), (MatchBindId::from_index(next_id), fty));
+                    next_id += 1;
+                }
+                let mut child_env = ExprEnv {
+                    funcs: env.funcs,
+                    generic_funcs: env.generic_funcs,
+                    enums: env.enums,
+                    records: env.records,
+                    generic_records: env.generic_records,
+                    spaces: env.spaces,
+                    vars: env.vars,
+                    arrays: env.arrays,
+                    modules: env.modules,
+                    current_module: env.current_module,
+                    match_binds: Some(&child_binds),
+                    next_match_bind: next_id,
+                    allow_lib_public: env.allow_lib_public,
+                    tables: env.tables,
+                };
+                if let Some(ty) = infer_value_type(&arm.value, &mut child_env)? {
+                    return Ok(Some(ty));
+                }
+            }
         }
     }
     Ok(None)
@@ -158,86 +180,125 @@ pub(crate) fn check_match_expr(
     let enum_name = env.enum_display_name(enum_id);
     let variant_count = env.tables.enum_defs.get(enum_id).variants.len();
     let mut checked_arms: Vec<Option<MatchExprArm>> = vec![None; variant_count];
-    for arm in arms {
-        let arm_enum_id =
-            resolve_match_arm_enum(arm.module.as_ref(), &arm.enum_name, arm.enum_at, env)?;
-        if arm_enum_id != enum_id {
-            return Err(Refusal::MatchWrongEnum {
-                expected: enum_name.clone(),
-                found: env.enum_display_name(arm_enum_id),
-                at: arm.enum_at,
-            });
-        }
-        let tag = env.lookup_variant(enum_id, &arm.variant, arm.variant_at)?;
-        if checked_arms[usize::from(tag)].is_some() {
-            return Err(Refusal::MatchDuplicateArm {
-                enum_name: enum_name.clone(),
-                variant: arm.variant.clone(),
-                at: arm.variant_at,
-            });
-        }
-        let field_tys = env.tables.enum_defs.get(enum_id).variants[usize::from(tag)]
-            .fields
-            .clone();
-        if arm.bindings.len() != field_tys.len() {
-            return Err(Refusal::WrongBindingCount {
-                enum_name: enum_name.clone(),
-                variant: arm.variant.clone(),
-                expected: field_tys.len(),
-                found: arm.bindings.len(),
-                at: arm.variant_at,
-            });
-        }
-        let mut child_binds = env.match_binds.cloned().unwrap_or_default();
-        let mut next_id = env.next_match_bind;
-        let mut arm_bindings = Vec::with_capacity(arm.bindings.len());
-        let mut seen_b = BTreeSet::new();
-        for ((bname, bat), fty) in arm.bindings.iter().zip(field_tys) {
-            if !seen_b.insert(bname.as_str()) {
-                return Err(Refusal::DuplicateBinding {
-                    name: bname.clone(),
-                    at: *bat,
+    let mut wildcard_val: Option<(Position, ScalarExpr)> = None;
+    for (idx, arm) in arms.iter().enumerate() {
+        match &arm.pattern {
+            parse::MatchPattern::Wildcard { at: wat } => {
+                if idx + 1 != arms.len() {
+                    return Err(Refusal::MatchWildcardNotLast { at: *wat });
+                }
+                let value = check_val_ctx(&arm.value, expected, env, in_op)?;
+                wildcard_val = Some((*wat, value));
+            }
+            parse::MatchPattern::Variant {
+                module,
+                enum_name: arm_ename,
+                enum_at,
+                variant,
+                variant_at,
+                bindings,
+            } => {
+                let arm_enum_id =
+                    resolve_match_arm_enum(module.as_ref(), arm_ename, *enum_at, env)?;
+                if arm_enum_id != enum_id {
+                    return Err(Refusal::MatchWrongEnum {
+                        expected: enum_name.clone(),
+                        found: env.enum_display_name(arm_enum_id),
+                        at: *enum_at,
+                    });
+                }
+                let tag = env.lookup_variant(enum_id, variant, *variant_at)?;
+                if checked_arms[usize::from(tag)].is_some() {
+                    return Err(Refusal::MatchDuplicateArm {
+                        enum_name: enum_name.clone(),
+                        variant: variant.clone(),
+                        at: *variant_at,
+                    });
+                }
+                let field_tys = env.tables.enum_defs.get(enum_id).variants[usize::from(tag)]
+                    .fields
+                    .clone();
+                if bindings.len() != field_tys.len() {
+                    return Err(Refusal::WrongBindingCount {
+                        enum_name: enum_name.clone(),
+                        variant: variant.clone(),
+                        expected: field_tys.len(),
+                        found: bindings.len(),
+                        at: *variant_at,
+                    });
+                }
+                let mut child_binds = env.match_binds.cloned().unwrap_or_default();
+                let mut next_id = env.next_match_bind;
+                let mut arm_bindings = Vec::with_capacity(bindings.len());
+                let mut seen_b = BTreeSet::new();
+                for ((bname, bat), fty) in bindings.iter().zip(field_tys) {
+                    if bname == "_" {
+                        arm_bindings.push(None);
+                        continue;
+                    }
+                    if !seen_b.insert(bname.as_str()) {
+                        return Err(Refusal::DuplicateBinding {
+                            name: bname.clone(),
+                            at: *bat,
+                        });
+                    }
+                    ensure_fresh_name(bname, *bat, env, env.allow_lib_public)?;
+                    let bind_id = MatchBindId::from_index(next_id);
+                    child_binds.insert(bname.clone(), (bind_id, fty));
+                    arm_bindings.push(Some(bind_id));
+                    next_id += 1;
+                }
+                let mut child_env = ExprEnv {
+                    funcs: env.funcs,
+                    generic_funcs: env.generic_funcs,
+                    enums: env.enums,
+                    records: env.records,
+                    generic_records: env.generic_records,
+                    spaces: env.spaces,
+                    vars: env.vars,
+                    arrays: env.arrays,
+                    modules: env.modules,
+                    current_module: env.current_module,
+                    match_binds: Some(&child_binds),
+                    next_match_bind: next_id,
+                    allow_lib_public: env.allow_lib_public,
+                    tables: env.tables,
+                };
+                let value = check_val_ctx(&arm.value, expected, &mut child_env, in_op)?;
+                checked_arms[usize::from(tag)] = Some(MatchExprArm {
+                    bindings: arm_bindings,
+                    value,
                 });
             }
-            ensure_fresh_name(bname, *bat, env, env.allow_lib_public)?;
-            let bind_id = MatchBindId::from_index(next_id);
-            child_binds.insert(bname.clone(), (bind_id, fty));
-            arm_bindings.push(bind_id);
-            next_id += 1;
         }
-        let mut child_env = ExprEnv {
-            funcs: env.funcs,
-            generic_funcs: env.generic_funcs,
-            enums: env.enums,
-            records: env.records,
-            generic_records: env.generic_records,
-            spaces: env.spaces,
-            vars: env.vars,
-            arrays: env.arrays,
-            modules: env.modules,
-            current_module: env.current_module,
-            match_binds: Some(&child_binds),
-            next_match_bind: next_id,
-            allow_lib_public: env.allow_lib_public,
-            tables: env.tables,
-        };
-        let value = check_val_ctx(&arm.value, expected, &mut child_env, in_op)?;
-        checked_arms[usize::from(tag)] = Some(MatchExprArm {
-            bindings: arm_bindings,
-            value,
-        });
     }
+    let mut used_wildcard = false;
     let mut ordered = Vec::with_capacity(variant_count);
     for (tag, slot) in checked_arms.into_iter().enumerate() {
         match slot {
             Some(arm) => ordered.push(arm),
-            None => {
-                return Err(Refusal::MatchMissingVariant {
-                    enum_name,
-                    variant: env.tables.enum_defs.get(enum_id).variants[tag].name.clone(),
-                    at,
-                });
-            }
+            None => match &wildcard_val {
+                Some((_, value)) => {
+                    used_wildcard = true;
+                    let field_count = env.tables.enum_defs.get(enum_id).variants[tag].fields.len();
+                    ordered.push(MatchExprArm {
+                        bindings: vec![None; field_count],
+                        value: value.clone(),
+                    });
+                }
+                None => {
+                    return Err(Refusal::MatchMissingVariant {
+                        enum_name,
+                        variant: env.tables.enum_defs.get(enum_id).variants[tag].name.clone(),
+                        at,
+                    });
+                }
+            },
+        }
+    }
+    if let Some((wat, _)) = wildcard_val {
+        if !used_wildcard {
+            return Err(Refusal::MatchRedundantWildcard { enum_name, at: wat });
         }
     }
     Ok(ScalarExpr::Match {

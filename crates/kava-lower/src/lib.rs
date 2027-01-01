@@ -476,11 +476,13 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
                     let mut body = Vec::new();
                     let field_slots = &enum_layout.variant_field_slots[tag];
                     assert_eq!(arm.bindings.len(), field_slots.len());
-                    for (&binding_var, slots) in arm.bindings.iter().zip(field_slots) {
-                        let var_slots = ctx.tables.var_slots(binding_var);
-                        assert_eq!(var_slots.len(), slots.len());
-                        for (vslot, &enum_slot) in var_slots.into_iter().zip(slots) {
-                            body.push(Stmt::StoreVar(vslot, scrut_vals[enum_slot]));
+                    for (&binding_opt, slots) in arm.bindings.iter().zip(field_slots) {
+                        if let Some(binding_var) = binding_opt {
+                            let var_slots = ctx.tables.var_slots(binding_var);
+                            assert_eq!(var_slots.len(), slots.len());
+                            for (vslot, &enum_slot) in var_slots.into_iter().zip(slots) {
+                                body.push(Stmt::StoreVar(vslot, scrut_vals[enum_slot]));
+                            }
                         }
                     }
                     lower_stmts(&arm.body, ctx, &mut body);

@@ -1,0 +1,1 @@
+kava: refused: wildcard `match` arm `_` is redundant because all variants of `Toggle` are already handled (line 10, column 3)

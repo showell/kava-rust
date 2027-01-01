@@ -1,0 +1,37 @@
+enum Shape {
+  Empty,
+  Circle(i64),
+  Rect(i64, i64),
+  Label(string),
+}
+
+function height_or_default(s: Shape): i64 {
+  return match (s) {
+    Shape.Rect(_, h) => h,
+    Shape.Circle(r) => r * 2,
+    _ => -1,
+  };
+}
+
+function describe(s: Shape): void {
+  match (s) {
+    Shape.Label(txt) => {
+      print_line(txt);
+    }
+    Shape.Rect(w, _) => {
+      print_line(w);
+    }
+    _ => {
+      print_line("other");
+    }
+  }
+}
+
+print_line(height_or_default(Shape.Empty));
+print_line(height_or_default(Shape.Circle(5)));
+print_line(height_or_default(Shape.Rect(3, 9)));
+print_line(height_or_default(Shape.Label("hi")));
+describe(Shape.Label("ok"));
+describe(Shape.Rect(7, 11));
+describe(Shape.Empty);
+describe(Shape.Circle(2));

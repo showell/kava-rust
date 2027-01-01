@@ -206,13 +206,23 @@ pub enum Expr {
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
+pub enum MatchPattern {
+    Variant {
+        module: Option<(String, Position)>,
+        enum_name: String,
+        enum_at: Position,
+        variant: String,
+        variant_at: Position,
+        bindings: Vec<(String, Position)>,
+    },
+    Wildcard {
+        at: Position,
+    },
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
 pub struct MatchExprArm {
-    pub module: Option<(String, Position)>,
-    pub enum_name: String,
-    pub enum_at: Position,
-    pub variant: String,
-    pub variant_at: Position,
-    pub bindings: Vec<(String, Position)>,
+    pub pattern: MatchPattern,
     pub value: Expr,
 }
 
@@ -298,12 +308,7 @@ pub struct SpaceDef {
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct MatchArm {
-    pub module: Option<(String, Position)>,
-    pub enum_name: String,
-    pub enum_at: Position,
-    pub variant: String,
-    pub variant_at: Position,
-    pub bindings: Vec<(String, Position)>,
+    pub pattern: MatchPattern,
     pub body: Vec<Stmt>,
 }
 

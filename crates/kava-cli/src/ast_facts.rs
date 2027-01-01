@@ -302,27 +302,35 @@ impl Collector {
         }
     }
 
-    fn visit_match_expr_arm(&mut self, arm: &MatchExprArm, outer: &Scope<'_>) {
-        match &arm.module {
-            Some((m, _)) => self.note_qualified(m, &arm.enum_name),
-            None => self.note_type_bare(&arm.enum_name, outer),
-        }
+    fn visit_match_pattern<'a>(&mut self, pattern: &kava_parse::MatchPattern, outer: &Scope<'a>) -> Scope<'a> {
         let mut inner = outer.clone();
-        for (b, _) in &arm.bindings {
-            inner.locals.insert(b.clone());
+        if let kava_parse::MatchPattern::Variant {
+            module,
+            enum_name,
+            bindings,
+            ..
+        } = pattern
+        {
+            match module {
+                Some((m, _)) => self.note_qualified(m, enum_name),
+                None => self.note_type_bare(enum_name, outer),
+            }
+            for (b, _) in bindings {
+                if b != "_" {
+                    inner.locals.insert(b.clone());
+                }
+            }
         }
+        inner
+    }
+
+    fn visit_match_expr_arm(&mut self, arm: &MatchExprArm, outer: &Scope<'_>) {
+        let inner = self.visit_match_pattern(&arm.pattern, outer);
         self.visit_expr(&arm.value, &inner);
     }
 
     fn visit_match_arm(&mut self, arm: &MatchArm, outer: &Scope<'_>) {
-        match &arm.module {
-            Some((m, _)) => self.note_qualified(m, &arm.enum_name),
-            None => self.note_type_bare(&arm.enum_name, outer),
-        }
-        let mut inner = outer.clone();
-        for (b, _) in &arm.bindings {
-            inner.locals.insert(b.clone());
-        }
+        let mut inner = self.visit_match_pattern(&arm.pattern, outer);
         self.visit_stmts(&arm.body, &mut inner, true);
     }
 

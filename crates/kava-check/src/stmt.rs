@@ -297,114 +297,155 @@ impl CheckCtx<'_> {
         };
         let variant_count = self.tables.enum_defs.get(enum_id).variants.len();
         let mut checked_arms: Vec<Option<MatchArm>> = vec![None; variant_count];
-        for arm in arms {
-            let arm_enum_id = match &arm.module {
-                Some((mod_name, mod_at)) => {
-                    let exports = self.env().lookup_module(mod_name, *mod_at)?;
-                    exports.check_access(&arm.enum_name, arm.enum_at)?;
-                    match exports.enums.get(&arm.enum_name).copied() {
-                        Some(id) => id,
-                        None if exports.records.contains_key(&arm.enum_name)
-                            || exports.generic_records.contains_key(&arm.enum_name)
-                            || exports.spaces.contains_key(&arm.enum_name)
-                            || exports.funcs.contains_key(&arm.enum_name)
-                            || exports.generic_funcs.contains_key(&arm.enum_name)
-                            || exports.vars.contains_key(&arm.enum_name)
-                            || exports.arrays.contains_key(&arm.enum_name) =>
-                        {
-                            return Err(Refusal::NotAnEnum {
-                                name: format!("{mod_name}.{}", arm.enum_name),
-                                at: arm.enum_at,
-                            });
-                        }
-                        None => {
-                            return Err(exports.unknown_member(&arm.enum_name, arm.enum_at));
-                        }
+        let mut wildcard_body: Option<(Position, Vec<Stmt>)> = None;
+        for (idx, arm) in arms.iter().enumerate() {
+            match &arm.pattern {
+                parse::MatchPattern::Wildcard { at: wat } => {
+                    if idx + 1 != arms.len() {
+                        return Err(Refusal::MatchWildcardNotLast { at: *wat });
                     }
+                    let checked_body = self.check_child_block(&arm.body, false, &[])?;
+                    wildcard_body = Some((*wat, checked_body));
                 }
-                None => match self.enums.get(&arm.enum_name).copied() {
-                    Some(id) => id,
-                    None => {
+                parse::MatchPattern::Variant {
+                    module,
+                    enum_name: arm_ename,
+                    enum_at,
+                    variant,
+                    variant_at,
+                    bindings,
+                } => {
+                    let arm_enum_id = match module {
+                        Some((mod_name, mod_at)) => {
+                            let exports = self.env().lookup_module(mod_name, *mod_at)?;
+                            exports.check_access(arm_ename, *enum_at)?;
+                            match exports.enums.get(arm_ename).copied() {
+                                Some(id) => id,
+                                None if exports.records.contains_key(arm_ename)
+                                    || exports.generic_records.contains_key(arm_ename)
+                                    || exports.spaces.contains_key(arm_ename)
+                                    || exports.funcs.contains_key(arm_ename)
+                                    || exports.generic_funcs.contains_key(arm_ename)
+                                    || exports.vars.contains_key(arm_ename)
+                                    || exports.arrays.contains_key(arm_ename) =>
+                                {
+                                    return Err(Refusal::NotAnEnum {
+                                        name: format!("{mod_name}.{arm_ename}"),
+                                        at: *enum_at,
+                                    });
+                                }
+                                None => {
+                                    return Err(exports.unknown_member(arm_ename, *enum_at));
+                                }
+                            }
+                        }
+                        None => match self.enums.get(arm_ename).copied() {
+                            Some(id) => id,
+                            None => {
+                                return Err(Refusal::MatchWrongEnum {
+                                    expected: enum_name,
+                                    found: arm_ename.clone(),
+                                    at: *enum_at,
+                                });
+                            }
+                        },
+                    };
+                    if arm_enum_id != enum_id {
+                        let found = match module {
+                            Some((m, _)) => format!("{m}.{arm_ename}"),
+                            None => arm_ename.clone(),
+                        };
                         return Err(Refusal::MatchWrongEnum {
                             expected: enum_name,
-                            found: arm.enum_name.clone(),
-                            at: arm.enum_at,
+                            found,
+                            at: *enum_at,
                         });
                     }
-                },
-            };
-            if arm_enum_id != enum_id {
-                let found = match &arm.module {
-                    Some((m, _)) => format!("{m}.{}", arm.enum_name),
-                    None => arm.enum_name.clone(),
-                };
-                return Err(Refusal::MatchWrongEnum {
-                    expected: enum_name,
-                    found,
-                    at: arm.enum_at,
-                });
-            }
-            let tag = self
-                .env()
-                .lookup_variant(enum_id, &arm.variant, arm.variant_at)?;
-            if checked_arms[usize::from(tag)].is_some() {
-                return Err(Refusal::MatchDuplicateArm {
-                    enum_name,
-                    variant: arm.variant.clone(),
-                    at: arm.variant_at,
-                });
-            }
-            let variant_fields = self.tables.enum_defs.get(enum_id).variants[usize::from(tag)]
-                .fields
-                .clone();
-            if arm.bindings.len() != variant_fields.len() {
-                return Err(Refusal::WrongBindingCount {
-                    enum_name,
-                    variant: arm.variant.clone(),
-                    expected: variant_fields.len(),
-                    found: arm.bindings.len(),
-                    at: arm.variant_at,
-                });
-            }
-            let mut seen_bindings = BTreeSet::new();
-            let mut binding_vars = Vec::with_capacity(arm.bindings.len());
-            let mut extra_vars = Vec::with_capacity(arm.bindings.len());
-            for ((bname, bat), fty) in arm.bindings.iter().zip(variant_fields) {
-                if !seen_bindings.insert(bname.as_str()) {
-                    return Err(Refusal::DuplicateBinding {
-                        name: bname.clone(),
-                        at: *bat,
+                    let tag = self.env().lookup_variant(enum_id, variant, *variant_at)?;
+                    if checked_arms[usize::from(tag)].is_some() {
+                        return Err(Refusal::MatchDuplicateArm {
+                            enum_name,
+                            variant: variant.clone(),
+                            at: *variant_at,
+                        });
+                    }
+                    let variant_fields = self.tables.enum_defs.get(enum_id).variants
+                        [usize::from(tag)]
+                    .fields
+                    .clone();
+                    if bindings.len() != variant_fields.len() {
+                        return Err(Refusal::WrongBindingCount {
+                            enum_name,
+                            variant: variant.clone(),
+                            expected: variant_fields.len(),
+                            found: bindings.len(),
+                            at: *variant_at,
+                        });
+                    }
+                    let mut seen_bindings = BTreeSet::new();
+                    let mut binding_vars = Vec::with_capacity(bindings.len());
+                    let mut extra_vars = Vec::with_capacity(bindings.len());
+                    for ((bname, bat), fty) in bindings.iter().zip(variant_fields) {
+                        if bname == "_" {
+                            binding_vars.push(None);
+                            continue;
+                        }
+                        if !seen_bindings.insert(bname.as_str()) {
+                            return Err(Refusal::DuplicateBinding {
+                                name: bname.clone(),
+                                at: *bat,
+                            });
+                        }
+                        self.ensure_fresh(bname, *bat)?;
+                        let var = self.mint_var(fty);
+                        binding_vars.push(Some(var));
+                        extra_vars.push((
+                            bname.clone(),
+                            VarInfo {
+                                var,
+                                ty: fty,
+                                mutability: Mutability::Const,
+                            },
+                        ));
+                    }
+                    let checked_body = self.check_child_block(&arm.body, false, &extra_vars)?;
+                    checked_arms[usize::from(tag)] = Some(MatchArm {
+                        bindings: binding_vars,
+                        body: checked_body,
                     });
                 }
-                self.ensure_fresh(bname, *bat)?;
-                let var = self.mint_var(fty);
-                binding_vars.push(var);
-                extra_vars.push((
-                    bname.clone(),
-                    VarInfo {
-                        var,
-                        ty: fty,
-                        mutability: Mutability::Const,
-                    },
-                ));
             }
-            let checked_body = self.check_child_block(&arm.body, false, &extra_vars)?;
-            checked_arms[usize::from(tag)] = Some(MatchArm {
-                bindings: binding_vars,
-                body: checked_body,
-            });
         }
+        let mut used_wildcard = false;
         let mut ordered = Vec::with_capacity(variant_count);
         for (tag, slot) in checked_arms.into_iter().enumerate() {
             match slot {
                 Some(arm) => ordered.push(arm),
-                None => {
-                    return Err(Refusal::MatchMissingVariant {
-                        enum_name,
-                        variant: self.tables.enum_defs.get(enum_id).variants[tag].name.clone(),
-                        at,
-                    });
-                }
+                None => match &wildcard_body {
+                    Some((_, body)) => {
+                        used_wildcard = true;
+                        let field_count =
+                            self.tables.enum_defs.get(enum_id).variants[tag].fields.len();
+                        ordered.push(MatchArm {
+                            bindings: vec![None; field_count],
+                            body: body.clone(),
+                        });
+                    }
+                    None => {
+                        return Err(Refusal::MatchMissingVariant {
+                            enum_name,
+                            variant: self.tables.enum_defs.get(enum_id).variants[tag]
+                                .name
+                                .clone(),
+                            at,
+                        });
+                    }
+                },
+            }
+        }
+        if let Some((wat, _)) = wildcard_body {
+            if !used_wildcard {
+                return Err(Refusal::MatchRedundantWildcard { enum_name, at: wat });
             }
         }
         Ok(Stmt::Match {

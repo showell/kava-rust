@@ -7,8 +7,9 @@ mod parser;
 
 pub use ast::{
     AffineKind, EnumDef, EnumVariantDef, Expr, FuncDef, ImportDecl, ImportItem, ImportKind,
-    MatchArm, MatchExprArm, MethodDef, MethodsDef, Param, Program, RecordDef, RecordFieldDef,
-    Refusal, ReturnType, SpaceAxes, SpaceDef, SpaceRef, Stmt, TopItem, TypeName, TypeSpec,
+    MatchArm, MatchExprArm, MatchPattern, MethodDef, MethodsDef, Param, Program, RecordDef,
+    RecordFieldDef, Refusal, ReturnType, SpaceAxes, SpaceDef, SpaceRef, Stmt, TopItem, TypeName,
+    TypeSpec,
 };
 use kava_lex::Tokens;
 
@@ -172,8 +173,11 @@ match (f) {
             &program.items[6],
             TopItem::Stmt(Stmt::Match { arms, .. })
                 if arms.len() == 2
-                    && matches!(&arms[0].module, Some((m, _)) if m == "cam")
-                    && arms[0].enum_name == "FeetSpec"
+                    && matches!(
+                        &arms[0].pattern,
+                        MatchPattern::Variant { module: Some((m, _)), enum_name, .. }
+                            if m == "cam" && enum_name == "FeetSpec"
+                    )
         ));
 
         assert!(matches!(
