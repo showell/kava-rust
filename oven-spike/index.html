@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Kava Oven Door Spike: Vector Canvas vs Kava Z-Buffer Pixels (Wasm)</title>
+<title>Kava Oven Door Spike: Vector vs Software Z-Buffer vs Thin WebGL2 (Wasm)</title>
 <style>
   :root {
     --bg: #11161f;
@@ -24,7 +24,7 @@
     font: 14px/1.45 system-ui, -apple-system, sans-serif;
   }
   h1 { margin: 0 0 6px; font-size: 20px; font-weight: 650; }
-  .sub { margin: 0 0 14px; color: var(--muted); max-width: 1120px; }
+  .sub { margin: 0 0 14px; color: var(--muted); max-width: 1280px; }
   .controls {
     display: flex;
     flex-wrap: wrap;
@@ -35,7 +35,7 @@
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 10px;
-    max-width: 1280px;
+    max-width: 1300px;
   }
   button {
     background: #243146;
@@ -54,7 +54,7 @@
   .status { color: var(--muted); margin-left: auto; font-size: 13px; }
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(408px, 420px));
+    grid-template-columns: repeat(auto-fit, minmax(408px, 424px));
     gap: 16px;
     margin-bottom: 22px;
   }
@@ -64,7 +64,8 @@
     border-radius: 10px;
     padding: 12px;
   }
-  .card h2 { margin: 0 0 4px; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  .card.hero { border-color: #3b82f6; box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.35); }
+  .card h2 { margin: 0 0 4px; font-size: 15px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .tag {
     font-size: 11px;
     padding: 2px 7px;
@@ -92,11 +93,11 @@
     border-radius: 6px;
     border: 1px solid var(--border);
     background: #0d1117;
-    image-rendering: pixelated;
   }
-  canvas.smooth { image-rendering: auto; }
+  #cv-gl { cursor: grab; }
+  #cv-gl:active { cursor: grabbing; }
   .sources {
-    max-width: 1280px;
+    max-width: 1300px;
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 10px;
@@ -123,10 +124,10 @@
 </style>
 </head>
 <body>
-  <h1>Kava Oven Door Spike: Vector Canvas vs Kava Z-Buffer Pixels (Compiled Wasm)</h1>
+  <h1>Kava Oven Door Spike: Vector Canvas vs Software Z-Buffer vs Thin WebGL2 (Compiled Wasm)</h1>
   <p class="sub">
     Same Kava physics (<code>xmas_oven_physics.kava</code>) and camera, compiled ahead-of-time to WASI Wasm with zero compiler changes.
-    Compare browser 2D vector Canvas (left, showing the unclipped roasting pan poking outside the oven sidewall) against 100% Kava software Z-buffer pixels with a real hollow 5-walled oven (1&times; raw and 2&times;2 SSAA).
+    Compare 2D Vector Canvas (left), pure-Kava 2&times;2 SSAA software Z-buffer (middle), and the <strong>Thin WebGL2 Host</strong> (right: 100% Kava 3D meshes + hardware Z-buffer + hardware 4&times; MSAA at Retina resolution — <strong>drag to orbit</strong>!).
   </p>
 
   <div class="controls">
@@ -135,29 +136,30 @@
     <button id="next-btn">Next &rarr;</button>
     <input id="scrubber" type="range" min="0" max="33" value="0">
     <span id="frame-label" class="frame-label">Frame 1 / 34</span>
+    <button id="reset-orbit-btn">Reset WebGL Orbit</button>
     <span id="status" class="status">Loading compiled Wasm modules&hellip;</span>
   </div>
 
   <div class="grid">
-    <section class="card">
-      <h2>1. Vector Canvas <span class="tag warn">unclipped shelf bug</span></h2>
-      <p class="desc">Browser 2D Canvas renders smooth vector polygons, lines, and circles emitted by Kava Wasm. Pan/turkey poke through west sidewall without portal clipping.</p>
-      <div id="metrics-vec" class="metrics">Running oven_vector.wasm&hellip;</div>
-      <canvas id="cv-vec" class="smooth" width="400" height="400"></canvas>
+    <section class="card hero">
+      <h2>1. Thin WebGL2 Host <span class="tag good">4&times; MSAA, Retina, drag to orbit</span></h2>
+      <p class="desc">100% Kava World-space 3D meshes (hollow 5-walled oven, 3D shaded limbs/turkey/steam) rendered by an ~80-line WebGL2 hardware Z-buffer host.</p>
+      <div id="metrics-gl" class="metrics">Running oven_webgl.wasm&hellip;</div>
+      <canvas id="cv-gl" width="800" height="800"></canvas>
     </section>
 
     <section class="card">
-      <h2>2. Kava Z-Buffer 1&times; <span class="tag good">hollow oven, exact Z</span></h2>
-      <p class="desc">100% Kava scanline Z-buffer (400&times;400) + depth-interpolated 3D capsules &amp; hollow 5-walled oven cavity. Blitted via <code>putImageData</code>.</p>
-      <div id="metrics-z1" class="metrics">Running oven_zbuf_1x.wasm&hellip;</div>
-      <canvas id="cv-z1" width="400" height="400"></canvas>
-    </section>
-
-    <section class="card">
-      <h2>3. Kava Z-Buffer 2&times;2 SSAA <span class="tag good">smooth edges, exact Z</span></h2>
-      <p class="desc">Same Kava Z-buffer rasterized at 800&times;800 and 2&times;2 box-filtered down to 400&times;400 inside Kava Wasm for anti-aliased edges + exact depth.</p>
+      <h2>2. Kava Z-Buffer 2&times;2 SSAA <span class="tag">software pixels, exact Z</span></h2>
+      <p class="desc">Pure-Kava scanline Z-buffer rasterized at 800&times;800 and 2&times;2 box-filtered down to 400&times;400 inside Wasm. Exact depth, CPU-bound at HD.</p>
       <div id="metrics-z2" class="metrics">Running oven_zbuf_2x.wasm&hellip;</div>
-      <canvas id="cv-z2" class="smooth" width="400" height="400"></canvas>
+      <canvas id="cv-z2" width="400" height="400"></canvas>
+    </section>
+
+    <section class="card">
+      <h2>3. Vector 2D Canvas <span class="tag warn">unclipped shelf bug</span></h2>
+      <p class="desc">Browser 2D Canvas renders flat projected polygons &amp; lines. Fast and sharp, but needs portal clipping + coverOrder to keep pan inside oven.</p>
+      <div id="metrics-vec" class="metrics">Running oven_vector.wasm&hellip;</div>
+      <canvas id="cv-vec" width="400" height="400"></canvas>
     </section>
   </div>
 

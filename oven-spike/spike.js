@@ -1,5 +1,6 @@
-// Synchronized 3-way compiled-Wasm runner for the Oven Door pixel vs vector spike.
+// Synchronized 3-way compiled-Wasm runner: Thin WebGL2 vs Kava 2x2 SSAA Z-Buffer vs 2D Vector Canvas.
 import { parseOutput, renderCommands } from "./canvas_protocol.mjs";
+import { parseMeshFrames, createWebGLRenderer } from "./webgl_renderer.mjs";
 import { SOURCES } from "./sources.js";
 
 const decoder = new TextDecoder("utf-8");
@@ -71,7 +72,6 @@ async function runWasm(url) {
   };
 }
 
-// Parse lossless RLE pixel frames emitted by `xmas_zbuf.emit_pixels_rle` + `show_frame`.
 export function parsePixelFrames(text) {
   const t0 = performance.now();
   const frames = [];
@@ -113,23 +113,20 @@ export function parsePixelFrames(text) {
     }
     frames.push({ w, h, rgba: buf, durationMs });
   }
-  const decodeMs = performance.now() - t0;
-  return { frames, decodeMs };
+  return { frames, decodeMs: performance.now() - t0 };
 }
 
 function fmtMetrics(runRes, frameCount, decodeMs, extra) {
   const perFrame = (runRes.execMs / Math.max(1, frameCount)).toFixed(1);
   const wasmKb = (runRes.wasmBytes / 1024).toFixed(0);
   const outKb = (runRes.outBytes / 1024).toFixed(0);
-  return `wasm: ${runRes.execMs.toFixed(0)} ms total (${perFrame} ms/frame) | decode: ${decodeMs.toFixed(0)} ms | out: ${outKb} KB | bin: ${wasmKb} KB${extra}`;
+  return `wasm: ${runRes.execMs.toFixed(0)} ms (${perFrame} ms/f) | decode: ${decodeMs.toFixed(0)} ms | out: ${outKb} KB | bin: ${wasmKb} KB${extra}`;
 }
 
 // Source browser tabs
 const tabsEl = document.getElementById("source-tabs");
 const codeEl = document.getElementById("source-code");
-let activeTab = 0;
 function showSource(idx) {
-  activeTab = idx;
   codeEl.textContent = SOURCES[idx].source;
   [...tabsEl.children].forEach((b, k) => b.classList.toggle("active", k === idx));
 }
@@ -141,55 +138,89 @@ SOURCES.forEach((s, idx) => {
 });
 if (SOURCES.length > 0) showSource(0);
 
-// Run all 3 Wasm modules and drive synchronized playback
 const statusEl = document.getElementById("status");
 const playBtn = document.getElementById("play-btn");
 const prevBtn = document.getElementById("prev-btn");
 const nextBtn = document.getElementById("next-btn");
+const resetOrbitBtn = document.getElementById("reset-orbit-btn");
 const scrubber = document.getElementById("scrubber");
 const frameLabel = document.getElementById("frame-label");
 
-const ctxVec = document.getElementById("cv-vec").getContext("2d");
-const ctxZ1 = document.getElementById("cv-z1").getContext("2d");
+const glCanvas = document.getElementById("cv-gl");
 const ctxZ2 = document.getElementById("cv-z2").getContext("2d");
+const ctxVec = document.getElementById("cv-vec").getContext("2d");
 
 async function boot() {
-  const [vecRun, z1Run, z2Run] = await Promise.all([
-    runWasm("./oven_vector.wasm"),
-    runWasm("./oven_zbuf_1x.wasm"),
+  const glRenderer = createWebGLRenderer(glCanvas);
+  const [glRun, z2Run, vecRun] = await Promise.all([
+    runWasm("./oven_webgl.wasm"),
     runWasm("./oven_zbuf_2x.wasm"),
+    runWasm("./oven_vector.wasm"),
   ]);
 
+  const glParsed = parseMeshFrames(glRun.text);
+  const z2Parsed = parsePixelFrames(z2Run.text);
   const tVec0 = performance.now();
   const vecParsed = parseOutput(vecRun.text);
   const vecDecodeMs = performance.now() - tVec0;
 
-  const z1Parsed = parsePixelFrames(z1Run.text);
-  const z2Parsed = parsePixelFrames(z2Run.text);
-
-  const nFrames = Math.min(vecParsed.frames.length, z1Parsed.frames.length, z2Parsed.frames.length);
+  const nFrames = Math.min(glParsed.frames.length, z2Parsed.frames.length, vecParsed.frames.length);
   scrubber.max = String(Math.max(0, nFrames - 1));
 
-  document.getElementById("metrics-vec").textContent = fmtMetrics(vecRun, vecParsed.frames.length, vecDecodeMs, "");
-  document.getElementById("metrics-z1").textContent = fmtMetrics(z1Run, z1Parsed.frames.length, z1Parsed.decodeMs, "");
+  const tris = glParsed.frames[0]?.triCount ?? 0;
+  document.getElementById("metrics-gl").textContent = fmtMetrics(
+    glRun, glParsed.frames.length, glParsed.decodeMs, ` | ${tris} tris/f`
+  );
   document.getElementById("metrics-z2").textContent = fmtMetrics(z2Run, z2Parsed.frames.length, z2Parsed.decodeMs, "");
-  statusEl.textContent = `Ready (${nFrames} synchronized frames)`;
+  document.getElementById("metrics-vec").textContent = fmtMetrics(vecRun, vecParsed.frames.length, vecDecodeMs, "");
+  statusEl.textContent = `Ready (${nFrames} synchronized frames — drag WebGL canvas to orbit)`;
 
-  const imgZ1 = z1Parsed.frames.map((f) => new ImageData(f.rgba, f.w, f.h));
   const imgZ2 = z2Parsed.frames.map((f) => new ImageData(f.rgba, f.w, f.h));
 
   let cur = 0;
   let playing = true;
   let timer = null;
+  let orbitYaw = 0;
+  let orbitPitch = 0;
+
+  function drawGL() {
+    glRenderer.renderFrame(glParsed.frames[cur], orbitYaw, orbitPitch);
+  }
 
   function drawFrame(idx) {
     cur = ((idx % nFrames) + nFrames) % nFrames;
-    renderCommands(ctxVec, 400, 400, vecParsed.frames[cur].commands);
-    ctxZ1.putImageData(imgZ1[cur], 0, 0);
+    drawGL();
     ctxZ2.putImageData(imgZ2[cur], 0, 0);
+    renderCommands(ctxVec, 400, 400, vecParsed.frames[cur].commands);
     scrubber.value = String(cur);
     frameLabel.textContent = `Frame ${cur + 1} / ${nFrames}`;
   }
+
+  // Interactive drag-to-orbit on WebGL2 canvas
+  let dragging = false;
+  let lastX = 0;
+  let lastY = 0;
+  glCanvas.addEventListener("pointerdown", (e) => {
+    dragging = true;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    glCanvas.setPointerCapture(e.pointerId);
+  });
+  glCanvas.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    orbitYaw -= (e.clientX - lastX) * 0.01;
+    orbitPitch += (e.clientY - lastY) * 0.008;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    drawGL();
+  });
+  glCanvas.addEventListener("pointerup", () => { dragging = false; });
+  glCanvas.addEventListener("pointercancel", () => { dragging = false; });
+  resetOrbitBtn.addEventListener("click", () => {
+    orbitYaw = 0;
+    orbitPitch = 0;
+    drawGL();
+  });
 
   function schedule() {
     if (!playing) return;

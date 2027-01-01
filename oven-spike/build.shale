@@ -1,7 +1,7 @@
 -- budget: steps=20000000 arena_bytes=268435456 programs=50
 -- oven-spike/build.shale: compiles all three Oven Door Wasm variants
--- (vector canvas, Kava Z-buffer 1x, Kava Z-buffer 2x2 SSAA), assembles
--- target/oven-spike-site/, and verifies all three under Node.js.
+-- (Thin WebGL2 3D mesh, Kava Z-buffer 2x2 SSAA, 2D Vector Canvas),
+-- assembles target/oven-spike-site/, and verifies all three under Node.js.
 
 const SITE = "target/oven-spike-site"
 const RUST_ENV = {
@@ -22,17 +22,17 @@ mkdir(work .. "/modules")
 for m in {"xmas_math", "xmas_stage", "xmas_oven_physics"} do
   copy("kava-programs/modules/" .. m .. ".kava", work .. "/modules/" .. m .. ".kava")
 end
-for m in {"xmas_zbuf", "xmas_oven_zbuf_scene"} do
+for m in {"xmas_zbuf", "xmas_oven_zbuf_scene", "xmas_mesh"} do
   copy("oven-spike/modules/" .. m .. ".kava", work .. "/modules/" .. m .. ".kava")
 end
 copy("kava-programs/xmas_oven_door_animation.kava", work .. "/oven_vector.kava")
-copy("oven-spike/oven_zbuf_1x.kava", work .. "/oven_zbuf_1x.kava")
 copy("oven-spike/oven_zbuf_2x.kava", work .. "/oven_zbuf_2x.kava")
+copy("oven-spike/oven_webgl.kava", work .. "/oven_webgl.kava")
 
 if exists(SITE) then remove_tree(SITE) end
 mkdir(SITE)
 
-for name in {"oven_vector", "oven_zbuf_1x", "oven_zbuf_2x"} do
+for name in {"oven_webgl", "oven_zbuf_2x", "oven_vector"} do
   local out_p = SITE .. "/" .. name .. ".wasm"
   local c = must(run(
     {bin, "wasm", real(work .. "/" .. name .. ".kava"), real(out_p)},
@@ -43,13 +43,14 @@ end
 
 copy("oven-spike/index.html", SITE .. "/index.html")
 copy("oven-spike/spike.js", SITE .. "/spike.js")
+copy("oven-spike/webgl_renderer.mjs", SITE .. "/webgl_renderer.mjs")
 copy("browser-playground/canvas_protocol.mjs", SITE .. "/canvas_protocol.mjs")
 
 const SOURCE_LIST = {
+  { label = "xmas_mesh.kava", path = "oven-spike/modules/xmas_mesh.kava" },
+  { label = "oven_webgl.kava", path = "oven-spike/oven_webgl.kava" },
+  { label = "webgl_renderer.mjs", path = "oven-spike/webgl_renderer.mjs" },
   { label = "xmas_zbuf.kava", path = "oven-spike/modules/xmas_zbuf.kava" },
-  { label = "xmas_oven_zbuf_scene.kava", path = "oven-spike/modules/xmas_oven_zbuf_scene.kava" },
-  { label = "oven_zbuf_1x.kava", path = "oven-spike/oven_zbuf_1x.kava" },
-  { label = "oven_zbuf_2x.kava", path = "oven-spike/oven_zbuf_2x.kava" },
   { label = "xmas_oven_physics.kava", path = "kava-programs/modules/xmas_oven_physics.kava" },
   { label = "xmas_oven_door_animation.kava", path = "kava-programs/xmas_oven_door_animation.kava" },
 }

@@ -107,8 +107,8 @@ if not secret_matches(".*@" .. join(split(ip, "."), "\\.") .. "$") then
   refuse(NAME .. " resolves to " .. ip .. ", not the address in " .. SECRET)
 end
 
-if not exists(PAGE .. "/index.html") or not exists(PAGE .. "/oven_zbuf_1x.wasm") then
-  refuse(PAGE .. "/ is missing index.html or oven_zbuf_1x.wasm; run `shale oven-spike/build.shale` first")
+if not exists(PAGE .. "/index.html") or not exists(PAGE .. "/oven_webgl.wasm") then
+  refuse(PAGE .. "/ is missing index.html or oven_webgl.wasm; run `shale oven-spike/build.shale` first")
 end
 local odd = {}
 for e in walk_all(PAGE, {}) do
@@ -159,10 +159,10 @@ if get(got, "code", -1) ~= 0 or got.out ~= want then
   refuse(URL .. "/ did not match " .. PAGE .. "/index.html")
 end
 local asked = must(run(
-  {"curl", "-fsS", "-o", "/dev/null", "-w", "%{content_type}", URL .. "/oven_zbuf_1x.wasm"},
+  {"curl", "-fsS", "-o", "/dev/null", "-w", "%{content_type}", URL .. "/oven_webgl.wasm"},
   {timeout_ms = 60000, tail = 5}
 ))
 if not starts_with(trim(asked.out), "application/wasm") then
-  refuse("oven_zbuf_1x.wasm came back as " .. trim(asked.out) .. ", not application/wasm")
+  refuse("oven_webgl.wasm came back as " .. trim(asked.out) .. ", not application/wasm")
 end
 print("prod: " .. URL .. "/")

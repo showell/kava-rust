@@ -10,6 +10,7 @@ if (!siteDir) {
 }
 
 const { parseOutput } = await import(pathToFileURL(join(siteDir, "canvas_protocol.mjs")).href);
+const { parseMeshFrames } = await import(pathToFileURL(join(siteDir, "webgl_renderer.mjs")).href);
 
 class WasiExit extends Error {
   constructor(code) {
@@ -87,21 +88,30 @@ function verifyRlePixels(label, text, expectFrames) {
   return frames;
 }
 
+const glRun = await runWasmFile(join(siteDir, "oven_webgl.wasm"));
+const glParsed = parseMeshFrames(glRun.text);
+if (glParsed.frames.length !== 34) {
+  throw new Error(`oven_webgl: expected 34 frames, got ${glParsed.frames.length}`);
+}
+for (let k = 0; k < glParsed.frames.length; k++) {
+  const f = glParsed.frames[k];
+  if (f.opaque.length === 0 || !f.opaque.every(Number.isFinite) || !f.trans.every(Number.isFinite)) {
+    throw new Error(`oven_webgl frame ${k}: non-finite or empty vertex buffer`);
+  }
+}
+
+const z2 = await runWasmFile(join(siteDir, "oven_zbuf_2x.wasm"));
+verifyRlePixels("oven_zbuf_2x", z2.text, 34);
+
 const vec = await runWasmFile(join(siteDir, "oven_vector.wasm"));
 const vecParsed = parseOutput(vec.text);
 if (vecParsed.frames.length !== 34) {
   throw new Error(`oven_vector: expected 34 frames, got ${vecParsed.frames.length}`);
 }
 
-const z1 = await runWasmFile(join(siteDir, "oven_zbuf_1x.wasm"));
-verifyRlePixels("oven_zbuf_1x", z1.text, 34);
-
-const z2 = await runWasmFile(join(siteDir, "oven_zbuf_2x.wasm"));
-verifyRlePixels("oven_zbuf_2x", z2.text, 34);
-
 console.log(
   `ok oven-spike verified under node (34 frames each): ` +
-    `vector=${vec.ms.toFixed(0)}ms (${(vec.text.length / 1024).toFixed(0)} KB), ` +
-    `zbuf_1x=${z1.ms.toFixed(0)}ms (${(z1.ms / 34).toFixed(1)} ms/f, ${(z1.text.length / 1024).toFixed(0)} KB), ` +
-    `zbuf_2x=${z2.ms.toFixed(0)}ms (${(z2.ms / 34).toFixed(1)} ms/f, ${(z2.text.length / 1024).toFixed(0)} KB)`
+    `webgl=${glRun.ms.toFixed(0)}ms (${(glRun.ms / 34).toFixed(1)} ms/f, ${glParsed.frames[0].triCount} tris/f, ${(glRun.text.length / 1024).toFixed(0)} KB), ` +
+    `zbuf_2x=${z2.ms.toFixed(0)}ms (${(z2.ms / 34).toFixed(1)} ms/f, ${(z2.text.length / 1024).toFixed(0)} KB), ` +
+    `vector=${vec.ms.toFixed(0)}ms (${(vec.text.length / 1024).toFixed(0)} KB)`
 );
