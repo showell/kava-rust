@@ -10,11 +10,12 @@ mod modules;
 mod refusal;
 mod resolve;
 mod stmt;
+mod stmt_call;
 
 pub use ir::{
     ArgExpr, ArrayExpr, ArrayGlobalId, ArrayParamId, ArrayRef, BoolExpr, CheckedProgram, EnumDef,
-    EnumId, EnumVariant, FuncDef, FuncId, GlobalId, LocalId, MatchArm, ParamSlot, RecordDef,
-    RecordField, RecordId, ScalarExpr, Stmt, ToStringType, ValueType, Var,
+    EnumId, EnumVariant, FuncDef, FuncId, GlobalId, LocalId, MatchArm, ParamSlot, PrintableType,
+    RecordDef, RecordField, RecordId, ScalarExpr, Stmt, ToStringType, ValueType, Var,
 };
 pub use modules::ModuleLoad;
 pub use refusal::{ExitKind, Refusal};

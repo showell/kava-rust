@@ -107,6 +107,8 @@ pub(crate) struct EmitCtx<'a> {
     pub(crate) string_labels: &'a [usize],
     pub(crate) global_count: usize,
     pub(crate) func_labels: &'a [usize],
+    pub(crate) flush_stdout: usize,
+    pub(crate) write_bytes: usize,
     pub(crate) print_signed: usize,
     pub(crate) print_unsigned: usize,
     pub(crate) print_f64: usize,
@@ -149,7 +151,7 @@ pub(crate) fn emit_print_rax(
                 if newline {
                     bytes.push(b'\n');
                 }
-                emit_write_literal(buf, fd, &bytes, &mut ctx.data_blobs);
+                emit_write_literal(buf, fd, &bytes, ctx.write_bytes, &mut ctx.data_blobs);
                 buf.jmp(done);
                 buf.bind_label(next);
             }
@@ -177,18 +179,17 @@ pub(crate) fn emit_write_literal(
     buf: &mut CodeBuf,
     fd: u32,
     text: &[u8],
+    write_bytes: usize,
     data_blobs: &mut DataBlobs,
 ) {
     let label = data_blobs.intern(buf, text);
     let len = u32::try_from(text.len()).expect("literal fits u32");
-    buf.emit_bytes(&[0xb8]);
-    buf.emit_u32(1);
     buf.emit_bytes(&[0xbf]);
     buf.emit_u32(fd);
     buf.emit_rel32(&[0x48, 0x8d, 0x35], label);
     buf.emit_bytes(&[0xba]);
     buf.emit_u32(len);
-    buf.emit_bytes(&[0x0f, 0x05]);
+    buf.call(write_bytes);
 }
 
 pub(crate) fn emit_blocks(
@@ -335,6 +336,7 @@ pub(crate) fn emit_blocks(
                 buf.emit_bytes(&[0xc3]); // ret
             }
             Term::Exit => {
+                buf.call(ctx.flush_stdout);
                 buf.emit_bytes(&[0xb8]);
                 buf.emit_u32(60);
                 buf.emit_bytes(&[0x31, 0xff]);

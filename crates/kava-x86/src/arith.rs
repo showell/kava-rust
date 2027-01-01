@@ -667,7 +667,10 @@ pub(crate) fn try_emit_direct_select(
             buf.emit_bytes(&[prefix, 0x0f, cmov_op, modrm]); // cmov<cc> dst_reg, rcx
             true
         }
-        _ => false,
+        (Rhs::Slot(_), Rhs::Slot(_))
+        | (Rhs::Slot(_), Rhs::Imm32(_))
+        | (Rhs::Imm32(_), Rhs::Slot(_))
+        | (Rhs::Imm32(_), Rhs::Imm32(_)) => false,
     }
 }
 

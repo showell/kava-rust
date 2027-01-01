@@ -380,7 +380,10 @@ pub(crate) fn collect_used_math(programs: &[&parse::Program]) -> Option<parse::P
             parse::TopItem::Func(f) if f.name.starts_with('_') => {
                 private_names.insert(f.name.clone());
             }
-            _ => {}
+            parse::TopItem::Enum(_)
+            | parse::TopItem::Record(_)
+            | parse::TopItem::Stmt(_)
+            | parse::TopItem::Func(_) => {}
         }
     }
     for item in &mut lib.items {
@@ -415,7 +418,7 @@ pub(crate) fn collect_used_math(programs: &[&parse::Program]) -> Option<parse::P
             parse::TopItem::Func(f) => {
                 func_index.insert(f.name.clone(), i);
             }
-            _ => {}
+            parse::TopItem::Enum(_) | parse::TopItem::Record(_) | parse::TopItem::Stmt(_) => {}
         }
     }
 

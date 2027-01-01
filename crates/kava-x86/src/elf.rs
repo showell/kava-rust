@@ -13,14 +13,19 @@ pub(crate) const HEADERS_SIZE: usize = (EHDR_SIZE + PHDR_SIZE * 2) as usize; // 
 //   +1024..+1824:  f64 printer digits buffer (4 * LIMBS_OF_ANY_F64 bytes, 1 B/digit)
 //   +3072..+3104:  f64 printer kept[0..17]
 //   +3104..+3168:  f64 printer formatted output buffer
+//   +4080..+4088:  buffered stdout write cursor (u64)
 //   +4088..+4096:  logical heap_used byte counter (u64)
-//   +4096..:       scalar globals (8 B each), array headers (24 B each), then heap
+//   +4096..+12288: buffered stdout staging buffer (8 KiB)
+//   +12288..:      scalar globals (8 B each), array headers (24 B each), then heap
 pub(crate) const F64_LIMBS_OFFSET: u64 = 8;
 pub(crate) const F64_DIGITS_OFFSET: u64 = 1024;
 pub(crate) const F64_KEPT_OFFSET: u64 = 3072;
 pub(crate) const F64_OUT_OFFSET: u64 = 3104;
-pub(crate) const ARRAY_HEADERS_OFFSET: u64 = 4096;
-pub(crate) const HEAP_USED_OFFSET: u64 = ARRAY_HEADERS_OFFSET - 8;
+pub(crate) const STDOUT_POS_OFFSET: u64 = 4080;
+pub(crate) const HEAP_USED_OFFSET: u64 = 4088;
+pub(crate) const STDOUT_BUF_OFFSET: u64 = 4096;
+pub(crate) const STDOUT_BUF_CAP: u64 = 8192;
+pub(crate) const ARRAY_HEADERS_OFFSET: u64 = STDOUT_BUF_OFFSET + STDOUT_BUF_CAP;
 pub(crate) const ARRAY_HEADER_BYTES: u64 = 24; // [ptr: u64, len: u64, cap: u64]
 
 const _: () = {
@@ -29,15 +34,19 @@ const _: () = {
     assert!(F64_LIMBS_OFFSET + limbs_bytes <= F64_DIGITS_OFFSET);
     assert!(F64_DIGITS_OFFSET + digits_bytes <= F64_KEPT_OFFSET);
     assert!(F64_KEPT_OFFSET + 32 <= F64_OUT_OFFSET);
-    assert!(F64_OUT_OFFSET + 64 <= HEAP_USED_OFFSET);
-    assert!(HEAP_USED_OFFSET + 8 == ARRAY_HEADERS_OFFSET);
+    assert!(F64_OUT_OFFSET + 64 <= STDOUT_POS_OFFSET);
+    assert!(STDOUT_POS_OFFSET + 8 == HEAP_USED_OFFSET);
+    assert!(HEAP_USED_OFFSET + 8 == STDOUT_BUF_OFFSET);
+    assert!(STDOUT_BUF_OFFSET + STDOUT_BUF_CAP == ARRAY_HEADERS_OFFSET);
 };
 
 pub(crate) const F64_LIMBS_VADDR: u64 = DATA_VADDR + F64_LIMBS_OFFSET;
 pub(crate) const F64_DIGITS_VADDR: u64 = DATA_VADDR + F64_DIGITS_OFFSET;
 pub(crate) const F64_KEPT_VADDR: u64 = DATA_VADDR + F64_KEPT_OFFSET;
 pub(crate) const F64_OUT_VADDR: u64 = DATA_VADDR + F64_OUT_OFFSET;
+pub(crate) const STDOUT_POS_VADDR: u64 = DATA_VADDR + STDOUT_POS_OFFSET;
 pub(crate) const HEAP_USED_VADDR: u64 = DATA_VADDR + HEAP_USED_OFFSET;
+pub(crate) const STDOUT_BUF_VADDR: u64 = DATA_VADDR + STDOUT_BUF_OFFSET;
 
 pub(crate) fn global_vaddr(id_index: usize) -> u64 {
     DATA_VADDR + ARRAY_HEADERS_OFFSET + (id_index as u64) * 8

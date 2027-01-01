@@ -193,7 +193,13 @@ fn eval_call(
                     .ok_or(Stop::Trap(Trap::IndexOutOfBounds))?;
                 callee_arrays[id.index()] = handle;
             }
-            _ => unreachable!("lower guarantees matching param/arg kinds"),
+            (ParamSlot::Scalar(_), LowerArg::ArrayHandle(_))
+            | (ParamSlot::Array(_), LowerArg::Scalar(_)) => {
+                return Err(Stop::Broken(format!(
+                    "mismatched param/arg kind calling function {}",
+                    func_id.index()
+                )));
+            }
         }
     }
     let mut callee_frame = Frame {
@@ -203,11 +209,16 @@ fn eval_call(
         depth: next_depth,
     };
     match exec_stmts(st, &func.body, &mut callee_frame) {
-        Ok(()) if func.ret_tys.is_empty() => Ok(Vec::new()),
-        Ok(()) => Err(Stop::Broken(format!(
-            "non-void function {} fell off end without returning",
-            func_id.index()
-        ))),
+        Ok(()) => {
+            if func.ret_tys.is_empty() {
+                Ok(Vec::new())
+            } else {
+                Err(Stop::Broken(format!(
+                    "non-void function {} fell off end without returning",
+                    func_id.index()
+                )))
+            }
+        }
         Err(Stop::Returned(vals)) => Ok(vals),
         Err(other) => Err(other),
     }

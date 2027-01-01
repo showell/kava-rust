@@ -184,18 +184,64 @@ pub(crate) fn build_format_f64() -> Vec<u8> {
     local_set(&mut c, COUNT);
     c.push(0x0b);
 
-    // for i in 0..count
-    i32_const(&mut c, 0);
-    local_set(&mut c, I);
+    // Batch up to 2^13 = 8192 or 5^5 = 3125 per pass (max v = 9999*8192+8191 = 81_919_999,
+    // carry <= 8191 < 10_000, fitting in one base-10_000 limb). Reuse `I` for step_factor.
     c.push(0x02);
     c.push(VOID);
     c.push(0x03);
     c.push(VOID);
-    local_get(&mut c, I);
     local_get(&mut c, COUNT);
-    c.push(0x4f); // ge_u
+    c.push(0x45); // i32.eqz
     c.push(0x0d);
     leb_u32(&mut c, 1);
+
+    // Choose step_factor in I and decrement COUNT.
+    local_get(&mut c, FACTOR);
+    i32_const(&mut c, 2);
+    c.push(0x46); // eq
+    c.push(0x04);
+    c.push(VOID);
+    local_get(&mut c, COUNT);
+    i32_const(&mut c, 13);
+    c.push(0x4f); // ge_u
+    c.push(0x04);
+    c.push(VOID);
+    i32_const(&mut c, 8192);
+    local_set(&mut c, I);
+    local_get(&mut c, COUNT);
+    i32_const(&mut c, 13);
+    c.push(0x6b);
+    local_set(&mut c, COUNT);
+    c.push(0x05);
+    i32_const(&mut c, 2);
+    local_set(&mut c, I);
+    local_get(&mut c, COUNT);
+    i32_const(&mut c, 1);
+    c.push(0x6b);
+    local_set(&mut c, COUNT);
+    c.push(0x0b);
+    c.push(0x05);
+    local_get(&mut c, COUNT);
+    i32_const(&mut c, 5);
+    c.push(0x4f); // ge_u
+    c.push(0x04);
+    c.push(VOID);
+    i32_const(&mut c, 3125);
+    local_set(&mut c, I);
+    local_get(&mut c, COUNT);
+    i32_const(&mut c, 5);
+    c.push(0x6b);
+    local_set(&mut c, COUNT);
+    c.push(0x05);
+    i32_const(&mut c, 5);
+    local_set(&mut c, I);
+    local_get(&mut c, COUNT);
+    i32_const(&mut c, 1);
+    c.push(0x6b);
+    local_set(&mut c, COUNT);
+    c.push(0x0b);
+    c.push(0x0b);
+
     i32_const(&mut c, 0);
     local_set(&mut c, CARRY);
     i32_const(&mut c, 0);
@@ -209,14 +255,14 @@ pub(crate) fn build_format_f64() -> Vec<u8> {
     c.push(0x4f);
     c.push(0x0d);
     leb_u32(&mut c, 1);
-    // v = limbs[k] * factor + carry
+    // v = limbs[k] * step_factor + carry
     i32_const(&mut c, F64_LIMBS_ADDR);
     local_get(&mut c, K);
     i32_const(&mut c, 4);
     c.push(0x6c);
     c.push(0x6a);
     i32_load(&mut c, 0);
-    local_get(&mut c, FACTOR);
+    local_get(&mut c, I);
     c.push(0x6c);
     local_get(&mut c, CARRY);
     c.push(0x6a);
@@ -258,10 +304,6 @@ pub(crate) fn build_format_f64() -> Vec<u8> {
     c.push(0x6a);
     local_set(&mut c, USED);
     c.push(0x0b);
-    local_get(&mut c, I);
-    i32_const(&mut c, 1);
-    c.push(0x6a);
-    local_set(&mut c, I);
     c.push(0x0c);
     leb_u32(&mut c, 0);
     c.push(0x0b);

@@ -345,11 +345,12 @@ pub(crate) fn single_tail_return(func: &LowerFunc) -> Option<Vec<ValueId>> {
     if contains_return(&func.body[..last_idx]) {
         return None;
     }
-    match &func.body[last_idx] {
-        Stmt::Return(vals) if vals.len() == func.ret_tys.len() => Some(vals.clone()),
-        Stmt::Return(_) => None,
-        last if !returns_value && !contains_return(std::slice::from_ref(last)) => Some(Vec::new()),
-        _ => None,
+    if let Stmt::Return(vals) = &func.body[last_idx] {
+        (vals.len() == func.ret_tys.len()).then(|| vals.clone())
+    } else if !returns_value && !contains_return(&func.body[last_idx..]) {
+        Some(Vec::new())
+    } else {
+        None
     }
 }
 
@@ -470,9 +471,10 @@ impl InlineTarget<'_> {
             local_map: &local_map,
             arr_map,
         };
-        let body_slice = match callee.body.last() {
-            Some(Stmt::Return(_)) => &callee.body[..callee.body.len() - 1],
-            _ => &callee.body[..],
+        let body_slice = if matches!(callee.body.last(), Some(Stmt::Return(_))) {
+            &callee.body[..callee.body.len() - 1]
+        } else {
+            &callee.body[..]
         };
         remap.stmts(body_slice, self.out);
 

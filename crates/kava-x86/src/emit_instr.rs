@@ -186,18 +186,31 @@ impl BlockEmitter<'_, '_> {
         emit_load_rax(self.buf, lhs, self.alloc);
         self.buf.push_r(Gpr::Rax);
         let prefix = expect_prefix(loc.0, loc.1);
-        emit_write_literal(self.buf, 2, prefix.as_bytes(), &mut self.ctx.data_blobs);
+        emit_write_literal(
+            self.buf,
+            2,
+            prefix.as_bytes(),
+            self.ctx.write_bytes,
+            &mut self.ctx.data_blobs,
+        );
         self.buf.pop_r(Gpr::Rax);
         emit_print_rax(self.buf, fmt, 2, false, self.ctx);
         emit_write_literal(
             self.buf,
             2,
             rel.expect_middle().as_bytes(),
+            self.ctx.write_bytes,
             &mut self.ctx.data_blobs,
         );
         self.buf.pop_r(Gpr::Rax);
         emit_print_rax(self.buf, fmt, 2, false, self.ctx);
-        emit_write_literal(self.buf, 2, b"\n", &mut self.ctx.data_blobs);
+        emit_write_literal(
+            self.buf,
+            2,
+            b"\n",
+            self.ctx.write_bytes,
+            &mut self.ctx.data_blobs,
+        );
         self.buf.emit_bytes(&[0xb8]);
         self.buf.emit_u32(60);
         self.buf.emit_bytes(&[0xbf]);
@@ -267,7 +280,13 @@ impl BlockEmitter<'_, '_> {
     }
 
     fn emit_draw_line(&mut self, coords: [FrameSlot; 4]) {
-        emit_write_literal(self.buf, 1, LINE_PREFIX.as_bytes(), &mut self.ctx.data_blobs);
+        emit_write_literal(
+            self.buf,
+            1,
+            LINE_PREFIX.as_bytes(),
+            self.ctx.write_bytes,
+            &mut self.ctx.data_blobs,
+        );
         for (k, slot) in coords.iter().enumerate() {
             emit_load_rax(self.buf, *slot, self.alloc);
             self.buf.emit_bytes(&[0xbf]);
@@ -276,7 +295,13 @@ impl BlockEmitter<'_, '_> {
             self.buf.emit_u32(u32::from(k == 3));
             self.buf.call(self.ctx.print_f64);
             if k < 3 {
-                emit_write_literal(self.buf, 1, b" ", &mut self.ctx.data_blobs);
+                emit_write_literal(
+                    self.buf,
+                    1,
+                    b" ",
+                    self.ctx.write_bytes,
+                    &mut self.ctx.data_blobs,
+                );
             }
         }
         self.st.clobber_all();
@@ -290,6 +315,7 @@ impl BlockEmitter<'_, '_> {
             self.buf,
             1,
             BACKGROUND_PREFIX.as_bytes(),
+            self.ctx.write_bytes,
             &mut self.ctx.data_blobs,
         );
         self.buf.pop_r(Gpr::Rax);
@@ -311,6 +337,7 @@ impl BlockEmitter<'_, '_> {
             self.buf,
             1,
             STROKE_PREFIX.as_bytes(),
+            self.ctx.write_bytes,
             &mut self.ctx.data_blobs,
         );
         self.buf.pop_r(Gpr::Rax);
@@ -319,7 +346,13 @@ impl BlockEmitter<'_, '_> {
         self.buf.emit_bytes(&[0x41, 0xb9]);
         self.buf.emit_u32(0);
         self.buf.call(self.ctx.print_f64);
-        emit_write_literal(self.buf, 1, b" ", &mut self.ctx.data_blobs);
+        emit_write_literal(
+            self.buf,
+            1,
+            b" ",
+            self.ctx.write_bytes,
+            &mut self.ctx.data_blobs,
+        );
         self.buf.pop_r(Gpr::Rax);
         self.buf.emit_bytes(&[0xbf]);
         self.buf.emit_u32(1);
@@ -337,6 +370,7 @@ impl BlockEmitter<'_, '_> {
             self.buf,
             1,
             FILL_PREFIX.as_bytes(),
+            self.ctx.write_bytes,
             &mut self.ctx.data_blobs,
         );
         self.buf.pop_r(Gpr::Rax);
@@ -353,6 +387,7 @@ impl BlockEmitter<'_, '_> {
             self.buf,
             1,
             CIRCLE_PREFIX.as_bytes(),
+            self.ctx.write_bytes,
             &mut self.ctx.data_blobs,
         );
         for (k, slot) in coords.iter().enumerate() {
@@ -363,7 +398,13 @@ impl BlockEmitter<'_, '_> {
             self.buf.emit_u32(u32::from(k == 2));
             self.buf.call(self.ctx.print_f64);
             if k < 2 {
-                emit_write_literal(self.buf, 1, b" ", &mut self.ctx.data_blobs);
+                emit_write_literal(
+                    self.buf,
+                    1,
+                    b" ",
+                    self.ctx.write_bytes,
+                    &mut self.ctx.data_blobs,
+                );
             }
         }
         self.st.clobber_all();
@@ -387,6 +428,7 @@ impl BlockEmitter<'_, '_> {
             self.buf,
             1,
             FRAME_PREFIX.as_bytes(),
+            self.ctx.write_bytes,
             &mut self.ctx.data_blobs,
         );
         self.buf.pop_r(Gpr::Rax);

@@ -78,7 +78,30 @@ fn detect_for_range_bound(
                     cond_consts.insert(*v, Interval::const_val(it, *bits));
                 }
             }
-            _ => {}
+            Stmt::Def(_, _)
+            | Stmt::InitArray { .. }
+            | Stmt::ArraySet { .. }
+            | Stmt::ArrayPush { .. }
+            | Stmt::ArrayPop { .. }
+            | Stmt::ArrayClear { .. }
+            | Stmt::IfElse { .. }
+            | Stmt::IfStmt { .. }
+            | Stmt::While { .. }
+            | Stmt::Expect { .. }
+            | Stmt::StoreVar(_, _)
+            | Stmt::Return(_)
+            | Stmt::Break
+            | Stmt::Continue
+            | Stmt::CallVoid { .. }
+            | Stmt::CallMulti { .. }
+            | Stmt::Print { .. }
+            | Stmt::Line { .. }
+            | Stmt::Background { .. }
+            | Stmt::Stroke { .. }
+            | Stmt::Fill { .. }
+            | Stmt::Circle { .. }
+            | Stmt::Polygon { .. }
+            | Stmt::Frame { .. } => {}
         }
     }
     let cur = *cond_loads.get(&left)?;
@@ -153,7 +176,30 @@ fn detect_for_range_bound(
                     step_ok = true;
                 }
             }
-            _ => {}
+            Stmt::Def(_, _)
+            | Stmt::InitArray { .. }
+            | Stmt::ArraySet { .. }
+            | Stmt::ArrayPush { .. }
+            | Stmt::ArrayPop { .. }
+            | Stmt::ArrayClear { .. }
+            | Stmt::IfElse { .. }
+            | Stmt::IfStmt { .. }
+            | Stmt::While { .. }
+            | Stmt::Expect { .. }
+            | Stmt::StoreVar(_, _)
+            | Stmt::Return(_)
+            | Stmt::Break
+            | Stmt::Continue
+            | Stmt::CallVoid { .. }
+            | Stmt::CallMulti { .. }
+            | Stmt::Print { .. }
+            | Stmt::Line { .. }
+            | Stmt::Background { .. }
+            | Stmt::Stroke { .. }
+            | Stmt::Fill { .. }
+            | Stmt::Circle { .. }
+            | Stmt::Polygon { .. }
+            | Stmt::Frame { .. } => {}
         }
     }
     if !step_ok {
@@ -328,7 +374,15 @@ fn analyze_stmts(
                 Op::Call { .. } => {
                     var_ranges.retain(|var, _| matches!(var, Var::Local(_)));
                 }
-                _ => {}
+                Op::ConstString(_)
+                | Op::StringConcat { .. }
+                | Op::ToString { .. }
+                | Op::F64Binary { .. }
+                | Op::F64Negate(_)
+                | Op::Sqrt(_)
+                | Op::ToF64 { .. }
+                | Op::RoundToI64 { .. }
+                | Op::ArrayHandle(_) => {}
             },
             Stmt::ArraySet {
                 array,

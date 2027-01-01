@@ -77,7 +77,39 @@ pub(crate) fn optimize_blocks(blocks: &mut PrimaryMap<BlockId, Block>) {
                     }
                     out.push(Instr::MovImm64 { dst, bits });
                 }
-                _ => {
+                Instr::ConstString { .. }
+                | Instr::StringConcat { .. }
+                | Instr::StringLen { .. }
+                | Instr::ToString { .. }
+                | Instr::LoadGlobal { .. }
+                | Instr::StoreGlobal { .. }
+                | Instr::Binary { .. }
+                | Instr::Select { .. }
+                | Instr::F64Binary { .. }
+                | Instr::F64Negate { .. }
+                | Instr::Sqrt { .. }
+                | Instr::ToF64 { .. }
+                | Instr::RoundToI64 { .. }
+                | Instr::InitArray { .. }
+                | Instr::HoistArray { .. }
+                | Instr::ArrayGet { .. }
+                | Instr::ArrayLen { .. }
+                | Instr::ArrayHandle { .. }
+                | Instr::ArraySet { .. }
+                | Instr::ArrayPush { .. }
+                | Instr::ArrayPop { .. }
+                | Instr::ArrayClear { .. }
+                | Instr::Expect { .. }
+                | Instr::Call { .. }
+                | Instr::CallMulti { .. }
+                | Instr::CallPrint { .. }
+                | Instr::Line { .. }
+                | Instr::Background { .. }
+                | Instr::Stroke { .. }
+                | Instr::Fill { .. }
+                | Instr::Circle { .. }
+                | Instr::Polygon { .. }
+                | Instr::Frame { .. } => {
                     instr.rewrite_uses(
                         |s| *s = resolve_copy(&copies, *s),
                         |r| *r = resolve_rhs(&copies, &imms, *r, true),

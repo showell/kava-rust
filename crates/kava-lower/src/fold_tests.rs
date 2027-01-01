@@ -1,5 +1,5 @@
 use super::*;
-use kava_check::{ArgExpr, BoolExpr, ScalarExpr};
+use kava_check::{ArgExpr, BoolExpr, PrintableType, ScalarExpr, ValueType};
 use kava_vocab::{F64Op, Id, Rounding};
 
 #[test]
@@ -82,6 +82,7 @@ fn bakes_const_rescaling_record_builder_to_zero_globals_and_zero_funcs() {
                 },
             ),
             CheckedStmt::Print {
+                ty: PrintableType::Scalar(f64_ty),
                 value: ScalarExpr::F64Binary {
                     op: F64Op::Add,
                     left: Box::new(ScalarExpr::FieldGet {
@@ -136,6 +137,7 @@ fn does_not_fold_trapping_or_nan_ops() {
         funcs: vec![],
         stmts: vec![
             CheckedStmt::Print {
+                ty: PrintableType::Scalar(i64_ty),
                 value: ScalarExpr::Binary {
                     op: BinOp::Add,
                     ty: IntegerType::I64,
@@ -151,6 +153,7 @@ fn does_not_fold_trapping_or_nan_ops() {
                 newline: true,
             },
             CheckedStmt::Print {
+                ty: PrintableType::Scalar(f64_ty),
                 value: ScalarExpr::F64Binary {
                     op: F64Op::Div,
                     left: Box::new(ScalarExpr::Literal {
@@ -165,6 +168,7 @@ fn does_not_fold_trapping_or_nan_ops() {
                 newline: true,
             },
             CheckedStmt::Print {
+                ty: PrintableType::Scalar(f64_ty),
                 value: ScalarExpr::Sqrt(Box::new(ScalarExpr::Literal {
                     ty: f64_ty,
                     bits: (-1.0f64).to_bits(),
@@ -172,6 +176,7 @@ fn does_not_fold_trapping_or_nan_ops() {
                 newline: true,
             },
             CheckedStmt::Print {
+                ty: PrintableType::Scalar(i64_ty),
                 value: ScalarExpr::RoundToI64 {
                     rounding: Rounding::TiesToEven,
                     value: Box::new(ScalarExpr::Literal {
@@ -224,6 +229,7 @@ fn does_not_fold_loop_mutated_var_to_initial_value() {
                 },
                 body: vec![
                     CheckedStmt::Print {
+                        ty: PrintableType::Scalar(i64_ty),
                         value: ScalarExpr::Var { var: g0, ty: i64_vt },
                         newline: true,
                     },
@@ -309,6 +315,7 @@ fn splices_const_if_stmt_truncates_after_return_and_preserves_f64_boundaries() {
                 },
                 body: vec![
                     CheckedStmt::Print {
+                        ty: PrintableType::Scalar(f64_ty),
                         value: ScalarExpr::Call {
                             func: FuncId::from_index(0),
                             ty: f64_vt,
@@ -332,6 +339,7 @@ fn splices_const_if_stmt_truncates_after_return_and_preserves_f64_boundaries() {
             },
             // RoundToI64 boundary: `I64_MIN_F64` folds cleanly; `I64_UPPER_F64` does NOT fold.
             CheckedStmt::Print {
+                ty: PrintableType::Scalar(i64_ty),
                 value: ScalarExpr::RoundToI64 {
                     rounding: Rounding::TowardZero,
                     value: Box::new(ScalarExpr::Literal {
@@ -342,6 +350,7 @@ fn splices_const_if_stmt_truncates_after_return_and_preserves_f64_boundaries() {
                 newline: true,
             },
             CheckedStmt::Print {
+                ty: PrintableType::Scalar(i64_ty),
                 value: ScalarExpr::RoundToI64 {
                     rounding: Rounding::TowardZero,
                     value: Box::new(ScalarExpr::Literal {

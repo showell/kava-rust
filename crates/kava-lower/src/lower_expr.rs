@@ -26,7 +26,25 @@ fn pure_var_field_range(
                 leaf_scalar_types(*field_ty, layouts, enum_layouts),
             ))
         }
-        _ => None,
+        ScalarExpr::Literal { .. }
+        | ScalarExpr::EnumVariant { .. }
+        | ScalarExpr::StringLiteral(_)
+        | ScalarExpr::Binary { .. }
+        | ScalarExpr::F64Binary { .. }
+        | ScalarExpr::F64Negate(_)
+        | ScalarExpr::Sqrt(_)
+        | ScalarExpr::ToF64 { .. }
+        | ScalarExpr::RoundToI64 { .. }
+        | ScalarExpr::Widen { .. }
+        | ScalarExpr::If { .. }
+        | ScalarExpr::Call { .. }
+        | ScalarExpr::ArrayGet { .. }
+        | ScalarExpr::ArrayLen { .. }
+        | ScalarExpr::StringConcat { .. }
+        | ScalarExpr::StringLen(_)
+        | ScalarExpr::ToString { .. }
+        | ScalarExpr::RecordLit { .. }
+        | ScalarExpr::RecordUpdate { .. } => None,
     }
 }
 
@@ -62,7 +80,25 @@ fn pure_array_field_range<'a>(
                 leaf_scalar_types(*field_ty, layouts, enum_layouts),
             ))
         }
-        _ => None,
+        ScalarExpr::Literal { .. }
+        | ScalarExpr::EnumVariant { .. }
+        | ScalarExpr::StringLiteral(_)
+        | ScalarExpr::Var { .. }
+        | ScalarExpr::Binary { .. }
+        | ScalarExpr::F64Binary { .. }
+        | ScalarExpr::F64Negate(_)
+        | ScalarExpr::Sqrt(_)
+        | ScalarExpr::ToF64 { .. }
+        | ScalarExpr::RoundToI64 { .. }
+        | ScalarExpr::Widen { .. }
+        | ScalarExpr::If { .. }
+        | ScalarExpr::Call { .. }
+        | ScalarExpr::ArrayLen { .. }
+        | ScalarExpr::StringConcat { .. }
+        | ScalarExpr::StringLen(_)
+        | ScalarExpr::ToString { .. }
+        | ScalarExpr::RecordLit { .. }
+        | ScalarExpr::RecordUpdate { .. } => None,
     }
 }
 

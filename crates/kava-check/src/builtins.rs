@@ -104,7 +104,10 @@ pub(crate) fn check_builtin_call(
             })?;
             let from = match from_s {
                 ValueType::Scalar(ScalarType::Int(t)) if can_widen(t, to) => t,
-                _ => {
+                ValueType::Scalar(ScalarType::Int(_) | ScalarType::F64)
+                | ValueType::Enum(_)
+                | ValueType::Record(_)
+                | ValueType::String => {
                     return Err(Refusal::NoConversion {
                         from: env.type_name(from_s),
                         to: ScalarType::Int(to).as_str().to_owned(),

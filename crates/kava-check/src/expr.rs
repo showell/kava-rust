@@ -276,11 +276,13 @@ fn check_val_ctx(
         },
         parse::Expr::String(s, at) => match expected {
             ValueType::String => Ok(ScalarExpr::StringLiteral(s.clone())),
-            _ => Err(Refusal::TypeMismatch {
-                expected: env.type_name(expected),
-                found: "string".to_owned(),
-                at: *at,
-            }),
+            ValueType::Scalar(_) | ValueType::Enum(_) | ValueType::Record(_) => {
+                Err(Refusal::TypeMismatch {
+                    expected: env.type_name(expected),
+                    found: "string".to_owned(),
+                    at: *at,
+                })
+            }
         },
         parse::Expr::Negate(inner, at) => match expected {
             ValueType::Enum(id) => Err(Refusal::EnumArithmetic {
@@ -732,22 +734,28 @@ pub(crate) fn check_bool(
         } => {
             let (ty, cl, cr) = check_pair(left, right, env)?;
             match ty {
-                ValueType::Enum(id) if !matches!(rel, Relation::Equal | Relation::NotEqual) => {
-                    return Err(Refusal::EnumOrderedCompare {
-                        enum_name: env.enum_defs.get(id).name.clone(),
-                        at: *cmp_at,
-                    });
+                ValueType::Enum(id) => {
+                    if !matches!(rel, Relation::Equal | Relation::NotEqual) {
+                        return Err(Refusal::EnumOrderedCompare {
+                            enum_name: env.enum_defs.get(id).name.clone(),
+                            at: *cmp_at,
+                        });
+                    }
                 }
-                ValueType::String if !matches!(rel, Relation::Equal | Relation::NotEqual) => {
-                    return Err(Refusal::StringOrderedCompare { at: *cmp_at });
+                ValueType::String => {
+                    if !matches!(rel, Relation::Equal | Relation::NotEqual) {
+                        return Err(Refusal::StringOrderedCompare { at: *cmp_at });
+                    }
                 }
-                ValueType::Record(id) if !matches!(rel, Relation::Equal | Relation::NotEqual) => {
-                    return Err(Refusal::RecordOrderedCompare {
-                        record_name: env.record_defs.get(id).name.clone(),
-                        at: *cmp_at,
-                    });
+                ValueType::Record(id) => {
+                    if !matches!(rel, Relation::Equal | Relation::NotEqual) {
+                        return Err(Refusal::RecordOrderedCompare {
+                            record_name: env.record_defs.get(id).name.clone(),
+                            at: *cmp_at,
+                        });
+                    }
                 }
-                _ => {}
+                ValueType::Scalar(_) => {}
             }
             Ok(BoolExpr::Compare {
                 rel: *rel,

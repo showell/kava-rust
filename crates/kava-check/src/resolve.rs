@@ -253,16 +253,31 @@ pub(crate) fn resolve_field(
                         field_ty,
                     })
                 }
-                ValueType::String if member == "length" => Ok(ResolvedField::StringLen),
-                _ if member == "length" => Err(Refusal::ExpectedArray {
-                    name: name.clone(),
-                    at: *base_at,
-                }),
-                _ => Err(Refusal::UnknownMember {
-                    base: name.clone(),
-                    member: member.to_owned(),
-                    at: member_at,
-                }),
+                ValueType::String => {
+                    if member == "length" {
+                        Ok(ResolvedField::StringLen)
+                    } else {
+                        Err(Refusal::UnknownMember {
+                            base: name.clone(),
+                            member: member.to_owned(),
+                            at: member_at,
+                        })
+                    }
+                }
+                ValueType::Scalar(_) | ValueType::Enum(_) => {
+                    if member == "length" {
+                        Err(Refusal::ExpectedArray {
+                            name: name.clone(),
+                            at: *base_at,
+                        })
+                    } else {
+                        Err(Refusal::UnknownMember {
+                            base: name.clone(),
+                            member: member.to_owned(),
+                            at: member_at,
+                        })
+                    }
+                }
             };
         }
         if member == "length" {

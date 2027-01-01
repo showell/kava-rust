@@ -1,5 +1,5 @@
 use super::*;
-use kava_check::{ArgExpr, ArrayExpr, ScalarExpr};
+use kava_check::{ArgExpr, ArrayExpr, PrintableType, ScalarExpr, ValueType};
 use kava_vocab::Id;
 
 #[test]
@@ -67,6 +67,7 @@ fn preserves_scalar_types_on_locals_values_and_globals() {
                 },
                 body: vec![
                     CheckedStmt::Print {
+                        ty: PrintableType::Scalar(ScalarType::F64),
                         value: ScalarExpr::Call {
                             func: FuncId::from_index(0),
                             ty: ValueType::Scalar(ScalarType::F64),
@@ -480,6 +481,7 @@ fn lowers_record_arrays_via_soa_with_field_projection_and_if_expr() {
                 elements: vec![make_pt(3.0, 4.0)],
             },
             CheckedStmt::Print {
+                ty: PrintableType::Scalar(ScalarType::F64),
                 value: ScalarExpr::Call {
                     func: FuncId::from_index(0),
                     ty: f64_vt,
@@ -639,6 +641,7 @@ fn lowers_256_variant_match_with_logarithmic_nesting_depth() {
         .map(|i| kava_check::MatchArm {
             bindings: vec![],
             body: vec![CheckedStmt::Print {
+                ty: PrintableType::Scalar(i64_ty),
                 value: ScalarExpr::Literal {
                     ty: i64_ty,
                     bits: i as u64,
@@ -731,6 +734,7 @@ fn lowers_300_term_and_chain_with_flat_nesting_depth() {
         stmts: vec![CheckedStmt::If {
             cond,
             then_body: vec![CheckedStmt::Print {
+                ty: PrintableType::Scalar(i64_ty),
                 value: ScalarExpr::Literal {
                     ty: i64_ty,
                     bits: 7,

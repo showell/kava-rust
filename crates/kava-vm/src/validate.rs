@@ -126,7 +126,8 @@ impl ValidateCtx<'_> {
                 (ParamSlot::Array(_), LowerArg::ArrayHandle(v)) => {
                     self.check_val(*v, ScalarType::Int(IntegerType::U64))?;
                 }
-                _ => return Err(self.err()),
+                (ParamSlot::Scalar(_), LowerArg::ArrayHandle(_))
+                | (ParamSlot::Array(_), LowerArg::Scalar(_)) => return Err(self.err()),
             }
         }
         Ok(())
@@ -334,7 +335,7 @@ impl ValidateCtx<'_> {
                             self.check_val(v, rt)?;
                         }
                     }
-                    _ => return Err(self.err()),
+                    Some(_) | None => return Err(self.err()),
                 },
                 Stmt::Break | Stmt::Continue => {}
                 Stmt::CallVoid { func, args } => self.check_call(*func, args, &[])?,

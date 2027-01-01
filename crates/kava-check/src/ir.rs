@@ -157,6 +157,15 @@ pub enum ArgExpr {
     Array(ArrayExpr),
 }
 
+/// Value type accepted by `print`, `print_line`, and `expect`: a scalar,
+/// non-payload enum, or `string` (never a record).
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum PrintableType {
+    Scalar(ScalarType),
+    Enum(EnumId),
+    String,
+}
+
 /// Value type accepted by `to_string(...)`: a scalar or an enum (never `string` or record).
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum ToStringType {
@@ -372,7 +381,7 @@ pub enum Stmt {
     },
     Expect {
         rel: Relation,
-        ty: ValueType,
+        ty: PrintableType,
         left: ScalarExpr,
         right: ScalarExpr,
         line: usize,
@@ -386,6 +395,7 @@ pub enum Stmt {
         args: Vec<ArgExpr>,
     },
     Print {
+        ty: PrintableType,
         value: ScalarExpr,
         newline: bool,
     },

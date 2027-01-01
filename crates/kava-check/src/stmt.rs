@@ -5,12 +5,13 @@ use kava_parse as parse;
 use kava_vocab::{IntegerType, PrimaryMap, Relation, ScalarType};
 
 use crate::env::{
-    ensure_fresh_name, expr_pos, ArrayInfo, ExprBuiltin, ExprEnv, Frame, FuncSig, ModuleExports,
-    Mutability, StmtBuiltin, VarInfo,
+    ensure_fresh_name, expr_pos, ArrayInfo, ExprEnv, Frame, FuncSig, ModuleExports, Mutability,
+    VarInfo,
 };
-use crate::expr::{check_args, check_bool, check_pair, check_val, infer_value_type};
+use crate::expr::{check_bool, check_pair, check_val, infer_value_type};
 use crate::ir::{
-    ArrayGlobalId, ArrayRef, EnumDef, EnumId, MatchArm, RecordDef, RecordId, Stmt, ValueType, Var,
+    ArrayGlobalId, ArrayRef, EnumDef, EnumId, MatchArm, PrintableType, RecordDef, RecordId, Stmt,
+    ValueType, Var,
 };
 use crate::refusal::{ExitKind, Refusal};
 
@@ -179,7 +180,7 @@ pub(crate) struct CheckCtx<'a> {
 }
 
 impl CheckCtx<'_> {
-    fn env(&self) -> ExprEnv<'_> {
+    pub(crate) fn env(&self) -> ExprEnv<'_> {
         ExprEnv {
             funcs: self.funcs,
             enums: self.enums,
@@ -393,238 +394,6 @@ impl CheckCtx<'_> {
             scrutinee: checked_scrutinee,
             arms: ordered,
         })
-    }
-
-    fn check_qualified_call_stmt(
-        &mut self,
-        mod_name: &str,
-        mod_at: Position,
-        name: &str,
-        name_at: Position,
-        args: &[parse::Expr],
-    ) -> Result<Stmt, Refusal> {
-        let exports = match self.modules.get(mod_name) {
-            Some(exports) => exports,
-            None => {
-                if self.arrays.contains_key(mod_name)
-                    || self.vars.contains_key(mod_name)
-                    || self.enums.contains_key(mod_name)
-                    || self.records.contains_key(mod_name)
-                    || self.funcs.contains_key(mod_name)
-                {
-                    return Err(Refusal::UnknownMember {
-                        base: mod_name.to_owned(),
-                        member: name.to_owned(),
-                        at: name_at,
-                    });
-                }
-                return Err(Refusal::UnknownModule {
-                    name: mod_name.to_owned(),
-                    at: mod_at,
-                });
-            }
-        };
-        exports.check_access(mod_name, name, name_at)?;
-        let sig = match exports.funcs.get(name) {
-            Some(sig) => sig,
-            None if exports.vars.contains_key(name)
-                || exports.records.contains_key(name)
-                || exports.enums.contains_key(name)
-                || exports.arrays.contains_key(name) =>
-            {
-                return Err(Refusal::NotAFunction {
-                    name: format!("{mod_name}.{name}"),
-                    at: name_at,
-                });
-            }
-            None => {
-                return Err(Refusal::UnknownModuleMember {
-                    module: mod_name.to_owned(),
-                    member: name.to_owned(),
-                    at: name_at,
-                });
-            }
-        };
-        let qname = format!("{mod_name}.{name}");
-        if sig.ret_ty.is_some() {
-            return Err(Refusal::NonVoidAsStatement {
-                name: qname,
-                at: name_at,
-            });
-        }
-        let checked_args = check_args(&qname, name_at, sig, args, self.env())?;
-        Ok(Stmt::CallVoid {
-            func: sig.id,
-            args: checked_args,
-        })
-    }
-
-    fn check_bare_call_stmt(
-        &mut self,
-        name: &str,
-        name_at: Position,
-        args: &[parse::Expr],
-    ) -> Result<Stmt, Refusal> {
-        if let Some(builtin) = StmtBuiltin::from_name(name) {
-            match builtin {
-                StmtBuiltin::Line => {
-                    if args.len() != 4 {
-                        return Err(Refusal::WrongArgumentCount {
-                            name: name.to_owned(),
-                            expected: 4,
-                            found: args.len(),
-                            at: name_at,
-                        });
-                    }
-                    let env = self.env();
-                    let f64_ty = ValueType::Scalar(ScalarType::F64);
-                    let x1 = check_val(&args[0], f64_ty, env)?;
-                    let y1 = check_val(&args[1], f64_ty, env)?;
-                    let x2 = check_val(&args[2], f64_ty, env)?;
-                    let y2 = check_val(&args[3], f64_ty, env)?;
-                    Ok(Stmt::Line { x1, y1, x2, y2 })
-                }
-                StmtBuiltin::Background => {
-                    if args.len() != 1 {
-                        return Err(Refusal::WrongArgumentCount {
-                            name: name.to_owned(),
-                            expected: 1,
-                            found: args.len(),
-                            at: name_at,
-                        });
-                    }
-                    let color = check_val(&args[0], ValueType::String, self.env())?;
-                    Ok(Stmt::Background { color })
-                }
-                StmtBuiltin::Stroke => {
-                    if args.len() != 2 {
-                        return Err(Refusal::WrongArgumentCount {
-                            name: name.to_owned(),
-                            expected: 2,
-                            found: args.len(),
-                            at: name_at,
-                        });
-                    }
-                    let env = self.env();
-                    let color = check_val(&args[0], ValueType::String, env)?;
-                    let width = check_val(&args[1], ValueType::Scalar(ScalarType::F64), env)?;
-                    Ok(Stmt::Stroke { color, width })
-                }
-                StmtBuiltin::Fill => {
-                    if args.len() != 1 {
-                        return Err(Refusal::WrongArgumentCount {
-                            name: name.to_owned(),
-                            expected: 1,
-                            found: args.len(),
-                            at: name_at,
-                        });
-                    }
-                    let color = check_val(&args[0], ValueType::String, self.env())?;
-                    Ok(Stmt::Fill { color })
-                }
-                StmtBuiltin::Circle => {
-                    if args.len() != 3 {
-                        return Err(Refusal::WrongArgumentCount {
-                            name: name.to_owned(),
-                            expected: 3,
-                            found: args.len(),
-                            at: name_at,
-                        });
-                    }
-                    let env = self.env();
-                    let f64_ty = ValueType::Scalar(ScalarType::F64);
-                    let cx = check_val(&args[0], f64_ty, env)?;
-                    let cy = check_val(&args[1], f64_ty, env)?;
-                    let r = check_val(&args[2], f64_ty, env)?;
-                    Ok(Stmt::Circle { cx, cy, r })
-                }
-                StmtBuiltin::Polygon => {
-                    if args.len() != 2 {
-                        return Err(Refusal::WrongArgumentCount {
-                            name: name.to_owned(),
-                            expected: 2,
-                            found: args.len(),
-                            at: name_at,
-                        });
-                    }
-                    let env = self.env();
-                    let f64_ty = ValueType::Scalar(ScalarType::F64);
-                    let check_f64_arr = |arg: &parse::Expr| -> Result<ArrayRef, Refusal> {
-                        let (info, at) = if let parse::Expr::Name(aname, at) = arg {
-                            (env.lookup_array(aname, *at)?, *at)
-                        } else if let parse::Expr::Field {
-                            base,
-                            member,
-                            member_at,
-                            ..
-                        } = arg
-                        {
-                            if let parse::Expr::Name(mod_name, mod_at) = base.as_ref() {
-                                (
-                                    env.lookup_module_array(mod_name, *mod_at, member, *member_at)?,
-                                    *member_at,
-                                )
-                            } else {
-                                return Err(Refusal::ExpectedArray {
-                                    name: "<expr>".to_owned(),
-                                    at: expr_pos(arg),
-                                });
-                            }
-                        } else {
-                            return Err(Refusal::ExpectedArray {
-                                name: "<expr>".to_owned(),
-                                at: expr_pos(arg),
-                            });
-                        };
-                        if info.elem_ty != f64_ty {
-                            return Err(Refusal::ArrayElemMismatch {
-                                expected: env.type_name(f64_ty),
-                                found: env.type_name(info.elem_ty),
-                                at,
-                            });
-                        }
-                        Ok(info.reference)
-                    };
-                    let xs = check_f64_arr(&args[0])?;
-                    let ys = check_f64_arr(&args[1])?;
-                    Ok(Stmt::Polygon { xs, ys })
-                }
-                StmtBuiltin::Frame => {
-                    if args.len() != 1 {
-                        return Err(Refusal::WrongArgumentCount {
-                            name: name.to_owned(),
-                            expected: 1,
-                            found: args.len(),
-                            at: name_at,
-                        });
-                    }
-                    let ms =
-                        check_val(&args[0], ValueType::Scalar(ScalarType::F64), self.env())?;
-                    Ok(Stmt::Frame { ms })
-                }
-            }
-        } else if ExprBuiltin::from_name(name).is_some() {
-            Err(Refusal::NonVoidAsStatement {
-                name: name.to_owned(),
-                at: name_at,
-            })
-        } else {
-            let sig = self.funcs.get(name).ok_or_else(|| Refusal::UnknownFunction {
-                name: name.to_owned(),
-                at: name_at,
-            })?;
-            if sig.ret_ty.is_some() {
-                return Err(Refusal::NonVoidAsStatement {
-                    name: name.to_owned(),
-                    at: name_at,
-                });
-            }
-            let checked_args = check_args(name, name_at, sig, args, self.env())?;
-            Ok(Stmt::CallVoid {
-                func: sig.id,
-                args: checked_args,
-            })
-        }
     }
 
     pub(crate) fn check_stmts(&mut self, stmts_in: &[parse::Stmt]) -> Result<Vec<Stmt>, Refusal> {
@@ -877,7 +646,8 @@ impl CheckCtx<'_> {
                     at,
                 } => {
                     let (ty, cl, cr) = check_pair(left, right, self.env())?;
-                    match ty {
+                    let print_ty = match ty {
+                        ValueType::Scalar(s) => PrintableType::Scalar(s),
                         ValueType::Enum(id) => {
                             let def = self.enum_defs.get(id);
                             if def.has_payload() {
@@ -892,11 +662,13 @@ impl CheckCtx<'_> {
                                     at: *at,
                                 });
                             }
+                            PrintableType::Enum(id)
                         }
-                        ValueType::String
-                            if !matches!(rel, Relation::Equal | Relation::NotEqual) =>
-                        {
-                            return Err(Refusal::StringOrderedCompare { at: *at });
+                        ValueType::String => {
+                            if !matches!(rel, Relation::Equal | Relation::NotEqual) {
+                                return Err(Refusal::StringOrderedCompare { at: *at });
+                            }
+                            PrintableType::String
                         }
                         ValueType::Record(id) => {
                             return Err(Refusal::ExpectOnRecord {
@@ -904,11 +676,10 @@ impl CheckCtx<'_> {
                                 at: *at,
                             });
                         }
-                        _ => {}
-                    }
+                    };
                     out.push(Stmt::Expect {
                         rel: *rel,
-                        ty,
+                        ty: print_ty,
                         left: cl,
                         right: cr,
                         line: at.line,
@@ -961,22 +732,28 @@ impl CheckCtx<'_> {
                             at: expr_pos(value),
                         }
                     })?;
-                    if let ValueType::Record(id) = ty {
-                        return Err(Refusal::PrintRecord {
-                            record_name: self.record_defs.get(id).name.clone(),
-                            at: expr_pos(value),
-                        });
-                    }
-                    if let ValueType::Enum(id) = ty {
-                        let def = self.enum_defs.get(id);
-                        if def.has_payload() {
-                            return Err(Refusal::PrintPayloadEnum {
-                                enum_name: def.name.clone(),
+                    let print_ty = match ty {
+                        ValueType::Scalar(s) => PrintableType::Scalar(s),
+                        ValueType::String => PrintableType::String,
+                        ValueType::Enum(id) => {
+                            let def = self.enum_defs.get(id);
+                            if def.has_payload() {
+                                return Err(Refusal::PrintPayloadEnum {
+                                    enum_name: def.name.clone(),
+                                    at: expr_pos(value),
+                                });
+                            }
+                            PrintableType::Enum(id)
+                        }
+                        ValueType::Record(id) => {
+                            return Err(Refusal::PrintRecord {
+                                record_name: self.record_defs.get(id).name.clone(),
                                 at: expr_pos(value),
                             });
                         }
-                    }
+                    };
                     out.push(Stmt::Print {
+                        ty: print_ty,
                         value: check_val(value, ty, env)?,
                         newline: *newline,
                     });

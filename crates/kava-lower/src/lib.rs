@@ -34,7 +34,7 @@ pub use kava_check::{
 use std::collections::BTreeMap;
 
 use kava_check::{
-    CheckedProgram, EnumDef, EnumId, RecordDef, Stmt as CheckedStmt, ValueType,
+    CheckedProgram, EnumDef, EnumId, PrintableType, RecordDef, Stmt as CheckedStmt,
 };
 use kava_vocab::{BinOp, Id, IntegerType, PrimaryMap, Relation, ScalarType};
 
@@ -61,12 +61,13 @@ impl StringPool {
     }
 }
 
-fn lower_value_fmt(ty: ValueType) -> ValueFmt {
+fn lower_value_fmt(ty: PrintableType) -> ValueFmt {
     match ty {
-        ValueType::Scalar(s) => ValueFmt::Scalar(s),
-        ValueType::Enum(id) => ValueFmt::Enum(u32::try_from(id.index()).expect("enum id fits u32")),
-        ValueType::String => ValueFmt::String,
-        ValueType::Record(_) => unreachable!("records cannot be formatted directly"),
+        PrintableType::Scalar(s) => ValueFmt::Scalar(s),
+        PrintableType::Enum(id) => {
+            ValueFmt::Enum(u32::try_from(id.index()).expect("enum id fits u32"))
+        }
+        PrintableType::String => ValueFmt::String,
     }
 }
 
@@ -519,8 +520,8 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
                     args: lowered_args,
                 });
             }
-            CheckedStmt::Print { value, newline } => {
-                let fmt = lower_value_fmt(value.ty());
+            CheckedStmt::Print { ty, value, newline } => {
+                let fmt = lower_value_fmt(*ty);
                 let lowered_val = lower_val(value, ctx, out);
                 out.push(Stmt::Print {
                     fmt,

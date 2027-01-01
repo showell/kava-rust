@@ -52,6 +52,9 @@ pub(crate) fn emit_format_f64_body(buf: &mut CodeBuf, data_blobs: &mut DataBlobs
     let frac_done = buf.new_label();
     let exp_pos = buf.new_label();
     let exp_lt_100 = buf.new_label();
+    let step_five = buf.new_label();
+    let step_small = buf.new_label();
+    let step_ready = buf.new_label();
 
     // Save callee-saved regs (stack frame: 32 bytes for locals:
     // [rsp] power, [rsp+4] sign, [rsp+8] overflowed, [rsp+12] used, [rsp+16] count)
@@ -154,11 +157,46 @@ pub(crate) fn emit_format_f64_body(buf: &mut CodeBuf, data_blobs: &mut DataBlobs
     buf.emit_bytes(&[0xf7, 0xde]); // neg esi
     buf.bind_label(pow_setup_done);
 
-    buf.emit_bytes(&[0x41, 0xbc]); // mov r12d, 10000
-    buf.emit_u32(10_000);
+    // Magic multiplier for exact division by 10_000:
+    //   q = (x * 0xD1B7_1759) >> 45, rem = x - q * 10_000.
+    // Batch up to 2^13 = 8192 or 5^5 = 3125 per pass so max x = 9999 * 8192 + 8191 = 81_919_999
+    // (carry stays < 8192 < 10_000, fitting in one base-10_000 limb).
+    const DIV10000_MAGIC: u64 = 0xD1B7_1759;
+    const _: () = {
+        const MAX_X: u128 = 9999 * 8192 + 8191;
+        const POW45: u128 = 1u128 << 45;
+        const ERR: u128 = (DIV10000_MAGIC as u128) * 10_000 - POW45;
+        assert!(MAX_X * (DIV10000_MAGIC as u128) < (u64::MAX as u128));
+        assert!(MAX_X * ERR < POW45);
+    };
+    buf.mov_ri64(Gpr::R12, DIV10000_MAGIC);
     buf.bind_label(pow_loop);
     buf.emit_bytes(&[0x85, 0xf6]); // test esi, esi
     buf.jcc(Cc::E, pow_done);
+
+    // Choose batched step factor in ecx and decrement remaining count in esi.
+    buf.emit_bytes(&[0x41, 0x83, 0xfd, 0x02]); // cmp r13d, 2
+    buf.jcc(Cc::Ne, step_five);
+    buf.emit_bytes(&[0x83, 0xfe, 0x0d]); // cmp esi, 13
+    buf.jcc(Cc::B, step_small);
+    buf.emit_bytes(&[0xb9]);
+    buf.emit_u32(8192); // mov ecx, 8192 (2^13)
+    buf.emit_bytes(&[0x83, 0xee, 0x0d]); // sub esi, 13
+    buf.jmp(step_ready);
+
+    buf.bind_label(step_five);
+    buf.emit_bytes(&[0x83, 0xfe, 0x05]); // cmp esi, 5
+    buf.jcc(Cc::B, step_small);
+    buf.emit_bytes(&[0xb9]);
+    buf.emit_u32(3125); // mov ecx, 3125 (5^5)
+    buf.emit_bytes(&[0x83, 0xee, 0x05]); // sub esi, 5
+    buf.jmp(step_ready);
+
+    buf.bind_label(step_small);
+    buf.emit_bytes(&[0x44, 0x89, 0xe9]); // mov ecx, r13d
+    buf.emit_bytes(&[0xff, 0xce]); // dec esi
+    buf.bind_label(step_ready);
+
     // carry in r8d, k in edi
     buf.emit_bytes(&[0x45, 0x31, 0xc0]); // xor r8d, r8d
     buf.emit_bytes(&[0x31, 0xff]); // xor edi, edi
@@ -166,12 +204,15 @@ pub(crate) fn emit_format_f64_body(buf: &mut CodeBuf, data_blobs: &mut DataBlobs
     buf.emit_bytes(&[0x44, 0x39, 0xf7]); // cmp edi, r14d
     buf.jcc(Cc::Ae, inner_done);
     buf.emit_bytes(&[0x8b, 0x04, 0xbb]); // mov eax, [rbx + rdi*4]
-    buf.emit_bytes(&[0x41, 0x0f, 0xaf, 0xc5]); // imul eax, r13d
+    buf.emit_bytes(&[0x0f, 0xaf, 0xc1]); // imul eax, ecx
     buf.emit_bytes(&[0x44, 0x01, 0xc0]); // add eax, r8d
-    buf.emit_bytes(&[0x31, 0xd2]); // xor edx, edx
-    buf.emit_bytes(&[0x41, 0xf7, 0xf4]); // div r12d -> eax=carry, edx=rem
-    buf.emit_bytes(&[0x89, 0x14, 0xbb]); // mov [rbx + rdi*4], edx
-    buf.emit_bytes(&[0x41, 0x89, 0xc0]); // mov r8d, eax
+    buf.mov_rr(Gpr::R8, Gpr::Rax);
+    buf.emit_bytes(&[0x4d, 0x0f, 0xaf, 0xc4]); // imul r8, r12
+    buf.emit_bytes(&[0x49, 0xc1, 0xe8, 0x2d]); // shr r8, 45 (carry = eax / 10000)
+    buf.emit_bytes(&[0x41, 0x69, 0xd0]); // imul edx, r8d, 10000
+    buf.emit_u32(10_000);
+    buf.emit_bytes(&[0x29, 0xd0]); // sub eax, edx (rem = eax % 10000)
+    buf.emit_bytes(&[0x89, 0x04, 0xbb]); // mov [rbx + rdi*4], eax
     buf.emit_bytes(&[0xff, 0xc7]); // inc edi
     buf.jmp(inner_loop);
     buf.bind_label(inner_done);
@@ -180,7 +221,6 @@ pub(crate) fn emit_format_f64_body(buf: &mut CodeBuf, data_blobs: &mut DataBlobs
     buf.emit_bytes(&[0x46, 0x89, 0x04, 0xb3]); // mov [rbx + r14*4], r8d
     buf.emit_bytes(&[0x41, 0xff, 0xc6]); // inc r14d
     buf.bind_label(no_carry);
-    buf.emit_bytes(&[0xff, 0xce]); // dec esi
     buf.jmp(pow_loop);
     buf.bind_label(pow_done);
 
@@ -397,6 +437,7 @@ pub(crate) fn emit_format_f64_body(buf: &mut CodeBuf, data_blobs: &mut DataBlobs
 pub(crate) fn emit_print_f64_body(
     buf: &mut CodeBuf,
     format_f64: usize,
+    write_bytes: usize,
     data_blobs: &mut DataBlobs,
 ) {
     let skip_nl = buf.new_label();
@@ -404,21 +445,17 @@ pub(crate) fn emit_print_f64_body(
     buf.emit_bytes(&[0x41, 0x89, 0xfa]); // mov r10d, edi
     buf.push_r(Gpr::R9);
     buf.call(format_f64); // returns rsi = ptr, rdx = len; preserves r10
-    buf.emit_bytes(&[0xb8]);
-    buf.emit_u32(1); // sys_write
     buf.emit_bytes(&[0x44, 0x89, 0xd7]); // mov edi, r10d
-    buf.emit_bytes(&[0x0f, 0x05]);
+    buf.call(write_bytes); // preserves r10
 
     buf.pop_r(Gpr::R9);
     buf.emit_bytes(&[0x45, 0x85, 0xc9]); // test r9d, r9d
     buf.jcc(Cc::E, skip_nl);
-    buf.emit_bytes(&[0xb8]);
-    buf.emit_u32(1);
     buf.emit_bytes(&[0x44, 0x89, 0xd7]); // mov edi, r10d
     buf.emit_rel32(&[0x48, 0x8d, 0x35], nl);
     buf.emit_bytes(&[0xba]);
     buf.emit_u32(1);
-    buf.emit_bytes(&[0x0f, 0x05]);
+    buf.call(write_bytes);
     buf.bind_label(skip_nl);
 }
 
@@ -426,4 +463,19 @@ pub(crate) fn emit_print_f64_body(
 pub(crate) fn emit_f64_to_str_body(buf: &mut CodeBuf, format_f64: usize, alloc_str: usize) {
     buf.call(format_f64); // returns rsi = ptr, rdx = len
     buf.jmp(alloc_str);
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn div10000_magic_is_exact_across_batched_range() {
+        const MAGIC: u64 = 0xD1B7_1759;
+        const MAX_X: u32 = 9999 * 8192 + 8191;
+        for x in (0..=100_000u32).chain((MAX_X - 100_000)..=MAX_X) {
+            let q = ((u64::from(x) * MAGIC) >> 45) as u32;
+            let r = x - q * 10_000;
+            assert_eq!(q, x / 10_000, "quotient mismatch at {x}");
+            assert_eq!(r, x % 10_000, "remainder mismatch at {x}");
+        }
+    }
 }
