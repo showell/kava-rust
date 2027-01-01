@@ -105,12 +105,6 @@ pub(crate) fn optimize_blocks(blocks: &mut PrimaryMap<BlockId, Block>) {
                 | Instr::CallMulti { .. }
                 | Instr::CallPrint { .. }
                 | Instr::Line { .. }
-                | Instr::Background { .. }
-                | Instr::Stroke { .. }
-                | Instr::Fill { .. }
-                | Instr::Circle { .. }
-                | Instr::Polygon { .. }
-                | Instr::Frame { .. }
                 | Instr::WriteBin { .. }
                 | Instr::WriteFlush => {
                     instr.rewrite_uses(

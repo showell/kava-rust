@@ -2,9 +2,8 @@ use kava_lower::{
     ArrayRef, Cond, FuncId, LowerArg, LowerFunc, Op, ParamSlot, Stmt, ToStringFmt, ValueFmt, Var,
 };
 use kava_vocab::{
-    expect_prefix, f64_text, F64Op, Id, Relation, Rounding, ScalarType, Trap, BACKGROUND_PREFIX,
-    CIRCLE_PREFIX, DEPTH_LIMIT, FILL_PREFIX, FRAME_PREFIX, HEAP_BUDGET, I64_MIN_F64, I64_UPPER_F64,
-    LINE_PREFIX, POLYGON_PREFIX, STRING_HEADER_BYTES, STROKE_PREFIX,
+    expect_prefix, f64_text, F64Op, Id, Relation, Rounding, ScalarType, Trap, DEPTH_LIMIT,
+    HEAP_BUDGET, I64_MIN_F64, I64_UPPER_F64, LINE_PREFIX, STRING_HEADER_BYTES,
 };
 
 use crate::codec::{decode, DecodeError};
@@ -534,49 +533,6 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
             }
             Stmt::Line { x1, y1, x2, y2 } => {
                 (st.emit)(format_line(frame.values, *x1, *y1, *x2, *y2).as_bytes());
-            }
-            Stmt::Background { color } => {
-                let c = string_at(&st.strings, frame.values[color.index()])?;
-                (st.emit)(format!("{BACKGROUND_PREFIX}{c}\n").as_bytes());
-            }
-            Stmt::Stroke { color, width } => {
-                let w = format_value(ScalarType::F64, frame.values[width.index()]);
-                let c = string_at(&st.strings, frame.values[color.index()])?;
-                (st.emit)(format!("{STROKE_PREFIX}{w} {c}\n").as_bytes());
-            }
-            Stmt::Fill { color } => {
-                let c = string_at(&st.strings, frame.values[color.index()])?;
-                (st.emit)(format!("{FILL_PREFIX}{c}\n").as_bytes());
-            }
-            Stmt::Circle { cx, cy, r } => {
-                let cx = format_value(ScalarType::F64, frame.values[cx.index()]);
-                let cy = format_value(ScalarType::F64, frame.values[cy.index()]);
-                let r = format_value(ScalarType::F64, frame.values[r.index()]);
-                (st.emit)(format!("{CIRCLE_PREFIX}{cx} {cy} {r}\n").as_bytes());
-            }
-            Stmt::Polygon { xs, ys } => {
-                let x_id = resolve_array(*xs, frame.array_params);
-                let y_id = resolve_array(*ys, frame.array_params);
-                let x_len = st.arrays[x_id].len();
-                let y_len = st.arrays[y_id].len();
-                if x_len != y_len {
-                    return Err(Stop::Trap(Trap::IndexOutOfBounds));
-                }
-                if x_len >= 3 {
-                    let mut line = String::from(POLYGON_PREFIX);
-                    for i in 0..x_len {
-                        line.push(' ');
-                        line.push_str(&format_value(ScalarType::F64, st.arrays[x_id][i]));
-                        line.push(' ');
-                        line.push_str(&format_value(ScalarType::F64, st.arrays[y_id][i]));
-                    }
-                    line.push('\n');
-                    (st.emit)(line.as_bytes());
-                }
-            }
-            Stmt::Frame { ms } => {
-                let ms = format_value(ScalarType::F64, frame.values[ms.index()]);
-                (st.emit)(format!("{FRAME_PREFIX}{ms}\n").as_bytes());
             }
             Stmt::WriteBin { kind, value } => {
                 let bits = frame.values[value.index()];

@@ -177,12 +177,6 @@ fn summarize_loop(cond_stmts: &[Stmt], body: &[Stmt]) -> Option<(Vec<LoopArrayUs
         | Stmt::Fail { .. }
         | Stmt::Print { .. }
         | Stmt::Line { .. }
-        | Stmt::Background { .. }
-        | Stmt::Stroke { .. }
-        | Stmt::Fill { .. }
-        | Stmt::Circle { .. }
-        | Stmt::Polygon { .. }
-        | Stmt::Frame { .. }
         | Stmt::WriteBin { .. }
         | Stmt::WriteFlush => {
             pure_body = false;
@@ -256,12 +250,6 @@ fn scan_guarded_arrays(
         | Stmt::CallMulti { .. }
         | Stmt::Print { .. }
         | Stmt::Line { .. }
-        | Stmt::Background { .. }
-        | Stmt::Stroke { .. }
-        | Stmt::Fill { .. }
-        | Stmt::Circle { .. }
-        | Stmt::Polygon { .. }
-        | Stmt::Frame { .. }
         | Stmt::WriteBin { .. }
         | Stmt::WriteFlush => {}
     });
@@ -373,12 +361,6 @@ fn compute_may_shrink_arrays(program: &LowerProgram) -> Vec<bool> {
             | Stmt::Continue
             | Stmt::Print { .. }
             | Stmt::Line { .. }
-            | Stmt::Background { .. }
-            | Stmt::Stroke { .. }
-            | Stmt::Fill { .. }
-            | Stmt::Circle { .. }
-            | Stmt::Polygon { .. }
-            | Stmt::Frame { .. }
         | Stmt::WriteBin { .. }
         | Stmt::WriteFlush => {}
         });
@@ -423,12 +405,6 @@ fn can_shrink_arrays(stmts: &[Stmt], may_shrink: &[bool]) -> bool {
         | Stmt::Continue
         | Stmt::Print { .. }
         | Stmt::Line { .. }
-        | Stmt::Background { .. }
-        | Stmt::Stroke { .. }
-        | Stmt::Fill { .. }
-        | Stmt::Circle { .. }
-        | Stmt::Polygon { .. }
-        | Stmt::Frame { .. }
         | Stmt::WriteBin { .. }
         | Stmt::WriteFlush => {}
     });
@@ -459,12 +435,6 @@ fn invalidate_reinit_arrays(stmts: &[Stmt], state: &mut BoundsState) {
         | Stmt::CallMulti { .. }
         | Stmt::Print { .. }
         | Stmt::Line { .. }
-        | Stmt::Background { .. }
-        | Stmt::Stroke { .. }
-        | Stmt::Fill { .. }
-        | Stmt::Circle { .. }
-        | Stmt::Polygon { .. }
-        | Stmt::Frame { .. }
         | Stmt::WriteBin { .. }
         | Stmt::WriteFlush => {}
     });
@@ -760,12 +730,6 @@ fn analyze_stmts(
             | Stmt::Continue
             | Stmt::Print { .. }
             | Stmt::Line { .. }
-            | Stmt::Background { .. }
-            | Stmt::Stroke { .. }
-            | Stmt::Fill { .. }
-            | Stmt::Circle { .. }
-            | Stmt::Polygon { .. }
-            | Stmt::Frame { .. }
         | Stmt::WriteBin { .. }
         | Stmt::WriteFlush => {}
         }

@@ -286,26 +286,6 @@ impl Remap<'_> {
                     x2: self.val(*x2),
                     y2: self.val(*y2),
                 }),
-                Stmt::Background { color } => out.push(Stmt::Background {
-                    color: self.val(*color),
-                }),
-                Stmt::Stroke { color, width } => out.push(Stmt::Stroke {
-                    color: self.val(*color),
-                    width: self.val(*width),
-                }),
-                Stmt::Fill { color } => out.push(Stmt::Fill {
-                    color: self.val(*color),
-                }),
-                Stmt::Circle { cx, cy, r } => out.push(Stmt::Circle {
-                    cx: self.val(*cx),
-                    cy: self.val(*cy),
-                    r: self.val(*r),
-                }),
-                Stmt::Polygon { xs, ys } => out.push(Stmt::Polygon {
-                    xs: self.arr(*xs),
-                    ys: self.arr(*ys),
-                }),
-                Stmt::Frame { ms } => out.push(Stmt::Frame { ms: self.val(*ms) }),
                 Stmt::WriteBin { kind, value } => out.push(Stmt::WriteBin {
                     kind: *kind,
                     value: self.val(*value),
@@ -392,12 +372,6 @@ impl Remap<'_> {
                 | Stmt::CallMulti { .. }
                 | Stmt::Print { .. }
                 | Stmt::Line { .. }
-                | Stmt::Background { .. }
-                | Stmt::Stroke { .. }
-                | Stmt::Fill { .. }
-                | Stmt::Circle { .. }
-                | Stmt::Polygon { .. }
-                | Stmt::Frame { .. }
                 | Stmt::WriteBin { .. }
                 | Stmt::WriteFlush => self.stmts(std::slice::from_ref(s), out),
             }

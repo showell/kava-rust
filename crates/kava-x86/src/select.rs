@@ -594,37 +594,6 @@ pub(crate) fn select_stmts(stmts: &[Stmt], ctx: &mut SelectCtx<'_>, scope: Selec
                     y2: layout.value(*y2),
                 });
             }
-            Stmt::Background { color } => {
-                ctx.b.push(Instr::Background {
-                    color: layout.value(*color),
-                });
-            }
-            Stmt::Stroke { color, width } => {
-                ctx.b.push(Instr::Stroke {
-                    color: layout.value(*color),
-                    width: layout.value(*width),
-                });
-            }
-            Stmt::Fill { color } => {
-                ctx.b.push(Instr::Fill {
-                    color: layout.value(*color),
-                });
-            }
-            Stmt::Circle { cx, cy, r } => {
-                ctx.b.push(Instr::Circle {
-                    cx: layout.value(*cx),
-                    cy: layout.value(*cy),
-                    r: layout.value(*r),
-                });
-            }
-            Stmt::Polygon { xs, ys } => {
-                ctx.b.push(Instr::Polygon { xs: *xs, ys: *ys });
-            }
-            Stmt::Frame { ms } => {
-                ctx.b.push(Instr::Frame {
-                    ms: layout.value(*ms),
-                });
-            }
             Stmt::WriteBin { kind, value } => {
                 ctx.b.push(Instr::WriteBin {
                     kind: *kind,

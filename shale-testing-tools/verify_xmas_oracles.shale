@@ -83,8 +83,7 @@ const dogCases = [
 const dogLines = fs
   .readFileSync("kava-programs/xmas_dog_rig.out", "utf8")
   .trim()
-  .split("\n")
-  .filter((l) => !/^(background|fill|stroke|line|circle|polygon|frame)\b/.test(l));
+  .split("\n");
 const expectedDog = [];
 let ties = 0;
 for (const [label, o, t] of dogCases) {

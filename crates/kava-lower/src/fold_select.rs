@@ -230,12 +230,6 @@ fn fold_select_block(stmts: &mut [Stmt], value_types: &mut Vec<ScalarType>) {
             | Stmt::Continue
             | Stmt::Print { .. }
             | Stmt::Line { .. }
-            | Stmt::Background { .. }
-            | Stmt::Stroke { .. }
-            | Stmt::Fill { .. }
-            | Stmt::Circle { .. }
-            | Stmt::Polygon { .. }
-            | Stmt::Frame { .. }
             | Stmt::WriteBin { .. }
             | Stmt::WriteFlush => {}
         }

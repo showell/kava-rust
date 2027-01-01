@@ -7,7 +7,7 @@ use kava_vocab::{Id, ScalarType};
 pub(crate) use crate::decode::decode;
 
 pub(crate) const MAGIC: &[u8; 4] = b"KRVM";
-pub(crate) const VERSION: u8 = 21;
+pub(crate) const VERSION: u8 = 22;
 
 pub(crate) const TAG_FMT_SCALAR: u8 = 1;
 pub(crate) const TAG_FMT_ENUM: u8 = 2;
@@ -56,17 +56,11 @@ pub(crate) const TAG_STMT_RETURN: u8 = 10;
 pub(crate) const TAG_STMT_CALL_VOID: u8 = 11;
 pub(crate) const TAG_STMT_PRINT: u8 = 12;
 pub(crate) const TAG_STMT_LINE: u8 = 13;
-pub(crate) const TAG_STMT_BACKGROUND: u8 = 14;
-pub(crate) const TAG_STMT_STROKE: u8 = 15;
 pub(crate) const TAG_STMT_CALL_MULTI: u8 = 16;
 pub(crate) const TAG_STMT_ARRAY_POP: u8 = 17;
 pub(crate) const TAG_STMT_ARRAY_CLEAR: u8 = 18;
 pub(crate) const TAG_STMT_BREAK: u8 = 19;
 pub(crate) const TAG_STMT_CONTINUE: u8 = 20;
-pub(crate) const TAG_STMT_FILL: u8 = 21;
-pub(crate) const TAG_STMT_CIRCLE: u8 = 22;
-pub(crate) const TAG_STMT_POLYGON: u8 = 23;
-pub(crate) const TAG_STMT_FRAME: u8 = 24;
 pub(crate) const TAG_STMT_FAIL: u8 = 25;
 pub(crate) const TAG_STMT_WRITE_BIN: u8 = 26;
 pub(crate) const TAG_STMT_WRITE_FLUSH: u8 = 27;
@@ -444,34 +438,6 @@ fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
                 write_val(out, *y1);
                 write_val(out, *x2);
                 write_val(out, *y2);
-            }
-            Stmt::Background { color } => {
-                out.push(TAG_STMT_BACKGROUND);
-                write_val(out, *color);
-            }
-            Stmt::Stroke { color, width } => {
-                out.push(TAG_STMT_STROKE);
-                write_val(out, *color);
-                write_val(out, *width);
-            }
-            Stmt::Fill { color } => {
-                out.push(TAG_STMT_FILL);
-                write_val(out, *color);
-            }
-            Stmt::Circle { cx, cy, r } => {
-                out.push(TAG_STMT_CIRCLE);
-                write_val(out, *cx);
-                write_val(out, *cy);
-                write_val(out, *r);
-            }
-            Stmt::Polygon { xs, ys } => {
-                out.push(TAG_STMT_POLYGON);
-                write_array_ref(out, *xs);
-                write_array_ref(out, *ys);
-            }
-            Stmt::Frame { ms } => {
-                out.push(TAG_STMT_FRAME);
-                write_val(out, *ms);
             }
             Stmt::WriteBin { kind, value } => {
                 out.push(TAG_STMT_WRITE_BIN);

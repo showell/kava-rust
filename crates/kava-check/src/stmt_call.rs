@@ -2,10 +2,10 @@ use kava_lex::Position;
 use kava_parse as parse;
 use kava_vocab::ScalarType;
 
-use crate::env::{expr_pos, ExprBuiltin, StmtBuiltin};
+use crate::env::{ExprBuiltin, StmtBuiltin};
 use crate::expr::{check_args, check_val};
 use crate::generics::resolve_generic_call;
-use crate::ir::{ArrayRef, Stmt, ValueType};
+use crate::ir::{Stmt, ValueType};
 use crate::methods::check_method_call_void;
 use crate::refusal::Refusal;
 use crate::stmt::CheckCtx;
@@ -186,124 +186,6 @@ impl CheckCtx<'_> {
                     let x2 = check_val(&args[2], f64_ty, &mut env)?;
                     let y2 = check_val(&args[3], f64_ty, &mut env)?;
                     Ok(Stmt::Line { x1, y1, x2, y2 })
-                }
-                StmtBuiltin::Background => {
-                    if args.len() != 1 {
-                        return Err(Refusal::WrongArgumentCount {
-                            name: name.to_owned(),
-                            expected: 1,
-                            found: args.len(),
-                            at: name_at,
-                        });
-                    }
-                    let color = check_val(&args[0], ValueType::String, &mut self.env())?;
-                    Ok(Stmt::Background { color })
-                }
-                StmtBuiltin::Stroke => {
-                    if args.len() != 2 {
-                        return Err(Refusal::WrongArgumentCount {
-                            name: name.to_owned(),
-                            expected: 2,
-                            found: args.len(),
-                            at: name_at,
-                        });
-                    }
-                    let mut env = self.env();
-                    let color = check_val(&args[0], ValueType::String, &mut env)?;
-                    let width = check_val(&args[1], ValueType::Scalar(ScalarType::F64), &mut env)?;
-                    Ok(Stmt::Stroke { color, width })
-                }
-                StmtBuiltin::Fill => {
-                    if args.len() != 1 {
-                        return Err(Refusal::WrongArgumentCount {
-                            name: name.to_owned(),
-                            expected: 1,
-                            found: args.len(),
-                            at: name_at,
-                        });
-                    }
-                    let color = check_val(&args[0], ValueType::String, &mut self.env())?;
-                    Ok(Stmt::Fill { color })
-                }
-                StmtBuiltin::Circle => {
-                    if args.len() != 3 {
-                        return Err(Refusal::WrongArgumentCount {
-                            name: name.to_owned(),
-                            expected: 3,
-                            found: args.len(),
-                            at: name_at,
-                        });
-                    }
-                    let mut env = self.env();
-                    let f64_ty = ValueType::Scalar(ScalarType::F64);
-                    let cx = check_val(&args[0], f64_ty, &mut env)?;
-                    let cy = check_val(&args[1], f64_ty, &mut env)?;
-                    let r = check_val(&args[2], f64_ty, &mut env)?;
-                    Ok(Stmt::Circle { cx, cy, r })
-                }
-                StmtBuiltin::Polygon => {
-                    if args.len() != 2 {
-                        return Err(Refusal::WrongArgumentCount {
-                            name: name.to_owned(),
-                            expected: 2,
-                            found: args.len(),
-                            at: name_at,
-                        });
-                    }
-                    let env = self.env();
-                    let f64_ty = ValueType::Scalar(ScalarType::F64);
-                    let check_f64_arr = |arg: &parse::Expr| -> Result<ArrayRef, Refusal> {
-                        let (info, at) = if let parse::Expr::Name(aname, at) = arg {
-                            (env.lookup_array(aname, *at)?, *at)
-                        } else if let parse::Expr::Field {
-                            base,
-                            member,
-                            member_at,
-                            ..
-                        } = arg
-                        {
-                            if let parse::Expr::Name(mod_name, mod_at) = base.as_ref() {
-                                (
-                                    env.lookup_module_array(mod_name, *mod_at, member, *member_at)?,
-                                    *member_at,
-                                )
-                            } else {
-                                return Err(Refusal::ExpectedArray {
-                                    name: "<expr>".to_owned(),
-                                    at: expr_pos(arg),
-                                });
-                            }
-                        } else {
-                            return Err(Refusal::ExpectedArray {
-                                name: "<expr>".to_owned(),
-                                at: expr_pos(arg),
-                            });
-                        };
-                        if info.elem_ty != f64_ty {
-                            return Err(Refusal::ArrayElemMismatch {
-                                expected: env.type_name(f64_ty),
-                                found: env.type_name(info.elem_ty),
-                                at,
-                            });
-                        }
-                        Ok(info.reference)
-                    };
-                    let xs = check_f64_arr(&args[0])?;
-                    let ys = check_f64_arr(&args[1])?;
-                    Ok(Stmt::Polygon { xs, ys })
-                }
-                StmtBuiltin::Frame => {
-                    if args.len() != 1 {
-                        return Err(Refusal::WrongArgumentCount {
-                            name: name.to_owned(),
-                            expected: 1,
-                            found: args.len(),
-                            at: name_at,
-                        });
-                    }
-                    let ms =
-                        check_val(&args[0], ValueType::Scalar(ScalarType::F64), &mut self.env())?;
-                    Ok(Stmt::Frame { ms })
                 }
                 StmtBuiltin::WriteBin(kind) => {
                     if args.len() != 1 {

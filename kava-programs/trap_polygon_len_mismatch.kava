@@ -1,4 +1,0 @@
-const xs: f64[] = [10.0, 20.0, 30.0];
-const ys: f64[] = [10.0, 20.0];
-
-polygon(xs, ys);

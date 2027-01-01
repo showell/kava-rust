@@ -1,10 +1,7 @@
 use std::collections::BTreeMap;
 
 use kava_lower::{ArrayRef, LowerFunc, LowerProgram, ParamSlot, Stmt};
-use kava_vocab::{
-    Id, Relation, ScalarType, Trap, BACKGROUND_PREFIX, CIRCLE_PREFIX, DEPTH_LIMIT, FILL_PREFIX,
-    FRAME_PREFIX, LINE_PREFIX, STROKE_PREFIX,
-};
+use kava_vocab::{Id, Relation, ScalarType, Trap, DEPTH_LIMIT, LINE_PREFIX};
 
 use crate::f64_print::{build_f64_to_str, build_format_f64, build_print_f64};
 use crate::leb::{
@@ -21,7 +18,7 @@ use crate::routines::{
 };
 use crate::stmt::{alloc_hoist_slots, emit_stmts, DataPool, EmitCtx};
 use crate::string_routines::{
-    build_alloc_string, build_draw_polygon, build_int_to_str, build_str_concat, build_str_eq,
+    build_alloc_string, build_int_to_str, build_str_concat, build_str_eq,
 };
 
 fn wasm_val_type(ty: ScalarType) -> u8 {
@@ -51,11 +48,6 @@ struct SharedStrings {
     expect_mids: [(u32, u32); 6],
     newline: (u32, u32),
     line_prefix: (u32, u32),
-    background_prefix: (u32, u32),
-    stroke_prefix: (u32, u32),
-    fill_prefix: (u32, u32),
-    circle_prefix: (u32, u32),
-    frame_prefix: (u32, u32),
     space: (u32, u32),
 }
 
@@ -173,11 +165,6 @@ impl LocalLayout {
             expect_mids: strings.expect_mids,
             newline: strings.newline,
             line_prefix: strings.line_prefix,
-            background_prefix: strings.background_prefix,
-            stroke_prefix: strings.stroke_prefix,
-            fill_prefix: strings.fill_prefix,
-            circle_prefix: strings.circle_prefix,
-            frame_prefix: strings.frame_prefix,
             space: strings.space,
             flush_on_return,
         };
@@ -277,11 +264,6 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
         expect_mids: Relation::ALL.map(|rel| data_pool.push(rel.expect_middle().as_bytes())),
         newline: data_pool.push(b"\n"),
         line_prefix: data_pool.push(LINE_PREFIX.as_bytes()),
-        background_prefix: data_pool.push(BACKGROUND_PREFIX.as_bytes()),
-        stroke_prefix: data_pool.push(STROKE_PREFIX.as_bytes()),
-        fill_prefix: data_pool.push(FILL_PREFIX.as_bytes()),
-        circle_prefix: data_pool.push(CIRCLE_PREFIX.as_bytes()),
-        frame_prefix: data_pool.push(FRAME_PREFIX.as_bytes()),
         space: data_pool.push(b" "),
     };
     let string_addrs: Vec<u32> = program
@@ -364,7 +346,7 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     imports.extend_from_slice(&[0x00, 1]);
     write_section(&mut out, SEC_IMPORT, &imports);
 
-    let defined_count = Trap::ALL.len() + 19 + program.funcs.len() + 1;
+    let defined_count = Trap::ALL.len() + 18 + program.funcs.len() + 1;
     let mut funcs = Vec::new();
     leb_u32(
         &mut funcs,
@@ -388,7 +370,6 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     funcs.push(12); // f64_to_str
     funcs.push(3); // array_pop
     funcs.push(13); // array_clear
-    funcs.push(13); // draw_polygon
     funcs.push(2); // flush_stdout
     funcs.push(8); // write_u8
     funcs.push(8); // write_u32
@@ -423,7 +404,6 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     code.extend_from_slice(&build_f64_to_str());
     code.extend_from_slice(&build_array_pop());
     code.extend_from_slice(&build_array_clear());
-    code.extend_from_slice(&build_draw_polygon());
     code.extend_from_slice(&build_flush_stdout());
     code.extend_from_slice(&build_write_bin_int(1));
     code.extend_from_slice(&build_write_bin_int(4));

@@ -124,9 +124,6 @@ fn collect_stmt_callees(stmts: &[Stmt], out: &mut BTreeSet<FuncId>) {
             | Stmt::Assign(_, e)
             | Stmt::ArrayPush { value: e, .. }
             | Stmt::Print { value: e, .. }
-            | Stmt::Background { color: e }
-            | Stmt::Fill { color: e }
-            | Stmt::Frame { ms: e }
             | Stmt::WriteBin { value: e, .. } => collect_scalar_callees(e, out),
             Stmt::InitArray { elements, .. } => {
                 for e in elements {
@@ -141,7 +138,6 @@ fn collect_stmt_callees(stmts: &[Stmt], out: &mut BTreeSet<FuncId>) {
             | Stmt::ArrayClear { .. }
             | Stmt::Break
             | Stmt::Continue
-            | Stmt::Polygon { .. }
             | Stmt::WriteFlush => {}
             Stmt::While { cond, body } => {
                 collect_bool_callees(cond, out);
@@ -194,15 +190,6 @@ fn collect_stmt_callees(stmts: &[Stmt], out: &mut BTreeSet<FuncId>) {
                 collect_scalar_callees(y1, out);
                 collect_scalar_callees(x2, out);
                 collect_scalar_callees(y2, out);
-            }
-            Stmt::Stroke { color, width } => {
-                collect_scalar_callees(color, out);
-                collect_scalar_callees(width, out);
-            }
-            Stmt::Circle { cx, cy, r } => {
-                collect_scalar_callees(cx, out);
-                collect_scalar_callees(cy, out);
-                collect_scalar_callees(r, out);
             }
         }
     }

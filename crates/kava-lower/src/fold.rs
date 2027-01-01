@@ -70,12 +70,6 @@ fn rewrite_const_loads(stmts: &mut [Stmt], consts: &BTreeMap<GlobalId, ConstVal>
             | Stmt::CallMulti { .. }
             | Stmt::Print { .. }
             | Stmt::Line { .. }
-            | Stmt::Background { .. }
-            | Stmt::Stroke { .. }
-            | Stmt::Fill { .. }
-            | Stmt::Circle { .. }
-            | Stmt::Polygon { .. }
-            | Stmt::Frame { .. }
             | Stmt::WriteBin { .. }
             | Stmt::WriteFlush => {}
         }
@@ -115,12 +109,6 @@ fn collect_func_read_globals(program: &LowerProgram) -> PrimaryMap<FuncId, BTree
             | Stmt::Continue
             | Stmt::Print { .. }
             | Stmt::Line { .. }
-            | Stmt::Background { .. }
-            | Stmt::Stroke { .. }
-            | Stmt::Fill { .. }
-            | Stmt::Circle { .. }
-            | Stmt::Polygon { .. }
-            | Stmt::Frame { .. }
             | Stmt::WriteBin { .. }
             | Stmt::WriteFlush => {}
         });
@@ -230,12 +218,6 @@ pub(crate) fn fold_const_globals(program: &mut LowerProgram) -> bool {
                         | Stmt::Continue
                         | Stmt::Print { .. }
                         | Stmt::Line { .. }
-                        | Stmt::Background { .. }
-                        | Stmt::Stroke { .. }
-                        | Stmt::Fill { .. }
-                        | Stmt::Circle { .. }
-                        | Stmt::Polygon { .. }
-                        | Stmt::Frame { .. }
             | Stmt::WriteBin { .. }
             | Stmt::WriteFlush => {}
                     });
@@ -265,12 +247,6 @@ pub(crate) fn fold_const_globals(program: &mut LowerProgram) -> bool {
             | Stmt::Continue
             | Stmt::Print { .. }
             | Stmt::Line { .. }
-            | Stmt::Background { .. }
-            | Stmt::Stroke { .. }
-            | Stmt::Fill { .. }
-            | Stmt::Circle { .. }
-            | Stmt::Polygon { .. }
-            | Stmt::Frame { .. }
             | Stmt::WriteBin { .. }
             | Stmt::WriteFlush => {}
         }
@@ -666,12 +642,6 @@ fn fold_const_ops_block(
             | Stmt::Expect { .. }
             | Stmt::Print { .. }
             | Stmt::Line { .. }
-            | Stmt::Background { .. }
-            | Stmt::Stroke { .. }
-            | Stmt::Fill { .. }
-            | Stmt::Circle { .. }
-            | Stmt::Polygon { .. }
-            | Stmt::Frame { .. }
             | Stmt::WriteBin { .. }
             | Stmt::WriteFlush => {
                 out.push(stmt);

@@ -602,43 +602,6 @@ fn emit_stmts(
                 writeln!(out, "{indent}Write(' ');").expect("write");
                 writeln!(out, "{indent}Print_f64_newline({});", temp_name(*y2)).expect("write");
             }
-            Stmt::Background { color } => {
-                writeln!(out, "{indent}Draw_background({});", temp_name(*color)).expect("write");
-            }
-            Stmt::Stroke { color, width } => {
-                writeln!(
-                    out,
-                    "{indent}Draw_stroke({}, {});",
-                    temp_name(*color),
-                    temp_name(*width)
-                )
-                .expect("write");
-            }
-            Stmt::Fill { color } => {
-                writeln!(out, "{indent}Draw_fill({});", temp_name(*color)).expect("write");
-            }
-            Stmt::Circle { cx, cy, r } => {
-                writeln!(out, "{indent}Write('circle ');").expect("write");
-                writeln!(out, "{indent}Print_f64({});", temp_name(*cx)).expect("write");
-                writeln!(out, "{indent}Write(' ');").expect("write");
-                writeln!(out, "{indent}Print_f64({});", temp_name(*cy)).expect("write");
-                writeln!(out, "{indent}Write(' ');").expect("write");
-                writeln!(out, "{indent}Print_f64_newline({});", temp_name(*r)).expect("write");
-            }
-            Stmt::Polygon { xs, ys } => {
-                writeln!(
-                    out,
-                    "{indent}Draw_polygon({}, {}, {});",
-                    array_ref(*xs),
-                    array_ref(*ys),
-                    trap_args(Trap::IndexOutOfBounds)
-                )
-                .expect("write");
-            }
-            Stmt::Frame { ms } => {
-                writeln!(out, "{indent}Write('frame ');").expect("write");
-                writeln!(out, "{indent}Print_f64_newline({});", temp_name(*ms)).expect("write");
-            }
             Stmt::WriteBin { kind, value } => {
                 let proc_name = match kind {
                     kava_vocab::BinWriteKind::U8 => "Write_u8",

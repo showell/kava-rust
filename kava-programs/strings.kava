@@ -1,4 +1,4 @@
-// Static and dynamic immutable strings, +, to_string, .length, string[], comparisons, and canvas builtins.
+// Static and dynamic immutable strings, +, to_string, .length, string[], and comparisons.
 enum Color {
   Red,
   Green,
@@ -101,6 +101,3 @@ const palette: string[] = ["#6b4226", "#3a7d44"];
 palette.push("hsl(" + to_string(HUE) + ", 70%, 45%)");
 palette[0] = "white";
 showAll(palette);
-
-background(palette[0]);
-stroke(palette[2], 2.0);

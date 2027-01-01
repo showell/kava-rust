@@ -301,12 +301,6 @@ fn clobbers_caller_saved(instr: &Instr) -> bool {
         | Instr::ToString { .. }
         | Instr::CallPrint { .. }
         | Instr::Line { .. }
-        | Instr::Background { .. }
-        | Instr::Stroke { .. }
-        | Instr::Fill { .. }
-        | Instr::Circle { .. }
-        | Instr::Polygon { .. }
-        | Instr::Frame { .. }
         | Instr::WriteBin { .. }
         | Instr::WriteFlush
         | Instr::Expect { .. }
@@ -440,12 +434,6 @@ pub(crate) fn collect_facts(
                 | Instr::CallMulti { .. }
                 | Instr::CallPrint { .. }
                 | Instr::Line { .. }
-                | Instr::Background { .. }
-                | Instr::Stroke { .. }
-                | Instr::Fill { .. }
-                | Instr::Circle { .. }
-                | Instr::Polygon { .. }
-                | Instr::Frame { .. }
         | Instr::WriteBin { .. }
         | Instr::WriteFlush => {}
             }
@@ -496,14 +484,11 @@ pub(crate) fn collect_facts(
             }
             if clobbers_caller_saved(instr) {
                 live_across_clobber.union_with(&live);
-                // `Expect`, `InitArray`, `Line`, and `Circle` read their
+                // `Expect`, `InitArray`, and `Line` read their
                 // operands after clobbering caller-saved scratch registers.
                 if matches!(
                     instr,
-                    Instr::Expect { .. }
-                        | Instr::InitArray { .. }
-                        | Instr::Line { .. }
-                        | Instr::Circle { .. }
+                    Instr::Expect { .. } | Instr::InitArray { .. } | Instr::Line { .. }
                 ) {
                     for &u in &uses {
                         live_across_clobber.insert(u);

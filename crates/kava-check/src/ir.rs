@@ -497,28 +497,6 @@ pub enum Stmt {
         x2: ScalarExpr,
         y2: ScalarExpr,
     },
-    Background {
-        color: ScalarExpr,
-    },
-    Stroke {
-        color: ScalarExpr,
-        width: ScalarExpr,
-    },
-    Fill {
-        color: ScalarExpr,
-    },
-    Circle {
-        cx: ScalarExpr,
-        cy: ScalarExpr,
-        r: ScalarExpr,
-    },
-    Polygon {
-        xs: ArrayRef,
-        ys: ArrayRef,
-    },
-    Frame {
-        ms: ScalarExpr,
-    },
     WriteBin {
         kind: kava_vocab::BinWriteKind,
         value: ScalarExpr,

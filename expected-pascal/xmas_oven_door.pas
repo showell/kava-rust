@@ -198,18 +198,18 @@ function f2(l0: Int64; l1: Int64; l2: Int64): Int64; forward;
 function f3(l0: Int64; l1: Int64; l2: Int64): Int64; forward;
 function f4(l0: Int64): Int64; forward;
 function f5(l0: Int64): Int64; forward;
-procedure f6(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; var r0: Int64; var r1: Int64; var r2: Int64); forward;
-procedure f7(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; l13: Int64; var r0: Int64; var r1: Int64; var r2: Int64); forward;
+procedure f6(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; l13: Int64; var r0: Int64; var r1: Int64; var r2: Int64); forward;
+procedure f7(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; var r0: Int64; var r1: Int64; var r2: Int64); forward;
 procedure f8(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; var r0: Int64; var r1: Int64; var r2: Int64); forward;
-procedure f9(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; var r0: Int64; var r1: Int64; var r2: Int64); forward;
-procedure f10(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; var r0: Int64; var r1: Int64; var r2: Int64); forward;
-function f11(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; l13: Int64; l14: Int64): Int64; forward;
-procedure f12(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; var r0: Int64; var r1: Int64; var r2: Int64; var r3: Int64; var r4: Int64; var r5: Int64; var r6: Int64; var r7: Int64; var r8: Int64; var r9: Int64; var r10: Int64; var r11: Int64; var r12: Int64; var r13: Int64; var r14: Int64; var r15: Int64; var r16: Int64; var r17: Int64; var r18: Int64; var r19: Int64; var r20: Int64; var r21: Int64; var r22: Int64; var r23: Int64; var r24: Int64; var r25: Int64; var r26: Int64); forward;
-procedure f13(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; var r0: Int64; var r1: Int64); forward;
-procedure f14(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; l13: Int64; l14: Int64; l15: Int64; l16: Int64; l17: Int64; l18: Int64; l19: Int64; l20: Int64; l21: Int64; l22: Int64; l23: Int64; l24: Int64; l25: Int64; l26: Int64; l27: Int64; l28: Int64; l29: Int64; l30: Int64; l31: Int64; l32: Int64; l33: Int64; l34: Int64; l35: Int64; l36: Int64; l37: Int64; l38: Int64; l39: Int64; l40: Int64; l41: Int64; l42: Int64; l43: Int64; l44: Int64; var r0: Int64; var r1: Int64; var r2: Int64); forward;
-procedure f15(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; l13: Int64; l14: Int64; l15: Int64; l16: Int64; l17: Int64; l18: Int64; l19: Int64; l20: Int64; l21: Int64; l22: Int64; l23: Int64; l24: Int64; l25: Int64; l26: Int64; l27: Int64; l28: Int64; l29: Int64; var r0: Int64; var r1: Int64; var r2: Int64); forward;
-procedure f16(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64); forward;
-procedure f17(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; var r0: Int64; var r1: Int64; var r2: Int64); forward;
+procedure f9(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; var r0: Int64; var r1: Int64; var r2: Int64); forward;
+function f10(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; l13: Int64; l14: Int64): Int64; forward;
+procedure f11(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; var r0: Int64; var r1: Int64; var r2: Int64; var r3: Int64; var r4: Int64; var r5: Int64; var r6: Int64; var r7: Int64; var r8: Int64; var r9: Int64; var r10: Int64; var r11: Int64; var r12: Int64; var r13: Int64; var r14: Int64; var r15: Int64; var r16: Int64; var r17: Int64; var r18: Int64; var r19: Int64; var r20: Int64; var r21: Int64; var r22: Int64; var r23: Int64; var r24: Int64; var r25: Int64; var r26: Int64); forward;
+procedure f12(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; var r0: Int64; var r1: Int64); forward;
+procedure f13(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; l13: Int64; l14: Int64; l15: Int64; l16: Int64; l17: Int64; l18: Int64; l19: Int64; l20: Int64; l21: Int64; l22: Int64; l23: Int64; l24: Int64; l25: Int64; l26: Int64; l27: Int64; l28: Int64; l29: Int64; l30: Int64; l31: Int64; l32: Int64; l33: Int64; l34: Int64; l35: Int64; l36: Int64; l37: Int64; l38: Int64; l39: Int64; l40: Int64; l41: Int64; l42: Int64; l43: Int64; l44: Int64; var r0: Int64; var r1: Int64; var r2: Int64); forward;
+procedure f14(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; l13: Int64; l14: Int64; l15: Int64; l16: Int64; l17: Int64; l18: Int64; l19: Int64; l20: Int64; l21: Int64; l22: Int64; l23: Int64; l24: Int64; l25: Int64; l26: Int64; l27: Int64; l28: Int64; l29: Int64; var r0: Int64; var r1: Int64; var r2: Int64); forward;
+procedure f15(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64); forward;
+procedure f16(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; var r0: Int64; var r1: Int64; var r2: Int64); forward;
+procedure f17(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; var r0: Int64; var r1: Int64; var r2: Int64); forward;
 
 function f0(l0: Int64; l1: Int64): Int64;
 var
@@ -1378,56 +1378,7 @@ begin
   Exit;
 end;
 
-procedure f6(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; var r0: Int64; var r1: Int64; var r2: Int64);
-var
-  t0: Int64;
-  t1: Int64;
-  t2: Int64;
-  t3: Int64;
-  t4: Int64;
-  t5: Int64;
-  t6: Int64;
-  t7: Int64;
-  t8: Int64;
-  t9: Int64;
-  t10: Int64;
-  t11: Int64;
-  t12: Int64;
-  t13: Int64;
-  t14: Int64;
-  t15: Int64;
-  t16: Int64;
-  t17: Int64;
-  t18: Int64;
-begin
-  Enter_call(1000, 'kava: call stack too deep'#10, 1);
-  t0 := l0;
-  t1 := l1;
-  t2 := l2;
-  t3 := l3;
-  t4 := l4;
-  t5 := l5;
-  t6 := l0;
-  t7 := l1;
-  t8 := l2;
-  t9 := Subtract_f64(t3, t6);
-  t10 := Subtract_f64(t4, t7);
-  t11 := Subtract_f64(t5, t8);
-  t12 := l6;
-  t13 := Multiply_f64(t9, t12);
-  t14 := Multiply_f64(t10, t12);
-  t15 := Multiply_f64(t11, t12);
-  t16 := Add_f64(t0, t13);
-  t17 := Add_f64(t1, t14);
-  t18 := Add_f64(t2, t15);
-  r0 := t16;
-  r1 := t17;
-  r2 := t18;
-  Leave_call;
-  Exit;
-end;
-
-procedure f7(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; l13: Int64; var r0: Int64; var r1: Int64; var r2: Int64);
+procedure f6(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; l13: Int64; var r0: Int64; var r1: Int64; var r2: Int64);
 var
   l14: Int64;
   l15: Int64;
@@ -1529,7 +1480,7 @@ begin
   Exit;
 end;
 
-procedure f8(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; var r0: Int64; var r1: Int64; var r2: Int64);
+procedure f7(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; var r0: Int64; var r1: Int64; var r2: Int64);
 var
   l13: Int64;
   l14: Int64;
@@ -1685,7 +1636,7 @@ begin
   t11 := l12;
   t12 := l9;
   t13 := Int64($0000000000000000);
-  f7(t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11, t12, t13, t14, t15, t16);
+  f6(t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11, t12, t13, t14, t15, t16);
   l13 := t14;
   l14 := t15;
   l15 := t16;
@@ -1797,7 +1748,7 @@ begin
   Exit;
 end;
 
-procedure f9(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; var r0: Int64; var r1: Int64; var r2: Int64);
+procedure f8(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; var r0: Int64; var r1: Int64; var r2: Int64);
 var
   l13: Int64;
   l14: Int64;
@@ -1887,7 +1838,7 @@ begin
   t10 := l10;
   t11 := l11;
   t12 := l12;
-  f8(t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11, t12, t13, t14, t15);
+  f7(t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11, t12, t13, t14, t15);
   t16 := l0;
   t17 := l1;
   t18 := l2;
@@ -1945,7 +1896,7 @@ begin
   Exit;
 end;
 
-procedure f10(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; var r0: Int64; var r1: Int64; var r2: Int64);
+procedure f9(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; var r0: Int64; var r1: Int64; var r2: Int64);
 var
   l12: Int64;
   l13: Int64;
@@ -2145,7 +2096,7 @@ begin
   l25 := t13;
   t28 := Int64($0000000000000000);
   t30 := Int64($0000000000000000);
-  f7(t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t28, t9, t30, t31, t32, t33);
+  f6(t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t28, t9, t30, t31, t32, t33);
   l26 := t31;
   l27 := t32;
   l28 := t33;
@@ -2232,7 +2183,7 @@ begin
   Exit;
 end;
 
-function f11(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; l13: Int64; l14: Int64): Int64;
+function f10(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; l13: Int64; l14: Int64): Int64;
 var
   l15: Int64;
   l16: Int64;
@@ -2334,7 +2285,7 @@ begin
   t11 := Int64($0000000000000000);
   t12 := l9;
   t13 := Int64($0000000000000000);
-  f7(t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11, t12, t13, t14, t15, t16);
+  f6(t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11, t12, t13, t14, t15, t16);
   l15 := t14;
   l16 := t15;
   l17 := t16;
@@ -2397,7 +2348,7 @@ begin
   Exit;
 end;
 
-procedure f12(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; var r0: Int64; var r1: Int64; var r2: Int64; var r3: Int64; var r4: Int64; var r5: Int64; var r6: Int64; var r7: Int64; var r8: Int64; var r9: Int64; var r10: Int64; var r11: Int64; var r12: Int64; var r13: Int64; var r14: Int64; var r15: Int64; var r16: Int64; var r17: Int64; var r18: Int64; var r19: Int64; var r20: Int64; var r21: Int64; var r22: Int64; var r23: Int64; var r24: Int64; var r25: Int64; var r26: Int64);
+procedure f11(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; var r0: Int64; var r1: Int64; var r2: Int64; var r3: Int64; var r4: Int64; var r5: Int64; var r6: Int64; var r7: Int64; var r8: Int64; var r9: Int64; var r10: Int64; var r11: Int64; var r12: Int64; var r13: Int64; var r14: Int64; var r15: Int64; var r16: Int64; var r17: Int64; var r18: Int64; var r19: Int64; var r20: Int64; var r21: Int64; var r22: Int64; var r23: Int64; var r24: Int64; var r25: Int64; var r26: Int64);
 var
   l5: Int64;
   l6: Int64;
@@ -2730,7 +2681,7 @@ begin
   Exit;
 end;
 
-procedure f13(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; var r0: Int64; var r1: Int64);
+procedure f12(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; var r0: Int64; var r1: Int64);
 var
   l7: Int64;
   l8: Int64;
@@ -3247,14 +3198,14 @@ begin
     t88 := Add_i64(t86, t87, 'kava: i64 overflow'#10, 1);
     l7 := t88;
   end;
-  t89 := Int64($0000000000000002);
+  t89 := Int64($0000000000000000);
   Diagnostic_text('kava: fail (line 210, column 3): ');
   Diagnostic_string(t89);
   Diagnostic_text(#10);
   Diagnostic_end(1);
 end;
 
-procedure f14(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; l13: Int64; l14: Int64; l15: Int64; l16: Int64; l17: Int64; l18: Int64; l19: Int64; l20: Int64; l21: Int64; l22: Int64; l23: Int64; l24: Int64; l25: Int64; l26: Int64; l27: Int64; l28: Int64; l29: Int64; l30: Int64; l31: Int64; l32: Int64; l33: Int64; l34: Int64; l35: Int64; l36: Int64; l37: Int64; l38: Int64; l39: Int64; l40: Int64; l41: Int64; l42: Int64; l43: Int64; l44: Int64; var r0: Int64; var r1: Int64; var r2: Int64);
+procedure f13(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; l13: Int64; l14: Int64; l15: Int64; l16: Int64; l17: Int64; l18: Int64; l19: Int64; l20: Int64; l21: Int64; l22: Int64; l23: Int64; l24: Int64; l25: Int64; l26: Int64; l27: Int64; l28: Int64; l29: Int64; l30: Int64; l31: Int64; l32: Int64; l33: Int64; l34: Int64; l35: Int64; l36: Int64; l37: Int64; l38: Int64; l39: Int64; l40: Int64; l41: Int64; l42: Int64; l43: Int64; l44: Int64; var r0: Int64; var r1: Int64; var r2: Int64);
 var
   l45: Int64;
   l46: Int64;
@@ -3490,7 +3441,7 @@ begin
   Exit;
 end;
 
-procedure f15(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; l13: Int64; l14: Int64; l15: Int64; l16: Int64; l17: Int64; l18: Int64; l19: Int64; l20: Int64; l21: Int64; l22: Int64; l23: Int64; l24: Int64; l25: Int64; l26: Int64; l27: Int64; l28: Int64; l29: Int64; var r0: Int64; var r1: Int64; var r2: Int64);
+procedure f14(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; l13: Int64; l14: Int64; l15: Int64; l16: Int64; l17: Int64; l18: Int64; l19: Int64; l20: Int64; l21: Int64; l22: Int64; l23: Int64; l24: Int64; l25: Int64; l26: Int64; l27: Int64; l28: Int64; l29: Int64; var r0: Int64; var r1: Int64; var r2: Int64);
 var
   t0: Int64;
   t1: Int64;
@@ -3617,7 +3568,7 @@ begin
   Exit;
 end;
 
-procedure f16(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64);
+procedure f15(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64);
 var
   l9: Int64;
   l10: Int64;
@@ -3704,7 +3655,7 @@ begin
   t18 := Int64($3F1A36E2EB1C432D);
   if Less_f64(t17, t18) then begin
   end else begin
-    t19 := Int64($0000000000000003);
+    t19 := Int64($0000000000000001);
     Diagnostic_text('kava: ensure failed (line 242, column 3): ');
     Diagnostic_string(t19);
     Diagnostic_text(#10);
@@ -3739,7 +3690,7 @@ begin
   t38 := Int64($3F1A36E2EB1C432D);
   if Less_f64(t37, t38) then begin
   end else begin
-    t39 := Int64($0000000000000004);
+    t39 := Int64($0000000000000002);
     Diagnostic_text('kava: ensure failed (line 243, column 3): ');
     Diagnostic_string(t39);
     Diagnostic_text(#10);
@@ -3748,7 +3699,7 @@ begin
   Leave_call;
 end;
 
-procedure f17(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; var r0: Int64; var r1: Int64; var r2: Int64);
+procedure f16(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; var r0: Int64; var r1: Int64; var r2: Int64);
 var
   l11: Int64;
   l12: Int64;
@@ -4080,8 +4031,8 @@ begin
   t23 := Add_f64(t21, t22);
   if Less_equal_f64(t17, t23) then begin
   end else begin
-    t24 := Int64($0000000000000005);
-    Diagnostic_text('kava: ensure failed (line 99, column 3): ');
+    t24 := Int64($0000000000000003);
+    Diagnostic_text('kava: ensure failed (line 80, column 3): ');
     Diagnostic_string(t24);
     Diagnostic_text(#10);
     Diagnostic_end(1);
@@ -4102,8 +4053,8 @@ begin
   t31 := Subtract_f64(t29, t30);
   if Greater_equal_f64(t17, t31) then begin
   end else begin
-    t32 := Int64($0000000000000006);
-    Diagnostic_text('kava: ensure failed (line 100, column 3): ');
+    t32 := Int64($0000000000000004);
+    Diagnostic_text('kava: ensure failed (line 81, column 3): ');
     Diagnostic_string(t32);
     Diagnostic_text(#10);
     Diagnostic_end(1);
@@ -4376,6 +4327,55 @@ begin
   r0 := t157;
   r1 := t158;
   r2 := t159;
+  Leave_call;
+  Exit;
+end;
+
+procedure f17(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; var r0: Int64; var r1: Int64; var r2: Int64);
+var
+  t0: Int64;
+  t1: Int64;
+  t2: Int64;
+  t3: Int64;
+  t4: Int64;
+  t5: Int64;
+  t6: Int64;
+  t7: Int64;
+  t8: Int64;
+  t9: Int64;
+  t10: Int64;
+  t11: Int64;
+  t12: Int64;
+  t13: Int64;
+  t14: Int64;
+  t15: Int64;
+  t16: Int64;
+  t17: Int64;
+  t18: Int64;
+begin
+  Enter_call(1000, 'kava: call stack too deep'#10, 1);
+  t0 := l0;
+  t1 := l1;
+  t2 := l2;
+  t3 := l3;
+  t4 := l4;
+  t5 := l5;
+  t6 := l0;
+  t7 := l1;
+  t8 := l2;
+  t9 := Subtract_f64(t3, t6);
+  t10 := Subtract_f64(t4, t7);
+  t11 := Subtract_f64(t5, t8);
+  t12 := l6;
+  t13 := Multiply_f64(t9, t12);
+  t14 := Multiply_f64(t10, t12);
+  t15 := Multiply_f64(t11, t12);
+  t16 := Add_f64(t0, t13);
+  t17 := Add_f64(t1, t14);
+  t18 := Add_f64(t2, t15);
+  r0 := t16;
+  r1 := t17;
+  r2 := t18;
   Leave_call;
   Exit;
 end;
@@ -5227,35 +5227,29 @@ var
   t843: Int64;
   t844: Int64;
 begin
-  Size_array_table(4, 67108864);
+  Size_array_table(0, 67108864);
   Size_f64_limbs(200);
-  Size_string_table(22);
-  Set_string_lit(0, '');
-  Set_string_lit(1, '#f2c230');
-  Set_string_lit(2, 'oven target is past reach however he bends');
-  Set_string_lit(3, 'upper arm length drifted');
-  Set_string_lit(4, 'forearm length drifted');
-  Set_string_lit(5, 'limb end past reach');
-  Set_string_lit(6, 'limb end inside inner reach');
-  Set_string_lit(7, 'shut handle height off');
-  Set_string_lit(8, 'flat handle did not swing out south');
-  Set_string_lit(9, 'flat handle should drop slightly below hinge');
-  Set_string_lit(10, 'wider pull should lean at least as deeply as careful open');
-  Set_string_lit(11, 'elbow clipped outer face of oven door');
-  Set_string_lit(12, 'steam puff missed peering face');
-  Set_string_lit(13, 'hand did not lift clear over door edge');
-  Set_string_lit(14, 'pressing door flat should bend his knees');
-  Set_string_lit(15, 'grab_lean_mrad=');
-  Set_string_lit(16, 'max_pull_lean_mrad=');
-  Set_string_lit(17, 'min_elbow_clear_mm=');
-  Set_string_lit(18, 'head_to_steam_mm=');
-  Set_string_lit(19, 'over_peak_y_mm=');
-  Set_string_lit(20, 'wide_min_hip_mm=');
-  Set_string_lit(21, 'wide_max_lean_mrad=');
-  Make_array(0, 8, [], 'kava: out of memory'#10, 1);
-  Make_array(1, 8, [], 'kava: out of memory'#10, 1);
-  Make_array(2, 8, [], 'kava: out of memory'#10, 1);
-  Make_array(3, 8, [], 'kava: out of memory'#10, 1);
+  Size_string_table(20);
+  Set_string_lit(0, 'oven target is past reach however he bends');
+  Set_string_lit(1, 'upper arm length drifted');
+  Set_string_lit(2, 'forearm length drifted');
+  Set_string_lit(3, 'limb end past reach');
+  Set_string_lit(4, 'limb end inside inner reach');
+  Set_string_lit(5, 'shut handle height off');
+  Set_string_lit(6, 'flat handle did not swing out south');
+  Set_string_lit(7, 'flat handle should drop slightly below hinge');
+  Set_string_lit(8, 'wider pull should lean at least as deeply as careful open');
+  Set_string_lit(9, 'elbow clipped outer face of oven door');
+  Set_string_lit(10, 'steam puff missed peering face');
+  Set_string_lit(11, 'hand did not lift clear over door edge');
+  Set_string_lit(12, 'pressing door flat should bend his knees');
+  Set_string_lit(13, 'grab_lean_mrad=');
+  Set_string_lit(14, 'max_pull_lean_mrad=');
+  Set_string_lit(15, 'min_elbow_clear_mm=');
+  Set_string_lit(16, 'head_to_steam_mm=');
+  Set_string_lit(17, 'over_peak_y_mm=');
+  Set_string_lit(18, 'wide_min_hip_mm=');
+  Set_string_lit(19, 'wide_max_lean_mrad=');
   t0 := Int64($0000000000000000);
   t1 := Int64($0000000000000000);
   t2 := Divide_f64(t0, t1);
@@ -5273,7 +5267,7 @@ begin
   t13 := Int64($3FE676C8B4395810);
   t14 := Int64($0000000000000000);
   t15 := Int64($0000000000000000);
-  f8(t3, t4, t5, t6, t7, t8, t9, t10, t11, t12, t13, t14, t15, t16, t17, t18);
+  f7(t3, t4, t5, t6, t7, t8, t9, t10, t11, t12, t13, t14, t15, t16, t17, t18);
   g1 := t17;
   g2 := t18;
   t19 := Int64($0000000000000000);
@@ -5289,7 +5283,7 @@ begin
   t29 := Int64($3FE676C8B4395810);
   t30 := Int64($3FF921FB54442D18);
   t31 := Int64($0000000000000000);
-  f8(t19, t20, t21, t22, t23, t24, t25, t26, t27, t28, t29, t30, t31, t32, t33, t34);
+  f7(t19, t20, t21, t22, t23, t24, t25, t26, t27, t28, t29, t30, t31, t32, t33, t34);
   g3 := t33;
   g4 := t34;
   t35 := g1;
@@ -5307,7 +5301,7 @@ begin
   t39 := Int64($3F1A36E2EB1C432D);
   if Less_f64(t38, t39) then begin
   end else begin
-    t40 := Int64($0000000000000007);
+    t40 := Int64($0000000000000005);
     Diagnostic_text('kava: ensure failed (line 20, column 1): ');
     Diagnostic_string(t40);
     Diagnostic_text(#10);
@@ -5318,7 +5312,7 @@ begin
   t44 := Subtract_f64(t42, t43);
   if Less_f64(t34, t44) then begin
   end else begin
-    t45 := Int64($0000000000000008);
+    t45 := Int64($0000000000000006);
     Diagnostic_text('kava: ensure failed (line 21, column 1): ');
     Diagnostic_string(t45);
     Diagnostic_text(#10);
@@ -5327,7 +5321,7 @@ begin
   t47 := Int64($3FB5810624DD2F1B);
   if Less_f64(t33, t47) then begin
   end else begin
-    t48 := Int64($0000000000000009);
+    t48 := Int64($0000000000000007);
     Diagnostic_text('kava: ensure failed (line 22, column 1): ');
     Diagnostic_string(t48);
     Diagnostic_text(#10);
@@ -5349,9 +5343,9 @@ begin
   t62 := Int64($3FE676C8B4395810);
   t63 := Int64($0000000000000000);
   t64 := Int64($0000000000000000);
-  f9(t52, t53, t54, t55, t56, t57, t58, t59, t60, t61, t62, t63, t64, t65, t66, t67);
+  f8(t52, t53, t54, t55, t56, t57, t58, t59, t60, t61, t62, t63, t64, t65, t66, t67);
   t68 := Int64($0000000000000001);
-  f13(t49, t50, t51, t65, t66, t67, t68, t69, t70);
+  f12(t49, t50, t51, t65, t66, t67, t68, t69, t70);
   g5 := t70;
   t71 := Int64($BFD62D0E56041894);
   t72 := Int64($BFF2666666666666);
@@ -5369,9 +5363,9 @@ begin
   t84 := Int64($3FE676C8B4395810);
   t85 := Int64($3FD999999999999A);
   t86 := Int64($0000000000000000);
-  f9(t74, t75, t76, t77, t78, t79, t80, t81, t82, t83, t84, t85, t86, t87, t88, t89);
+  f8(t74, t75, t76, t77, t78, t79, t80, t81, t82, t83, t84, t85, t86, t87, t88, t89);
   t90 := Int64($0000000000000001);
-  f13(t71, t72, t73, t87, t88, t89, t90, t91, t92);
+  f12(t71, t72, t73, t87, t88, t89, t90, t91, t92);
   g6 := t92;
   t93 := Int64($0000000000000000);
   g7 := t93;
@@ -5403,7 +5397,7 @@ begin
     t114 := Int64($3FB5810624DD2F1B);
     t115 := Int64($3FE676C8B4395810);
     t117 := Int64($0000000000000000);
-    f9(t105, t106, t107, t108, t109, t110, t111, t112, t113, t114, t115, t104, t117, t118, t119, t120);
+    f8(t105, t106, t107, t108, t109, t110, t111, t112, t113, t114, t115, t104, t117, t118, t119, t120);
     g12 := t118;
     g13 := t119;
     g14 := t120;
@@ -5411,13 +5405,13 @@ begin
     t122 := Int64($BFF2666666666666);
     t123 := Int64($0000000000000000);
     t127 := Int64($0000000000000001);
-    f13(t121, t122, t123, t118, t119, t120, t127, t128, t129);
+    f12(t121, t122, t123, t118, t119, t120, t127, t128, t129);
     g15 := t128;
     g16 := t129;
     t130 := Int64($BFD62D0E56041894);
     t131 := Int64($BFF2666666666666);
     t132 := Int64($0000000000000000);
-    f12(t130, t131, t132, t128, t129, t135, t136, t137, t138, t139, t140, t141, t142, t143, t144, t145, t146, t147, t148, t149, t150, t151, t152, t153, t154, t155, t156, t157, t158, t159, t160, t161);
+    f11(t130, t131, t132, t128, t129, t135, t136, t137, t138, t139, t140, t141, t142, t143, t144, t145, t146, t147, t148, t149, t150, t151, t152, t153, t154, t155, t156, t157, t158, t159, t160, t161);
     g17 := t135;
     g18 := t136;
     g19 := t137;
@@ -5463,7 +5457,7 @@ begin
     t204 := g12;
     t205 := g13;
     t206 := g14;
-    f14(t135, t136, t137, t138, t139, t140, t141, t142, t143, t144, t145, t146, t147, t148, t149, t150, t151, t152, t153, t154, t155, t156, t157, t158, t159, t160, t161, t189, t190, t191, t192, t193, t194, t195, t196, t197, t198, t199, t200, t201, t202, t203, t204, t205, t206, t207, t208, t209);
+    f13(t135, t136, t137, t138, t139, t140, t141, t142, t143, t144, t145, t146, t147, t148, t149, t150, t151, t152, t153, t154, t155, t156, t157, t158, t159, t160, t161, t189, t190, t191, t192, t193, t194, t195, t196, t197, t198, t199, t200, t201, t202, t203, t204, t205, t206, t207, t208, t209);
     g44 := t207;
     g45 := t208;
     g46 := t209;
@@ -5475,7 +5469,7 @@ begin
     t215 := g14;
     t216 := Int64($3FDA666666666667);
     t217 := Int64($3FDA666666666667);
-    f17(t210, t211, t212, t213, t214, t215, t216, t217, t207, t208, t209, t221, t222, t223);
+    f16(t210, t211, t212, t213, t214, t215, t216, t217, t207, t208, t209, t221, t222, t223);
     g47 := t221;
     g48 := t222;
     g49 := t223;
@@ -5485,7 +5479,7 @@ begin
     t230 := g12;
     t231 := g13;
     t232 := g14;
-    f16(t224, t225, t226, t221, t222, t223, t230, t231, t232);
+    f15(t224, t225, t226, t221, t222, t223, t230, t231, t232);
     t233 := Int64($0000000000000000);
     t234 := Int64($0000000000000000);
     t235 := Int64($400921FB54442D18);
@@ -5501,7 +5495,7 @@ begin
     t245 := g47;
     t246 := g48;
     t247 := g49;
-    t248 := f11(t233, t234, t235, t236, t237, t238, t239, t240, t241, t242, t243, t244, t245, t246, t247);
+    t248 := f10(t233, t234, t235, t236, t237, t238, t239, t240, t241, t242, t243, t244, t245, t246, t247);
     g50 := t248;
     t249 := g16;
     t250 := g7;
@@ -5524,7 +5518,7 @@ begin
   t259 := g6;
   if Greater_equal_f64(t258, t259) then begin
   end else begin
-    t260 := Int64($000000000000000A);
+    t260 := Int64($0000000000000008);
     Diagnostic_text('kava: ensure failed (line 46, column 1): ');
     Diagnostic_string(t260);
     Diagnostic_text(#10);
@@ -5534,7 +5528,7 @@ begin
   t262 := Int64($3FA47AE147AE147B);
   if Greater_f64(t261, t262) then begin
   end else begin
-    t263 := Int64($000000000000000B);
+    t263 := Int64($0000000000000009);
     Diagnostic_text('kava: ensure failed (line 47, column 1): ');
     Diagnostic_string(t263);
     Diagnostic_text(#10);
@@ -5556,9 +5550,9 @@ begin
   t277 := Int64($3FE676C8B4395810);
   t278 := Int64($3FE199999999999A);
   t279 := Int64($0000000000000000);
-  f9(t267, t268, t269, t270, t271, t272, t273, t274, t275, t276, t277, t278, t279, t280, t281, t282);
+  f8(t267, t268, t269, t270, t271, t272, t273, t274, t275, t276, t277, t278, t279, t280, t281, t282);
   t283 := Int64($0000000000000001);
-  f13(t264, t265, t266, t280, t281, t282, t283, t284, t285);
+  f12(t264, t265, t266, t280, t281, t282, t283, t284, t285);
   g51 := t284;
   g52 := t285;
   t287 := Int64($3FECCCCCCCCCCCCD);
@@ -5570,7 +5564,7 @@ begin
   t292 := Int64($BFD62D0E56041894);
   t293 := Int64($BFF2666666666666);
   t294 := Int64($0000000000000000);
-  f12(t292, t293, t294, t284, t291, t297, t298, t299, t300, t301, t302, t303, t304, t305, t306, t307, t308, t309, t310, t311, t312, t313, t314, t315, t316, t317, t318, t319, t320, t321, t322, t323);
+  f11(t292, t293, t294, t284, t291, t297, t298, t299, t300, t301, t302, t303, t304, t305, t306, t307, t308, t309, t310, t311, t312, t313, t314, t315, t316, t317, t318, t319, t320, t321, t322, t323);
   g55 := t303;
   g56 := t304;
   g57 := t305;
@@ -5587,7 +5581,7 @@ begin
   t334 := Int64($3FE676C8B4395810);
   t335 := Int64($3FCC28F5C28F5C29);
   t337 := Int64($3FD70A3D70A3D70A);
-  f7(t324, t325, t326, t327, t328, t329, t330, t331, t332, t333, t334, t335, t304, t337, t338, t339, t340);
+  f6(t324, t325, t326, t327, t328, t329, t330, t331, t332, t333, t334, t335, t304, t337, t338, t339, t340);
   g58 := t338;
   g59 := t339;
   g60 := t340;
@@ -5607,7 +5601,7 @@ begin
   t357 := Int64($3FD7AE147AE147AE);
   if Less_f64(t355, t357) then begin
   end else begin
-    t358 := Int64($000000000000000C);
+    t358 := Int64($000000000000000A);
     Diagnostic_text('kava: ensure failed (line 59, column 1): ');
     Diagnostic_string(t358);
     Diagnostic_text(#10);
@@ -5649,7 +5643,7 @@ begin
     t384 := Int64($3FB5810624DD2F1B);
     t385 := Int64($3FE676C8B4395810);
     t387 := Int64($0000000000000000);
-    f9(t375, t376, t377, t378, t379, t380, t381, t382, t383, t384, t385, t374, t387, t388, t389, t390);
+    f8(t375, t376, t377, t378, t379, t380, t381, t382, t383, t384, t385, t374, t387, t388, t389, t390);
     g68 := t388;
     g69 := t389;
     g70 := t390;
@@ -5657,13 +5651,13 @@ begin
     t392 := g62;
     t393 := Int64($0000000000000000);
     t397 := Int64($0000000000000001);
-    f13(t391, t392, t393, t388, t389, t390, t397, t398, t399);
+    f12(t391, t392, t393, t388, t389, t390, t397, t398, t399);
     g71 := t398;
     g72 := t399;
     t400 := Int64($BFD62D0E56041894);
     t401 := g62;
     t402 := Int64($0000000000000000);
-    f12(t400, t401, t402, t398, t399, t405, t406, t407, t408, t409, t410, t411, t412, t413, t414, t415, t416, t417, t418, t419, t420, t421, t422, t423, t424, t425, t426, t427, t428, t429, t430, t431);
+    f11(t400, t401, t402, t398, t399, t405, t406, t407, t408, t409, t410, t411, t412, t413, t414, t415, t416, t417, t418, t419, t420, t421, t422, t423, t424, t425, t426, t427, t428, t429, t430, t431);
     g73 := t405;
     g74 := t406;
     g75 := t407;
@@ -5699,8 +5693,8 @@ begin
     t467 := g68;
     t468 := g69;
     t469 := g70;
-    f15(t405, t406, t407, t408, t409, t410, t411, t412, t413, t414, t415, t416, t417, t418, t419, t420, t421, t422, t423, t424, t425, t426, t427, t428, t429, t430, t431, t467, t468, t469, t470, t471, t472);
-    f17(t417, t418, t419, t435, t436, t437, t438, t439, t470, t471, t472, t473, t474, t475);
+    f14(t405, t406, t407, t408, t409, t410, t411, t412, t413, t414, t415, t416, t417, t418, t419, t420, t421, t422, t423, t424, t425, t426, t427, t428, t429, t430, t431, t467, t468, t469, t470, t471, t472);
+    f16(t417, t418, t419, t435, t436, t437, t438, t439, t470, t471, t472, t473, t474, t475);
     g100 := t473;
     g101 := t474;
     g102 := t475;
@@ -5710,7 +5704,7 @@ begin
     t482 := g68;
     t483 := g69;
     t484 := g70;
-    f16(t476, t477, t478, t473, t474, t475, t482, t483, t484);
+    f15(t476, t477, t478, t473, t474, t475, t482, t483, t484);
     t485 := g65;
     t486 := Int64($0000000000000001);
     t487 := Add_i64(t485, t486, 'kava: i64 overflow'#10, 1);
@@ -5729,7 +5723,7 @@ begin
   t498 := Int64($3FE676C8B4395810);
   t499 := Int64($3FECCCCCCCCCCCCD);
   t500 := Int64($0000000000000000);
-  f9(t488, t489, t490, t491, t492, t493, t494, t495, t496, t497, t498, t499, t500, t501, t502, t503);
+  f8(t488, t489, t490, t491, t492, t493, t494, t495, t496, t497, t498, t499, t500, t501, t502, t503);
   g103 := t501;
   g104 := t502;
   g105 := t503;
@@ -5745,7 +5739,7 @@ begin
   t513 := Int64($3FB5810624DD2F1B);
   t514 := Int64($3FE676C8B4395810);
   t515 := Int64($3FECCCCCCCCCCCCD);
-  f10(t504, t505, t506, t507, t508, t509, t510, t511, t512, t513, t514, t515, t516, t517, t518);
+  f9(t504, t505, t506, t507, t508, t509, t510, t511, t512, t513, t514, t515, t516, t517, t518);
   g106 := t516;
   g107 := t517;
   g108 := t518;
@@ -5770,7 +5764,7 @@ begin
     t531 := g106;
     t532 := g107;
     t533 := g108;
-    f6(t528, t529, t530, t531, t532, t533, t527, t535, t536, t537);
+    f17(t528, t529, t530, t531, t532, t533, t527, t535, t536, t537);
     t538 := Int64($0000000000000000);
     t539 := Int64($3FD0000000000000);
     t540 := Int64($400921FB54442D18);
@@ -5789,13 +5783,13 @@ begin
     t550 := g62;
     t551 := Int64($0000000000000000);
     t555 := Int64($0000000000000001);
-    f13(t549, t550, t551, t546, t547, t548, t555, t556, t557);
+    f12(t549, t550, t551, t546, t547, t548, t555, t556, t557);
     g115 := t556;
     g116 := t557;
     t558 := Int64($BFD62D0E56041894);
     t559 := g62;
     t560 := Int64($0000000000000000);
-    f12(t558, t559, t560, t556, t557, t563, t564, t565, t566, t567, t568, t569, t570, t571, t572, t573, t574, t575, t576, t577, t578, t579, t580, t581, t582, t583, t584, t585, t586, t587, t588, t589);
+    f11(t558, t559, t560, t556, t557, t563, t564, t565, t566, t567, t568, t569, t570, t571, t572, t573, t574, t575, t576, t577, t578, t579, t580, t581, t582, t583, t584, t585, t586, t587, t588, t589);
     g117 := t563;
     g118 := t564;
     g119 := t565;
@@ -5831,8 +5825,8 @@ begin
     t625 := g112;
     t626 := g113;
     t627 := g114;
-    f15(t563, t564, t565, t566, t567, t568, t569, t570, t571, t572, t573, t574, t575, t576, t577, t578, t579, t580, t581, t582, t583, t584, t585, t586, t587, t588, t589, t625, t626, t627, t628, t629, t630);
-    f17(t575, t576, t577, t593, t594, t595, t596, t597, t628, t629, t630, t631, t632, t633);
+    f14(t563, t564, t565, t566, t567, t568, t569, t570, t571, t572, t573, t574, t575, t576, t577, t578, t579, t580, t581, t582, t583, t584, t585, t586, t587, t588, t589, t625, t626, t627, t628, t629, t630);
+    f16(t575, t576, t577, t593, t594, t595, t596, t597, t628, t629, t630, t631, t632, t633);
     g144 := t631;
     g145 := t632;
     g146 := t633;
@@ -5842,7 +5836,7 @@ begin
     t640 := g112;
     t641 := g113;
     t642 := g114;
-    f16(t634, t635, t636, t631, t632, t633, t640, t641, t642);
+    f15(t634, t635, t636, t631, t632, t633, t640, t641, t642);
     t643 := g113;
     t644 := g109;
     if Greater_f64(t643, t644) then begin
@@ -5863,7 +5857,7 @@ begin
   t654 := Add_f64(t652, t653);
   if Greater_f64(t649, t654) then begin
   end else begin
-    t655 := Int64($000000000000000D);
+    t655 := Int64($000000000000000B);
     Diagnostic_text('kava: ensure failed (line 93, column 1): ');
     Diagnostic_string(t655);
     Diagnostic_text(#10);
@@ -5898,7 +5892,7 @@ begin
     t677 := Int64($3FA47AE147AE147B);
     t678 := Int64($3FB5810624DD2F1B);
     t679 := Int64($3FE676C8B4395810);
-    f10(t669, t670, t671, t672, t673, t674, t675, t676, t677, t678, t679, t668, t681, t682, t683);
+    f9(t669, t670, t671, t672, t673, t674, t675, t676, t677, t678, t679, t668, t681, t682, t683);
     g150 := t681;
     g151 := t682;
     g152 := t683;
@@ -5906,13 +5900,13 @@ begin
     t685 := g62;
     t686 := Int64($0000000000000000);
     t690 := Int64($0000000000000001);
-    f13(t684, t685, t686, t681, t682, t683, t690, t691, t692);
+    f12(t684, t685, t686, t681, t682, t683, t690, t691, t692);
     g153 := t691;
     g154 := t692;
     t693 := Int64($BFD62D0E56041894);
     t694 := g62;
     t695 := Int64($0000000000000000);
-    f12(t693, t694, t695, t691, t692, t698, t699, t700, t701, t702, t703, t704, t705, t706, t707, t708, t709, t710, t711, t712, t713, t714, t715, t716, t717, t718, t719, t720, t721, t722, t723, t724);
+    f11(t693, t694, t695, t691, t692, t698, t699, t700, t701, t702, t703, t704, t705, t706, t707, t708, t709, t710, t711, t712, t713, t714, t715, t716, t717, t718, t719, t720, t721, t722, t723, t724);
     g155 := t698;
     g156 := t699;
     g157 := t700;
@@ -5948,8 +5942,8 @@ begin
     t760 := g150;
     t761 := g151;
     t762 := g152;
-    f15(t698, t699, t700, t701, t702, t703, t704, t705, t706, t707, t708, t709, t710, t711, t712, t713, t714, t715, t716, t717, t718, t719, t720, t721, t722, t723, t724, t760, t761, t762, t763, t764, t765);
-    f17(t710, t711, t712, t728, t729, t730, t731, t732, t763, t764, t765, t766, t767, t768);
+    f14(t698, t699, t700, t701, t702, t703, t704, t705, t706, t707, t708, t709, t710, t711, t712, t713, t714, t715, t716, t717, t718, t719, t720, t721, t722, t723, t724, t760, t761, t762, t763, t764, t765);
+    f16(t710, t711, t712, t728, t729, t730, t731, t732, t763, t764, t765, t766, t767, t768);
     g182 := t766;
     g183 := t767;
     g184 := t768;
@@ -5959,7 +5953,7 @@ begin
     t775 := g150;
     t776 := g151;
     t777 := g152;
-    f16(t769, t770, t771, t766, t767, t768, t775, t776, t777);
+    f15(t769, t770, t771, t766, t767, t768, t775, t776, t777);
     t778 := g153;
     t779 := g63;
     if Less_f64(t778, t779) then begin
@@ -5983,13 +5977,13 @@ begin
   t788 := Int64($3FEB74BC6A7EF9DC);
   if Less_f64(t787, t788) then begin
   end else begin
-    t789 := Int64($000000000000000E);
+    t789 := Int64($000000000000000C);
     Diagnostic_text('kava: ensure failed (line 111, column 1): ');
     Diagnostic_string(t789);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t790 := Int64($000000000000000F);
+  t790 := Int64($000000000000000D);
   t791 := g5;
   t792 := Int64($408F400000000000);
   t793 := Multiply_f64(t791, t792);
@@ -5997,7 +5991,7 @@ begin
   t795 := To_string_signed(t794, 'kava: out of memory'#10, 1);
   t796 := Concat_string(t790, t795, 'kava: out of memory'#10, 1);
   Print_string_newline(t796);
-  t797 := Int64($0000000000000010);
+  t797 := Int64($000000000000000E);
   t798 := g7;
   t799 := Int64($408F400000000000);
   t800 := Multiply_f64(t798, t799);
@@ -6005,7 +5999,7 @@ begin
   t802 := To_string_signed(t801, 'kava: out of memory'#10, 1);
   t803 := Concat_string(t797, t802, 'kava: out of memory'#10, 1);
   Print_string_newline(t803);
-  t804 := Int64($0000000000000011);
+  t804 := Int64($000000000000000F);
   t805 := g8;
   t806 := Int64($408F400000000000);
   t807 := Multiply_f64(t805, t806);
@@ -6013,7 +6007,7 @@ begin
   t809 := To_string_signed(t808, 'kava: out of memory'#10, 1);
   t810 := Concat_string(t804, t809, 'kava: out of memory'#10, 1);
   Print_string_newline(t810);
-  t811 := Int64($0000000000000012);
+  t811 := Int64($0000000000000010);
   t812 := g61;
   t813 := Int64($408F400000000000);
   t814 := Multiply_f64(t812, t813);
@@ -6021,7 +6015,7 @@ begin
   t816 := To_string_signed(t815, 'kava: out of memory'#10, 1);
   t817 := Concat_string(t811, t816, 'kava: out of memory'#10, 1);
   Print_string_newline(t817);
-  t818 := Int64($0000000000000013);
+  t818 := Int64($0000000000000011);
   t819 := g109;
   t820 := Int64($408F400000000000);
   t821 := Multiply_f64(t819, t820);
@@ -6029,7 +6023,7 @@ begin
   t823 := To_string_signed(t822, 'kava: out of memory'#10, 1);
   t824 := Concat_string(t818, t823, 'kava: out of memory'#10, 1);
   Print_string_newline(t824);
-  t825 := Int64($0000000000000014);
+  t825 := Int64($0000000000000012);
   t826 := g63;
   t827 := Int64($408F400000000000);
   t828 := Multiply_f64(t826, t827);
@@ -6037,7 +6031,7 @@ begin
   t830 := To_string_signed(t829, 'kava: out of memory'#10, 1);
   t831 := Concat_string(t825, t830, 'kava: out of memory'#10, 1);
   Print_string_newline(t831);
-  t832 := Int64($0000000000000015);
+  t832 := Int64($0000000000000013);
   t833 := g64;
   t834 := Int64($408F400000000000);
   t835 := Multiply_f64(t833, t834);

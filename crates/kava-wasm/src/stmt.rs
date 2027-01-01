@@ -10,9 +10,8 @@ use kava_vocab::{
 
 use crate::arith::{compare_opcode, emit_binary, BinaryOp};
 use crate::io::{
-    emit_draw_background, emit_draw_circle, emit_draw_fill, emit_draw_frame, emit_draw_line,
-    emit_draw_polygon, emit_draw_stroke, emit_expect, emit_fail, emit_print_value, emit_write_bin,
-    emit_write_flush, ExpectArgs,
+    emit_draw_line, emit_expect, emit_fail, emit_print_value, emit_write_bin, emit_write_flush,
+    ExpectArgs,
 };
 use crate::leb::{
     call, f64_const, global_get, global_set, i32_const, i32_store, i64_const, leb_u32, local_get,
@@ -109,11 +108,6 @@ pub(crate) struct EmitCtx<'a> {
     pub(crate) expect_mids: [(u32, u32); 6],
     pub(crate) newline: (u32, u32),
     pub(crate) line_prefix: (u32, u32),
-    pub(crate) background_prefix: (u32, u32),
-    pub(crate) stroke_prefix: (u32, u32),
-    pub(crate) fill_prefix: (u32, u32),
-    pub(crate) circle_prefix: (u32, u32),
-    pub(crate) frame_prefix: (u32, u32),
     pub(crate) space: (u32, u32),
     pub(crate) flush_on_return: bool,
 }
@@ -947,12 +941,6 @@ fn emit_stmts_with(
                 emit_print_value(code, *fmt, ctx.val_loc(*value), 1, *newline, ctx);
             }
             Stmt::Line { x1, y1, x2, y2 } => emit_draw_line(code, [*x1, *y1, *x2, *y2], ctx),
-            Stmt::Background { color } => emit_draw_background(code, *color, ctx),
-            Stmt::Stroke { color, width } => emit_draw_stroke(code, *color, *width, ctx),
-            Stmt::Fill { color } => emit_draw_fill(code, *color, ctx),
-            Stmt::Circle { cx, cy, r } => emit_draw_circle(code, [*cx, *cy, *r], ctx),
-            Stmt::Polygon { xs, ys } => emit_draw_polygon(code, *xs, *ys, ctx),
-            Stmt::Frame { ms } => emit_draw_frame(code, *ms, ctx),
             Stmt::WriteBin { kind, value } => emit_write_bin(code, *kind, *value, ctx),
             Stmt::WriteFlush => emit_write_flush(code),
         }

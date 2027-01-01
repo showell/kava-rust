@@ -105,12 +105,6 @@ fn collect_escaping_handles_in_stmts(
             | Stmt::Continue
             | Stmt::Print { .. }
             | Stmt::Line { .. }
-            | Stmt::Background { .. }
-            | Stmt::Stroke { .. }
-            | Stmt::Fill { .. }
-            | Stmt::Circle { .. }
-            | Stmt::Polygon { .. }
-            | Stmt::Frame { .. }
         | Stmt::WriteBin { .. }
         | Stmt::WriteFlush => {}
         }
@@ -176,12 +170,6 @@ fn analyze_global_arrays(
             | Stmt::CallMulti { .. }
             | Stmt::Print { .. }
             | Stmt::Line { .. }
-            | Stmt::Background { .. }
-            | Stmt::Stroke { .. }
-            | Stmt::Fill { .. }
-            | Stmt::Circle { .. }
-            | Stmt::Polygon { .. }
-            | Stmt::Frame { .. }
         | Stmt::WriteBin { .. }
         | Stmt::WriteFlush => {}
         }
@@ -277,12 +265,6 @@ fn collect_mutations(stmts: &[Stmt], out: &mut Mutations) {
         | Stmt::Continue
         | Stmt::Print { .. }
         | Stmt::Line { .. }
-        | Stmt::Background { .. }
-        | Stmt::Stroke { .. }
-        | Stmt::Fill { .. }
-        | Stmt::Circle { .. }
-        | Stmt::Polygon { .. }
-        | Stmt::Frame { .. }
         | Stmt::WriteBin { .. }
         | Stmt::WriteFlush => {}
     });
@@ -729,25 +711,6 @@ impl BlockSimplifier<'_> {
                     x2: resolve(self.aliases, x2),
                     y2: resolve(self.aliases, y2),
                 }),
-                Stmt::Background { color } => out.push(Stmt::Background {
-                    color: resolve(self.aliases, color),
-                }),
-                Stmt::Stroke { color, width } => out.push(Stmt::Stroke {
-                    color: resolve(self.aliases, color),
-                    width: resolve(self.aliases, width),
-                }),
-                Stmt::Fill { color } => out.push(Stmt::Fill {
-                    color: resolve(self.aliases, color),
-                }),
-                Stmt::Circle { cx, cy, r } => out.push(Stmt::Circle {
-                    cx: resolve(self.aliases, cx),
-                    cy: resolve(self.aliases, cy),
-                    r: resolve(self.aliases, r),
-                }),
-                Stmt::Polygon { xs, ys } => out.push(Stmt::Polygon { xs, ys }),
-                Stmt::Frame { ms } => out.push(Stmt::Frame {
-                    ms: resolve(self.aliases, ms),
-                }),
                 Stmt::WriteBin { kind, value } => out.push(Stmt::WriteBin {
                     kind,
                     value: resolve(self.aliases, value),
@@ -770,13 +733,6 @@ fn collect_read_globals(stmts: &[Stmt], reads: &mut BTreeSet<ArrayGlobalId>) {
         ) = stmt
         {
             reads.insert(*g);
-        } else if let Stmt::Polygon { xs, ys } = stmt {
-            if let ArrayRef::Global(g) = xs {
-                reads.insert(*g);
-            }
-            if let ArrayRef::Global(g) = ys {
-                reads.insert(*g);
-            }
         }
     });
 }
@@ -825,12 +781,6 @@ fn drop_write_only_sets(stmts: &mut Vec<Stmt>, readable: &BTreeSet<ArrayGlobalId
         | Stmt::CallMulti { .. }
         | Stmt::Print { .. }
         | Stmt::Line { .. }
-        | Stmt::Background { .. }
-        | Stmt::Stroke { .. }
-        | Stmt::Fill { .. }
-        | Stmt::Circle { .. }
-        | Stmt::Polygon { .. }
-        | Stmt::Frame { .. }
         | Stmt::WriteBin { .. }
         | Stmt::WriteFlush => true,
     });

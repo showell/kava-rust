@@ -97,12 +97,6 @@ fn detect_for_range_bound(
             | Stmt::CallMulti { .. }
             | Stmt::Print { .. }
             | Stmt::Line { .. }
-            | Stmt::Background { .. }
-            | Stmt::Stroke { .. }
-            | Stmt::Fill { .. }
-            | Stmt::Circle { .. }
-            | Stmt::Polygon { .. }
-            | Stmt::Frame { .. }
             | Stmt::WriteBin { .. }
             | Stmt::WriteFlush => {}
         }
@@ -198,12 +192,6 @@ fn detect_for_range_bound(
             | Stmt::CallMulti { .. }
             | Stmt::Print { .. }
             | Stmt::Line { .. }
-            | Stmt::Background { .. }
-            | Stmt::Stroke { .. }
-            | Stmt::Fill { .. }
-            | Stmt::Circle { .. }
-            | Stmt::Polygon { .. }
-            | Stmt::Frame { .. }
             | Stmt::WriteBin { .. }
             | Stmt::WriteFlush => {}
         }
@@ -534,12 +522,6 @@ fn analyze_stmts(
             | Stmt::Continue
             | Stmt::Print { .. }
             | Stmt::Line { .. }
-            | Stmt::Background { .. }
-            | Stmt::Stroke { .. }
-            | Stmt::Fill { .. }
-            | Stmt::Circle { .. }
-            | Stmt::Polygon { .. }
-            | Stmt::Frame { .. }
             | Stmt::WriteBin { .. }
             | Stmt::WriteFlush => {}
         }

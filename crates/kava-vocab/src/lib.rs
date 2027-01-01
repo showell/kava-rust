@@ -129,14 +129,8 @@ impl BinWriteKind {
     }
 }
 
-/// Prefixes emitted by canvas drawing builtins across every backend.
+/// Prefix emitted by `line(x1, y1, x2, y2)` across every backend.
 pub const LINE_PREFIX: &str = "line ";
-pub const BACKGROUND_PREFIX: &str = "background ";
-pub const STROKE_PREFIX: &str = "stroke ";
-pub const FILL_PREFIX: &str = "fill ";
-pub const CIRCLE_PREFIX: &str = "circle ";
-pub const POLYGON_PREFIX: &str = "polygon";
-pub const FRAME_PREFIX: &str = "frame ";
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum IntegerType {

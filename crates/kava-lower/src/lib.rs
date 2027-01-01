@@ -580,34 +580,6 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
                 let y2 = lower_val(y2, ctx, out);
                 out.push(Stmt::Line { x1, y1, x2, y2 });
             }
-            CheckedStmt::Background { color } => {
-                let color = lower_val(color, ctx, out);
-                out.push(Stmt::Background { color });
-            }
-            CheckedStmt::Stroke { color, width } => {
-                let color = lower_val(color, ctx, out);
-                let width = lower_val(width, ctx, out);
-                out.push(Stmt::Stroke { color, width });
-            }
-            CheckedStmt::Fill { color } => {
-                let color = lower_val(color, ctx, out);
-                out.push(Stmt::Fill { color });
-            }
-            CheckedStmt::Circle { cx, cy, r } => {
-                let cx = lower_val(cx, ctx, out);
-                let cy = lower_val(cy, ctx, out);
-                let r = lower_val(r, ctx, out);
-                out.push(Stmt::Circle { cx, cy, r });
-            }
-            CheckedStmt::Polygon { xs, ys } => {
-                let xs = ctx.tables.array_slots(*xs)[0];
-                let ys = ctx.tables.array_slots(*ys)[0];
-                out.push(Stmt::Polygon { xs, ys });
-            }
-            CheckedStmt::Frame { ms } => {
-                let ms = lower_val(ms, ctx, out);
-                out.push(Stmt::Frame { ms });
-            }
             CheckedStmt::WriteBin { kind, value } => {
                 let value = lower_val(value, ctx, out);
                 out.push(Stmt::WriteBin { kind: *kind, value });

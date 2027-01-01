@@ -619,12 +619,6 @@ impl ExprBuiltin {
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub(crate) enum StmtBuiltin {
     Line,
-    Background,
-    Stroke,
-    Fill,
-    Circle,
-    Polygon,
-    Frame,
     WriteBin(kava_vocab::BinWriteKind),
     WriteFlush,
     Fail,
@@ -634,12 +628,6 @@ impl StmtBuiltin {
     pub(crate) fn from_name(name: &str) -> Option<Self> {
         match name {
             "line" => Some(StmtBuiltin::Line),
-            "background" => Some(StmtBuiltin::Background),
-            "stroke" => Some(StmtBuiltin::Stroke),
-            "fill" => Some(StmtBuiltin::Fill),
-            "circle" => Some(StmtBuiltin::Circle),
-            "polygon" => Some(StmtBuiltin::Polygon),
-            "show_frame" => Some(StmtBuiltin::Frame),
             "write_u8" => Some(StmtBuiltin::WriteBin(kava_vocab::BinWriteKind::U8)),
             "write_u32" => Some(StmtBuiltin::WriteBin(kava_vocab::BinWriteKind::U32)),
             "write_f32" => Some(StmtBuiltin::WriteBin(kava_vocab::BinWriteKind::F32)),

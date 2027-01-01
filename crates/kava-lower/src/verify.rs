@@ -450,22 +450,6 @@ impl Scope<'_> {
                         self.check_val(*v, in_scope)?;
                     }
                 }
-                Stmt::Background { color } => self.check_val(*color, in_scope)?,
-                Stmt::Stroke { color, width } => {
-                    self.check_val(*color, in_scope)?;
-                    self.check_val(*width, in_scope)?;
-                }
-                Stmt::Fill { color } => self.check_val(*color, in_scope)?,
-                Stmt::Circle { cx, cy, r } => {
-                    for &v in [cx, cy, r].iter() {
-                        self.check_val(*v, in_scope)?;
-                    }
-                }
-                Stmt::Polygon { xs, ys } => {
-                    self.check_array(*xs)?;
-                    self.check_array(*ys)?;
-                }
-                Stmt::Frame { ms } => self.check_val(*ms, in_scope)?,
                 Stmt::WriteBin { kind, value } => {
                     self.check_val(*value, in_scope)?;
                     let ty = self.value_types[value.index()];
@@ -559,12 +543,6 @@ fn mut_op_info(stmt: &Stmt) -> Option<(MutKind, ArrayRef, Option<BoundsCheck>)> 
         | Stmt::CallMulti { .. }
         | Stmt::Print { .. }
         | Stmt::Line { .. }
-        | Stmt::Background { .. }
-        | Stmt::Stroke { .. }
-        | Stmt::Fill { .. }
-        | Stmt::Circle { .. }
-        | Stmt::Polygon { .. }
-        | Stmt::Frame { .. }
         | Stmt::WriteBin { .. }
         | Stmt::WriteFlush => None,
     }
@@ -754,12 +732,6 @@ fn check_lockstep_stmts(
             | Stmt::Continue
             | Stmt::Print { .. }
             | Stmt::Line { .. }
-            | Stmt::Background { .. }
-            | Stmt::Stroke { .. }
-            | Stmt::Fill { .. }
-            | Stmt::Circle { .. }
-            | Stmt::Polygon { .. }
-            | Stmt::Frame { .. }
             | Stmt::WriteBin { .. }
             | Stmt::WriteFlush => {}
         }

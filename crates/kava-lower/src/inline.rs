@@ -27,12 +27,6 @@ fn is_straight_line_leaf(stmts: &[Stmt]) -> bool {
         | Stmt::CallMulti { .. }
         | Stmt::Print { .. }
         | Stmt::Line { .. }
-        | Stmt::Background { .. }
-        | Stmt::Stroke { .. }
-        | Stmt::Fill { .. }
-        | Stmt::Circle { .. }
-        | Stmt::Polygon { .. }
-        | Stmt::Frame { .. }
         | Stmt::WriteBin { .. }
         | Stmt::WriteFlush => ok = false,
         Stmt::Def(_, _)
@@ -92,12 +86,6 @@ pub(crate) fn stmt_nesting_depth(stmts: &[Stmt]) -> usize {
             | Stmt::CallMulti { .. }
             | Stmt::Print { .. }
             | Stmt::Line { .. }
-            | Stmt::Background { .. }
-            | Stmt::Stroke { .. }
-            | Stmt::Fill { .. }
-            | Stmt::Circle { .. }
-            | Stmt::Polygon { .. }
-            | Stmt::Frame { .. }
         | Stmt::WriteBin { .. }
         | Stmt::WriteFlush => 0,
         };
@@ -175,12 +163,6 @@ pub(crate) fn inlined_branch_return_depth(stmts: &[Stmt]) -> usize {
             | Stmt::CallMulti { .. }
             | Stmt::Print { .. }
             | Stmt::Line { .. }
-            | Stmt::Background { .. }
-            | Stmt::Stroke { .. }
-            | Stmt::Fill { .. }
-            | Stmt::Circle { .. }
-            | Stmt::Polygon { .. }
-            | Stmt::Frame { .. }
         | Stmt::WriteBin { .. }
         | Stmt::WriteFlush => {}
         }
@@ -212,12 +194,6 @@ fn collect_calls(stmts: &[Stmt], out: &mut BTreeSet<FuncId>) {
         | Stmt::Continue
         | Stmt::Print { .. }
         | Stmt::Line { .. }
-        | Stmt::Background { .. }
-        | Stmt::Stroke { .. }
-        | Stmt::Fill { .. }
-        | Stmt::Circle { .. }
-        | Stmt::Polygon { .. }
-        | Stmt::Frame { .. }
         | Stmt::WriteBin { .. }
         | Stmt::WriteFlush => {}
     });
@@ -252,12 +228,6 @@ fn always_returns_in_block(stmts: &[Stmt]) -> bool {
             | Stmt::CallMulti { .. }
             | Stmt::Print { .. }
             | Stmt::Line { .. }
-            | Stmt::Background { .. }
-            | Stmt::Stroke { .. }
-            | Stmt::Fill { .. }
-            | Stmt::Circle { .. }
-            | Stmt::Polygon { .. }
-            | Stmt::Frame { .. }
         | Stmt::WriteBin { .. }
         | Stmt::WriteFlush => {}
         }
@@ -338,12 +308,6 @@ pub(crate) fn can_inline_branch_returns(stmts: &[Stmt], expected_ret_len: usize)
             | Stmt::CallMulti { .. }
             | Stmt::Print { .. }
             | Stmt::Line { .. }
-            | Stmt::Background { .. }
-            | Stmt::Stroke { .. }
-            | Stmt::Fill { .. }
-            | Stmt::Circle { .. }
-            | Stmt::Polygon { .. }
-            | Stmt::Frame { .. }
         | Stmt::WriteBin { .. }
         | Stmt::WriteFlush => {}
         }
@@ -784,12 +748,6 @@ pub(crate) fn inline_small_funcs(program: &mut LowerProgram) {
             | Stmt::Continue
             | Stmt::Print { .. }
             | Stmt::Line { .. }
-            | Stmt::Background { .. }
-            | Stmt::Stroke { .. }
-            | Stmt::Fill { .. }
-            | Stmt::Circle { .. }
-            | Stmt::Polygon { .. }
-            | Stmt::Frame { .. }
         | Stmt::WriteBin { .. }
         | Stmt::WriteFlush
             | Stmt::Fail { .. } => {}

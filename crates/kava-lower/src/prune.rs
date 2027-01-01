@@ -27,12 +27,6 @@ fn collect_calls_into(stmts: &[Stmt], out: &mut Vec<FuncId>) {
         | Stmt::Continue
         | Stmt::Print { .. }
         | Stmt::Line { .. }
-        | Stmt::Background { .. }
-        | Stmt::Stroke { .. }
-        | Stmt::Fill { .. }
-        | Stmt::Circle { .. }
-        | Stmt::Polygon { .. }
-        | Stmt::Frame { .. }
         | Stmt::WriteBin { .. }
         | Stmt::WriteFlush => {}
     });
@@ -83,12 +77,6 @@ fn remap_func_ids(stmts: &mut [Stmt], remap: &PrimaryMap<FuncId, Option<FuncId>>
             | Stmt::Continue
             | Stmt::Print { .. }
             | Stmt::Line { .. }
-            | Stmt::Background { .. }
-            | Stmt::Stroke { .. }
-            | Stmt::Fill { .. }
-            | Stmt::Circle { .. }
-            | Stmt::Polygon { .. }
-            | Stmt::Frame { .. }
             | Stmt::WriteBin { .. }
             | Stmt::WriteFlush => {}
         }
@@ -234,12 +222,6 @@ fn rewrite_and_drop_dead_globals(
         | Stmt::CallMulti { .. }
         | Stmt::Print { .. }
         | Stmt::Line { .. }
-        | Stmt::Background { .. }
-        | Stmt::Stroke { .. }
-        | Stmt::Fill { .. }
-        | Stmt::Circle { .. }
-        | Stmt::Polygon { .. }
-        | Stmt::Frame { .. }
         | Stmt::WriteBin { .. }
         | Stmt::WriteFlush => true,
     });
@@ -364,21 +346,6 @@ fn collect_used_values(stmts: &[Stmt], used: &mut PrimaryMap<ValueId, bool>) {
             *used.get_mut(*x2) = true;
             *used.get_mut(*y2) = true;
         }
-        Stmt::Background { color } | Stmt::Fill { color } => {
-            *used.get_mut(*color) = true;
-        }
-        Stmt::Stroke { color, width } => {
-            *used.get_mut(*color) = true;
-            *used.get_mut(*width) = true;
-        }
-        Stmt::Circle { cx, cy, r } => {
-            *used.get_mut(*cx) = true;
-            *used.get_mut(*cy) = true;
-            *used.get_mut(*r) = true;
-        }
-        Stmt::Frame { ms } => {
-            *used.get_mut(*ms) = true;
-        }
         Stmt::WriteBin { value, .. } => {
             *used.get_mut(*value) = true;
         }
@@ -386,7 +353,6 @@ fn collect_used_values(stmts: &[Stmt], used: &mut PrimaryMap<ValueId, bool>) {
         | Stmt::ArrayClear { .. }
         | Stmt::Break
         | Stmt::Continue
-        | Stmt::Polygon { .. }
         | Stmt::WriteFlush => {}
     });
 }
@@ -452,12 +418,6 @@ fn drop_dead_pure_defs(stmts: &mut Vec<Stmt>, used: &PrimaryMap<ValueId, bool>) 
         | Stmt::CallMulti { .. }
         | Stmt::Print { .. }
         | Stmt::Line { .. }
-        | Stmt::Background { .. }
-        | Stmt::Stroke { .. }
-        | Stmt::Fill { .. }
-        | Stmt::Circle { .. }
-        | Stmt::Polygon { .. }
-        | Stmt::Frame { .. }
         | Stmt::WriteBin { .. }
         | Stmt::WriteFlush => true,
     });
@@ -488,12 +448,6 @@ fn collect_defined_values(stmts: &[Stmt], live: &mut PrimaryMap<ValueId, bool>) 
         | Stmt::CallVoid { .. }
         | Stmt::Print { .. }
         | Stmt::Line { .. }
-        | Stmt::Background { .. }
-        | Stmt::Stroke { .. }
-        | Stmt::Fill { .. }
-        | Stmt::Circle { .. }
-        | Stmt::Polygon { .. }
-        | Stmt::Frame { .. }
         | Stmt::WriteBin { .. }
         | Stmt::WriteFlush => {}
     });
@@ -621,23 +575,11 @@ fn remap_value_ids(stmts: &mut [Stmt], remap: &PrimaryMap<ValueId, Option<ValueI
                 map_val(x2, remap);
                 map_val(y2, remap);
             }
-            Stmt::Background { color } | Stmt::Fill { color } => map_val(color, remap),
-            Stmt::Stroke { color, width } => {
-                map_val(color, remap);
-                map_val(width, remap);
-            }
-            Stmt::Circle { cx, cy, r } => {
-                map_val(cx, remap);
-                map_val(cy, remap);
-                map_val(r, remap);
-            }
-            Stmt::Frame { ms } => map_val(ms, remap),
             Stmt::WriteBin { value, .. } => map_val(value, remap),
             Stmt::ArrayPop { .. }
             | Stmt::ArrayClear { .. }
             | Stmt::Break
             | Stmt::Continue
-            | Stmt::Polygon { .. }
             | Stmt::WriteFlush => {}
         }
     }

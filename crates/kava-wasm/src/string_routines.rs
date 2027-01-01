@@ -1,12 +1,11 @@
-use kava_vocab::{Trap, HEAP_BUDGET, POLYGON_PREFIX, STRING_HEADER_BYTES};
+use kava_vocab::{Trap, HEAP_BUDGET, STRING_HEADER_BYTES};
 
 use crate::leb::{
     call, encode_func_body, global_get, global_set, i32_const, i32_store8, i64_const, leb_u32,
     local_get, local_set, VAL_I32, VAL_I64, VOID,
 };
 use crate::routines::{
-    emit_trap_call, i32_load, DIGIT_BUF_END, FN_ALLOC_BYTES, FN_ALLOC_STRING, FN_PRINT_F64,
-    FN_WRITE_BYTES, GLOBAL_HEAP_USED, LIT_NL, LIT_POLYGON, LIT_SPACE,
+    emit_trap_call, DIGIT_BUF_END, FN_ALLOC_BYTES, FN_ALLOC_STRING, GLOBAL_HEAP_USED,
 };
 
 /// Byte-wise equality of two length-prefixed strings `[len: u64][bytes...]`.
@@ -415,110 +414,4 @@ pub(crate) fn build_int_to_str() -> Vec<u8> {
     call(&mut code, FN_ALLOC_STRING);
 
     encode_func_body(&[(2, VAL_I32), (1, VAL_I64)], &code)
-}
-
-/// Emits `polygon <x0> <y0> <x1> <y1> ...\n` from two `f64[]` headers
-/// (`param 0: xs_hdr i32`, `param 1: ys_hdr i32`). Traps `IndexOutOfBounds`
-/// when `xs.length != ys.length`; silent no-op when `len < 3`.
-pub(crate) fn build_draw_polygon() -> Vec<u8> {
-    const XS_HDR: u32 = 0;
-    const YS_HDR: u32 = 1;
-    const LEN: u32 = 2;
-    const XS_PTR: u32 = 3;
-    const YS_PTR: u32 = 4;
-    const IDX: u32 = 5;
-
-    let mut code = Vec::new();
-    local_get(&mut code, XS_HDR);
-    i32_load(&mut code, 4);
-    local_set(&mut code, LEN);
-
-    local_get(&mut code, LEN);
-    local_get(&mut code, YS_HDR);
-    i32_load(&mut code, 4);
-    code.push(0x47); // i32.ne
-    code.push(0x04); // if
-    code.push(VOID);
-    emit_trap_call(&mut code, Trap::IndexOutOfBounds);
-    code.push(0x0b); // end
-
-    local_get(&mut code, LEN);
-    i32_const(&mut code, 3);
-    code.push(0x49); // i32.lt_u
-    code.push(0x04); // if
-    code.push(VOID);
-    code.push(0x0f); // return
-    code.push(0x0b); // end
-
-    i32_const(&mut code, LIT_POLYGON);
-    i32_const(
-        &mut code,
-        u32::try_from(POLYGON_PREFIX.len()).expect("polygon prefix fits u32"),
-    );
-    i32_const(&mut code, 1);
-    call(&mut code, FN_WRITE_BYTES);
-
-    local_get(&mut code, XS_HDR);
-    i32_load(&mut code, 0);
-    local_set(&mut code, XS_PTR);
-    local_get(&mut code, YS_HDR);
-    i32_load(&mut code, 0);
-    local_set(&mut code, YS_PTR);
-    i32_const(&mut code, 0);
-    local_set(&mut code, IDX);
-
-    code.push(0x03); // loop
-    code.push(VOID);
-
-    i32_const(&mut code, LIT_SPACE);
-    i32_const(&mut code, 1);
-    i32_const(&mut code, 1);
-    call(&mut code, FN_WRITE_BYTES);
-
-    local_get(&mut code, XS_PTR);
-    local_get(&mut code, IDX);
-    i32_const(&mut code, 3);
-    code.push(0x74); // i32.shl
-    code.push(0x6a); // i32.add
-    code.push(0x29); // i64.load
-    leb_u32(&mut code, 3);
-    leb_u32(&mut code, 0);
-    i32_const(&mut code, 1);
-    i32_const(&mut code, 0);
-    call(&mut code, FN_PRINT_F64);
-
-    i32_const(&mut code, LIT_SPACE);
-    i32_const(&mut code, 1);
-    i32_const(&mut code, 1);
-    call(&mut code, FN_WRITE_BYTES);
-
-    local_get(&mut code, YS_PTR);
-    local_get(&mut code, IDX);
-    i32_const(&mut code, 3);
-    code.push(0x74); // i32.shl
-    code.push(0x6a); // i32.add
-    code.push(0x29); // i64.load
-    leb_u32(&mut code, 3);
-    leb_u32(&mut code, 0);
-    i32_const(&mut code, 1);
-    i32_const(&mut code, 0);
-    call(&mut code, FN_PRINT_F64);
-
-    local_get(&mut code, IDX);
-    i32_const(&mut code, 1);
-    code.push(0x6a); // i32.add
-    local_set(&mut code, IDX);
-    local_get(&mut code, IDX);
-    local_get(&mut code, LEN);
-    code.push(0x49); // i32.lt_u
-    code.push(0x0d); // br_if 0
-    leb_u32(&mut code, 0);
-    code.push(0x0b); // end loop
-
-    i32_const(&mut code, LIT_NL);
-    i32_const(&mut code, 1);
-    i32_const(&mut code, 1);
-    call(&mut code, FN_WRITE_BYTES);
-
-    encode_func_body(&[(4, VAL_I32)], &code)
 }

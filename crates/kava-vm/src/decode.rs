@@ -15,11 +15,10 @@ use crate::codec::{
     TAG_OP_CONST, TAG_OP_CONST_STRING, TAG_OP_F64_BINARY, TAG_OP_F64_NEGATE, TAG_OP_LOAD_VAR,
     TAG_OP_ROUND_TO_I64, TAG_OP_ROUND_TO_U8, TAG_OP_SQRT, TAG_OP_STRING_CONCAT, TAG_OP_STRING_LEN,
     TAG_OP_TO_F64, TAG_OP_TO_STRING, TAG_STMT_ARRAY_CLEAR, TAG_STMT_ARRAY_POP, TAG_STMT_ARRAY_PUSH,
-    TAG_STMT_ARRAY_SET, TAG_STMT_BACKGROUND, TAG_STMT_BREAK, TAG_STMT_CALL_MULTI,
-    TAG_STMT_CALL_VOID, TAG_STMT_CIRCLE, TAG_STMT_CONTINUE, TAG_STMT_DEF, TAG_STMT_EXPECT,
-    TAG_STMT_FAIL, TAG_STMT_FILL, TAG_STMT_FRAME, TAG_STMT_IF_ELSE, TAG_STMT_IF_STMT,
-    TAG_STMT_INIT_ARRAY, TAG_STMT_LINE, TAG_STMT_POLYGON, TAG_STMT_PRINT, TAG_STMT_RETURN,
-    TAG_STMT_STORE_VAR, TAG_STMT_STROKE, TAG_STMT_WHILE, TAG_STMT_WRITE_BIN, TAG_STMT_WRITE_FLUSH,
+    TAG_STMT_ARRAY_SET, TAG_STMT_BREAK, TAG_STMT_CALL_MULTI, TAG_STMT_CALL_VOID,
+    TAG_STMT_CONTINUE, TAG_STMT_DEF, TAG_STMT_EXPECT, TAG_STMT_FAIL, TAG_STMT_IF_ELSE,
+    TAG_STMT_IF_STMT, TAG_STMT_INIT_ARRAY, TAG_STMT_LINE, TAG_STMT_PRINT, TAG_STMT_RETURN,
+    TAG_STMT_STORE_VAR, TAG_STMT_WHILE, TAG_STMT_WRITE_BIN, TAG_STMT_WRITE_FLUSH,
     TAG_VAR_GLOBAL, TAG_VAR_LOCAL, VERSION,
 };
 use crate::validate::validate_program;
@@ -386,28 +385,6 @@ impl<'a> Reader<'a> {
                     y1: self.read_val(c)?,
                     x2: self.read_val(c)?,
                     y2: self.read_val(c)?,
-                },
-                TAG_STMT_BACKGROUND => Stmt::Background {
-                    color: self.read_val(c)?,
-                },
-                TAG_STMT_STROKE => Stmt::Stroke {
-                    color: self.read_val(c)?,
-                    width: self.read_val(c)?,
-                },
-                TAG_STMT_FILL => Stmt::Fill {
-                    color: self.read_val(c)?,
-                },
-                TAG_STMT_CIRCLE => Stmt::Circle {
-                    cx: self.read_val(c)?,
-                    cy: self.read_val(c)?,
-                    r: self.read_val(c)?,
-                },
-                TAG_STMT_POLYGON => Stmt::Polygon {
-                    xs: self.read_array_ref(c)?,
-                    ys: self.read_array_ref(c)?,
-                },
-                TAG_STMT_FRAME => Stmt::Frame {
-                    ms: self.read_val(c)?,
                 },
                 TAG_STMT_WRITE_BIN => Stmt::WriteBin {
                     kind: self.read_tag(kava_vocab::BinWriteKind::from_tag)?,

@@ -119,7 +119,6 @@ pub(crate) struct EmitCtx<'a> {
     pub(crate) f64_to_str: usize,
     pub(crate) alloc_label: usize,
     pub(crate) push_label: usize,
-    pub(crate) draw_polygon: usize,
     pub(crate) trap_labels: &'a [usize],
     pub(crate) data_blobs: DataBlobs,
 }

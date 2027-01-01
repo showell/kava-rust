@@ -152,7 +152,7 @@ mod tests {
             );
         }
 
-        // Importer-side diagnostics: kind mismatches, privacy, non-module index, polygon, trailing commas.
+        // Importer-side diagnostics: kind mismatches, privacy, non-module index, trailing commas.
         let tbl_mod = b"const XS: f64[] = [0.0, 1.0, 2.0,]; const _PRIV: i64[] = [7];\n";
         let check_tbl = |src: &[u8]| {
             let prog = parse::run(&kava_lex::run(src).unwrap()).unwrap();
@@ -164,7 +164,7 @@ mod tests {
                 }
             })
         };
-        assert!(check_tbl(b"import t;\npolygon(t.XS, t.XS);\nprint_line(t.XS.length);\n").is_ok());
+        assert!(check_tbl(b"import t;\nprint_line(t.XS[0]);\nprint_line(t.XS.length);\n").is_ok());
         assert!(matches!(
             check_tbl(b"import t;\nprint_line(t._PRIV.length);\n"),
             Err(Refusal::PrivateSymbol { .. })

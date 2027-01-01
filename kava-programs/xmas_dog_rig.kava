@@ -4,8 +4,6 @@
 // All 20 logged checkpoint coordinates match `actors/dog/rig.mjs` under
 // `shale-testing-tools/verify_xmas_oracles.shale` (with Kava's ties-to-even
 // `round_to_i64` rounding 290.5 -> 290 where JS `Math.round` gives 291).
-// The canvas projection/filled drawing pass is a standalone Kava demo inspired
-// by draw/dog.mjs rather than a pixel-exact port.
 
 record Vec2 {
   x: f64,
@@ -111,36 +109,6 @@ record HindLeg3 {
   p3: Vec3
 }
 
-record Camera {
-  eye: Vec3,
-  right: Vec3,
-  up: Vec3,
-  fwd: Vec3,
-  focal: f64,
-  cx: f64,
-  cy: f64
-}
-
-record ScreenCircle {
-  x: f64,
-  y: f64,
-  r: f64
-}
-
-enum DogPart {
-  FrontLeg(Leg3, string),
-  HindLeg(HindLeg3, string),
-  Tail(Vec3, Vec3, Vec3, Vec3),
-  Body(Vec3, f64, Vec3, f64, Vec3, f64, Vec3, f64),
-  Head(Vec3, Vec3, Vec3, Vec3, Vec3),
-  Ear(Vec3, Vec3, Vec3)
-}
-
-record DrawPart {
-  depth: f64,
-  part: DogPart
-}
-
 const ZERO: f64 = 0.0;
 const ONE: f64 = 1.0;
 const THREE: f64 = 3.0;
@@ -156,49 +124,7 @@ const SWING_LIFT: f64 = 0.05;
 const APART_FLARE: f64 = 0.1;
 const WAG_FREQ: f64 = 14.0;
 const WAG_AMP: f64 = 0.08;
-const EAR_PITCH: f64 = 0.3;
-const EPS: f64 = 0.0001;
-const MIN_Z: f64 = 0.2;
-const CANVAS_CX: f64 = 200.0;
-const CANVAS_CY: f64 = 215.0;
-const FOCAL: f64 = 520.0;
 const MM_SCALE: f64 = 1000.0;
-const HULL_RIM_STEPS: i64 = 16;
-const OUTLINE_M: f64 = 0.007;
-const MIN_OUTLINE_PX: f64 = 0.8;
-const LEG_R0: f64 = 0.068;
-const LEG_R1: f64 = 0.052;
-const LEG_R2: f64 = 0.044;
-const LEG_R3: f64 = 0.042;
-const TAIL_R0: f64 = 0.046;
-const TAIL_R1: f64 = 0.038;
-const TAIL_R2: f64 = 0.028;
-const TAIL_R3: f64 = 0.018;
-const SKULL_R: f64 = 0.095;
-const MUZZLE_R: f64 = 0.055;
-const NOSE_R: f64 = 0.026;
-const EYE_R: f64 = 0.024;
-const CHEST_PATCH_SCALE: f64 = 0.62;
-const PUPIL_SCALE: f64 = 0.62;
-const PUPIL_SHIFT: f64 = 0.25;
-const SHADOW_STEPS: i64 = 18;
-const SHADOW_RX: f64 = 0.36;
-const SHADOW_RZ: f64 = 0.22;
-
-const COL_FUR: string = "#c79a5b";
-const COL_FAR: string = "#a47940";
-const COL_LINE: string = "#7a5428";
-const COL_CHEST: string = "#e2c28c";
-const COL_EAR: string = "#7d5528";
-const COL_NOSE: string = "#1c1c1c";
-const COL_EYE: string = "#2a1a0c";
-
-const blob_pts: Vec2[] = [];
-const hull_lo: Vec2[] = [];
-const hull_hi: Vec2[] = [];
-const poly_x: f64[] = [];
-const poly_y: f64[] = [];
-const parts: DrawPart[] = [];
 
 function v2(x: f64, y: f64): Vec2 {
   return Vec2 { x: x, y: y };
@@ -465,434 +391,6 @@ function hind_leg_world(o: DogState, p: DogPose, side: f64, paw_lock: PawLock): 
   }
 }
 
-function v3_sub(a: Vec3, b: Vec3): Vec3 {
-  return v3(a.x - b.x, a.y - b.y, a.z - b.z);
-}
-
-function v3_dot(a: Vec3, b: Vec3): f64 {
-  return a.x * b.x + a.y * b.y + a.z * b.z;
-}
-
-function v3_cross(a: Vec3, b: Vec3): Vec3 {
-  return v3(
-    a.y * b.z - a.z * b.y,
-    a.z * b.x - a.x * b.z,
-    a.x * b.y - a.y * b.x
-  );
-}
-
-function v3_norm(a: Vec3): Vec3 {
-  const len: f64 = sqrt(v3_dot(a, a));
-  if (len < EPS) {
-    return v3(ZERO, ZERO, ONE);
-  }
-  return v3(a.x / len, a.y / len, a.z / len);
-}
-
-function make_camera(eye: Vec3, target: Vec3): Camera {
-  const fwd: Vec3 = v3_norm(v3_sub(target, eye));
-  const world_up: Vec3 = v3(ZERO, ONE, ZERO);
-  const right: Vec3 = v3_norm(v3_cross(world_up, fwd));
-  const up: Vec3 = v3_cross(fwd, right);
-  return Camera {
-    eye: eye,
-    right: right,
-    up: up,
-    fwd: fwd,
-    focal: FOCAL,
-    cx: CANVAS_CX,
-    cy: CANVAS_CY
-  };
-}
-
-function cam_depth(cam: Camera, p: Vec3): f64 {
-  return v3_dot(v3_sub(p, cam.eye), cam.fwd);
-}
-
-function px_size(cam: Camera, p: Vec3, meters: f64): f64 {
-  const z_raw: f64 = cam_depth(cam, p);
-  const z: f64 = z_raw < MIN_Z ? MIN_Z : z_raw;
-  return (meters * cam.focal) / z;
-}
-
-function project(cam: Camera, p: Vec3): Vec2 {
-  const rel: Vec3 = v3_sub(p, cam.eye);
-  const z_raw: f64 = v3_dot(rel, cam.fwd);
-  const z: f64 = z_raw < MIN_Z ? MIN_Z : z_raw;
-  const x: f64 = v3_dot(rel, cam.right);
-  const y: f64 = v3_dot(rel, cam.up);
-  return v2(cam.cx + (x / z) * cam.focal, cam.cy - (y / z) * cam.focal);
-}
-
-function screen_circle(cam: Camera, center: Vec3, radius_m: f64): ScreenCircle {
-  const q: Vec2 = project(cam, center);
-  return ScreenCircle { x: q.x, y: q.y, r: px_size(cam, center, radius_m) };
-}
-
-function cross_2d(o: Vec2, a: Vec2, b: Vec2): f64 {
-  return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-}
-
-function add_circle_rim(c: ScreenCircle): void {
-  const step: f64 = 2.0 * PI / to_f64(HULL_RIM_STEPS);
-  for (const k of range(0, HULL_RIM_STEPS)) {
-    const a: f64 = to_f64(k) * step;
-    blob_pts.push(v2(c.x + c.r * cos(a), c.y + c.r * sin(a)));
-  }
-}
-
-function sort_vec2(pts: Vec2[]): void {
-  let j: i64 = 0;
-  for (const i of range(1, pts.length)) {
-    const key: Vec2 = pts[i];
-    j = i;
-    while (j > 0) {
-      const prev: Vec2 = pts[j - 1];
-      if (prev.x < key.x or (prev.x == key.x and prev.y <= key.y)) {
-        break;
-      }
-      pts[j] = prev;
-      j = j - 1;
-    }
-    pts[j] = key;
-  }
-}
-
-// Port of xmas_card/v4/draw/shapes.mjs blob(): convex hull over circle rims.
-function paint_blob_pts(fill_col: string, line_col: string, lw: f64): void {
-  sort_vec2(blob_pts);
-  hull_lo.clear();
-  hull_hi.clear();
-  for (const i of range(0, blob_pts.length)) {
-    const q: Vec2 = blob_pts[i];
-    while (hull_lo.length >= 2) {
-      const a: Vec2 = hull_lo[hull_lo.length - 2];
-      const b: Vec2 = hull_lo[hull_lo.length - 1];
-      if (cross_2d(a, b, q) <= ZERO) {
-        hull_lo.pop();
-      } else {
-        break;
-      }
-    }
-    hull_lo.push(q);
-  }
-  let idx: i64 = blob_pts.length;
-  while (idx > 0) {
-    idx = idx - 1;
-    const q: Vec2 = blob_pts[idx];
-    while (hull_hi.length >= 2) {
-      const a: Vec2 = hull_hi[hull_hi.length - 2];
-      const b: Vec2 = hull_hi[hull_hi.length - 1];
-      if (cross_2d(a, b, q) <= ZERO) {
-        hull_hi.pop();
-      } else {
-        break;
-      }
-    }
-    hull_hi.push(q);
-  }
-  poly_x.clear();
-  poly_y.clear();
-  if (hull_lo.length > 0) {
-    for (const i of range(0, hull_lo.length - 1)) {
-      const p: Vec2 = hull_lo[i];
-      poly_x.push(p.x);
-      poly_y.push(p.y);
-    }
-  }
-  if (hull_hi.length > 0) {
-    for (const i of range(0, hull_hi.length - 1)) {
-      const p: Vec2 = hull_hi[i];
-      poly_x.push(p.x);
-      poly_y.push(p.y);
-    }
-  }
-  fill(fill_col);
-  polygon(poly_x, poly_y);
-  stroke(line_col, lw);
-  const n: i64 = poly_x.length;
-  for (const i of range(0, n)) {
-    const next: i64 = (i + 1 == n) ? 0 : i + 1;
-    line(poly_x[i], poly_y[i], poly_x[next], poly_y[next]);
-  }
-}
-
-function paint_limb3(
-  p0: Vec2,
-  p1: Vec2,
-  p2: Vec2,
-  w0: f64,
-  w1: f64,
-  w2: f64,
-  fill_col: string,
-  line_col: string,
-  lw: f64
-): void {
-  // Outline pass
-  fill(line_col);
-  circle(p0.x, p0.y, w0 * HALF + lw);
-  circle(p1.x, p1.y, w1 * HALF + lw);
-  circle(p2.x, p2.y, w2 * HALF + lw);
-  stroke(line_col, (w0 + w1) * HALF + 2.0 * lw);
-  line(p0.x, p0.y, p1.x, p1.y);
-  stroke(line_col, (w1 + w2) * HALF + 2.0 * lw);
-  line(p1.x, p1.y, p2.x, p2.y);
-  // Fill pass
-  fill(fill_col);
-  circle(p0.x, p0.y, w0 * HALF);
-  circle(p1.x, p1.y, w1 * HALF);
-  circle(p2.x, p2.y, w2 * HALF);
-  stroke(fill_col, (w0 + w1) * HALF);
-  line(p0.x, p0.y, p1.x, p1.y);
-  stroke(fill_col, (w1 + w2) * HALF);
-  line(p1.x, p1.y, p2.x, p2.y);
-}
-
-function paint_limb4(
-  p0: Vec2,
-  p1: Vec2,
-  p2: Vec2,
-  p3: Vec2,
-  w0: f64,
-  w1: f64,
-  w2: f64,
-  w3: f64,
-  fill_col: string,
-  line_col: string,
-  lw: f64
-): void {
-  // Outline pass
-  fill(line_col);
-  circle(p0.x, p0.y, w0 * HALF + lw);
-  circle(p1.x, p1.y, w1 * HALF + lw);
-  circle(p2.x, p2.y, w2 * HALF + lw);
-  circle(p3.x, p3.y, w3 * HALF + lw);
-  stroke(line_col, (w0 + w1) * HALF + 2.0 * lw);
-  line(p0.x, p0.y, p1.x, p1.y);
-  stroke(line_col, (w1 + w2) * HALF + 2.0 * lw);
-  line(p1.x, p1.y, p2.x, p2.y);
-  stroke(line_col, (w2 + w3) * HALF + 2.0 * lw);
-  line(p2.x, p2.y, p3.x, p3.y);
-  // Fill pass
-  fill(fill_col);
-  circle(p0.x, p0.y, w0 * HALF);
-  circle(p1.x, p1.y, w1 * HALF);
-  circle(p2.x, p2.y, w2 * HALF);
-  circle(p3.x, p3.y, w3 * HALF);
-  stroke(fill_col, (w0 + w1) * HALF);
-  line(p0.x, p0.y, p1.x, p1.y);
-  stroke(fill_col, (w1 + w2) * HALF);
-  line(p1.x, p1.y, p2.x, p2.y);
-  stroke(fill_col, (w2 + w3) * HALF);
-  line(p2.x, p2.y, p3.x, p3.y);
-}
-
-function paint_eye(c: ScreenCircle): void {
-  fill("#ffffff");
-  circle(c.x, c.y, c.r);
-  fill(COL_EYE);
-  circle(c.x + c.r * PUPIL_SHIFT, c.y, c.r * PUPIL_SCALE);
-}
-
-function sort_parts_back_to_front(items: DrawPart[]): void {
-  let j: i64 = 0;
-  for (const i of range(1, items.length)) {
-    const key: DrawPart = items[i];
-    j = i;
-    while (j > 0) {
-      const prev: DrawPart = items[j - 1];
-      if (prev.depth >= key.depth) {
-        break;
-      }
-      items[j] = prev;
-      j = j - 1;
-    }
-    items[j] = key;
-  }
-}
-
-function paint_ground_shadow(cam: Camera, o: DogState): void {
-  poly_x.clear();
-  poly_y.clear();
-  const step: f64 = 2.0 * PI / to_f64(SHADOW_STEPS);
-  for (const i of range(0, SHADOW_STEPS)) {
-    const a: f64 = to_f64(i) * step;
-    const p: Vec3 = body_point(o, SHADOW_RX * cos(a), ZERO, SHADOW_RZ * sin(a), SpineEnd.Hind);
-    const q: Vec2 = project(cam, p);
-    poly_x.push(q.x);
-    poly_y.push(q.y);
-  }
-  fill("rgba(15,23,42,0.12)");
-  polygon(poly_x, poly_y);
-}
-
-function draw_dog_part(cam: Camera, lw: f64, item: DrawPart): void {
-  match (item.part) {
-    DogPart.FrontLeg(leg, fill_col) => {
-      paint_limb3(
-        project(cam, leg.p0),
-        project(cam, leg.p1),
-        project(cam, leg.p2),
-        px_size(cam, leg.p0, LEG_R0),
-        px_size(cam, leg.p1, LEG_R1),
-        px_size(cam, leg.p2, LEG_R2),
-        fill_col,
-        COL_LINE,
-        lw
-      );
-    }
-    DogPart.HindLeg(leg, fill_col) => {
-      paint_limb4(
-        project(cam, leg.p0),
-        project(cam, leg.p1),
-        project(cam, leg.p2),
-        project(cam, leg.p3),
-        px_size(cam, leg.p0, LEG_R0),
-        px_size(cam, leg.p1, LEG_R1),
-        px_size(cam, leg.p2, LEG_R2),
-        px_size(cam, leg.p3, LEG_R3),
-        fill_col,
-        COL_LINE,
-        lw
-      );
-    }
-    DogPart.Tail(t0, t1, t2, t3) => {
-      paint_limb4(
-        project(cam, t0),
-        project(cam, t1),
-        project(cam, t2),
-        project(cam, t3),
-        px_size(cam, t0, TAIL_R0),
-        px_size(cam, t1, TAIL_R1),
-        px_size(cam, t2, TAIL_R2),
-        px_size(cam, t3, TAIL_R3),
-        COL_FUR,
-        COL_LINE,
-        lw
-      );
-    }
-    DogPart.Body(hip, hip_r, mid, mid_r, chest, chest_r, withers, withers_r) => {
-      blob_pts.clear();
-      add_circle_rim(screen_circle(cam, hip, hip_r));
-      add_circle_rim(screen_circle(cam, mid, mid_r));
-      add_circle_rim(screen_circle(cam, chest, chest_r));
-      add_circle_rim(screen_circle(cam, withers, withers_r));
-      paint_blob_pts(COL_FUR, COL_LINE, lw);
-      const ch_c: ScreenCircle = screen_circle(cam, chest, chest_r * CHEST_PATCH_SCALE);
-      fill(COL_CHEST);
-      circle(ch_c.x, ch_c.y, ch_c.r);
-    }
-    DogPart.Head(skull, muzzle, nose, eye_l, eye_r) => {
-      blob_pts.clear();
-      add_circle_rim(screen_circle(cam, skull, SKULL_R));
-      add_circle_rim(screen_circle(cam, muzzle, MUZZLE_R));
-      paint_blob_pts(COL_FUR, COL_LINE, lw);
-      const nose_c: ScreenCircle = screen_circle(cam, nose, NOSE_R);
-      fill(COL_NOSE);
-      circle(nose_c.x, nose_c.y, nose_c.r);
-      const skull_d: f64 = cam_depth(cam, skull);
-      if (cam_depth(cam, eye_l) < skull_d) {
-        paint_eye(screen_circle(cam, eye_l, EYE_R));
-      }
-      if (cam_depth(cam, eye_r) < skull_d) {
-        paint_eye(screen_circle(cam, eye_r, EYE_R));
-      }
-    }
-    DogPart.Ear(top, back_pt, tip) => {
-      const q0: Vec2 = project(cam, top);
-      const q1: Vec2 = project(cam, back_pt);
-      const q2: Vec2 = project(cam, tip);
-      poly_x.clear();
-      poly_y.clear();
-      poly_x.push(q0.x);
-      poly_y.push(q0.y);
-      poly_x.push(q1.x);
-      poly_y.push(q1.y);
-      poly_x.push(q2.x);
-      poly_y.push(q2.y);
-      fill(COL_EAR);
-      polygon(poly_x, poly_y);
-      stroke(COL_LINE, lw);
-      line(q0.x, q0.y, q1.x, q1.y);
-      line(q1.x, q1.y, q2.x, q2.y);
-      line(q2.x, q2.y, q0.x, q0.y);
-    }
-  }
-}
-
-function paint_dog_canvas(
-  cam: Camera,
-  o: DogState,
-  p: DogPose,
-  hip: Vec3,
-  mid: Vec3,
-  chest: Vec3,
-  withers: Vec3,
-  fl: Leg3,
-  fr: Leg3,
-  hl: HindLeg3,
-  hr: HindLeg3,
-  tail0: Vec3,
-  tail1: Vec3,
-  tail2: Vec3,
-  tail3: Vec3,
-  skull: Vec3,
-  muzzle: Vec3,
-  nose: Vec3,
-  turn: Vec2,
-  ear_pitch: f64,
-  ear_r_top: Vec3,
-  ear_r_tip: Vec3,
-  ear_l_top: Vec3,
-  ear_l_tip: Vec3
-): void {
-  background("#f4f6f9");
-  paint_ground_shadow(cam, o);
-
-  const lw: f64 = max(MIN_OUTLINE_PX, px_size(cam, mid, OUTLINE_M));
-  const mid_d: f64 = cam_depth(cam, mid);
-  const eye_l: Vec3 = head_world_point(o, p.pivot, v3(0.15, 0.11, -0.055), turn.x, turn.y);
-  const eye_r: Vec3 = head_world_point(o, p.pivot, v3(0.15, 0.11, 0.055), turn.x, turn.y);
-  const ear_r_back: Vec3 = head_world_point(o, p.pivot, v3(0.03, 0.09, 0.095), turn.x, ear_pitch);
-  const ear_l_back: Vec3 = head_world_point(o, p.pivot, v3(0.03, 0.09, -0.095), turn.x, ear_pitch);
-
-  parts.clear();
-  const fl_d: f64 = cam_depth(cam, fl.p0);
-  const fr_d: f64 = cam_depth(cam, fr.p0);
-  const hl_d: f64 = cam_depth(cam, hl.p0);
-  const hr_d: f64 = cam_depth(cam, hr.p0);
-  parts.push(DrawPart { depth: fl_d, part: DogPart.FrontLeg(fl, fl_d > mid_d ? COL_FAR : COL_FUR) });
-  parts.push(DrawPart { depth: fr_d, part: DogPart.FrontLeg(fr, fr_d > mid_d ? COL_FAR : COL_FUR) });
-  parts.push(DrawPart { depth: hl_d, part: DogPart.HindLeg(hl, hl_d > mid_d ? COL_FAR : COL_FUR) });
-  parts.push(DrawPart { depth: hr_d, part: DogPart.HindLeg(hr, hr_d > mid_d ? COL_FAR : COL_FUR) });
-  parts.push(DrawPart { depth: cam_depth(cam, tail1), part: DogPart.Tail(tail0, tail1, tail2, tail3) });
-  parts.push(DrawPart {
-    depth: mid_d,
-    part: DogPart.Body(hip, p.hip.r, mid, p.mid.r, chest, p.chest.r, withers, p.withers.r)
-  });
-  parts.push(DrawPart {
-    depth: cam_depth(cam, skull),
-    part: DogPart.Head(skull, muzzle, nose, eye_l, eye_r)
-  });
-  const ear_r_c: Vec3 = v3(
-    (ear_r_top.x + ear_r_back.x + ear_r_tip.x) * THIRD,
-    (ear_r_top.y + ear_r_back.y + ear_r_tip.y) * THIRD,
-    (ear_r_top.z + ear_r_back.z + ear_r_tip.z) * THIRD
-  );
-  const ear_l_c: Vec3 = v3(
-    (ear_l_top.x + ear_l_back.x + ear_l_tip.x) * THIRD,
-    (ear_l_top.y + ear_l_back.y + ear_l_tip.y) * THIRD,
-    (ear_l_top.z + ear_l_back.z + ear_l_tip.z) * THIRD
-  );
-  parts.push(DrawPart { depth: cam_depth(cam, ear_r_c), part: DogPart.Ear(ear_r_top, ear_r_back, ear_r_tip) });
-  parts.push(DrawPart { depth: cam_depth(cam, ear_l_c), part: DogPart.Ear(ear_l_top, ear_l_back, ear_l_tip) });
-
-  sort_parts_back_to_front(parts);
-  for (const i of range(0, parts.length)) {
-    draw_dog_part(cam, lw, parts[i]);
-  }
-}
-
 function print_mm3(label: string, p: Vec3): void {
   print(label + "=");
   print(round_to_i64(p.x * MM_SCALE));
@@ -902,33 +400,18 @@ function print_mm3(label: string, p: Vec3): void {
   print_line(round_to_i64(p.z * MM_SCALE));
 }
 
-function eval_dog_keyframe(label: string, o: DogState, t: f64, render_canvas: i64, cam: Camera): void {
+function eval_dog_keyframe(label: string, o: DogState, t: f64): void {
   const p: DogPose = pose_of(o);
-  const hip: Vec3 = body_point(o, p.hip.f, p.hip.u, ZERO, SpineEnd.Hind);
-  const mid: Vec3 = body_point(o, p.mid.f, p.mid.u, ZERO, SpineEnd.Mid);
   const chest: Vec3 = body_point(o, p.chest.f, p.chest.u, ZERO, SpineEnd.Front);
-  const withers: Vec3 = body_point(o, p.withers.f, p.withers.u, ZERO, SpineEnd.Front);
 
   const fl: Leg3 = front_leg_world(o, p, -ONE, o.fl_paw);
-  const fr: Leg3 = front_leg_world(o, p, ONE, o.fr_paw);
-  const hl: HindLeg3 = hind_leg_world(o, p, -ONE, o.hl_paw);
   const hr: HindLeg3 = hind_leg_world(o, p, ONE, o.hr_paw);
 
   const wag_wave: f64 = o.wag * sin(t * WAG_FREQ) * WAG_AMP;
-  const tail0: Vec3 = body_point(o, p.tail.t0.x, p.tail.t0.y, ZERO, SpineEnd.Hind);
-  const tail1: Vec3 = body_point(o, p.tail.t1.x, p.tail.t1.y, wag_wave, SpineEnd.Hind);
-  const tail2: Vec3 = body_point(o, p.tail.t2.x, p.tail.t2.y, wag_wave * 2.0, SpineEnd.Hind);
   const tail3: Vec3 = body_point(o, p.tail.t3.x, p.tail.t3.y, wag_wave * THREE, SpineEnd.Hind);
 
   const turn: Vec2 = head_turn(o);
-  const skull: Vec3 = head_world_point(o, p.pivot, v3(0.09, 0.08, ZERO), turn.x, turn.y);
-  const muzzle: Vec3 = head_world_point(o, p.pivot, v3(0.245, 0.04, ZERO), turn.x, turn.y);
   const nose: Vec3 = head_world_point(o, p.pivot, v3(0.29, 0.045, ZERO), turn.x, turn.y);
-  const ear_pitch: f64 = turn.y * EAR_PITCH;
-  const ear_r_top: Vec3 = head_world_point(o, p.pivot, v3(0.1, 0.15, 0.07), turn.x, ear_pitch);
-  const ear_r_tip: Vec3 = head_world_point(o, p.pivot, v3(0.06, -0.03, 0.11), turn.x, ear_pitch);
-  const ear_l_top: Vec3 = head_world_point(o, p.pivot, v3(0.1, 0.15, -0.07), turn.x, ear_pitch);
-  const ear_l_tip: Vec3 = head_world_point(o, p.pivot, v3(0.06, -0.03, -0.11), turn.x, ear_pitch);
 
   print_line("--- " + label + " ---");
   print_mm3("chest", chest);
@@ -936,38 +419,7 @@ function eval_dog_keyframe(label: string, o: DogState, t: f64, render_canvas: i6
   print_mm3("fl_paw", fl.p2);
   print_mm3("hr_paw", hr.p3);
   print_mm3("tail_tip", tail3);
-
-  if (render_canvas == 1) {
-    paint_dog_canvas(
-      cam,
-      o,
-      p,
-      hip,
-      mid,
-      chest,
-      withers,
-      fl,
-      fr,
-      hl,
-      hr,
-      tail0,
-      tail1,
-      tail2,
-      tail3,
-      skull,
-      muzzle,
-      nose,
-      turn,
-      ear_pitch,
-      ear_r_top,
-      ear_r_tip,
-      ear_l_top,
-      ear_l_tip
-    );
-  }
 }
-
-const cam: Camera = make_camera(v3(1.15, 0.85, -1.35), v3(0.0, 0.35, 0.0));
 
 const base_dog: DogState = DogState {
   x: 0.0,
@@ -988,10 +440,8 @@ const base_dog: DogState = DogState {
   hr_paw: PawLock.Free
 };
 
-// 1. Standing still, looking straight ahead
-eval_dog_keyframe("stand_still", base_dog, 0.0, 0, cam);
+eval_dog_keyframe("stand_still", base_dog, 0.0);
 
-// 2. Trotting with bent spine, turning head to look, wagging tail — rendered on canvas
 const trotting_dog: DogState = DogState {
   ...base_dog,
   bend: 0.25,
@@ -1000,19 +450,17 @@ const trotting_dog: DogState = DogState {
   wag: 0.8,
   gaze: Gaze.LookAt(1.35, 0.12)
 };
-eval_dog_keyframe("trotting", trotting_dog, 0.35, 1, cam);
+eval_dog_keyframe("trotting", trotting_dog, 0.35);
 
-// 3. Propped sphinx: lying down, pushing up onto straight front legs
 const propped_dog: DogState = DogState {
   ...base_dog,
   posture: DogPosture.Lying(1.0, 0.65)
 };
-eval_dog_keyframe("propped_sphinx", propped_dog, 0.5, 0, cam);
+eval_dog_keyframe("propped_sphinx", propped_dog, 0.5);
 
-// 4. Sitting with planted front-left paw + slight paw lift
 const sitting_dog: DogState = DogState {
   ...base_dog,
   posture: DogPosture.Sit,
   fl_paw: PawLock.Planted(0.18, 0.12, 0.04)
 };
-eval_dog_keyframe("sit_planted", sitting_dog, 0.7, 0, cam);
+eval_dog_keyframe("sit_planted", sitting_dog, 0.7);

@@ -242,28 +242,6 @@ pub enum Stmt {
         x2: ValueId,
         y2: ValueId,
     },
-    Background {
-        color: ValueId,
-    },
-    Stroke {
-        color: ValueId,
-        width: ValueId,
-    },
-    Fill {
-        color: ValueId,
-    },
-    Circle {
-        cx: ValueId,
-        cy: ValueId,
-        r: ValueId,
-    },
-    Polygon {
-        xs: ArrayRef,
-        ys: ArrayRef,
-    },
-    Frame {
-        ms: ValueId,
-    },
     WriteBin {
         kind: kava_vocab::BinWriteKind,
         value: ValueId,
@@ -354,13 +332,7 @@ pub fn visit_stmts(stmts: &[Stmt], f: &mut impl FnMut(&Stmt)) {
             | Stmt::CallMulti { .. }
             | Stmt::Print { .. }
             | Stmt::Line { .. }
-            | Stmt::Background { .. }
-            | Stmt::Stroke { .. }
-            | Stmt::Fill { .. }
-            | Stmt::Circle { .. }
-            | Stmt::Polygon { .. }
-            | Stmt::Frame { .. }
-        | Stmt::WriteBin { .. }
+            | Stmt::WriteBin { .. }
         | Stmt::WriteFlush => {}
         }
     }
@@ -396,12 +368,6 @@ pub(crate) fn collect_mutations(
         | Stmt::Continue
         | Stmt::Print { .. }
         | Stmt::Line { .. }
-        | Stmt::Background { .. }
-        | Stmt::Stroke { .. }
-        | Stmt::Fill { .. }
-        | Stmt::Circle { .. }
-        | Stmt::Polygon { .. }
-        | Stmt::Frame { .. }
         | Stmt::WriteBin { .. }
         | Stmt::WriteFlush => {}
     });

@@ -1,13 +1,13 @@
-use kava_lower::{ArrayRef, ValueFmt, ValueId};
+use kava_lower::{ValueFmt, ValueId};
 use kava_vocab::{expect_prefix, FailKind, Relation, ScalarType, FAILURE_STATUS};
 
 use crate::arith::compare_opcode;
 use crate::leb::{call, i32_const, i64_const, local_get, VOID};
 use crate::routines::{
-    fn_print, FN_DRAW_POLYGON, FN_FLUSH_STDOUT, FN_PRINT_STR, FN_PROC_EXIT, FN_STR_EQ,
-    FN_WRITE_BYTES, FN_WRITE_U32, FN_WRITE_U8,
+    fn_print, FN_FLUSH_STDOUT, FN_PRINT_STR, FN_PROC_EXIT, FN_STR_EQ, FN_WRITE_BYTES, FN_WRITE_U32,
+    FN_WRITE_U8,
 };
-use crate::stmt::{push_header_addr, EmitCtx};
+use crate::stmt::EmitCtx;
 
 pub(crate) struct ExpectArgs {
     pub(crate) rel: Relation,
@@ -157,103 +157,6 @@ pub(crate) fn emit_draw_line(code: &mut Vec<u8>, coords: [ValueId; 4], ctx: &Emi
             call(code, FN_WRITE_BYTES);
         }
     }
-}
-
-pub(crate) fn emit_draw_background(code: &mut Vec<u8>, color: ValueId, ctx: &EmitCtx<'_>) {
-    let (baddr, blen) = ctx.background_prefix;
-    i32_const(code, baddr);
-    i32_const(code, blen);
-    i32_const(code, 1);
-    call(code, FN_WRITE_BYTES);
-    local_get(code, ctx.val_loc(color));
-    i32_const(code, 1);
-    i32_const(code, 1);
-    call(code, FN_PRINT_STR);
-}
-
-pub(crate) fn emit_draw_stroke(
-    code: &mut Vec<u8>,
-    color: ValueId,
-    width: ValueId,
-    ctx: &EmitCtx<'_>,
-) {
-    let (staddr, stlen) = ctx.stroke_prefix;
-    let (saddr, slen) = ctx.space;
-    i32_const(code, staddr);
-    i32_const(code, stlen);
-    i32_const(code, 1);
-    call(code, FN_WRITE_BYTES);
-    local_get(code, ctx.val_loc(width));
-    code.push(0xbd); // i64.reinterpret_f64
-    i32_const(code, 1);
-    i32_const(code, 0);
-    call(code, fn_print(ScalarType::F64));
-    i32_const(code, saddr);
-    i32_const(code, slen);
-    i32_const(code, 1);
-    call(code, FN_WRITE_BYTES);
-    local_get(code, ctx.val_loc(color));
-    i32_const(code, 1);
-    i32_const(code, 1);
-    call(code, FN_PRINT_STR);
-}
-
-pub(crate) fn emit_draw_fill(code: &mut Vec<u8>, color: ValueId, ctx: &EmitCtx<'_>) {
-    let (faddr, flen) = ctx.fill_prefix;
-    i32_const(code, faddr);
-    i32_const(code, flen);
-    i32_const(code, 1);
-    call(code, FN_WRITE_BYTES);
-    local_get(code, ctx.val_loc(color));
-    i32_const(code, 1);
-    i32_const(code, 1);
-    call(code, FN_PRINT_STR);
-}
-
-pub(crate) fn emit_draw_circle(code: &mut Vec<u8>, coords: [ValueId; 3], ctx: &EmitCtx<'_>) {
-    let (caddr, clen) = ctx.circle_prefix;
-    let (saddr, slen) = ctx.space;
-    i32_const(code, caddr);
-    i32_const(code, clen);
-    i32_const(code, 1);
-    call(code, FN_WRITE_BYTES);
-    for (i, v) in coords.iter().enumerate() {
-        local_get(code, ctx.val_loc(*v));
-        code.push(0xbd); // i64.reinterpret_f64
-        i32_const(code, 1);
-        i32_const(code, u32::from(i == 2));
-        call(code, fn_print(ScalarType::F64));
-        if i < 2 {
-            i32_const(code, saddr);
-            i32_const(code, slen);
-            i32_const(code, 1);
-            call(code, FN_WRITE_BYTES);
-        }
-    }
-}
-
-pub(crate) fn emit_draw_polygon(
-    code: &mut Vec<u8>,
-    xs: ArrayRef,
-    ys: ArrayRef,
-    ctx: &EmitCtx<'_>,
-) {
-    push_header_addr(code, xs, ctx);
-    push_header_addr(code, ys, ctx);
-    call(code, FN_DRAW_POLYGON);
-}
-
-pub(crate) fn emit_draw_frame(code: &mut Vec<u8>, ms: ValueId, ctx: &EmitCtx<'_>) {
-    let (faddr, flen) = ctx.frame_prefix;
-    i32_const(code, faddr);
-    i32_const(code, flen);
-    i32_const(code, 1);
-    call(code, FN_WRITE_BYTES);
-    local_get(code, ctx.val_loc(ms));
-    code.push(0xbd); // i64.reinterpret_f64
-    i32_const(code, 1);
-    i32_const(code, 1);
-    call(code, fn_print(ScalarType::F64));
 }
 
 pub(crate) fn emit_write_bin(

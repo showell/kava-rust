@@ -1,4 +1,4 @@
-use kava_vocab::{ScalarType, Trap, HEAP_BUDGET, LIMBS_OF_ANY_F64, POLYGON_PREFIX};
+use kava_vocab::{ScalarType, Trap, HEAP_BUDGET, LIMBS_OF_ANY_F64};
 
 use crate::leb::{
     call, encode_func_body, global_get, global_set, i32_const, i32_store, i32_store8, i64_const,
@@ -13,7 +13,7 @@ use crate::leb::{
 //   32768..33568: f64 printer limbs (LIMBS_OF_ANY_F64 * 4 B)
 //   33792..34592: f64 printer decimal digits (4 * LIMBS_OF_ANY_F64 B, 1 B/digit)
 //   35840..35936: f64 printer kept[0..17] (+0..+32) + formatted output (+32..+96)
-//   36096..36187: f64 & canvas static literals (inf, -inf, nan, 0, -0, \n, space, polygon)
+//   36096..36173: f64 static literals (inf, -inf, nan, 0, -0, \n)
 //   40960..49152: buffered stdout staging buffer (8 KiB)
 //   65536..:      array headers (12 B each), DataPool (expect/line strings), 8-B aligned heap
 pub(crate) const TRAP_STRIDE: u32 = 64;
@@ -30,22 +30,18 @@ pub(crate) const LIT_NAN: u32 = 36108; // "nan" (3)
 pub(crate) const LIT_ZERO: u32 = 36116; // "0.0000000000000000e+00" (22)
 pub(crate) const LIT_NEG_ZERO: u32 = 36144; // "-0.0000000000000000e+00" (23)
 pub(crate) const LIT_NL: u32 = 36172; // "\n" (1)
-pub(crate) const LIT_SPACE: u32 = 36176; // " " (1)
-pub(crate) const LIT_POLYGON: u32 = 36180; // "polygon" (7)
 const STDOUT_BUF_ADDR: u32 = 40960;
 const STDOUT_BUF_CAP: u32 = 8192;
 pub(crate) const ARRAY_HEADERS_BASE: u32 = 65536;
 pub(crate) const ARRAY_HEADER_BYTES: u32 = 12; // [ptr: i32, len: i32, cap: i32]
 
-pub(crate) const F64_STATIC_LITERALS: [(u32, &[u8]); 8] = [
+pub(crate) const F64_STATIC_LITERALS: [(u32, &[u8]); 6] = [
     (LIT_INF, b"inf"),
     (LIT_NEG_INF, b"-inf"),
     (LIT_NAN, b"nan"),
     (LIT_ZERO, b"0.0000000000000000e+00"),
     (LIT_NEG_ZERO, b"-0.0000000000000000e+00"),
     (LIT_NL, b"\n"),
-    (LIT_SPACE, b" "),
-    (LIT_POLYGON, POLYGON_PREFIX.as_bytes()),
 ];
 
 const _: () = {
@@ -87,9 +83,9 @@ pub(crate) const GLOBAL_USER_BASE: u32 = 4;
 //   0: import fd_write
 //   1: import proc_exit
 //   2..2+Trap::ALL.len(): trap_fn(Trap::ALL)
-//   FN_WRITE_BYTES + 0..18: write_bytes, print_signed, print_unsigned, alloc_bytes,
+//   FN_WRITE_BYTES + 0..17: write_bytes, print_signed, print_unsigned, alloc_bytes,
 //     array_push, format_f64, print_f64, print_str, str_eq, alloc_string,
-//     str_concat, int_to_str, f64_to_str, array_pop, array_clear, draw_polygon,
+//     str_concat, int_to_str, f64_to_str, array_pop, array_clear,
 //     flush_stdout, write_u8, write_u32
 //   FN_USER_BASE..: user functions
 pub(crate) const FN_FD_WRITE: u32 = 0;
@@ -110,11 +106,10 @@ pub(crate) const FN_INT_TO_STR: u32 = FN_WRITE_BYTES + 11;
 pub(crate) const FN_F64_TO_STR: u32 = FN_WRITE_BYTES + 12;
 pub(crate) const FN_ARRAY_POP: u32 = FN_WRITE_BYTES + 13;
 pub(crate) const FN_ARRAY_CLEAR: u32 = FN_WRITE_BYTES + 14;
-pub(crate) const FN_DRAW_POLYGON: u32 = FN_WRITE_BYTES + 15;
-pub(crate) const FN_FLUSH_STDOUT: u32 = FN_WRITE_BYTES + 16;
-pub(crate) const FN_WRITE_U8: u32 = FN_WRITE_BYTES + 17;
-pub(crate) const FN_WRITE_U32: u32 = FN_WRITE_BYTES + 18;
-pub(crate) const FN_USER_BASE: u32 = FN_WRITE_BYTES + 19;
+pub(crate) const FN_FLUSH_STDOUT: u32 = FN_WRITE_BYTES + 15;
+pub(crate) const FN_WRITE_U8: u32 = FN_WRITE_BYTES + 16;
+pub(crate) const FN_WRITE_U32: u32 = FN_WRITE_BYTES + 17;
+pub(crate) const FN_USER_BASE: u32 = FN_WRITE_BYTES + 18;
 
 pub(crate) fn fn_trap(trap: Trap) -> u32 {
     FN_TRAP_BASE + u32::try_from(trap.index()).expect("trap index fits u32")

@@ -139,28 +139,6 @@ pub(crate) enum Instr {
         x2: FrameSlot,
         y2: FrameSlot,
     },
-    Background {
-        color: FrameSlot,
-    },
-    Stroke {
-        color: FrameSlot,
-        width: FrameSlot,
-    },
-    Fill {
-        color: FrameSlot,
-    },
-    Circle {
-        cx: FrameSlot,
-        cy: FrameSlot,
-        r: FrameSlot,
-    },
-    Polygon {
-        xs: ArrayRef,
-        ys: ArrayRef,
-    },
-    Frame {
-        ms: FrameSlot,
-    },
     WriteBin {
         kind: kava_vocab::BinWriteKind,
         val: FrameSlot,
@@ -201,12 +179,6 @@ impl Instr {
             | Instr::CallMulti { .. }
             | Instr::CallPrint { .. }
             | Instr::Line { .. }
-            | Instr::Background { .. }
-            | Instr::Stroke { .. }
-            | Instr::Fill { .. }
-            | Instr::Circle { .. }
-            | Instr::Polygon { .. }
-            | Instr::Frame { .. }
             | Instr::WriteBin { .. }
             | Instr::WriteFlush => None,
         }
@@ -250,12 +222,6 @@ impl Instr {
             | Instr::CallMulti { .. }
             | Instr::CallPrint { .. }
             | Instr::Line { .. }
-            | Instr::Background { .. }
-            | Instr::Stroke { .. }
-            | Instr::Fill { .. }
-            | Instr::Circle { .. }
-            | Instr::Polygon { .. }
-            | Instr::Frame { .. }
             | Instr::WriteBin { .. }
             | Instr::WriteFlush => false,
         }
@@ -307,12 +273,6 @@ impl Instr {
             | Instr::CallMulti { .. }
             | Instr::CallPrint { .. }
             | Instr::Line { .. }
-            | Instr::Background { .. }
-            | Instr::Stroke { .. }
-            | Instr::Fill { .. }
-            | Instr::Circle { .. }
-            | Instr::Polygon { .. }
-            | Instr::Frame { .. }
             | Instr::WriteBin { .. }
             | Instr::WriteFlush => false,
         }
@@ -357,7 +317,6 @@ impl Instr {
             | Instr::HoistArray { .. }
             | Instr::ArrayPop { .. }
             | Instr::ArrayClear { .. }
-            | Instr::Polygon { .. }
             | Instr::WriteFlush => {}
             Instr::Copy { src, .. }
             | Instr::StoreGlobal { src, .. }
@@ -423,18 +382,7 @@ impl Instr {
                 f(*x2);
                 f(*y2);
             }
-            Instr::Background { color } | Instr::Fill { color } => f(*color),
-            Instr::Frame { ms } => f(*ms),
             Instr::WriteBin { val, .. } => f(*val),
-            Instr::Stroke { color, width } => {
-                f(*color);
-                f(*width);
-            }
-            Instr::Circle { cx, cy, r } => {
-                f(*cx);
-                f(*cy);
-                f(*r);
-            }
         }
     }
 
@@ -453,7 +401,6 @@ impl Instr {
             | Instr::HoistArray { .. }
             | Instr::ArrayPop { .. }
             | Instr::ArrayClear { .. }
-            | Instr::Polygon { .. }
             | Instr::WriteFlush => {}
             Instr::Copy { src, .. }
             | Instr::StoreGlobal { src, .. }
@@ -511,18 +458,7 @@ impl Instr {
                 on_slot(x2);
                 on_slot(y2);
             }
-            Instr::Background { color } | Instr::Fill { color } => on_slot(color),
-            Instr::Frame { ms } => on_slot(ms),
             Instr::WriteBin { val, .. } => on_slot(val),
-            Instr::Stroke { color, width } => {
-                on_slot(color);
-                on_slot(width);
-            }
-            Instr::Circle { cx, cy, r } => {
-                on_slot(cx);
-                on_slot(cy);
-                on_slot(r);
-            }
         }
     }
 }

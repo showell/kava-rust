@@ -182,11 +182,6 @@ var
   t136: Int64;
   t137: Int64;
   t138: Int64;
-  t139: Int64;
-  t140: Int64;
-  t141: Int64;
-  t142: Int64;
-  t143: Int64;
 begin
   Size_array_table(1, 67108864);
   Size_f64_limbs(200);
@@ -609,11 +604,4 @@ begin
   Assign_index(Int64($0000000000000000), t136, t137, 'kava: index out of bounds'#10, 1);
   t138 := Int64($0000000000000000);
   f0(t138);
-  t139 := Int64($0000000000000000);
-  t140 := Index(Int64($0000000000000000), t139, 'kava: index out of bounds'#10, 1);
-  Draw_background(t140);
-  t141 := Int64($0000000000000002);
-  t142 := Index(Int64($0000000000000000), t141, 'kava: index out of bounds'#10, 1);
-  t143 := Int64($4000000000000000);
-  Draw_stroke(t142, t143);
 end.
