@@ -63,46 +63,45 @@ var
   t18: Int64;
   t19: Int64;
   t20: Int64;
-  t21: Int64;
 begin
   Size_array_table(1, 67108864);
   Size_f64_limbs(200);
+  t0 := Int64($0000000000000001);
   t1 := Int64($0000000000000001);
-  t2 := Int64($0000000000000001);
-  Make_array(0, 8, [t1, t2], 'kava: out of memory'#10, 1);
-  t3 := Int64($0000000000000002);
-  g0 := t3;
+  Make_array(0, 8, [t0, t1], 'kava: out of memory'#10, 1);
+  t2 := Int64($0000000000000002);
+  g0 := t2;
   while True do begin
-    t4 := g0;
-    t5 := Int64($000000000000003C);
-    if not (Less_signed(t4, t5)) then Break;
-    t6 := Int64($0000000000000000);
-    Push(Int64($0000000000000000), 8, t6, 'kava: out of memory'#10, 1);
-    t7 := g0;
-    t8 := Int64($0000000000000001);
-    t9 := Add_i64(t7, t8, 'kava: i64 overflow'#10, 1);
-    g0 := t9;
+    t3 := g0;
+    t4 := Int64($000000000000003C);
+    if not (Less_signed(t3, t4)) then Break;
+    t5 := Int64($0000000000000000);
+    Push(Int64($0000000000000000), 8, t5, 'kava: out of memory'#10, 1);
+    t6 := g0;
+    t7 := Int64($0000000000000001);
+    t8 := Add_i64(t6, t7, 'kava: i64 overflow'#10, 1);
+    g0 := t8;
   end;
-  t10 := Int64($0000000000000002);
-  g1 := t10;
+  t9 := Int64($0000000000000002);
+  g1 := t9;
   while True do begin
-    t11 := g1;
-    t12 := Int64($000000000000003C);
-    if not (Less_signed(t11, t12)) then Break;
-    t13 := g1;
-    t14 := Index(Int64($0000000000000000), t13, 'kava: index out of bounds'#10, 1);
-    t15 := Int64($0000000000000000);
-    if Equal_integer(t14, t15) then begin
-      t16 := g1;
-      Print_signed_newline(t16);
-      t17 := Int64($0000000000000000);
-      t18 := g1;
-      f0(t17, t18);
+    t10 := g1;
+    t11 := Int64($000000000000003C);
+    if not (Less_signed(t10, t11)) then Break;
+    t12 := g1;
+    t13 := Index(Int64($0000000000000000), t12, 'kava: index out of bounds'#10, 1);
+    t14 := Int64($0000000000000000);
+    if Equal_integer(t13, t14) then begin
+      t15 := g1;
+      Print_signed_newline(t15);
+      t16 := Int64($0000000000000000);
+      t17 := g1;
+      f0(t16, t17);
     end else begin
     end;
-    t19 := g1;
-    t20 := Int64($0000000000000001);
-    t21 := Add_i64(t19, t20, 'kava: i64 overflow'#10, 1);
-    g1 := t21;
+    t18 := g1;
+    t19 := Int64($0000000000000001);
+    t20 := Add_i64(t18, t19, 'kava: i64 overflow'#10, 1);
+    g1 := t20;
   end;
 end.

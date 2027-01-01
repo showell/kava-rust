@@ -4161,68 +4161,60 @@ var
   t28: Int64;
   t29: Int64;
   t30: Int64;
-  t31: Int64;
-  t32: Int64;
-  t33: Int64;
-  t34: Int64;
-  t35: Int64;
-  t36: Int64;
-  t37: Int64;
-  t38: Int64;
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
   Size_string_table(2);
   Set_string_lit(0, 'eq');
   Set_string_lit(1, 'ne');
-  t8 := Int64($00000000000000FF);
-  t9 := Int64($000000000000002A);
-  t10 := Int64($00000000000000FF);
-  t11 := Int64($000000000000002A);
-  t12 := f0(t8, t9, t10, t11);
-  t13 := Int64($0000000000000000);
-  if Not_equal_integer(t12, t13) then begin
-    t14 := Int64($0000000000000000);
-    t16 := t14;
+  t0 := Int64($00000000000000FF);
+  t1 := Int64($000000000000002A);
+  t2 := Int64($00000000000000FF);
+  t3 := Int64($000000000000002A);
+  t4 := f0(t0, t1, t2, t3);
+  t5 := Int64($0000000000000000);
+  if Not_equal_integer(t4, t5) then begin
+    t6 := Int64($0000000000000000);
+    t8 := t6;
   end else begin
-    t15 := Int64($0000000000000001);
-    t16 := t15;
+    t7 := Int64($0000000000000001);
+    t8 := t7;
   end;
-  Print_string_newline(t16);
-  t17 := Int64($00000000000000FF);
-  t18 := Int64($000000000000002A);
-  t19 := Int64($00000000000000FF);
-  t20 := Int64($0000000000000063);
-  t21 := f0(t17, t18, t19, t20);
-  t22 := Int64($0000000000000000);
-  if Not_equal_integer(t21, t22) then begin
-    t23 := Int64($0000000000000000);
-    t25 := t23;
+  Print_string_newline(t8);
+  t9 := Int64($00000000000000FF);
+  t10 := Int64($000000000000002A);
+  t11 := Int64($00000000000000FF);
+  t12 := Int64($0000000000000063);
+  t13 := f0(t9, t10, t11, t12);
+  t14 := Int64($0000000000000000);
+  if Not_equal_integer(t13, t14) then begin
+    t15 := Int64($0000000000000000);
+    t17 := t15;
   end else begin
+    t16 := Int64($0000000000000001);
+    t17 := t16;
+  end;
+  Print_string_newline(t17);
+  t18 := Int64($00000000000000FF);
+  t19 := Int64($000000000000002A);
+  t20 := Int64($0000000000000000);
+  t21 := Int64($000000000000002A);
+  t22 := f0(t18, t19, t20, t21);
+  t23 := Int64($0000000000000000);
+  if Equal_integer(t22, t23) then begin
     t24 := Int64($0000000000000001);
-    t25 := t24;
-  end;
-  Print_string_newline(t25);
-  t26 := Int64($00000000000000FF);
-  t27 := Int64($000000000000002A);
-  t28 := Int64($0000000000000000);
-  t29 := Int64($000000000000002A);
-  t30 := f0(t26, t27, t28, t29);
-  t31 := Int64($0000000000000000);
-  if Equal_integer(t30, t31) then begin
-    t32 := Int64($0000000000000001);
-    t34 := t32;
+    t26 := t24;
   end else begin
-    t33 := Int64($0000000000000000);
-    t34 := t33;
+    t25 := Int64($0000000000000000);
+    t26 := t25;
   end;
-  t35 := Int64($0000000000000000);
-  if Not_equal_integer(t34, t35) then begin
-    t36 := Int64($0000000000000001);
-    t38 := t36;
+  t27 := Int64($0000000000000000);
+  if Not_equal_integer(t26, t27) then begin
+    t28 := Int64($0000000000000001);
+    t30 := t28;
   end else begin
-    t37 := Int64($0000000000000000);
-    t38 := t37;
+    t29 := Int64($0000000000000000);
+    t30 := t29;
   end;
-  Print_string_newline(t38);
+  Print_string_newline(t30);
 end.

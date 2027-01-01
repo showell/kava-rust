@@ -1,7 +1,7 @@
 use kava_vocab::Id;
 
 use crate::ir::visit_stmts;
-use crate::{ArrayRef, Cond, LocalId, LoopFacts, LowerArg, Op, Stmt, ValueId, Var};
+use crate::{ArrayRef, Cond, LoopFacts, LowerArg, Op, Stmt, ValueId, Var};
 
 pub(crate) fn contains_return(stmts: &[Stmt]) -> bool {
     let mut found = false;
@@ -15,7 +15,7 @@ pub(crate) fn contains_return(stmts: &[Stmt]) -> bool {
 
 pub(crate) struct Remap<'a> {
     pub(crate) val_map: &'a [ValueId],
-    pub(crate) local_map: &'a [LocalId],
+    pub(crate) local_map: &'a [Var],
     pub(crate) arr_map: &'a [ArrayRef],
 }
 
@@ -27,7 +27,7 @@ impl Remap<'_> {
     fn var(&self, var: Var) -> Var {
         match var {
             Var::Global(g) => Var::Global(g),
-            Var::Local(l) => Var::Local(self.local_map[l.index()]),
+            Var::Local(l) => self.local_map[l.index()],
         }
     }
 
@@ -296,12 +296,12 @@ impl Remap<'_> {
         }
     }
 
-    pub(crate) fn stmts_with_ret(&self, stmts: &[Stmt], ret_vars: &[LocalId], out: &mut Vec<Stmt>) {
+    pub(crate) fn stmts_with_ret(&self, stmts: &[Stmt], ret_vars: &[Var], out: &mut Vec<Stmt>) {
         for (i, s) in stmts.iter().enumerate() {
             match s {
                 Stmt::Return(vals) => {
                     for (&rv, &v) in ret_vars.iter().zip(vals.iter()) {
-                        out.push(Stmt::StoreVar(Var::Local(rv), self.val(v)));
+                        out.push(Stmt::StoreVar(rv, self.val(v)));
                     }
                     return;
                 }

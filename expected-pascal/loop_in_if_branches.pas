@@ -5,7 +5,6 @@ uses kava_runtime;
 var
   g0: Int64;
   g1: Int64;
-  g2: Int64;
 function f0(l0: Int64): Int64; forward;
 
 function f0(l0: Int64): Int64;
@@ -78,7 +77,8 @@ begin
     l7 := t17;
     while True do begin
       t18 := l4;
-      if not (Less_signed(t18, t17)) then Break;
+      t19 := Int64($0000000000000000);
+      if not (Less_signed(t18, t19)) then Break;
       t20 := l1;
       t21 := l4;
       t22 := Subtract_i64(t20, t21, 'kava: i64 overflow'#10, 1);
@@ -116,65 +116,41 @@ var
   t16: Int64;
   t17: Int64;
   t18: Int64;
-  t19: Int64;
-  t20: Int64;
-  t21: Int64;
-  t22: Int64;
-  t23: Int64;
-  t24: Int64;
-  t25: Int64;
-  t26: Int64;
-  t27: Int64;
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
-  t2 := Int64($0000000000000000);
-  g0 := t2;
-  t3 := Int64($0000000000000001);
-  t4 := Int64($0000000000000002);
-  if Less_signed(t3, t4) then begin
-    t5 := Int64($0000000000000000);
-    g1 := t5;
-    t6 := Int64($0000000000000003);
-    g2 := t6;
-    while True do begin
-      t7 := g1;
-      if not (Less_signed(t7, t6)) then Break;
-      t9 := g1;
-      Print_signed_newline(t9);
-      t10 := g1;
-      t11 := Int64($0000000000000001);
-      t12 := Add_i64(t10, t11, 'kava: i64 overflow'#10, 1);
-      g1 := t12;
-    end;
-  end else begin
-    t13 := Int64($0000000000000001);
-    Print_signed_newline(t13);
+  t0 := Int64($0000000000000000);
+  g0 := t0;
+  t1 := Int64($0000000000000000);
+  g1 := t1;
+  while True do begin
+    t2 := g1;
+    t3 := Int64($0000000000000003);
+    if not (Less_signed(t2, t3)) then Break;
+    t4 := g1;
+    Print_signed_newline(t4);
+    t5 := g1;
+    t6 := Int64($0000000000000001);
+    t7 := Add_i64(t5, t6, 'kava: i64 overflow'#10, 1);
+    g1 := t7;
   end;
-  t14 := Int64($0000000000000001);
-  t15 := Int64($0000000000000002);
-  if Greater_signed(t14, t15) then begin
-    t16 := Int64($0000000000000001);
-    Print_signed_newline(t16);
-  end else begin
-    while True do begin
-      t17 := g0;
-      t18 := Int64($0000000000000003);
-      if not (Less_signed(t17, t18)) then Break;
-      t19 := g0;
-      Print_signed_newline(t19);
-      t20 := g0;
-      t21 := Int64($0000000000000001);
-      t22 := Add_i64(t20, t21, 'kava: i64 overflow'#10, 1);
-      g0 := t22;
-    end;
+  while True do begin
+    t8 := g0;
+    t9 := Int64($0000000000000003);
+    if not (Less_signed(t8, t9)) then Break;
+    t10 := g0;
+    Print_signed_newline(t10);
+    t11 := g0;
+    t12 := Int64($0000000000000001);
+    t13 := Add_i64(t11, t12, 'kava: i64 overflow'#10, 1);
+    g0 := t13;
   end;
-  t23 := g0;
-  Print_signed_newline(t23);
-  t24 := Int64($0000000000000003);
-  t25 := f0(t24);
-  Print_signed_newline(t25);
-  t26 := Int64($FFFFFFFFFFFFFFFE);
-  t27 := f0(t26);
-  Print_signed_newline(t27);
+  t14 := g0;
+  Print_signed_newline(t14);
+  t15 := Int64($0000000000000003);
+  t16 := f0(t15);
+  Print_signed_newline(t16);
+  t17 := Int64($FFFFFFFFFFFFFFFE);
+  t18 := f0(t17);
+  Print_signed_newline(t18);
 end.

@@ -4,7 +4,9 @@ mod arrays;
 mod cond;
 mod facts;
 mod fold;
+mod fold_select;
 mod inline;
+mod inline_main;
 mod inline_remap;
 mod ir;
 mod layout;
@@ -13,6 +15,8 @@ mod prune;
 mod range;
 mod verify;
 
+#[cfg(test)]
+mod fold_tests;
 #[cfg(test)]
 mod inline_tests;
 #[cfg(test)]
@@ -757,11 +761,12 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
     };
     fold::fold_const_globals(&mut lowered);
     inline::inline_small_funcs(&mut lowered);
+    fold::fold_constants_fixpoint(&mut lowered);
     prune::prune_dead(&mut lowered, &mut func_array_param_slots);
     arrays::optimize_fixed_arrays(&mut lowered);
     facts::analyze_program(&mut lowered);
     range::prove_ranges(&mut lowered);
-    fold::fold_select_arith(&mut lowered);
+    fold_select::fold_select_arith(&mut lowered);
     verify::verify(&lowered).unwrap_or_else(|e| panic!("kava-lower IR verification failed: {e}"));
     verify::verify_soa_lockstep(&lowered, &array_global_slots, &func_array_param_slots)
         .unwrap_or_else(|e| panic!("kava-lower SoA lockstep verification failed: {e}"));

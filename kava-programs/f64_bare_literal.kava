@@ -1,4 +1,6 @@
-// Inside an operation only 0.0, 1.0 and 2.0 stand bare, as only 0, 1 and 2
-// do for integers; any other number is a named const.
+// f64 literals are unambiguously typed f64, so they may stand bare in operations.
 const x: f64 = 2.0;
 print_line(x * 3.5);
+print_line((x + 3.5) * x);
+print_line(x * (3.5));
+print_line(3.5 + 1.5);

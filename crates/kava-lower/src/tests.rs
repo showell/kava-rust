@@ -29,6 +29,9 @@ fn lowers_void_return_and_statement_call() {
 
 #[test]
 fn preserves_scalar_types_on_locals_values_and_globals() {
+    let i64_ty = ScalarType::Int(IntegerType::I64);
+    let i64_vt = ValueType::Scalar(i64_ty);
+    let g0 = Var::Global(GlobalId::from_index(0));
     let f = kava_check::FuncDef {
         params: vec![ParamSlot::Scalar(LocalId::from_index(0))],
         local_types: vec![ValueType::Scalar(ScalarType::F64)],
@@ -50,46 +53,45 @@ fn preserves_scalar_types_on_locals_values_and_globals() {
     let checked = CheckedProgram {
         enums: vec![],
         records: vec![],
-        global_types: vec![ValueType::Scalar(ScalarType::Int(IntegerType::I64))],
+        global_types: vec![i64_vt],
         array_elem_types: vec![],
         funcs: vec![f],
         stmts: vec![
-            CheckedStmt::Bind(
-                Var::Global(GlobalId::from_index(0)),
-                ScalarExpr::Literal {
-                    ty: ScalarType::Int(IntegerType::I64),
-                    bits: 1,
+            CheckedStmt::Bind(g0, ScalarExpr::Literal { ty: i64_ty, bits: 0 }),
+            CheckedStmt::While {
+                cond: kava_check::BoolExpr::Compare {
+                    rel: Relation::Less,
+                    ty: i64_vt,
+                    left: Box::new(ScalarExpr::Var { var: g0, ty: i64_vt }),
+                    right: Box::new(ScalarExpr::Literal { ty: i64_ty, bits: 2 }),
                 },
-            ),
-            CheckedStmt::Assign(
-                Var::Global(GlobalId::from_index(0)),
-                ScalarExpr::Literal {
-                    ty: ScalarType::Int(IntegerType::I64),
-                    bits: 2,
-                },
-            ),
-            CheckedStmt::Print {
-                value: ScalarExpr::Var {
-                    var: Var::Global(GlobalId::from_index(0)),
-                    ty: ValueType::Scalar(ScalarType::Int(IntegerType::I64)),
-                },
-                newline: true,
-            },
-            CheckedStmt::Print {
-                value: ScalarExpr::Call {
-                    func: FuncId::from_index(0),
-                    ty: ValueType::Scalar(ScalarType::F64),
-                    args: vec![ArgExpr::Scalar(ScalarExpr::Literal {
-                        ty: ScalarType::F64,
-                        bits: 2.0f64.to_bits(),
-                    })],
-                },
-                newline: true,
+                body: vec![
+                    CheckedStmt::Print {
+                        value: ScalarExpr::Call {
+                            func: FuncId::from_index(0),
+                            ty: ValueType::Scalar(ScalarType::F64),
+                            args: vec![ArgExpr::Scalar(ScalarExpr::ToF64 {
+                                from: IntegerType::I64,
+                                value: Box::new(ScalarExpr::Var { var: g0, ty: i64_vt }),
+                            })],
+                        },
+                        newline: true,
+                    },
+                    CheckedStmt::Assign(
+                        g0,
+                        ScalarExpr::Binary {
+                            op: BinOp::Add,
+                            ty: IntegerType::I64,
+                            left: Box::new(ScalarExpr::Var { var: g0, ty: i64_vt }),
+                            right: Box::new(ScalarExpr::Literal { ty: i64_ty, bits: 1 }),
+                        },
+                    ),
+                ],
             },
         ],
     };
     let lowered = run(&checked);
-    assert_eq!(lowered.global_types, vec![ScalarType::Int(IntegerType::I64)]);
+    assert_eq!(lowered.global_types, vec![i64_ty]);
     assert_eq!(lowered.funcs[0].local_types, vec![ScalarType::F64]);
     assert_eq!(lowered.funcs[0].value_types, vec![ScalarType::F64; 3]);
 }
@@ -486,8 +488,12 @@ fn lowers_record_arrays_via_soa_with_field_projection_and_if_expr() {
                             cond: kava_check::BoolExpr::Compare {
                                 rel: Relation::Equal,
                                 ty: i64_vt,
-                                left: Box::new(ScalarExpr::Literal { ty: i64_ty, bits: 0 }),
-                                right: Box::new(ScalarExpr::Literal { ty: i64_ty, bits: 0 }),
+                                left: Box::new(ScalarExpr::ArrayLen {
+                                    array: ArrayRef::Global(ArrayGlobalId::from_index(0)),
+                                }),
+                                right: Box::new(ScalarExpr::ArrayLen {
+                                    array: ArrayRef::Global(ArrayGlobalId::from_index(1)),
+                                }),
                             },
                             then_arr: Box::new(ArrayExpr::Ref(ArrayRef::Global(
                                 ArrayGlobalId::from_index(0),

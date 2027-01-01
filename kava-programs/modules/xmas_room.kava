@@ -25,50 +25,65 @@ record RoomItem {
   prim: RoomPrim,
 }
 
-const _HALF: f64 = 0.5;
-const _THIRD: f64 = 0.3333333333333333;
-const _TREE_X: f64 = -1.08;
-const _TREE_Z: f64 = 1.42;
-const _OVERLAY_BIAS: f64 = 0.05;
-const _SPEC_OFF: f64 = 0.3;
-const _SPEC_SCALE: f64 = 0.34;
+// Christmas tree dimensions baked at compile time from one scale factor so
+// stand, trunk, 4 pine tiers, ornaments, and apex star stay locked together.
+record _TreeSpec {
+  x: f64,
+  z: f64,
+  scale: f64,
+  stand_w: f64,
+  stand_h: f64,
+  trunk_w: f64,
+  trunk_h: f64,
+  t0_y: f64,
+  t0_r: f64,
+  t0_h: f64,
+  t1_y: f64,
+  t1_r: f64,
+  t1_h: f64,
+  t2_y: f64,
+  t2_r: f64,
+  t2_h: f64,
+  t3_y: f64,
+  t3_r: f64,
+  t3_h: f64,
+  orn_r: f64,
+  orn_pulse: f64,
+  star_y: f64,
+  star_r: f64,
+}
+
+function _scale_tree(x: f64, z: f64, s: f64): _TreeSpec {
+  return _TreeSpec {
+    x: x,
+    z: z,
+    scale: s,
+    stand_w: 0.42 * s,
+    stand_h: 0.10 * s,
+    trunk_w: 0.20 * s,
+    trunk_h: 0.36 * s,
+    t0_y: 0.38 * s,
+    t0_r: 0.84 * s,
+    t0_h: 0.72 * s,
+    t1_y: 0.84 * s,
+    t1_r: 0.66 * s,
+    t1_h: 0.66 * s,
+    t2_y: 1.28 * s,
+    t2_r: 0.48 * s,
+    t2_h: 0.58 * s,
+    t3_y: 1.68 * s,
+    t3_r: 0.30 * s,
+    t3_h: 0.50 * s,
+    orn_r: 0.064 * s,
+    orn_pulse: 0.010 * s,
+    star_y: 2.24 * s,
+    star_r: 0.16 * s,
+  };
+}
+
+const _TREE: _TreeSpec = _scale_tree(-1.08, 1.42, 1.0);
 const _TREE_SEGS: i64 = 10;
 const _SNOW_COUNT: i64 = 6;
-const _SNOW_DROP: f64 = 0.96;
-const _FLAME_AMP: f64 = 0.055;
-const _FLAME_FREQ: f64 = 4.0;
-const _FLAME_TOP_Y: f64 = 0.56;
-const _FLAME_INNER_Y: f64 = 0.42;
-const _FLAME_CENTER_Z: f64 = 0.18;
-const _SNOW_SEED_X: f64 = 0.27;
-const _SNOW_OFF_X: f64 = 0.13;
-const _SNOW_SEED_Y: f64 = 0.37;
-const _SNOW_OFF_Y: f64 = 0.09;
-const _SNOW_PHASE_STEP: f64 = 0.17;
-const _SNOW_DRIFT: f64 = 0.05;
-const _SNOW_BASE_X: f64 = 0.18;
-const _SNOW_SPAN_X: f64 = 1.32;
-const _SNOW_BASE_Y: f64 = 1.30;
-const _SNOW_R_BASE: f64 = 1.8;
-const _SNOW_R_EXTRA: f64 = 0.5;
-const _STAR_PULSE_AMP: f64 = 0.22;
-const _STAR_PULSE_FREQ: f64 = 2.0;
-const _CANDLE_BASE_R: f64 = 0.105;
-const _CANDLE_PULSE: f64 = 0.014;
-const _ORN_BASE_R: f64 = 0.064;
-const _ORN_PULSE: f64 = 0.010;
-const _ORN_R_LOW_A: f64 = 0.70;
-const _ORN_R_LOW_B: f64 = 0.68;
-const _ORN_R_LOW_C: f64 = 0.72;
-const _ORN_R_LOW_D: f64 = 0.69;
-const _ORN_R_MID_A: f64 = 0.53;
-const _ORN_R_MID_B: f64 = 0.55;
-const _ORN_R_MID_C: f64 = 0.52;
-const _ORN_R_HI_A: f64 = 0.37;
-const _ORN_R_HI_B: f64 = 0.38;
-const _ORN_R_TOP: f64 = 0.22;
-const _THREE: f64 = 3.0;
-const _FIVE: f64 = 5.0;
 
 function _frac(v: f64): f64 {
   const k: i64 = truncate_to_i64(v);
@@ -157,13 +172,13 @@ function paint_shell(
     1.0
   );
   // Animated flickering flames inside firebox
-  const sway: f64 = sin(phase * 2.0 * PI * _FLAME_FREQ) * _FLAME_AMP;
-  const lift: f64 = cos(phase * 2.0 * PI * _THREE) * _FLAME_AMP;
+  const sway: f64 = sin(phase * 8.0 * PI) * 0.055;
+  const lift: f64 = cos(phase * 6.0 * PI) * 0.055;
   xmas_draw.paint_tri(
     cam,
     xmas_vec.v3(-2.58, 0.09, -0.02),
     xmas_vec.v3(-2.58, 0.09, 0.38),
-    xmas_vec.v3(-2.58, _FLAME_TOP_Y + lift, _FLAME_CENTER_Z + sway),
+    xmas_vec.v3(-2.58, 0.56 + lift, 0.18 + sway),
     "#f97316",
     ""
   );
@@ -171,7 +186,7 @@ function paint_shell(
     cam,
     xmas_vec.v3(-2.57, 0.10, 0.05),
     xmas_vec.v3(-2.57, 0.10, 0.31),
-    xmas_vec.v3(-2.57, _FLAME_INNER_Y - lift * _HALF, _FLAME_CENTER_Z - sway * _HALF),
+    xmas_vec.v3(-2.57, 0.42 - lift * 0.5, 0.18 - sway * 0.5),
     "#facc15",
     ""
   );
@@ -247,14 +262,14 @@ function paint_shell(
   fill("#f8fafc");
   for (const si of range(0, _SNOW_COUNT)) {
     const sf: f64 = to_f64(si);
-    const seed_x: f64 = _frac(sf * _SNOW_SEED_X + _SNOW_OFF_X);
-    const seed_y: f64 = _frac(sf * _SNOW_SEED_Y + _SNOW_OFF_Y);
+    const seed_x: f64 = _frac(sf * 0.27 + 0.13);
+    const seed_y: f64 = _frac(sf * 0.37 + 0.09);
     const fall: f64 = _frac(seed_y - phase);
-    const drift: f64 = sin((phase + sf * _SNOW_PHASE_STEP) * 2.0 * PI) * _SNOW_DRIFT;
-    const sx: f64 = _SNOW_BASE_X + seed_x * _SNOW_SPAN_X + drift;
-    const sy: f64 = _SNOW_BASE_Y + fall * _SNOW_DROP;
+    const drift: f64 = sin((phase + sf * 0.17) * 2.0 * PI) * 0.05;
+    const sx: f64 = 0.18 + seed_x * 1.32 + drift;
+    const sy: f64 = 1.30 + fall * 0.96;
     const sp: xmas_vec.Vec2 = xmas_cam.project(cam, xmas_vec.v3(sx, sy, 2.72));
-    circle(sp.x, sp.y, _SNOW_R_BASE + (si % 2 == 0 ? _SNOW_R_EXTRA : 0.0));
+    circle(sp.x, sp.y, 1.8 + (si % 2 == 0 ? 0.5 : 0.0));
   }
   // Window muntins
   stroke("#fffaf0", 2.4);
@@ -301,8 +316,8 @@ function _add_block(
   color: xmas_vec.Rgb,
   ribbon: string
 ): void {
-  const center: xmas_vec.Vec3 = xmas_vec.v3(x, base_y + sy * _HALF, z);
-  const half: xmas_vec.Vec3 = xmas_vec.v3(sx * _HALF, sy * _HALF, sz * _HALF);
+  const center: xmas_vec.Vec3 = xmas_vec.v3(x, base_y + sy * 0.5, z);
+  const half: xmas_vec.Vec3 = xmas_vec.v3(sx * 0.5, sy * 0.5, sz * 0.5);
   items.push(RoomItem {
     depth: xmas_cam.depth(cam, center),
     prim: RoomPrim.LitBlock(BlockBox {
@@ -339,11 +354,11 @@ function _add_tree_tier(
       base_center.z + radius * sin(a1)
     );
     const centroid: xmas_vec.Vec3 = xmas_vec.v3(
-      (p0.x + p1.x + apex.x) * _THIRD,
-      (p0.y + p1.y + apex.y) * _THIRD,
-      (p0.z + p1.z + apex.z) * _THIRD
+      (p0.x + p1.x + apex.x) / 3.0,
+      (p0.y + p1.y + apex.y) / 3.0,
+      (p0.z + p1.z + apex.z) / 3.0
     );
-    const mid_a: f64 = (a0 + a1) * _HALF;
+    const mid_a: f64 = (a0 + a1) * 0.5;
     const normal: xmas_vec.Vec3 = xmas_vec.norm(xmas_vec.v3(cos(mid_a), radius / height, sin(mid_a)));
     if (xmas_vec.dot(normal, xmas_vec.sub(cam.eye, centroid)) > 0.0) {
       items.push(RoomItem {
@@ -363,9 +378,28 @@ function _add_ornament(
   highlight: string
 ): void {
   items.push(RoomItem {
-    depth: xmas_cam.depth(cam, pos) - _OVERLAY_BIAS,
+    depth: xmas_cam.depth(cam, pos) - 0.05,
     prim: RoomPrim.Ornament(pos, radius, color, highlight),
   });
+}
+
+function _add_tree_ornament(
+  cam: xmas_cam.Camera,
+  items: RoomItem[],
+  r_unit: f64,
+  angle: f64,
+  y_unit: f64,
+  radius: f64,
+  color: string,
+  highlight: string
+): void {
+  const r: f64 = r_unit * _TREE.scale;
+  const pos: xmas_vec.Vec3 = xmas_vec.v3(
+    _TREE.x + r * cos(angle),
+    y_unit * _TREE.scale,
+    _TREE.z + r * sin(angle)
+  );
+  _add_ornament(cam, items, pos, radius, color, highlight);
 }
 
 function append_props(cam: xmas_cam.Camera, phase: f64, items: RoomItem[]): void {
@@ -382,50 +416,40 @@ function append_props(cam: xmas_cam.Camera, phase: f64, items: RoomItem[]): void
   _add_block(cam, items, 1.10, 2.10, 0.0, 0.0, 0.08, 0.62, 0.08, walnut, "");
   _add_block(cam, items, 1.86, 2.10, 0.0, 0.0, 0.08, 0.62, 0.08, walnut, "");
   _add_block(cam, items, 1.48, 1.88, 0.70, 0.0, 0.12, 0.24, 0.12, xmas_vec.rgb(245, 240, 225), "");
-  const candle_r: f64 = _CANDLE_BASE_R + sin(phase * 2.0 * PI * _FIVE) * _CANDLE_PULSE;
+  const candle_r: f64 = 0.105 + sin(phase * 10.0 * PI) * 0.014;
   _add_ornament(cam, items, xmas_vec.v3(1.48, 1.00, 1.88), candle_r, "rgba(251,191,36,0.36)", "#fef08a");
 
-  // Tree stand & trunk
-  _add_block(cam, items, _TREE_X, _TREE_Z, 0.0, 0.2, 0.42, 0.10, 0.42, xmas_vec.rgb(148, 34, 48), "");
-  _add_block(cam, items, _TREE_X, _TREE_Z, 0.10, 0.2, 0.20, 0.36, 0.20, trunk_rgb, "");
+  // Tree stand & trunk (all scaled via compile-time `_TREE`)
+  _add_block(cam, items, _TREE.x, _TREE.z, 0.0, 0.2, _TREE.stand_w, _TREE.stand_h, _TREE.stand_w, xmas_vec.rgb(148, 34, 48), "");
+  _add_block(cam, items, _TREE.x, _TREE.z, _TREE.stand_h, 0.2, _TREE.trunk_w, _TREE.trunk_h, _TREE.trunk_w, trunk_rgb, "");
 
   // 4 conical pine tiers
-  _add_tree_tier(cam, items, xmas_vec.v3(_TREE_X, 0.38, _TREE_Z), 0.84, 0.72, pine_dark);
-  _add_tree_tier(cam, items, xmas_vec.v3(_TREE_X, 0.84, _TREE_Z), 0.66, 0.66, pine_mid);
-  _add_tree_tier(cam, items, xmas_vec.v3(_TREE_X, 1.28, _TREE_Z), 0.48, 0.58, pine_dark);
-  _add_tree_tier(cam, items, xmas_vec.v3(_TREE_X, 1.68, _TREE_Z), 0.30, 0.50, pine_light);
+  _add_tree_tier(cam, items, xmas_vec.v3(_TREE.x, _TREE.t0_y, _TREE.z), _TREE.t0_r, _TREE.t0_h, pine_dark);
+  _add_tree_tier(cam, items, xmas_vec.v3(_TREE.x, _TREE.t1_y, _TREE.z), _TREE.t1_r, _TREE.t1_h, pine_mid);
+  _add_tree_tier(cam, items, xmas_vec.v3(_TREE.x, _TREE.t2_y, _TREE.z), _TREE.t2_r, _TREE.t2_h, pine_dark);
+  _add_tree_tier(cam, items, xmas_vec.v3(_TREE.x, _TREE.t3_y, _TREE.z), _TREE.t3_r, _TREE.t3_h, pine_light);
 
   // Twinkling ornaments around the visible hemisphere of the tree
-  const orn_a0: f64 = -2.1;
-  const orn_a1: f64 = -1.45;
-  const orn_a2: f64 = -0.65;
-  const orn_a3: f64 = 0.0;
-  const orn_a4: f64 = -1.80;
-  const orn_a5: f64 = -1.00;
-  const orn_a6: f64 = -0.32;
-  const orn_a7: f64 = -1.48;
-  const orn_a8: f64 = -0.58;
-  const orn_a9: f64 = -1.08;
-  const tw0: f64 = _ORN_BASE_R + _ORN_PULSE * sin(phase * 2.0 * PI * _STAR_PULSE_FREQ);
-  const tw1: f64 = _ORN_BASE_R + _ORN_PULSE * cos(phase * 2.0 * PI * _THREE);
-  const tw2: f64 = _ORN_BASE_R + _ORN_PULSE * sin(phase * 2.0 * PI * _THREE + 1.0);
-  _add_ornament(cam, items, xmas_vec.v3(_TREE_X + _ORN_R_LOW_A * cos(orn_a0), 0.56, _TREE_Z + _ORN_R_LOW_A * sin(orn_a0)), tw0, "#dc2626", "#fca5a5");
-  _add_ornament(cam, items, xmas_vec.v3(_TREE_X + _ORN_R_LOW_B * cos(orn_a1), 0.60, _TREE_Z + _ORN_R_LOW_B * sin(orn_a1)), tw1, "#eab308", "#fef08a");
-  _add_ornament(cam, items, xmas_vec.v3(_TREE_X + _ORN_R_LOW_C * cos(orn_a2), 0.54, _TREE_Z + _ORN_R_LOW_C * sin(orn_a2)), tw2, "#38bdf8", "#e0f2fe");
-  _add_ornament(cam, items, xmas_vec.v3(_TREE_X + _ORN_R_LOW_D * cos(orn_a3), 0.58, _TREE_Z + _ORN_R_LOW_D * sin(orn_a3)), tw0, "#dc2626", "#fca5a5");
-  _add_ornament(cam, items, xmas_vec.v3(_TREE_X + _ORN_R_MID_A * cos(orn_a4), 1.02, _TREE_Z + _ORN_R_MID_A * sin(orn_a4)), tw1, "#eab308", "#fef08a");
-  _add_ornament(cam, items, xmas_vec.v3(_TREE_X + _ORN_R_MID_B * cos(orn_a5), 0.98, _TREE_Z + _ORN_R_MID_B * sin(orn_a5)), tw2, "#38bdf8", "#e0f2fe");
-  _add_ornament(cam, items, xmas_vec.v3(_TREE_X + _ORN_R_MID_C * cos(orn_a6), 1.04, _TREE_Z + _ORN_R_MID_C * sin(orn_a6)), tw0, "#dc2626", "#fca5a5");
-  _add_ornament(cam, items, xmas_vec.v3(_TREE_X + _ORN_R_HI_A * cos(orn_a7), 1.44, _TREE_Z + _ORN_R_HI_A * sin(orn_a7)), tw1, "#eab308", "#fef08a");
-  _add_ornament(cam, items, xmas_vec.v3(_TREE_X + _ORN_R_HI_B * cos(orn_a8), 1.42, _TREE_Z + _ORN_R_HI_B * sin(orn_a8)), tw2, "#38bdf8", "#e0f2fe");
-  _add_ornament(cam, items, xmas_vec.v3(_TREE_X + _ORN_R_TOP * cos(orn_a9), 1.80, _TREE_Z + _ORN_R_TOP * sin(orn_a9)), tw0, "#dc2626", "#fca5a5");
+  const tw0: f64 = _TREE.orn_r + _TREE.orn_pulse * sin(phase * 4.0 * PI);
+  const tw1: f64 = _TREE.orn_r + _TREE.orn_pulse * cos(phase * 6.0 * PI);
+  const tw2: f64 = _TREE.orn_r + _TREE.orn_pulse * sin(phase * 6.0 * PI + 1.0);
+  _add_tree_ornament(cam, items, 0.70, -2.10, 0.56, tw0, "#dc2626", "#fca5a5");
+  _add_tree_ornament(cam, items, 0.68, -1.45, 0.60, tw1, "#eab308", "#fef08a");
+  _add_tree_ornament(cam, items, 0.72, -0.65, 0.54, tw2, "#38bdf8", "#e0f2fe");
+  _add_tree_ornament(cam, items, 0.69, 0.00, 0.58, tw0, "#dc2626", "#fca5a5");
+  _add_tree_ornament(cam, items, 0.53, -1.80, 1.02, tw1, "#eab308", "#fef08a");
+  _add_tree_ornament(cam, items, 0.55, -1.00, 0.98, tw2, "#38bdf8", "#e0f2fe");
+  _add_tree_ornament(cam, items, 0.52, -0.32, 1.04, tw0, "#dc2626", "#fca5a5");
+  _add_tree_ornament(cam, items, 0.37, -1.48, 1.44, tw1, "#eab308", "#fef08a");
+  _add_tree_ornament(cam, items, 0.38, -0.58, 1.42, tw2, "#38bdf8", "#e0f2fe");
+  _add_tree_ornament(cam, items, 0.22, -1.08, 1.80, tw0, "#dc2626", "#fca5a5");
 
   // Pulsing golden star at the apex
-  const star_pos: xmas_vec.Vec3 = xmas_vec.v3(_TREE_X, 2.24, _TREE_Z);
-  const pulse: f64 = _STAR_PULSE_AMP * sin(phase * 2.0 * PI * _STAR_PULSE_FREQ);
+  const star_pos: xmas_vec.Vec3 = xmas_vec.v3(_TREE.x, _TREE.star_y, _TREE.z);
+  const pulse: f64 = 0.22 * sin(phase * 4.0 * PI);
   items.push(RoomItem {
-    depth: xmas_cam.depth(cam, star_pos) - _OVERLAY_BIAS,
-    prim: RoomPrim.TreeStar(star_pos, 0.16, pulse),
+    depth: xmas_cam.depth(cam, star_pos) - 0.05,
+    prim: RoomPrim.TreeStar(star_pos, _TREE.star_r, pulse),
   });
 
   // Wrapped gifts clustered around the tree base
@@ -470,7 +494,7 @@ function draw_item(
       fill(color);
       circle(p.x, p.y, r_px);
       fill(highlight);
-      circle(p.x - r_px * _SPEC_OFF, p.y - r_px * _SPEC_OFF, r_px * _SPEC_SCALE);
+      circle(p.x - r_px * 0.3, p.y - r_px * 0.3, r_px * 0.34);
     }
     RoomPrim.TreeStar(pos, radius, pulse) => {
       xmas_draw.paint_star(cam, pos, radius, pulse);

@@ -6,82 +6,10 @@ var
   g0: Int64;
   g1: Int64;
   g2: Int64;
-  g3: Int64;
-  g4: Int64;
-  g5: Int64;
-  g6: Int64;
-function f0(l0: Int64): Int64; forward;
+function f0(a0: Int64): Int64; forward;
 function f1(l0: Int64): Int64; forward;
-function f2(a0: Int64): Int64; forward;
-function f3(l0: Int64): Int64; forward;
 
-function f0(l0: Int64): Int64;
-var
-  t0: Int64;
-  t1: Int64;
-  t2: Int64;
-  t3: Int64;
-  t4: Int64;
-  t5: Int64;
-begin
-  Enter_call(1000, 'kava: call stack too deep'#10, 1);
-  t0 := l0;
-  t5 := Int64($0000000000000000);
-  if Equal_integer(t0, t5) then begin
-    t1 := Int64($0000000000000002);
-    Leave_call;
-    Result := t1;
-    Exit;
-  end else begin
-    t4 := Int64($0000000000000001);
-    if Equal_integer(t0, t4) then begin
-      t2 := Int64($0000000000000000);
-      Leave_call;
-      Result := t2;
-      Exit;
-    end else begin
-      t3 := Int64($0000000000000001);
-      Leave_call;
-      Result := t3;
-      Exit;
-    end;
-  end;
-end;
-
-function f1(l0: Int64): Int64;
-var
-  t0: Int64;
-  t1: Int64;
-  t2: Int64;
-  t3: Int64;
-  t4: Int64;
-  t5: Int64;
-begin
-  Enter_call(1000, 'kava: call stack too deep'#10, 1);
-  t0 := l0;
-  t5 := Int64($0000000000000000);
-  if Equal_integer(t0, t5) then begin
-    t1 := Int64($000000000000000A);
-    Leave_call;
-    Result := t1;
-    Exit;
-  end else begin
-    t4 := Int64($0000000000000001);
-    if Equal_integer(t0, t4) then begin
-      t2 := Int64($0000000000000014);
-      Leave_call;
-      Result := t2;
-      Exit;
-    end else begin
-      t3 := Int64($000000000000001E);
-      Leave_call;
-      Result := t3;
-      Exit;
-    end;
-  end;
-end;
-
-function f2(a0: Int64): Int64;
+function f0(a0: Int64): Int64;
 var
   l0: Int64;
   l1: Int64;
@@ -133,7 +61,7 @@ begin
   Exit;
 end;
 
-function f3(l0: Int64): Int64;
+function f1(l0: Int64): Int64;
 var
   l1: Int64;
   t0: Int64;
@@ -229,29 +157,12 @@ var
   t31: Int64;
   t32: Int64;
   t33: Int64;
-  t34: Int64;
-  t35: Int64;
-  t36: Int64;
-  t37: Int64;
-  t38: Int64;
-  t39: Int64;
-  t40: Int64;
-  t41: Int64;
-  t42: Int64;
-  t43: Int64;
-  t44: Int64;
-  t45: Int64;
-  t46: Int64;
-  t47: Int64;
-  t48: Int64;
-  t49: Int64;
 begin
   Size_array_table(1, 67108864);
   Size_f64_limbs(200);
   t0 := Int64($0000000000000000);
-  g0 := t0;
-  t2 := Int64($0000000000000000);
-  if not (Equal_integer(t0, t2)) then begin
+  t1 := Int64($0000000000000000);
+  if not (Equal_integer(t0, t1)) then begin
     Diagnostic_text('kava: expect failed (line 73, column 1): got ');
     case t0 of
       0: Diagnostic_text('Light.Red');
@@ -259,24 +170,25 @@ begin
       2: Diagnostic_text('Light.Green');
     end;
     Diagnostic_text(', expected == ');
+    case t1 of
+      0: Diagnostic_text('Light.Red');
+      1: Diagnostic_text('Light.Yellow');
+      2: Diagnostic_text('Light.Green');
+    end;
+    Diagnostic_text(#10);
+    Diagnostic_end(1);
+  end;
+  t2 := Int64($0000000000000000);
+  t3 := Int64($0000000000000002);
+  if not (Not_equal_integer(t2, t3)) then begin
+    Diagnostic_text('kava: expect failed (line 74, column 1): got ');
     case t2 of
       0: Diagnostic_text('Light.Red');
       1: Diagnostic_text('Light.Yellow');
       2: Diagnostic_text('Light.Green');
     end;
-    Diagnostic_text(#10);
-    Diagnostic_end(1);
-  end;
-  t4 := Int64($0000000000000002);
-  if not (Not_equal_integer(t0, t4)) then begin
-    Diagnostic_text('kava: expect failed (line 74, column 1): got ');
-    case t0 of
-      0: Diagnostic_text('Light.Red');
-      1: Diagnostic_text('Light.Yellow');
-      2: Diagnostic_text('Light.Green');
-    end;
     Diagnostic_text(', expected != ');
-    case t4 of
+    case t3 of
       0: Diagnostic_text('Light.Red');
       1: Diagnostic_text('Light.Yellow');
       2: Diagnostic_text('Light.Green');
@@ -284,103 +196,88 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  case t0 of
+  t4 := Int64($0000000000000000);
+  case t4 of
     0: Write('Light.Red');
     1: Write('Light.Yellow');
     2: Write('Light.Green');
   end;
-  t7 := f0(t0);
-  case t7 of
+  t5 := Int64($0000000000000002);
+  case t5 of
     0: WriteLn('Light.Red');
     1: WriteLn('Light.Yellow');
     2: WriteLn('Light.Green');
   end;
-  t8 := g0;
-  t9 := f0(t8);
-  g0 := t9;
-  case t9 of
+  t6 := Int64($0000000000000002);
+  case t6 of
     0: WriteLn('Light.Red');
     1: WriteLn('Light.Yellow');
     2: WriteLn('Light.Green');
   end;
-  t12 := f1(t9);
-  Print_signed_newline(t12);
-  t13 := g0;
-  t14 := f0(t13);
-  g0 := t14;
-  case t14 of
+  t7 := Int64($000000000000001E);
+  Print_signed_newline(t7);
+  t8 := Int64($0000000000000001);
+  case t8 of
     0: WriteLn('Light.Red');
     1: WriteLn('Light.Yellow');
     2: WriteLn('Light.Green');
   end;
-  t17 := f1(t14);
-  Print_signed_newline(t17);
-  t18 := g0;
-  t19 := f1(t18);
-  t20 := Int64($0000000000000014);
-  if Equal_integer(t19, t20) then begin
-    t21 := Int64($0000000000000002);
-    t23 := t21;
-  end else begin
-    t22 := Int64($0000000000000000);
-    t23 := t22;
-  end;
-  g1 := t23;
-  case t23 of
+  t9 := Int64($0000000000000014);
+  Print_signed_newline(t9);
+  t10 := Int64($0000000000000002);
+  case t10 of
     0: WriteLn('Light.Red');
     1: WriteLn('Light.Yellow');
     2: WriteLn('Light.Green');
   end;
-  t25 := Int64($0000000000000000);
-  g2 := t25;
-  case t25 of
+  t11 := Int64($0000000000000000);
+  case t11 of
     0: WriteLn('Paint.Red');
     1: WriteLn('Paint.Blue');
   end;
-  t27 := Int64($0000000000000000);
-  t28 := Int64($0000000000000002);
-  Make_array(0, 1, [t27, t28], 'kava: out of memory'#10, 1);
-  t29 := Int64($0000000000000001);
-  Push(Int64($0000000000000000), 1, t29, 'kava: out of memory'#10, 1);
-  t30 := Int64($0000000000000002);
-  Push(Int64($0000000000000000), 1, t30, 'kava: out of memory'#10, 1);
-  t31 := Int64($0000000000000000);
-  t32 := Int64($0000000000000002);
-  Assign_index(Int64($0000000000000000), t31, t32, 'kava: index out of bounds'#10, 1);
-  t33 := Int64($0000000000000000);
-  t34 := f2(t33);
-  Print_signed_newline(t34);
-  t35 := Int64($0000000000000000);
-  g3 := t35;
-  t36 := Length(Int64($0000000000000000));
-  g6 := t36;
+  t12 := Int64($0000000000000000);
+  t13 := Int64($0000000000000002);
+  Make_array(0, 1, [t12, t13], 'kava: out of memory'#10, 1);
+  t14 := Int64($0000000000000001);
+  Push(Int64($0000000000000000), 1, t14, 'kava: out of memory'#10, 1);
+  t15 := Int64($0000000000000002);
+  Push(Int64($0000000000000000), 1, t15, 'kava: out of memory'#10, 1);
+  t16 := Int64($0000000000000000);
+  t17 := Int64($0000000000000002);
+  Assign_index(Int64($0000000000000000), t16, t17, 'kava: index out of bounds'#10, 1);
+  t18 := Int64($0000000000000000);
+  t19 := f0(t18);
+  Print_signed_newline(t19);
+  t20 := Int64($0000000000000000);
+  g0 := t20;
+  t21 := Length(Int64($0000000000000000));
+  g2 := t21;
   while True do begin
-    t37 := g3;
-    if not (Less_signed(t37, t36)) then Break;
-    t39 := g3;
-    t40 := Index(Int64($0000000000000000), t39, 'kava: index out of bounds'#10, 1);
-    case t40 of
+    t22 := g0;
+    if not (Less_signed(t22, t21)) then Break;
+    t24 := g0;
+    t25 := Index(Int64($0000000000000000), t24, 'kava: index out of bounds'#10, 1);
+    case t25 of
       0: WriteLn('Light.Red');
       1: WriteLn('Light.Yellow');
       2: WriteLn('Light.Green');
     end;
-    t41 := g3;
-    t42 := Int64($0000000000000001);
-    t43 := Add_i64(t41, t42, 'kava: i64 overflow'#10, 1);
-    g3 := t43;
+    t26 := g0;
+    t27 := Int64($0000000000000001);
+    t28 := Add_i64(t26, t27, 'kava: i64 overflow'#10, 1);
+    g0 := t28;
   end;
-  t44 := Int64($0000000000000007);
-  g4 := t44;
-  t45 := Int64($0000000000000009);
-  g5 := t45;
-  t47 := f3(t44);
-  case t47 of
+  t29 := Int64($0000000000000009);
+  g1 := t29;
+  t30 := Int64($0000000000000007);
+  t31 := f1(t30);
+  case t31 of
     0: WriteLn('Primality.Prime');
     1: WriteLn('Primality.Composite');
   end;
-  t48 := g5;
-  t49 := f3(t48);
-  case t49 of
+  t32 := g1;
+  t33 := f1(t32);
+  case t33 of
     0: WriteLn('Primality.Prime');
     1: WriteLn('Primality.Composite');
   end;

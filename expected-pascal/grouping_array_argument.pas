@@ -31,8 +31,6 @@ var
   t10: Int64;
   t11: Int64;
   t12: Int64;
-  t13: Int64;
-  t14: Int64;
 begin
   Size_array_table(2, 67108864);
   Size_f64_limbs(200);
@@ -43,18 +41,18 @@ begin
   t3 := Int64($0000000000000014);
   t4 := Int64($000000000000001E);
   Make_array(1, 8, [t2, t3, t4], 'kava: out of memory'#10, 1);
-  t7 := Int64($0000000000000000);
-  t8 := f0(t7);
-  Print_signed_newline(t8);
-  t9 := Int64($0000000000000001);
-  t10 := Int64($0000000000000002);
-  if Less_signed(t9, t10) then begin
-    t11 := Int64($0000000000000001);
-    t13 := t11;
+  t5 := Int64($0000000000000000);
+  t6 := f0(t5);
+  Print_signed_newline(t6);
+  t7 := Int64($0000000000000001);
+  t8 := Int64($0000000000000002);
+  if Less_signed(t7, t8) then begin
+    t9 := Int64($0000000000000001);
+    t11 := t9;
   end else begin
-    t12 := Int64($0000000000000000);
-    t13 := t12;
+    t10 := Int64($0000000000000000);
+    t11 := t10;
   end;
-  t14 := f0(t13);
-  Print_signed_newline(t14);
+  t12 := f0(t11);
+  Print_signed_newline(t12);
 end.

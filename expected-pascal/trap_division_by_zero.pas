@@ -7,15 +7,13 @@ var
   t1: Int64;
   t2: Int64;
   t3: Int64;
-  t4: Int64;
-  t5: Int64;
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
-  t2 := Int64($0000000000000007);
-  Print_signed_newline(t2);
-  t3 := Int64($0000000000000007);
-  t4 := Int64($0000000000000000);
-  t5 := Divide_signed(t3, t4, Int64($8000000000000000), 'kava: i64 overflow'#10, 1, 'kava: division by zero'#10, 1);
-  Print_signed_newline(t5);
+  t0 := Int64($0000000000000007);
+  Print_signed_newline(t0);
+  t1 := Int64($0000000000000007);
+  t2 := Int64($0000000000000000);
+  t3 := Divide_signed(t1, t2, Int64($8000000000000000), 'kava: i64 overflow'#10, 1, 'kava: division by zero'#10, 1);
+  Print_signed_newline(t3);
 end.

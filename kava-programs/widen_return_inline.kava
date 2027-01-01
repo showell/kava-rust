@@ -1,0 +1,41 @@
+// Regression test for P0.1: inlining widening returns (`to_i64` of `i32`/`u8`)
+// with non-constant runtime arguments in both `main` and function callers
+// (single return, duplicate widened return, and reused narrower op).
+record Pair {
+    a: i64,
+    b: i64,
+}
+
+function widen_add(x: i32): i64 {
+    return to_i64(x + 1);
+}
+
+function dup_widen(x: i32): Pair {
+    const w: i32 = x + 2;
+    return Pair { a: to_i64(w), b: to_i64(w) };
+}
+
+function chain_widen(x: i32): Pair {
+    const y: i32 = x + 1;
+    const z: i32 = y + 2;
+    return Pair { a: to_i64(y), b: to_i64(z) };
+}
+
+function run_in_func(arr: i32[]): i64 {
+    const v: i32 = arr[0];
+    const p1: Pair = dup_widen(v);
+    const p2: Pair = chain_widen(v);
+    return widen_add(v) + p1.a + p1.b + p2.a + p2.b;
+}
+
+const xs: i32[] = [5];
+// Inlined via inline_main_const_builders with non-constant runtime arg `xs[0]`:
+print_line(widen_add(xs[0]));
+const m1: Pair = dup_widen(xs[0]);
+print_line(m1.a);
+print_line(m1.b);
+const m2: Pair = chain_widen(xs[0]);
+print_line(m2.a);
+print_line(m2.b);
+// Inlined into another function caller:
+print_line(run_in_func(xs));

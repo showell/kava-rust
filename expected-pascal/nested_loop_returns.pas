@@ -43,14 +43,16 @@ begin
   l3 := t1;
   while True do begin
     t2 := l1;
-    if not (Less_signed(t2, t1)) then Break;
+    t3 := Int64($0000000000000004);
+    if not (Less_signed(t2, t3)) then Break;
     t4 := Int64($0000000000000001);
     l2 := t4;
     t5 := Int64($0000000000000004);
     l4 := t5;
     while True do begin
       t6 := l2;
-      if not (Less_signed(t6, t5)) then Break;
+      t7 := Int64($0000000000000004);
+      if not (Less_signed(t6, t7)) then Break;
       t8 := l1;
       t9 := l2;
       t10 := Multiply_i64(t8, t9, 'kava: i64 overflow'#10, 1);
@@ -117,14 +119,16 @@ begin
   l3 := t1;
   while True do begin
     t2 := l1;
-    if not (Less_signed(t2, t1)) then Break;
+    t3 := Int64($0000000000000004);
+    if not (Less_signed(t2, t3)) then Break;
     t4 := Int64($0000000000000000);
     l2 := t4;
     t5 := Int64($0000000000000004);
     l4 := t5;
     while True do begin
       t6 := l2;
-      if not (Less_signed(t6, t5)) then Break;
+      t7 := Int64($0000000000000004);
+      if not (Less_signed(t6, t7)) then Break;
       t8 := l2;
       t9 := l0;
       if Equal_integer(t8, t9) then begin
@@ -159,20 +163,18 @@ var
   t4: Int64;
   t5: Int64;
   t6: Int64;
-  t7: Int64;
-  t8: Int64;
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
-  t2 := Int64($0000000000000006);
+  t0 := Int64($0000000000000006);
+  t1 := f0(t0);
+  Print_signed_newline(t1);
+  t2 := Int64($0000000000000004);
   t3 := f0(t2);
   Print_signed_newline(t3);
-  t4 := Int64($0000000000000004);
+  t4 := Int64($0000000000000005);
   t5 := f0(t4);
   Print_signed_newline(t5);
-  t6 := Int64($0000000000000005);
-  t7 := f0(t6);
-  Print_signed_newline(t7);
-  t8 := Int64($0000000000000002);
-  f1(t8);
+  t6 := Int64($0000000000000002);
+  f1(t6);
 end.

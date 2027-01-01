@@ -28,7 +28,6 @@ var
   t7: Int64;
   t8: Int64;
   t9: Int64;
-  t10: Int64;
 begin
   Size_array_table(2, 67108864);
   Size_f64_limbs(200);
@@ -38,15 +37,15 @@ begin
   t2 := Int64($0000000000000003);
   t3 := Int64($0000000000000004);
   Make_array(1, 8, [t2, t3], 'kava: out of memory'#10, 1);
-  t5 := Int64($0000000000000002);
-  t6 := Int64($0000000000000001);
-  if Equal_integer(t5, t6) then begin
-    t7 := Int64($0000000000000000);
-    t9 := t7;
+  t4 := Int64($0000000000000002);
+  t5 := Int64($0000000000000001);
+  if Equal_integer(t4, t5) then begin
+    t6 := Int64($0000000000000000);
+    t8 := t6;
   end else begin
-    t8 := Int64($0000000000000001);
-    t9 := t8;
+    t7 := Int64($0000000000000001);
+    t8 := t7;
   end;
-  t10 := f0(t9);
-  Print_signed_newline(t10);
+  t9 := f0(t8);
+  Print_signed_newline(t9);
 end.

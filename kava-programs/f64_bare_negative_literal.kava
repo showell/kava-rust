@@ -1,4 +1,3 @@
-// Inside an operation only 0.0, 1.0 and 2.0 stand bare, negated or not, so
-// -3.5 is a named const.
+// Negated f64 literals may also stand bare in operations.
 const x: f64 = 2.0;
 print_line(x * -3.5);

@@ -45,7 +45,8 @@ begin
   l3 := t2;
   while True do begin
     t3 := l1;
-    if not (Less_signed(t3, t2)) then Break;
+    t4 := Int64($0000000000000002);
+    if not (Less_signed(t3, t4)) then Break;
     t5 := l0;
     t6 := l1;
     t7 := Index(Int64($0000000000000000), t6, 'kava: index out of bounds'#10, 1);
@@ -57,7 +58,8 @@ begin
     l4 := t10;
     while True do begin
       t11 := l2;
-      if not (Less_signed(t11, t10)) then Break;
+      t12 := Int64($000000000000000A);
+      if not (Less_signed(t11, t12)) then Break;
       t13 := l0;
       t14 := l2;
       t15 := Index(Int64($0000000000000000), t14, 'kava: index out of bounds'#10, 1);
@@ -84,8 +86,6 @@ var
   t1: Int64;
   t2: Int64;
   t3: Int64;
-  t4: Int64;
-  t5: Int64;
 begin
   Size_array_table(1, 67108864);
   Size_f64_limbs(200);
@@ -93,6 +93,6 @@ begin
   t1 := Int64($0000000000000014);
   t2 := Int64($000000000000001E);
   Make_array(0, 8, [t0, t1, t2], 'kava: out of memory'#10, 1);
-  t5 := f0();
-  Print_signed_newline(t5);
+  t3 := f0();
+  Print_signed_newline(t3);
 end.

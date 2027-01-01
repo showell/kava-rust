@@ -97,10 +97,6 @@ var
   t3: Int64;
   t4: Int64;
   t5: Int64;
-  t6: Int64;
-  t7: Int64;
-  t8: Int64;
-  t9: Int64;
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
@@ -108,18 +104,16 @@ begin
   t1 := Int64($0000000000000005);
   t2 := f0(t0, t1);
   Print_signed_newline(t2);
-  t5 := Int64($0000000000000028);
-  t6 := Int64($0000000000000002);
-  if not (Greater_signed(t5, t6)) then begin
+  t3 := Int64($0000000000000028);
+  t4 := Int64($0000000000000002);
+  if not (Greater_signed(t3, t4)) then begin
     Diagnostic_text('kava: expect failed (line 16, column 1): got ');
-    Diagnostic_signed(t5);
+    Diagnostic_signed(t3);
     Diagnostic_text(', expected > ');
-    Diagnostic_signed(t6);
+    Diagnostic_signed(t4);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t7 := Int64($0000000000000028);
-  t8 := Int64($0000000000000002);
-  t9 := Int64($000000000000002A);
-  Print_signed_newline(t9);
+  t5 := Int64($000000000000002A);
+  Print_signed_newline(t5);
 end.

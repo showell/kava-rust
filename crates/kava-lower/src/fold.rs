@@ -1,8 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use kava_vocab::{BinOp, Id, IntegerType, PrimaryMap, Relation, ScalarType};
+use kava_vocab::{
+    F64Op, PrimaryMap, Relation, Rounding, ScalarType, I64_MIN_F64, I64_UPPER_F64,
+};
 
-use crate::{visit_stmts, Cond, FuncId, GlobalId, LowerProgram, Op, OverflowCheck, Stmt, ValueId, Var};
+use crate::ir::collect_mutations;
+use crate::{visit_stmts, Cond, FuncId, GlobalId, LowerProgram, Op, Stmt, ValueId, Var};
 
 fn collect_written_globals(stmts: &[Stmt], out: &mut BTreeMap<GlobalId, usize>) {
     visit_stmts(stmts, &mut |stmt| {
@@ -13,21 +16,23 @@ fn collect_written_globals(stmts: &[Stmt], out: &mut BTreeMap<GlobalId, usize>) 
 }
 
 #[derive(Copy, Clone, Eq, PartialEq)]
-enum ConstGlobal {
+enum ConstVal {
     Bits(u64),
     String(u32),
 }
 
-fn rewrite_const_loads(stmts: &mut [Stmt], consts: &BTreeMap<GlobalId, ConstGlobal>) {
+fn rewrite_const_loads(stmts: &mut [Stmt], consts: &BTreeMap<GlobalId, ConstVal>) -> bool {
+    let mut changed = false;
     for stmt in stmts {
         match stmt {
             Stmt::Def(_, op) => {
                 if let Op::LoadVar(Var::Global(g)) = op {
                     if let Some(&val) = consts.get(g) {
                         *op = match val {
-                            ConstGlobal::Bits(bits) => Op::ConstBits(bits),
-                            ConstGlobal::String(idx) => Op::ConstString(idx),
+                            ConstVal::Bits(bits) => Op::ConstBits(bits),
+                            ConstVal::String(idx) => Op::ConstString(idx),
                         };
+                        changed = true;
                     }
                 }
             }
@@ -41,14 +46,14 @@ fn rewrite_const_loads(stmts: &mut [Stmt], consts: &BTreeMap<GlobalId, ConstGlob
                 else_stmts,
                 ..
             } => {
-                rewrite_const_loads(then_stmts, consts);
-                rewrite_const_loads(else_stmts, consts);
+                changed |= rewrite_const_loads(then_stmts, consts);
+                changed |= rewrite_const_loads(else_stmts, consts);
             }
             Stmt::While {
                 cond_stmts, body, ..
             } => {
-                rewrite_const_loads(cond_stmts, consts);
-                rewrite_const_loads(body, consts);
+                changed |= rewrite_const_loads(cond_stmts, consts);
+                changed |= rewrite_const_loads(body, consts);
             }
             Stmt::InitArray { .. }
             | Stmt::ArraySet { .. }
@@ -72,6 +77,7 @@ fn rewrite_const_loads(stmts: &mut [Stmt], consts: &BTreeMap<GlobalId, ConstGlob
             | Stmt::Frame { .. } => {}
         }
     }
+    changed
 }
 
 fn collect_func_read_globals(program: &LowerProgram) -> PrimaryMap<FuncId, BTreeSet<GlobalId>> {
@@ -140,10 +146,11 @@ fn collect_func_read_globals(program: &LowerProgram) -> PrimaryMap<FuncId, BTree
 }
 
 /// Folds top-level globals initialized once from a `ConstBits` or `ConstString`
-/// literal in straight-line `main` code before any read of that global (or any
-/// control flow) and never rewritten, replacing `LoadVar(Global(g))` with the
-/// constant op for all downstream backends.
-pub(crate) fn fold_const_globals(program: &mut LowerProgram) {
+/// literal in `main` (before the first `While` loop and before any direct or
+/// transitive read of that global, scanning `IfStmt`/`IfElse` branches for reads)
+/// and never rewritten, replacing `LoadVar(Global(g))` with the constant op for
+/// all downstream backends.
+pub(crate) fn fold_const_globals(program: &mut LowerProgram) -> bool {
     let mut write_counts: BTreeMap<GlobalId, usize> = BTreeMap::new();
     collect_written_globals(&program.stmts, &mut write_counts);
     for func in &program.funcs {
@@ -159,15 +166,15 @@ pub(crate) fn fold_const_globals(program: &mut LowerProgram) {
 
     let func_reads = collect_func_read_globals(program);
     let mut seen_reads: BTreeSet<GlobalId> = BTreeSet::new();
-    let mut defs: BTreeMap<ValueId, ConstGlobal> = BTreeMap::new();
-    let mut consts: BTreeMap<GlobalId, ConstGlobal> = BTreeMap::new();
+    let mut defs: BTreeMap<ValueId, ConstVal> = BTreeMap::new();
+    let mut consts: BTreeMap<GlobalId, ConstVal> = BTreeMap::new();
     for stmt in &program.stmts {
         match stmt {
             Stmt::Def(v, Op::ConstBits(bits)) => {
-                defs.insert(*v, ConstGlobal::Bits(*bits));
+                defs.insert(*v, ConstVal::Bits(*bits));
             }
             Stmt::Def(v, Op::ConstString(idx)) => {
-                defs.insert(*v, ConstGlobal::String(*idx));
+                defs.insert(*v, ConstVal::String(*idx));
             }
             Stmt::Def(v, Op::LoadVar(Var::Global(g))) => {
                 seen_reads.insert(*g);
@@ -180,7 +187,54 @@ pub(crate) fn fold_const_globals(program: &mut LowerProgram) {
             | Stmt::CallMulti { func, .. } => {
                 seen_reads.extend(func_reads.get(*func));
             }
-            Stmt::IfElse { .. } | Stmt::IfStmt { .. } | Stmt::While { .. } => break,
+            Stmt::IfElse {
+                then_stmts,
+                else_stmts,
+                ..
+            }
+            | Stmt::IfStmt {
+                then_stmts,
+                else_stmts,
+                ..
+            } => {
+                let mut record_branch_reads = |branch: &[Stmt]| {
+                    visit_stmts(branch, &mut |s| match s {
+                        Stmt::Def(_, Op::LoadVar(Var::Global(g))) => {
+                            seen_reads.insert(*g);
+                        }
+                        Stmt::Def(_, Op::Call { func, .. })
+                        | Stmt::CallVoid { func, .. }
+                        | Stmt::CallMulti { func, .. } => {
+                            seen_reads.extend(func_reads.get(*func));
+                        }
+                        Stmt::Def(_, _)
+                        | Stmt::InitArray { .. }
+                        | Stmt::ArraySet { .. }
+                        | Stmt::ArrayPush { .. }
+                        | Stmt::ArrayPop { .. }
+                        | Stmt::ArrayClear { .. }
+                        | Stmt::IfElse { .. }
+                        | Stmt::IfStmt { .. }
+                        | Stmt::While { .. }
+                        | Stmt::Expect { .. }
+                        | Stmt::StoreVar(_, _)
+                        | Stmt::Return(_)
+                        | Stmt::Break
+                        | Stmt::Continue
+                        | Stmt::Print { .. }
+                        | Stmt::Line { .. }
+                        | Stmt::Background { .. }
+                        | Stmt::Stroke { .. }
+                        | Stmt::Fill { .. }
+                        | Stmt::Circle { .. }
+                        | Stmt::Polygon { .. }
+                        | Stmt::Frame { .. } => {}
+                    });
+                };
+                record_branch_reads(then_stmts);
+                record_branch_reads(else_stmts);
+            }
+            Stmt::While { .. } => break,
             Stmt::StoreVar(Var::Global(g), v) => {
                 if !banned.contains(g) && !seen_reads.contains(g) {
                     if let Some(&val) = defs.get(v) {
@@ -210,147 +264,298 @@ pub(crate) fn fold_const_globals(program: &mut LowerProgram) {
         }
     }
     if consts.is_empty() {
-        return;
+        return false;
     }
+    let mut changed = false;
     for func in &mut program.funcs {
-        rewrite_const_loads(&mut func.body, &consts);
+        changed |= rewrite_const_loads(&mut func.body, &consts);
     }
-    rewrite_const_loads(&mut program.stmts, &consts);
+    changed |= rewrite_const_loads(&mut program.stmts, &consts);
+    changed
 }
 
-fn checked_mul_ty(ty: IntegerType, a: u64, b: u64) -> Option<u64> {
-    ty.eval_binary(BinOp::Mul, a, b).ok()
-}
-
-fn same_source(a: ValueId, b: ValueId, load_of: &BTreeMap<ValueId, Var>) -> bool {
-    a == b || matches!((load_of.get(&a), load_of.get(&b)), (Some(va), Some(vb)) if va == vb)
-}
-
-fn single_const_arm(
-    stmts: &[Stmt],
-    result: ValueId,
-    consts: &BTreeMap<ValueId, u64>,
-) -> Option<u64> {
-    if stmts.is_empty() {
-        return consts.get(&result).copied();
+fn eval_const_scalar_op(
+    op: &Op,
+    defs: &BTreeMap<ValueId, ConstVal>,
+    var_consts: &BTreeMap<Var, ConstVal>,
+) -> Option<ConstVal> {
+    match op {
+        Op::LoadVar(var) => var_consts.get(var).copied(),
+        Op::Binary {
+            op: bin_op,
+            ty,
+            left,
+            right,
+            ..
+        } => {
+            if let (Some(&ConstVal::Bits(l)), Some(&ConstVal::Bits(r))) =
+                (defs.get(left), defs.get(right))
+            {
+                ty.eval_binary(*bin_op, l, r).ok().map(ConstVal::Bits)
+            } else {
+                None
+            }
+        }
+        Op::F64Binary {
+            op: fop,
+            left,
+            right,
+        } => {
+            if let (Some(&ConstVal::Bits(l)), Some(&ConstVal::Bits(r))) =
+                (defs.get(left), defs.get(right))
+            {
+                let a = f64::from_bits(l);
+                let b = f64::from_bits(r);
+                let res = match fop {
+                    F64Op::Add => a + b,
+                    F64Op::Sub => a - b,
+                    F64Op::Mul => a * b,
+                    F64Op::Div => a / b,
+                };
+                if res.is_nan() {
+                    None
+                } else {
+                    Some(ConstVal::Bits(res.to_bits()))
+                }
+            } else {
+                None
+            }
+        }
+        Op::F64Negate(x) => {
+            if let Some(&ConstVal::Bits(bits)) = defs.get(x) {
+                if f64::from_bits(bits).is_nan() {
+                    None
+                } else {
+                    Some(ConstVal::Bits(bits ^ (1u64 << 63)))
+                }
+            } else {
+                None
+            }
+        }
+        Op::Sqrt(x) => {
+            if let Some(&ConstVal::Bits(bits)) = defs.get(x) {
+                let a = f64::from_bits(bits);
+                if a >= 0.0 {
+                    let res = a.sqrt();
+                    if res.is_nan() {
+                        None
+                    } else {
+                        Some(ConstVal::Bits(res.to_bits()))
+                    }
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        }
+        Op::ToF64 { from, value } => {
+            if let Some(&ConstVal::Bits(bits)) = defs.get(value) {
+                let f = if from.is_signed() {
+                    (bits as i64) as f64
+                } else {
+                    bits as f64
+                };
+                Some(ConstVal::Bits(f.to_bits()))
+            } else {
+                None
+            }
+        }
+        Op::RoundToI64 { rounding, value } => {
+            if let Some(&ConstVal::Bits(bits)) = defs.get(value) {
+                let x = f64::from_bits(bits);
+                if (x >= I64_MIN_F64) && (x < I64_UPPER_F64) {
+                    let rounded = match rounding {
+                        Rounding::TiesToEven => x.round_ties_even(),
+                        Rounding::TowardZero => x.trunc(),
+                    };
+                    Some(ConstVal::Bits((rounded as i64) as u64))
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        }
+        Op::ConstBits(_)
+        | Op::ConstString(_)
+        | Op::StringConcat { .. }
+        | Op::StringLen(_)
+        | Op::ToString { .. }
+        | Op::ArrayGet { .. }
+        | Op::ArrayLen(_)
+        | Op::ArrayHandle(_)
+        | Op::Call { .. } => None,
     }
-    if let [Stmt::Def(v, Op::ConstBits(bits))] = stmts {
-        if *v == result {
-            return Some(*bits);
+}
+
+fn invalidate_vars(
+    var_consts: &mut BTreeMap<Var, ConstVal>,
+    mutated: &BTreeSet<Var>,
+    has_call: bool,
+) {
+    var_consts.retain(|var, _| {
+        !mutated.contains(var) && !(has_call && matches!(var, Var::Global(_)))
+    });
+}
+
+fn eval_const_cond(cond: &Cond, defs: &BTreeMap<ValueId, ConstVal>) -> Option<bool> {
+    let Cond::Compare {
+        rel,
+        ty,
+        left,
+        right,
+    } = cond
+    else {
+        return None;
+    };
+    let (Some(&ConstVal::Bits(l)), Some(&ConstVal::Bits(r))) = (defs.get(left), defs.get(right))
+    else {
+        return None;
+    };
+    match ty {
+        ScalarType::F64 => {
+            let a = f64::from_bits(l);
+            let b = f64::from_bits(r);
+            if a.is_nan() || b.is_nan() {
+                return None;
+            }
+            Some(match rel {
+                Relation::Less => a < b,
+                Relation::LessEqual => a <= b,
+                Relation::Greater => a > b,
+                Relation::GreaterEqual => a >= b,
+                Relation::Equal => a == b,
+                Relation::NotEqual => a != b,
+            })
+        }
+        ScalarType::Int(it) => {
+            if it.is_signed() {
+                let a = l as i64;
+                let b = r as i64;
+                Some(match rel {
+                    Relation::Less => a < b,
+                    Relation::LessEqual => a <= b,
+                    Relation::Greater => a > b,
+                    Relation::GreaterEqual => a >= b,
+                    Relation::Equal => a == b,
+                    Relation::NotEqual => a != b,
+                })
+            } else {
+                Some(match rel {
+                    Relation::Less => l < r,
+                    Relation::LessEqual => l <= r,
+                    Relation::Greater => l > r,
+                    Relation::GreaterEqual => l >= r,
+                    Relation::Equal => l == r,
+                    Relation::NotEqual => l != r,
+                })
+            }
         }
     }
-    None
 }
 
-fn mint_val(value_types: &mut Vec<ScalarType>, ty: ScalarType) -> ValueId {
-    let id = ValueId::from_index(value_types.len());
-    value_types.push(ty);
-    id
+fn const_val_op(cv: ConstVal) -> Op {
+    match cv {
+        ConstVal::Bits(bits) => Op::ConstBits(bits),
+        ConstVal::String(idx) => Op::ConstString(idx),
+    }
 }
 
-fn fold_select_block(stmts: &mut [Stmt], value_types: &mut Vec<ScalarType>) {
-    let mut consts: BTreeMap<ValueId, u64> = BTreeMap::new();
-    let mut load_of: BTreeMap<ValueId, Var> = BTreeMap::new();
-    let mut const_selects: BTreeMap<ValueId, (Cond, u64, u64)> = BTreeMap::new();
-    let mut var_selects: BTreeMap<Var, (Cond, u64, u64)> = BTreeMap::new();
+fn is_block_terminator(stmt: &Stmt) -> bool {
+    matches!(stmt, Stmt::Return(_) | Stmt::Break | Stmt::Continue)
+}
 
-    for stmt in stmts.iter_mut() {
-        match stmt {
-            Stmt::Def(v, Op::ConstBits(bits)) => {
-                consts.insert(*v, *bits);
-            }
-            Stmt::Def(v, Op::LoadVar(var)) => {
-                load_of.insert(*v, *var);
-                if let Some(sel) = var_selects.get(var) {
-                    const_selects.insert(*v, sel.clone());
-                }
-            }
-            Stmt::Def(
-                v,
-                Op::Binary {
-                    op: BinOp::Mul,
-                    ty,
-                    left,
-                    right,
-                    ..
-                },
-            ) => {
-                let matched = match (const_selects.get(left), consts.get(right)) {
-                    (Some((cond, k1, k2)), Some(&m)) => Some((cond.clone(), *k1, *k2, m)),
-                    _ => match (const_selects.get(right), consts.get(left)) {
-                        (Some((cond, k1, k2)), Some(&m)) => Some((cond.clone(), *k1, *k2, m)),
-                        _ => None,
-                    },
-                };
-                if let Some((cond, k1, k2, m)) = matched {
-                    if let (Some(p1), Some(p2)) =
-                        (checked_mul_ty(*ty, k1, m), checked_mul_ty(*ty, k2, m))
-                    {
-                        let dst = *v;
-                        let v1 = mint_val(value_types, ScalarType::Int(*ty));
-                        let v2 = mint_val(value_types, ScalarType::Int(*ty));
-                        consts.insert(v1, p1);
-                        consts.insert(v2, p2);
-                        const_selects.insert(dst, (cond.clone(), p1, p2));
-                        *stmt = Stmt::IfElse {
-                            cond,
-                            then_stmts: vec![Stmt::Def(v1, Op::ConstBits(p1))],
-                            then_result: v1,
-                            else_stmts: vec![Stmt::Def(v2, Op::ConstBits(p2))],
-                            else_result: v2,
-                            dst,
-                        };
+fn fold_const_ops_block(
+    stmts: &mut Vec<Stmt>,
+    defs: &mut BTreeMap<ValueId, ConstVal>,
+    var_consts: &mut BTreeMap<Var, ConstVal>,
+) -> bool {
+    let old_stmts = std::mem::take(stmts);
+    let mut out = Vec::with_capacity(old_stmts.len());
+    let mut changed = false;
+    let mut terminated = false;
+    for mut stmt in old_stmts {
+        if terminated {
+            changed = true;
+            continue;
+        }
+        match &mut stmt {
+            Stmt::Def(v, op) => {
+                match op {
+                    Op::ConstBits(bits) => {
+                        defs.insert(*v, ConstVal::Bits(*bits));
                     }
-                }
-            }
-            Stmt::Def(
-                v,
-                Op::Binary {
-                    op: BinOp::Sub,
-                    ty,
-                    left,
-                    right,
-                    ..
-                },
-            ) if !ty.is_signed() => {
-                if let Some((cond, k_then, k_else)) = const_selects.get(right) {
-                    if *k_else == 0 {
-                        if let Cond::Compare {
-                            rel: Relation::GreaterEqual,
-                            ty: ScalarType::Int(ct),
-                            left: c_lhs,
-                            right: c_rhs,
-                        } = cond
-                        {
-                            if ct == ty
-                                && consts.get(c_rhs) == Some(k_then)
-                                && same_source(*c_lhs, *left, &load_of)
-                            {
-                                let dst = *v;
-                                let x = *left;
-                                let k_val = *c_rhs;
-                                let cond_clone = cond.clone();
-                                let tmp = mint_val(value_types, ScalarType::Int(*ty));
-                                *stmt = Stmt::IfElse {
-                                    cond: cond_clone,
-                                    then_stmts: vec![Stmt::Def(
-                                        tmp,
-                                        Op::Binary {
-                                            op: BinOp::Sub,
-                                            ty: *ty,
-                                            left: x,
-                                            right: k_val,
-                                            overflow: OverflowCheck::Proven,
-                                        },
-                                    )],
-                                    then_result: tmp,
-                                    else_stmts: Vec::new(),
-                                    else_result: x,
-                                    dst,
-                                };
-                            }
+                    Op::ConstString(idx) => {
+                        defs.insert(*v, ConstVal::String(*idx));
+                    }
+                    Op::Call { .. } => {
+                        var_consts.retain(|var, _| !matches!(var, Var::Global(_)));
+                    }
+                    Op::LoadVar(_)
+                    | Op::Binary { .. }
+                    | Op::F64Binary { .. }
+                    | Op::F64Negate(_)
+                    | Op::Sqrt(_)
+                    | Op::ToF64 { .. }
+                    | Op::RoundToI64 { .. } => {
+                        if let Some(cv) = eval_const_scalar_op(op, defs, var_consts) {
+                            *op = const_val_op(cv);
+                            defs.insert(*v, cv);
+                            changed = true;
                         }
                     }
+                    Op::StringConcat { .. }
+                    | Op::StringLen(_)
+                    | Op::ToString { .. }
+                    | Op::ArrayGet { .. }
+                    | Op::ArrayLen(_)
+                    | Op::ArrayHandle(_) => {}
+                }
+                out.push(stmt);
+            }
+            Stmt::StoreVar(var, val) => {
+                if let Some(&cv) = defs.get(val) {
+                    var_consts.insert(*var, cv);
+                } else {
+                    var_consts.remove(var);
+                }
+                out.push(stmt);
+            }
+            Stmt::CallVoid { .. } | Stmt::CallMulti { .. } => {
+                var_consts.retain(|var, _| !matches!(var, Var::Global(_)));
+                out.push(stmt);
+            }
+            Stmt::IfStmt {
+                cond,
+                then_stmts,
+                else_stmts,
+            } => {
+                if let Some(take_then) = eval_const_cond(cond, defs) {
+                    let mut taken = if take_then {
+                        std::mem::take(then_stmts)
+                    } else {
+                        std::mem::take(else_stmts)
+                    };
+                    fold_const_ops_block(&mut taken, defs, var_consts);
+                    if taken.last().is_some_and(is_block_terminator) {
+                        terminated = true;
+                    }
+                    out.extend(taken);
+                    changed = true;
+                } else {
+                    let mut mutated = BTreeSet::new();
+                    let mut has_call = false;
+                    collect_mutations(then_stmts, &mut mutated, &mut has_call);
+                    collect_mutations(else_stmts, &mut mutated, &mut has_call);
+                    let mut then_defs = defs.clone();
+                    let mut then_vars = var_consts.clone();
+                    changed |= fold_const_ops_block(then_stmts, &mut then_defs, &mut then_vars);
+                    let mut else_defs = defs.clone();
+                    let mut else_vars = var_consts.clone();
+                    changed |= fold_const_ops_block(else_stmts, &mut else_defs, &mut else_vars);
+                    invalidate_vars(var_consts, &mutated, has_call);
+                    out.push(stmt);
                 }
             }
             Stmt::IfElse {
@@ -361,86 +566,76 @@ fn fold_select_block(stmts: &mut [Stmt], value_types: &mut Vec<ScalarType>) {
                 else_result,
                 dst,
             } => {
-                fold_select_block(then_stmts, value_types);
-                fold_select_block(else_stmts, value_types);
-                let pure_arms = single_const_arm(then_stmts, *then_result, &consts).is_some()
-                    && single_const_arm(else_stmts, *else_result, &consts).is_some();
-                if let (Some(k1), Some(k2)) = (
-                    single_const_arm(then_stmts, *then_result, &consts),
-                    single_const_arm(else_stmts, *else_result, &consts),
-                ) {
-                    const_selects.insert(*dst, (cond.clone(), k1, k2));
+                if let Some(take_then) = eval_const_cond(cond, defs) {
+                    let (mut taken, res_id) = if take_then {
+                        (std::mem::take(then_stmts), *then_result)
+                    } else {
+                        (std::mem::take(else_stmts), *else_result)
+                    };
+                    let mut trial_defs = defs.clone();
+                    let mut trial_vars = var_consts.clone();
+                    let branch_changed =
+                        fold_const_ops_block(&mut taken, &mut trial_defs, &mut trial_vars);
+                    if let Some(&cv) = trial_defs.get(&res_id) {
+                        *defs = trial_defs;
+                        *var_consts = trial_vars;
+                        defs.insert(*dst, cv);
+                        out.extend(taken);
+                        out.push(Stmt::Def(*dst, const_val_op(cv)));
+                        changed = true;
+                    } else {
+                        changed |= branch_changed;
+                        if take_then {
+                            *then_stmts = taken;
+                        } else {
+                            *else_stmts = taken;
+                        }
+                        let mut mutated = BTreeSet::new();
+                        let mut has_call = false;
+                        collect_mutations(then_stmts, &mut mutated, &mut has_call);
+                        collect_mutations(else_stmts, &mut mutated, &mut has_call);
+                        invalidate_vars(var_consts, &mutated, has_call);
+                        out.push(stmt);
+                    }
+                } else {
+                    let mut mutated = BTreeSet::new();
+                    let mut has_call = false;
+                    collect_mutations(then_stmts, &mut mutated, &mut has_call);
+                    collect_mutations(else_stmts, &mut mutated, &mut has_call);
+                    let mut then_defs = defs.clone();
+                    let mut then_vars = var_consts.clone();
+                    changed |= fold_const_ops_block(then_stmts, &mut then_defs, &mut then_vars);
+                    let mut else_defs = defs.clone();
+                    let mut else_vars = var_consts.clone();
+                    changed |= fold_const_ops_block(else_stmts, &mut else_defs, &mut else_vars);
+                    invalidate_vars(var_consts, &mutated, has_call);
+                    out.push(stmt);
                 }
-                if !pure_arms {
-                    load_of.clear();
-                    const_selects.clear();
-                    var_selects.clear();
-                }
-            }
-            Stmt::IfStmt {
-                then_stmts,
-                else_stmts,
-                ..
-            } => {
-                fold_select_block(then_stmts, value_types);
-                fold_select_block(else_stmts, value_types);
-                load_of.clear();
-                const_selects.clear();
-                var_selects.clear();
             }
             Stmt::While {
                 cond_stmts, body, ..
             } => {
-                fold_select_block(cond_stmts, value_types);
-                fold_select_block(body, value_types);
-                load_of.clear();
-                const_selects.clear();
-                var_selects.clear();
+                let mut mutated = BTreeSet::new();
+                let mut has_call = false;
+                collect_mutations(cond_stmts, &mut mutated, &mut has_call);
+                collect_mutations(body, &mut mutated, &mut has_call);
+                invalidate_vars(var_consts, &mutated, has_call);
+                let mut loop_defs = defs.clone();
+                let mut loop_vars = var_consts.clone();
+                changed |= fold_const_ops_block(cond_stmts, &mut loop_defs, &mut loop_vars);
+                changed |= fold_const_ops_block(body, &mut loop_defs, &mut loop_vars);
+                out.push(stmt);
             }
-            Stmt::StoreVar(var, val) => {
-                let stored_sel = const_selects.get(val).cloned();
-                const_selects.retain(|_, (c, _, _)| {
-                    let (left, right) = c.operands();
-                    load_of.get(&left) != Some(var) && load_of.get(&right) != Some(var)
-                });
-                var_selects.retain(|k, (c, _, _)| {
-                    let (left, right) = c.operands();
-                    k != var && load_of.get(&left) != Some(var) && load_of.get(&right) != Some(var)
-                });
-                if let Some(sel) = stored_sel {
-                    let (left, right) = sel.0.operands();
-                    if load_of.get(&left) != Some(var) && load_of.get(&right) != Some(var) {
-                        var_selects.insert(*var, sel);
-                    }
-                }
-                load_of.retain(|_, v| v != var);
+            Stmt::Return(_) | Stmt::Break | Stmt::Continue => {
+                terminated = true;
+                out.push(stmt);
             }
-            Stmt::Def(_, Op::Call { .. })
-            | Stmt::CallVoid { .. }
-            | Stmt::CallMulti { .. } => {
-                const_selects.retain(|_, (c, _, _)| {
-                    let (left, right) = c.operands();
-                    !matches!(load_of.get(&left), Some(Var::Global(_)))
-                        && !matches!(load_of.get(&right), Some(Var::Global(_)))
-                });
-                var_selects.retain(|k, (c, _, _)| {
-                    let (left, right) = c.operands();
-                    !matches!(k, Var::Global(_))
-                        && !matches!(load_of.get(&left), Some(Var::Global(_)))
-                        && !matches!(load_of.get(&right), Some(Var::Global(_)))
-                });
-                load_of.retain(|_, v| !matches!(v, Var::Global(_)));
-            }
-            Stmt::Def(_, _)
-            | Stmt::InitArray { .. }
+            Stmt::InitArray { .. }
             | Stmt::ArraySet { .. }
             | Stmt::ArrayPush { .. }
             | Stmt::ArrayPop { .. }
             | Stmt::ArrayClear { .. }
             | Stmt::Expect { .. }
-            | Stmt::Return(_)
-            | Stmt::Break
-            | Stmt::Continue
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::Background { .. }
@@ -448,25 +643,46 @@ fn fold_select_block(stmts: &mut [Stmt], value_types: &mut Vec<ScalarType>) {
             | Stmt::Fill { .. }
             | Stmt::Circle { .. }
             | Stmt::Polygon { .. }
-            | Stmt::Frame { .. } => {}
+            | Stmt::Frame { .. } => {
+                out.push(stmt);
+            }
         }
     }
+    *stmts = out;
+    changed
 }
 
-/// Folds two general constant-select arithmetic identities across every backend:
-/// 1. `c = (cond ? k1 : k2); c * m` -> `(cond ? k1*m : k2*m)` when both products fit.
-/// 2. `p = (x >= k ? k : 0); x - p` (unsigned) -> `(x >= k ? x - k : x)` with `OverflowCheck::Proven`.
-pub(crate) fn fold_select_arith(program: &mut LowerProgram) {
+fn fold_const_ops(program: &mut LowerProgram) -> bool {
+    let mut changed = false;
     for func in &mut program.funcs {
-        fold_select_block(&mut func.body, &mut func.value_types);
+        let mut defs = BTreeMap::new();
+        let mut var_consts = BTreeMap::new();
+        changed |= fold_const_ops_block(&mut func.body, &mut defs, &mut var_consts);
     }
-    fold_select_block(&mut program.stmts, &mut program.main_value_types);
+    let mut defs = BTreeMap::new();
+    let mut var_consts = BTreeMap::new();
+    changed |= fold_const_ops_block(&mut program.stmts, &mut defs, &mut var_consts);
+    changed
+}
+
+/// Runs pure scalar constant folding and write-once global propagation to a
+/// bounded fixpoint so derived `const` expressions and inlined pure record
+/// builders bake down to immediate `Op::ConstBits` / `Op::ConstString`.
+pub(crate) fn fold_constants_fixpoint(program: &mut LowerProgram) {
+    const MAX_ROUNDS: usize = 8;
+    for _ in 0..MAX_ROUNDS {
+        let mut changed = fold_const_ops(program);
+        changed |= fold_const_globals(program);
+        if !changed {
+            break;
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::LocalId;
+    use kava_vocab::{Id, IntegerType};
 
     #[test]
     fn folds_write_once_const_globals() {
@@ -553,103 +769,10 @@ mod tests {
             ],
         };
         fold_const_globals(&mut prog);
-        // `g_read_early` was read by `f_reader` before its StoreVar -> must NOT fold!
         assert_eq!(
             prog.funcs[0].body[0],
             Stmt::Def(v0, Op::LoadVar(Var::Global(g_read_early)))
         );
-        // `g_after_init` was never read before its StoreVar -> MUST fold despite earlier InitArray & Call!
         assert_eq!(prog.stmts[6], Stmt::Def(v3, Op::ConstBits(42)));
-    }
-
-    #[test]
-    fn folds_const_select_mul_and_unsigned_sub() {
-        let s_var = Var::Local(LocalId::from_index(0));
-        let v_s1 = ValueId::from_index(0);
-        let v_base1 = ValueId::from_index(1);
-        let v_one = ValueId::from_index(2);
-        let v_zero = ValueId::from_index(3);
-        let v_c = ValueId::from_index(4);
-        let v_base2 = ValueId::from_index(5);
-        let v_prod = ValueId::from_index(6);
-        let v_s2 = ValueId::from_index(7);
-        let v_diff = ValueId::from_index(8);
-        let cond = Cond::Compare {
-            rel: Relation::GreaterEqual,
-            ty: ScalarType::Int(IntegerType::U32),
-            left: v_s1,
-            right: v_base1,
-        };
-        let mut prog = LowerProgram {
-            enum_tables: vec![],
-            strings: vec![],
-            global_types: vec![],
-            array_count: 0,
-            funcs: vec![],
-            main_value_types: vec![ScalarType::Int(IntegerType::U32); 9],
-            stmts: vec![
-                Stmt::Def(v_s1, Op::LoadVar(s_var)),
-                Stmt::Def(v_base1, Op::ConstBits(10_000_000)),
-                Stmt::IfElse {
-                    cond: cond.clone(),
-                    then_stmts: vec![Stmt::Def(v_one, Op::ConstBits(1))],
-                    then_result: v_one,
-                    else_stmts: vec![Stmt::Def(v_zero, Op::ConstBits(0))],
-                    else_result: v_zero,
-                    dst: v_c,
-                },
-                Stmt::Def(v_base2, Op::ConstBits(10_000_000)),
-                Stmt::Def(
-                    v_prod,
-                    Op::Binary {
-                        op: BinOp::Mul,
-                        ty: IntegerType::U32,
-                        left: v_c,
-                        right: v_base2,
-                        overflow: OverflowCheck::Checked,
-                    },
-                ),
-                Stmt::Def(v_s2, Op::LoadVar(s_var)),
-                Stmt::Def(
-                    v_diff,
-                    Op::Binary {
-                        op: BinOp::Sub,
-                        ty: IntegerType::U32,
-                        left: v_s2,
-                        right: v_prod,
-                        overflow: OverflowCheck::Checked,
-                    },
-                ),
-            ],
-        };
-        fold_select_arith(&mut prog);
-        // `v_prod` folded from Mul to IfElse(10_000_000, 0); `v_diff` folded to
-        // IfElse([Binary(Sub, Proven)], v_s2).
-        assert!(matches!(prog.stmts[4], Stmt::IfElse { dst, .. } if dst == v_prod));
-        let Stmt::IfElse {
-            then_stmts,
-            else_stmts,
-            else_result,
-            dst,
-            ..
-        } = &prog.stmts[6]
-        else {
-            panic!("expected v_diff to fold into IfElse");
-        };
-        assert_eq!(*dst, v_diff);
-        assert!(else_stmts.is_empty());
-        assert_eq!(*else_result, v_s2);
-        assert!(matches!(
-            then_stmts.as_slice(),
-            [Stmt::Def(
-                _,
-                Op::Binary {
-                    op: BinOp::Sub,
-                    ty: IntegerType::U32,
-                    overflow: OverflowCheck::Proven,
-                    ..
-                }
-            )]
-        ));
     }
 }

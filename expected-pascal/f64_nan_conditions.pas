@@ -42,10 +42,6 @@ var
   t32: Int64;
   t33: Int64;
   t34: Int64;
-  t35: Int64;
-  t36: Int64;
-  t37: Int64;
-  t38: Int64;
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
@@ -53,57 +49,57 @@ begin
   t1 := Int64($0000000000000000);
   t2 := Divide_f64(t0, t1);
   g0 := t2;
-  t8 := Int64($3FF0000000000000);
-  if Less_f64(t2, t8) then begin
-    t9 := Int64($0000000000000001);
-    Print_signed_newline(t9);
+  t4 := Int64($3FF0000000000000);
+  if Less_f64(t2, t4) then begin
+    t5 := Int64($0000000000000001);
+    Print_signed_newline(t5);
   end else begin
-    t10 := Int64($0000000000000000);
-    Print_signed_newline(t10);
+    t6 := Int64($0000000000000000);
+    Print_signed_newline(t6);
   end;
   while True do begin
     if not (Equal_f64(t2, t2)) then Break;
-    t13 := Int64($0000000000000001);
-    Print_signed_newline(t13);
+    t9 := Int64($0000000000000001);
+    Print_signed_newline(t9);
   end;
-  t15 := Int64($3FF0000000000000);
-  if Greater_f64(t2, t15) then begin
-    t16 := Int64($3FF0000000000000);
-    t18 := t16;
+  t11 := Int64($3FF0000000000000);
+  if Greater_f64(t2, t11) then begin
+    t12 := Int64($3FF0000000000000);
+    t14 := t12;
   end else begin
-    t17 := Int64($4000000000000000);
-    t18 := t17;
+    t13 := Int64($4000000000000000);
+    t14 := t13;
   end;
-  g1 := t18;
-  Print_f64_newline(t18);
-  t21 := Int64($3FF0000000000000);
-  if Greater_equal_f64(t2, t21) then begin
-    t22 := Int64($3FF0000000000000);
-    t24 := t22;
+  g1 := t14;
+  Print_f64_newline(t14);
+  t17 := Int64($3FF0000000000000);
+  if Greater_equal_f64(t2, t17) then begin
+    t18 := Int64($3FF0000000000000);
+    t20 := t18;
   end else begin
-    t23 := Int64($4000000000000000);
-    t24 := t23;
+    t19 := Int64($4000000000000000);
+    t20 := t19;
   end;
-  Print_f64_newline(t24);
-  t26 := Int64($3FF0000000000000);
-  if Less_equal_f64(t2, t26) then begin
-    t27 := Int64($0000000000000001);
-    t29 := t27;
+  Print_f64_newline(t20);
+  t22 := Int64($3FF0000000000000);
+  if Less_equal_f64(t2, t22) then begin
+    t23 := Int64($0000000000000001);
+    t25 := t23;
   end else begin
-    t28 := Int64($0000000000000000);
-    t29 := t28;
+    t24 := Int64($0000000000000000);
+    t25 := t24;
   end;
-  Print_signed_newline(t29);
-  t31 := Int64($3FF0000000000000);
-  if Less_equal_f64(t2, t31) then begin
-    t32 := Int64($0000000000000001);
-    t34 := t32;
+  Print_signed_newline(t25);
+  t27 := Int64($3FF0000000000000);
+  if Less_equal_f64(t2, t27) then begin
+    t28 := Int64($0000000000000001);
+    t30 := t28;
   end else begin
-    t33 := Int64($0000000000000000);
-    t34 := t33;
+    t29 := Int64($0000000000000000);
+    t30 := t29;
   end;
-  g2 := t34;
-  Print_signed_newline(t34);
+  g2 := t30;
+  Print_signed_newline(t30);
   if not (Not_equal_f64(t2, t2)) then begin
     Diagnostic_text('kava: expect failed (line 22, column 1): got ');
     Diagnostic_f64(t2);
@@ -112,6 +108,6 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t38 := Int64($4000000000000000);
-  Print_f64_newline(t38);
+  t34 := Int64($4000000000000000);
+  Print_f64_newline(t34);
 end.

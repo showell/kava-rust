@@ -25,7 +25,6 @@ var
   t12: Int64;
   t13: Int64;
   t14: Int64;
-  t15: Int64;
 begin
   Enter_call(1000, 'kava: call stack too deep'#10, 1);
   t0 := Int64($0000000000000000);
@@ -33,25 +32,25 @@ begin
   t1 := Int64($0000000000000000);
   l1 := t1;
   while True do begin
-    t3 := l0;
-    l2 := t3;
-    t15 := Index(a1, t3, 'kava: index out of bounds'#10, 1);
-    l3 := t15;
-    t5 := Length(a0);
-    if not (Less_signed(t3, t5)) then Break;
-    t6 := l1;
-    t7 := l0;
-    t8 := Index(a1, t7, 'kava: index out of bounds'#10, 1);
-    t9 := Add_i64(t6, t8, 'kava: i64 overflow'#10, 1);
-    l1 := t9;
-    t10 := l0;
-    t11 := Int64($0000000000000001);
-    t12 := Add_i64(t10, t11, 'kava: i64 overflow'#10, 1);
-    l0 := t12;
+    t2 := l0;
+    l2 := t2;
+    t14 := Index(a1, t2, 'kava: index out of bounds'#10, 1);
+    l3 := t14;
+    t4 := Length(a0);
+    if not (Less_signed(t2, t4)) then Break;
+    t5 := l1;
+    t6 := l0;
+    t7 := Index(a1, t6, 'kava: index out of bounds'#10, 1);
+    t8 := Add_i64(t5, t7, 'kava: i64 overflow'#10, 1);
+    l1 := t8;
+    t9 := l0;
+    t10 := Int64($0000000000000001);
+    t11 := Add_i64(t9, t10, 'kava: i64 overflow'#10, 1);
+    l0 := t11;
   end;
-  t13 := l1;
+  t12 := l1;
   Leave_call;
-  Result := t13;
+  Result := t12;
   Exit;
 end;
 

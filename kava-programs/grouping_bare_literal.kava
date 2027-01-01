@@ -1,5 +1,5 @@
-// Parentheses don't change the bare-literal rule: inside them, as
-// anywhere inside an operation, a number other than 0.0, 1.0 and 2.0 is a
+// Parentheses don't change the integer bare-literal rule: inside them, as
+// anywhere inside an integer operation, a number other than 0, 1 and 2 is a
 // named const.
-const x: f64 = 2.0;
-print_line((x + 3.5) * x);
+const x: i64 = 2;
+print_line((x + 10) * x);

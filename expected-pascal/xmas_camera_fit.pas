@@ -4,12 +4,6 @@ uses kava_runtime;
 
 var
   g0: Int64;
-  g1: Int64;
-  g2: Int64;
-  g3: Int64;
-  g4: Int64;
-  g5: Int64;
-  g6: Int64;
 function f0(l0: Int64; l1: Int64; l2: Int64): Int64; forward;
 function f1(l0: Int64; l1: Int64; l2: Int64): Int64; forward;
 function f2(l0: Int64): Int64; forward;
@@ -17,12 +11,11 @@ function f3(l0: Int64): Int64; forward;
 function f4(l0: Int64): Int64; forward;
 function f5(l0: Int64; l1: Int64; l2: Int64; l3: Int64): Int64; forward;
 function f6(l0: Int64; l1: Int64): Int64; forward;
-procedure f7(l0: Int64; l1: Int64; l2: Int64; var r0: Int64; var r1: Int64; var r2: Int64); forward;
-procedure f8(l0: Int64; l1: Int64; var r0: Int64; var r1: Int64; var r2: Int64; var r3: Int64; var r4: Int64; var r5: Int64; var r6: Int64; var r7: Int64; var r8: Int64); forward;
-procedure f9(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; a0: Int64; a1: Int64; a2: Int64; a3: Int64; l12: Int64; l13: Int64; var r0: Int64; var r1: Int64; var r2: Int64; var r3: Int64); forward;
-procedure f10(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; a0: Int64; a1: Int64; a2: Int64; a3: Int64; a4: Int64; a5: Int64; a6: Int64; l6: Int64; a7: Int64; a8: Int64; a9: Int64; a10: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; l13: Int64; var r0: Int64; var r1: Int64; var r2: Int64; var r3: Int64); forward;
-function f11(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; a0: Int64; a1: Int64; a2: Int64; a3: Int64; a4: Int64; a5: Int64; a6: Int64; a7: Int64; a8: Int64; a9: Int64; a10: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64): Int64; forward;
-procedure f12(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; a0: Int64; a1: Int64; a2: Int64; a3: Int64; a4: Int64; a5: Int64; a6: Int64; l7: Int64; a7: Int64; a8: Int64; a9: Int64; a10: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; l13: Int64; l14: Int64); forward;
+procedure f7(l0: Int64; l1: Int64; var r0: Int64; var r1: Int64; var r2: Int64; var r3: Int64; var r4: Int64; var r5: Int64; var r6: Int64; var r7: Int64; var r8: Int64); forward;
+procedure f8(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; a0: Int64; a1: Int64; a2: Int64; a3: Int64; l12: Int64; l13: Int64; var r0: Int64; var r1: Int64; var r2: Int64; var r3: Int64); forward;
+procedure f9(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; a0: Int64; a1: Int64; a2: Int64; a3: Int64; a4: Int64; a5: Int64; a6: Int64; l6: Int64; a7: Int64; a8: Int64; a9: Int64; a10: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; l13: Int64; var r0: Int64; var r1: Int64; var r2: Int64; var r3: Int64); forward;
+function f10(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; a0: Int64; a1: Int64; a2: Int64; a3: Int64; a4: Int64; a5: Int64; a6: Int64; a7: Int64; a8: Int64; a9: Int64; a10: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64): Int64; forward;
+procedure f11(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; a0: Int64; a1: Int64; a2: Int64; a3: Int64; a4: Int64; a5: Int64; a6: Int64; l7: Int64; a7: Int64; a8: Int64; a9: Int64; a10: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; l13: Int64; l14: Int64); forward;
 
 function f0(l0: Int64; l1: Int64; l2: Int64): Int64;
 var
@@ -959,7 +952,8 @@ begin
     t69 := Subtract_f64(t67, t65);
     t71 := Subtract_f64(t69, t62);
     t74 := Multiply_f64(t31, t59);
-    t77 := Multiply_f64(t13, t14);
+    t76 := Int64($0000000000000000);
+    t77 := Multiply_f64(t13, t76);
     t78 := Subtract_f64(t74, t77);
     t79 := Add_f64(t71, t78);
     t15 := Add_f64(t65, t79);
@@ -1419,20 +1413,15 @@ var
   t383: Int64;
   t384: Int64;
   t385: Int64;
-  t386: Int64;
-  t387: Int64;
-  t388: Int64;
-  t389: Int64;
-  t390: Int64;
 begin
   Enter_call(1000, 'kava: call stack too deep'#10, 1);
   t0 := l0;
   l2 := t0;
-  t76 := Int64($0000000000000000);
-  if Less_equal_f64(t0, t76) then begin
-    t77 := Int64($0000000000000000);
-    t79 := Subtract_f64(t77, t0);
-    t1 := t79;
+  t71 := Int64($0000000000000000);
+  if Less_equal_f64(t0, t71) then begin
+    t72 := Int64($0000000000000000);
+    t74 := Subtract_f64(t72, t0);
+    t1 := t74;
   end else begin
     t1 := t0;
   end;
@@ -1443,356 +1432,359 @@ begin
     t5 := Int64($0000000000000000);
     if Greater_f64(t4, t5) then begin
       t6 := Int64($3FF921FB54442D18);
-      t7 := Int64($3C91A62633145C07);
-      t8 := Add_f64(t6, t7);
-      t13 := t8;
+      t8 := t6;
     end else begin
-      t9 := Int64($3FF921FB54442D18);
-      t10 := Negate_f64(t9);
-      t11 := Int64($3C91A62633145C07);
-      t12 := Subtract_f64(t10, t11);
-      t13 := t12;
+      t7 := Int64($BFF921FB54442D18);
+      t8 := t7;
     end;
     Leave_call;
-    Result := t13;
+    Result := t8;
     Exit;
   end else begin
   end;
-  t15 := Int64($3FDC000000000000);
-  if Less_f64(t1, t15) then begin
-    t17 := Int64($3E40000000000000);
-    if Less_f64(t1, t17) then begin
-      t18 := l0;
+  t10 := Int64($3FDC000000000000);
+  if Less_f64(t1, t10) then begin
+    t12 := Int64($3E40000000000000);
+    if Less_f64(t1, t12) then begin
+      t13 := l0;
       Leave_call;
-      Result := t18;
+      Result := t13;
       Exit;
     end else begin
     end;
-    t19 := l0;
-    t20 := l0;
-    t21 := l0;
-    l3 := t21;
-    t83 := Multiply_f64(t21, t21);
-    l4 := t83;
-    t86 := Multiply_f64(t83, t83);
-    l5 := t86;
-    t88 := Int64($3FD555555555550D);
-    t90 := Int64($3FC24924920083FF);
-    t92 := Int64($3FB745CDC54C206E);
-    t94 := Int64($3FB10D66A0D03D51);
-    t96 := Int64($3FA97B4B24760DEB);
-    t98 := Int64($3F90AD3AE322DA11);
-    t99 := Multiply_f64(t86, t98);
-    t100 := Add_f64(t96, t99);
-    t101 := Multiply_f64(t86, t100);
-    t102 := Add_f64(t94, t101);
-    t103 := Multiply_f64(t86, t102);
-    t104 := Add_f64(t92, t103);
-    t105 := Multiply_f64(t86, t104);
-    t106 := Add_f64(t90, t105);
-    t107 := Multiply_f64(t86, t106);
-    t108 := Add_f64(t88, t107);
-    t109 := Multiply_f64(t83, t108);
-    l6 := t109;
-    t111 := Int64($BFC999999998EBC4);
-    t113 := Int64($BFBC71C6FE231671);
-    t115 := Int64($BFB3B0F2AF749A6D);
-    t117 := Int64($BFADDE2D52DEFD9A);
-    t119 := Int64($BFA2B4442C6A6C2F);
-    t120 := Multiply_f64(t86, t119);
-    t121 := Add_f64(t117, t120);
-    t122 := Multiply_f64(t86, t121);
-    t123 := Add_f64(t115, t122);
-    t124 := Multiply_f64(t86, t123);
-    t125 := Add_f64(t113, t124);
-    t126 := Multiply_f64(t86, t125);
-    t127 := Add_f64(t111, t126);
-    t128 := Multiply_f64(t86, t127);
-    l7 := t128;
-    t22 := Add_f64(t109, t128);
-    t23 := Multiply_f64(t20, t22);
-    t24 := Subtract_f64(t19, t23);
+    t14 := l0;
+    t15 := l0;
+    t16 := l0;
+    l3 := t16;
+    t78 := Multiply_f64(t16, t16);
+    l4 := t78;
+    t81 := Multiply_f64(t78, t78);
+    l5 := t81;
+    t83 := Int64($3FD555555555550D);
+    t85 := Int64($3FC24924920083FF);
+    t87 := Int64($3FB745CDC54C206E);
+    t89 := Int64($3FB10D66A0D03D51);
+    t91 := Int64($3FA97B4B24760DEB);
+    t93 := Int64($3F90AD3AE322DA11);
+    t94 := Multiply_f64(t81, t93);
+    t95 := Add_f64(t91, t94);
+    t96 := Multiply_f64(t81, t95);
+    t97 := Add_f64(t89, t96);
+    t98 := Multiply_f64(t81, t97);
+    t99 := Add_f64(t87, t98);
+    t100 := Multiply_f64(t81, t99);
+    t101 := Add_f64(t85, t100);
+    t102 := Multiply_f64(t81, t101);
+    t103 := Add_f64(t83, t102);
+    t104 := Multiply_f64(t78, t103);
+    l6 := t104;
+    t106 := Int64($BFC999999998EBC4);
+    t108 := Int64($BFBC71C6FE231671);
+    t110 := Int64($BFB3B0F2AF749A6D);
+    t112 := Int64($BFADDE2D52DEFD9A);
+    t114 := Int64($BFA2B4442C6A6C2F);
+    t115 := Multiply_f64(t81, t114);
+    t116 := Add_f64(t112, t115);
+    t117 := Multiply_f64(t81, t116);
+    t118 := Add_f64(t110, t117);
+    t119 := Multiply_f64(t81, t118);
+    t120 := Add_f64(t108, t119);
+    t121 := Multiply_f64(t81, t120);
+    t122 := Add_f64(t106, t121);
+    t123 := Multiply_f64(t81, t122);
+    l7 := t123;
+    t17 := Add_f64(t104, t123);
+    t18 := Multiply_f64(t15, t17);
+    t19 := Subtract_f64(t14, t18);
     Leave_call;
-    Result := t24;
+    Result := t19;
     Exit;
   end else begin
   end;
-  t26 := Int64($3FE6000000000000);
-  if Less_f64(t1, t26) then begin
+  t21 := Int64($3FE6000000000000);
+  if Less_f64(t1, t21) then begin
+    t22 := Int64($4000000000000000);
+    t24 := Multiply_f64(t22, t1);
+    t25 := Int64($3FF0000000000000);
+    t26 := Subtract_f64(t24, t25);
     t27 := Int64($4000000000000000);
-    t29 := Multiply_f64(t27, t1);
-    t30 := Int64($3FF0000000000000);
-    t31 := Subtract_f64(t29, t30);
-    t32 := Int64($4000000000000000);
-    t34 := Add_f64(t32, t1);
-    t35 := Divide_f64(t31, t34);
-    t36 := Int64($3FDDAC670561BB4F);
-    t37 := Int64($3C7A2B7F222F65E2);
-    t38 := l0;
-    l8 := t35;
-    l9 := t36;
-    l10 := t37;
-    l11 := t38;
-    l13 := t35;
-    t148 := Multiply_f64(t35, t35);
-    l14 := t148;
-    t151 := Multiply_f64(t148, t148);
-    l15 := t151;
-    t153 := Int64($3FD555555555550D);
-    t155 := Int64($3FC24924920083FF);
-    t157 := Int64($3FB745CDC54C206E);
-    t159 := Int64($3FB10D66A0D03D51);
-    t161 := Int64($3FA97B4B24760DEB);
-    t163 := Int64($3F90AD3AE322DA11);
-    t164 := Multiply_f64(t151, t163);
-    t165 := Add_f64(t161, t164);
-    t166 := Multiply_f64(t151, t165);
-    t167 := Add_f64(t159, t166);
-    t168 := Multiply_f64(t151, t167);
-    t169 := Add_f64(t157, t168);
-    t170 := Multiply_f64(t151, t169);
-    t171 := Add_f64(t155, t170);
-    t172 := Multiply_f64(t151, t171);
-    t173 := Add_f64(t153, t172);
-    t174 := Multiply_f64(t148, t173);
-    l16 := t174;
-    t176 := Int64($BFC999999998EBC4);
-    t178 := Int64($BFBC71C6FE231671);
-    t180 := Int64($BFB3B0F2AF749A6D);
-    t182 := Int64($BFADDE2D52DEFD9A);
-    t184 := Int64($BFA2B4442C6A6C2F);
-    t185 := Multiply_f64(t151, t184);
-    t186 := Add_f64(t182, t185);
-    t187 := Multiply_f64(t151, t186);
-    t188 := Add_f64(t180, t187);
-    t189 := Multiply_f64(t151, t188);
-    t190 := Add_f64(t178, t189);
-    t191 := Multiply_f64(t151, t190);
-    t192 := Add_f64(t176, t191);
-    t193 := Multiply_f64(t151, t192);
-    l17 := t193;
-    t134 := Add_f64(t174, t193);
-    t135 := Multiply_f64(t35, t134);
-    t137 := Subtract_f64(t135, t37);
-    t139 := Subtract_f64(t137, t35);
-    t140 := Subtract_f64(t36, t139);
-    l12 := t140;
-    t142 := Int64($0000000000000000);
-    if Less_f64(t38, t142) then begin
-      t144 := Negate_f64(t140);
-      t39 := t144;
+    t29 := Add_f64(t27, t1);
+    t30 := Divide_f64(t26, t29);
+    t31 := Int64($3FDDAC670561BB4F);
+    t32 := Int64($3C7A2B7F222F65E2);
+    t33 := l0;
+    l8 := t30;
+    l9 := t31;
+    l10 := t32;
+    l11 := t33;
+    t126 := Int64($3FDDAC670561BB4F);
+    l13 := t30;
+    t143 := Multiply_f64(t30, t30);
+    l14 := t143;
+    t146 := Multiply_f64(t143, t143);
+    l15 := t146;
+    t148 := Int64($3FD555555555550D);
+    t150 := Int64($3FC24924920083FF);
+    t152 := Int64($3FB745CDC54C206E);
+    t154 := Int64($3FB10D66A0D03D51);
+    t156 := Int64($3FA97B4B24760DEB);
+    t158 := Int64($3F90AD3AE322DA11);
+    t159 := Multiply_f64(t146, t158);
+    t160 := Add_f64(t156, t159);
+    t161 := Multiply_f64(t146, t160);
+    t162 := Add_f64(t154, t161);
+    t163 := Multiply_f64(t146, t162);
+    t164 := Add_f64(t152, t163);
+    t165 := Multiply_f64(t146, t164);
+    t166 := Add_f64(t150, t165);
+    t167 := Multiply_f64(t146, t166);
+    t168 := Add_f64(t148, t167);
+    t169 := Multiply_f64(t143, t168);
+    l16 := t169;
+    t171 := Int64($BFC999999998EBC4);
+    t173 := Int64($BFBC71C6FE231671);
+    t175 := Int64($BFB3B0F2AF749A6D);
+    t177 := Int64($BFADDE2D52DEFD9A);
+    t179 := Int64($BFA2B4442C6A6C2F);
+    t180 := Multiply_f64(t146, t179);
+    t181 := Add_f64(t177, t180);
+    t182 := Multiply_f64(t146, t181);
+    t183 := Add_f64(t175, t182);
+    t184 := Multiply_f64(t146, t183);
+    t185 := Add_f64(t173, t184);
+    t186 := Multiply_f64(t146, t185);
+    t187 := Add_f64(t171, t186);
+    t188 := Multiply_f64(t146, t187);
+    l17 := t188;
+    t129 := Add_f64(t169, t188);
+    t130 := Multiply_f64(t30, t129);
+    t131 := Int64($3C7A2B7F222F65E2);
+    t132 := Subtract_f64(t130, t131);
+    t134 := Subtract_f64(t132, t30);
+    t135 := Subtract_f64(t126, t134);
+    l12 := t135;
+    t137 := Int64($0000000000000000);
+    if Less_f64(t33, t137) then begin
+      t139 := Negate_f64(t135);
+      t34 := t139;
     end else begin
-      t39 := t140;
+      t34 := t135;
     end;
     Leave_call;
-    Result := t39;
+    Result := t34;
     Exit;
   end else begin
   end;
-  t41 := Int64($3FF3000000000000);
-  if Less_f64(t1, t41) then begin
-    t43 := Int64($3FF0000000000000);
-    t44 := Subtract_f64(t1, t43);
-    t46 := Int64($3FF0000000000000);
-    t47 := Add_f64(t1, t46);
-    t48 := Divide_f64(t44, t47);
-    t49 := Int64($3FE921FB54442D18);
-    t50 := Int64($3C81A62633145C07);
-    t51 := l0;
-    l18 := t48;
-    l19 := t49;
-    l20 := t50;
-    l21 := t51;
-    l23 := t48;
-    t213 := Multiply_f64(t48, t48);
-    l24 := t213;
-    t216 := Multiply_f64(t213, t213);
-    l25 := t216;
-    t218 := Int64($3FD555555555550D);
-    t220 := Int64($3FC24924920083FF);
-    t222 := Int64($3FB745CDC54C206E);
-    t224 := Int64($3FB10D66A0D03D51);
-    t226 := Int64($3FA97B4B24760DEB);
-    t228 := Int64($3F90AD3AE322DA11);
-    t229 := Multiply_f64(t216, t228);
-    t230 := Add_f64(t226, t229);
-    t231 := Multiply_f64(t216, t230);
-    t232 := Add_f64(t224, t231);
-    t233 := Multiply_f64(t216, t232);
-    t234 := Add_f64(t222, t233);
-    t235 := Multiply_f64(t216, t234);
-    t236 := Add_f64(t220, t235);
-    t237 := Multiply_f64(t216, t236);
-    t238 := Add_f64(t218, t237);
-    t239 := Multiply_f64(t213, t238);
-    l26 := t239;
-    t241 := Int64($BFC999999998EBC4);
-    t243 := Int64($BFBC71C6FE231671);
-    t245 := Int64($BFB3B0F2AF749A6D);
-    t247 := Int64($BFADDE2D52DEFD9A);
-    t249 := Int64($BFA2B4442C6A6C2F);
-    t250 := Multiply_f64(t216, t249);
-    t251 := Add_f64(t247, t250);
-    t252 := Multiply_f64(t216, t251);
-    t253 := Add_f64(t245, t252);
-    t254 := Multiply_f64(t216, t253);
-    t255 := Add_f64(t243, t254);
-    t256 := Multiply_f64(t216, t255);
-    t257 := Add_f64(t241, t256);
-    t258 := Multiply_f64(t216, t257);
-    l27 := t258;
-    t199 := Add_f64(t239, t258);
-    t200 := Multiply_f64(t48, t199);
-    t202 := Subtract_f64(t200, t50);
-    t204 := Subtract_f64(t202, t48);
-    t205 := Subtract_f64(t49, t204);
-    l22 := t205;
-    t207 := Int64($0000000000000000);
-    if Less_f64(t51, t207) then begin
-      t209 := Negate_f64(t205);
-      t52 := t209;
+  t36 := Int64($3FF3000000000000);
+  if Less_f64(t1, t36) then begin
+    t38 := Int64($3FF0000000000000);
+    t39 := Subtract_f64(t1, t38);
+    t41 := Int64($3FF0000000000000);
+    t42 := Add_f64(t1, t41);
+    t43 := Divide_f64(t39, t42);
+    t44 := Int64($3FE921FB54442D18);
+    t45 := Int64($3C81A62633145C07);
+    t46 := l0;
+    l18 := t43;
+    l19 := t44;
+    l20 := t45;
+    l21 := t46;
+    t191 := Int64($3FE921FB54442D18);
+    l23 := t43;
+    t208 := Multiply_f64(t43, t43);
+    l24 := t208;
+    t211 := Multiply_f64(t208, t208);
+    l25 := t211;
+    t213 := Int64($3FD555555555550D);
+    t215 := Int64($3FC24924920083FF);
+    t217 := Int64($3FB745CDC54C206E);
+    t219 := Int64($3FB10D66A0D03D51);
+    t221 := Int64($3FA97B4B24760DEB);
+    t223 := Int64($3F90AD3AE322DA11);
+    t224 := Multiply_f64(t211, t223);
+    t225 := Add_f64(t221, t224);
+    t226 := Multiply_f64(t211, t225);
+    t227 := Add_f64(t219, t226);
+    t228 := Multiply_f64(t211, t227);
+    t229 := Add_f64(t217, t228);
+    t230 := Multiply_f64(t211, t229);
+    t231 := Add_f64(t215, t230);
+    t232 := Multiply_f64(t211, t231);
+    t233 := Add_f64(t213, t232);
+    t234 := Multiply_f64(t208, t233);
+    l26 := t234;
+    t236 := Int64($BFC999999998EBC4);
+    t238 := Int64($BFBC71C6FE231671);
+    t240 := Int64($BFB3B0F2AF749A6D);
+    t242 := Int64($BFADDE2D52DEFD9A);
+    t244 := Int64($BFA2B4442C6A6C2F);
+    t245 := Multiply_f64(t211, t244);
+    t246 := Add_f64(t242, t245);
+    t247 := Multiply_f64(t211, t246);
+    t248 := Add_f64(t240, t247);
+    t249 := Multiply_f64(t211, t248);
+    t250 := Add_f64(t238, t249);
+    t251 := Multiply_f64(t211, t250);
+    t252 := Add_f64(t236, t251);
+    t253 := Multiply_f64(t211, t252);
+    l27 := t253;
+    t194 := Add_f64(t234, t253);
+    t195 := Multiply_f64(t43, t194);
+    t196 := Int64($3C81A62633145C07);
+    t197 := Subtract_f64(t195, t196);
+    t199 := Subtract_f64(t197, t43);
+    t200 := Subtract_f64(t191, t199);
+    l22 := t200;
+    t202 := Int64($0000000000000000);
+    if Less_f64(t46, t202) then begin
+      t204 := Negate_f64(t200);
+      t47 := t204;
     end else begin
-      t52 := t205;
+      t47 := t200;
     end;
     Leave_call;
-    Result := t52;
+    Result := t47;
     Exit;
   end else begin
   end;
-  t54 := Int64($4003800000000000);
-  if Less_f64(t1, t54) then begin
-    t56 := Int64($3FF8000000000000);
-    t57 := Subtract_f64(t1, t56);
-    t58 := Int64($3FF0000000000000);
-    t59 := Int64($3FF8000000000000);
-    t61 := Multiply_f64(t59, t1);
-    t62 := Add_f64(t58, t61);
-    t63 := Divide_f64(t57, t62);
-    t64 := Int64($3FEF730BD281F69B);
-    t65 := Int64($3C7007887AF0CBBD);
-    t66 := l0;
-    l28 := t63;
-    l29 := t64;
-    l30 := t65;
-    l31 := t66;
-    l33 := t63;
-    t278 := Multiply_f64(t63, t63);
-    l34 := t278;
-    t281 := Multiply_f64(t278, t278);
-    l35 := t281;
-    t283 := Int64($3FD555555555550D);
-    t285 := Int64($3FC24924920083FF);
-    t287 := Int64($3FB745CDC54C206E);
-    t289 := Int64($3FB10D66A0D03D51);
-    t291 := Int64($3FA97B4B24760DEB);
-    t293 := Int64($3F90AD3AE322DA11);
-    t294 := Multiply_f64(t281, t293);
-    t295 := Add_f64(t291, t294);
-    t296 := Multiply_f64(t281, t295);
-    t297 := Add_f64(t289, t296);
-    t298 := Multiply_f64(t281, t297);
-    t299 := Add_f64(t287, t298);
-    t300 := Multiply_f64(t281, t299);
-    t301 := Add_f64(t285, t300);
-    t302 := Multiply_f64(t281, t301);
-    t303 := Add_f64(t283, t302);
-    t304 := Multiply_f64(t278, t303);
-    l36 := t304;
-    t306 := Int64($BFC999999998EBC4);
-    t308 := Int64($BFBC71C6FE231671);
-    t310 := Int64($BFB3B0F2AF749A6D);
-    t312 := Int64($BFADDE2D52DEFD9A);
-    t314 := Int64($BFA2B4442C6A6C2F);
-    t315 := Multiply_f64(t281, t314);
-    t316 := Add_f64(t312, t315);
-    t317 := Multiply_f64(t281, t316);
-    t318 := Add_f64(t310, t317);
-    t319 := Multiply_f64(t281, t318);
-    t320 := Add_f64(t308, t319);
-    t321 := Multiply_f64(t281, t320);
-    t322 := Add_f64(t306, t321);
-    t323 := Multiply_f64(t281, t322);
-    l37 := t323;
-    t264 := Add_f64(t304, t323);
-    t265 := Multiply_f64(t63, t264);
-    t267 := Subtract_f64(t265, t65);
-    t269 := Subtract_f64(t267, t63);
-    t270 := Subtract_f64(t64, t269);
-    l32 := t270;
-    t272 := Int64($0000000000000000);
-    if Less_f64(t66, t272) then begin
-      t274 := Negate_f64(t270);
-      t67 := t274;
+  t49 := Int64($4003800000000000);
+  if Less_f64(t1, t49) then begin
+    t51 := Int64($3FF8000000000000);
+    t52 := Subtract_f64(t1, t51);
+    t53 := Int64($3FF0000000000000);
+    t54 := Int64($3FF8000000000000);
+    t56 := Multiply_f64(t54, t1);
+    t57 := Add_f64(t53, t56);
+    t58 := Divide_f64(t52, t57);
+    t59 := Int64($3FEF730BD281F69B);
+    t60 := Int64($3C7007887AF0CBBD);
+    t61 := l0;
+    l28 := t58;
+    l29 := t59;
+    l30 := t60;
+    l31 := t61;
+    t256 := Int64($3FEF730BD281F69B);
+    l33 := t58;
+    t273 := Multiply_f64(t58, t58);
+    l34 := t273;
+    t276 := Multiply_f64(t273, t273);
+    l35 := t276;
+    t278 := Int64($3FD555555555550D);
+    t280 := Int64($3FC24924920083FF);
+    t282 := Int64($3FB745CDC54C206E);
+    t284 := Int64($3FB10D66A0D03D51);
+    t286 := Int64($3FA97B4B24760DEB);
+    t288 := Int64($3F90AD3AE322DA11);
+    t289 := Multiply_f64(t276, t288);
+    t290 := Add_f64(t286, t289);
+    t291 := Multiply_f64(t276, t290);
+    t292 := Add_f64(t284, t291);
+    t293 := Multiply_f64(t276, t292);
+    t294 := Add_f64(t282, t293);
+    t295 := Multiply_f64(t276, t294);
+    t296 := Add_f64(t280, t295);
+    t297 := Multiply_f64(t276, t296);
+    t298 := Add_f64(t278, t297);
+    t299 := Multiply_f64(t273, t298);
+    l36 := t299;
+    t301 := Int64($BFC999999998EBC4);
+    t303 := Int64($BFBC71C6FE231671);
+    t305 := Int64($BFB3B0F2AF749A6D);
+    t307 := Int64($BFADDE2D52DEFD9A);
+    t309 := Int64($BFA2B4442C6A6C2F);
+    t310 := Multiply_f64(t276, t309);
+    t311 := Add_f64(t307, t310);
+    t312 := Multiply_f64(t276, t311);
+    t313 := Add_f64(t305, t312);
+    t314 := Multiply_f64(t276, t313);
+    t315 := Add_f64(t303, t314);
+    t316 := Multiply_f64(t276, t315);
+    t317 := Add_f64(t301, t316);
+    t318 := Multiply_f64(t276, t317);
+    l37 := t318;
+    t259 := Add_f64(t299, t318);
+    t260 := Multiply_f64(t58, t259);
+    t261 := Int64($3C7007887AF0CBBD);
+    t262 := Subtract_f64(t260, t261);
+    t264 := Subtract_f64(t262, t58);
+    t265 := Subtract_f64(t256, t264);
+    l32 := t265;
+    t267 := Int64($0000000000000000);
+    if Less_f64(t61, t267) then begin
+      t269 := Negate_f64(t265);
+      t62 := t269;
     end else begin
-      t67 := t270;
+      t62 := t265;
     end;
     Leave_call;
-    Result := t67;
+    Result := t62;
     Exit;
   end else begin
   end;
-  t68 := Int64($BFF0000000000000);
-  t70 := Divide_f64(t68, t1);
-  t71 := Int64($3FF921FB54442D18);
-  t72 := Int64($3C91A62633145C07);
-  t73 := l0;
-  l38 := t70;
-  l39 := t71;
-  l40 := t72;
-  l41 := t73;
-  l43 := t70;
-  t343 := Multiply_f64(t70, t70);
-  l44 := t343;
-  t346 := Multiply_f64(t343, t343);
-  l45 := t346;
-  t348 := Int64($3FD555555555550D);
-  t350 := Int64($3FC24924920083FF);
-  t352 := Int64($3FB745CDC54C206E);
-  t354 := Int64($3FB10D66A0D03D51);
-  t356 := Int64($3FA97B4B24760DEB);
-  t358 := Int64($3F90AD3AE322DA11);
-  t359 := Multiply_f64(t346, t358);
-  t360 := Add_f64(t356, t359);
-  t361 := Multiply_f64(t346, t360);
-  t362 := Add_f64(t354, t361);
-  t363 := Multiply_f64(t346, t362);
-  t364 := Add_f64(t352, t363);
-  t365 := Multiply_f64(t346, t364);
-  t366 := Add_f64(t350, t365);
-  t367 := Multiply_f64(t346, t366);
-  t368 := Add_f64(t348, t367);
-  t369 := Multiply_f64(t343, t368);
-  l46 := t369;
-  t371 := Int64($BFC999999998EBC4);
-  t373 := Int64($BFBC71C6FE231671);
-  t375 := Int64($BFB3B0F2AF749A6D);
-  t377 := Int64($BFADDE2D52DEFD9A);
-  t379 := Int64($BFA2B4442C6A6C2F);
-  t380 := Multiply_f64(t346, t379);
-  t381 := Add_f64(t377, t380);
-  t382 := Multiply_f64(t346, t381);
-  t383 := Add_f64(t375, t382);
-  t384 := Multiply_f64(t346, t383);
-  t385 := Add_f64(t373, t384);
-  t386 := Multiply_f64(t346, t385);
-  t387 := Add_f64(t371, t386);
-  t388 := Multiply_f64(t346, t387);
-  l47 := t388;
-  t329 := Add_f64(t369, t388);
-  t330 := Multiply_f64(t70, t329);
-  t332 := Subtract_f64(t330, t72);
-  t334 := Subtract_f64(t332, t70);
-  t335 := Subtract_f64(t71, t334);
-  l42 := t335;
-  t337 := Int64($0000000000000000);
-  if Less_f64(t73, t337) then begin
-    t339 := Negate_f64(t335);
-    t74 := t339;
+  t63 := Int64($BFF0000000000000);
+  t65 := Divide_f64(t63, t1);
+  t66 := Int64($3FF921FB54442D18);
+  t67 := Int64($3C91A62633145C07);
+  t68 := l0;
+  l38 := t65;
+  l39 := t66;
+  l40 := t67;
+  l41 := t68;
+  t321 := Int64($3FF921FB54442D18);
+  l43 := t65;
+  t338 := Multiply_f64(t65, t65);
+  l44 := t338;
+  t341 := Multiply_f64(t338, t338);
+  l45 := t341;
+  t343 := Int64($3FD555555555550D);
+  t345 := Int64($3FC24924920083FF);
+  t347 := Int64($3FB745CDC54C206E);
+  t349 := Int64($3FB10D66A0D03D51);
+  t351 := Int64($3FA97B4B24760DEB);
+  t353 := Int64($3F90AD3AE322DA11);
+  t354 := Multiply_f64(t341, t353);
+  t355 := Add_f64(t351, t354);
+  t356 := Multiply_f64(t341, t355);
+  t357 := Add_f64(t349, t356);
+  t358 := Multiply_f64(t341, t357);
+  t359 := Add_f64(t347, t358);
+  t360 := Multiply_f64(t341, t359);
+  t361 := Add_f64(t345, t360);
+  t362 := Multiply_f64(t341, t361);
+  t363 := Add_f64(t343, t362);
+  t364 := Multiply_f64(t338, t363);
+  l46 := t364;
+  t366 := Int64($BFC999999998EBC4);
+  t368 := Int64($BFBC71C6FE231671);
+  t370 := Int64($BFB3B0F2AF749A6D);
+  t372 := Int64($BFADDE2D52DEFD9A);
+  t374 := Int64($BFA2B4442C6A6C2F);
+  t375 := Multiply_f64(t341, t374);
+  t376 := Add_f64(t372, t375);
+  t377 := Multiply_f64(t341, t376);
+  t378 := Add_f64(t370, t377);
+  t379 := Multiply_f64(t341, t378);
+  t380 := Add_f64(t368, t379);
+  t381 := Multiply_f64(t341, t380);
+  t382 := Add_f64(t366, t381);
+  t383 := Multiply_f64(t341, t382);
+  l47 := t383;
+  t324 := Add_f64(t364, t383);
+  t325 := Multiply_f64(t65, t324);
+  t326 := Int64($3C91A62633145C07);
+  t327 := Subtract_f64(t325, t326);
+  t329 := Subtract_f64(t327, t65);
+  t330 := Subtract_f64(t321, t329);
+  l42 := t330;
+  t332 := Int64($0000000000000000);
+  if Less_f64(t68, t332) then begin
+    t334 := Negate_f64(t330);
+    t69 := t334;
   end else begin
-    t74 := t335;
+    t69 := t330;
   end;
   Leave_call;
-  Result := t74;
+  Result := t69;
   Exit;
 end;
 
@@ -1861,24 +1853,6 @@ var
   t51: Int64;
   t52: Int64;
   t53: Int64;
-  t54: Int64;
-  t55: Int64;
-  t56: Int64;
-  t57: Int64;
-  t58: Int64;
-  t59: Int64;
-  t60: Int64;
-  t61: Int64;
-  t62: Int64;
-  t63: Int64;
-  t64: Int64;
-  t65: Int64;
-  t66: Int64;
-  t67: Int64;
-  t68: Int64;
-  t69: Int64;
-  t70: Int64;
-  t71: Int64;
 begin
   Enter_call(1000, 'kava: call stack too deep'#10, 1);
   t0 := l1;
@@ -1891,105 +1865,91 @@ begin
     t6 := Int64($0000000000000000);
     if Greater_f64(t5, t6) then begin
       t7 := Int64($3FF921FB54442D18);
-      t8 := Int64($3FE0000000000000);
-      t9 := Int64($3CA1A62633145C07);
-      t10 := Multiply_f64(t8, t9);
-      t11 := Add_f64(t7, t10);
-      t18 := t11;
+      t9 := t7;
     end else begin
-      t12 := Int64($3FF921FB54442D18);
-      t13 := Int64($3FE0000000000000);
-      t14 := Int64($3CA1A62633145C07);
-      t15 := Multiply_f64(t13, t14);
-      t16 := Add_f64(t12, t15);
-      t17 := Negate_f64(t16);
-      t18 := t17;
+      t8 := Int64($BFF921FB54442D18);
+      t9 := t8;
     end;
     Leave_call;
-    Result := t18;
+    Result := t9;
     Exit;
   end else begin
   end;
-  t19 := l2;
-  t20 := Int64($0000000000000000);
-  if Less_f64(t19, t20) then begin
-    t22 := Int64($3C30000000000000);
-    if Less_f64(t2, t22) then begin
-      t23 := l0;
-      t24 := l2;
-      t25 := Int64($0000000000000000);
-      l5 := t23;
-      l6 := t24;
-      l7 := t25;
-      t33 := Int64($0000000000000000);
-      if Greater_f64(t24, t33) then begin
-        t35 := Int64($0000000000000000);
-        if Greater_f64(t23, t35) then begin
-          t39 := t25;
+  t10 := l2;
+  t11 := Int64($0000000000000000);
+  if Less_f64(t10, t11) then begin
+    t13 := Int64($3C30000000000000);
+    if Less_f64(t2, t13) then begin
+      t14 := l0;
+      t15 := l2;
+      t16 := Int64($0000000000000000);
+      l5 := t14;
+      l6 := t15;
+      l7 := t16;
+      t24 := Int64($0000000000000000);
+      if Greater_f64(t15, t24) then begin
+        t26 := Int64($0000000000000000);
+        if Greater_f64(t14, t26) then begin
+          t27 := Int64($0000000000000000);
+          t29 := t27;
         end else begin
-          t38 := Negate_f64(t25);
-          t39 := t38;
+          t28 := Int64($8000000000000000);
+          t29 := t28;
         end;
-        l8 := t39;
+        l8 := t29;
       end else begin
-        t41 := Int64($0000000000000000);
-        if Greater_f64(t23, t41) then begin
-          t42 := Int64($400921FB54442D18);
-          t44 := Int64($3CA1A62633145C07);
-          t45 := Subtract_f64(t25, t44);
-          t46 := Subtract_f64(t42, t45);
-          l8 := t46;
+        t31 := Int64($0000000000000000);
+        if Greater_f64(t14, t31) then begin
+          t32 := Int64($400921FB54442D18);
+          l8 := t32;
         end else begin
-          t48 := Int64($3CA1A62633145C07);
-          t49 := Subtract_f64(t25, t48);
-          t50 := Int64($400921FB54442D18);
-          t51 := Subtract_f64(t49, t50);
-          l8 := t51;
+          t33 := Int64($C00921FB54442D18);
+          l8 := t33;
         end;
       end;
-      t26 := l8;
+      t17 := l8;
       Leave_call;
-      Result := t26;
+      Result := t17;
       Exit;
     end else begin
     end;
   end else begin
   end;
-  t27 := l0;
-  t28 := l2;
-  t30 := f4(t2);
-  l9 := t27;
-  l10 := t28;
-  l11 := t30;
-  t53 := Int64($0000000000000000);
-  if Greater_f64(t28, t53) then begin
-    t55 := Int64($0000000000000000);
-    if Greater_f64(t27, t55) then begin
-      t59 := t30;
+  t18 := l0;
+  t19 := l2;
+  t21 := f4(t2);
+  l9 := t18;
+  l10 := t19;
+  l11 := t21;
+  t35 := Int64($0000000000000000);
+  if Greater_f64(t19, t35) then begin
+    t37 := Int64($0000000000000000);
+    if Greater_f64(t18, t37) then begin
+      t41 := t21;
     end else begin
-      t58 := Negate_f64(t30);
-      t59 := t58;
+      t40 := Negate_f64(t21);
+      t41 := t40;
     end;
-    l12 := t59;
+    l12 := t41;
   end else begin
-    t61 := Int64($0000000000000000);
-    if Greater_f64(t27, t61) then begin
-      t62 := Int64($400921FB54442D18);
-      t64 := Int64($3CA1A62633145C07);
-      t65 := Subtract_f64(t30, t64);
-      t66 := Subtract_f64(t62, t65);
-      l12 := t66;
+    t43 := Int64($0000000000000000);
+    if Greater_f64(t18, t43) then begin
+      t44 := Int64($400921FB54442D18);
+      t46 := Int64($3CA1A62633145C07);
+      t47 := Subtract_f64(t21, t46);
+      t48 := Subtract_f64(t44, t47);
+      l12 := t48;
     end else begin
-      t68 := Int64($3CA1A62633145C07);
-      t69 := Subtract_f64(t30, t68);
-      t70 := Int64($400921FB54442D18);
-      t71 := Subtract_f64(t69, t70);
-      l12 := t71;
+      t50 := Int64($3CA1A62633145C07);
+      t51 := Subtract_f64(t21, t50);
+      t52 := Int64($400921FB54442D18);
+      t53 := Subtract_f64(t51, t52);
+      l12 := t53;
     end;
   end;
-  t31 := l12;
+  t22 := l12;
   Leave_call;
-  Result := t31;
+  Result := t22;
   Exit;
 end;
 
@@ -2110,12 +2070,6 @@ var
   t100: Int64;
   t101: Int64;
   t102: Int64;
-  t103: Int64;
-  t104: Int64;
-  t105: Int64;
-  t106: Int64;
-  t107: Int64;
-  t108: Int64;
 begin
   Enter_call(1000, 'kava: call stack too deep'#10, 1);
   t0 := l1;
@@ -2157,29 +2111,28 @@ begin
     t17 := l1;
     l4 := t16;
     l5 := t17;
-    t51 := Int64($0000000000000000);
-    if Equal_f64(t17, t51) then begin
-      t52 := Int64($3FF0000000000000);
-      t54 := Divide_f64(t52, t17);
-      t56 := t54;
+    t49 := Int64($0000000000000000);
+    if Equal_f64(t17, t49) then begin
+      t50 := Int64($3FF0000000000000);
+      t52 := Divide_f64(t50, t17);
+      t54 := t52;
     end else begin
-      t56 := t17;
+      t54 := t17;
     end;
-    l6 := t56;
-    t58 := Int64($0000000000000000);
-    if Less_f64(t56, t58) then begin
-      t59 := Int64($3FF0000000000000);
-      t61 := Divide_f64(t59, t16);
-      t62 := Int64($0000000000000000);
-      if Less_f64(t61, t62) then begin
-        t63 := Int64($400921FB54442D18);
-        t64 := Negate_f64(t63);
-        t66 := t64;
+    l6 := t54;
+    t56 := Int64($0000000000000000);
+    if Less_f64(t54, t56) then begin
+      t57 := Int64($3FF0000000000000);
+      t59 := Divide_f64(t57, t16);
+      t60 := Int64($0000000000000000);
+      if Less_f64(t59, t60) then begin
+        t61 := Int64($C00921FB54442D18);
+        t63 := t61;
       end else begin
-        t65 := Int64($400921FB54442D18);
-        t66 := t65;
+        t62 := Int64($400921FB54442D18);
+        t63 := t62;
       end;
-      l7 := t66;
+      l7 := t63;
     end else begin
       l7 := t16;
     end;
@@ -2195,147 +2148,125 @@ begin
     t21 := l0;
     t22 := Int64($0000000000000000);
     if Less_f64(t21, t22) then begin
-      t23 := Int64($3FF921FB54442D18);
-      t24 := Negate_f64(t23);
-      t26 := t24;
+      t23 := Int64($BFF921FB54442D18);
+      t25 := t23;
     end else begin
-      t25 := Int64($3FF921FB54442D18);
-      t26 := t25;
+      t24 := Int64($3FF921FB54442D18);
+      t25 := t24;
     end;
     Leave_call;
-    Result := t26;
+    Result := t25;
     Exit;
   end else begin
   end;
-  t27 := l1;
-  l8 := t27;
-  t69 := Int64($0000000000000000);
-  if Less_equal_f64(t27, t69) then begin
-    t70 := Int64($0000000000000000);
-    t72 := Subtract_f64(t70, t27);
-    t28 := t72;
+  t26 := l1;
+  l8 := t26;
+  t66 := Int64($0000000000000000);
+  if Less_equal_f64(t26, t66) then begin
+    t67 := Int64($0000000000000000);
+    t69 := Subtract_f64(t67, t26);
+    t27 := t69;
   end else begin
-    t28 := t27;
+    t27 := t26;
   end;
-  l2 := t28;
-  t29 := l0;
-  l9 := t29;
-  t75 := Int64($0000000000000000);
-  if Less_equal_f64(t29, t75) then begin
-    t76 := Int64($0000000000000000);
-    t78 := Subtract_f64(t76, t29);
-    t30 := t78;
+  l2 := t27;
+  t28 := l0;
+  l9 := t28;
+  t72 := Int64($0000000000000000);
+  if Less_equal_f64(t28, t72) then begin
+    t73 := Int64($0000000000000000);
+    t75 := Subtract_f64(t73, t28);
+    t29 := t75;
   end else begin
-    t30 := t29;
+    t29 := t28;
   end;
-  l3 := t30;
-  t32 := g1;
-  if Equal_f64(t28, t32) then begin
-    t33 := l0;
-    t35 := l1;
-    l10 := t33;
-    l11 := t30;
-    l12 := t35;
-    t81 := g1;
-    if Equal_f64(t30, t81) then begin
-      t83 := Int64($0000000000000000);
-      if Greater_f64(t35, t83) then begin
-        t85 := Int64($0000000000000000);
-        if Greater_f64(t33, t85) then begin
-          t86 := Int64($3FE921FB54442D18);
-          t89 := t86;
+  l3 := t29;
+  t31 := Int64($7FF0000000000000);
+  if Equal_f64(t27, t31) then begin
+    t32 := l0;
+    t34 := l1;
+    l10 := t32;
+    l11 := t29;
+    l12 := t34;
+    t78 := Int64($7FF0000000000000);
+    if Equal_f64(t29, t78) then begin
+      t80 := Int64($0000000000000000);
+      if Greater_f64(t34, t80) then begin
+        t82 := Int64($0000000000000000);
+        if Greater_f64(t32, t82) then begin
+          t83 := Int64($3FE921FB54442D18);
+          t85 := t83;
         end else begin
-          t87 := Int64($3FE921FB54442D18);
-          t88 := Negate_f64(t87);
-          t89 := t88;
+          t84 := Int64($BFE921FB54442D18);
+          t85 := t84;
         end;
-        l13 := t89;
+        l13 := t85;
       end else begin
-        t91 := Int64($0000000000000000);
-        if Greater_f64(t33, t91) then begin
-          t92 := Int64($4002D97C7F3321D2);
-          t95 := t92;
+        t87 := Int64($0000000000000000);
+        if Greater_f64(t32, t87) then begin
+          t88 := Int64($4002D97C7F3321D2);
+          t90 := t88;
         end else begin
-          t93 := Int64($4002D97C7F3321D2);
-          t94 := Negate_f64(t93);
-          t95 := t94;
+          t89 := Int64($C002D97C7F3321D2);
+          t90 := t89;
         end;
-        l13 := t95;
+        l13 := t90;
       end;
     end else begin
-      t97 := Int64($0000000000000000);
-      if Greater_f64(t35, t97) then begin
+      t92 := Int64($0000000000000000);
+      if Greater_f64(t34, t92) then begin
+        t94 := Int64($0000000000000000);
+        if Greater_f64(t32, t94) then begin
+          t95 := Int64($0000000000000000);
+          t97 := t95;
+        end else begin
+          t96 := Int64($8000000000000000);
+          t97 := t96;
+        end;
+        l13 := t97;
+      end else begin
         t99 := Int64($0000000000000000);
-        if Greater_f64(t33, t99) then begin
-          t100 := Int64($0000000000000000);
+        if Greater_f64(t32, t99) then begin
+          t100 := Int64($400921FB54442D18);
           t102 := t100;
         end else begin
-          t101 := Int64($8000000000000000);
+          t101 := Int64($C00921FB54442D18);
           t102 := t101;
         end;
         l13 := t102;
-      end else begin
-        t104 := Int64($0000000000000000);
-        if Greater_f64(t33, t104) then begin
-          t105 := Int64($400921FB54442D18);
-          t108 := t105;
-        end else begin
-          t106 := Int64($400921FB54442D18);
-          t107 := Negate_f64(t106);
-          t108 := t107;
-        end;
-        l13 := t108;
       end;
     end;
-    t36 := l13;
+    t35 := l13;
     Leave_call;
-    Result := t36;
+    Result := t35;
     Exit;
   end else begin
   end;
-  t38 := g1;
-  if Equal_f64(t30, t38) then begin
-    t39 := l0;
-    t40 := Int64($0000000000000000);
-    if Less_f64(t39, t40) then begin
-      t41 := Int64($3FF921FB54442D18);
-      t42 := Negate_f64(t41);
-      t44 := t42;
+  t37 := Int64($7FF0000000000000);
+  if Equal_f64(t29, t37) then begin
+    t38 := l0;
+    t39 := Int64($0000000000000000);
+    if Less_f64(t38, t39) then begin
+      t40 := Int64($BFF921FB54442D18);
+      t42 := t40;
     end else begin
-      t43 := Int64($3FF921FB54442D18);
-      t44 := t43;
+      t41 := Int64($3FF921FB54442D18);
+      t42 := t41;
     end;
     Leave_call;
-    Result := t44;
+    Result := t42;
     Exit;
   end else begin
   end;
-  t45 := l0;
-  t47 := l1;
-  t49 := f5(t45, t30, t47, t28);
+  t43 := l0;
+  t45 := l1;
+  t47 := f5(t43, t29, t45, t27);
   Leave_call;
-  Result := t49;
+  Result := t47;
   Exit;
 end;
 
-procedure f7(l0: Int64; l1: Int64; l2: Int64; var r0: Int64; var r1: Int64; var r2: Int64);
-var
-  t0: Int64;
-  t1: Int64;
-  t2: Int64;
-begin
-  Enter_call(1000, 'kava: call stack too deep'#10, 1);
-  t0 := l0;
-  t1 := l1;
-  t2 := l2;
-  r0 := t0;
-  r1 := t1;
-  r2 := t2;
-  Leave_call;
-  Exit;
-end;
-
-procedure f8(l0: Int64; l1: Int64; var r0: Int64; var r1: Int64; var r2: Int64; var r3: Int64; var r4: Int64; var r5: Int64; var r6: Int64; var r7: Int64; var r8: Int64);
+procedure f7(l0: Int64; l1: Int64; var r0: Int64; var r1: Int64; var r2: Int64; var r3: Int64; var r4: Int64; var r5: Int64; var r6: Int64; var r7: Int64; var r8: Int64);
 var
   l2: Int64;
   l3: Int64;
@@ -2477,16 +2408,19 @@ begin
   l19 := t26;
   l20 := t27;
   l21 := t31;
+  t33 := Int64($0000000000000000);
   l8 := t26;
-  l9 := t27;
+  l9 := t33;
   l10 := t31;
   t37 := Multiply_f64(t7, t31);
-  t40 := Multiply_f64(t11, t27);
+  t39 := Int64($0000000000000000);
+  t40 := Multiply_f64(t11, t39);
   t41 := Subtract_f64(t37, t40);
   t44 := Multiply_f64(t11, t26);
   t47 := Multiply_f64(t5, t31);
   t48 := Subtract_f64(t44, t47);
-  t51 := Multiply_f64(t5, t27);
+  t50 := Int64($0000000000000000);
+  t51 := Multiply_f64(t5, t50);
   t54 := Multiply_f64(t7, t26);
   t55 := Subtract_f64(t51, t54);
   l22 := t41;
@@ -2495,11 +2429,12 @@ begin
   l11 := t41;
   l12 := t48;
   l13 := t55;
+  t63 := Int64($0000000000000000);
   r0 := t5;
   r1 := t7;
   r2 := t11;
   r3 := t26;
-  r4 := t27;
+  r4 := t63;
   r5 := t31;
   r6 := t41;
   r7 := t48;
@@ -2508,7 +2443,7 @@ begin
   Exit;
 end;
 
-procedure f9(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; a0: Int64; a1: Int64; a2: Int64; a3: Int64; l12: Int64; l13: Int64; var r0: Int64; var r1: Int64; var r2: Int64; var r3: Int64);
+procedure f8(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; a0: Int64; a1: Int64; a2: Int64; a3: Int64; l12: Int64; l13: Int64; var r0: Int64; var r1: Int64; var r2: Int64; var r3: Int64);
 var
   l14: Int64;
   l15: Int64;
@@ -3311,7 +3246,7 @@ begin
   Exit;
 end;
 
-procedure f10(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; a0: Int64; a1: Int64; a2: Int64; a3: Int64; a4: Int64; a5: Int64; a6: Int64; l6: Int64; a7: Int64; a8: Int64; a9: Int64; a10: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; l13: Int64; var r0: Int64; var r1: Int64; var r2: Int64; var r3: Int64);
+procedure f9(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; a0: Int64; a1: Int64; a2: Int64; a3: Int64; a4: Int64; a5: Int64; a6: Int64; l6: Int64; a7: Int64; a8: Int64; a9: Int64; a10: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; l13: Int64; var r0: Int64; var r1: Int64; var r2: Int64; var r3: Int64);
 var
   l14: Int64;
   l15: Int64;
@@ -5056,41 +4991,6 @@ var
   t1447: Int64;
   t1448: Int64;
   t1449: Int64;
-  t1450: Int64;
-  t1451: Int64;
-  t1452: Int64;
-  t1453: Int64;
-  t1454: Int64;
-  t1455: Int64;
-  t1456: Int64;
-  t1457: Int64;
-  t1458: Int64;
-  t1459: Int64;
-  t1460: Int64;
-  t1461: Int64;
-  t1462: Int64;
-  t1463: Int64;
-  t1464: Int64;
-  t1465: Int64;
-  t1466: Int64;
-  t1467: Int64;
-  t1468: Int64;
-  t1469: Int64;
-  t1470: Int64;
-  t1471: Int64;
-  t1472: Int64;
-  t1473: Int64;
-  t1474: Int64;
-  t1475: Int64;
-  t1476: Int64;
-  t1477: Int64;
-  t1478: Int64;
-  t1479: Int64;
-  t1480: Int64;
-  t1481: Int64;
-  t1482: Int64;
-  t1483: Int64;
-  t1484: Int64;
 begin
   Enter_call(1000, 'kava: call stack too deep'#10, 1);
   t0 := Int64($3FF0000000000000);
@@ -5099,1622 +4999,1609 @@ begin
   t3 := Multiply_f64(t1, t2);
   t4 := Subtract_f64(t0, t3);
   l14 := t4;
-  t5 := Int64($4056000000000000);
-  t6 := g2;
-  t7 := Multiply_f64(t5, t6);
-  t8 := Int64($3FE0000000000000);
+  t5 := Int64($3FE893011F31982E);
+  l72 := t5;
+  t353 := Int64($3FE893011F31982E);
+  t354 := f2(t353);
+  t355 := Int64($3FE893011F31982E);
+  t356 := f3(t355);
+  t6 := Divide_f64(t354, t356);
+  l15 := t6;
+  t7 := l8;
+  t8 := Int64($3F91DF46A2529D39);
   t9 := Multiply_f64(t7, t8);
-  l72 := t9;
-  t365 := f2(t9);
-  t367 := f3(t9);
-  t10 := Divide_f64(t365, t367);
-  l15 := t10;
-  t11 := l8;
-  t12 := g2;
-  t13 := Multiply_f64(t11, t12);
-  t14 := Int64($3FE0000000000000);
-  t15 := Multiply_f64(t13, t14);
-  l73 := t15;
-  t369 := f2(t15);
-  t371 := f3(t15);
-  t16 := Divide_f64(t369, t371);
-  l16 := t16;
-  t17 := l4;
-  l17 := t17;
-  t18 := l0;
-  t19 := l1;
-  t20 := l2;
-  l74 := t18;
-  l75 := t19;
-  l76 := t20;
-  t372 := Int64($0000000000000000);
-  l77 := t372;
-  t373 := Int64($0000000000000000);
-  l78 := t373;
-  t374 := Int64($0000000000000000);
-  l79 := t374;
-  t375 := Length(a0);
-  l84 := t375;
+  t10 := Int64($3FE0000000000000);
+  t11 := Multiply_f64(t9, t10);
+  l73 := t11;
+  t358 := f2(t11);
+  t360 := f3(t11);
+  t12 := Divide_f64(t358, t360);
+  l16 := t12;
+  t13 := l4;
+  l17 := t13;
+  t14 := l0;
+  t15 := l1;
+  t16 := l2;
+  l74 := t14;
+  l75 := t15;
+  l76 := t16;
+  t361 := Int64($0000000000000000);
+  l77 := t361;
+  t362 := Int64($0000000000000000);
+  l78 := t362;
+  t363 := Int64($0000000000000000);
+  l79 := t363;
+  t364 := Length(a0);
+  l84 := t364;
   while True do begin
-    t376 := l79;
-    if not (Less_signed(t376, t375)) then Break;
-    t378 := l79;
-    t379 := Index(a0, t378, 'kava: index out of bounds'#10, 1);
-    t381 := Subtract_f64(t379, t18);
-    l80 := t381;
-    t382 := l79;
-    t383 := Index(a2, t382, 'kava: index out of bounds'#10, 1);
-    t385 := Subtract_f64(t383, t20);
-    l81 := t385;
-    l85 := t381;
-    l86 := t385;
-    t411 := Multiply_f64(t381, t381);
-    t414 := Multiply_f64(t385, t385);
-    t415 := Add_f64(t411, t414);
-    t388 := Sqrt_f64(t415);
-    l82 := t388;
-    t390 := Int64($0000000000000000);
-    if Greater_f64(t388, t390) then begin
-      t393 := t388;
+    t365 := l79;
+    if not (Less_signed(t365, t364)) then Break;
+    t367 := l79;
+    t368 := Index(a0, t367, 'kava: index out of bounds'#10, 1);
+    t370 := Subtract_f64(t368, t14);
+    l80 := t370;
+    t371 := l79;
+    t372 := Index(a2, t371, 'kava: index out of bounds'#10, 1);
+    t374 := Subtract_f64(t372, t16);
+    l81 := t374;
+    l85 := t370;
+    l86 := t374;
+    t400 := Multiply_f64(t370, t370);
+    t403 := Multiply_f64(t374, t374);
+    t404 := Add_f64(t400, t403);
+    t377 := Sqrt_f64(t404);
+    l82 := t377;
+    t379 := Int64($0000000000000000);
+    if Greater_f64(t377, t379) then begin
+      t382 := t377;
     end else begin
-      t392 := Int64($3FF0000000000000);
-      t393 := t392;
+      t381 := Int64($3FF0000000000000);
+      t382 := t381;
     end;
-    l83 := t393;
-    t394 := l77;
-    t397 := Divide_f64(t381, t393);
-    t398 := Add_f64(t394, t397);
-    l77 := t398;
-    t399 := l78;
-    t402 := Divide_f64(t385, t393);
-    t403 := Add_f64(t399, t402);
-    l78 := t403;
-    t404 := l79;
-    t405 := Int64($0000000000000001);
-    t406 := Add_i64(t404, t405, 'kava: i64 overflow'#10, 1);
-    l79 := t406;
+    l83 := t382;
+    t383 := l77;
+    t386 := Divide_f64(t370, t382);
+    t387 := Add_f64(t383, t386);
+    l77 := t387;
+    t388 := l78;
+    t391 := Divide_f64(t374, t382);
+    t392 := Add_f64(t388, t391);
+    l78 := t392;
+    t393 := l79;
+    t394 := Int64($0000000000000001);
+    t395 := Add_i64(t393, t394, 'kava: i64 overflow'#10, 1);
+    l79 := t395;
   end;
-  t407 := l77;
-  t408 := l78;
-  t24 := f6(t407, t408);
-  l18 := t24;
-  l19 := t17;
-  t26 := Int64($0000000000000000);
-  l20 := t26;
-  t27 := Int64($0000000000000000);
-  l21 := t27;
-  t28 := Int64($0000000000000000);
-  l22 := t28;
-  t29 := Int64($0000000000000000);
-  l23 := t29;
-  t30 := Int64($0000000000000000);
-  l24 := t30;
-  t31 := Int64($0000000000000000);
-  l25 := t31;
-  t32 := Int64($0000000000000000);
-  l26 := t32;
-  t33 := Int64($0000000000000005);
-  l70 := t33;
+  t396 := l77;
+  t397 := l78;
+  t17 := f6(t396, t397);
+  l18 := t17;
+  l19 := t13;
+  t19 := Int64($0000000000000000);
+  l20 := t19;
+  t20 := Int64($0000000000000000);
+  l21 := t20;
+  t21 := Int64($0000000000000000);
+  l22 := t21;
+  t22 := Int64($0000000000000000);
+  l23 := t22;
+  t23 := Int64($0000000000000000);
+  l24 := t23;
+  t24 := Int64($0000000000000000);
+  l25 := t24;
+  t25 := Int64($0000000000000000);
+  l26 := t25;
+  t26 := Int64($0000000000000005);
+  l70 := t26;
   while True do begin
-    t34 := l26;
-    if not (Less_signed(t34, t33)) then Break;
-    t36 := l18;
-    t37 := l19;
-    l87 := t36;
-    l88 := t37;
-    t417 := f3(t37);
-    l89 := t417;
-    t419 := f2(t36);
-    t421 := Multiply_f64(t419, t417);
-    t423 := f2(t37);
-    t425 := f3(t36);
-    t427 := Multiply_f64(t425, t417);
-    l101 := t421;
-    l102 := t423;
-    l103 := t427;
-    l90 := t421;
-    l91 := t423;
-    l92 := t427;
-    t433 := Negate_f64(t421);
-    l104 := t427;
-    l105 := t433;
-    t477 := Multiply_f64(t427, t427);
-    t480 := Multiply_f64(t433, t433);
-    t481 := Add_f64(t477, t480);
-    t434 := Sqrt_f64(t481);
-    l93 := t434;
-    t436 := Int64($0000000000000000);
-    if Greater_f64(t434, t436) then begin
-      t439 := t434;
+    t27 := l26;
+    t28 := Int64($0000000000000005);
+    if not (Less_signed(t27, t28)) then Break;
+    t29 := l18;
+    t30 := l19;
+    l87 := t29;
+    l88 := t30;
+    t406 := f3(t30);
+    l89 := t406;
+    t408 := f2(t29);
+    t410 := Multiply_f64(t408, t406);
+    t412 := f2(t30);
+    t414 := f3(t29);
+    t416 := Multiply_f64(t414, t406);
+    l101 := t410;
+    l102 := t412;
+    l103 := t416;
+    l90 := t410;
+    l91 := t412;
+    l92 := t416;
+    t422 := Negate_f64(t410);
+    l104 := t416;
+    l105 := t422;
+    t466 := Multiply_f64(t416, t416);
+    t469 := Multiply_f64(t422, t422);
+    t470 := Add_f64(t466, t469);
+    t423 := Sqrt_f64(t470);
+    l93 := t423;
+    t425 := Int64($0000000000000000);
+    if Greater_f64(t423, t425) then begin
+      t428 := t423;
     end else begin
-      t438 := Int64($3FF0000000000000);
-      t439 := t438;
+      t427 := Int64($3FF0000000000000);
+      t428 := t427;
     end;
-    l94 := t439;
-    t442 := Divide_f64(t427, t439);
-    t443 := Int64($0000000000000000);
-    t445 := Negate_f64(t421);
-    t447 := Divide_f64(t445, t439);
-    l106 := t442;
-    l107 := t443;
-    l108 := t447;
-    l95 := t442;
-    l96 := t443;
-    l97 := t447;
-    t453 := Multiply_f64(t423, t447);
-    t456 := Multiply_f64(t427, t443);
-    t457 := Subtract_f64(t453, t456);
-    t460 := Multiply_f64(t427, t442);
-    t463 := Multiply_f64(t421, t447);
-    t464 := Subtract_f64(t460, t463);
-    t467 := Multiply_f64(t421, t443);
-    t470 := Multiply_f64(t423, t442);
-    t471 := Subtract_f64(t467, t470);
-    l109 := t457;
-    l110 := t464;
-    l111 := t471;
-    l98 := t457;
-    l99 := t464;
-    l100 := t471;
-    l27 := t421;
-    l28 := t423;
-    l29 := t427;
-    l30 := t442;
-    l31 := t443;
-    l32 := t447;
-    l33 := t457;
-    l34 := t464;
-    l35 := t471;
-    t47 := Int64($0000000000000000);
-    l36 := t47;
-    t48 := Length(a0);
-    l71 := t48;
+    l94 := t428;
+    t431 := Divide_f64(t416, t428);
+    t432 := Int64($0000000000000000);
+    t434 := Negate_f64(t410);
+    t436 := Divide_f64(t434, t428);
+    l106 := t431;
+    l107 := t432;
+    l108 := t436;
+    t438 := Int64($0000000000000000);
+    l95 := t431;
+    l96 := t438;
+    l97 := t436;
+    t442 := Multiply_f64(t412, t436);
+    t444 := Int64($0000000000000000);
+    t445 := Multiply_f64(t416, t444);
+    t446 := Subtract_f64(t442, t445);
+    t449 := Multiply_f64(t416, t431);
+    t452 := Multiply_f64(t410, t436);
+    t453 := Subtract_f64(t449, t452);
+    t455 := Int64($0000000000000000);
+    t456 := Multiply_f64(t410, t455);
+    t459 := Multiply_f64(t412, t431);
+    t460 := Subtract_f64(t456, t459);
+    l109 := t446;
+    l110 := t453;
+    l111 := t460;
+    l98 := t446;
+    l99 := t453;
+    l100 := t460;
+    t35 := Int64($0000000000000000);
+    l27 := t410;
+    l28 := t412;
+    l29 := t416;
+    l30 := t431;
+    l31 := t35;
+    l32 := t436;
+    l33 := t446;
+    l34 := t453;
+    l35 := t460;
+    t40 := Int64($0000000000000000);
+    l36 := t40;
+    t41 := Length(a0);
+    l71 := t41;
     while True do begin
-      t49 := l36;
-      if not (Less_signed(t49, t48)) then Break;
-      t51 := l0;
-      t52 := l1;
-      t53 := l2;
-      t63 := l36;
-      t64 := Index(a0, t63, 'kava: index out of bounds'#10, 1);
-      t65 := Index(a1, t63, 'kava: index out of bounds'#10, 1);
-      t66 := Index(a2, t63, 'kava: index out of bounds'#10, 1);
-      l112 := t51;
-      l113 := t52;
-      l114 := t53;
-      l115 := t421;
-      l116 := t423;
-      l117 := t427;
-      l118 := t442;
-      l119 := t443;
-      l120 := t447;
-      l121 := t457;
-      l122 := t464;
-      l123 := t471;
-      l124 := t64;
-      l125 := t65;
-      l126 := t66;
-      t484 := Subtract_f64(t64, t51);
-      l127 := t484;
-      t487 := Subtract_f64(t65, t52);
-      l128 := t487;
-      t490 := Subtract_f64(t66, t53);
-      l129 := t490;
-      t493 := Multiply_f64(t484, t421);
-      t496 := Multiply_f64(t487, t423);
-      t497 := Add_f64(t493, t496);
-      t500 := Multiply_f64(t490, t427);
-      t501 := Add_f64(t497, t500);
-      l130 := t501;
-      l134 := t484;
-      l135 := t487;
-      l136 := t490;
-      t544 := Multiply_f64(t484, t484);
-      t547 := Multiply_f64(t487, t487);
-      t548 := Add_f64(t544, t547);
-      t551 := Multiply_f64(t490, t490);
-      t552 := Add_f64(t548, t551);
-      t505 := Sqrt_f64(t552);
-      l131 := t505;
-      t507 := Int64($3FA999999999999A);
-      t509 := Multiply_f64(t507, t505);
-      if Less_equal_f64(t501, t509) then begin
-        t510 := Int64($0000000000000000);
-        t511 := Int64($0000000000000000);
-        t512 := Int64($0000000000000000);
-        l137 := t510;
-        l138 := t511;
-        l139 := t512;
+      t42 := l36;
+      if not (Less_signed(t42, t41)) then Break;
+      t44 := l0;
+      t45 := l1;
+      t46 := l2;
+      t51 := Int64($0000000000000000);
+      t56 := l36;
+      t57 := Index(a0, t56, 'kava: index out of bounds'#10, 1);
+      t58 := Index(a1, t56, 'kava: index out of bounds'#10, 1);
+      t59 := Index(a2, t56, 'kava: index out of bounds'#10, 1);
+      l112 := t44;
+      l113 := t45;
+      l114 := t46;
+      l115 := t410;
+      l116 := t412;
+      l117 := t416;
+      l118 := t431;
+      l119 := t51;
+      l120 := t436;
+      l121 := t446;
+      l122 := t453;
+      l123 := t460;
+      l124 := t57;
+      l125 := t58;
+      l126 := t59;
+      t473 := Subtract_f64(t57, t44);
+      l127 := t473;
+      t476 := Subtract_f64(t58, t45);
+      l128 := t476;
+      t479 := Subtract_f64(t59, t46);
+      l129 := t479;
+      t482 := Multiply_f64(t473, t410);
+      t485 := Multiply_f64(t476, t412);
+      t486 := Add_f64(t482, t485);
+      t489 := Multiply_f64(t479, t416);
+      t490 := Add_f64(t486, t489);
+      l130 := t490;
+      l134 := t473;
+      l135 := t476;
+      l136 := t479;
+      t533 := Multiply_f64(t473, t473);
+      t536 := Multiply_f64(t476, t476);
+      t537 := Add_f64(t533, t536);
+      t540 := Multiply_f64(t479, t479);
+      t541 := Add_f64(t537, t540);
+      t494 := Sqrt_f64(t541);
+      l131 := t494;
+      t496 := Int64($3FA999999999999A);
+      t498 := Multiply_f64(t496, t494);
+      if Less_equal_f64(t490, t498) then begin
+        t499 := Int64($0000000000000000);
+        t500 := Int64($0000000000000000);
+        t501 := Int64($0000000000000000);
+        l137 := t499;
+        l138 := t500;
+        l139 := t501;
       end else begin
-        t515 := Multiply_f64(t484, t442);
-        t518 := Multiply_f64(t487, t443);
-        t519 := Add_f64(t515, t518);
-        t522 := Multiply_f64(t490, t447);
-        t523 := Add_f64(t519, t522);
-        t525 := Divide_f64(t523, t501);
-        l132 := t525;
-        t528 := Multiply_f64(t484, t457);
-        t531 := Multiply_f64(t487, t464);
-        t532 := Add_f64(t528, t531);
-        t535 := Multiply_f64(t490, t471);
-        t536 := Add_f64(t532, t535);
-        t538 := Divide_f64(t536, t501);
-        l133 := t538;
-        t539 := Int64($0000000000000001);
-        l137 := t539;
-        l138 := t525;
-        l139 := t538;
+        t504 := Multiply_f64(t473, t431);
+        t506 := Int64($0000000000000000);
+        t507 := Multiply_f64(t476, t506);
+        t508 := Add_f64(t504, t507);
+        t511 := Multiply_f64(t479, t436);
+        t512 := Add_f64(t508, t511);
+        t514 := Divide_f64(t512, t490);
+        l132 := t514;
+        t517 := Multiply_f64(t473, t446);
+        t520 := Multiply_f64(t476, t453);
+        t521 := Add_f64(t517, t520);
+        t524 := Multiply_f64(t479, t460);
+        t525 := Add_f64(t521, t524);
+        t527 := Divide_f64(t525, t490);
+        l133 := t527;
+        t528 := Int64($0000000000000001);
+        l137 := t528;
+        l138 := t514;
+        l139 := t527;
       end;
-      t67 := l137;
-      t68 := l138;
-      t69 := l139;
-      t92 := Int64($0000000000000000);
-      if Equal_integer(t67, t92) then begin
-        t70 := Int64($0000000000000001);
-        t71 := Int64($0000000000000000);
-        t72 := Int64($0000000000000000);
-        t73 := Int64($0000000000000000);
-        r0 := t70;
-        r1 := t71;
-        r2 := t72;
-        r3 := t73;
+      t60 := l137;
+      t61 := l138;
+      t62 := l139;
+      t85 := Int64($0000000000000000);
+      if Equal_integer(t60, t85) then begin
+        t63 := Int64($0000000000000001);
+        t64 := Int64($0000000000000000);
+        t65 := Int64($0000000000000000);
+        t66 := Int64($0000000000000000);
+        r0 := t63;
+        r1 := t64;
+        r2 := t65;
+        r3 := t66;
         Leave_call;
         Exit;
       end else begin
-        l37 := t68;
-        l38 := t69;
-        t74 := l36;
-        t75 := Int64($0000000000000000);
-        if Equal_integer(t74, t75) then begin
-          l21 := t68;
-          l22 := t68;
-          l23 := t69;
-          l24 := t69;
+        l37 := t61;
+        l38 := t62;
+        t67 := l36;
+        t68 := Int64($0000000000000000);
+        if Equal_integer(t67, t68) then begin
+          l21 := t61;
+          l22 := t61;
+          l23 := t62;
+          l24 := t62;
         end else begin
-          t80 := l21;
-          l140 := t80;
-          l141 := t68;
-          if Not_equal_f64(t80, t80) then begin
-            t555 := Int64($0000000000000001);
-            t561 := t555;
+          t73 := l21;
+          l140 := t73;
+          l141 := t61;
+          if Not_equal_f64(t73, t73) then begin
+            t544 := Int64($0000000000000001);
+            t550 := t544;
           end else begin
-            if Not_equal_f64(t68, t68) then begin
-              t558 := Int64($0000000000000001);
-              t560 := t558;
+            if Not_equal_f64(t61, t61) then begin
+              t547 := Int64($0000000000000001);
+              t549 := t547;
             end else begin
-              t559 := Int64($0000000000000000);
-              t560 := t559;
+              t548 := Int64($0000000000000000);
+              t549 := t548;
             end;
-            t561 := t560;
+            t550 := t549;
           end;
-          t562 := Int64($0000000000000000);
-          if Not_equal_integer(t561, t562) then begin
-            t565 := Add_f64(t80, t68);
-            l142 := t565;
+          t551 := Int64($0000000000000000);
+          if Not_equal_integer(t550, t551) then begin
+            t554 := Add_f64(t73, t61);
+            l142 := t554;
           end else begin
-            if Equal_f64(t80, t68) then begin
-              t569 := Int64($0000000000000000);
-              if Equal_f64(t80, t569) then begin
-                t570 := Int64($3FF0000000000000);
-                t572 := Divide_f64(t570, t80);
-                t573 := Int64($0000000000000000);
-                if Less_f64(t572, t573) then begin
-                  t576 := t80;
+            if Equal_f64(t73, t61) then begin
+              t558 := Int64($0000000000000000);
+              if Equal_f64(t73, t558) then begin
+                t559 := Int64($3FF0000000000000);
+                t561 := Divide_f64(t559, t73);
+                t562 := Int64($0000000000000000);
+                if Less_f64(t561, t562) then begin
+                  t565 := t73;
                 end else begin
-                  t576 := t68;
+                  t565 := t61;
                 end;
-                l142 := t576;
+                l142 := t565;
               end else begin
-                l142 := t80;
+                l142 := t73;
               end;
             end else begin
-              if Less_f64(t80, t68) then begin
-                t582 := t80;
+              if Less_f64(t73, t61) then begin
+                t571 := t73;
               end else begin
-                t582 := t68;
+                t571 := t61;
               end;
-              l142 := t582;
+              l142 := t571;
             end;
           end;
-          t82 := l142;
-          l21 := t82;
-          t83 := l22;
-          l143 := t83;
-          l144 := t68;
-          if Not_equal_f64(t83, t83) then begin
-            t585 := Int64($0000000000000001);
-            t591 := t585;
+          t75 := l142;
+          l21 := t75;
+          t76 := l22;
+          l143 := t76;
+          l144 := t61;
+          if Not_equal_f64(t76, t76) then begin
+            t574 := Int64($0000000000000001);
+            t580 := t574;
           end else begin
-            if Not_equal_f64(t68, t68) then begin
-              t588 := Int64($0000000000000001);
-              t590 := t588;
+            if Not_equal_f64(t61, t61) then begin
+              t577 := Int64($0000000000000001);
+              t579 := t577;
             end else begin
-              t589 := Int64($0000000000000000);
-              t590 := t589;
+              t578 := Int64($0000000000000000);
+              t579 := t578;
             end;
-            t591 := t590;
+            t580 := t579;
           end;
-          t592 := Int64($0000000000000000);
-          if Not_equal_integer(t591, t592) then begin
-            t595 := Add_f64(t83, t68);
-            l145 := t595;
+          t581 := Int64($0000000000000000);
+          if Not_equal_integer(t580, t581) then begin
+            t584 := Add_f64(t76, t61);
+            l145 := t584;
           end else begin
-            if Equal_f64(t83, t68) then begin
-              t599 := Int64($0000000000000000);
-              if Equal_f64(t83, t599) then begin
-                t600 := Int64($3FF0000000000000);
-                t602 := Divide_f64(t600, t83);
-                t603 := Int64($0000000000000000);
-                if Greater_f64(t602, t603) then begin
-                  t606 := t83;
+            if Equal_f64(t76, t61) then begin
+              t588 := Int64($0000000000000000);
+              if Equal_f64(t76, t588) then begin
+                t589 := Int64($3FF0000000000000);
+                t591 := Divide_f64(t589, t76);
+                t592 := Int64($0000000000000000);
+                if Greater_f64(t591, t592) then begin
+                  t595 := t76;
                 end else begin
-                  t606 := t68;
+                  t595 := t61;
                 end;
-                l145 := t606;
+                l145 := t595;
               end else begin
-                l145 := t83;
+                l145 := t76;
               end;
             end else begin
-              if Greater_f64(t83, t68) then begin
-                t612 := t83;
+              if Greater_f64(t76, t61) then begin
+                t601 := t76;
               end else begin
-                t612 := t68;
+                t601 := t61;
               end;
-              l145 := t612;
+              l145 := t601;
             end;
           end;
-          t85 := l145;
-          l22 := t85;
-          t86 := l23;
-          l146 := t86;
-          l147 := t69;
-          if Not_equal_f64(t86, t86) then begin
-            t615 := Int64($0000000000000001);
-            t621 := t615;
+          t78 := l145;
+          l22 := t78;
+          t79 := l23;
+          l146 := t79;
+          l147 := t62;
+          if Not_equal_f64(t79, t79) then begin
+            t604 := Int64($0000000000000001);
+            t610 := t604;
           end else begin
-            if Not_equal_f64(t69, t69) then begin
-              t618 := Int64($0000000000000001);
-              t620 := t618;
+            if Not_equal_f64(t62, t62) then begin
+              t607 := Int64($0000000000000001);
+              t609 := t607;
             end else begin
-              t619 := Int64($0000000000000000);
-              t620 := t619;
+              t608 := Int64($0000000000000000);
+              t609 := t608;
             end;
-            t621 := t620;
+            t610 := t609;
           end;
-          t622 := Int64($0000000000000000);
-          if Not_equal_integer(t621, t622) then begin
-            t625 := Add_f64(t86, t69);
-            l148 := t625;
+          t611 := Int64($0000000000000000);
+          if Not_equal_integer(t610, t611) then begin
+            t614 := Add_f64(t79, t62);
+            l148 := t614;
           end else begin
-            if Equal_f64(t86, t69) then begin
-              t629 := Int64($0000000000000000);
-              if Equal_f64(t86, t629) then begin
-                t630 := Int64($3FF0000000000000);
-                t632 := Divide_f64(t630, t86);
-                t633 := Int64($0000000000000000);
-                if Less_f64(t632, t633) then begin
-                  t636 := t86;
+            if Equal_f64(t79, t62) then begin
+              t618 := Int64($0000000000000000);
+              if Equal_f64(t79, t618) then begin
+                t619 := Int64($3FF0000000000000);
+                t621 := Divide_f64(t619, t79);
+                t622 := Int64($0000000000000000);
+                if Less_f64(t621, t622) then begin
+                  t625 := t79;
                 end else begin
-                  t636 := t69;
+                  t625 := t62;
                 end;
-                l148 := t636;
+                l148 := t625;
               end else begin
-                l148 := t86;
+                l148 := t79;
               end;
             end else begin
-              if Less_f64(t86, t69) then begin
-                t642 := t86;
+              if Less_f64(t79, t62) then begin
+                t631 := t79;
               end else begin
-                t642 := t69;
+                t631 := t62;
               end;
-              l148 := t642;
+              l148 := t631;
             end;
           end;
-          t88 := l148;
-          l23 := t88;
-          t89 := l24;
-          l149 := t89;
-          l150 := t69;
-          if Not_equal_f64(t89, t89) then begin
-            t645 := Int64($0000000000000001);
-            t651 := t645;
+          t81 := l148;
+          l23 := t81;
+          t82 := l24;
+          l149 := t82;
+          l150 := t62;
+          if Not_equal_f64(t82, t82) then begin
+            t634 := Int64($0000000000000001);
+            t640 := t634;
           end else begin
-            if Not_equal_f64(t69, t69) then begin
-              t648 := Int64($0000000000000001);
-              t650 := t648;
+            if Not_equal_f64(t62, t62) then begin
+              t637 := Int64($0000000000000001);
+              t639 := t637;
             end else begin
-              t649 := Int64($0000000000000000);
-              t650 := t649;
+              t638 := Int64($0000000000000000);
+              t639 := t638;
             end;
-            t651 := t650;
+            t640 := t639;
           end;
-          t652 := Int64($0000000000000000);
-          if Not_equal_integer(t651, t652) then begin
-            t655 := Add_f64(t89, t69);
-            l151 := t655;
+          t641 := Int64($0000000000000000);
+          if Not_equal_integer(t640, t641) then begin
+            t644 := Add_f64(t82, t62);
+            l151 := t644;
           end else begin
-            if Equal_f64(t89, t69) then begin
-              t659 := Int64($0000000000000000);
-              if Equal_f64(t89, t659) then begin
-                t660 := Int64($3FF0000000000000);
-                t662 := Divide_f64(t660, t89);
-                t663 := Int64($0000000000000000);
-                if Greater_f64(t662, t663) then begin
-                  t666 := t89;
+            if Equal_f64(t82, t62) then begin
+              t648 := Int64($0000000000000000);
+              if Equal_f64(t82, t648) then begin
+                t649 := Int64($3FF0000000000000);
+                t651 := Divide_f64(t649, t82);
+                t652 := Int64($0000000000000000);
+                if Greater_f64(t651, t652) then begin
+                  t655 := t82;
                 end else begin
-                  t666 := t69;
+                  t655 := t62;
                 end;
-                l151 := t666;
+                l151 := t655;
               end else begin
-                l151 := t89;
+                l151 := t82;
               end;
             end else begin
-              if Greater_f64(t89, t69) then begin
-                t672 := t89;
+              if Greater_f64(t82, t62) then begin
+                t661 := t82;
               end else begin
-                t672 := t69;
+                t661 := t62;
               end;
-              l151 := t672;
+              l151 := t661;
             end;
           end;
-          t91 := l151;
-          l24 := t91;
+          t84 := l151;
+          l24 := t84;
         end;
       end;
-      t93 := l36;
-      t94 := Int64($0000000000000001);
-      t95 := Add_i64(t93, t94, 'kava: i64 overflow'#10, 1);
-      l36 := t95;
+      t86 := l36;
+      t87 := Int64($0000000000000001);
+      t88 := Add_i64(t86, t87, 'kava: i64 overflow'#10, 1);
+      l36 := t88;
     end;
-    t96 := l21;
-    t97 := l22;
-    t98 := Add_f64(t96, t97);
-    t99 := Int64($3FE0000000000000);
-    t100 := Multiply_f64(t98, t99);
-    l39 := t100;
-    t101 := l0;
-    t102 := l1;
-    t103 := l2;
-    t113 := a3;
-    t114 := a4;
-    t115 := a5;
-    t116 := a6;
-    t117 := l6;
-    f9(t101, t102, t103, t421, t423, t427, t442, t443, t447, t457, t464, t471, t113, t114, t115, t116, t117, t100, t119, t120, t121, t122);
-    l40 := t119;
-    l41 := t120;
-    l42 := t121;
-    l43 := t122;
-    t123 := l0;
-    t124 := l1;
-    t125 := l2;
-    t135 := a7;
-    t136 := a8;
-    t137 := a9;
-    t138 := a10;
-    t139 := l7;
-    f9(t123, t124, t125, t421, t423, t427, t442, t443, t447, t457, t464, t471, t135, t136, t137, t138, t139, t100, t141, t142, t143, t144);
-    l44 := t141;
-    l45 := t142;
-    l46 := t143;
-    l47 := t144;
-    t145 := l22;
-    t146 := l21;
+    t89 := l21;
+    t90 := l22;
+    t91 := Add_f64(t89, t90);
+    t92 := Int64($3FE0000000000000);
+    t93 := Multiply_f64(t91, t92);
+    l39 := t93;
+    t94 := l0;
+    t95 := l1;
+    t96 := l2;
+    t101 := Int64($0000000000000000);
+    t106 := a3;
+    t107 := a4;
+    t108 := a5;
+    t109 := a6;
+    t110 := l6;
+    f8(t94, t95, t96, t410, t412, t416, t431, t101, t436, t446, t453, t460, t106, t107, t108, t109, t110, t93, t112, t113, t114, t115);
+    l40 := t112;
+    l41 := t113;
+    l42 := t114;
+    l43 := t115;
+    t116 := l0;
+    t117 := l1;
+    t118 := l2;
+    t123 := Int64($0000000000000000);
+    t128 := a7;
+    t129 := a8;
+    t130 := a9;
+    t131 := a10;
+    t132 := l7;
+    f8(t116, t117, t118, t410, t412, t416, t431, t123, t436, t446, t453, t460, t128, t129, t130, t131, t132, t93, t134, t135, t136, t137);
+    l44 := t134;
+    l45 := t135;
+    l46 := t136;
+    l47 := t137;
+    t138 := l22;
+    t139 := l21;
+    t140 := Subtract_f64(t138, t139);
+    t141 := Int64($4000000000000000);
+    t143 := Multiply_f64(t141, t4);
+    t144 := Divide_f64(t140, t143);
+    l48 := t144;
+    t145 := l24;
+    t146 := l23;
     t147 := Subtract_f64(t145, t146);
     t148 := Int64($4000000000000000);
-    t150 := Multiply_f64(t148, t4);
-    t151 := Divide_f64(t147, t150);
-    l48 := t151;
-    t152 := l24;
-    t153 := l23;
-    t154 := Subtract_f64(t152, t153);
-    t155 := Int64($4000000000000000);
-    t156 := l5;
-    t157 := Multiply_f64(t155, t156);
-    t158 := Int64($3FF0000000000000);
-    t159 := l10;
-    t160 := Subtract_f64(t158, t159);
-    t161 := l11;
-    t162 := Subtract_f64(t160, t161);
-    t163 := Multiply_f64(t157, t162);
-    t164 := Divide_f64(t154, t163);
-    l49 := t164;
-    l152 := t151;
-    l153 := t164;
-    if Not_equal_f64(t151, t151) then begin
-      t675 := Int64($0000000000000001);
-      t681 := t675;
+    t149 := l5;
+    t150 := Multiply_f64(t148, t149);
+    t151 := Int64($3FF0000000000000);
+    t152 := l10;
+    t153 := Subtract_f64(t151, t152);
+    t154 := l11;
+    t155 := Subtract_f64(t153, t154);
+    t156 := Multiply_f64(t150, t155);
+    t157 := Divide_f64(t147, t156);
+    l49 := t157;
+    l152 := t144;
+    l153 := t157;
+    if Not_equal_f64(t144, t144) then begin
+      t664 := Int64($0000000000000001);
+      t670 := t664;
     end else begin
-      if Not_equal_f64(t164, t164) then begin
-        t678 := Int64($0000000000000001);
-        t680 := t678;
+      if Not_equal_f64(t157, t157) then begin
+        t667 := Int64($0000000000000001);
+        t669 := t667;
       end else begin
-        t679 := Int64($0000000000000000);
-        t680 := t679;
+        t668 := Int64($0000000000000000);
+        t669 := t668;
       end;
-      t681 := t680;
+      t670 := t669;
     end;
-    t682 := Int64($0000000000000000);
-    if Not_equal_integer(t681, t682) then begin
-      t685 := Add_f64(t151, t164);
-      l154 := t685;
+    t671 := Int64($0000000000000000);
+    if Not_equal_integer(t670, t671) then begin
+      t674 := Add_f64(t144, t157);
+      l154 := t674;
     end else begin
-      if Equal_f64(t151, t164) then begin
-        t689 := Int64($0000000000000000);
-        if Equal_f64(t151, t689) then begin
-          t690 := Int64($3FF0000000000000);
-          t692 := Divide_f64(t690, t151);
-          t693 := Int64($0000000000000000);
-          if Greater_f64(t692, t693) then begin
-            t696 := t151;
+      if Equal_f64(t144, t157) then begin
+        t678 := Int64($0000000000000000);
+        if Equal_f64(t144, t678) then begin
+          t679 := Int64($3FF0000000000000);
+          t681 := Divide_f64(t679, t144);
+          t682 := Int64($0000000000000000);
+          if Greater_f64(t681, t682) then begin
+            t685 := t144;
           end else begin
-            t696 := t164;
+            t685 := t157;
           end;
-          l154 := t696;
+          l154 := t685;
         end else begin
-          l154 := t151;
+          l154 := t144;
         end;
       end else begin
-        if Greater_f64(t151, t164) then begin
-          t702 := t151;
+        if Greater_f64(t144, t157) then begin
+          t691 := t144;
         end else begin
-          t702 := t164;
+          t691 := t157;
         end;
-        l154 := t702;
+        l154 := t691;
       end;
     end;
-    t168 := l154;
-    l155 := t16;
-    l156 := t168;
-    if Not_equal_f64(t16, t16) then begin
-      t705 := Int64($0000000000000001);
-      t711 := t705;
+    t161 := l154;
+    l155 := t12;
+    l156 := t161;
+    if Not_equal_f64(t12, t12) then begin
+      t694 := Int64($0000000000000001);
+      t700 := t694;
     end else begin
-      if Not_equal_f64(t168, t168) then begin
-        t708 := Int64($0000000000000001);
-        t710 := t708;
+      if Not_equal_f64(t161, t161) then begin
+        t697 := Int64($0000000000000001);
+        t699 := t697;
       end else begin
-        t709 := Int64($0000000000000000);
-        t710 := t709;
+        t698 := Int64($0000000000000000);
+        t699 := t698;
       end;
-      t711 := t710;
+      t700 := t699;
     end;
-    t712 := Int64($0000000000000000);
-    if Not_equal_integer(t711, t712) then begin
-      t715 := Add_f64(t16, t168);
-      l157 := t715;
+    t701 := Int64($0000000000000000);
+    if Not_equal_integer(t700, t701) then begin
+      t704 := Add_f64(t12, t161);
+      l157 := t704;
     end else begin
-      if Equal_f64(t16, t168) then begin
-        t719 := Int64($0000000000000000);
-        if Equal_f64(t16, t719) then begin
-          t720 := Int64($3FF0000000000000);
-          t722 := Divide_f64(t720, t16);
-          t723 := Int64($0000000000000000);
-          if Greater_f64(t722, t723) then begin
-            t726 := t16;
+      if Equal_f64(t12, t161) then begin
+        t708 := Int64($0000000000000000);
+        if Equal_f64(t12, t708) then begin
+          t709 := Int64($3FF0000000000000);
+          t711 := Divide_f64(t709, t12);
+          t712 := Int64($0000000000000000);
+          if Greater_f64(t711, t712) then begin
+            t715 := t12;
           end else begin
-            t726 := t168;
+            t715 := t161;
           end;
-          l157 := t726;
+          l157 := t715;
         end else begin
-          l157 := t16;
+          l157 := t12;
         end;
       end else begin
-        if Greater_f64(t16, t168) then begin
-          t732 := t16;
+        if Greater_f64(t12, t161) then begin
+          t721 := t12;
         end else begin
-          t732 := t168;
+          t721 := t161;
         end;
-        l157 := t732;
+        l157 := t721;
       end;
     end;
-    t169 := l157;
-    l50 := t169;
-    t172 := l21;
-    t173 := l22;
-    l158 := t169;
-    l159 := t100;
-    l160 := t172;
-    l161 := t173;
+    t162 := l157;
+    l50 := t162;
+    t165 := l21;
+    t166 := l22;
+    l158 := t162;
+    l159 := t93;
+    l160 := t165;
+    l161 := t166;
     l162 := t4;
-    l163 := t141;
-    l164 := t142;
-    l165 := t143;
-    l166 := t144;
-    t798 := Int64($0000000000000000);
-    if Equal_integer(t143, t798) then begin
-      t758 := Int64($0000000000000000);
-      if Equal_integer(t141, t758) then begin
-        l182 := t169;
-        l183 := t100;
+    l163 := t134;
+    l164 := t135;
+    l165 := t136;
+    l166 := t137;
+    t779 := Int64($0000000000000000);
+    if Equal_integer(t136, t779) then begin
+      t745 := Int64($0000000000000000);
+      if Equal_integer(t134, t745) then begin
+        l182 := t162;
+        l183 := t93;
       end else begin
-        l171 := t142;
-        t742 := Subtract_f64(t173, t142);
-        t743 := Int64($3FF0000000000000);
-        t745 := Add_f64(t743, t4);
-        t746 := Int64($3F847AE147AE147B);
-        t747 := Add_f64(t745, t746);
-        t748 := Divide_f64(t742, t747);
-        l173 := t169;
-        l174 := t748;
-        if Not_equal_f64(t169, t169) then begin
-          t801 := Int64($0000000000000001);
-          t807 := t801;
+        l171 := t135;
+        t731 := Subtract_f64(t166, t135);
+        t732 := Int64($3FF0000000000000);
+        t734 := Add_f64(t732, t4);
+        t735 := Int64($3F847AE147AE147B);
+        t736 := Add_f64(t734, t735);
+        t737 := Divide_f64(t731, t736);
+        l173 := t162;
+        l174 := t737;
+        if Not_equal_f64(t162, t162) then begin
+          t782 := Int64($0000000000000001);
+          t788 := t782;
         end else begin
-          if Not_equal_f64(t748, t748) then begin
-            t804 := Int64($0000000000000001);
-            t806 := t804;
+          if Not_equal_f64(t737, t737) then begin
+            t785 := Int64($0000000000000001);
+            t787 := t785;
           end else begin
-            t805 := Int64($0000000000000000);
-            t806 := t805;
+            t786 := Int64($0000000000000000);
+            t787 := t786;
           end;
-          t807 := t806;
+          t788 := t787;
         end;
-        t808 := Int64($0000000000000000);
-        if Not_equal_integer(t807, t808) then begin
-          t811 := Add_f64(t169, t748);
-          l175 := t811;
+        t789 := Int64($0000000000000000);
+        if Not_equal_integer(t788, t789) then begin
+          t792 := Add_f64(t162, t737);
+          l175 := t792;
         end else begin
-          if Equal_f64(t169, t748) then begin
-            t815 := Int64($0000000000000000);
-            if Equal_f64(t169, t815) then begin
-              t816 := Int64($3FF0000000000000);
-              t818 := Divide_f64(t816, t169);
-              t819 := Int64($0000000000000000);
-              if Greater_f64(t818, t819) then begin
-                t822 := t169;
+          if Equal_f64(t162, t737) then begin
+            t796 := Int64($0000000000000000);
+            if Equal_f64(t162, t796) then begin
+              t797 := Int64($3FF0000000000000);
+              t799 := Divide_f64(t797, t162);
+              t800 := Int64($0000000000000000);
+              if Greater_f64(t799, t800) then begin
+                t803 := t162;
               end else begin
-                t822 := t748;
+                t803 := t737;
               end;
-              l175 := t822;
+              l175 := t803;
             end else begin
-              l175 := t169;
+              l175 := t162;
             end;
           end else begin
-            if Greater_f64(t169, t748) then begin
-              t828 := t169;
+            if Greater_f64(t162, t737) then begin
+              t809 := t162;
             end else begin
-              t828 := t748;
+              t809 := t737;
             end;
-            l175 := t828;
+            l175 := t809;
           end;
         end;
-        t749 := l175;
-        l172 := t749;
-        t753 := Int64($3FF0000000000000);
-        t754 := Int64($3F847AE147AE147B);
-        t755 := Add_f64(t753, t754);
-        t756 := Multiply_f64(t749, t755);
-        t757 := Add_f64(t142, t756);
-        l182 := t749;
-        l183 := t757;
+        t738 := l175;
+        l172 := t738;
+        t742 := Int64($3FF028F5C28F5C29);
+        t743 := Multiply_f64(t738, t742);
+        t744 := Add_f64(t135, t743);
+        l182 := t738;
+        l183 := t744;
       end;
     end else begin
-      l167 := t144;
-      t797 := Int64($0000000000000000);
-      if Equal_integer(t141, t797) then begin
-        t764 := Subtract_f64(t144, t172);
-        t765 := Int64($3FF0000000000000);
-        t767 := Add_f64(t765, t4);
-        t768 := Int64($3F847AE147AE147B);
-        t769 := Add_f64(t767, t768);
-        t770 := Divide_f64(t764, t769);
-        l176 := t169;
-        l177 := t770;
-        if Not_equal_f64(t169, t169) then begin
-          t831 := Int64($0000000000000001);
-          t837 := t831;
+      l167 := t137;
+      t778 := Int64($0000000000000000);
+      if Equal_integer(t134, t778) then begin
+        t751 := Subtract_f64(t137, t165);
+        t752 := Int64($3FF0000000000000);
+        t754 := Add_f64(t752, t4);
+        t755 := Int64($3F847AE147AE147B);
+        t756 := Add_f64(t754, t755);
+        t757 := Divide_f64(t751, t756);
+        l176 := t162;
+        l177 := t757;
+        if Not_equal_f64(t162, t162) then begin
+          t812 := Int64($0000000000000001);
+          t818 := t812;
+        end else begin
+          if Not_equal_f64(t757, t757) then begin
+            t815 := Int64($0000000000000001);
+            t817 := t815;
+          end else begin
+            t816 := Int64($0000000000000000);
+            t817 := t816;
+          end;
+          t818 := t817;
+        end;
+        t819 := Int64($0000000000000000);
+        if Not_equal_integer(t818, t819) then begin
+          t822 := Add_f64(t162, t757);
+          l178 := t822;
+        end else begin
+          if Equal_f64(t162, t757) then begin
+            t826 := Int64($0000000000000000);
+            if Equal_f64(t162, t826) then begin
+              t827 := Int64($3FF0000000000000);
+              t829 := Divide_f64(t827, t162);
+              t830 := Int64($0000000000000000);
+              if Greater_f64(t829, t830) then begin
+                t833 := t162;
+              end else begin
+                t833 := t757;
+              end;
+              l178 := t833;
+            end else begin
+              l178 := t162;
+            end;
+          end else begin
+            if Greater_f64(t162, t757) then begin
+              t839 := t162;
+            end else begin
+              t839 := t757;
+            end;
+            l178 := t839;
+          end;
+        end;
+        t758 := l178;
+        l170 := t758;
+        t762 := Int64($3FF028F5C28F5C29);
+        t763 := Multiply_f64(t758, t762);
+        t764 := Subtract_f64(t137, t763);
+        l182 := t758;
+        l183 := t764;
+      end else begin
+        l168 := t135;
+        t768 := Subtract_f64(t137, t135);
+        t769 := Int64($400028F5C28F5C29);
+        t770 := Divide_f64(t768, t769);
+        l179 := t162;
+        l180 := t770;
+        if Not_equal_f64(t162, t162) then begin
+          t842 := Int64($0000000000000001);
+          t848 := t842;
         end else begin
           if Not_equal_f64(t770, t770) then begin
-            t834 := Int64($0000000000000001);
-            t836 := t834;
+            t845 := Int64($0000000000000001);
+            t847 := t845;
           end else begin
-            t835 := Int64($0000000000000000);
-            t836 := t835;
+            t846 := Int64($0000000000000000);
+            t847 := t846;
           end;
-          t837 := t836;
+          t848 := t847;
         end;
-        t838 := Int64($0000000000000000);
-        if Not_equal_integer(t837, t838) then begin
-          t841 := Add_f64(t169, t770);
-          l178 := t841;
+        t849 := Int64($0000000000000000);
+        if Not_equal_integer(t848, t849) then begin
+          t852 := Add_f64(t162, t770);
+          l181 := t852;
         end else begin
-          if Equal_f64(t169, t770) then begin
-            t845 := Int64($0000000000000000);
-            if Equal_f64(t169, t845) then begin
-              t846 := Int64($3FF0000000000000);
-              t848 := Divide_f64(t846, t169);
-              t849 := Int64($0000000000000000);
-              if Greater_f64(t848, t849) then begin
-                t852 := t169;
+          if Equal_f64(t162, t770) then begin
+            t856 := Int64($0000000000000000);
+            if Equal_f64(t162, t856) then begin
+              t857 := Int64($3FF0000000000000);
+              t859 := Divide_f64(t857, t162);
+              t860 := Int64($0000000000000000);
+              if Greater_f64(t859, t860) then begin
+                t863 := t162;
               end else begin
-                t852 := t770;
+                t863 := t770;
               end;
-              l178 := t852;
+              l181 := t863;
             end else begin
-              l178 := t169;
+              l181 := t162;
             end;
           end else begin
-            if Greater_f64(t169, t770) then begin
-              t858 := t169;
+            if Greater_f64(t162, t770) then begin
+              t869 := t162;
             end else begin
-              t858 := t770;
+              t869 := t770;
             end;
-            l178 := t858;
+            l181 := t869;
           end;
         end;
-        t771 := l178;
-        l170 := t771;
-        t775 := Int64($3FF0000000000000);
-        t776 := Int64($3F847AE147AE147B);
-        t777 := Add_f64(t775, t776);
-        t778 := Multiply_f64(t771, t777);
-        t779 := Subtract_f64(t144, t778);
+        t771 := l181;
+        l169 := t771;
+        t775 := Add_f64(t137, t135);
+        t776 := Int64($3FE0000000000000);
+        t777 := Multiply_f64(t775, t776);
         l182 := t771;
-        l183 := t779;
-      end else begin
-        l168 := t142;
-        t783 := Subtract_f64(t144, t142);
-        t784 := Int64($4000000000000000);
-        t785 := Int64($3FF0000000000000);
-        t786 := Int64($3F847AE147AE147B);
-        t787 := Add_f64(t785, t786);
-        t788 := Multiply_f64(t784, t787);
-        t789 := Divide_f64(t783, t788);
-        l179 := t169;
-        l180 := t789;
-        if Not_equal_f64(t169, t169) then begin
-          t861 := Int64($0000000000000001);
-          t867 := t861;
-        end else begin
-          if Not_equal_f64(t789, t789) then begin
-            t864 := Int64($0000000000000001);
-            t866 := t864;
-          end else begin
-            t865 := Int64($0000000000000000);
-            t866 := t865;
-          end;
-          t867 := t866;
-        end;
-        t868 := Int64($0000000000000000);
-        if Not_equal_integer(t867, t868) then begin
-          t871 := Add_f64(t169, t789);
-          l181 := t871;
-        end else begin
-          if Equal_f64(t169, t789) then begin
-            t875 := Int64($0000000000000000);
-            if Equal_f64(t169, t875) then begin
-              t876 := Int64($3FF0000000000000);
-              t878 := Divide_f64(t876, t169);
-              t879 := Int64($0000000000000000);
-              if Greater_f64(t878, t879) then begin
-                t882 := t169;
-              end else begin
-                t882 := t789;
-              end;
-              l181 := t882;
-            end else begin
-              l181 := t169;
-            end;
-          end else begin
-            if Greater_f64(t169, t789) then begin
-              t888 := t169;
-            end else begin
-              t888 := t789;
-            end;
-            l181 := t888;
-          end;
-        end;
-        t790 := l181;
-        l169 := t790;
-        t794 := Add_f64(t144, t142);
-        t795 := Int64($3FE0000000000000);
-        t796 := Multiply_f64(t794, t795);
-        l182 := t790;
-        l183 := t796;
+        l183 := t777;
       end;
     end;
-    t179 := l182;
-    t180 := l183;
-    l51 := t179;
-    l52 := t180;
-    l20 := t179;
-    t184 := Int64($3FF0000000000000);
-    t185 := Int64($3E112E0BE826D695);
-    t186 := Add_f64(t184, t185);
-    t187 := Multiply_f64(t10, t186);
-    if Greater_f64(t179, t187) then begin
-      t188 := Int64($0000000000000002);
-      t189 := Int64($4000000000000000);
-      l184 := t179;
-      if Not_equal_f64(t179, t179) then begin
-        l185 := t179;
+    t172 := l182;
+    t173 := l183;
+    l51 := t172;
+    l52 := t173;
+    l20 := t172;
+    t177 := Int64($3FF000000044B830);
+    t178 := Multiply_f64(t6, t177);
+    if Greater_f64(t172, t178) then begin
+      t179 := Int64($0000000000000002);
+      t180 := Int64($4000000000000000);
+      l184 := t172;
+      if Not_equal_f64(t172, t172) then begin
+        l185 := t172;
       end else begin
-        t893 := f4(t179);
-        l185 := t893;
+        t874 := f4(t172);
+        l185 := t874;
       end;
-      t191 := l185;
-      t192 := Multiply_f64(t189, t191);
-      t193 := g2;
-      t194 := Divide_f64(t192, t193);
-      t195 := Int64($0000000000000000);
-      t196 := Int64($0000000000000000);
-      r0 := t188;
-      r1 := t194;
-      r2 := t195;
-      r3 := t196;
+      t182 := l185;
+      t183 := Multiply_f64(t180, t182);
+      t184 := Int64($3F91DF46A2529D39);
+      t185 := Divide_f64(t183, t184);
+      t186 := Int64($0000000000000000);
+      t187 := Int64($0000000000000000);
+      r0 := t179;
+      r1 := t185;
+      r2 := t186;
+      r3 := t187;
       Leave_call;
       Exit;
     end else begin
     end;
-    l186 := t119;
-    l187 := t120;
-    l188 := t141;
-    l189 := t142;
-    t903 := Int64($0000000000000000);
-    if Equal_integer(t141, t903) then begin
-      l200 := t119;
-      l201 := t120;
+    l186 := t112;
+    l187 := t113;
+    l188 := t134;
+    l189 := t135;
+    t884 := Int64($0000000000000000);
+    if Equal_integer(t134, t884) then begin
+      l200 := t112;
+      l201 := t113;
     end else begin
-      l190 := t142;
-      l191 := t119;
-      l192 := t120;
-      l193 := t142;
-      t912 := Int64($0000000000000000);
-      if Equal_integer(t119, t912) then begin
-        t906 := Int64($0000000000000001);
-        l198 := t906;
-        l199 := t142;
+      l190 := t135;
+      l191 := t112;
+      l192 := t113;
+      l193 := t135;
+      t893 := Int64($0000000000000000);
+      if Equal_integer(t112, t893) then begin
+        t887 := Int64($0000000000000001);
+        l198 := t887;
+        l199 := t135;
       end else begin
-        l194 := t120;
-        t908 := Int64($0000000000000001);
-        l195 := t120;
-        l196 := t142;
-        if Not_equal_f64(t120, t120) then begin
-          t915 := Int64($0000000000000001);
-          t921 := t915;
+        l194 := t113;
+        t889 := Int64($0000000000000001);
+        l195 := t113;
+        l196 := t135;
+        if Not_equal_f64(t113, t113) then begin
+          t896 := Int64($0000000000000001);
+          t902 := t896;
         end else begin
-          if Not_equal_f64(t142, t142) then begin
-            t918 := Int64($0000000000000001);
-            t920 := t918;
+          if Not_equal_f64(t135, t135) then begin
+            t899 := Int64($0000000000000001);
+            t901 := t899;
           end else begin
-            t919 := Int64($0000000000000000);
-            t920 := t919;
+            t900 := Int64($0000000000000000);
+            t901 := t900;
           end;
-          t921 := t920;
+          t902 := t901;
         end;
-        t922 := Int64($0000000000000000);
-        if Not_equal_integer(t921, t922) then begin
-          t925 := Add_f64(t120, t142);
-          l197 := t925;
+        t903 := Int64($0000000000000000);
+        if Not_equal_integer(t902, t903) then begin
+          t906 := Add_f64(t113, t135);
+          l197 := t906;
         end else begin
-          if Equal_f64(t120, t142) then begin
-            t929 := Int64($0000000000000000);
-            if Equal_f64(t120, t929) then begin
-              t930 := Int64($3FF0000000000000);
-              t932 := Divide_f64(t930, t120);
-              t933 := Int64($0000000000000000);
-              if Greater_f64(t932, t933) then begin
-                t936 := t120;
+          if Equal_f64(t113, t135) then begin
+            t910 := Int64($0000000000000000);
+            if Equal_f64(t113, t910) then begin
+              t911 := Int64($3FF0000000000000);
+              t913 := Divide_f64(t911, t113);
+              t914 := Int64($0000000000000000);
+              if Greater_f64(t913, t914) then begin
+                t917 := t113;
               end else begin
-                t936 := t142;
+                t917 := t135;
               end;
-              l197 := t936;
+              l197 := t917;
             end else begin
-              l197 := t120;
+              l197 := t113;
             end;
           end else begin
-            if Greater_f64(t120, t142) then begin
-              t942 := t120;
+            if Greater_f64(t113, t135) then begin
+              t923 := t113;
             end else begin
-              t942 := t142;
+              t923 := t135;
             end;
-            l197 := t942;
+            l197 := t923;
           end;
         end;
-        t911 := l197;
-        l198 := t908;
-        l199 := t911;
+        t892 := l197;
+        l198 := t889;
+        l199 := t892;
       end;
-      t901 := l198;
-      t902 := l199;
-      l200 := t901;
-      l201 := t902;
+      t882 := l198;
+      t883 := l199;
+      l200 := t882;
+      l201 := t883;
     end;
-    t201 := l200;
-    t202 := l201;
-    l202 := t121;
-    l203 := t122;
-    l204 := t143;
-    l205 := t144;
-    t952 := Int64($0000000000000000);
-    if Equal_integer(t143, t952) then begin
-      l216 := t121;
-      l217 := t122;
+    t192 := l200;
+    t193 := l201;
+    l202 := t114;
+    l203 := t115;
+    l204 := t136;
+    l205 := t137;
+    t933 := Int64($0000000000000000);
+    if Equal_integer(t136, t933) then begin
+      l216 := t114;
+      l217 := t115;
     end else begin
-      l206 := t144;
-      l207 := t121;
-      l208 := t122;
-      l209 := t144;
-      t961 := Int64($0000000000000000);
-      if Equal_integer(t121, t961) then begin
-        t955 := Int64($0000000000000001);
-        l214 := t955;
-        l215 := t144;
+      l206 := t137;
+      l207 := t114;
+      l208 := t115;
+      l209 := t137;
+      t942 := Int64($0000000000000000);
+      if Equal_integer(t114, t942) then begin
+        t936 := Int64($0000000000000001);
+        l214 := t936;
+        l215 := t137;
       end else begin
-        l210 := t122;
-        t957 := Int64($0000000000000001);
-        l211 := t122;
-        l212 := t144;
-        if Not_equal_f64(t122, t122) then begin
-          t964 := Int64($0000000000000001);
-          t970 := t964;
+        l210 := t115;
+        t938 := Int64($0000000000000001);
+        l211 := t115;
+        l212 := t137;
+        if Not_equal_f64(t115, t115) then begin
+          t945 := Int64($0000000000000001);
+          t951 := t945;
         end else begin
-          if Not_equal_f64(t144, t144) then begin
-            t967 := Int64($0000000000000001);
-            t969 := t967;
+          if Not_equal_f64(t137, t137) then begin
+            t948 := Int64($0000000000000001);
+            t950 := t948;
           end else begin
-            t968 := Int64($0000000000000000);
-            t969 := t968;
+            t949 := Int64($0000000000000000);
+            t950 := t949;
           end;
-          t970 := t969;
+          t951 := t950;
         end;
-        t971 := Int64($0000000000000000);
-        if Not_equal_integer(t970, t971) then begin
-          t974 := Add_f64(t122, t144);
-          l213 := t974;
+        t952 := Int64($0000000000000000);
+        if Not_equal_integer(t951, t952) then begin
+          t955 := Add_f64(t115, t137);
+          l213 := t955;
         end else begin
-          if Equal_f64(t122, t144) then begin
-            t978 := Int64($0000000000000000);
-            if Equal_f64(t122, t978) then begin
-              t979 := Int64($3FF0000000000000);
-              t981 := Divide_f64(t979, t122);
-              t982 := Int64($0000000000000000);
-              if Less_f64(t981, t982) then begin
-                t985 := t122;
+          if Equal_f64(t115, t137) then begin
+            t959 := Int64($0000000000000000);
+            if Equal_f64(t115, t959) then begin
+              t960 := Int64($3FF0000000000000);
+              t962 := Divide_f64(t960, t115);
+              t963 := Int64($0000000000000000);
+              if Less_f64(t962, t963) then begin
+                t966 := t115;
               end else begin
-                t985 := t144;
+                t966 := t137;
               end;
-              l213 := t985;
+              l213 := t966;
             end else begin
-              l213 := t122;
+              l213 := t115;
             end;
           end else begin
-            if Less_f64(t122, t144) then begin
-              t991 := t122;
+            if Less_f64(t115, t137) then begin
+              t972 := t115;
             end else begin
-              t991 := t144;
+              t972 := t137;
             end;
-            l213 := t991;
+            l213 := t972;
           end;
         end;
-        t960 := l213;
-        l214 := t957;
-        l215 := t960;
+        t941 := l213;
+        l214 := t938;
+        l215 := t941;
       end;
-      t950 := l214;
-      t951 := l215;
-      l216 := t950;
-      l217 := t951;
+      t931 := l214;
+      t932 := l215;
+      l216 := t931;
+      l217 := t932;
     end;
-    t207 := l216;
-    t208 := l217;
-    l53 := t201;
-    l54 := t202;
-    l55 := t207;
-    l56 := t208;
-    l218 := t180;
-    l219 := t179;
-    l220 := t201;
-    l221 := t202;
-    l222 := t207;
-    l223 := t208;
-    l224 := t180;
-    l225 := t179;
-    l226 := t207;
-    l227 := t208;
-    t1012 := Int64($0000000000000000);
-    if Equal_integer(t207, t1012) then begin
-      l232 := t180;
+    t198 := l216;
+    t199 := l217;
+    l53 := t192;
+    l54 := t193;
+    l55 := t198;
+    l56 := t199;
+    l218 := t173;
+    l219 := t172;
+    l220 := t192;
+    l221 := t193;
+    l222 := t198;
+    l223 := t199;
+    l224 := t173;
+    l225 := t172;
+    l226 := t198;
+    l227 := t199;
+    t991 := Int64($0000000000000000);
+    if Equal_integer(t198, t991) then begin
+      l232 := t173;
     end else begin
-      l228 := t208;
-      t1006 := Int64($3FF0000000000000);
-      t1007 := Int64($3F847AE147AE147B);
-      t1008 := Add_f64(t1006, t1007);
-      t1009 := Multiply_f64(t179, t1008);
-      t1010 := Subtract_f64(t208, t1009);
-      l229 := t180;
-      l230 := t1010;
-      if Not_equal_f64(t180, t180) then begin
-        t1015 := Int64($0000000000000001);
-        t1021 := t1015;
+      l228 := t199;
+      t987 := Int64($3FF028F5C28F5C29);
+      t988 := Multiply_f64(t172, t987);
+      t989 := Subtract_f64(t199, t988);
+      l229 := t173;
+      l230 := t989;
+      if Not_equal_f64(t173, t173) then begin
+        t994 := Int64($0000000000000001);
+        t1000 := t994;
       end else begin
-        if Not_equal_f64(t1010, t1010) then begin
-          t1018 := Int64($0000000000000001);
-          t1020 := t1018;
+        if Not_equal_f64(t989, t989) then begin
+          t997 := Int64($0000000000000001);
+          t999 := t997;
         end else begin
-          t1019 := Int64($0000000000000000);
-          t1020 := t1019;
+          t998 := Int64($0000000000000000);
+          t999 := t998;
         end;
-        t1021 := t1020;
+        t1000 := t999;
       end;
-      t1022 := Int64($0000000000000000);
-      if Not_equal_integer(t1021, t1022) then begin
-        t1025 := Add_f64(t180, t1010);
-        l231 := t1025;
+      t1001 := Int64($0000000000000000);
+      if Not_equal_integer(t1000, t1001) then begin
+        t1004 := Add_f64(t173, t989);
+        l231 := t1004;
       end else begin
-        if Equal_f64(t180, t1010) then begin
-          t1029 := Int64($0000000000000000);
-          if Equal_f64(t180, t1029) then begin
-            t1030 := Int64($3FF0000000000000);
-            t1032 := Divide_f64(t1030, t180);
-            t1033 := Int64($0000000000000000);
-            if Less_f64(t1032, t1033) then begin
-              t1036 := t180;
+        if Equal_f64(t173, t989) then begin
+          t1008 := Int64($0000000000000000);
+          if Equal_f64(t173, t1008) then begin
+            t1009 := Int64($3FF0000000000000);
+            t1011 := Divide_f64(t1009, t173);
+            t1012 := Int64($0000000000000000);
+            if Less_f64(t1011, t1012) then begin
+              t1015 := t173;
             end else begin
-              t1036 := t1010;
+              t1015 := t989;
             end;
-            l231 := t1036;
+            l231 := t1015;
           end else begin
-            l231 := t180;
+            l231 := t173;
           end;
         end else begin
-          if Less_f64(t180, t1010) then begin
-            t1042 := t180;
+          if Less_f64(t173, t989) then begin
+            t1021 := t173;
           end else begin
-            t1042 := t1010;
+            t1021 := t989;
           end;
-          l231 := t1042;
+          l231 := t1021;
         end;
       end;
-      t1011 := l231;
-      l232 := t1011;
+      t990 := l231;
+      l232 := t990;
     end;
-    t996 := l232;
-    l233 := t996;
-    l234 := t179;
-    l235 := t201;
-    l236 := t202;
-    t1055 := Int64($0000000000000000);
-    if Equal_integer(t201, t1055) then begin
-      l241 := t996;
+    t977 := l232;
+    l233 := t977;
+    l234 := t172;
+    l235 := t192;
+    l236 := t193;
+    t1032 := Int64($0000000000000000);
+    if Equal_integer(t192, t1032) then begin
+      l241 := t977;
     end else begin
-      l237 := t202;
-      t1049 := Int64($3FF0000000000000);
-      t1050 := Int64($3F847AE147AE147B);
-      t1051 := Add_f64(t1049, t1050);
-      t1052 := Multiply_f64(t179, t1051);
-      t1053 := Add_f64(t202, t1052);
-      l238 := t996;
-      l239 := t1053;
-      if Not_equal_f64(t996, t996) then begin
-        t1058 := Int64($0000000000000001);
-        t1064 := t1058;
+      l237 := t193;
+      t1028 := Int64($3FF028F5C28F5C29);
+      t1029 := Multiply_f64(t172, t1028);
+      t1030 := Add_f64(t193, t1029);
+      l238 := t977;
+      l239 := t1030;
+      if Not_equal_f64(t977, t977) then begin
+        t1035 := Int64($0000000000000001);
+        t1041 := t1035;
       end else begin
-        if Not_equal_f64(t1053, t1053) then begin
-          t1061 := Int64($0000000000000001);
-          t1063 := t1061;
+        if Not_equal_f64(t1030, t1030) then begin
+          t1038 := Int64($0000000000000001);
+          t1040 := t1038;
         end else begin
-          t1062 := Int64($0000000000000000);
-          t1063 := t1062;
+          t1039 := Int64($0000000000000000);
+          t1040 := t1039;
         end;
-        t1064 := t1063;
+        t1041 := t1040;
       end;
-      t1065 := Int64($0000000000000000);
-      if Not_equal_integer(t1064, t1065) then begin
-        t1068 := Add_f64(t996, t1053);
-        l240 := t1068;
+      t1042 := Int64($0000000000000000);
+      if Not_equal_integer(t1041, t1042) then begin
+        t1045 := Add_f64(t977, t1030);
+        l240 := t1045;
       end else begin
-        if Equal_f64(t996, t1053) then begin
-          t1072 := Int64($0000000000000000);
-          if Equal_f64(t996, t1072) then begin
-            t1073 := Int64($3FF0000000000000);
-            t1075 := Divide_f64(t1073, t996);
-            t1076 := Int64($0000000000000000);
-            if Greater_f64(t1075, t1076) then begin
-              t1079 := t996;
+        if Equal_f64(t977, t1030) then begin
+          t1049 := Int64($0000000000000000);
+          if Equal_f64(t977, t1049) then begin
+            t1050 := Int64($3FF0000000000000);
+            t1052 := Divide_f64(t1050, t977);
+            t1053 := Int64($0000000000000000);
+            if Greater_f64(t1052, t1053) then begin
+              t1056 := t977;
             end else begin
-              t1079 := t1053;
+              t1056 := t1030;
             end;
-            l240 := t1079;
+            l240 := t1056;
           end else begin
-            l240 := t996;
+            l240 := t977;
           end;
         end else begin
-          if Greater_f64(t996, t1053) then begin
-            t1085 := t996;
+          if Greater_f64(t977, t1030) then begin
+            t1062 := t977;
           end else begin
-            t1085 := t1053;
+            t1062 := t1030;
           end;
-          l240 := t1085;
+          l240 := t1062;
         end;
       end;
-      t1054 := l240;
-      l241 := t1054;
+      t1031 := l240;
+      l241 := t1031;
     end;
-    t215 := l241;
-    l57 := t215;
-    t216 := l22;
-    t219 := Multiply_f64(t4, t179);
-    t220 := Subtract_f64(t216, t219);
-    l58 := t220;
-    t221 := l21;
-    t224 := Multiply_f64(t4, t179);
-    t225 := Add_f64(t221, t224);
-    l59 := t225;
-    t226 := l26;
-    t227 := Int64($0000000000000005);
-    t228 := Int64($0000000000000001);
-    t229 := Int64($0000000000000004);
-    if Equal_integer(t226, t229) then begin
-      t232 := Int64($3E112E0BE826D695);
-      t233 := Subtract_f64(t220, t232);
-      if Less_f64(t215, t233) then begin
-        t234 := Int64($0000000000000001);
-        t242 := t234;
+    t206 := l241;
+    l57 := t206;
+    t207 := l22;
+    t210 := Multiply_f64(t4, t172);
+    t211 := Subtract_f64(t207, t210);
+    l58 := t211;
+    t212 := l21;
+    t215 := Multiply_f64(t4, t172);
+    t216 := Add_f64(t212, t215);
+    l59 := t216;
+    t217 := l26;
+    t218 := Int64($0000000000000004);
+    if Equal_integer(t217, t218) then begin
+      t221 := Int64($3E112E0BE826D695);
+      t222 := Subtract_f64(t211, t221);
+      if Less_f64(t206, t222) then begin
+        t223 := Int64($0000000000000001);
+        t231 := t223;
       end else begin
-        t237 := Int64($3E112E0BE826D695);
-        t238 := Add_f64(t225, t237);
-        if Greater_f64(t215, t238) then begin
-          t239 := Int64($0000000000000001);
-          t241 := t239;
+        t226 := Int64($3E112E0BE826D695);
+        t227 := Add_f64(t216, t226);
+        if Greater_f64(t206, t227) then begin
+          t228 := Int64($0000000000000001);
+          t230 := t228;
         end else begin
-          t240 := Int64($0000000000000000);
-          t241 := t240;
+          t229 := Int64($0000000000000000);
+          t230 := t229;
         end;
-        t242 := t241;
+        t231 := t230;
       end;
-      t244 := t242;
+      t233 := t231;
     end else begin
-      t243 := Int64($0000000000000000);
-      t244 := t243;
+      t232 := Int64($0000000000000000);
+      t233 := t232;
     end;
-    t245 := Int64($0000000000000000);
-    if Not_equal_integer(t244, t245) then begin
-      t246 := Int64($0000000000000003);
-      t247 := Int64($0000000000000000);
-      t248 := Int64($0000000000000000);
-      t249 := Int64($0000000000000000);
-      r0 := t246;
-      r1 := t247;
-      r2 := t248;
-      r3 := t249;
+    t234 := Int64($0000000000000000);
+    if Not_equal_integer(t233, t234) then begin
+      t235 := Int64($0000000000000003);
+      t236 := Int64($0000000000000000);
+      t237 := Int64($0000000000000000);
+      t238 := Int64($0000000000000000);
+      r0 := t235;
+      r1 := t236;
+      r2 := t237;
+      r3 := t238;
       Leave_call;
       Exit;
     end else begin
     end;
-    l242 := t215;
-    l243 := t220;
-    if Not_equal_f64(t215, t215) then begin
-      t1088 := Int64($0000000000000001);
-      t1094 := t1088;
+    l242 := t206;
+    l243 := t211;
+    if Not_equal_f64(t206, t206) then begin
+      t1065 := Int64($0000000000000001);
+      t1071 := t1065;
     end else begin
-      if Not_equal_f64(t220, t220) then begin
-        t1091 := Int64($0000000000000001);
-        t1093 := t1091;
+      if Not_equal_f64(t211, t211) then begin
+        t1068 := Int64($0000000000000001);
+        t1070 := t1068;
       end else begin
-        t1092 := Int64($0000000000000000);
-        t1093 := t1092;
+        t1069 := Int64($0000000000000000);
+        t1070 := t1069;
       end;
-      t1094 := t1093;
+      t1071 := t1070;
     end;
-    t1095 := Int64($0000000000000000);
-    if Not_equal_integer(t1094, t1095) then begin
-      t1098 := Add_f64(t215, t220);
-      l244 := t1098;
+    t1072 := Int64($0000000000000000);
+    if Not_equal_integer(t1071, t1072) then begin
+      t1075 := Add_f64(t206, t211);
+      l244 := t1075;
     end else begin
-      if Equal_f64(t215, t220) then begin
-        t1102 := Int64($0000000000000000);
-        if Equal_f64(t215, t1102) then begin
-          t1103 := Int64($3FF0000000000000);
-          t1105 := Divide_f64(t1103, t215);
-          t1106 := Int64($0000000000000000);
-          if Greater_f64(t1105, t1106) then begin
-            t1109 := t215;
+      if Equal_f64(t206, t211) then begin
+        t1079 := Int64($0000000000000000);
+        if Equal_f64(t206, t1079) then begin
+          t1080 := Int64($3FF0000000000000);
+          t1082 := Divide_f64(t1080, t206);
+          t1083 := Int64($0000000000000000);
+          if Greater_f64(t1082, t1083) then begin
+            t1086 := t206;
           end else begin
-            t1109 := t220;
+            t1086 := t211;
           end;
-          l244 := t1109;
+          l244 := t1086;
         end else begin
-          l244 := t215;
+          l244 := t206;
         end;
       end else begin
-        if Greater_f64(t215, t220) then begin
-          t1115 := t215;
+        if Greater_f64(t206, t211) then begin
+          t1092 := t206;
         end else begin
-          t1115 := t220;
+          t1092 := t211;
         end;
-        l244 := t1115;
+        l244 := t1092;
       end;
     end;
-    t252 := l244;
-    l245 := t252;
-    l246 := t225;
-    if Not_equal_f64(t252, t252) then begin
-      t1118 := Int64($0000000000000001);
-      t1124 := t1118;
+    t241 := l244;
+    l245 := t241;
+    l246 := t216;
+    if Not_equal_f64(t241, t241) then begin
+      t1095 := Int64($0000000000000001);
+      t1101 := t1095;
     end else begin
-      if Not_equal_f64(t225, t225) then begin
-        t1121 := Int64($0000000000000001);
-        t1123 := t1121;
+      if Not_equal_f64(t216, t216) then begin
+        t1098 := Int64($0000000000000001);
+        t1100 := t1098;
       end else begin
-        t1122 := Int64($0000000000000000);
-        t1123 := t1122;
+        t1099 := Int64($0000000000000000);
+        t1100 := t1099;
       end;
-      t1124 := t1123;
+      t1101 := t1100;
     end;
-    t1125 := Int64($0000000000000000);
-    if Not_equal_integer(t1124, t1125) then begin
-      t1128 := Add_f64(t252, t225);
-      l247 := t1128;
+    t1102 := Int64($0000000000000000);
+    if Not_equal_integer(t1101, t1102) then begin
+      t1105 := Add_f64(t241, t216);
+      l247 := t1105;
     end else begin
-      if Equal_f64(t252, t225) then begin
-        t1132 := Int64($0000000000000000);
-        if Equal_f64(t252, t1132) then begin
-          t1133 := Int64($3FF0000000000000);
-          t1135 := Divide_f64(t1133, t252);
-          t1136 := Int64($0000000000000000);
-          if Less_f64(t1135, t1136) then begin
-            t1139 := t252;
+      if Equal_f64(t241, t216) then begin
+        t1109 := Int64($0000000000000000);
+        if Equal_f64(t241, t1109) then begin
+          t1110 := Int64($3FF0000000000000);
+          t1112 := Divide_f64(t1110, t241);
+          t1113 := Int64($0000000000000000);
+          if Less_f64(t1112, t1113) then begin
+            t1116 := t241;
           end else begin
-            t1139 := t225;
+            t1116 := t216;
           end;
-          l247 := t1139;
+          l247 := t1116;
         end else begin
-          l247 := t252;
+          l247 := t241;
         end;
       end else begin
-        if Less_f64(t252, t225) then begin
-          t1145 := t252;
+        if Less_f64(t241, t216) then begin
+          t1122 := t241;
         end else begin
-          t1145 := t225;
+          t1122 := t216;
         end;
-        l247 := t1145;
+        l247 := t1122;
       end;
     end;
-    t254 := l247;
-    l60 := t254;
-    t256 := l5;
-    t257 := Multiply_f64(t179, t256);
-    l61 := t257;
-    t258 := l23;
-    t260 := Int64($3FF0000000000000);
-    t261 := Int64($4000000000000000);
-    t262 := l11;
-    t263 := Multiply_f64(t261, t262);
-    t264 := Subtract_f64(t260, t263);
-    t265 := Multiply_f64(t257, t264);
-    t266 := Add_f64(t258, t265);
-    l62 := t266;
-    t267 := l24;
-    t269 := Int64($3FF0000000000000);
-    t270 := Int64($4000000000000000);
-    t271 := l10;
-    t272 := Multiply_f64(t270, t271);
-    t273 := Subtract_f64(t269, t272);
-    t274 := Multiply_f64(t257, t273);
-    t275 := Subtract_f64(t267, t274);
-    l63 := t275;
-    t276 := l12;
-    t277 := l13;
-    t299 := Int64($0000000000000000);
-    if Equal_integer(t276, t299) then begin
-      l248 := t421;
-      l249 := t423;
-      l250 := t427;
-      l251 := t442;
-      l252 := t443;
-      l253 := t447;
-      l254 := t457;
-      l255 := t464;
-      l256 := t471;
-      l257 := t254;
-      l258 := t17;
-      t1149 := Multiply_f64(t254, t442);
-      t1150 := Add_f64(t421, t1149);
-      l259 := t1150;
-      t1154 := Multiply_f64(t254, t447);
-      t1155 := Add_f64(t427, t1154);
-      l260 := t1155;
-      t1158 := f6(t1150, t1155);
-      l261 := t1158;
-      t1160 := f2(t1158);
-      t1162 := f3(t17);
-      t1163 := Multiply_f64(t1160, t1162);
-      l262 := t1163;
-      t1165 := f2(t17);
-      l263 := t1165;
-      t1167 := f3(t1158);
-      t1169 := f3(t17);
-      t1170 := Multiply_f64(t1167, t1169);
-      l264 := t1170;
-      t1173 := Multiply_f64(t1163, t457);
-      t1176 := Multiply_f64(t1165, t464);
-      t1177 := Add_f64(t1173, t1176);
-      t1180 := Multiply_f64(t1170, t471);
-      t1181 := Add_f64(t1177, t1180);
-      l265 := t1181;
-      t1184 := Multiply_f64(t1163, t421);
-      t1187 := Multiply_f64(t1165, t423);
-      t1188 := Add_f64(t1184, t1187);
-      t1191 := Multiply_f64(t1170, t427);
-      t1192 := Add_f64(t1188, t1191);
-      l266 := t1192;
-      t289 := Divide_f64(t1181, t1192);
-      l25 := t289;
+    t243 := l247;
+    l60 := t243;
+    t245 := l5;
+    t246 := Multiply_f64(t172, t245);
+    l61 := t246;
+    t247 := l23;
+    t249 := Int64($3FF0000000000000);
+    t250 := Int64($4000000000000000);
+    t251 := l11;
+    t252 := Multiply_f64(t250, t251);
+    t253 := Subtract_f64(t249, t252);
+    t254 := Multiply_f64(t246, t253);
+    t255 := Add_f64(t247, t254);
+    l62 := t255;
+    t256 := l24;
+    t258 := Int64($3FF0000000000000);
+    t259 := Int64($4000000000000000);
+    t260 := l10;
+    t261 := Multiply_f64(t259, t260);
+    t262 := Subtract_f64(t258, t261);
+    t263 := Multiply_f64(t246, t262);
+    t264 := Subtract_f64(t256, t263);
+    l63 := t264;
+    t265 := l12;
+    t266 := l13;
+    t288 := Int64($0000000000000000);
+    if Equal_integer(t265, t288) then begin
+      t271 := Int64($0000000000000000);
+      l248 := t410;
+      l249 := t412;
+      l250 := t416;
+      l251 := t431;
+      l252 := t271;
+      l253 := t436;
+      l254 := t446;
+      l255 := t453;
+      l256 := t460;
+      l257 := t243;
+      l258 := t13;
+      t1126 := Multiply_f64(t243, t431);
+      t1127 := Add_f64(t410, t1126);
+      l259 := t1127;
+      t1131 := Multiply_f64(t243, t436);
+      t1132 := Add_f64(t416, t1131);
+      l260 := t1132;
+      t1135 := f6(t1127, t1132);
+      l261 := t1135;
+      t1137 := f2(t1135);
+      t1139 := f3(t13);
+      t1140 := Multiply_f64(t1137, t1139);
+      l262 := t1140;
+      t1142 := f2(t13);
+      l263 := t1142;
+      t1144 := f3(t1135);
+      t1146 := f3(t13);
+      t1147 := Multiply_f64(t1144, t1146);
+      l264 := t1147;
+      t1150 := Multiply_f64(t1140, t446);
+      t1153 := Multiply_f64(t1142, t453);
+      t1154 := Add_f64(t1150, t1153);
+      t1157 := Multiply_f64(t1147, t460);
+      t1158 := Add_f64(t1154, t1157);
+      l265 := t1158;
+      t1161 := Multiply_f64(t1140, t410);
+      t1164 := Multiply_f64(t1142, t412);
+      t1165 := Add_f64(t1161, t1164);
+      t1168 := Multiply_f64(t1147, t416);
+      t1169 := Add_f64(t1165, t1168);
+      l266 := t1169;
+      t278 := Divide_f64(t1158, t1169);
+      l25 := t278;
     end else begin
-      l64 := t277;
-      t290 := l23;
-      t292 := Int64($3FF0000000000000);
-      t293 := Int64($4000000000000000);
-      t295 := Multiply_f64(t293, t277);
-      t296 := Subtract_f64(t292, t295);
-      t297 := Multiply_f64(t257, t296);
-      t298 := Add_f64(t290, t297);
-      l25 := t298;
+      l64 := t266;
+      t279 := l23;
+      t281 := Int64($3FF0000000000000);
+      t282 := Int64($4000000000000000);
+      t284 := Multiply_f64(t282, t266);
+      t285 := Subtract_f64(t281, t284);
+      t286 := Multiply_f64(t246, t285);
+      t287 := Add_f64(t279, t286);
+      l25 := t287;
     end;
-    t300 := l25;
-    l267 := t300;
-    l268 := t275;
-    if Not_equal_f64(t300, t300) then begin
-      t1197 := Int64($0000000000000001);
-      t1203 := t1197;
+    t289 := l25;
+    l267 := t289;
+    l268 := t264;
+    if Not_equal_f64(t289, t289) then begin
+      t1174 := Int64($0000000000000001);
+      t1180 := t1174;
     end else begin
-      if Not_equal_f64(t275, t275) then begin
-        t1200 := Int64($0000000000000001);
-        t1202 := t1200;
+      if Not_equal_f64(t264, t264) then begin
+        t1177 := Int64($0000000000000001);
+        t1179 := t1177;
       end else begin
-        t1201 := Int64($0000000000000000);
-        t1202 := t1201;
+        t1178 := Int64($0000000000000000);
+        t1179 := t1178;
       end;
-      t1203 := t1202;
+      t1180 := t1179;
     end;
-    t1204 := Int64($0000000000000000);
-    if Not_equal_integer(t1203, t1204) then begin
-      t1207 := Add_f64(t300, t275);
-      l269 := t1207;
+    t1181 := Int64($0000000000000000);
+    if Not_equal_integer(t1180, t1181) then begin
+      t1184 := Add_f64(t289, t264);
+      l269 := t1184;
     end else begin
-      if Equal_f64(t300, t275) then begin
-        t1211 := Int64($0000000000000000);
-        if Equal_f64(t300, t1211) then begin
-          t1212 := Int64($3FF0000000000000);
-          t1214 := Divide_f64(t1212, t300);
-          t1215 := Int64($0000000000000000);
-          if Greater_f64(t1214, t1215) then begin
-            t1218 := t300;
+      if Equal_f64(t289, t264) then begin
+        t1188 := Int64($0000000000000000);
+        if Equal_f64(t289, t1188) then begin
+          t1189 := Int64($3FF0000000000000);
+          t1191 := Divide_f64(t1189, t289);
+          t1192 := Int64($0000000000000000);
+          if Greater_f64(t1191, t1192) then begin
+            t1195 := t289;
           end else begin
-            t1218 := t275;
+            t1195 := t264;
           end;
-          l269 := t1218;
+          l269 := t1195;
         end else begin
-          l269 := t300;
+          l269 := t289;
         end;
       end else begin
-        if Greater_f64(t300, t275) then begin
-          t1224 := t300;
+        if Greater_f64(t289, t264) then begin
+          t1201 := t289;
         end else begin
-          t1224 := t275;
+          t1201 := t264;
         end;
-        l269 := t1224;
+        l269 := t1201;
       end;
     end;
-    t302 := l269;
-    l270 := t302;
-    l271 := t266;
-    if Not_equal_f64(t302, t302) then begin
-      t1227 := Int64($0000000000000001);
-      t1233 := t1227;
+    t291 := l269;
+    l270 := t291;
+    l271 := t255;
+    if Not_equal_f64(t291, t291) then begin
+      t1204 := Int64($0000000000000001);
+      t1210 := t1204;
     end else begin
-      if Not_equal_f64(t266, t266) then begin
-        t1230 := Int64($0000000000000001);
-        t1232 := t1230;
+      if Not_equal_f64(t255, t255) then begin
+        t1207 := Int64($0000000000000001);
+        t1209 := t1207;
       end else begin
-        t1231 := Int64($0000000000000000);
-        t1232 := t1231;
+        t1208 := Int64($0000000000000000);
+        t1209 := t1208;
       end;
-      t1233 := t1232;
+      t1210 := t1209;
     end;
-    t1234 := Int64($0000000000000000);
-    if Not_equal_integer(t1233, t1234) then begin
-      t1237 := Add_f64(t302, t266);
-      l272 := t1237;
+    t1211 := Int64($0000000000000000);
+    if Not_equal_integer(t1210, t1211) then begin
+      t1214 := Add_f64(t291, t255);
+      l272 := t1214;
     end else begin
-      if Equal_f64(t302, t266) then begin
-        t1241 := Int64($0000000000000000);
-        if Equal_f64(t302, t1241) then begin
-          t1242 := Int64($3FF0000000000000);
-          t1244 := Divide_f64(t1242, t302);
-          t1245 := Int64($0000000000000000);
-          if Less_f64(t1244, t1245) then begin
-            t1248 := t302;
+      if Equal_f64(t291, t255) then begin
+        t1218 := Int64($0000000000000000);
+        if Equal_f64(t291, t1218) then begin
+          t1219 := Int64($3FF0000000000000);
+          t1221 := Divide_f64(t1219, t291);
+          t1222 := Int64($0000000000000000);
+          if Less_f64(t1221, t1222) then begin
+            t1225 := t291;
           end else begin
-            t1248 := t266;
+            t1225 := t255;
           end;
-          l272 := t1248;
+          l272 := t1225;
         end else begin
-          l272 := t302;
+          l272 := t291;
         end;
       end else begin
-        if Less_f64(t302, t266) then begin
-          t1254 := t302;
+        if Less_f64(t291, t255) then begin
+          t1231 := t291;
         end else begin
-          t1254 := t266;
+          t1231 := t255;
         end;
-        l272 := t1254;
+        l272 := t1231;
       end;
     end;
-    t304 := l272;
-    l25 := t304;
-    t308 := Multiply_f64(t254, t442);
-    t309 := Add_f64(t421, t308);
-    t312 := Multiply_f64(t304, t457);
-    t313 := Add_f64(t309, t312);
-    l65 := t313;
-    t317 := Multiply_f64(t254, t443);
-    t318 := Add_f64(t423, t317);
-    t321 := Multiply_f64(t304, t464);
-    t322 := Add_f64(t318, t321);
-    l66 := t322;
-    t326 := Multiply_f64(t254, t447);
-    t327 := Add_f64(t427, t326);
-    t330 := Multiply_f64(t304, t471);
-    t331 := Add_f64(t327, t330);
-    l67 := t331;
-    l273 := t313;
-    l274 := t331;
-    if Not_equal_f64(t331, t331) then begin
-      t1259 := Add_f64(t331, t313);
-      l287 := t1259;
+    t293 := l272;
+    l25 := t293;
+    t297 := Multiply_f64(t243, t431);
+    t298 := Add_f64(t410, t297);
+    t301 := Multiply_f64(t293, t446);
+    t302 := Add_f64(t298, t301);
+    l65 := t302;
+    t305 := Int64($0000000000000000);
+    t306 := Multiply_f64(t243, t305);
+    t307 := Add_f64(t412, t306);
+    t310 := Multiply_f64(t293, t453);
+    t311 := Add_f64(t307, t310);
+    l66 := t311;
+    t315 := Multiply_f64(t243, t436);
+    t316 := Add_f64(t416, t315);
+    t319 := Multiply_f64(t293, t460);
+    t320 := Add_f64(t316, t319);
+    l67 := t320;
+    l273 := t302;
+    l274 := t320;
+    if Not_equal_f64(t320, t320) then begin
+      t1236 := Add_f64(t320, t302);
+      l287 := t1236;
     end else begin
-      if Not_equal_f64(t313, t313) then begin
-        t1264 := Add_f64(t331, t313);
-        l287 := t1264;
+      if Not_equal_f64(t302, t302) then begin
+        t1241 := Add_f64(t320, t302);
+        l287 := t1241;
       end else begin
-        t1266 := Int64($3FF0000000000000);
-        if Equal_f64(t331, t1266) then begin
-          t1268 := f4(t313);
-          l287 := t1268;
+        t1243 := Int64($3FF0000000000000);
+        if Equal_f64(t320, t1243) then begin
+          t1245 := f4(t302);
+          l287 := t1245;
         end else begin
-          t1270 := Int64($0000000000000000);
-          if Equal_f64(t313, t1270) then begin
-            l277 := t313;
-            l278 := t331;
-            t1306 := Int64($0000000000000000);
-            if Equal_f64(t331, t1306) then begin
-              t1307 := Int64($3FF0000000000000);
-              t1309 := Divide_f64(t1307, t331);
-              t1311 := t1309;
+          t1247 := Int64($0000000000000000);
+          if Equal_f64(t302, t1247) then begin
+            l277 := t302;
+            l278 := t320;
+            t1281 := Int64($0000000000000000);
+            if Equal_f64(t320, t1281) then begin
+              t1282 := Int64($3FF0000000000000);
+              t1284 := Divide_f64(t1282, t320);
+              t1286 := t1284;
             end else begin
-              t1311 := t331;
+              t1286 := t320;
             end;
-            l279 := t1311;
-            t1313 := Int64($0000000000000000);
-            if Less_f64(t1311, t1313) then begin
-              t1314 := Int64($3FF0000000000000);
-              t1316 := Divide_f64(t1314, t313);
-              t1317 := Int64($0000000000000000);
-              if Less_f64(t1316, t1317) then begin
-                t1318 := Int64($400921FB54442D18);
-                t1319 := Negate_f64(t1318);
-                t1321 := t1319;
+            l279 := t1286;
+            t1288 := Int64($0000000000000000);
+            if Less_f64(t1286, t1288) then begin
+              t1289 := Int64($3FF0000000000000);
+              t1291 := Divide_f64(t1289, t302);
+              t1292 := Int64($0000000000000000);
+              if Less_f64(t1291, t1292) then begin
+                t1293 := Int64($C00921FB54442D18);
+                t1295 := t1293;
               end else begin
-                t1320 := Int64($400921FB54442D18);
-                t1321 := t1320;
+                t1294 := Int64($400921FB54442D18);
+                t1295 := t1294;
               end;
-              l280 := t1321;
+              l280 := t1295;
             end else begin
-              l280 := t313;
+              l280 := t302;
             end;
-            t1273 := l280;
-            l287 := t1273;
+            t1250 := l280;
+            l287 := t1250;
           end else begin
-            t1275 := Int64($0000000000000000);
-            if Equal_f64(t331, t1275) then begin
-              t1277 := Int64($0000000000000000);
-              if Less_f64(t313, t1277) then begin
-                t1278 := Int64($3FF921FB54442D18);
-                t1279 := Negate_f64(t1278);
-                t1281 := t1279;
+            t1252 := Int64($0000000000000000);
+            if Equal_f64(t320, t1252) then begin
+              t1254 := Int64($0000000000000000);
+              if Less_f64(t302, t1254) then begin
+                t1255 := Int64($BFF921FB54442D18);
+                t1257 := t1255;
               end else begin
-                t1280 := Int64($3FF921FB54442D18);
-                t1281 := t1280;
+                t1256 := Int64($3FF921FB54442D18);
+                t1257 := t1256;
               end;
-              l287 := t1281;
+              l287 := t1257;
             end else begin
-              l281 := t331;
-              t1324 := Int64($0000000000000000);
-              if Less_equal_f64(t331, t1324) then begin
-                t1325 := Int64($0000000000000000);
-                t1327 := Subtract_f64(t1325, t331);
-                t1283 := t1327;
+              l281 := t320;
+              t1298 := Int64($0000000000000000);
+              if Less_equal_f64(t320, t1298) then begin
+                t1299 := Int64($0000000000000000);
+                t1301 := Subtract_f64(t1299, t320);
+                t1259 := t1301;
               end else begin
-                t1283 := t331;
+                t1259 := t320;
               end;
-              l275 := t1283;
-              l282 := t313;
-              t1330 := Int64($0000000000000000);
-              if Less_equal_f64(t313, t1330) then begin
-                t1331 := Int64($0000000000000000);
-                t1333 := Subtract_f64(t1331, t313);
-                t1285 := t1333;
+              l275 := t1259;
+              l282 := t302;
+              t1304 := Int64($0000000000000000);
+              if Less_equal_f64(t302, t1304) then begin
+                t1305 := Int64($0000000000000000);
+                t1307 := Subtract_f64(t1305, t302);
+                t1261 := t1307;
               end else begin
-                t1285 := t313;
+                t1261 := t302;
               end;
-              l276 := t1285;
-              t1287 := g1;
-              if Equal_f64(t1283, t1287) then begin
-                l283 := t313;
-                l284 := t1285;
-                l285 := t331;
-                t1336 := g1;
-                if Equal_f64(t1285, t1336) then begin
-                  t1338 := Int64($0000000000000000);
-                  if Greater_f64(t331, t1338) then begin
-                    t1340 := Int64($0000000000000000);
-                    if Greater_f64(t313, t1340) then begin
-                      t1341 := Int64($3FE921FB54442D18);
-                      t1344 := t1341;
+              l276 := t1261;
+              t1263 := Int64($7FF0000000000000);
+              if Equal_f64(t1259, t1263) then begin
+                l283 := t302;
+                l284 := t1261;
+                l285 := t320;
+                t1310 := Int64($7FF0000000000000);
+                if Equal_f64(t1261, t1310) then begin
+                  t1312 := Int64($0000000000000000);
+                  if Greater_f64(t320, t1312) then begin
+                    t1314 := Int64($0000000000000000);
+                    if Greater_f64(t302, t1314) then begin
+                      t1315 := Int64($3FE921FB54442D18);
+                      t1317 := t1315;
                     end else begin
-                      t1342 := Int64($3FE921FB54442D18);
-                      t1343 := Negate_f64(t1342);
-                      t1344 := t1343;
+                      t1316 := Int64($BFE921FB54442D18);
+                      t1317 := t1316;
                     end;
-                    l286 := t1344;
+                    l286 := t1317;
                   end else begin
-                    t1346 := Int64($0000000000000000);
-                    if Greater_f64(t313, t1346) then begin
-                      t1347 := Int64($4002D97C7F3321D2);
-                      t1350 := t1347;
+                    t1319 := Int64($0000000000000000);
+                    if Greater_f64(t302, t1319) then begin
+                      t1320 := Int64($4002D97C7F3321D2);
+                      t1322 := t1320;
                     end else begin
-                      t1348 := Int64($4002D97C7F3321D2);
-                      t1349 := Negate_f64(t1348);
-                      t1350 := t1349;
+                      t1321 := Int64($C002D97C7F3321D2);
+                      t1322 := t1321;
                     end;
-                    l286 := t1350;
+                    l286 := t1322;
                   end;
                 end else begin
-                  t1352 := Int64($0000000000000000);
-                  if Greater_f64(t331, t1352) then begin
-                    t1354 := Int64($0000000000000000);
-                    if Greater_f64(t313, t1354) then begin
-                      t1355 := Int64($0000000000000000);
-                      t1357 := t1355;
+                  t1324 := Int64($0000000000000000);
+                  if Greater_f64(t320, t1324) then begin
+                    t1326 := Int64($0000000000000000);
+                    if Greater_f64(t302, t1326) then begin
+                      t1327 := Int64($0000000000000000);
+                      t1329 := t1327;
                     end else begin
-                      t1356 := Int64($8000000000000000);
-                      t1357 := t1356;
+                      t1328 := Int64($8000000000000000);
+                      t1329 := t1328;
                     end;
-                    l286 := t1357;
+                    l286 := t1329;
                   end else begin
-                    t1359 := Int64($0000000000000000);
-                    if Greater_f64(t313, t1359) then begin
-                      t1360 := Int64($400921FB54442D18);
-                      t1363 := t1360;
+                    t1331 := Int64($0000000000000000);
+                    if Greater_f64(t302, t1331) then begin
+                      t1332 := Int64($400921FB54442D18);
+                      t1334 := t1332;
                     end else begin
-                      t1361 := Int64($400921FB54442D18);
-                      t1362 := Negate_f64(t1361);
-                      t1363 := t1362;
+                      t1333 := Int64($C00921FB54442D18);
+                      t1334 := t1333;
                     end;
-                    l286 := t1363;
+                    l286 := t1334;
                   end;
                 end;
-                t1291 := l286;
-                l287 := t1291;
+                t1267 := l286;
+                l287 := t1267;
               end else begin
-                t1293 := g1;
-                if Equal_f64(t1285, t1293) then begin
-                  t1295 := Int64($0000000000000000);
-                  if Less_f64(t313, t1295) then begin
-                    t1296 := Int64($3FF921FB54442D18);
-                    t1297 := Negate_f64(t1296);
-                    t1299 := t1297;
+                t1269 := Int64($7FF0000000000000);
+                if Equal_f64(t1261, t1269) then begin
+                  t1271 := Int64($0000000000000000);
+                  if Less_f64(t302, t1271) then begin
+                    t1272 := Int64($BFF921FB54442D18);
+                    t1274 := t1272;
                   end else begin
-                    t1298 := Int64($3FF921FB54442D18);
-                    t1299 := t1298;
+                    t1273 := Int64($3FF921FB54442D18);
+                    t1274 := t1273;
                   end;
-                  l287 := t1299;
+                  l287 := t1274;
                 end else begin
-                  t1304 := f5(t313, t1285, t331, t1283);
-                  l287 := t1304;
+                  t1279 := f5(t302, t1261, t320, t1259);
+                  l287 := t1279;
                 end;
               end;
             end;
@@ -6722,169 +6609,163 @@ begin
         end;
       end;
     end;
-    t334 := l287;
-    l18 := t334;
-    l288 := t313;
-    l289 := t331;
-    t1366 := Multiply_f64(t313, t313);
-    t1369 := Multiply_f64(t331, t331);
-    t1370 := Add_f64(t1366, t1369);
-    t338 := Sqrt_f64(t1370);
-    l290 := t322;
-    l291 := t338;
-    if Not_equal_f64(t338, t338) then begin
-      t1375 := Add_f64(t338, t322);
-      l304 := t1375;
+    t323 := l287;
+    l18 := t323;
+    l288 := t302;
+    l289 := t320;
+    t1337 := Multiply_f64(t302, t302);
+    t1340 := Multiply_f64(t320, t320);
+    t1341 := Add_f64(t1337, t1340);
+    t327 := Sqrt_f64(t1341);
+    l290 := t311;
+    l291 := t327;
+    if Not_equal_f64(t327, t327) then begin
+      t1346 := Add_f64(t327, t311);
+      l304 := t1346;
     end else begin
-      if Not_equal_f64(t322, t322) then begin
-        t1380 := Add_f64(t338, t322);
-        l304 := t1380;
+      if Not_equal_f64(t311, t311) then begin
+        t1351 := Add_f64(t327, t311);
+        l304 := t1351;
       end else begin
-        t1382 := Int64($3FF0000000000000);
-        if Equal_f64(t338, t1382) then begin
-          t1384 := f4(t322);
-          l304 := t1384;
+        t1353 := Int64($3FF0000000000000);
+        if Equal_f64(t327, t1353) then begin
+          t1355 := f4(t311);
+          l304 := t1355;
         end else begin
-          t1386 := Int64($0000000000000000);
-          if Equal_f64(t322, t1386) then begin
-            l294 := t322;
-            l295 := t338;
-            t1422 := Int64($0000000000000000);
-            if Equal_f64(t338, t1422) then begin
-              t1423 := Int64($3FF0000000000000);
-              t1425 := Divide_f64(t1423, t338);
-              t1427 := t1425;
-            end else begin
-              t1427 := t338;
-            end;
-            l296 := t1427;
-            t1429 := Int64($0000000000000000);
-            if Less_f64(t1427, t1429) then begin
-              t1430 := Int64($3FF0000000000000);
-              t1432 := Divide_f64(t1430, t322);
-              t1433 := Int64($0000000000000000);
-              if Less_f64(t1432, t1433) then begin
-                t1434 := Int64($400921FB54442D18);
-                t1435 := Negate_f64(t1434);
-                t1437 := t1435;
-              end else begin
-                t1436 := Int64($400921FB54442D18);
-                t1437 := t1436;
-              end;
-              l297 := t1437;
-            end else begin
-              l297 := t322;
-            end;
-            t1389 := l297;
-            l304 := t1389;
-          end else begin
+          t1357 := Int64($0000000000000000);
+          if Equal_f64(t311, t1357) then begin
+            l294 := t311;
+            l295 := t327;
             t1391 := Int64($0000000000000000);
-            if Equal_f64(t338, t1391) then begin
-              t1393 := Int64($0000000000000000);
-              if Less_f64(t322, t1393) then begin
-                t1394 := Int64($3FF921FB54442D18);
-                t1395 := Negate_f64(t1394);
-                t1397 := t1395;
-              end else begin
-                t1396 := Int64($3FF921FB54442D18);
-                t1397 := t1396;
-              end;
-              l304 := t1397;
+            if Equal_f64(t327, t1391) then begin
+              t1392 := Int64($3FF0000000000000);
+              t1394 := Divide_f64(t1392, t327);
+              t1396 := t1394;
             end else begin
-              l298 := t338;
-              t1440 := Int64($0000000000000000);
-              if Less_equal_f64(t338, t1440) then begin
-                t1441 := Int64($0000000000000000);
-                t1443 := Subtract_f64(t1441, t338);
-                t1399 := t1443;
+              t1396 := t327;
+            end;
+            l296 := t1396;
+            t1398 := Int64($0000000000000000);
+            if Less_f64(t1396, t1398) then begin
+              t1399 := Int64($3FF0000000000000);
+              t1401 := Divide_f64(t1399, t311);
+              t1402 := Int64($0000000000000000);
+              if Less_f64(t1401, t1402) then begin
+                t1403 := Int64($C00921FB54442D18);
+                t1405 := t1403;
               end else begin
-                t1399 := t338;
+                t1404 := Int64($400921FB54442D18);
+                t1405 := t1404;
               end;
-              l292 := t1399;
-              l299 := t322;
-              t1446 := Int64($0000000000000000);
-              if Less_equal_f64(t322, t1446) then begin
-                t1447 := Int64($0000000000000000);
-                t1449 := Subtract_f64(t1447, t322);
-                t1401 := t1449;
+              l297 := t1405;
+            end else begin
+              l297 := t311;
+            end;
+            t1360 := l297;
+            l304 := t1360;
+          end else begin
+            t1362 := Int64($0000000000000000);
+            if Equal_f64(t327, t1362) then begin
+              t1364 := Int64($0000000000000000);
+              if Less_f64(t311, t1364) then begin
+                t1365 := Int64($BFF921FB54442D18);
+                t1367 := t1365;
               end else begin
-                t1401 := t322;
+                t1366 := Int64($3FF921FB54442D18);
+                t1367 := t1366;
               end;
-              l293 := t1401;
-              t1403 := g1;
-              if Equal_f64(t1399, t1403) then begin
-                l300 := t322;
-                l301 := t1401;
-                l302 := t338;
-                t1452 := g1;
-                if Equal_f64(t1401, t1452) then begin
-                  t1454 := Int64($0000000000000000);
-                  if Greater_f64(t338, t1454) then begin
-                    t1456 := Int64($0000000000000000);
-                    if Greater_f64(t322, t1456) then begin
-                      t1457 := Int64($3FE921FB54442D18);
-                      t1460 := t1457;
+              l304 := t1367;
+            end else begin
+              l298 := t327;
+              t1408 := Int64($0000000000000000);
+              if Less_equal_f64(t327, t1408) then begin
+                t1409 := Int64($0000000000000000);
+                t1411 := Subtract_f64(t1409, t327);
+                t1369 := t1411;
+              end else begin
+                t1369 := t327;
+              end;
+              l292 := t1369;
+              l299 := t311;
+              t1414 := Int64($0000000000000000);
+              if Less_equal_f64(t311, t1414) then begin
+                t1415 := Int64($0000000000000000);
+                t1417 := Subtract_f64(t1415, t311);
+                t1371 := t1417;
+              end else begin
+                t1371 := t311;
+              end;
+              l293 := t1371;
+              t1373 := Int64($7FF0000000000000);
+              if Equal_f64(t1369, t1373) then begin
+                l300 := t311;
+                l301 := t1371;
+                l302 := t327;
+                t1420 := Int64($7FF0000000000000);
+                if Equal_f64(t1371, t1420) then begin
+                  t1422 := Int64($0000000000000000);
+                  if Greater_f64(t327, t1422) then begin
+                    t1424 := Int64($0000000000000000);
+                    if Greater_f64(t311, t1424) then begin
+                      t1425 := Int64($3FE921FB54442D18);
+                      t1427 := t1425;
                     end else begin
-                      t1458 := Int64($3FE921FB54442D18);
-                      t1459 := Negate_f64(t1458);
-                      t1460 := t1459;
+                      t1426 := Int64($BFE921FB54442D18);
+                      t1427 := t1426;
                     end;
-                    l303 := t1460;
+                    l303 := t1427;
                   end else begin
-                    t1462 := Int64($0000000000000000);
-                    if Greater_f64(t322, t1462) then begin
-                      t1463 := Int64($4002D97C7F3321D2);
-                      t1466 := t1463;
+                    t1429 := Int64($0000000000000000);
+                    if Greater_f64(t311, t1429) then begin
+                      t1430 := Int64($4002D97C7F3321D2);
+                      t1432 := t1430;
                     end else begin
-                      t1464 := Int64($4002D97C7F3321D2);
-                      t1465 := Negate_f64(t1464);
-                      t1466 := t1465;
+                      t1431 := Int64($C002D97C7F3321D2);
+                      t1432 := t1431;
                     end;
-                    l303 := t1466;
+                    l303 := t1432;
                   end;
                 end else begin
-                  t1468 := Int64($0000000000000000);
-                  if Greater_f64(t338, t1468) then begin
-                    t1470 := Int64($0000000000000000);
-                    if Greater_f64(t322, t1470) then begin
-                      t1471 := Int64($0000000000000000);
-                      t1473 := t1471;
+                  t1434 := Int64($0000000000000000);
+                  if Greater_f64(t327, t1434) then begin
+                    t1436 := Int64($0000000000000000);
+                    if Greater_f64(t311, t1436) then begin
+                      t1437 := Int64($0000000000000000);
+                      t1439 := t1437;
                     end else begin
-                      t1472 := Int64($8000000000000000);
-                      t1473 := t1472;
+                      t1438 := Int64($8000000000000000);
+                      t1439 := t1438;
                     end;
-                    l303 := t1473;
+                    l303 := t1439;
                   end else begin
-                    t1475 := Int64($0000000000000000);
-                    if Greater_f64(t322, t1475) then begin
-                      t1476 := Int64($400921FB54442D18);
-                      t1479 := t1476;
+                    t1441 := Int64($0000000000000000);
+                    if Greater_f64(t311, t1441) then begin
+                      t1442 := Int64($400921FB54442D18);
+                      t1444 := t1442;
                     end else begin
-                      t1477 := Int64($400921FB54442D18);
-                      t1478 := Negate_f64(t1477);
-                      t1479 := t1478;
+                      t1443 := Int64($C00921FB54442D18);
+                      t1444 := t1443;
                     end;
-                    l303 := t1479;
+                    l303 := t1444;
                   end;
                 end;
-                t1407 := l303;
-                l304 := t1407;
+                t1377 := l303;
+                l304 := t1377;
               end else begin
-                t1409 := g1;
-                if Equal_f64(t1401, t1409) then begin
-                  t1411 := Int64($0000000000000000);
-                  if Less_f64(t322, t1411) then begin
-                    t1412 := Int64($3FF921FB54442D18);
-                    t1413 := Negate_f64(t1412);
-                    t1415 := t1413;
+                t1379 := Int64($7FF0000000000000);
+                if Equal_f64(t1371, t1379) then begin
+                  t1381 := Int64($0000000000000000);
+                  if Less_f64(t311, t1381) then begin
+                    t1382 := Int64($BFF921FB54442D18);
+                    t1384 := t1382;
                   end else begin
-                    t1414 := Int64($3FF921FB54442D18);
-                    t1415 := t1414;
+                    t1383 := Int64($3FF921FB54442D18);
+                    t1384 := t1383;
                   end;
-                  l304 := t1415;
+                  l304 := t1384;
                 end else begin
-                  t1420 := f5(t322, t1401, t338, t1399);
-                  l304 := t1420;
+                  t1389 := f5(t311, t1371, t327, t1369);
+                  l304 := t1389;
                 end;
               end;
             end;
@@ -6892,50 +6773,50 @@ begin
         end;
       end;
     end;
-    t339 := l304;
-    l19 := t339;
-    t340 := l26;
-    t341 := Int64($0000000000000001);
-    t342 := Add_i64(t340, t341, 'kava: i64 overflow'#10, 1);
-    l26 := t342;
+    t328 := l304;
+    l19 := t328;
+    t329 := l26;
+    t330 := Int64($0000000000000001);
+    t331 := Add_i64(t329, t330, 'kava: i64 overflow'#10, 1);
+    l26 := t331;
   end;
-  t343 := l3;
-  t344 := l18;
-  t345 := l3;
-  t346 := Subtract_f64(t344, t345);
-  t347 := f2(t346);
-  t348 := l18;
-  t349 := l3;
-  t350 := Subtract_f64(t348, t349);
-  t351 := f3(t350);
-  t352 := f6(t347, t351);
-  t353 := Add_f64(t343, t352);
-  l68 := t353;
-  t354 := Int64($4000000000000000);
-  t355 := l20;
-  l305 := t355;
-  if Not_equal_f64(t355, t355) then begin
-    l306 := t355;
+  t332 := l3;
+  t333 := l18;
+  t334 := l3;
+  t335 := Subtract_f64(t333, t334);
+  t336 := f2(t335);
+  t337 := l18;
+  t338 := l3;
+  t339 := Subtract_f64(t337, t338);
+  t340 := f3(t339);
+  t341 := f6(t336, t340);
+  t342 := Add_f64(t332, t341);
+  l68 := t342;
+  t343 := Int64($4000000000000000);
+  t344 := l20;
+  l305 := t344;
+  if Not_equal_f64(t344, t344) then begin
+    l306 := t344;
   end else begin
-    t1484 := f4(t355);
-    l306 := t1484;
+    t1449 := f4(t344);
+    l306 := t1449;
   end;
-  t356 := l306;
-  t357 := Multiply_f64(t354, t356);
-  t358 := g2;
-  t359 := Divide_f64(t357, t358);
-  l69 := t359;
-  t360 := Int64($0000000000000000);
-  t362 := l19;
-  r0 := t360;
-  r1 := t353;
-  r2 := t362;
-  r3 := t359;
+  t345 := l306;
+  t346 := Multiply_f64(t343, t345);
+  t347 := Int64($3F91DF46A2529D39);
+  t348 := Divide_f64(t346, t347);
+  l69 := t348;
+  t349 := Int64($0000000000000000);
+  t351 := l19;
+  r0 := t349;
+  r1 := t342;
+  r2 := t351;
+  r3 := t348;
   Leave_call;
   Exit;
 end;
 
-function f11(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; a0: Int64; a1: Int64; a2: Int64; a3: Int64; a4: Int64; a5: Int64; a6: Int64; a7: Int64; a8: Int64; a9: Int64; a10: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64): Int64;
+function f10(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; a0: Int64; a1: Int64; a2: Int64; a3: Int64; a4: Int64; a5: Int64; a6: Int64; a7: Int64; a8: Int64; a9: Int64; a10: Int64; l7: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64): Int64;
 var
   l13: Int64;
   l14: Int64;
@@ -7580,7 +7461,7 @@ begin
   Enter_call(1000, 'kava: call stack too deep'#10, 1);
   t0 := l4;
   t1 := l5;
-  f8(t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10);
+  f7(t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10);
   l13 := t2;
   l14 := t3;
   l15 := t4;
@@ -7591,7 +7472,7 @@ begin
   l20 := t9;
   l21 := t10;
   t11 := l6;
-  t12 := g2;
+  t12 := Int64($3F91DF46A2529D39);
   t13 := Multiply_f64(t11, t12);
   t14 := Int64($3FE0000000000000);
   t15 := Multiply_f64(t13, t14);
@@ -8164,7 +8045,7 @@ begin
   Exit;
 end;
 
-procedure f12(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; a0: Int64; a1: Int64; a2: Int64; a3: Int64; a4: Int64; a5: Int64; a6: Int64; l7: Int64; a7: Int64; a8: Int64; a9: Int64; a10: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; l13: Int64; l14: Int64);
+procedure f11(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; a0: Int64; a1: Int64; a2: Int64; a3: Int64; a4: Int64; a5: Int64; a6: Int64; l7: Int64; a7: Int64; a8: Int64; a9: Int64; a10: Int64; l8: Int64; l9: Int64; l10: Int64; l11: Int64; l12: Int64; l13: Int64; l14: Int64);
 var
   l15: Int64;
   l16: Int64;
@@ -8286,7 +8167,7 @@ begin
   t25 := l12;
   t26 := l13;
   t27 := l14;
-  f10(t3, t4, t5, t6, t7, t8, t9, t10, t11, t12, t13, t14, t15, t16, t17, t18, t19, t20, t21, t22, t23, t24, t25, t26, t27, t28, t29, t30, t31);
+  f9(t3, t4, t5, t6, t7, t8, t9, t10, t11, t12, t13, t14, t15, t16, t17, t18, t19, t20, t21, t22, t23, t24, t25, t26, t27, t28, t29, t30, t31);
   t84 := Int64($0000000000000000);
   if Equal_integer(t28, t84) then begin
     l15 := t29;
@@ -8294,7 +8175,7 @@ begin
     l17 := t31;
     t32 := Int64($0000000000000001);
     Print_string(t32);
-    t34 := g2;
+    t34 := Int64($3F91DF46A2529D39);
     t35 := Divide_f64(t29, t34);
     t36 := Int64($408F400000000000);
     t37 := Multiply_f64(t35, t36);
@@ -8302,7 +8183,7 @@ begin
     Print_signed(t38);
     t39 := Int64($0000000000000002);
     Print_string(t39);
-    t41 := g2;
+    t41 := Int64($3F91DF46A2529D39);
     t42 := Divide_f64(t30, t41);
     t43 := Int64($408F400000000000);
     t44 := Multiply_f64(t42, t43);
@@ -8337,7 +8218,7 @@ begin
     t73 := l12;
     t74 := l13;
     t75 := l14;
-    t76 := f11(t52, t53, t54, t55, t29, t30, t31, t59, t60, t61, t62, t63, t64, t65, t66, t67, t68, t69, t70, t71, t72, t73, t74, t75);
+    t76 := f10(t52, t53, t54, t55, t29, t30, t31, t59, t60, t61, t62, t63, t64, t65, t66, t67, t68, t69, t70, t71, t72, t73, t74, t75);
     Print_signed_newline(t76);
   end else begin
     t83 := Int64($0000000000000001);
@@ -8671,162 +8552,6 @@ var
   t306: Int64;
   t307: Int64;
   t308: Int64;
-  t309: Int64;
-  t310: Int64;
-  t311: Int64;
-  t312: Int64;
-  t313: Int64;
-  t314: Int64;
-  t315: Int64;
-  t316: Int64;
-  t317: Int64;
-  t318: Int64;
-  t319: Int64;
-  t320: Int64;
-  t321: Int64;
-  t322: Int64;
-  t323: Int64;
-  t324: Int64;
-  t325: Int64;
-  t326: Int64;
-  t327: Int64;
-  t328: Int64;
-  t329: Int64;
-  t330: Int64;
-  t331: Int64;
-  t332: Int64;
-  t333: Int64;
-  t334: Int64;
-  t335: Int64;
-  t336: Int64;
-  t337: Int64;
-  t338: Int64;
-  t339: Int64;
-  t340: Int64;
-  t341: Int64;
-  t342: Int64;
-  t343: Int64;
-  t344: Int64;
-  t345: Int64;
-  t346: Int64;
-  t347: Int64;
-  t348: Int64;
-  t349: Int64;
-  t350: Int64;
-  t351: Int64;
-  t352: Int64;
-  t353: Int64;
-  t354: Int64;
-  t355: Int64;
-  t356: Int64;
-  t357: Int64;
-  t358: Int64;
-  t359: Int64;
-  t360: Int64;
-  t361: Int64;
-  t362: Int64;
-  t363: Int64;
-  t364: Int64;
-  t365: Int64;
-  t366: Int64;
-  t367: Int64;
-  t368: Int64;
-  t369: Int64;
-  t370: Int64;
-  t371: Int64;
-  t372: Int64;
-  t373: Int64;
-  t374: Int64;
-  t375: Int64;
-  t376: Int64;
-  t377: Int64;
-  t378: Int64;
-  t379: Int64;
-  t380: Int64;
-  t381: Int64;
-  t382: Int64;
-  t383: Int64;
-  t384: Int64;
-  t385: Int64;
-  t386: Int64;
-  t387: Int64;
-  t388: Int64;
-  t389: Int64;
-  t390: Int64;
-  t391: Int64;
-  t392: Int64;
-  t393: Int64;
-  t394: Int64;
-  t395: Int64;
-  t396: Int64;
-  t397: Int64;
-  t398: Int64;
-  t399: Int64;
-  t400: Int64;
-  t401: Int64;
-  t402: Int64;
-  t403: Int64;
-  t404: Int64;
-  t405: Int64;
-  t406: Int64;
-  t407: Int64;
-  t408: Int64;
-  t409: Int64;
-  t410: Int64;
-  t411: Int64;
-  t412: Int64;
-  t413: Int64;
-  t414: Int64;
-  t415: Int64;
-  t416: Int64;
-  t417: Int64;
-  t418: Int64;
-  t419: Int64;
-  t420: Int64;
-  t421: Int64;
-  t422: Int64;
-  t423: Int64;
-  t424: Int64;
-  t425: Int64;
-  t426: Int64;
-  t427: Int64;
-  t428: Int64;
-  t429: Int64;
-  t430: Int64;
-  t431: Int64;
-  t432: Int64;
-  t433: Int64;
-  t434: Int64;
-  t435: Int64;
-  t436: Int64;
-  t437: Int64;
-  t438: Int64;
-  t439: Int64;
-  t440: Int64;
-  t441: Int64;
-  t442: Int64;
-  t443: Int64;
-  t444: Int64;
-  t445: Int64;
-  t446: Int64;
-  t447: Int64;
-  t448: Int64;
-  t449: Int64;
-  t450: Int64;
-  t451: Int64;
-  t452: Int64;
-  t453: Int64;
-  t454: Int64;
-  t455: Int64;
-  t456: Int64;
-  t457: Int64;
-  t458: Int64;
-  t459: Int64;
-  t460: Int64;
-  t461: Int64;
-  t462: Int64;
-  t463: Int64;
-  t464: Int64;
 begin
   Size_array_table(33, 67108864);
   Size_f64_limbs(200);
@@ -8847,395 +8572,356 @@ begin
   Set_string_lit(13, 'reach_right');
   Set_string_lit(14, 'reach_left');
   Set_string_lit(15, 'reach_both');
-  t5 := Int64($0000000000000000);
-  t6 := Int64($0000000000000000);
-  t7 := Divide_f64(t5, t6);
-  g0 := t7;
-  t32 := Int64($3FF0000000000000);
-  t33 := Int64($0000000000000000);
-  t34 := Divide_f64(t32, t33);
-  g1 := t34;
-  t60 := Int64($400921FB54442D18);
-  t61 := Int64($4066800000000000);
-  t62 := Divide_f64(t60, t61);
-  g2 := t62;
-  t74 := Int64($0000000000000000);
-  t75 := Int64($3FF999999999999A);
-  t76 := Int64($C020000000000000);
-  f7(t74, t75, t76, t77, t78, t79);
-  t82 := Int64($4022000000000000);
-  t83 := Int64($4030000000000000);
-  t84 := Divide_f64(t82, t83);
-  g3 := t77;
-  g4 := t78;
-  g5 := t79;
-  g6 := t84;
-  t99 := Int64($BFF3333333333333);
-  t100 := Int64($0000000000000000);
-  t101 := Int64($3FF8000000000000);
-  f7(t99, t100, t101, t102, t103, t104);
-  t105 := Int64($BFF3333333333333);
-  t106 := Int64($4000CCCCCCCCCCCD);
-  t107 := Int64($3FF8000000000000);
-  f7(t105, t106, t107, t108, t109, t110);
-  t111 := Int64($3FF199999999999A);
-  t112 := Int64($0000000000000000);
-  t113 := Int64($4000000000000000);
-  f7(t111, t112, t113, t114, t115, t116);
-  t117 := Int64($3FF199999999999A);
-  t118 := Int64($4003333333333333);
-  t119 := Int64($4000000000000000);
-  f7(t117, t118, t119, t120, t121, t122);
-  Make_array(0, 8, [t102, t108, t114, t120], 'kava: out of memory'#10, 1);
-  Make_array(1, 8, [t103, t109, t115, t121], 'kava: out of memory'#10, 1);
-  Make_array(2, 8, [t104, t110, t116, t122], 'kava: out of memory'#10, 1);
+  t0 := Int64($0000000000000000);
+  t1 := Int64($0000000000000000);
+  t2 := Divide_f64(t0, t1);
+  g0 := t2;
+  t3 := Int64($BFF3333333333333);
+  t4 := Int64($0000000000000000);
+  t5 := Int64($3FF8000000000000);
+  t6 := Int64($BFF3333333333333);
+  t7 := Int64($4000CCCCCCCCCCCD);
+  t8 := Int64($3FF8000000000000);
+  t9 := Int64($3FF199999999999A);
+  t10 := Int64($0000000000000000);
+  t11 := Int64($4000000000000000);
+  t12 := Int64($3FF199999999999A);
+  t13 := Int64($4003333333333333);
+  t14 := Int64($4000000000000000);
+  Make_array(0, 8, [t3, t6, t9, t12], 'kava: out of memory'#10, 1);
+  Make_array(1, 8, [t4, t7, t10, t13], 'kava: out of memory'#10, 1);
+  Make_array(2, 8, [t5, t8, t11, t14], 'kava: out of memory'#10, 1);
   Make_array(3, 8, [], 'kava: out of memory'#10, 1);
   Make_array(4, 8, [], 'kava: out of memory'#10, 1);
   Make_array(5, 8, [], 'kava: out of memory'#10, 1);
   Make_array(6, 8, [], 'kava: out of memory'#10, 1);
-  t123 := Int64($0000000000000008);
-  t124 := g3;
-  t125 := g4;
-  t126 := g5;
-  t127 := Int64($0000000000000000);
-  t128 := Int64($BFA999999999999A);
-  t129 := g6;
-  t130 := Int64($0000000000000000);
-  t131 := Int64($0000000000000001);
-  t132 := Int64($0000000000000002);
-  t133 := Int64($0000000000000003);
-  t134 := Int64($0000000000000004);
-  t135 := Int64($0000000000000005);
-  t136 := Int64($0000000000000006);
-  t137 := Int64($0000000000000000);
-  t138 := Int64($0000000000000003);
-  t139 := Int64($0000000000000004);
-  t140 := Int64($0000000000000005);
-  t141 := Int64($0000000000000006);
-  t142 := Int64($0000000000000000);
-  t143 := Int64($4041800000000000);
-  t144 := Int64($3FB47AE147AE147B);
-  t145 := Int64($3FAEB851EB851EB8);
-  t146 := Int64($3FB1EB851EB851EC);
-  t147 := Int64($0000000000000000);
-  t148 := Int64($0000000000000000);
-  f12(t123, t124, t125, t126, t127, t128, t129, t130, t131, t132, t133, t134, t135, t136, t137, t138, t139, t140, t141, t142, t143, t144, t145, t146, t147, t148);
-  t149 := Int64($0000000000000009);
-  t150 := g3;
-  t151 := g4;
-  t152 := g5;
+  t15 := Int64($0000000000000008);
+  t16 := Int64($0000000000000000);
+  t17 := Int64($3FF999999999999A);
+  t18 := Int64($C020000000000000);
+  t19 := Int64($0000000000000000);
+  t20 := Int64($BFA999999999999A);
+  t21 := Int64($3FE2000000000000);
+  t22 := Int64($0000000000000000);
+  t23 := Int64($0000000000000001);
+  t24 := Int64($0000000000000002);
+  t25 := Int64($0000000000000003);
+  t26 := Int64($0000000000000004);
+  t27 := Int64($0000000000000005);
+  t28 := Int64($0000000000000006);
+  t29 := Int64($0000000000000000);
+  t30 := Int64($0000000000000003);
+  t31 := Int64($0000000000000004);
+  t32 := Int64($0000000000000005);
+  t33 := Int64($0000000000000006);
+  t34 := Int64($0000000000000000);
+  t35 := Int64($4041800000000000);
+  t36 := Int64($3FB47AE147AE147B);
+  t37 := Int64($3FAEB851EB851EB8);
+  t38 := Int64($3FB1EB851EB851EC);
+  t39 := Int64($0000000000000000);
+  t40 := Int64($0000000000000000);
+  f11(t15, t16, t17, t18, t19, t20, t21, t22, t23, t24, t25, t26, t27, t28, t29, t30, t31, t32, t33, t34, t35, t36, t37, t38, t39, t40);
+  t41 := Int64($0000000000000009);
+  t42 := Int64($0000000000000000);
+  t43 := Int64($3FF999999999999A);
+  t44 := Int64($C020000000000000);
+  t45 := Int64($0000000000000000);
+  t46 := Int64($BFA999999999999A);
+  t47 := Int64($3FE2000000000000);
+  t48 := Int64($0000000000000000);
+  t49 := Int64($0000000000000001);
+  t50 := Int64($0000000000000002);
+  t51 := Int64($0000000000000003);
+  t52 := Int64($0000000000000004);
+  t53 := Int64($0000000000000005);
+  t54 := Int64($0000000000000006);
+  t55 := Int64($0000000000000000);
+  t56 := Int64($0000000000000003);
+  t57 := Int64($0000000000000004);
+  t58 := Int64($0000000000000005);
+  t59 := Int64($0000000000000006);
+  t60 := Int64($0000000000000000);
+  t61 := Int64($4041800000000000);
+  t62 := Int64($3FB47AE147AE147B);
+  t63 := Int64($3FAEB851EB851EB8);
+  t64 := Int64($3FB1EB851EB851EC);
+  t65 := Int64($0000000000000001);
+  t66 := Int64($3FBEB851EB851EB8);
+  f11(t41, t42, t43, t44, t45, t46, t47, t48, t49, t50, t51, t52, t53, t54, t55, t56, t57, t58, t59, t60, t61, t62, t63, t64, t65, t66);
+  t67 := Int64($0000000000000000);
+  t68 := Int64($400199999999999A);
+  t69 := Int64($0000000000000000);
+  t70 := Int64($3FFCCCCCCCCCCCCD);
+  t71 := Int64($0000000000000000);
+  t72 := Int64($4010CCCCCCCCCCCD);
+  t73 := Int64($3FFE666666666666);
+  t74 := Int64($3FFCCCCCCCCCCCCD);
+  Make_array(7, 8, [t67, t71], 'kava: out of memory'#10, 1);
+  Make_array(8, 8, [t68, t72], 'kava: out of memory'#10, 1);
+  Make_array(9, 8, [t69, t73], 'kava: out of memory'#10, 1);
+  Make_array(10, 8, [t70, t74], 'kava: out of memory'#10, 1);
+  t75 := Int64($000000000000000A);
+  t76 := Int64($0000000000000000);
+  t77 := Int64($3FF999999999999A);
+  t78 := Int64($C020000000000000);
+  t79 := Int64($0000000000000000);
+  t80 := Int64($BFA999999999999A);
+  t81 := Int64($3FE2000000000000);
+  t82 := Int64($0000000000000000);
+  t83 := Int64($0000000000000001);
+  t84 := Int64($0000000000000002);
+  t85 := Int64($0000000000000007);
+  t86 := Int64($0000000000000008);
+  t87 := Int64($0000000000000009);
+  t88 := Int64($000000000000000A);
+  t89 := Int64($0000000000000001);
+  t90 := Int64($0000000000000003);
+  t91 := Int64($0000000000000004);
+  t92 := Int64($0000000000000005);
+  t93 := Int64($0000000000000006);
+  t94 := Int64($0000000000000000);
+  t95 := Int64($4041800000000000);
+  t96 := Int64($3FB47AE147AE147B);
+  t97 := Int64($3FAEB851EB851EB8);
+  t98 := Int64($3FB1EB851EB851EC);
+  t99 := Int64($0000000000000001);
+  t100 := Int64($3FBEB851EB851EB8);
+  f11(t75, t76, t77, t78, t79, t80, t81, t82, t83, t84, t85, t86, t87, t88, t89, t90, t91, t92, t93, t94, t95, t96, t97, t98, t99, t100);
+  t101 := Int64($0000000000000000);
+  t102 := Int64($3FF0000000000000);
+  t103 := Int64($4000000000000000);
+  t104 := Int64($0000000000000000);
+  t105 := Int64($3FF0000000000000);
+  t106 := Int64($C028000000000000);
+  Make_array(11, 8, [t101, t104], 'kava: out of memory'#10, 1);
+  Make_array(12, 8, [t102, t105], 'kava: out of memory'#10, 1);
+  Make_array(13, 8, [t103, t106], 'kava: out of memory'#10, 1);
+  t107 := Int64($000000000000000B);
+  t108 := Int64($0000000000000000);
+  t109 := Int64($3FF999999999999A);
+  t110 := Int64($C020000000000000);
+  t111 := Int64($0000000000000000);
+  t112 := Int64($BFA999999999999A);
+  t113 := Int64($3FE2000000000000);
+  t114 := Int64($000000000000000B);
+  t115 := Int64($000000000000000C);
+  t116 := Int64($000000000000000D);
+  t117 := Int64($0000000000000003);
+  t118 := Int64($0000000000000004);
+  t119 := Int64($0000000000000005);
+  t120 := Int64($0000000000000006);
+  t121 := Int64($0000000000000000);
+  t122 := Int64($0000000000000003);
+  t123 := Int64($0000000000000004);
+  t124 := Int64($0000000000000005);
+  t125 := Int64($0000000000000006);
+  t126 := Int64($0000000000000000);
+  t127 := Int64($4041800000000000);
+  t128 := Int64($3FB47AE147AE147B);
+  t129 := Int64($3FAEB851EB851EB8);
+  t130 := Int64($3FB1EB851EB851EC);
+  t131 := Int64($0000000000000000);
+  t132 := Int64($0000000000000000);
+  f11(t107, t108, t109, t110, t111, t112, t113, t114, t115, t116, t117, t118, t119, t120, t121, t122, t123, t124, t125, t126, t127, t128, t129, t130, t131, t132);
+  t133 := Int64($C028000000000000);
+  t134 := Int64($0000000000000000);
+  t135 := Int64($C01C000000000000);
+  t136 := Int64($4028000000000000);
+  t137 := Int64($4000000000000000);
+  t138 := Int64($C01C000000000000);
+  Make_array(14, 8, [t133, t136], 'kava: out of memory'#10, 1);
+  Make_array(15, 8, [t134, t137], 'kava: out of memory'#10, 1);
+  Make_array(16, 8, [t135, t138], 'kava: out of memory'#10, 1);
+  t139 := Int64($000000000000000C);
+  t140 := Int64($0000000000000000);
+  t141 := Int64($3FF999999999999A);
+  t142 := Int64($C020000000000000);
+  t143 := Int64($0000000000000000);
+  t144 := Int64($BFA999999999999A);
+  t145 := Int64($3FE2000000000000);
+  t146 := Int64($000000000000000E);
+  t147 := Int64($000000000000000F);
+  t148 := Int64($0000000000000010);
+  t149 := Int64($0000000000000003);
+  t150 := Int64($0000000000000004);
+  t151 := Int64($0000000000000005);
+  t152 := Int64($0000000000000006);
   t153 := Int64($0000000000000000);
-  t154 := Int64($BFA999999999999A);
-  t155 := g6;
-  t156 := Int64($0000000000000000);
-  t157 := Int64($0000000000000001);
-  t158 := Int64($0000000000000002);
-  t159 := Int64($0000000000000003);
-  t160 := Int64($0000000000000004);
-  t161 := Int64($0000000000000005);
-  t162 := Int64($0000000000000006);
+  t154 := Int64($0000000000000003);
+  t155 := Int64($0000000000000004);
+  t156 := Int64($0000000000000005);
+  t157 := Int64($0000000000000006);
+  t158 := Int64($0000000000000000);
+  t159 := Int64($4041800000000000);
+  t160 := Int64($3FB47AE147AE147B);
+  t161 := Int64($3FAEB851EB851EB8);
+  t162 := Int64($3FB1EB851EB851EC);
   t163 := Int64($0000000000000000);
-  t164 := Int64($0000000000000003);
-  t165 := Int64($0000000000000004);
-  t166 := Int64($0000000000000005);
-  t167 := Int64($0000000000000006);
-  t168 := Int64($0000000000000000);
-  t169 := Int64($4041800000000000);
-  t170 := Int64($3FB47AE147AE147B);
-  t171 := Int64($3FAEB851EB851EB8);
-  t172 := Int64($3FB1EB851EB851EC);
-  t173 := Int64($0000000000000001);
-  t174 := Int64($3FBEB851EB851EB8);
-  f12(t149, t150, t151, t152, t153, t154, t155, t156, t157, t158, t159, t160, t161, t162, t163, t164, t165, t166, t167, t168, t169, t170, t171, t172, t173, t174);
-  t175 := Int64($0000000000000000);
-  t176 := Int64($400199999999999A);
+  t164 := Int64($0000000000000000);
+  f11(t139, t140, t141, t142, t143, t144, t145, t146, t147, t148, t149, t150, t151, t152, t153, t154, t155, t156, t157, t158, t159, t160, t161, t162, t163, t164);
+  t165 := Int64($0000000000000000);
+  t166 := Int64($3FE0000000000000);
+  t167 := Int64($3FE0000000000000);
+  t168 := Int64($3FF999999999999A);
+  t169 := Int64($0000000000000000);
+  t170 := Int64($3FE999999999999A);
+  t171 := Int64($3FFCCCCCCCCCCCCD);
+  t172 := Int64($3FF999999999999A);
+  Make_array(17, 8, [t165, t169], 'kava: out of memory'#10, 1);
+  Make_array(18, 8, [t166, t170], 'kava: out of memory'#10, 1);
+  Make_array(19, 8, [t167, t171], 'kava: out of memory'#10, 1);
+  Make_array(20, 8, [t168, t172], 'kava: out of memory'#10, 1);
+  t173 := Int64($0000000000000007);
+  t174 := Int64($0000000000000000);
+  t175 := Int64($3FF999999999999A);
+  t176 := Int64($C020000000000000);
   t177 := Int64($0000000000000000);
-  t178 := Int64($3FFCCCCCCCCCCCCD);
-  f7(t176, t177, t178, t179, t180, t181);
-  t182 := Int64($0000000000000000);
-  t183 := Int64($4010CCCCCCCCCCCD);
-  t184 := Int64($3FFE666666666666);
-  t185 := Int64($3FFCCCCCCCCCCCCD);
-  f7(t183, t184, t185, t186, t187, t188);
-  Make_array(7, 8, [t175, t182], 'kava: out of memory'#10, 1);
-  Make_array(8, 8, [t179, t186], 'kava: out of memory'#10, 1);
-  Make_array(9, 8, [t180, t187], 'kava: out of memory'#10, 1);
-  Make_array(10, 8, [t181, t188], 'kava: out of memory'#10, 1);
-  t189 := Int64($000000000000000A);
-  t190 := g3;
-  t191 := g4;
-  t192 := g5;
-  t193 := Int64($0000000000000000);
-  t194 := Int64($BFA999999999999A);
-  t195 := g6;
-  t196 := Int64($0000000000000000);
-  t197 := Int64($0000000000000001);
-  t198 := Int64($0000000000000002);
-  t199 := Int64($0000000000000007);
-  t200 := Int64($0000000000000008);
-  t201 := Int64($0000000000000009);
-  t202 := Int64($000000000000000A);
-  t203 := Int64($0000000000000001);
-  t204 := Int64($0000000000000003);
-  t205 := Int64($0000000000000004);
-  t206 := Int64($0000000000000005);
-  t207 := Int64($0000000000000006);
-  t208 := Int64($0000000000000000);
-  t209 := Int64($4041800000000000);
-  t210 := Int64($3FB47AE147AE147B);
-  t211 := Int64($3FAEB851EB851EB8);
-  t212 := Int64($3FB1EB851EB851EC);
-  t213 := Int64($0000000000000001);
-  t214 := Int64($3FBEB851EB851EB8);
-  f12(t189, t190, t191, t192, t193, t194, t195, t196, t197, t198, t199, t200, t201, t202, t203, t204, t205, t206, t207, t208, t209, t210, t211, t212, t213, t214);
+  t178 := Int64($BFA999999999999A);
+  t179 := Int64($3FE2000000000000);
+  t180 := Int64($0000000000000000);
+  t181 := Int64($0000000000000001);
+  t182 := Int64($0000000000000002);
+  t183 := Int64($0000000000000011);
+  t184 := Int64($0000000000000012);
+  t185 := Int64($0000000000000013);
+  t186 := Int64($0000000000000014);
+  t187 := Int64($0000000000000001);
+  t188 := Int64($0000000000000003);
+  t189 := Int64($0000000000000004);
+  t190 := Int64($0000000000000005);
+  t191 := Int64($0000000000000006);
+  t192 := Int64($0000000000000000);
+  t193 := Int64($4041800000000000);
+  t194 := Int64($3FB47AE147AE147B);
+  t195 := Int64($3FAEB851EB851EB8);
+  t196 := Int64($3FB1EB851EB851EC);
+  t197 := Int64($0000000000000000);
+  t198 := Int64($0000000000000000);
+  f11(t173, t174, t175, t176, t177, t178, t179, t180, t181, t182, t183, t184, t185, t186, t187, t188, t189, t190, t191, t192, t193, t194, t195, t196, t197, t198);
+  t199 := Int64($0000000000000000);
+  t200 := Int64($4012000000000000);
+  t201 := Int64($0000000000000000);
+  t202 := Int64($4000000000000000);
+  t203 := Int64($0000000000000000);
+  t204 := Int64($4016000000000000);
+  t205 := Int64($4000000000000000);
+  t206 := Int64($4000000000000000);
+  Make_array(21, 8, [t199, t203], 'kava: out of memory'#10, 1);
+  Make_array(22, 8, [t200, t204], 'kava: out of memory'#10, 1);
+  Make_array(23, 8, [t201, t205], 'kava: out of memory'#10, 1);
+  Make_array(24, 8, [t202, t206], 'kava: out of memory'#10, 1);
+  t207 := Int64($0000000000000000);
+  t208 := Int64($C014000000000000);
+  t209 := Int64($0000000000000000);
+  t210 := Int64($3FFCCCCCCCCCCCCD);
+  t211 := Int64($0000000000000000);
+  t212 := Int64($C010000000000000);
+  t213 := Int64($4000000000000000);
+  t214 := Int64($3FFCCCCCCCCCCCCD);
+  Make_array(25, 8, [t207, t211], 'kava: out of memory'#10, 1);
+  Make_array(26, 8, [t208, t212], 'kava: out of memory'#10, 1);
+  Make_array(27, 8, [t209, t213], 'kava: out of memory'#10, 1);
+  Make_array(28, 8, [t210, t214], 'kava: out of memory'#10, 1);
   t215 := Int64($0000000000000000);
-  t216 := Int64($3FF0000000000000);
-  t217 := Int64($4000000000000000);
-  f7(t215, t216, t217, t218, t219, t220);
-  t221 := Int64($0000000000000000);
-  t222 := Int64($3FF0000000000000);
-  t223 := Int64($C028000000000000);
-  f7(t221, t222, t223, t224, t225, t226);
-  Make_array(11, 8, [t218, t224], 'kava: out of memory'#10, 1);
-  Make_array(12, 8, [t219, t225], 'kava: out of memory'#10, 1);
-  Make_array(13, 8, [t220, t226], 'kava: out of memory'#10, 1);
-  t227 := Int64($000000000000000B);
-  t228 := g3;
-  t229 := g4;
-  t230 := g5;
-  t231 := Int64($0000000000000000);
-  t232 := Int64($BFA999999999999A);
-  t233 := g6;
-  t234 := Int64($000000000000000B);
-  t235 := Int64($000000000000000C);
-  t236 := Int64($000000000000000D);
-  t237 := Int64($0000000000000003);
-  t238 := Int64($0000000000000004);
-  t239 := Int64($0000000000000005);
-  t240 := Int64($0000000000000006);
-  t241 := Int64($0000000000000000);
-  t242 := Int64($0000000000000003);
-  t243 := Int64($0000000000000004);
-  t244 := Int64($0000000000000005);
-  t245 := Int64($0000000000000006);
-  t246 := Int64($0000000000000000);
-  t247 := Int64($4041800000000000);
-  t248 := Int64($3FB47AE147AE147B);
-  t249 := Int64($3FAEB851EB851EB8);
-  t250 := Int64($3FB1EB851EB851EC);
-  t251 := Int64($0000000000000000);
-  t252 := Int64($0000000000000000);
-  f12(t227, t228, t229, t230, t231, t232, t233, t234, t235, t236, t237, t238, t239, t240, t241, t242, t243, t244, t245, t246, t247, t248, t249, t250, t251, t252);
-  t253 := Int64($C028000000000000);
-  t254 := Int64($0000000000000000);
-  t255 := Int64($C01C000000000000);
-  f7(t253, t254, t255, t256, t257, t258);
-  t259 := Int64($4028000000000000);
-  t260 := Int64($4000000000000000);
-  t261 := Int64($C01C000000000000);
-  f7(t259, t260, t261, t262, t263, t264);
-  Make_array(14, 8, [t256, t262], 'kava: out of memory'#10, 1);
-  Make_array(15, 8, [t257, t263], 'kava: out of memory'#10, 1);
-  Make_array(16, 8, [t258, t264], 'kava: out of memory'#10, 1);
-  t265 := Int64($000000000000000C);
-  t266 := g3;
-  t267 := g4;
-  t268 := g5;
-  t269 := Int64($0000000000000000);
-  t270 := Int64($BFA999999999999A);
-  t271 := g6;
-  t272 := Int64($000000000000000E);
-  t273 := Int64($000000000000000F);
-  t274 := Int64($0000000000000010);
-  t275 := Int64($0000000000000003);
-  t276 := Int64($0000000000000004);
-  t277 := Int64($0000000000000005);
-  t278 := Int64($0000000000000006);
-  t279 := Int64($0000000000000000);
-  t280 := Int64($0000000000000003);
-  t281 := Int64($0000000000000004);
-  t282 := Int64($0000000000000005);
-  t283 := Int64($0000000000000006);
+  t216 := Int64($C014000000000000);
+  t217 := Int64($0000000000000000);
+  t218 := Int64($3FFCCCCCCCCCCCCD);
+  t219 := Int64($0000000000000000);
+  t220 := Int64($C010000000000000);
+  t221 := Int64($4000000000000000);
+  t222 := Int64($3FFCCCCCCCCCCCCD);
+  t223 := Int64($0000000000000001);
+  t224 := Int64($4012000000000000);
+  t225 := Int64($0000000000000000);
+  t226 := Int64($4000000000000000);
+  t227 := Int64($0000000000000001);
+  t228 := Int64($4016000000000000);
+  t229 := Int64($4000000000000000);
+  t230 := Int64($4000000000000000);
+  Make_array(29, 8, [t215, t219, t223, t227], 'kava: out of memory'#10, 1);
+  Make_array(30, 8, [t216, t220, t224, t228], 'kava: out of memory'#10, 1);
+  Make_array(31, 8, [t217, t221, t225, t229], 'kava: out of memory'#10, 1);
+  Make_array(32, 8, [t218, t222, t226, t230], 'kava: out of memory'#10, 1);
+  t231 := Int64($000000000000000D);
+  t232 := Int64($0000000000000000);
+  t233 := Int64($3FF999999999999A);
+  t234 := Int64($C020000000000000);
+  t235 := Int64($0000000000000000);
+  t236 := Int64($BFA999999999999A);
+  t237 := Int64($3FE2000000000000);
+  t238 := Int64($0000000000000000);
+  t239 := Int64($0000000000000001);
+  t240 := Int64($0000000000000002);
+  t241 := Int64($0000000000000003);
+  t242 := Int64($0000000000000004);
+  t243 := Int64($0000000000000005);
+  t244 := Int64($0000000000000006);
+  t245 := Int64($0000000000000000);
+  t246 := Int64($0000000000000015);
+  t247 := Int64($0000000000000016);
+  t248 := Int64($0000000000000017);
+  t249 := Int64($0000000000000018);
+  t250 := Int64($0000000000000001);
+  t251 := Int64($4041800000000000);
+  t252 := Int64($3FB47AE147AE147B);
+  t253 := Int64($3FAEB851EB851EB8);
+  t254 := Int64($3FB1EB851EB851EC);
+  t255 := Int64($0000000000000000);
+  t256 := Int64($0000000000000000);
+  f11(t231, t232, t233, t234, t235, t236, t237, t238, t239, t240, t241, t242, t243, t244, t245, t246, t247, t248, t249, t250, t251, t252, t253, t254, t255, t256);
+  t257 := Int64($000000000000000E);
+  t258 := Int64($0000000000000000);
+  t259 := Int64($3FF999999999999A);
+  t260 := Int64($C020000000000000);
+  t261 := Int64($0000000000000000);
+  t262 := Int64($BFA999999999999A);
+  t263 := Int64($3FE2000000000000);
+  t264 := Int64($0000000000000000);
+  t265 := Int64($0000000000000001);
+  t266 := Int64($0000000000000002);
+  t267 := Int64($0000000000000003);
+  t268 := Int64($0000000000000004);
+  t269 := Int64($0000000000000005);
+  t270 := Int64($0000000000000006);
+  t271 := Int64($0000000000000000);
+  t272 := Int64($0000000000000019);
+  t273 := Int64($000000000000001A);
+  t274 := Int64($000000000000001B);
+  t275 := Int64($000000000000001C);
+  t276 := Int64($0000000000000001);
+  t277 := Int64($4041800000000000);
+  t278 := Int64($3FB47AE147AE147B);
+  t279 := Int64($3FAEB851EB851EB8);
+  t280 := Int64($3FB1EB851EB851EC);
+  t281 := Int64($0000000000000000);
+  t282 := Int64($0000000000000000);
+  f11(t257, t258, t259, t260, t261, t262, t263, t264, t265, t266, t267, t268, t269, t270, t271, t272, t273, t274, t275, t276, t277, t278, t279, t280, t281, t282);
+  t283 := Int64($000000000000000F);
   t284 := Int64($0000000000000000);
-  t285 := Int64($4041800000000000);
-  t286 := Int64($3FB47AE147AE147B);
-  t287 := Int64($3FAEB851EB851EB8);
-  t288 := Int64($3FB1EB851EB851EC);
-  t289 := Int64($0000000000000000);
+  t285 := Int64($3FF999999999999A);
+  t286 := Int64($C020000000000000);
+  t287 := Int64($0000000000000000);
+  t288 := Int64($BFA999999999999A);
+  t289 := Int64($3FE2000000000000);
   t290 := Int64($0000000000000000);
-  f12(t265, t266, t267, t268, t269, t270, t271, t272, t273, t274, t275, t276, t277, t278, t279, t280, t281, t282, t283, t284, t285, t286, t287, t288, t289, t290);
-  t291 := Int64($0000000000000000);
-  t292 := Int64($3FE0000000000000);
-  t293 := Int64($3FE0000000000000);
-  t294 := Int64($3FF999999999999A);
-  f7(t292, t293, t294, t295, t296, t297);
-  t298 := Int64($0000000000000000);
-  t299 := Int64($3FE999999999999A);
-  t300 := Int64($3FFCCCCCCCCCCCCD);
-  t301 := Int64($3FF999999999999A);
-  f7(t299, t300, t301, t302, t303, t304);
-  Make_array(17, 8, [t291, t298], 'kava: out of memory'#10, 1);
-  Make_array(18, 8, [t295, t302], 'kava: out of memory'#10, 1);
-  Make_array(19, 8, [t296, t303], 'kava: out of memory'#10, 1);
-  Make_array(20, 8, [t297, t304], 'kava: out of memory'#10, 1);
-  t305 := Int64($0000000000000007);
-  t306 := g3;
-  t307 := g4;
-  t308 := g5;
-  t309 := Int64($0000000000000000);
-  t310 := Int64($BFA999999999999A);
-  t311 := g6;
-  t312 := Int64($0000000000000000);
-  t313 := Int64($0000000000000001);
-  t314 := Int64($0000000000000002);
-  t315 := Int64($0000000000000011);
-  t316 := Int64($0000000000000012);
-  t317 := Int64($0000000000000013);
-  t318 := Int64($0000000000000014);
-  t319 := Int64($0000000000000001);
-  t320 := Int64($0000000000000003);
-  t321 := Int64($0000000000000004);
-  t322 := Int64($0000000000000005);
-  t323 := Int64($0000000000000006);
-  t324 := Int64($0000000000000000);
-  t325 := Int64($4041800000000000);
-  t326 := Int64($3FB47AE147AE147B);
-  t327 := Int64($3FAEB851EB851EB8);
-  t328 := Int64($3FB1EB851EB851EC);
-  t329 := Int64($0000000000000000);
-  t330 := Int64($0000000000000000);
-  f12(t305, t306, t307, t308, t309, t310, t311, t312, t313, t314, t315, t316, t317, t318, t319, t320, t321, t322, t323, t324, t325, t326, t327, t328, t329, t330);
-  t331 := Int64($0000000000000000);
-  t332 := Int64($4012000000000000);
-  t333 := Int64($0000000000000000);
-  t334 := Int64($4000000000000000);
-  f7(t332, t333, t334, t335, t336, t337);
-  t338 := Int64($0000000000000000);
-  t339 := Int64($4016000000000000);
-  t340 := Int64($4000000000000000);
-  t341 := Int64($4000000000000000);
-  f7(t339, t340, t341, t342, t343, t344);
-  Make_array(21, 8, [t331, t338], 'kava: out of memory'#10, 1);
-  Make_array(22, 8, [t335, t342], 'kava: out of memory'#10, 1);
-  Make_array(23, 8, [t336, t343], 'kava: out of memory'#10, 1);
-  Make_array(24, 8, [t337, t344], 'kava: out of memory'#10, 1);
-  t345 := Int64($0000000000000000);
-  t346 := Int64($C014000000000000);
-  t347 := Int64($0000000000000000);
-  t348 := Int64($3FFCCCCCCCCCCCCD);
-  f7(t346, t347, t348, t349, t350, t351);
-  t352 := Int64($0000000000000000);
-  t353 := Int64($C010000000000000);
-  t354 := Int64($4000000000000000);
-  t355 := Int64($3FFCCCCCCCCCCCCD);
-  f7(t353, t354, t355, t356, t357, t358);
-  Make_array(25, 8, [t345, t352], 'kava: out of memory'#10, 1);
-  Make_array(26, 8, [t349, t356], 'kava: out of memory'#10, 1);
-  Make_array(27, 8, [t350, t357], 'kava: out of memory'#10, 1);
-  Make_array(28, 8, [t351, t358], 'kava: out of memory'#10, 1);
-  t359 := Int64($0000000000000000);
-  t360 := Int64($C014000000000000);
-  t361 := Int64($0000000000000000);
-  t362 := Int64($3FFCCCCCCCCCCCCD);
-  f7(t360, t361, t362, t363, t364, t365);
-  t366 := Int64($0000000000000000);
-  t367 := Int64($C010000000000000);
-  t368 := Int64($4000000000000000);
-  t369 := Int64($3FFCCCCCCCCCCCCD);
-  f7(t367, t368, t369, t370, t371, t372);
-  t373 := Int64($0000000000000001);
-  t374 := Int64($4012000000000000);
-  t375 := Int64($0000000000000000);
-  t376 := Int64($4000000000000000);
-  f7(t374, t375, t376, t377, t378, t379);
-  t380 := Int64($0000000000000001);
-  t381 := Int64($4016000000000000);
-  t382 := Int64($4000000000000000);
-  t383 := Int64($4000000000000000);
-  f7(t381, t382, t383, t384, t385, t386);
-  Make_array(29, 8, [t359, t366, t373, t380], 'kava: out of memory'#10, 1);
-  Make_array(30, 8, [t363, t370, t377, t384], 'kava: out of memory'#10, 1);
-  Make_array(31, 8, [t364, t371, t378, t385], 'kava: out of memory'#10, 1);
-  Make_array(32, 8, [t365, t372, t379, t386], 'kava: out of memory'#10, 1);
-  t387 := Int64($000000000000000D);
-  t388 := g3;
-  t389 := g4;
-  t390 := g5;
-  t391 := Int64($0000000000000000);
-  t392 := Int64($BFA999999999999A);
-  t393 := g6;
-  t394 := Int64($0000000000000000);
-  t395 := Int64($0000000000000001);
-  t396 := Int64($0000000000000002);
-  t397 := Int64($0000000000000003);
-  t398 := Int64($0000000000000004);
-  t399 := Int64($0000000000000005);
-  t400 := Int64($0000000000000006);
-  t401 := Int64($0000000000000000);
-  t402 := Int64($0000000000000015);
-  t403 := Int64($0000000000000016);
-  t404 := Int64($0000000000000017);
-  t405 := Int64($0000000000000018);
-  t406 := Int64($0000000000000001);
-  t407 := Int64($4041800000000000);
-  t408 := Int64($3FB47AE147AE147B);
-  t409 := Int64($3FAEB851EB851EB8);
-  t410 := Int64($3FB1EB851EB851EC);
-  t411 := Int64($0000000000000000);
-  t412 := Int64($0000000000000000);
-  f12(t387, t388, t389, t390, t391, t392, t393, t394, t395, t396, t397, t398, t399, t400, t401, t402, t403, t404, t405, t406, t407, t408, t409, t410, t411, t412);
-  t413 := Int64($000000000000000E);
-  t414 := g3;
-  t415 := g4;
-  t416 := g5;
-  t417 := Int64($0000000000000000);
-  t418 := Int64($BFA999999999999A);
-  t419 := g6;
-  t420 := Int64($0000000000000000);
-  t421 := Int64($0000000000000001);
-  t422 := Int64($0000000000000002);
-  t423 := Int64($0000000000000003);
-  t424 := Int64($0000000000000004);
-  t425 := Int64($0000000000000005);
-  t426 := Int64($0000000000000006);
-  t427 := Int64($0000000000000000);
-  t428 := Int64($0000000000000019);
-  t429 := Int64($000000000000001A);
-  t430 := Int64($000000000000001B);
-  t431 := Int64($000000000000001C);
-  t432 := Int64($0000000000000001);
-  t433 := Int64($4041800000000000);
-  t434 := Int64($3FB47AE147AE147B);
-  t435 := Int64($3FAEB851EB851EB8);
-  t436 := Int64($3FB1EB851EB851EC);
-  t437 := Int64($0000000000000000);
-  t438 := Int64($0000000000000000);
-  f12(t413, t414, t415, t416, t417, t418, t419, t420, t421, t422, t423, t424, t425, t426, t427, t428, t429, t430, t431, t432, t433, t434, t435, t436, t437, t438);
-  t439 := Int64($000000000000000F);
-  t440 := g3;
-  t441 := g4;
-  t442 := g5;
-  t443 := Int64($0000000000000000);
-  t444 := Int64($BFA999999999999A);
-  t445 := g6;
-  t446 := Int64($0000000000000000);
-  t447 := Int64($0000000000000001);
-  t448 := Int64($0000000000000002);
-  t449 := Int64($0000000000000003);
-  t450 := Int64($0000000000000004);
-  t451 := Int64($0000000000000005);
-  t452 := Int64($0000000000000006);
-  t453 := Int64($0000000000000000);
-  t454 := Int64($000000000000001D);
-  t455 := Int64($000000000000001E);
-  t456 := Int64($000000000000001F);
-  t457 := Int64($0000000000000020);
-  t458 := Int64($0000000000000002);
-  t459 := Int64($4041800000000000);
-  t460 := Int64($3FB47AE147AE147B);
-  t461 := Int64($3FAEB851EB851EB8);
-  t462 := Int64($3FB1EB851EB851EC);
-  t463 := Int64($0000000000000000);
-  t464 := Int64($0000000000000000);
-  f12(t439, t440, t441, t442, t443, t444, t445, t446, t447, t448, t449, t450, t451, t452, t453, t454, t455, t456, t457, t458, t459, t460, t461, t462, t463, t464);
+  t291 := Int64($0000000000000001);
+  t292 := Int64($0000000000000002);
+  t293 := Int64($0000000000000003);
+  t294 := Int64($0000000000000004);
+  t295 := Int64($0000000000000005);
+  t296 := Int64($0000000000000006);
+  t297 := Int64($0000000000000000);
+  t298 := Int64($000000000000001D);
+  t299 := Int64($000000000000001E);
+  t300 := Int64($000000000000001F);
+  t301 := Int64($0000000000000020);
+  t302 := Int64($0000000000000002);
+  t303 := Int64($4041800000000000);
+  t304 := Int64($3FB47AE147AE147B);
+  t305 := Int64($3FAEB851EB851EB8);
+  t306 := Int64($3FB1EB851EB851EC);
+  t307 := Int64($0000000000000000);
+  t308 := Int64($0000000000000000);
+  f11(t283, t284, t285, t286, t287, t288, t289, t290, t291, t292, t293, t294, t295, t296, t297, t298, t299, t300, t301, t302, t303, t304, t305, t306, t307, t308);
 end.

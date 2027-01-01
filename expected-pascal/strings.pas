@@ -7,47 +7,9 @@ var
   g1: Int64;
   g2: Int64;
   g3: Int64;
-  g4: Int64;
-  g5: Int64;
-  g6: Int64;
-  g7: Int64;
-  g8: Int64;
-  g9: Int64;
-  g10: Int64;
-  g11: Int64;
-  g12: Int64;
-  g13: Int64;
-  g14: Int64;
-  g15: Int64;
-  g16: Int64;
-  g17: Int64;
-function f0(l0: Int64; l1: Int64; l2: Int64): Int64; forward;
-procedure f1(a0: Int64); forward;
+procedure f0(a0: Int64); forward;
 
-function f0(l0: Int64; l1: Int64; l2: Int64): Int64;
-var
-  t0: Int64;
-  t1: Int64;
-  t2: Int64;
-  t3: Int64;
-  t4: Int64;
-begin
-  Enter_call(1000, 'kava: call stack too deep'#10, 1);
-  t0 := l0;
-  t1 := Int64($0000000000000001);
-  if Equal_integer(t0, t1) then begin
-    t2 := l1;
-    t4 := t2;
-  end else begin
-    t3 := l2;
-    t4 := t3;
-  end;
-  Leave_call;
-  Result := t4;
-  Exit;
-end;
-
-procedure f1(a0: Int64);
+procedure f0(a0: Int64);
 var
   l0: Int64;
   l1: Int64;
@@ -225,34 +187,6 @@ var
   t141: Int64;
   t142: Int64;
   t143: Int64;
-  t144: Int64;
-  t145: Int64;
-  t146: Int64;
-  t147: Int64;
-  t148: Int64;
-  t149: Int64;
-  t150: Int64;
-  t151: Int64;
-  t152: Int64;
-  t153: Int64;
-  t154: Int64;
-  t155: Int64;
-  t156: Int64;
-  t157: Int64;
-  t158: Int64;
-  t159: Int64;
-  t160: Int64;
-  t161: Int64;
-  t162: Int64;
-  t163: Int64;
-  t164: Int64;
-  t165: Int64;
-  t166: Int64;
-  t167: Int64;
-  t168: Int64;
-  t169: Int64;
-  t170: Int64;
-  t171: Int64;
 begin
   Size_array_table(1, 67108864);
   Size_f64_limbs(200);
@@ -293,403 +227,393 @@ begin
   Set_string_lit(33, 'Color.Red');
   Set_string_lit(34, 'Color.Green');
   Set_string_lit(35, 'Color.Blue');
-  t5 := Int64($0000000000000000);
-  Print_string(t5);
-  t6 := Int64($0000000000000005);
-  Print_string(t6);
-  t7 := Int64($0000000000000006);
-  Print_string_newline(t7);
-  t8 := Int64($0000000000000001);
-  Print_string_newline(t8);
-  t9 := Int64($0000000000000002);
-  Print_string_newline(t9);
-  t10 := Int64($0000000000000003);
-  Print_string_newline(t10);
-  t11 := Int64($0000000000000004);
-  t12 := String_length(t11);
-  t13 := Int64($000000000000010C);
-  if not (Equal_integer(t12, t13)) then begin
+  t0 := Int64($0000000000000000);
+  Print_string(t0);
+  t1 := Int64($0000000000000005);
+  Print_string(t1);
+  t2 := Int64($0000000000000006);
+  Print_string_newline(t2);
+  t3 := Int64($0000000000000001);
+  Print_string_newline(t3);
+  t4 := Int64($0000000000000002);
+  Print_string_newline(t4);
+  t5 := Int64($0000000000000003);
+  Print_string_newline(t5);
+  t6 := Int64($0000000000000004);
+  t7 := String_length(t6);
+  t8 := Int64($000000000000010C);
+  if not (Equal_integer(t7, t8)) then begin
     Diagnostic_text('kava: expect failed (line 30, column 1): got ');
-    Diagnostic_signed(t12);
+    Diagnostic_signed(t7);
     Diagnostic_text(', expected == ');
-    Diagnostic_signed(t13);
+    Diagnostic_signed(t8);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t14 := Int64($0000000000000004);
-  t15 := String_length(t14);
-  t16 := To_string_signed(t15, 'kava: out of memory'#10, 1);
-  Print_string_newline(t16);
-  t17 := Int64($0000000000000000);
-  g0 := t17;
-  t19 := Int64($0000000000000000);
-  if not (Equal_string(t17, t19)) then begin
+  t9 := Int64($0000000000000004);
+  t10 := String_length(t9);
+  t11 := To_string_signed(t10, 'kava: out of memory'#10, 1);
+  Print_string_newline(t11);
+  t12 := Int64($0000000000000000);
+  t13 := Int64($0000000000000000);
+  if not (Equal_string(t12, t13)) then begin
     Diagnostic_text('kava: expect failed (line 34, column 1): got ');
-    Diagnostic_string(t17);
+    Diagnostic_string(t12);
     Diagnostic_text(', expected == ');
+    Diagnostic_string(t13);
+    Diagnostic_text(#10);
+    Diagnostic_end(1);
+  end;
+  t14 := Int64($0000000000000000);
+  t15 := Int64($0000000000000006);
+  if not (Not_equal_string(t14, t15)) then begin
+    Diagnostic_text('kava: expect failed (line 35, column 1): got ');
+    Diagnostic_string(t14);
+    Diagnostic_text(', expected != ');
+    Diagnostic_string(t15);
+    Diagnostic_text(#10);
+    Diagnostic_end(1);
+  end;
+  t16 := Int64($0000000000000001);
+  t17 := Int64($0000000000000001);
+  if not (Equal_string(t16, t17)) then begin
+    Diagnostic_text('kava: expect failed (line 36, column 1): got ');
+    Diagnostic_string(t16);
+    Diagnostic_text(', expected == ');
+    Diagnostic_string(t17);
+    Diagnostic_text(#10);
+    Diagnostic_end(1);
+  end;
+  t18 := Int64($0000000000000001);
+  t19 := Int64($0000000000000007);
+  if not (Not_equal_string(t18, t19)) then begin
+    Diagnostic_text('kava: expect failed (line 37, column 1): got ');
+    Diagnostic_string(t18);
+    Diagnostic_text(', expected != ');
     Diagnostic_string(t19);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t21 := Int64($0000000000000006);
-  if not (Not_equal_string(t17, t21)) then begin
-    Diagnostic_text('kava: expect failed (line 35, column 1): got ');
-    Diagnostic_string(t17);
-    Diagnostic_text(', expected != ');
+  t20 := Int64($0000000000000009);
+  t21 := Int64($0000000000000009);
+  if not (Equal_string(t20, t21)) then begin
+    Diagnostic_text('kava: expect failed (line 39, column 1): got ');
+    Diagnostic_string(t20);
+    Diagnostic_text(', expected == ');
     Diagnostic_string(t21);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t22 := Int64($0000000000000001);
-  t23 := Int64($0000000000000001);
-  if not (Equal_string(t22, t23)) then begin
-    Diagnostic_text('kava: expect failed (line 36, column 1): got ');
-    Diagnostic_string(t22);
-    Diagnostic_text(', expected == ');
-    Diagnostic_string(t23);
-    Diagnostic_text(#10);
-    Diagnostic_end(1);
+  t22 := Int64($0000000000000009);
+  t23 := Int64($0000000000000008);
+  if Not_equal_string(t22, t23) then begin
+    t24 := Int64($000000000000000A);
+    Print_string_newline(t24);
+  end else begin
   end;
-  t24 := Int64($0000000000000001);
-  t25 := Int64($0000000000000007);
-  if not (Not_equal_string(t24, t25)) then begin
-    Diagnostic_text('kava: expect failed (line 37, column 1): got ');
-    Diagnostic_string(t24);
-    Diagnostic_text(', expected != ');
-    Diagnostic_string(t25);
-    Diagnostic_text(#10);
-    Diagnostic_end(1);
+  t25 := Int64($0000000000000009);
+  t26 := Int64($0000000000000009);
+  if Equal_string(t25, t26) then begin
+    t27 := Int64($000000000000000B);
+    Print_string_newline(t27);
+  end else begin
   end;
-  t26 := Int64($0000000000000000);
-  t27 := Int64($0000000000000008);
   t28 := Int64($0000000000000009);
-  t29 := f0(t26, t27, t28);
-  g0 := t29;
-  t31 := Int64($0000000000000009);
-  if not (Equal_string(t29, t31)) then begin
-    Diagnostic_text('kava: expect failed (line 39, column 1): got ');
-    Diagnostic_string(t29);
-    Diagnostic_text(', expected == ');
-    Diagnostic_string(t31);
-    Diagnostic_text(#10);
-    Diagnostic_end(1);
-  end;
-  t33 := Int64($0000000000000008);
-  if Not_equal_string(t29, t33) then begin
-    t34 := Int64($000000000000000A);
-    Print_string_newline(t34);
-  end else begin
-  end;
-  t36 := Int64($0000000000000009);
-  if Equal_string(t29, t36) then begin
-    t37 := Int64($000000000000000B);
-    Print_string_newline(t37);
-  end else begin
-  end;
-  t39 := Int64($0000000000000009);
-  if Equal_string(t29, t39) then begin
-    t41 := Int64($0000000000000008);
-    if Equal_string(t29, t41) then begin
-      t42 := Int64($0000000000000000);
-      t44 := t42;
+  t29 := Int64($0000000000000009);
+  if Equal_string(t28, t29) then begin
+    t30 := Int64($0000000000000009);
+    t31 := Int64($0000000000000008);
+    if Equal_string(t30, t31) then begin
+      t32 := Int64($0000000000000000);
+      t34 := t32;
     end else begin
-      t43 := Int64($0000000000000001);
-      t44 := t43;
+      t33 := Int64($0000000000000001);
+      t34 := t33;
     end;
-    t46 := t44;
+    t36 := t34;
   end else begin
-    t45 := Int64($0000000000000000);
-    t46 := t45;
+    t35 := Int64($0000000000000000);
+    t36 := t35;
   end;
-  t47 := Int64($0000000000000000);
-  if Not_equal_integer(t46, t47) then begin
-    Print_string_newline(t29);
+  t37 := Int64($0000000000000000);
+  if Not_equal_integer(t36, t37) then begin
+    t38 := Int64($0000000000000009);
+    Print_string_newline(t38);
   end else begin
   end;
-  t49 := Int64($0000000000000000);
-  t50 := Int64($0000000000000005);
-  t51 := Concat_string(t49, t50, 'kava: out of memory'#10, 1);
-  t52 := Int64($0000000000000006);
-  t53 := Concat_string(t51, t52, 'kava: out of memory'#10, 1);
-  g1 := t53;
-  t55 := Int64($000000000000000C);
-  if not (Equal_string(t53, t55)) then begin
+  t39 := Int64($0000000000000000);
+  t40 := Int64($0000000000000005);
+  t41 := Concat_string(t39, t40, 'kava: out of memory'#10, 1);
+  t42 := Int64($0000000000000006);
+  t43 := Concat_string(t41, t42, 'kava: out of memory'#10, 1);
+  g0 := t43;
+  t45 := Int64($000000000000000C);
+  if not (Equal_string(t43, t45)) then begin
     Diagnostic_text('kava: expect failed (line 52, column 1): got ');
-    Diagnostic_string(t53);
+    Diagnostic_string(t43);
     Diagnostic_text(', expected == ');
-    Diagnostic_string(t55);
+    Diagnostic_string(t45);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t57 := String_length(t53);
-  t58 := Int64($000000000000000B);
-  if not (Equal_integer(t57, t58)) then begin
+  t47 := String_length(t43);
+  t48 := Int64($000000000000000B);
+  if not (Equal_integer(t47, t48)) then begin
     Diagnostic_text('kava: expect failed (line 53, column 1): got ');
-    Diagnostic_signed(t57);
+    Diagnostic_signed(t47);
     Diagnostic_text(', expected == ');
-    Diagnostic_signed(t58);
+    Diagnostic_signed(t48);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t59 := Int64($0000000000000001);
-  t60 := String_length(t59);
-  t61 := Int64($0000000000000000);
-  if not (Equal_integer(t60, t61)) then begin
+  t49 := Int64($0000000000000001);
+  t50 := String_length(t49);
+  t51 := Int64($0000000000000000);
+  if not (Equal_integer(t50, t51)) then begin
     Diagnostic_text('kava: expect failed (line 54, column 1): got ');
-    Diagnostic_signed(t60);
+    Diagnostic_signed(t50);
     Diagnostic_text(', expected == ');
-    Diagnostic_signed(t61);
+    Diagnostic_signed(t51);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t62 := Int64($0000000000000003);
-  t63 := String_length(t62);
-  t64 := Int64($0000000000000005);
-  if not (Equal_integer(t63, t64)) then begin
+  t52 := Int64($0000000000000003);
+  t53 := String_length(t52);
+  t54 := Int64($0000000000000005);
+  if not (Equal_integer(t53, t54)) then begin
     Diagnostic_text('kava: expect failed (line 55, column 1): got ');
-    Diagnostic_signed(t63);
+    Diagnostic_signed(t53);
     Diagnostic_text(', expected == ');
-    Diagnostic_signed(t64);
+    Diagnostic_signed(t54);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t65 := Int64($0000000000000001);
-  t66 := Int64($0000000000000000);
-  t67 := Concat_string(t65, t66, 'kava: out of memory'#10, 1);
-  t68 := Int64($0000000000000000);
-  if not (Equal_string(t67, t68)) then begin
+  t55 := Int64($0000000000000001);
+  t56 := Int64($0000000000000000);
+  t57 := Concat_string(t55, t56, 'kava: out of memory'#10, 1);
+  t58 := Int64($0000000000000000);
+  if not (Equal_string(t57, t58)) then begin
     Diagnostic_text('kava: expect failed (line 56, column 1): got ');
-    Diagnostic_string(t67);
+    Diagnostic_string(t57);
     Diagnostic_text(', expected == ');
-    Diagnostic_string(t68);
+    Diagnostic_string(t58);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t69 := Int64($0000000000000000);
-  t70 := Int64($0000000000000001);
-  t71 := Concat_string(t69, t70, 'kava: out of memory'#10, 1);
-  t72 := Int64($0000000000000000);
-  if not (Equal_string(t71, t72)) then begin
+  t59 := Int64($0000000000000000);
+  t60 := Int64($0000000000000001);
+  t61 := Concat_string(t59, t60, 'kava: out of memory'#10, 1);
+  t62 := Int64($0000000000000000);
+  if not (Equal_string(t61, t62)) then begin
     Diagnostic_text('kava: expect failed (line 57, column 1): got ');
-    Diagnostic_string(t71);
+    Diagnostic_string(t61);
     Diagnostic_text(', expected == ');
-    Diagnostic_string(t72);
+    Diagnostic_string(t62);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  Print_string_newline(t53);
-  t74 := Int64($0000000000000001);
-  g2 := t74;
+  Print_string_newline(t43);
+  t64 := Int64($0000000000000001);
+  g1 := t64;
   while True do begin
-    t75 := g2;
-    t76 := Int64($000000000000000D);
-    if not (Not_equal_string(t75, t76)) then Break;
-    t77 := g2;
-    t78 := Int64($000000000000000E);
-    t79 := Concat_string(t77, t78, 'kava: out of memory'#10, 1);
-    g2 := t79;
+    t65 := g1;
+    t66 := Int64($000000000000000D);
+    if not (Not_equal_string(t65, t66)) then Break;
+    t67 := g1;
+    t68 := Int64($000000000000000E);
+    t69 := Concat_string(t67, t68, 'kava: out of memory'#10, 1);
+    g1 := t69;
   end;
-  t80 := g2;
-  t81 := String_length(t80);
-  t82 := Int64($0000000000000004);
-  if not (Equal_integer(t81, t82)) then begin
+  t70 := g1;
+  t71 := String_length(t70);
+  t72 := Int64($0000000000000004);
+  if not (Equal_integer(t71, t72)) then begin
     Diagnostic_text('kava: expect failed (line 64, column 1): got ');
-    Diagnostic_signed(t81);
+    Diagnostic_signed(t71);
     Diagnostic_text(', expected == ');
-    Diagnostic_signed(t82);
+    Diagnostic_signed(t72);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t83 := g2;
-  Print_string_newline(t83);
-  t84 := Int64($FFFFFFFFFFFFFFD6);
-  g3 := t84;
-  t85 := Int64($8000000000000000);
-  g4 := t85;
-  t86 := Int64($FFFFFFFFFFFFFFFF);
-  g5 := t86;
-  t87 := Int64($00000000000000FF);
-  g6 := t87;
-  t88 := Int64($FFFFFFFFFFFFFF85);
-  g7 := t88;
-  t89 := Int64($00000000000001C8);
-  g8 := t89;
-  t90 := Int64($0000000000000000);
-  g9 := t90;
-  t91 := Int64($8000000000000000);
-  g10 := t91;
-  t92 := Int64($3FF0000000000000);
-  g11 := t92;
-  t95 := Divide_f64(t92, t90);
-  g12 := t95;
-  t97 := Negate_f64(t92);
-  t99 := Divide_f64(t97, t90);
-  g13 := t99;
-  t102 := Divide_f64(t90, t90);
-  g14 := t102;
-  t104 := To_string_signed(t84, 'kava: out of memory'#10, 1);
-  t105 := Int64($000000000000000F);
-  if not (Equal_string(t104, t105)) then begin
+  t73 := g1;
+  Print_string_newline(t73);
+  t74 := Int64($0000000000000000);
+  t75 := Int64($0000000000000000);
+  t76 := Divide_f64(t74, t75);
+  g2 := t76;
+  t77 := Int64($FFFFFFFFFFFFFFD6);
+  t78 := To_string_signed(t77, 'kava: out of memory'#10, 1);
+  t79 := Int64($000000000000000F);
+  if not (Equal_string(t78, t79)) then begin
     Diagnostic_text('kava: expect failed (line 81, column 1): got ');
-    Diagnostic_string(t104);
+    Diagnostic_string(t78);
     Diagnostic_text(', expected == ');
-    Diagnostic_string(t105);
+    Diagnostic_string(t79);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t107 := To_string_signed(t85, 'kava: out of memory'#10, 1);
-  t108 := Int64($0000000000000010);
-  if not (Equal_string(t107, t108)) then begin
+  t80 := Int64($8000000000000000);
+  t81 := To_string_signed(t80, 'kava: out of memory'#10, 1);
+  t82 := Int64($0000000000000010);
+  if not (Equal_string(t81, t82)) then begin
     Diagnostic_text('kava: expect failed (line 82, column 1): got ');
-    Diagnostic_string(t107);
+    Diagnostic_string(t81);
     Diagnostic_text(', expected == ');
-    Diagnostic_string(t108);
+    Diagnostic_string(t82);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t110 := To_string_unsigned(t86, 'kava: out of memory'#10, 1);
-  t111 := Int64($0000000000000011);
-  if not (Equal_string(t110, t111)) then begin
+  t83 := Int64($FFFFFFFFFFFFFFFF);
+  t84 := To_string_unsigned(t83, 'kava: out of memory'#10, 1);
+  t85 := Int64($0000000000000011);
+  if not (Equal_string(t84, t85)) then begin
     Diagnostic_text('kava: expect failed (line 83, column 1): got ');
-    Diagnostic_string(t110);
+    Diagnostic_string(t84);
     Diagnostic_text(', expected == ');
-    Diagnostic_string(t111);
+    Diagnostic_string(t85);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t113 := To_string_unsigned(t87, 'kava: out of memory'#10, 1);
-  t114 := Int64($0000000000000012);
-  if not (Equal_string(t113, t114)) then begin
+  t86 := Int64($00000000000000FF);
+  t87 := To_string_unsigned(t86, 'kava: out of memory'#10, 1);
+  t88 := Int64($0000000000000012);
+  if not (Equal_string(t87, t88)) then begin
     Diagnostic_text('kava: expect failed (line 84, column 1): got ');
-    Diagnostic_string(t113);
+    Diagnostic_string(t87);
     Diagnostic_text(', expected == ');
-    Diagnostic_string(t114);
+    Diagnostic_string(t88);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t116 := To_string_signed(t88, 'kava: out of memory'#10, 1);
-  t117 := Int64($0000000000000013);
-  if not (Equal_string(t116, t117)) then begin
+  t89 := Int64($FFFFFFFFFFFFFF85);
+  t90 := To_string_signed(t89, 'kava: out of memory'#10, 1);
+  t91 := Int64($0000000000000013);
+  if not (Equal_string(t90, t91)) then begin
     Diagnostic_text('kava: expect failed (line 85, column 1): got ');
-    Diagnostic_string(t116);
+    Diagnostic_string(t90);
     Diagnostic_text(', expected == ');
-    Diagnostic_string(t117);
+    Diagnostic_string(t91);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t119 := To_string_unsigned(t89, 'kava: out of memory'#10, 1);
-  t120 := Int64($0000000000000014);
-  if not (Equal_string(t119, t120)) then begin
+  t92 := Int64($00000000000001C8);
+  t93 := To_string_unsigned(t92, 'kava: out of memory'#10, 1);
+  t94 := Int64($0000000000000014);
+  if not (Equal_string(t93, t94)) then begin
     Diagnostic_text('kava: expect failed (line 86, column 1): got ');
-    Diagnostic_string(t119);
+    Diagnostic_string(t93);
     Diagnostic_text(', expected == ');
-    Diagnostic_string(t120);
+    Diagnostic_string(t94);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t122 := To_string_f64(t90, 'kava: out of memory'#10, 1);
-  t123 := Int64($0000000000000015);
-  if not (Equal_string(t122, t123)) then begin
+  t95 := Int64($0000000000000000);
+  t96 := To_string_f64(t95, 'kava: out of memory'#10, 1);
+  t97 := Int64($0000000000000015);
+  if not (Equal_string(t96, t97)) then begin
     Diagnostic_text('kava: expect failed (line 87, column 1): got ');
-    Diagnostic_string(t122);
+    Diagnostic_string(t96);
     Diagnostic_text(', expected == ');
-    Diagnostic_string(t123);
+    Diagnostic_string(t97);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t125 := To_string_f64(t91, 'kava: out of memory'#10, 1);
-  t126 := Int64($0000000000000016);
-  if not (Equal_string(t125, t126)) then begin
+  t98 := Int64($8000000000000000);
+  t99 := To_string_f64(t98, 'kava: out of memory'#10, 1);
+  t100 := Int64($0000000000000016);
+  if not (Equal_string(t99, t100)) then begin
     Diagnostic_text('kava: expect failed (line 88, column 1): got ');
-    Diagnostic_string(t125);
+    Diagnostic_string(t99);
     Diagnostic_text(', expected == ');
-    Diagnostic_string(t126);
+    Diagnostic_string(t100);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t128 := To_string_f64(t95, 'kava: out of memory'#10, 1);
-  t129 := Int64($0000000000000017);
-  if not (Equal_string(t128, t129)) then begin
+  t101 := Int64($7FF0000000000000);
+  t102 := To_string_f64(t101, 'kava: out of memory'#10, 1);
+  t103 := Int64($0000000000000017);
+  if not (Equal_string(t102, t103)) then begin
     Diagnostic_text('kava: expect failed (line 89, column 1): got ');
-    Diagnostic_string(t128);
+    Diagnostic_string(t102);
     Diagnostic_text(', expected == ');
-    Diagnostic_string(t129);
+    Diagnostic_string(t103);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t131 := To_string_f64(t99, 'kava: out of memory'#10, 1);
-  t132 := Int64($0000000000000018);
-  if not (Equal_string(t131, t132)) then begin
+  t104 := Int64($FFF0000000000000);
+  t105 := To_string_f64(t104, 'kava: out of memory'#10, 1);
+  t106 := Int64($0000000000000018);
+  if not (Equal_string(t105, t106)) then begin
     Diagnostic_text('kava: expect failed (line 90, column 1): got ');
-    Diagnostic_string(t131);
+    Diagnostic_string(t105);
     Diagnostic_text(', expected == ');
-    Diagnostic_string(t132);
+    Diagnostic_string(t106);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t134 := To_string_f64(t102, 'kava: out of memory'#10, 1);
-  t135 := Int64($0000000000000019);
-  if not (Equal_string(t134, t135)) then begin
+  t108 := To_string_f64(t76, 'kava: out of memory'#10, 1);
+  t109 := Int64($0000000000000019);
+  if not (Equal_string(t108, t109)) then begin
     Diagnostic_text('kava: expect failed (line 91, column 1): got ');
-    Diagnostic_string(t134);
+    Diagnostic_string(t108);
     Diagnostic_text(', expected == ');
-    Diagnostic_string(t135);
+    Diagnostic_string(t109);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t136 := Int64($0000000000000001);
-  g15 := t136;
-  t138 := (Int64($0000000000000021) + t136);
-  g16 := t138;
-  t140 := Int64($000000000000001A);
-  if not (Equal_string(t138, t140)) then begin
+  t110 := Int64($0000000000000001);
+  t111 := (Int64($0000000000000021) + t110);
+  g3 := t111;
+  t113 := Int64($000000000000001A);
+  if not (Equal_string(t111, t113)) then begin
     Diagnostic_text('kava: expect failed (line 95, column 1): got ');
-    Diagnostic_string(t138);
+    Diagnostic_string(t111);
     Diagnostic_text(', expected == ');
-    Diagnostic_string(t140);
+    Diagnostic_string(t113);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t142 := String_length(t138);
-  t143 := Int64($000000000000000B);
-  if not (Equal_integer(t142, t143)) then begin
+  t115 := String_length(t111);
+  t116 := Int64($000000000000000B);
+  if not (Equal_integer(t115, t116)) then begin
     Diagnostic_text('kava: expect failed (line 96, column 1): got ');
-    Diagnostic_signed(t142);
+    Diagnostic_signed(t115);
     Diagnostic_text(', expected == ');
-    Diagnostic_signed(t143);
+    Diagnostic_signed(t116);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t145 := Int64($000000000000001B);
-  t146 := Concat_string(t138, t145, 'kava: out of memory'#10, 1);
-  t148 := To_string_signed(t84, 'kava: out of memory'#10, 1);
-  t149 := Concat_string(t146, t148, 'kava: out of memory'#10, 1);
-  t150 := Int64($000000000000001B);
-  t151 := Concat_string(t149, t150, 'kava: out of memory'#10, 1);
-  t153 := To_string_f64(t92, 'kava: out of memory'#10, 1);
-  t154 := Concat_string(t151, t153, 'kava: out of memory'#10, 1);
-  Print_string_newline(t154);
-  t155 := Int64($0000000000000078);
-  g17 := t155;
-  t156 := Int64($000000000000001C);
-  t157 := Int64($000000000000001D);
-  Make_array(0, 8, [t156, t157], 'kava: out of memory'#10, 1);
-  t158 := Int64($000000000000001E);
-  t160 := To_string_signed(t155, 'kava: out of memory'#10, 1);
-  t161 := Concat_string(t158, t160, 'kava: out of memory'#10, 1);
-  t162 := Int64($000000000000001F);
-  t163 := Concat_string(t161, t162, 'kava: out of memory'#10, 1);
-  Push(Int64($0000000000000000), 8, t163, 'kava: out of memory'#10, 1);
-  t164 := Int64($0000000000000000);
-  t165 := Int64($0000000000000020);
-  Assign_index(Int64($0000000000000000), t164, t165, 'kava: index out of bounds'#10, 1);
-  t166 := Int64($0000000000000000);
-  f1(t166);
-  t167 := Int64($0000000000000000);
-  t168 := Index(Int64($0000000000000000), t167, 'kava: index out of bounds'#10, 1);
-  Draw_background(t168);
-  t169 := Int64($0000000000000002);
-  t170 := Index(Int64($0000000000000000), t169, 'kava: index out of bounds'#10, 1);
-  t171 := Int64($4000000000000000);
-  Draw_stroke(t170, t171);
+  t118 := Int64($000000000000001B);
+  t119 := Concat_string(t111, t118, 'kava: out of memory'#10, 1);
+  t120 := Int64($FFFFFFFFFFFFFFD6);
+  t121 := To_string_signed(t120, 'kava: out of memory'#10, 1);
+  t122 := Concat_string(t119, t121, 'kava: out of memory'#10, 1);
+  t123 := Int64($000000000000001B);
+  t124 := Concat_string(t122, t123, 'kava: out of memory'#10, 1);
+  t125 := Int64($3FF0000000000000);
+  t126 := To_string_f64(t125, 'kava: out of memory'#10, 1);
+  t127 := Concat_string(t124, t126, 'kava: out of memory'#10, 1);
+  Print_string_newline(t127);
+  t128 := Int64($000000000000001C);
+  t129 := Int64($000000000000001D);
+  Make_array(0, 8, [t128, t129], 'kava: out of memory'#10, 1);
+  t130 := Int64($000000000000001E);
+  t131 := Int64($0000000000000078);
+  t132 := To_string_signed(t131, 'kava: out of memory'#10, 1);
+  t133 := Concat_string(t130, t132, 'kava: out of memory'#10, 1);
+  t134 := Int64($000000000000001F);
+  t135 := Concat_string(t133, t134, 'kava: out of memory'#10, 1);
+  Push(Int64($0000000000000000), 8, t135, 'kava: out of memory'#10, 1);
+  t136 := Int64($0000000000000000);
+  t137 := Int64($0000000000000020);
+  Assign_index(Int64($0000000000000000), t136, t137, 'kava: index out of bounds'#10, 1);
+  t138 := Int64($0000000000000000);
+  f0(t138);
+  t139 := Int64($0000000000000000);
+  t140 := Index(Int64($0000000000000000), t139, 'kava: index out of bounds'#10, 1);
+  Draw_background(t140);
+  t141 := Int64($0000000000000002);
+  t142 := Index(Int64($0000000000000000), t141, 'kava: index out of bounds'#10, 1);
+  t143 := Int64($4000000000000000);
+  Draw_stroke(t142, t143);
 end.

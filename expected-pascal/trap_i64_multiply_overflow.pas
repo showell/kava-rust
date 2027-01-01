@@ -7,14 +7,13 @@ var
   t1: Int64;
   t2: Int64;
   t3: Int64;
-  t4: Int64;
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
+  t0 := Int64($0000000100000000);
+  Print_signed_newline(t0);
   t1 := Int64($0000000100000000);
-  Print_signed_newline(t1);
   t2 := Int64($0000000100000000);
-  t3 := Int64($0000000100000000);
-  t4 := Multiply_i64(t2, t3, 'kava: i64 overflow'#10, 1);
-  Print_signed_newline(t4);
+  t3 := Multiply_i64(t1, t2, 'kava: i64 overflow'#10, 1);
+  Print_signed_newline(t3);
 end.

@@ -5,7 +5,8 @@ use kava_vocab::{Id, ScalarType, DEPTH_LIMIT, MAX_STMT_NESTING};
 use crate::inline_remap::{contains_return, Remap};
 use crate::ir::visit_stmts;
 use crate::{
-    ArrayRef, FuncId, LocalId, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, ValueId, Var,
+    ArrayRef, FuncId, LocalId, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, ValueId,
+    Var, VarFrame,
 };
 
 const TINY_CALLEE_STMTS: usize = 16;
@@ -49,13 +50,13 @@ fn is_straight_line_leaf(stmts: &[Stmt]) -> bool {
     ok
 }
 
-fn stmt_count(stmts: &[Stmt]) -> usize {
+pub(crate) fn stmt_count(stmts: &[Stmt]) -> usize {
     let mut n = 0;
     visit_stmts(stmts, &mut |_| n += 1);
     n
 }
 
-fn stmt_nesting_depth(stmts: &[Stmt]) -> usize {
+pub(crate) fn stmt_nesting_depth(stmts: &[Stmt]) -> usize {
     let mut max_d = 0;
     for s in stmts {
         let d = match s {
@@ -102,7 +103,7 @@ fn stmt_nesting_depth(stmts: &[Stmt]) -> usize {
 /// Computes the exact nesting depth produced by `Remap::stmts_with_ret`,
 /// accounting for each early-return guard folding trailing statements into its
 /// sibling branch.
-fn inlined_branch_return_depth(stmts: &[Stmt]) -> usize {
+pub(crate) fn inlined_branch_return_depth(stmts: &[Stmt]) -> usize {
     let mut max_d = 0;
     for (i, s) in stmts.iter().enumerate() {
         match s {
@@ -255,7 +256,7 @@ fn always_returns_in_block(stmts: &[Stmt]) -> bool {
 /// `expected_ret_len`, and every `IfStmt` branch that contains a `Return`
 /// always returns on that branch so trailing statements fold cleanly into the
 /// non-returning branch.
-fn can_inline_branch_returns(stmts: &[Stmt], expected_ret_len: usize) -> bool {
+pub(crate) fn can_inline_branch_returns(stmts: &[Stmt], expected_ret_len: usize) -> bool {
     if !contains_return(stmts) {
         return expected_ret_len == 0;
     }
@@ -335,7 +336,7 @@ fn can_inline_branch_returns(stmts: &[Stmt], expected_ret_len: usize) -> bool {
 
 /// Returns `Some(ret_vals)` if `func` has no early returns inside control flow
 /// and at most one `Stmt::Return` as its final top-level statement.
-fn single_tail_return(func: &LowerFunc) -> Option<Vec<ValueId>> {
+pub(crate) fn single_tail_return(func: &LowerFunc) -> Option<Vec<ValueId>> {
     let returns_value = !func.ret_tys.is_empty();
     if func.body.is_empty() {
         return (!returns_value).then_some(Vec::new());
@@ -378,6 +379,120 @@ struct CallerCtx<'a> {
     size: usize,
     depth: usize,
     loop_depth: usize,
+}
+
+pub(crate) struct InlineTarget<'a> {
+    pub(crate) frame: VarFrame<'a>,
+    pub(crate) value_types: &'a mut Vec<ScalarType>,
+    pub(crate) size: &'a mut usize,
+    pub(crate) out: &'a mut Vec<Stmt>,
+}
+
+impl InlineTarget<'_> {
+    pub(crate) fn emit_inlined_body(
+        &mut self,
+        callee: &LowerFunc,
+        callee_size: usize,
+        single_ret: Option<Vec<ValueId>>,
+        scalar_binds: Vec<(LocalId, ValueId)>,
+        arr_map: &[ArrayRef],
+        ret_dsts: &[ValueId],
+    ) {
+        let mut local_map = Vec::with_capacity(callee.local_types.len());
+        for &ty in &callee.local_types {
+            local_map.push(self.frame.mint(ty));
+        }
+
+        let Some(ret_vals) = single_ret else {
+            let mut val_map = Vec::with_capacity(callee.value_types.len());
+            for &ty in &callee.value_types {
+                let id = ValueId::from_index(self.value_types.len());
+                self.value_types.push(ty);
+                val_map.push(id);
+            }
+            let mut ret_vars = Vec::with_capacity(callee.ret_tys.len());
+            for &ty in &callee.ret_tys {
+                ret_vars.push(self.frame.mint(ty));
+            }
+            for (lid, arg_val) in scalar_binds {
+                self.out
+                    .push(Stmt::StoreVar(local_map[lid.index()], arg_val));
+            }
+            let remap = Remap {
+                val_map: &val_map,
+                local_map: &local_map,
+                arr_map,
+            };
+            let before = self.out.len();
+            remap.stmts_with_ret(&callee.body, &ret_vars, self.out);
+            for (&dst, &rv) in ret_dsts.iter().zip(&ret_vars) {
+                self.out.push(Stmt::Def(dst, Op::LoadVar(rv)));
+            }
+            *self.size += stmt_count(&self.out[before..]);
+            return;
+        };
+
+        // Map the first return occurrence of each callee ValueId directly to its
+        // caller destination only when the types match exactly; any duplicate
+        // occurrence or widening return (e.g. `to_i64(expr_of_i32)`) is copied
+        // through a fresh temp var of the callee's exact type so callee ops keep
+        // exact operand/result types and `LoadVar` widens cleanly into `dst`.
+        let mut direct_alias: BTreeMap<ValueId, ValueId> = BTreeMap::new();
+        let mut ret_copies: Vec<(ValueId, ValueId)> = Vec::new();
+        for (&ret_v, &dst) in ret_vals.iter().zip(ret_dsts.iter()) {
+            let same_ty = callee.value_types[ret_v.index()] == self.value_types[dst.index()];
+            if same_ty && !direct_alias.contains_key(&ret_v) {
+                direct_alias.insert(ret_v, dst);
+            } else {
+                ret_copies.push((dst, ret_v));
+            }
+        }
+
+        let mut val_map = Vec::with_capacity(callee.value_types.len());
+        for (idx, &ty) in callee.value_types.iter().enumerate() {
+            let vid = ValueId::from_index(idx);
+            if let Some(&dst) = direct_alias.get(&vid) {
+                val_map.push(dst);
+                continue;
+            }
+            let id = ValueId::from_index(self.value_types.len());
+            self.value_types.push(ty);
+            val_map.push(id);
+        }
+
+        for (lid, arg_val) in scalar_binds {
+            self.out
+                .push(Stmt::StoreVar(local_map[lid.index()], arg_val));
+        }
+
+        let remap = Remap {
+            val_map: &val_map,
+            local_map: &local_map,
+            arr_map,
+        };
+        let body_slice = match callee.body.last() {
+            Some(Stmt::Return(_)) => &callee.body[..callee.body.len() - 1],
+            _ => &callee.body[..],
+        };
+        remap.stmts(body_slice, self.out);
+
+        let mut copy_temps: BTreeMap<ValueId, Var> = BTreeMap::new();
+        let mut extra_stmts = 0usize;
+        for (copy_dst, orig_val) in ret_copies {
+            let tmp = *copy_temps.entry(orig_val).or_insert_with(|| {
+                let src_val = val_map[orig_val.index()];
+                let ty = callee.value_types[orig_val.index()];
+                let var = self.frame.mint(ty);
+                self.out.push(Stmt::StoreVar(var, src_val));
+                extra_stmts += 1;
+                var
+            });
+            self.out.push(Stmt::Def(copy_dst, Op::LoadVar(tmp)));
+            extra_stmts += 1;
+        }
+
+        *self.size += callee_size + extra_stmts;
+    }
 }
 
 fn try_inline_call(
@@ -450,100 +565,20 @@ fn try_inline_call(
         None => return false,
     };
 
-    let mut local_map = Vec::with_capacity(callee.local_types.len());
-    for &ty in &callee.local_types {
-        let id = LocalId::from_index(caller.local_types.len());
-        caller.local_types.push(ty);
-        local_map.push(id);
-    }
-
-    let Some(ret_vals) = single_ret else {
-        let mut val_map = Vec::with_capacity(callee.value_types.len());
-        for &ty in &callee.value_types {
-            let id = ValueId::from_index(caller.value_types.len());
-            caller.value_types.push(ty);
-            val_map.push(id);
-        }
-        let mut ret_vars = Vec::with_capacity(callee.ret_tys.len());
-        for &ty in &callee.ret_tys {
-            let id = LocalId::from_index(caller.local_types.len());
-            caller.local_types.push(ty);
-            ret_vars.push(id);
-        }
-        for (lid, arg_val) in scalar_binds {
-            out.push(Stmt::StoreVar(Var::Local(local_map[lid.index()]), arg_val));
-        }
-        let remap = Remap {
-            val_map: &val_map,
-            local_map: &local_map,
-            arr_map: &arr_map,
-        };
-        let before = out.len();
-        remap.stmts_with_ret(&callee.body, &ret_vars, out);
-        for (&dst, &rv) in ret_dsts.iter().zip(&ret_vars) {
-            out.push(Stmt::Def(dst, Op::LoadVar(Var::Local(rv))));
-        }
-        caller.size += stmt_count(&out[before..]);
-        return true;
+    let mut target = InlineTarget {
+        frame: VarFrame::Local(&mut caller.local_types),
+        value_types: &mut caller.value_types,
+        size: &mut caller.size,
+        out,
     };
-
-    // Map the first return occurrence of each callee ValueId directly to its
-    // caller destination; any duplicate ValueId in `ret_vals` (e.g. `Pair { a: x, b: x }`)
-    // is copied through a fresh temp local to preserve SSA single-def.
-    let mut direct_alias: BTreeMap<ValueId, ValueId> = BTreeMap::new();
-    let mut dup_copies: Vec<(ValueId, ValueId)> = Vec::new();
-    for (&ret_v, &dst) in ret_vals.iter().zip(ret_dsts.iter()) {
-        if direct_alias.contains_key(&ret_v) {
-            dup_copies.push((dst, ret_v));
-        } else {
-            direct_alias.insert(ret_v, dst);
-        }
-    }
-
-    let mut val_map = Vec::with_capacity(callee.value_types.len());
-    for (idx, &ty) in callee.value_types.iter().enumerate() {
-        let vid = ValueId::from_index(idx);
-        if let Some(&dst) = direct_alias.get(&vid) {
-            val_map.push(dst);
-            continue;
-        }
-        let id = ValueId::from_index(caller.value_types.len());
-        caller.value_types.push(ty);
-        val_map.push(id);
-    }
-
-    for (lid, arg_val) in scalar_binds {
-        out.push(Stmt::StoreVar(Var::Local(local_map[lid.index()]), arg_val));
-    }
-
-    let remap = Remap {
-        val_map: &val_map,
-        local_map: &local_map,
-        arr_map: &arr_map,
-    };
-    let body_slice = match callee.body.last() {
-        Some(Stmt::Return(_)) => &callee.body[..callee.body.len() - 1],
-        _ => &callee.body[..],
-    };
-    remap.stmts(body_slice, out);
-
-    let mut dup_temps: BTreeMap<ValueId, LocalId> = BTreeMap::new();
-    let mut extra_stmts = 0usize;
-    for (dup_dst, orig_val) in dup_copies {
-        let tmp = *dup_temps.entry(orig_val).or_insert_with(|| {
-            let src_val = val_map[orig_val.index()];
-            let ty = callee.value_types[orig_val.index()];
-            let id = LocalId::from_index(caller.local_types.len());
-            caller.local_types.push(ty);
-            out.push(Stmt::StoreVar(Var::Local(id), src_val));
-            extra_stmts += 1;
-            id
-        });
-        out.push(Stmt::Def(dup_dst, Op::LoadVar(Var::Local(tmp))));
-        extra_stmts += 1;
-    }
-
-    caller.size += callee_size + extra_stmts;
+    target.emit_inlined_body(
+        callee,
+        callee_size,
+        single_ret,
+        scalar_binds,
+        &arr_map,
+        ret_dsts,
+    );
     true
 }
 
@@ -768,4 +803,6 @@ pub(crate) fn inline_small_funcs(program: &mut LowerProgram) {
         func.value_types = value_types;
         func.body = new_body;
     }
+
+    crate::inline_main::inline_main_const_builders(program, &can_inline_callee);
 }

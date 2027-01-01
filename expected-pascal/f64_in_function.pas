@@ -14,23 +14,20 @@ var
   t3: Int64;
   t4: Int64;
   t5: Int64;
-  t6: Int64;
-  t7: Int64;
-  t8: Int64;
-  t9: Int64;
 begin
   Enter_call(1000, 'kava: call stack too deep'#10, 1);
   t0 := Int64($3FF0000000000000);
   l0 := t0;
-  l1 := t0;
-  t3 := Int64($4000000000000000);
-  t4 := Divide_f64(t0, t3);
+  t1 := Int64($3FF0000000000000);
+  l1 := t1;
+  t2 := Int64($3FE0000000000000);
+  l1 := t2;
+  t3 := Int64($3FE0000000000000);
+  Print_f64_newline(t3);
+  t4 := Int64($3FD0000000000000);
   l1 := t4;
-  Print_f64_newline(t4);
-  t7 := Int64($4000000000000000);
-  t8 := Divide_f64(t4, t7);
-  l1 := t8;
-  Print_f64_newline(t8);
+  t5 := Int64($3FD0000000000000);
+  Print_f64_newline(t5);
   Leave_call;
 end;
 

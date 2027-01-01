@@ -432,22 +432,227 @@ fn drop_dead_pure_defs(stmts: &mut Vec<Stmt>, used: &PrimaryMap<ValueId, bool>) 
     });
 }
 
-fn prune_block_dead_pure_defs(stmts: &mut Vec<Stmt>, value_count: usize) {
-    if value_count == 0 {
+fn collect_defined_values(stmts: &[Stmt], live: &mut PrimaryMap<ValueId, bool>) {
+    visit_stmts(stmts, &mut |stmt| match stmt {
+        Stmt::Def(v, _) => *live.get_mut(*v) = true,
+        Stmt::IfElse { dst, .. } => *live.get_mut(*dst) = true,
+        Stmt::CallMulti { dsts, .. } => {
+            for &d in dsts {
+                *live.get_mut(d) = true;
+            }
+        }
+        Stmt::InitArray { .. }
+        | Stmt::ArraySet { .. }
+        | Stmt::ArrayPush { .. }
+        | Stmt::ArrayPop { .. }
+        | Stmt::ArrayClear { .. }
+        | Stmt::IfStmt { .. }
+        | Stmt::While { .. }
+        | Stmt::Expect { .. }
+        | Stmt::StoreVar(_, _)
+        | Stmt::Return(_)
+        | Stmt::Break
+        | Stmt::Continue
+        | Stmt::CallVoid { .. }
+        | Stmt::Print { .. }
+        | Stmt::Line { .. }
+        | Stmt::Background { .. }
+        | Stmt::Stroke { .. }
+        | Stmt::Fill { .. }
+        | Stmt::Circle { .. }
+        | Stmt::Polygon { .. }
+        | Stmt::Frame { .. } => {}
+    });
+}
+
+fn map_val(v: &mut ValueId, remap: &PrimaryMap<ValueId, Option<ValueId>>) {
+    if let Some(new_v) = *remap.get(*v) {
+        *v = new_v;
+    } else {
+        unreachable!("live value targets pruned ValueId");
+    }
+}
+
+fn remap_args(args: &mut [LowerArg], remap: &PrimaryMap<ValueId, Option<ValueId>>) {
+    for arg in args {
+        match arg {
+            LowerArg::Scalar(v) | LowerArg::ArrayHandle(v) => map_val(v, remap),
+        }
+    }
+}
+
+fn remap_cond(cond: &mut Cond, remap: &PrimaryMap<ValueId, Option<ValueId>>) {
+    match cond {
+        Cond::Compare { left, right, .. } | Cond::StringEq { left, right, .. } => {
+            map_val(left, remap);
+            map_val(right, remap);
+        }
+    }
+}
+
+fn remap_value_ids(stmts: &mut [Stmt], remap: &PrimaryMap<ValueId, Option<ValueId>>) {
+    for stmt in stmts {
+        match stmt {
+            Stmt::Def(v, op) => {
+                map_val(v, remap);
+                match op {
+                    Op::ConstBits(_)
+                    | Op::ConstString(_)
+                    | Op::LoadVar(_)
+                    | Op::ArrayLen(_)
+                    | Op::ArrayHandle(_) => {}
+                    Op::StringConcat { left, right }
+                    | Op::Binary { left, right, .. }
+                    | Op::F64Binary { left, right, .. } => {
+                        map_val(left, remap);
+                        map_val(right, remap);
+                    }
+                    Op::StringLen(x)
+                    | Op::ToString { value: x, .. }
+                    | Op::F64Negate(x)
+                    | Op::Sqrt(x)
+                    | Op::ToF64 { value: x, .. }
+                    | Op::RoundToI64 { value: x, .. }
+                    | Op::ArrayGet { index: x, .. } => map_val(x, remap),
+                    Op::Call { args, .. } => remap_args(args, remap),
+                }
+            }
+            Stmt::InitArray { elements, .. } => {
+                for e in elements {
+                    map_val(e, remap);
+                }
+            }
+            Stmt::ArraySet { index, value, .. } => {
+                map_val(index, remap);
+                map_val(value, remap);
+            }
+            Stmt::ArrayPush { value, .. }
+            | Stmt::StoreVar(_, value)
+            | Stmt::Print { value, .. } => map_val(value, remap),
+            Stmt::IfElse {
+                cond,
+                then_stmts,
+                then_result,
+                else_stmts,
+                else_result,
+                dst,
+            } => {
+                remap_cond(cond, remap);
+                remap_value_ids(then_stmts, remap);
+                map_val(then_result, remap);
+                remap_value_ids(else_stmts, remap);
+                map_val(else_result, remap);
+                map_val(dst, remap);
+            }
+            Stmt::IfStmt {
+                cond,
+                then_stmts,
+                else_stmts,
+            } => {
+                remap_cond(cond, remap);
+                remap_value_ids(then_stmts, remap);
+                remap_value_ids(else_stmts, remap);
+            }
+            Stmt::While {
+                cond_stmts,
+                cond,
+                body,
+                ..
+            } => {
+                remap_value_ids(cond_stmts, remap);
+                remap_cond(cond, remap);
+                remap_value_ids(body, remap);
+            }
+            Stmt::Expect { left, right, .. } => {
+                map_val(left, remap);
+                map_val(right, remap);
+            }
+            Stmt::Return(vals) => {
+                for v in vals {
+                    map_val(v, remap);
+                }
+            }
+            Stmt::CallVoid { args, .. } => remap_args(args, remap),
+            Stmt::CallMulti { dsts, args, .. } => {
+                for d in dsts {
+                    map_val(d, remap);
+                }
+                remap_args(args, remap);
+            }
+            Stmt::Line { x1, y1, x2, y2 } => {
+                map_val(x1, remap);
+                map_val(y1, remap);
+                map_val(x2, remap);
+                map_val(y2, remap);
+            }
+            Stmt::Background { color } | Stmt::Fill { color } => map_val(color, remap),
+            Stmt::Stroke { color, width } => {
+                map_val(color, remap);
+                map_val(width, remap);
+            }
+            Stmt::Circle { cx, cy, r } => {
+                map_val(cx, remap);
+                map_val(cy, remap);
+                map_val(r, remap);
+            }
+            Stmt::Frame { ms } => map_val(ms, remap),
+            Stmt::ArrayPop { .. }
+            | Stmt::ArrayClear { .. }
+            | Stmt::Break
+            | Stmt::Continue
+            | Stmt::Polygon { .. } => {}
+        }
+    }
+}
+
+fn compact_value_ids(stmts: &mut [Stmt], value_types: &mut Vec<ScalarType>) {
+    if value_types.is_empty() {
+        return;
+    }
+    let mut live: PrimaryMap<ValueId, bool> = PrimaryMap::new();
+    for _ in value_types.iter() {
+        live.push(false);
+    }
+    collect_defined_values(stmts, &mut live);
+    collect_used_values(stmts, &mut live);
+
+    let mut remap: PrimaryMap<ValueId, Option<ValueId>> = PrimaryMap::new();
+    let mut new_types: Vec<ScalarType> = Vec::new();
+    let mut all_live = true;
+    for (&ty, (_, &keep)) in value_types.iter().zip(live.iter()) {
+        if keep {
+            remap.push(Some(ValueId::from_index(new_types.len())));
+            new_types.push(ty);
+        } else {
+            remap.push(None);
+            all_live = false;
+        }
+    }
+    if all_live {
+        return;
+    }
+    remap_value_ids(stmts, &remap);
+    *value_types = new_types;
+}
+
+fn prune_block_dead_pure_defs(stmts: &mut Vec<Stmt>, value_types: &mut Vec<ScalarType>) {
+    if value_types.is_empty() {
         return;
     }
     let mut used: PrimaryMap<ValueId, bool> = PrimaryMap::new();
-    for _ in 0..value_count {
+    for _ in 0..value_types.len() {
         used.push(false);
     }
     collect_used_values(stmts, &mut used);
     drop_dead_pure_defs(stmts, &used);
+    compact_value_ids(stmts, value_types);
 }
 
 /// Removes functions unreachable from `main` (e.g. after inlining), drops
 /// unread globals (e.g. after `fold_const_globals`) together with their
-/// dead `StoreVar`s, and drops now-unused pure `Def`s (`ConstBits`,
-/// `ConstString`, `LoadVar`, `ArrayHandle`, `ArrayLen`).
+/// dead `StoreVar`s, drops now-unused pure `Def`s (`ConstBits`, `ConstString`,
+/// `LoadVar`, `ArrayHandle`, `ArrayLen`), and compacts surviving `ValueId`s so
+/// backends do not allocate dead temp locals/slots.
 pub(crate) fn prune_dead(
     program: &mut LowerProgram,
     func_array_param_slots: &mut Vec<Vec<Vec<ArrayParamId>>>,
@@ -455,9 +660,9 @@ pub(crate) fn prune_dead(
     prune_dead_funcs(program, func_array_param_slots);
     prune_dead_globals(program);
     for func in &mut program.funcs {
-        prune_block_dead_pure_defs(&mut func.body, func.value_types.len());
+        prune_block_dead_pure_defs(&mut func.body, &mut func.value_types);
     }
-    prune_block_dead_pure_defs(&mut program.stmts, program.main_value_types.len());
+    prune_block_dead_pure_defs(&mut program.stmts, &mut program.main_value_types);
 }
 
 #[cfg(test)]
@@ -535,7 +740,8 @@ mod tests {
         assert!(param_slots[0].is_empty());
         assert_eq!(prog.global_types, vec![i64_ty]);
         // `g_live` remapped to GlobalId(0), `f_live` remapped to FuncId(0),
-        // `v0`, `v3`, `v4` dead pure defs dropped.
+        // `v0`, `v3`, `v4` dead pure defs dropped and surviving ValueIds compacted to 0..2.
+        assert_eq!(prog.main_value_types, vec![i64_ty; 2]);
         assert_eq!(
             prog.funcs[0].body[0],
             Stmt::Def(v0, Op::LoadVar(Var::Global(GlobalId::from_index(0))))
@@ -543,10 +749,10 @@ mod tests {
         assert_eq!(
             prog.stmts,
             vec![
-                Stmt::Def(v1, Op::ConstBits(222)),
-                Stmt::StoreVar(Var::Global(GlobalId::from_index(0)), v1),
+                Stmt::Def(v0, Op::ConstBits(222)),
+                Stmt::StoreVar(Var::Global(GlobalId::from_index(0)), v0),
                 Stmt::Def(
-                    v2,
+                    v1,
                     Op::Call {
                         func: FuncId::from_index(0),
                         args: vec![],
@@ -554,7 +760,7 @@ mod tests {
                 ),
                 Stmt::Print {
                     fmt: crate::ValueFmt::Scalar(i64_ty),
-                    value: v2,
+                    value: v1,
                     newline: true,
                 },
             ]

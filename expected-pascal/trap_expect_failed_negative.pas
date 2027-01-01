@@ -3,27 +3,18 @@ program kava_program;
 uses kava_runtime;
 
 var
-  g0: Int64;
-var
   t0: Int64;
   t1: Int64;
-  t2: Int64;
-  t3: Int64;
-  t4: Int64;
-  t5: Int64;
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
+  t0 := Int64($FFFFFFFFFFFFFFFF);
   t1 := Int64($0000000000000000);
-  t2 := Int64($0000000000000001);
-  t3 := Int64($FFFFFFFFFFFFFFFF);
-  g0 := t3;
-  t5 := Int64($0000000000000000);
-  if not (Greater_signed(t3, t5)) then begin
+  if not (Greater_signed(t0, t1)) then begin
     Diagnostic_text('kava: expect failed (line 3, column 1): got ');
-    Diagnostic_signed(t3);
+    Diagnostic_signed(t0);
     Diagnostic_text(', expected > ');
-    Diagnostic_signed(t5);
+    Diagnostic_signed(t1);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;

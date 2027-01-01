@@ -185,11 +185,6 @@ fn is_zero_int_literal(expr: &parse::Expr) -> bool {
     }
 }
 
-fn is_small_f64(bits: u64) -> bool {
-    let v = f64::from_bits(bits).abs();
-    v == 0.0 || v == 1.0 || v == 2.0
-}
-
 pub(crate) fn check_val(
     expr: &parse::Expr,
     expected: ValueType,
@@ -229,15 +224,10 @@ fn check_val_ctx(
             }
         },
         parse::Expr::F64(lit, at) => match expected {
-            ValueType::Scalar(ScalarType::F64) => {
-                if in_op && !is_small_f64(lit.bits()) {
-                    return Err(Refusal::BareLiteralInOp { at: *at });
-                }
-                Ok(ScalarExpr::Literal {
-                    ty: ScalarType::F64,
-                    bits: lit.bits(),
-                })
-            }
+            ValueType::Scalar(ScalarType::F64) => Ok(ScalarExpr::Literal {
+                ty: ScalarType::F64,
+                bits: lit.bits(),
+            }),
             ValueType::Scalar(ScalarType::Int(_)) => Err(Refusal::F64WhereInteger { at: *at }),
             ValueType::Enum(_) | ValueType::Record(_) | ValueType::String => {
                 Err(Refusal::TypeMismatch {
@@ -266,10 +256,7 @@ fn check_val_ctx(
             }),
             ValueType::String => Err(Refusal::StringArithmetic { at: *at }),
             ValueType::Scalar(ScalarType::F64) => {
-                if let parse::Expr::F64(lit, lit_at) = inner.as_ref() {
-                    if in_op && !is_small_f64(lit.bits()) {
-                        return Err(Refusal::BareLiteralInOp { at: *lit_at });
-                    }
+                if let parse::Expr::F64(lit, _) = inner.as_ref() {
                     Ok(ScalarExpr::Literal {
                         ty: ScalarType::F64,
                         bits: lit.bits() ^ (1u64 << 63),

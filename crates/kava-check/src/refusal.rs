@@ -299,7 +299,7 @@ impl Refusal {
                 at.line, at.column
             ),
             Refusal::BareLiteralInOp { at } => format!(
-                "kava: refused: inside an operation only 0, 1, 2 (or 0.0, 1.0, 2.0) may stand bare; name this number with a const (line {}, column {})\n",
+                "kava: refused: inside an integer operation only 0, 1, 2 may stand bare; name this number with a const (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::ZeroDivisor { at } => format!(

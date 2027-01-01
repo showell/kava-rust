@@ -1,0 +1,38 @@
+// Exercises f64 bare literals in ops and compile-time baking of derived
+// constants and multi-scale actor/prop record builders across all 4 backends.
+record Rig {
+    torso_hw: f64,
+    torso_hh: f64,
+    leg_len: f64,
+    eye_r: f64,
+    label: string,
+}
+
+function scale_rig(s: f64, label: string): Rig {
+    const leg_total: f64 = (27.0 + 26.0) * s;
+    return Rig {
+        torso_hw: 16.0 * s,
+        torso_hh: 23.0 * s,
+        leg_len: leg_total,
+        eye_r: 4.2 * s,
+        label: label,
+    };
+}
+
+const HERO: Rig = scale_rig(0.0112, "hero");
+const MINI: Rig = scale_rig(0.0084, "mini");
+const RATIO: f64 = HERO.torso_hw / MINI.torso_hw;
+const DIAG: f64 = sqrt(3.0 * 3.0 + 4.0 * 4.0);
+const COUNT: i64 = round_to_i64(DIAG * 2.5);
+
+function summarize(r: Rig): f64 {
+    return (r.torso_hw + r.torso_hh) * 0.5 + r.leg_len + r.eye_r;
+}
+
+print_line(HERO.label);
+print_line(summarize(HERO));
+print_line(MINI.label);
+print_line(summarize(MINI));
+print_line(RATIO);
+print_line(DIAG);
+print_line(COUNT);

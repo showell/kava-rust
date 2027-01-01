@@ -13,26 +13,19 @@ var
   t5: Int64;
   t6: Int64;
   t7: Int64;
-  t8: Int64;
-  t9: Int64;
-  t10: Int64;
-  t11: Int64;
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
+  t0 := Int64($0000000000000000);
   t1 := Int64($0000000000000000);
-  t2 := Int64($0000000000000000);
-  t3 := Divide_f64(t1, t2);
-  g0 := t3;
+  t2 := Divide_f64(t0, t1);
+  g0 := t2;
+  t3 := Int64($8000000000000000);
+  Print_f64_newline(t3);
   t4 := Int64($0000000000000000);
-  t5 := Negate_f64(t4);
-  Print_f64_newline(t5);
-  t6 := Int64($0000000000000000);
-  t7 := Negate_f64(t6);
-  t8 := Negate_f64(t7);
-  Print_f64_newline(t8);
-  t10 := Negate_f64(t3);
-  Print_f64_newline(t10);
-  t11 := Int64($8000000000000000);
-  Print_f64_newline(t11);
+  Print_f64_newline(t4);
+  t6 := Negate_f64(t2);
+  Print_f64_newline(t6);
+  t7 := Int64($8000000000000000);
+  Print_f64_newline(t7);
 end.

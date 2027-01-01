@@ -42,18 +42,13 @@ var
   t1: Int64;
   t2: Int64;
   t3: Int64;
-  t4: Int64;
-  t5: Int64;
-  t6: Int64;
 begin
   Size_array_table(1, 67108864);
   Size_f64_limbs(200);
-  t1 := Int64($0000000000000001);
-  t2 := Int64($0000000000000002);
-  Make_array(0, 8, [t1, t2], 'kava: out of memory'#10, 1);
-  t3 := Int64($0000000000000000);
-  t4 := Int64($0000000000000000);
-  t5 := Int64($0000000000000001);
-  t6 := Int64($FFFFFFFFFFFFFFFF);
-  f0(t3, t6);
+  t0 := Int64($0000000000000001);
+  t1 := Int64($0000000000000002);
+  Make_array(0, 8, [t0, t1], 'kava: out of memory'#10, 1);
+  t2 := Int64($0000000000000000);
+  t3 := Int64($FFFFFFFFFFFFFFFF);
+  f0(t2, t3);
 end.

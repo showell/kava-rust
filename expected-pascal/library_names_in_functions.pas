@@ -6,8 +6,7 @@ var
   g0: Int64;
 function f0(l0: Int64; l1: Int64; l2: Int64): Int64; forward;
 function f1(l0: Int64): Int64; forward;
-function f2(l0: Int64): Int64; forward;
-function f3(l0: Int64; l1: Int64): Int64; forward;
+function f2(l0: Int64; l1: Int64): Int64; forward;
 
 function f0(l0: Int64; l1: Int64; l2: Int64): Int64;
 var
@@ -723,6 +722,7 @@ begin
   l18 := t90;
   t93 := Subtract_f64(t81, t90);
   l19 := t93;
+  t95 := Int64($0000000000000000);
   t97 := Int64($0000000000000004);
   t98 := Remainder_signed(t68, t97, 'kava: division by zero'#10, 1);
   t99 := Int64($0000000000000004);
@@ -775,26 +775,7 @@ begin
   Exit;
 end;
 
-function f2(l0: Int64): Int64;
-var
-  t0: Int64;
-  t1: Int64;
-  t2: Int64;
-  t3: Int64;
-  t4: Int64;
-begin
-  Enter_call(1000, 'kava: call stack too deep'#10, 1);
-  t0 := Int64($400921FB54442D18);
-  t1 := l0;
-  t2 := Multiply_f64(t0, t1);
-  t3 := l0;
-  t4 := Multiply_f64(t2, t3);
-  Leave_call;
-  Result := t4;
-  Exit;
-end;
-
-function f3(l0: Int64; l1: Int64): Int64;
+function f2(l0: Int64; l1: Int64): Int64;
 var
   t0: Int64;
   t1: Int64;
@@ -819,47 +800,17 @@ var
   t4: Int64;
   t5: Int64;
   t6: Int64;
-  t7: Int64;
-  t8: Int64;
-  t9: Int64;
-  t10: Int64;
-  t11: Int64;
-  t12: Int64;
-  t13: Int64;
-  t14: Int64;
-  t15: Int64;
-  t16: Int64;
-  t17: Int64;
-  t18: Int64;
-  t19: Int64;
-  t20: Int64;
-  t21: Int64;
-  t22: Int64;
-  t23: Int64;
-  t24: Int64;
-  t25: Int64;
-  t26: Int64;
-  t27: Int64;
-  t28: Int64;
-  t29: Int64;
-  t30: Int64;
-  t31: Int64;
-  t32: Int64;
-  t33: Int64;
-  t34: Int64;
-  t35: Int64;
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
-  t5 := Int64($0000000000000000);
-  t6 := Int64($0000000000000000);
-  t7 := Divide_f64(t5, t6);
-  g0 := t7;
-  t31 := Int64($4000000000000000);
-  t32 := f2(t31);
-  Print_f64_newline(t32);
-  t33 := Int64($3FE0000000000000);
-  t34 := Int64($4024000000000000);
-  t35 := f3(t33, t34);
-  Print_f64_newline(t35);
+  t0 := Int64($0000000000000000);
+  t1 := Int64($0000000000000000);
+  t2 := Divide_f64(t0, t1);
+  g0 := t2;
+  t3 := Int64($402921FB54442D18);
+  Print_f64_newline(t3);
+  t4 := Int64($3FE0000000000000);
+  t5 := Int64($4024000000000000);
+  t6 := f2(t4, t5);
+  Print_f64_newline(t6);
 end.

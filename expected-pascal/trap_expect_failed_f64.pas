@@ -7,27 +7,21 @@ var
   t1: Int64;
   t2: Int64;
   t3: Int64;
-  t4: Int64;
-  t5: Int64;
-  t6: Int64;
-  t7: Int64;
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
-  t2 := Int64($3FC999999999999A);
-  Print_f64_newline(t2);
-  t3 := Int64($3FB999999999999A);
-  t4 := Int64($3FC999999999999A);
-  t5 := Add_f64(t3, t4);
-  t6 := Int64($3FD3333333333333);
-  if not (Equal_f64(t5, t6)) then begin
+  t0 := Int64($3FC999999999999A);
+  Print_f64_newline(t0);
+  t1 := Int64($3FD3333333333334);
+  t2 := Int64($3FD3333333333333);
+  if not (Equal_f64(t1, t2)) then begin
     Diagnostic_text('kava: expect failed (line 6, column 1): got ');
-    Diagnostic_f64(t5);
+    Diagnostic_f64(t1);
     Diagnostic_text(', expected == ');
-    Diagnostic_f64(t6);
+    Diagnostic_f64(t2);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t7 := Int64($3FB999999999999A);
-  Print_f64_newline(t7);
+  t3 := Int64($3FB999999999999A);
+  Print_f64_newline(t3);
 end.

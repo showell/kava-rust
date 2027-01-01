@@ -69,7 +69,6 @@ var
   t21: Int64;
   t22: Int64;
   t23: Int64;
-  t24: Int64;
 begin
   Enter_call(1000, 'kava: call stack too deep'#10, 1);
   t0 := Int64($0000000000000000);
@@ -82,26 +81,26 @@ begin
     t3 := l2;
     if not (Less_signed(t3, t2)) then Break;
     t5 := l1;
-    t7 := l2;
-    t8 := Int64($0000000000000001);
-    t9 := Subtract_i64(t7, t8, 'kava: i64 overflow'#10, 1);
-    l4 := t9;
-    t17 := Int64($0000000000000001);
-    t18 := Add_i64(t9, t17, 'kava: i64 overflow'#10, 1);
-    t19 := Index(a0, t18, 'kava: index out of bounds'#10, 1);
-    t21 := Index(a0, t9, 'kava: index out of bounds'#10, 1);
-    t22 := Subtract_i64(t19, t21, 'kava: i64 overflow'#10, 1);
-    l5 := t22;
-    t10 := Multiply_i64(t22, t22, 'kava: i64 overflow'#10, 1);
-    t11 := Add_i64(t5, t10, 'kava: i64 overflow'#10, 1);
-    l1 := t11;
-    t12 := l2;
-    t13 := Int64($0000000000000001);
-    t14 := Add_i64(t12, t13, 'kava: i64 overflow'#10, 1);
-    l2 := t14;
+    t6 := l2;
+    t7 := Int64($0000000000000001);
+    t8 := Subtract_i64(t6, t7, 'kava: i64 overflow'#10, 1);
+    l4 := t8;
+    t16 := Int64($0000000000000001);
+    t17 := Add_i64(t8, t16, 'kava: i64 overflow'#10, 1);
+    t18 := Index(a0, t17, 'kava: index out of bounds'#10, 1);
+    t20 := Index(a0, t8, 'kava: index out of bounds'#10, 1);
+    t21 := Subtract_i64(t18, t20, 'kava: i64 overflow'#10, 1);
+    l5 := t21;
+    t9 := Multiply_i64(t21, t21, 'kava: i64 overflow'#10, 1);
+    t10 := Add_i64(t5, t9, 'kava: i64 overflow'#10, 1);
+    l1 := t10;
+    t11 := l2;
+    t12 := Int64($0000000000000001);
+    t13 := Add_i64(t11, t12, 'kava: i64 overflow'#10, 1);
+    l2 := t13;
   end;
-  t15 := l1;
-  Print_signed_newline(t15);
+  t14 := l1;
+  Print_signed_newline(t14);
   Leave_call;
 end;
 
@@ -128,7 +127,6 @@ var
   t19: Int64;
   t20: Int64;
   t21: Int64;
-  t22: Int64;
 begin
   Size_array_table(1, 67108864);
   Size_f64_limbs(200);
@@ -138,31 +136,31 @@ begin
   t3 := Int64($0000000000000009);
   t4 := Int64($0000000000000010);
   Make_array(0, 8, [t0, t1, t2, t3, t4], 'kava: out of memory'#10, 1);
-  t6 := Int64($0000000000000001);
-  g0 := t6;
-  t7 := Length(Int64($0000000000000000));
-  g2 := t7;
+  t5 := Int64($0000000000000001);
+  g0 := t5;
+  t6 := Length(Int64($0000000000000000));
+  g2 := t6;
   while True do begin
-    t8 := g0;
-    t9 := g2;
-    if not (Less_signed(t8, t9)) then Break;
-    t10 := Int64($0000000000000000);
-    t11 := g0;
-    t12 := Int64($0000000000000001);
-    t13 := Subtract_i64(t11, t12, 'kava: i64 overflow'#10, 1);
-    t14 := f0(t10, t13);
-    g1 := t14;
-    Print_signed_newline(t14);
-    t17 := Int64($0000000000000004);
-    if Greater_signed(t14, t17) then begin
-      t18 := Int64($0000000000000000);
-      t19 := g0;
-      f1(t18, t19);
+    t7 := g0;
+    t8 := g2;
+    if not (Less_signed(t7, t8)) then Break;
+    t9 := Int64($0000000000000000);
+    t10 := g0;
+    t11 := Int64($0000000000000001);
+    t12 := Subtract_i64(t10, t11, 'kava: i64 overflow'#10, 1);
+    t13 := f0(t9, t12);
+    g1 := t13;
+    Print_signed_newline(t13);
+    t16 := Int64($0000000000000004);
+    if Greater_signed(t13, t16) then begin
+      t17 := Int64($0000000000000000);
+      t18 := g0;
+      f1(t17, t18);
     end else begin
     end;
-    t20 := g0;
-    t21 := Int64($0000000000000001);
-    t22 := Add_i64(t20, t21, 'kava: i64 overflow'#10, 1);
-    g0 := t22;
+    t19 := g0;
+    t20 := Int64($0000000000000001);
+    t21 := Add_i64(t19, t20, 'kava: i64 overflow'#10, 1);
+    g0 := t21;
   end;
 end.
