@@ -61,9 +61,6 @@ const CAM_YAW_RATE: i64 = 3;
 const CAM_TILT_RATE: i64 = 4;
 const CAM_FOV_RATE: i64 = 5;
 
-function clamp(v: f64, lo: f64, hi: f64): f64 {
-  return max(lo, min(hi, v));
-}
 
 function approach(v: f64, target: f64, step: f64): f64 {
   if (v < target) {

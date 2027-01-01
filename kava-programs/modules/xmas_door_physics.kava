@@ -8,8 +8,8 @@ import xmas_math { clamp, sign_f64, wrap_angle, approach };
 space Floor(x, z);
 
 const DT: f64 = 1.0 / 30.0;
-const DRAG: f64 = 0.6;
-const HINGE: f64 = 1.5;
+const _DRAG: f64 = 0.6;
+const _HINGE: f64 = 1.5;
 
 // Front door placement (house/front_door.mjs + world/plan.mjs)
 const DOOR_WIDTH: f64 = 1.0;
@@ -19,36 +19,36 @@ const KNOB_Y: f64 = 0.94;
 const STOP_RADIANS: f64 = (95.0 * PI) / 180.0;
 const DOOR_HINGE: Point2<Floor> = Point2<Floor> { x: 10.7, z: 16.0 };
 const SPOT_AT_DOOR: Point2<Floor> = Point2<Floor> { x: 11.65, z: 16.88 };
-const SPOT_OUT_STEP: Point2<Floor> = Point2<Floor> { x: 11.38, z: 15.80 };
+const _SPOT_OUT_STEP: Point2<Floor> = Point2<Floor> { x: 11.38, z: 15.80 };
 
 // Wife's gait & pose rates (actors/wife.mjs + actors/wife/door_tasks.mjs)
 const STEP_TOP: f64 = 0.9;
-const ACCEL: f64 = 1.4;
-const DECEL: f64 = 2.0;
-const BRAKE_RESERVE: f64 = 0.8;
-const YAW_RATE: f64 = 2.4;
-const YAW_ACCEL: f64 = 8.0;
-const REACH_RATE: f64 = 3.0;
-const LEAN_RATE: f64 = 1.2;
-const TUCK_RATE: f64 = 4.0;
+const _ACCEL: f64 = 1.4;
+const _DECEL: f64 = 2.0;
+const _BRAKE_RESERVE: f64 = 0.8;
+const _YAW_RATE: f64 = 2.4;
+const _YAW_ACCEL: f64 = 8.0;
+const _REACH_RATE: f64 = 3.0;
+const _LEAN_RATE: f64 = 1.2;
+const _TUCK_RATE: f64 = 4.0;
 const ARM_REACH: f64 = 0.95 * 1.1;
-const LEAN_TARGET: f64 = 0.3;
-const LEAN_SECONDS: f64 = 0.8;
-const TUCK_DIST: f64 = 0.6;
-const TUCK_EASE: f64 = 0.25;
+const _LEAN_TARGET: f64 = 0.3;
+const _LEAN_SECONDS: f64 = 0.8;
+const _TUCK_DIST: f64 = 0.6;
+const _TUCK_EASE: f64 = 0.25;
 
 // Flick & shut parameters (scenes/truck_arrival_door.mjs + door_tasks.mjs)
-const RELEASE_ANGLE: f64 = (10.0 * PI) / 180.0;
-const TARGET_OPEN: f64 = 1.35;
-const FLICK_MOST: f64 = 40.0;
-const SHUT_TARGET: f64 = -0.15;
-const SHUT_STIFFNESS: f64 = 5.0;
-const SHUT_DAMPING: f64 = 3.5;
-const SHUT_MOST: f64 = 4.0;
+const _RELEASE_ANGLE: f64 = (10.0 * PI) / 180.0;
+const _TARGET_OPEN: f64 = 1.35;
+const _FLICK_MOST: f64 = 40.0;
+const _SHUT_TARGET: f64 = -0.15;
+const _SHUT_STIFFNESS: f64 = 5.0;
+const _SHUT_DAMPING: f64 = 3.5;
+const _SHUT_MOST: f64 = 4.0;
 
-const STEP_VEC: Vec2<Floor> = SPOT_OUT_STEP - SPOT_AT_DOOR;
-const DOOR_HEADING: f64 = atan2(STEP_VEC.x, STEP_VEC.z);
-const STRAIGHT_OUT_HEADING: f64 = PI;
+const _STEP_VEC: Vec2<Floor> = _SPOT_OUT_STEP - SPOT_AT_DOOR;
+const _DOOR_HEADING: f64 = atan2(_STEP_VEC.x, _STEP_VEC.z);
+const _STRAIGHT_OUT_HEADING: f64 = PI;
 
 record DoorState {
   angle: f64,
@@ -96,7 +96,7 @@ function initial_wife(): WifeState {
     pos: SPOT_AT_DOOR,
     speed: 0.0,
     odometer: 0.0,
-    heading: DOOR_HEADING,
+    heading: _DOOR_HEADING,
     yaw: 0.0,
     reach: 1.0,
     lean: 0.0,
@@ -120,32 +120,32 @@ function is_done(phase: DoorPhase): i64 {
   };
 }
 
-function dir_of(heading: f64): Vec2<Floor> {
+function _dir_of(heading: f64): Vec2<Floor> {
   return Vec2<Floor> { x: sin(heading), z: cos(heading) };
 }
 
-function braking_speed(decel: f64, distance: f64): f64 {
-  return sqrt(2.0 * decel * BRAKE_RESERVE * distance);
+function _braking_speed(decel: f64, distance: f64): f64 {
+  return sqrt(2.0 * decel * _BRAKE_RESERVE * distance);
 }
 
-function nearest_on_segment(p: Point2<Floor>, a: Point2<Floor>, b: Point2<Floor>): Point2<Floor> {
+function _nearest_on_segment(p: Point2<Floor>, a: Point2<Floor>, b: Point2<Floor>): Point2<Floor> {
   const ab: Vec2<Floor> = b - a;
   const denom: f64 = dot(ab, ab);
   const k: f64 = denom > 0.0 ? clamp(dot(p - a, ab) / denom, 0.0, 1.0) : 0.0;
   return a + ab * k;
 }
 
-function from_segment(p: Point2<Floor>, a: Point2<Floor>, b: Point2<Floor>): f64 {
-  return (p - nearest_on_segment(p, a, b)).length;
+function _from_segment(p: Point2<Floor>, a: Point2<Floor>, b: Point2<Floor>): f64 {
+  return (p - _nearest_on_segment(p, a, b)).length;
 }
 
-function tuck_at(pos: Point2<Floor>): f64 {
-  return clamp((TUCK_DIST + TUCK_EASE - abs(pos.z - DOOR_HINGE.z)) / TUCK_EASE, 0.0, 1.0);
+function _tuck_at(pos: Point2<Floor>): f64 {
+  return clamp((_TUCK_DIST + _TUCK_EASE - abs(pos.z - DOOR_HINGE.z)) / _TUCK_EASE, 0.0, 1.0);
 }
 
-function swing_on(omega: f64, push: f64): f64 {
-  const w: f64 = omega * exp(-DRAG * DT) + push * DT;
-  const f: f64 = HINGE * DT;
+function _swing_on(omega: f64, push: f64): f64 {
+  const w: f64 = omega * exp(-_DRAG * DT) + push * DT;
+  const f: f64 = _HINGE * DT;
   if (abs(w) <= f) {
     return 0.0;
   }
@@ -158,10 +158,10 @@ methods DoorState {
   }
 
   function panel_gap(self, p: Point2<Floor>): f64 {
-    return from_segment(p, DOOR_HINGE, self.edge());
+    return _from_segment(p, DOOR_HINGE, self.edge());
   }
 
-  function step(self, push: f64): DoorState {
+  function _step(self, push: f64): DoorState {
     let angle: f64 = self.angle + self.omega * DT;
     let omega: f64 = self.omega;
     let latched: i64 = self.latched_count;
@@ -176,23 +176,23 @@ methods DoorState {
       angle = 0.0;
       omega = max(0.0, omega);
     }
-    omega = swing_on(omega, push);
+    omega = _swing_on(omega, push);
     if (angle == 0.0 and omega < 0.0) {
       omega = 0.0;
     }
     return DoorState { angle: angle, omega: omega, latched_count: latched };
   }
 
-  function guide(self, target: f64): f64 {
+  function _guide(self, target: f64): f64 {
     const raw: f64 = clamp(
-      SHUT_STIFFNESS * (target - self.angle) - SHUT_DAMPING * self.omega,
-      -SHUT_MOST,
-      SHUT_MOST
+      _SHUT_STIFFNESS * (target - self.angle) - _SHUT_DAMPING * self.omega,
+      -_SHUT_MOST,
+      _SHUT_MOST
     );
     if (raw == 0.0) {
       return 0.0;
     }
-    return raw + sign_f64(raw) * HINGE;
+    return raw + sign_f64(raw) * _HINGE;
   }
 }
 
@@ -210,7 +210,7 @@ function coasts_to(angle_in: f64, omega_in: f64): f64 {
     if (angle <= 0.0) {
       return 0.0;
     }
-    omega = swing_on(omega, 0.0);
+    omega = _swing_on(omega, 0.0);
   }
   return angle;
 }
@@ -244,7 +244,7 @@ function speed_to_shut(angle: f64): f64 {
 }
 
 methods WifeState {
-  function step(
+  function _step(
     self,
     want_speed: f64,
     want_heading: f64,
@@ -254,24 +254,24 @@ methods WifeState {
     holding: i64
   ): WifeState {
     const ds: f64 = self.speed * DT;
-    const pos: Point2<Floor> = self.pos + dir_of(self.heading) * ds;
+    const pos: Point2<Floor> = self.pos + _dir_of(self.heading) * ds;
     const heading: f64 = wrap_angle(self.heading + self.yaw * DT);
     const s_want: f64 = want_speed == 0.0 ? 1.0 : sign_f64(want_speed);
     const s_cur: f64 = self.speed == 0.0 ? s_want : sign_f64(self.speed);
-    const rate: f64 = (abs(want_speed) > abs(self.speed) and s_want == s_cur) ? ACCEL : DECEL;
+    const rate: f64 = (abs(want_speed) > abs(self.speed) and s_want == s_cur) ? _ACCEL : _DECEL;
     const speed: f64 = approach(self.speed, want_speed, rate * DT);
     const err: f64 = wrap_angle(want_heading - heading);
-    const want_yaw: f64 = clamp(err / 0.25, -YAW_RATE, YAW_RATE);
-    const yaw: f64 = approach(self.yaw, want_yaw, YAW_ACCEL * DT);
+    const want_yaw: f64 = clamp(err / 0.25, -_YAW_RATE, _YAW_RATE);
+    const yaw: f64 = approach(self.yaw, want_yaw, _YAW_ACCEL * DT);
     return WifeState {
       pos: pos,
       speed: speed,
       odometer: self.odometer + ds,
       heading: heading,
       yaw: yaw,
-      reach: approach(self.reach, want_reach, REACH_RATE * DT),
-      lean: approach(self.lean, want_lean, LEAN_RATE * DT),
-      tuck: approach(self.tuck, want_tuck, TUCK_RATE * DT),
+      reach: approach(self.reach, want_reach, _REACH_RATE * DT),
+      lean: approach(self.lean, want_lean, _LEAN_RATE * DT),
+      tuck: approach(self.tuck, want_tuck, _TUCK_RATE * DT),
       holding_knob: holding,
       lean_elapsed: self.lean_elapsed,
     };
@@ -279,27 +279,27 @@ methods WifeState {
 }
 
 function _step_flick_open(d: DoorState, w: WifeState): StepResult {
-  if (d.angle >= RELEASE_ANGLE) {
+  if (d.angle >= _RELEASE_ANGLE) {
     return StepResult {
-      door: d.step(0.0),
-      wife: w.step(0.0, DOOR_HEADING, 0.0, 0.0, 0.0, 0),
+      door: d._step(0.0),
+      wife: w._step(0.0, _DOOR_HEADING, 0.0, 0.0, 0.0, 0),
       phase: DoorPhase.WaitCoast,
     };
   }
-  const want_w: f64 = speed_to_coast(d.angle, TARGET_OPEN);
-  const push: f64 = w.reach >= 0.95 ? clamp((want_w - d.omega) / DT + HINGE, 0.0, FLICK_MOST) : 0.0;
+  const want_w: f64 = speed_to_coast(d.angle, _TARGET_OPEN);
+  const push: f64 = w.reach >= 0.95 ? clamp((want_w - d.omega) / DT + _HINGE, 0.0, _FLICK_MOST) : 0.0;
   return StepResult {
-    door: d.step(push),
-    wife: w.step(0.0, DOOR_HEADING, 1.0, 0.0, 0.0, 1),
+    door: d._step(push),
+    wife: w._step(0.0, _DOOR_HEADING, 1.0, 0.0, 0.0, 1),
     phase: DoorPhase.FlickOpen,
   };
 }
 
 function _step_wait_coast(d: DoorState, w: WifeState): StepResult {
-  const nd: DoorState = d.step(0.0);
-  const nw: WifeState = w.step(0.0, DOOR_HEADING, 0.0, 0.0, 0.0, 0);
+  const nd: DoorState = d._step(0.0);
+  const nw: WifeState = w._step(0.0, _DOOR_HEADING, 0.0, 0.0, 0.0, 0);
   if (nd.omega == 0.0) {
-    ensure abs(nd.angle - TARGET_OPEN) < 0.05 else "coasting door missed target open angle";
+    ensure abs(nd.angle - _TARGET_OPEN) < 0.05 else "coasting door missed target open angle";
     return StepResult { door: nd, wife: nw, phase: DoorPhase.StepOut };
   }
   return StepResult { door: nd, wife: nw, phase: DoorPhase.WaitCoast };
@@ -313,16 +313,16 @@ function _step_walk(
   cur: DoorPhase,
   next: DoorPhase
 ): StepResult {
-  const left: f64 = dot(target - w.pos, dir_of(DOOR_HEADING));
+  const left: f64 = dot(target - w.pos, _dir_of(_DOOR_HEADING));
   const want_v: f64 =
-    abs(left) > 0.02 ? sign_f64(left) * min(STEP_TOP, braking_speed(DECEL, abs(left))) : 0.0;
+    abs(left) > 0.02 ? sign_f64(left) * min(STEP_TOP, _braking_speed(_DECEL, abs(left))) : 0.0;
   const done: i64 =
-    (abs(left) <= 0.02 and abs(w.speed) < 0.02 and abs(wrap_angle(w.heading - DOOR_HEADING)) < 0.08)
+    (abs(left) <= 0.02 and abs(w.speed) < 0.02 and abs(wrap_angle(w.heading - _DOOR_HEADING)) < 0.08)
       ? 1
       : 0;
   return StepResult {
-    door: d.step(0.0),
-    wife: w.step(want_v, DOOR_HEADING, want_reach, 0.0, tuck_at(w.pos), 0),
+    door: d._step(0.0),
+    wife: w._step(want_v, _DOOR_HEADING, want_reach, 0.0, _tuck_at(w.pos), 0),
     phase: done == 1 ? next : cur,
   };
 }
@@ -330,19 +330,19 @@ function _step_walk(
 function _step_square_to(d: DoorState, w: WifeState, heading: f64, cur: DoorPhase, next: DoorPhase): StepResult {
   const turned: i64 = (abs(wrap_angle(heading - w.heading)) < 0.05 and abs(w.yaw) < 0.2) ? 1 : 0;
   return StepResult {
-    door: d.step(0.0),
-    wife: w.step(0.0, heading, 0.0, 0.0, 0.0, 0),
+    door: d._step(0.0),
+    wife: w._step(0.0, heading, 0.0, 0.0, 0.0, 0),
     phase: turned == 1 ? next : cur,
   };
 }
 
 function _step_lean_out(d: DoorState, w: WifeState): StepResult {
-  const nw0: WifeState = w.step(0.0, STRAIGHT_OUT_HEADING, 0.0, LEAN_TARGET, 0.0, 0);
+  const nw0: WifeState = w._step(0.0, _STRAIGHT_OUT_HEADING, 0.0, _LEAN_TARGET, 0.0, 0);
   const nw: WifeState = WifeState { ...nw0, lean_elapsed: w.lean_elapsed + DT };
   return StepResult {
-    door: d.step(0.0),
+    door: d._step(0.0),
     wife: nw,
-    phase: nw.lean_elapsed >= LEAN_SECONDS ? DoorPhase.SquareBack : DoorPhase.LeanOut,
+    phase: nw.lean_elapsed >= _LEAN_SECONDS ? DoorPhase.SquareBack : DoorPhase.LeanOut,
   };
 }
 
@@ -350,14 +350,14 @@ function _step_shut_door(d: DoorState, w: WifeState): StepResult {
   if (d.angle == 0.0 and d.omega == 0.0) {
     return StepResult {
       door: d,
-      wife: w.step(0.0, DOOR_HEADING, 0.0, 0.0, 0.0, 0),
+      wife: w._step(0.0, _DOOR_HEADING, 0.0, 0.0, 0.0, 0),
       phase: DoorPhase.Done,
     };
   }
-  const push: f64 = w.reach >= 0.95 ? d.guide(SHUT_TARGET) : 0.0;
+  const push: f64 = w.reach >= 0.95 ? d._guide(_SHUT_TARGET) : 0.0;
   return StepResult {
-    door: d.step(push),
-    wife: w.step(0.0, DOOR_HEADING, 1.0, 0.0, 0.0, 1),
+    door: d._step(push),
+    wife: w._step(0.0, _DOOR_HEADING, 1.0, 0.0, 0.0, 1),
     phase: DoorPhase.ShutDoor,
   };
 }
@@ -366,10 +366,10 @@ function step_phase(d: DoorState, w: WifeState, phase: DoorPhase): StepResult {
   return match (phase) {
     DoorPhase.FlickOpen => _step_flick_open(d, w),
     DoorPhase.WaitCoast => _step_wait_coast(d, w),
-    DoorPhase.StepOut => _step_walk(d, w, SPOT_OUT_STEP, 0.0, DoorPhase.StepOut, DoorPhase.SquareUp),
-    DoorPhase.SquareUp => _step_square_to(d, w, STRAIGHT_OUT_HEADING, DoorPhase.SquareUp, DoorPhase.LeanOut),
+    DoorPhase.StepOut => _step_walk(d, w, _SPOT_OUT_STEP, 0.0, DoorPhase.StepOut, DoorPhase.SquareUp),
+    DoorPhase.SquareUp => _step_square_to(d, w, _STRAIGHT_OUT_HEADING, DoorPhase.SquareUp, DoorPhase.LeanOut),
     DoorPhase.LeanOut => _step_lean_out(d, w),
-    DoorPhase.SquareBack => _step_square_to(d, w, DOOR_HEADING, DoorPhase.SquareBack, DoorPhase.StepIn),
+    DoorPhase.SquareBack => _step_square_to(d, w, _DOOR_HEADING, DoorPhase.SquareBack, DoorPhase.StepIn),
     DoorPhase.StepIn => _step_walk(d, w, SPOT_AT_DOOR, 1.0, DoorPhase.StepIn, DoorPhase.ShutDoor),
     DoorPhase.ShutDoor => _step_shut_door(d, w),
     DoorPhase.Done => StepResult { door: d, wife: w, phase: DoorPhase.Done },

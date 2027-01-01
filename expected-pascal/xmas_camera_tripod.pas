@@ -3710,7 +3710,7 @@ begin
   end;
   t41 := Int64($3DDB7CDFD9D7BDBB);
   if not (Less_f64(t40, t41)) then begin
-    Diagnostic_text('kava: expect failed (line 224, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 221, column 1): got ');
     Diagnostic_f64(t40);
     Diagnostic_text(', expected < ');
     Diagnostic_f64(t41);
@@ -3733,7 +3733,7 @@ begin
   end;
   t48 := Int64($3DDB7CDFD9D7BDBB);
   if not (Less_f64(t47, t48)) then begin
-    Diagnostic_text('kava: expect failed (line 225, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 222, column 1): got ');
     Diagnostic_f64(t47);
     Diagnostic_text(', expected < ');
     Diagnostic_f64(t48);
@@ -3757,7 +3757,7 @@ begin
   g1 := t59;
   t61 := Int64($0000000000000000);
   if not (Equal_integer(t59, t61)) then begin
-    Diagnostic_text('kava: expect failed (line 235, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 232, column 1): got ');
     case t59 of
       0: Diagnostic_text('GazeCheat.Clear');
       1: Diagnostic_text('GazeCheat.Clamped');
@@ -3787,7 +3787,7 @@ begin
   end;
   t67 := Int64($3DDB7CDFD9D7BDBB);
   if not (Less_f64(t66, t67)) then begin
-    Diagnostic_text('kava: expect failed (line 236, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 233, column 1): got ');
     Diagnostic_f64(t66);
     Diagnostic_text(', expected < ');
     Diagnostic_f64(t67);
@@ -3808,7 +3808,7 @@ begin
   g2 := t74;
   t76 := Int64($0000000000000001);
   if not (Equal_integer(t74, t76)) then begin
-    Diagnostic_text('kava: expect failed (line 241, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 238, column 1): got ');
     case t74 of
       0: Diagnostic_text('GazeCheat.Clear');
       1: Diagnostic_text('GazeCheat.Clamped');
@@ -3838,7 +3838,7 @@ begin
   end;
   t82 := Int64($3DDB7CDFD9D7BDBB);
   if not (Less_f64(t81, t82)) then begin
-    Diagnostic_text('kava: expect failed (line 242, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 239, column 1): got ');
     Diagnostic_f64(t81);
     Diagnostic_text(', expected < ');
     Diagnostic_f64(t82);
@@ -3859,7 +3859,7 @@ begin
   g3 := t89;
   t91 := Int64($0000000000000002);
   if not (Equal_integer(t89, t91)) then begin
-    Diagnostic_text('kava: expect failed (line 248, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 245, column 1): got ');
     case t89 of
       0: Diagnostic_text('GazeCheat.Clear');
       1: Diagnostic_text('GazeCheat.Clamped');
@@ -3889,7 +3889,7 @@ begin
   end;
   t97 := Int64($3DDB7CDFD9D7BDBB);
   if not (Less_f64(t96, t97)) then begin
-    Diagnostic_text('kava: expect failed (line 249, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 246, column 1): got ');
     Diagnostic_f64(t96);
     Diagnostic_text(', expected < ');
     Diagnostic_f64(t97);
@@ -3949,7 +3949,7 @@ begin
     t133 := Int64($3F50624DD2F1A9FC);
     t134 := Add_f64(t132, t133);
     if not (Less_equal_f64(t131, t134)) then begin
-      Diagnostic_text('kava: expect failed (line 274, column 3): got ');
+      Diagnostic_text('kava: expect failed (line 271, column 3): got ');
       Diagnostic_f64(t131);
       Diagnostic_text(', expected <= ');
       Diagnostic_f64(t134);
@@ -3960,7 +3960,7 @@ begin
     t136 := Index(Int64($0000000000000004), t135, 'kava: index out of bounds'#10, 1);
     t137 := Int64($403FFAE147AE147B);
     if not (Greater_equal_f64(t136, t137)) then begin
-      Diagnostic_text('kava: expect failed (line 275, column 3): got ');
+      Diagnostic_text('kava: expect failed (line 272, column 3): got ');
       Diagnostic_f64(t136);
       Diagnostic_text(', expected >= ');
       Diagnostic_f64(t137);
@@ -3989,7 +3989,7 @@ begin
   t149 := g6;
   t150 := Int64($3FD41B2F76B86DC0);
   if not (Less_equal_f64(t149, t150)) then begin
-    Diagnostic_text('kava: expect failed (line 282, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 279, column 1): got ');
     Diagnostic_f64(t149);
     Diagnostic_text(', expected <= ');
     Diagnostic_f64(t150);
@@ -4003,7 +4003,7 @@ begin
   t155 := f0(t154);
   t156 := Int64($3F1A36E2EB1C432D);
   if not (Less_f64(t155, t156)) then begin
-    Diagnostic_text('kava: expect failed (line 283, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 280, column 1): got ');
     Diagnostic_f64(t155);
     Diagnostic_text(', expected < ');
     Diagnostic_f64(t156);
@@ -4017,7 +4017,7 @@ begin
   t161 := f0(t160);
   t162 := Int64($3F1A36E2EB1C432D);
   if not (Less_f64(t161, t162)) then begin
-    Diagnostic_text('kava: expect failed (line 284, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 281, column 1): got ');
     Diagnostic_f64(t161);
     Diagnostic_text(', expected < ');
     Diagnostic_f64(t162);
@@ -4031,7 +4031,7 @@ begin
   t167 := f0(t166);
   t168 := Int64($3F1A36E2EB1C432D);
   if not (Less_f64(t167, t168)) then begin
-    Diagnostic_text('kava: expect failed (line 285, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 282, column 1): got ');
     Diagnostic_f64(t167);
     Diagnostic_text(', expected < ');
     Diagnostic_f64(t168);
@@ -4062,7 +4062,7 @@ begin
   t183 := g11;
   t184 := Int64($BFF0000000000000);
   if not (Greater_equal_f64(t183, t184)) then begin
-    Diagnostic_text('kava: expect failed (line 295, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 292, column 1): got ');
     Diagnostic_f64(t183);
     Diagnostic_text(', expected >= ');
     Diagnostic_f64(t184);
@@ -4072,7 +4072,7 @@ begin
   t185 := g11;
   t186 := Int64($3FF0000000000000);
   if not (Less_equal_f64(t185, t186)) then begin
-    Diagnostic_text('kava: expect failed (line 296, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 293, column 1): got ');
     Diagnostic_f64(t185);
     Diagnostic_text(', expected <= ');
     Diagnostic_f64(t186);
@@ -4081,7 +4081,7 @@ begin
   end;
   t188 := Int64($BFF0000000000000);
   if not (Greater_equal_f64(t182, t188)) then begin
-    Diagnostic_text('kava: expect failed (line 297, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 294, column 1): got ');
     Diagnostic_f64(t182);
     Diagnostic_text(', expected >= ');
     Diagnostic_f64(t188);
@@ -4090,7 +4090,7 @@ begin
   end;
   t190 := Int64($3FF0000000000000);
   if not (Less_equal_f64(t182, t190)) then begin
-    Diagnostic_text('kava: expect failed (line 298, column 1): got ');
+    Diagnostic_text('kava: expect failed (line 295, column 1): got ');
     Diagnostic_f64(t182);
     Diagnostic_text(', expected <= ');
     Diagnostic_f64(t190);

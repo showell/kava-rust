@@ -5,7 +5,7 @@ import xmas_vec;
 import xmas_cam;
 import xmas_draw;
 
-record BlockBox {
+record _BlockBox {
   center: xmas_vec.Vec3,
   half: xmas_vec.Vec3,
   heading: f64,
@@ -13,8 +13,8 @@ record BlockBox {
   ribbon: string,
 }
 
-enum RoomPrim {
-  LitBlock(BlockBox),
+enum _RoomPrim {
+  LitBlock(_BlockBox),
   TreeFacet(xmas_vec.Vec3, xmas_vec.Vec3, xmas_vec.Vec3, xmas_vec.Vec3, xmas_vec.Rgb),
   Ornament(xmas_vec.Vec3, f64, string, string),
   TreeStar(xmas_vec.Vec3, f64, f64),
@@ -22,7 +22,7 @@ enum RoomPrim {
 
 record RoomItem {
   depth: f64,
-  prim: RoomPrim,
+  prim: _RoomPrim,
 }
 
 // Christmas tree dimensions baked at compile time from one scale factor so
@@ -372,7 +372,7 @@ function _add_block(
   const half: xmas_vec.Vec3 = xmas_vec.v3(sx * 0.5, sy * 0.5, sz * 0.5);
   items.push(RoomItem {
     depth: xmas_cam.depth(cam, center),
-    prim: RoomPrim.LitBlock(BlockBox {
+    prim: _RoomPrim.LitBlock(_BlockBox {
       center: center,
       half: half,
       heading: heading,
@@ -415,7 +415,7 @@ function _add_tree_tier(
     if (xmas_vec.dot3(normal, xmas_vec.sub(cam.eye, centroid)) > 0.0) {
       items.push(RoomItem {
         depth: xmas_cam.depth(cam, centroid),
-        prim: RoomPrim.TreeFacet(p0, p1, apex, normal, base_rgb),
+        prim: _RoomPrim.TreeFacet(p0, p1, apex, normal, base_rgb),
       });
     }
   }
@@ -431,7 +431,7 @@ function _add_ornament(
 ): void {
   items.push(RoomItem {
     depth: xmas_cam.depth(cam, pos) - 0.05,
-    prim: RoomPrim.Ornament(pos, radius, color, highlight),
+    prim: _RoomPrim.Ornament(pos, radius, color, highlight),
   });
 }
 
@@ -496,7 +496,7 @@ function append_props(cam: xmas_cam.Camera, phase: f64, items: RoomItem[]): void
   const pulse: f64 = 0.22 * sin(phase * 4.0 * PI);
   items.push(RoomItem {
     depth: xmas_cam.depth(cam, star_pos) - 0.05,
-    prim: RoomPrim.TreeStar(star_pos, _TREE.star_r, pulse),
+    prim: _RoomPrim.TreeStar(star_pos, _TREE.star_r, pulse),
   });
 
   // Wrapped gifts clustered around the tree base
@@ -512,7 +512,7 @@ function draw_item(
   item: RoomItem
 ): void {
   match (item.prim) {
-    RoomPrim.LitBlock(b) => {
+    _RoomPrim.LitBlock(b) => {
       xmas_draw.paint_box(
         cam,
         light_dir,
@@ -525,7 +525,7 @@ function draw_item(
         0.9
       );
     }
-    RoomPrim.TreeFacet(p0, p1, apex, normal, base_rgb) => {
+    _RoomPrim.TreeFacet(p0, p1, apex, normal, base_rgb) => {
       xmas_draw.paint_tri(
         cam,
         p0,
@@ -535,7 +535,7 @@ function draw_item(
         "#1b4332"
       );
     }
-    RoomPrim.Ornament(pos, radius, color, highlight) => {
+    _RoomPrim.Ornament(pos, radius, color, highlight) => {
       const p: xmas_vec.Vec2 = xmas_cam.project(cam, pos);
       const r_px: f64 = max(2.2, xmas_cam.px_size(cam, pos, radius));
       fill(color);
@@ -543,7 +543,7 @@ function draw_item(
       fill(highlight);
       circle(p.x - r_px * 0.3, p.y - r_px * 0.3, r_px * 0.34);
     }
-    RoomPrim.TreeStar(pos, radius, pulse) => {
+    _RoomPrim.TreeStar(pos, radius, pulse) => {
       xmas_draw.paint_star(cam, pos, radius, pulse);
     }
   }

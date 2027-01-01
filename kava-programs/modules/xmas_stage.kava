@@ -205,7 +205,7 @@ methods Camera {
     };
   }
 
-  function horizon_y(self): f64 {
+  function _horizon_y(self): f64 {
     const horiz: Vec3<World> = unit3(Vec3<World> { x: self.fwd.x, y: 0.0, z: self.fwd.z });
     const dz: f64 = max(0.05, dot(horiz, self.fwd));
     const ry: f64 = dot(horiz, self.up);
@@ -272,7 +272,7 @@ methods Camera {
     horizon_col: string
   ): void {
     background(sky_col);
-    const hy: f64 = self.horizon_y();
+    const hy: f64 = self._horizon_y();
     const xs: f64[] = [0.0, 400.0, 400.0, 0.0];
     const ys: f64[] = [hy, hy, 400.0, 400.0];
     fill(snow_col);

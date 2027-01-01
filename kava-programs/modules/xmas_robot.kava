@@ -5,7 +5,7 @@ import xmas_vec;
 import xmas_cam;
 import xmas_draw;
 
-enum SpineEnd {
+enum _SpineEnd {
   Hind,
   Front,
 }
@@ -253,12 +253,12 @@ function _two_bone_3d(
   return _Ik3 { joint: joint, end: end };
 }
 
-function _match_yaw(heading: f64, bend: f64, end: SpineEnd): f64 {
+function _match_yaw(heading: f64, bend: f64, end: _SpineEnd): f64 {
   match (end) {
-    SpineEnd.Hind => {
+    _SpineEnd.Hind => {
       return heading;
     }
-    SpineEnd.Front => {
+    _SpineEnd.Front => {
       return heading + bend;
     }
   }
@@ -269,7 +269,7 @@ function _body_point(
   fm: f64,
   um: f64,
   sm: f64,
-  end: SpineEnd
+  end: _SpineEnd
 ): xmas_vec.Vec3 {
   const yaw: f64 = _match_yaw(actor.heading, actor.bend, end);
   return xmas_vec.v3(
@@ -304,7 +304,7 @@ function _paint_torso_features(
 ): void {
   const yaw: f64 = actor.heading + actor.bend;
   const fwd_n: xmas_vec.Vec3 = xmas_vec.v3(sin(yaw), 0.0, cos(yaw));
-  const front_c: xmas_vec.Vec3 = _body_point(actor, rig.torso_hd, hip_y + rig.torso * 0.5, 0.0, SpineEnd.Front);
+  const front_c: xmas_vec.Vec3 = _body_point(actor, rig.torso_hd, hip_y + rig.torso * 0.5, 0.0, _SpineEnd.Front);
   if (xmas_vec.dot3(fwd_n, xmas_vec.norm(xmas_vec.sub(cam.eye, front_c))) <= 0.24) {
     return;
   }
@@ -312,21 +312,21 @@ function _paint_torso_features(
   const belt_w: f64 = rig.torso_hw - 2.0 * rig.unit;
   xmas_draw.paint_quad(
     cam,
-    _body_point(actor, f, hip_y, -belt_w, SpineEnd.Front),
-    _body_point(actor, f, hip_y, belt_w, SpineEnd.Front),
-    _body_point(actor, f, hip_y + rig.belt_h, belt_w, SpineEnd.Front),
-    _body_point(actor, f, hip_y + rig.belt_h, -belt_w, SpineEnd.Front),
+    _body_point(actor, f, hip_y, -belt_w, _SpineEnd.Front),
+    _body_point(actor, f, hip_y, belt_w, _SpineEnd.Front),
+    _body_point(actor, f, hip_y + rig.belt_h, belt_w, _SpineEnd.Front),
+    _body_point(actor, f, hip_y + rig.belt_h, -belt_w, _SpineEnd.Front),
     _TRIM, "", 0.0
   );
   xmas_draw.paint_quad(
     cam,
-    _body_point(actor, f, hip_y + rig.panel_bot, -rig.panel_w, SpineEnd.Front),
-    _body_point(actor, f, hip_y + rig.panel_bot, rig.panel_w, SpineEnd.Front),
-    _body_point(actor, f, hip_y + rig.panel_top, rig.panel_w, SpineEnd.Front),
-    _body_point(actor, f, hip_y + rig.panel_top, -rig.panel_w, SpineEnd.Front),
+    _body_point(actor, f, hip_y + rig.panel_bot, -rig.panel_w, _SpineEnd.Front),
+    _body_point(actor, f, hip_y + rig.panel_bot, rig.panel_w, _SpineEnd.Front),
+    _body_point(actor, f, hip_y + rig.panel_top, rig.panel_w, _SpineEnd.Front),
+    _body_point(actor, f, hip_y + rig.panel_top, -rig.panel_w, _SpineEnd.Front),
     _SCREEN, _TRIM, 1.0
   );
-  const lamp: xmas_vec.Vec3 = _body_point(actor, f + rig.feat_pad, hip_y + rig.light_y, 0.0, SpineEnd.Front);
+  const lamp: xmas_vec.Vec3 = _body_point(actor, f + rig.feat_pad, hip_y + rig.light_y, 0.0, _SpineEnd.Front);
   const q: xmas_vec.Vec2 = xmas_cam.project(cam, lamp);
   fill(actor.led_on == 1 ? actor.style.led_col : _LED_DIM);
   circle(q.x, q.y, xmas_cam.px_size(cam, lamp, rig.light_r));
@@ -339,8 +339,8 @@ function _paint_head_features(
   neck_y: f64,
   lw: f64
 ): void {
-  const ant0: xmas_vec.Vec3 = _body_point(actor, -rig.unit, neck_y + rig.head_h, 0.0, SpineEnd.Front);
-  const ant1: xmas_vec.Vec3 = _body_point(actor, -2.0 * rig.unit, neck_y + rig.head_h + rig.ant_h, 0.0, SpineEnd.Front);
+  const ant0: xmas_vec.Vec3 = _body_point(actor, -rig.unit, neck_y + rig.head_h, 0.0, _SpineEnd.Front);
+  const ant1: xmas_vec.Vec3 = _body_point(actor, -2.0 * rig.unit, neck_y + rig.head_h + rig.ant_h, 0.0, _SpineEnd.Front);
   const qa0: xmas_vec.Vec2 = xmas_cam.project(cam, ant0);
   const qa1: xmas_vec.Vec2 = xmas_cam.project(cam, ant1);
   stroke(_TRIM, max(1.4, lw));
@@ -350,15 +350,15 @@ function _paint_head_features(
 
   const yaw: f64 = actor.heading + actor.bend;
   const fwd_n: xmas_vec.Vec3 = xmas_vec.v3(sin(yaw), 0.0, cos(yaw));
-  const face_c: xmas_vec.Vec3 = _body_point(actor, rig.head_hd, neck_y + rig.head_h * 0.5, 0.0, SpineEnd.Front);
+  const face_c: xmas_vec.Vec3 = _body_point(actor, rig.head_hd, neck_y + rig.head_h * 0.5, 0.0, _SpineEnd.Front);
   if (xmas_vec.dot3(fwd_n, xmas_vec.norm(xmas_vec.sub(cam.eye, face_c))) <= 0.24) {
     return;
   }
   const f: f64 = rig.head_hd + rig.feat_pad;
   for (const ei of range(0, _TWO_I)) {
     const side: f64 = ei == 0 ? -1.0 : 1.0;
-    const eye_w: xmas_vec.Vec3 = _body_point(actor, f, neck_y + rig.eye_y, side * rig.eye_s, SpineEnd.Front);
-    const pup_w: xmas_vec.Vec3 = _body_point(actor, f + rig.pupil_pad, neck_y + rig.eye_y, side * rig.eye_s, SpineEnd.Front);
+    const eye_w: xmas_vec.Vec3 = _body_point(actor, f, neck_y + rig.eye_y, side * rig.eye_s, _SpineEnd.Front);
+    const pup_w: xmas_vec.Vec3 = _body_point(actor, f + rig.pupil_pad, neck_y + rig.eye_y, side * rig.eye_s, _SpineEnd.Front);
     const qe: xmas_vec.Vec2 = xmas_cam.project(cam, eye_w);
     const qp: xmas_vec.Vec2 = xmas_cam.project(cam, pup_w);
     const er: f64 = xmas_cam.px_size(cam, eye_w, rig.eye_r);
@@ -369,8 +369,8 @@ function _paint_head_features(
     fill(_TRIM);
     circle(qp.x, qp.y, xmas_cam.px_size(cam, pup_w, rig.pupil_r));
   }
-  const m0: xmas_vec.Vec2 = xmas_cam.project(cam, _body_point(actor, f, neck_y + rig.mouth_y, -rig.mouth_w, SpineEnd.Front));
-  const m1: xmas_vec.Vec2 = xmas_cam.project(cam, _body_point(actor, f, neck_y + rig.mouth_y, rig.mouth_w, SpineEnd.Front));
+  const m0: xmas_vec.Vec2 = xmas_cam.project(cam, _body_point(actor, f, neck_y + rig.mouth_y, -rig.mouth_w, _SpineEnd.Front));
+  const m1: xmas_vec.Vec2 = xmas_cam.project(cam, _body_point(actor, f, neck_y + rig.mouth_y, rig.mouth_w, _SpineEnd.Front));
   stroke(_TRIM, max(1.4, lw));
   line(m0.x, m0.y, m1.x, m1.y);
 }
@@ -424,8 +424,8 @@ function paint_robot(
   const hip_y: f64 = rig.standing_hip + wp.bob;
   const sh_y: f64 = hip_y + rig.torso - rig.shoulder_drop;
   const neck_y: f64 = hip_y + rig.torso + rig.neck;
-  const torso_mid: xmas_vec.Vec3 = _body_point(actor, 0.0, hip_y + rig.torso * 0.5, 0.0, SpineEnd.Front);
-  const head_mid: xmas_vec.Vec3 = _body_point(actor, 0.0, neck_y + rig.head_h * 0.5, 0.0, SpineEnd.Front);
+  const torso_mid: xmas_vec.Vec3 = _body_point(actor, 0.0, hip_y + rig.torso * 0.5, 0.0, _SpineEnd.Front);
+  const head_mid: xmas_vec.Vec3 = _body_point(actor, 0.0, neck_y + rig.head_h * 0.5, 0.0, _SpineEnd.Front);
   const yaw: f64 = actor.heading + actor.bend;
   const right_n: xmas_vec.Vec3 = xmas_vec.v3(cos(yaw), 0.0, -sin(yaw));
   const to_eye: xmas_vec.Vec3 = xmas_vec.sub(cam.eye, torso_mid);
@@ -446,12 +446,12 @@ function paint_robot(
       eps,
       -1.0
     );
-    const hip_w: xmas_vec.Vec3 = _body_point(actor, 0.0, hip_y, side * rig.hip_spread, SpineEnd.Hind);
-    const knee_w: xmas_vec.Vec3 = _body_point(actor, ik.joint.x, -ik.joint.y, side * rig.hip_spread * 1.1, SpineEnd.Hind);
+    const hip_w: xmas_vec.Vec3 = _body_point(actor, 0.0, hip_y, side * rig.hip_spread, _SpineEnd.Hind);
+    const knee_w: xmas_vec.Vec3 = _body_point(actor, ik.joint.x, -ik.joint.y, side * rig.hip_spread * 1.1, _SpineEnd.Hind);
     const foot_s: f64 = side * (rig.hip_spread + rig.unit);
-    const foot_w: xmas_vec.Vec3 = _body_point(actor, f.dx, f.lift, foot_s, SpineEnd.Hind);
-    const heel_w: xmas_vec.Vec3 = _body_point(actor, f.dx - rig.foot_len * 0.5, f.lift, foot_s, SpineEnd.Hind);
-    const toe_w: xmas_vec.Vec3 = _body_point(actor, f.dx + rig.foot_len * 0.5, f.lift, foot_s, SpineEnd.Hind);
+    const foot_w: xmas_vec.Vec3 = _body_point(actor, f.dx, f.lift, foot_s, _SpineEnd.Hind);
+    const heel_w: xmas_vec.Vec3 = _body_point(actor, f.dx - rig.foot_len * 0.5, f.lift, foot_s, _SpineEnd.Hind);
+    const toe_w: xmas_vec.Vec3 = _body_point(actor, f.dx + rig.foot_len * 0.5, f.lift, foot_s, _SpineEnd.Hind);
     parts.push(_DrawPart {
       depth: xmas_cam.depth(cam, xmas_vec.scale(xmas_vec.add(hip_w, knee_w), 0.5)),
       part: _RobotPart.LimbSeg(hip_w, knee_w, rig.leg_r, col),
@@ -488,9 +488,9 @@ function paint_robot(
       ? xmas_vec.v3(0.0, -1.0, side)
       : xmas_vec.v3(-0.5, -0.2, side);
     const ik: _Ik3 = _two_bone_3d(sh_local, hand_local, rig.upper_arm, rig.forearm, eps, hint);
-    const sh_w: xmas_vec.Vec3 = _body_point(actor, sh_local.x, sh_local.y, sh_local.z, SpineEnd.Front);
-    const el_w: xmas_vec.Vec3 = _body_point(actor, ik.joint.x, ik.joint.y, ik.joint.z, SpineEnd.Front);
-    const ha_w: xmas_vec.Vec3 = _body_point(actor, ik.end.x, ik.end.y, ik.end.z, SpineEnd.Front);
+    const sh_w: xmas_vec.Vec3 = _body_point(actor, sh_local.x, sh_local.y, sh_local.z, _SpineEnd.Front);
+    const el_w: xmas_vec.Vec3 = _body_point(actor, ik.joint.x, ik.joint.y, ik.joint.z, _SpineEnd.Front);
+    const ha_w: xmas_vec.Vec3 = _body_point(actor, ik.end.x, ik.end.y, ik.end.z, _SpineEnd.Front);
     parts.push(_DrawPart {
       depth: xmas_cam.depth(cam, xmas_vec.scale(xmas_vec.add(sh_w, el_w), 0.5)),
       part: _RobotPart.LimbSeg(sh_w, el_w, rig.arm_r, col),
@@ -522,16 +522,16 @@ function paint_robot(
         circle(q.x, q.y, xmas_cam.px_size(cam, pos, r_m));
       }
       _RobotPart.TorsoBox(hy) => {
-        const c_w: xmas_vec.Vec3 = _body_point(actor, 0.0, hy + rig.torso * 0.5, 0.0, SpineEnd.Front);
+        const c_w: xmas_vec.Vec3 = _body_point(actor, 0.0, hy + rig.torso * 0.5, 0.0, _SpineEnd.Front);
         const h_m: xmas_vec.Vec3 = xmas_vec.v3(rig.torso_hw, rig.torso * 0.5, rig.torso_hd);
         xmas_draw.paint_box(cam, light_dir, c_w, h_m, -(actor.heading + actor.bend), actor.style.paint, "", _TRIM, lw);
         _paint_torso_features(cam, rig, actor, hy);
       }
       _RobotPart.HeadBox(ny) => {
-        const n0: xmas_vec.Vec3 = _body_point(actor, 0.0, ny - rig.neck, 0.0, SpineEnd.Front);
-        const n1: xmas_vec.Vec3 = _body_point(actor, 0.0, ny + rig.unit, 0.0, SpineEnd.Front);
+        const n0: xmas_vec.Vec3 = _body_point(actor, 0.0, ny - rig.neck, 0.0, _SpineEnd.Front);
+        const n1: xmas_vec.Vec3 = _body_point(actor, 0.0, ny + rig.unit, 0.0, _SpineEnd.Front);
         xmas_draw.paint_capsule(cam, n0, n1, rig.arm_r, _TRIM, _TRIM, 0.0);
-        const c_w: xmas_vec.Vec3 = _body_point(actor, 0.0, ny + rig.head_h * 0.5, 0.0, SpineEnd.Front);
+        const c_w: xmas_vec.Vec3 = _body_point(actor, 0.0, ny + rig.head_h * 0.5, 0.0, _SpineEnd.Front);
         const h_m: xmas_vec.Vec3 = xmas_vec.v3(rig.head_hw, rig.head_h * 0.5, rig.head_hd);
         xmas_draw.paint_box(cam, light_dir, c_w, h_m, -(actor.heading + actor.bend), actor.style.paint, "", _TRIM, lw);
         _paint_head_features(cam, rig, actor, ny, lw);

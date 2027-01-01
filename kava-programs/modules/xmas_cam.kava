@@ -12,7 +12,7 @@ record Camera {
   cy: f64,
 }
 
-const MIN_Z: f64 = 0.2;
+const _MIN_Z: f64 = 0.2;
 
 function make(
   eye: xmas_vec.Vec3,
@@ -42,7 +42,7 @@ function depth(cam: Camera, p: xmas_vec.Vec3): f64 {
 
 function project(cam: Camera, p: xmas_vec.Vec3): xmas_vec.Vec2 {
   const d: xmas_vec.Vec3 = xmas_vec.sub(p, cam.eye);
-  const z: f64 = max(MIN_Z, xmas_vec.dot3(d, cam.fwd));
+  const z: f64 = max(_MIN_Z, xmas_vec.dot3(d, cam.fwd));
   const rx: f64 = xmas_vec.dot3(d, cam.right);
   const uy: f64 = xmas_vec.dot3(d, cam.up);
   return xmas_vec.v2(
@@ -52,6 +52,6 @@ function project(cam: Camera, p: xmas_vec.Vec3): xmas_vec.Vec2 {
 }
 
 function px_size(cam: Camera, p: xmas_vec.Vec3, meters: f64): f64 {
-  const z: f64 = max(MIN_Z, depth(cam, p));
+  const z: f64 = max(_MIN_Z, depth(cam, p));
   return (meters / z) * cam.focal;
 }
