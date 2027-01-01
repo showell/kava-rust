@@ -64,6 +64,7 @@ const glParsed = parseMeshFrames(glRun.text);
 if (glParsed.frames.length !== 34) {
   throw new Error(`oven_webgl: expected 34 frames, got ${glParsed.frames.length}`);
 }
+let maxPuffs = 0;
 for (let k = 0; k < glParsed.frames.length; k++) {
   const f = glParsed.frames[k];
   if (
@@ -77,6 +78,19 @@ for (let k = 0; k < glParsed.frames.length; k++) {
   ) {
     throw new Error(`oven_webgl frame ${k}: non-finite or empty mesh buffer`);
   }
+  for (const p of f.puffs) {
+    if (
+      !Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z) ||
+      !Number.isFinite(p.rad) || p.rad <= 0 ||
+      !Number.isFinite(p.a) || p.a <= 0
+    ) {
+      throw new Error(`oven_webgl frame ${k}: invalid puff ${JSON.stringify(p)}`);
+    }
+  }
+  if (f.puffs.length > maxPuffs) maxPuffs = f.puffs.length;
+}
+if (maxPuffs < 10) {
+  throw new Error(`oven_webgl: expected rich steam puffs (>= 10 peak), got ${maxPuffs}`);
 }
 
 const vec = await runWasmFile(join(siteDir, "oven_vector.wasm"));
@@ -88,6 +102,6 @@ if (vecParsed.frames.length !== 34) {
 console.log(
   `ok oven-spike verified under node (34 frames each): ` +
     `webgl=${glRun.ms.toFixed(0)}ms (${(glRun.ms / 34).toFixed(1)} ms/f, decode=${glParsed.decodeMs.toFixed(0)}ms, ` +
-    `${glParsed.frames[0].triCount} tris + ${glParsed.frames[0].lineCount} creases/f), ` +
+    `${glParsed.frames[0].triCount} tris + ${glParsed.frames[0].lineCount} creases/f, peak ${maxPuffs} puffs), ` +
     `vector=${vec.ms.toFixed(0)}ms (${(vec.text.length / 1024).toFixed(0)} KB)`
 );

@@ -74,6 +74,18 @@ function emit_line(a: Point3<World>, b: Point3<World>, col: Color3): void {
   print_line("");
 }
 
+// Camera-facing soft volumetric billboard sprite (steam, smoke, flames, snow glow).
+function emit_puff(center: Point3<World>, radius: f64, col: Color3, alpha: i64): void {
+  print("p ");
+  _print_pt(center);
+  print(" ");
+  print(radius);
+  print(" ");
+  _print_rgb(col);
+  print(" ");
+  print_line(alpha);
+}
+
 function emit_tri(
   a: Point3<World>,
   b: Point3<World>,

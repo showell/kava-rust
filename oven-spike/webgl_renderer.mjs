@@ -2,8 +2,8 @@
 // Supports:
 //  - Inverted-hull silhouette outlines along smooth vertex normals (perspective-scaled)
 //  - Soft cel (toon) / smooth hemisphere / flat shading in fragment shader
-//  - Depth-biased 3D box crease lines (gl.LINES)
-//  - Fresnel-faded translucent 3D steam puffs
+//  - Depth-biased screen-space quad 3D box crease lines
+//  - Depth-tested soft radial 3D billboards (billowing steam puffs, sorted far-to-near)
 //  - Exact match to `xmas_stage.kava` Camera projection + drag-to-orbit inspection
 
 const LINE_VS = `#version 300 es
@@ -59,6 +59,51 @@ in vec4 v_col;
 out vec4 out_col;
 void main() {
   out_col = v_col;
+}`;
+
+const PUFF_VS = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 a_center;
+layout(location = 1) in vec3 a_corner; // (u in {-1,1}, v in {-1,1}, radius_m)
+layout(location = 2) in vec4 a_col;
+uniform vec3 u_eye;
+uniform vec3 u_right;
+uniform vec3 u_up;
+uniform vec3 u_fwd;
+uniform vec3 u_proj;
+out vec2 v_uv;
+out vec4 v_col;
+void main() {
+  vec3 pos = a_center + (u_right * a_corner.x + u_up * a_corner.y) * a_corner.z;
+  vec3 d = pos - u_eye;
+  float rx = dot(d, u_right);
+  float uy = dot(d, u_up);
+  float z  = max(0.101, dot(d, u_fwd));
+  float focal = u_proj.x;
+  float cx = u_proj.y;
+  float cy = u_proj.z;
+  float near = 0.1;
+  float far  = 40.0;
+  float clip_x = (rx * focal + z * (cx - 200.0)) / 200.0;
+  float clip_y = (uy * focal + z * (200.0 - cy)) / 200.0;
+  float clip_z = (z * (far + near) - 2.0 * near * far) / (far - near);
+  gl_Position = vec4(clip_x, clip_y, clip_z, z);
+  v_uv = a_corner.xy;
+  v_col = a_col;
+}`;
+
+const PUFF_FS = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+in vec4 v_col;
+out vec4 out_col;
+void main() {
+  float r = length(v_uv);
+  if (r >= 1.0) discard;
+  // Soft billowing storybook cloud disc with subtle top-lit volume shading
+  float soft = 1.0 - smoothstep(0.42, 1.0, r);
+  vec3 cloud = v_col.rgb * mix(vec3(0.90, 0.93, 0.97), vec3(1.0, 1.0, 1.0), 0.5 + 0.5 * v_uv.y);
+  out_col = vec4(cloud, v_col.a * soft);
 }`;
 
 const MAIN_VS = `#version 300 es
@@ -197,6 +242,7 @@ export function parseMeshFrames(text) {
   let outlined = [];
   let trans = [];
   let creases = [];
+  let puffs = [];
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -215,6 +261,17 @@ export function parseMeshFrames(text) {
       };
     } else if (tag === "bg" && ps.length === 3) {
       bg = [Number(ps[0]) / 255, Number(ps[1]) / 255, Number(ps[2]) / 255];
+    } else if (tag === "p" && ps.length === 8) {
+      puffs.push({
+        x: Number(ps[0]),
+        y: Number(ps[1]),
+        z: Number(ps[2]),
+        rad: Number(ps[3]),
+        r: Number(ps[4]) / 255,
+        g: Number(ps[5]) / 255,
+        b: Number(ps[6]) / 255,
+        a: Number(ps[7]) / 255,
+      });
     } else if (tag === "l" && ps.length === 9) {
       const ax = Number(ps[0]), ay = Number(ps[1]), az = Number(ps[2]);
       const bx = Number(ps[3]), by = Number(ps[4]), bz = Number(ps[5]);
@@ -282,6 +339,7 @@ export function parseMeshFrames(text) {
         outlined: new Float32Array(outlined),
         trans: new Float32Array(trans),
         creases: new Float32Array(creases),
+        puffs,
         triCount: (opaque.length + trans.length) / 30,
         lineCount: creases.length / 60,
         durationMs,
@@ -290,6 +348,7 @@ export function parseMeshFrames(text) {
       outlined = [];
       trans = [];
       creases = [];
+      puffs = [];
     }
   }
   return { frames, decodeMs: performance.now() - t0 };
@@ -325,6 +384,14 @@ export function createWebGLRenderer(canvas) {
     throw new Error(gl.getProgramInfoLog(lineProg) || "line program link failed");
   }
 
+  const puffProg = gl.createProgram();
+  gl.attachShader(puffProg, compile(gl.VERTEX_SHADER, PUFF_VS));
+  gl.attachShader(puffProg, compile(gl.FRAGMENT_SHADER, PUFF_FS));
+  gl.linkProgram(puffProg);
+  if (!gl.getProgramParameter(puffProg, gl.LINK_STATUS)) {
+    throw new Error(gl.getProgramInfoLog(puffProg) || "puff program link failed");
+  }
+
   const uEye = gl.getUniformLocation(prog, "u_eye");
   const uRight = gl.getUniformLocation(prog, "u_right");
   const uUp = gl.getUniformLocation(prog, "u_up");
@@ -343,6 +410,12 @@ export function createWebGLRenderer(canvas) {
   const luViewport = gl.getUniformLocation(lineProg, "u_viewport");
   const luLinePx = gl.getUniformLocation(lineProg, "u_line_px");
   const luZBias = gl.getUniformLocation(lineProg, "u_z_bias");
+
+  const puEye = gl.getUniformLocation(puffProg, "u_eye");
+  const puRight = gl.getUniformLocation(puffProg, "u_right");
+  const puUp = gl.getUniformLocation(puffProg, "u_up");
+  const puFwd = gl.getUniformLocation(puffProg, "u_fwd");
+  const puProj = gl.getUniformLocation(puffProg, "u_proj");
 
   const vao = gl.createVertexArray();
   const vbo = gl.createBuffer();
@@ -443,7 +516,48 @@ export function createWebGLRenderer(canvas) {
       gl.useProgram(prog);
     }
 
-    // 4. Translucent Fresnel-faded steam puffs (reads depth, does not write depth)
+    // 4. Translucent depth-tested soft volumetric billboards (sorted far-to-near for active orbit camera!)
+    const { puffs } = frame;
+    if (puffs && puffs.length > 0) {
+      const sorted = puffs
+        .map((p) => ({
+          p,
+          d: (p.x - eye[0]) * fwd[0] + (p.y - eye[1]) * fwd[1] + (p.z - eye[2]) * fwd[2],
+        }))
+        .sort((a, b) => b.d - a.d);
+      const data = new Float32Array(sorted.length * 60);
+      let off = 0;
+      for (const { p } of sorted) {
+        const { x, y, z, rad, r, g, b, a } = p;
+        data.set([
+          x, y, z, -1, -1, rad, r, g, b, a,
+          x, y, z,  1, -1, rad, r, g, b, a,
+          x, y, z,  1,  1, rad, r, g, b, a,
+          x, y, z, -1, -1, rad, r, g, b, a,
+          x, y, z,  1,  1, rad, r, g, b, a,
+          x, y, z, -1,  1, rad, r, g, b, a,
+        ], off);
+        off += 60;
+      }
+      gl.enable(gl.BLEND);
+      gl.depthMask(false);
+      gl.disable(gl.CULL_FACE);
+      gl.useProgram(puffProg);
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+      gl.uniform3fv(puEye, eye);
+      gl.uniform3fv(puRight, right);
+      gl.uniform3fv(puUp, up);
+      gl.uniform3fv(puFwd, fwd);
+      gl.uniform3f(puProj, cam.focal, cam.cx, cam.cy);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STREAM_DRAW);
+      gl.drawArrays(gl.TRIANGLES, 0, data.length / 10);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+      gl.useProgram(prog);
+    }
+
+    // 5. Any remaining translucent triangle meshes
     if (trans.length > 0) {
       gl.enable(gl.BLEND);
       gl.depthMask(false);
