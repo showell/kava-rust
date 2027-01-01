@@ -37,10 +37,12 @@ function cargo(args, opts)
   return run(argv, run_opts)
 end
 
+const MAX_OUT_BYTES = 1048576
+
 function run_compiler(bin, args)
   local argv = {bin}
   for a in args do push(argv, a) end
-  return run(argv, {timeout_ms = 10000, whole = 262144, want = "gate: the kava-rust binary just built"})
+  return run(argv, {timeout_ms = 10000, whole = MAX_OUT_BYTES, want = "gate: the kava-rust binary just built"})
 end
 
 function expect_run(label, r, want_code, want_out)
@@ -173,12 +175,12 @@ for stem in manifest.stems do
     expect_run(label .. " (vm)", r1, want_code, want_out)
 
     local c2 = must(run_compiler(bin, {"wasm", src, real(wasm_file)}))
-    local r2 = run({"wasmtime", real(wasm_file)}, {timeout_ms = 10000, whole = 262144})
+    local r2 = run({"wasmtime", real(wasm_file)}, {timeout_ms = 10000, whole = MAX_OUT_BYTES})
     ms_wasm = ms_wasm + c2.ms + r2.ms
     expect_run(label .. " (wasm)", r2, want_code, want_out)
 
     local c3 = must(run_compiler(bin, {"x86", src, real(x86_file)}))
-    local r3 = run({real(x86_file)}, {timeout_ms = 10000, whole = 262144, want = "gate: the x86 executable kava-rust just wrote"})
+    local r3 = run({real(x86_file)}, {timeout_ms = 10000, whole = MAX_OUT_BYTES, want = "gate: the x86 executable kava-rust just wrote"})
     ms_x86 = ms_x86 + c3.ms + r3.ms
     expect_run(label .. " (x86)", r3, want_code, want_out)
 
@@ -196,7 +198,7 @@ for stem in manifest.stems do
         rt_compiled = true
       end
       local fpc = must(run({"fpc", "-v0", "-Fu" .. pas_fu, "-FE" .. real(work), "-o" .. label .. ".pas_bin", real(pas_file)}, {timeout_ms = 30000, tail = 40}))
-      local r4 = run({real(pas_bin)}, {timeout_ms = 10000, whole = 262144, want = "gate: the Pascal executable fpc just built"})
+      local r4 = run({real(pas_bin)}, {timeout_ms = 10000, whole = MAX_OUT_BYTES, want = "gate: the Pascal executable fpc just built"})
       ms_pascal = ms_pascal + fpc.ms + r4.ms
       n_fpc = n_fpc + 1
       expect_run(label .. " (pascal)", r4, want_code, want_out)

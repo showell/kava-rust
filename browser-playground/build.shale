@@ -7,6 +7,7 @@ const SITE = "target/playground-site"
 const RUSTUP = real("cargo:bin") .. "/rustup"
 
 const SHOWCASE = {
+  { name = "xmas_oven_door_animation", title = "Xmas oven door physics (animated canvas)" },
   { name = "xmas_tree_unload_animation", title = "Xmas tree off truck physics (animated canvas)" },
   { name = "xmas_front_door_animation", title = "Xmas front door physics (animated canvas)" },
   { name = "xmas_lit_room", title = "Xmas 3D lit living room (canvas)" },
@@ -41,7 +42,7 @@ for entry in SHOWCASE do
 end
 
 local mod_items = {}
-for mname in {"xmas_math", "xmas_stage", "xmas_door_physics", "xmas_truck_physics"} do
+for mname in {"xmas_math", "xmas_stage", "xmas_door_physics", "xmas_truck_physics", "xmas_oven_physics"} do
   local mp = "kava-programs/modules/" .. mname .. ".kava"
   push(mod_items, "  " .. json_write(mname) .. ": " .. json_write(read(mp)) .. ",")
 end

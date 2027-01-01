@@ -1,0 +1,7 @@
+grab_lean_mrad=510
+max_pull_lean_mrad=510
+min_elbow_clear_mm=209
+head_to_steam_mm=177
+over_peak_y_mm=574
+wide_min_hip_mm=588
+wide_max_lean_mrad=900

@@ -1,0 +1,119 @@
+// Verification suite for xmas_card/v4 Oven Door physics.
+// Exercises `xmas_oven_physics` (`OvenSpec`, `BendPose`, `OvenBody` methods + `bend_for`)
+// and `xmas_stage` (`two_bone<World>`, `lerp_pt3<World>`) across all 3 oven door motions:
+//   1. Bare-handed yank open (0 -> 0.55 rad) + forearm door clearance check
+//   2. Lean over gap to peer in + steam-at-face reach check
+//   3. Oven-mitt open wide (0.55 -> 0.90 handle, lift over top edge, 0.90 -> 1.50 flat shelf)
+
+import xmas_stage { World, lerp_pt3, two_bone };
+import xmas_oven_physics as ov;
+import xmas_oven_physics { OvenSpec, BendPose, OvenBody };
+
+const oven: OvenSpec = ov.DEFAULT_OVEN;
+const oven_front_z: f64 = oven.center_z - oven.deep * 0.5;
+const stance_x: f64 = oven.center_x - ov.SH;
+const stance_z: f64 = oven_front_z - ov.STANCE_DIST;
+
+// Verify oven geometry anchors (facing south, heading = PI -> front at z = -0.30).
+const h0: Point3<World> = oven.handle_at(0.0, 0.0);
+const h_flat: Point3<World> = oven.handle_at(PI * 0.5, 0.0);
+ensure abs(h0.y - (oven.hinge_y + oven.door_tall)) < 0.0001 else "shut handle height off";
+ensure h_flat.z < h0.z - 0.40 else "flat handle did not swing out south";
+ensure h_flat.y < oven.hinge_y else "flat handle should drop slightly below hinge";
+
+// 1. Bare-handed opening sweep (0 -> OPEN_HUSBAND = 0.55 rad)
+const grab_bend: BendPose = ov.bend_for(stance_x, stance_z, 0.0, oven.grip_at(0.0, 0.0), 1);
+const careful_bend: BendPose = ov.bend_for(stance_x, stance_z, 0.0, oven.grip_at(ov.OPEN_CAREFUL, 0.0), 1);
+let max_pull_lean: f64 = 0.0;
+let min_elbow_clear: f64 = 1000.0;
+for (const i: i64 of range(0, 12)) {
+  const u: f64 = to_f64(i) / 11.0;
+  const ang: f64 = ov.OPEN_HUSBAND * u;
+  const hand: Point3<World> = oven.grip_at(ang, 0.0);
+  const bend: BendPose = ov.bend_for(stance_x, stance_z, 0.0, hand, 1);
+  const body: OvenBody = ov.oven_body_at(stance_x, stance_z, 0.0, bend);
+  const hint: Vec3<World> = body.elbow_hint_oven(oven, ang, hand, hand);
+  const elbow: Point3<World> = two_bone(body.shoulder_r, hand, ov.U, ov.F, hint);
+  ov.verify_arm(body.shoulder_r, elbow, hand);
+  const clear: f64 = oven.door_clearance(ang, elbow);
+  if (bend.lean > max_pull_lean) {
+    max_pull_lean = bend.lean;
+  }
+  if (clear < min_elbow_clear) {
+    min_elbow_clear = clear;
+  }
+}
+ensure max_pull_lean >= careful_bend.lean else "wider pull should lean at least as deeply as careful open";
+ensure min_elbow_clear > oven.door_thick else "elbow clipped outer face of oven door";
+
+// 2. Peer over open gap -> head enters rising steam plume above the gap
+const low_bend: BendPose = ov.bend_for(stance_x, stance_z, 0.0, oven.grip_at(ov.OPEN_HUSBAND, 0.0), 1);
+const peer_bend: BendPose = BendPose {
+  hip_y: low_bend.hip_y,
+  lean: min(0.9, low_bend.lean + ov.PEER_EXTRA),
+};
+const peer_body: OvenBody = ov.oven_body_at(stance_x, stance_z, 0.0, peer_bend);
+const steam_puff: Point3<World> = oven.front(0.22, peer_body.head.y, 0.36);
+const steam_r: f64 = 0.22;
+const head_to_steam: f64 = (peer_body.head - steam_puff).length;
+ensure head_to_steam < steam_r + ov.STEAM_FACE_R else "steam puff missed peering face";
+
+// 3. Open wide with oven mitt (step back WIDE_BACK, pull to HANDLED, lift over edge, press to WIDE)
+const wide_z: f64 = stance_z - ov.WIDE_BACK;
+let wide_min_hip: f64 = ov.HIP;
+let wide_max_lean: f64 = 0.0;
+
+// 3a. Handle pull (OPEN_HUSBAND -> OPEN_HANDLED)
+for (const i: i64 of range(0, 8)) {
+  const u: f64 = to_f64(i) / 7.0;
+  const ang: f64 = ov.OPEN_HUSBAND + (ov.OPEN_HANDLED - ov.OPEN_HUSBAND) * u;
+  const hand: Point3<World> = oven.grip_at(ang, 0.0);
+  const bend: BendPose = ov.bend_for(stance_x, wide_z, 0.0, hand, 1);
+  const body: OvenBody = ov.oven_body_at(stance_x, wide_z, 0.0, bend);
+  const elbow: Point3<World> = two_bone(body.shoulder_r, hand, ov.U, ov.F, body.elbow_hint_wide(hand));
+  ov.verify_arm(body.shoulder_r, elbow, hand);
+}
+
+// 3b. Lift hand over the door's top edge from handle to inner face
+const edge_from: Point3<World> = oven.grip_at(ov.OPEN_HANDLED, 0.0);
+const edge_to: Point3<World> = oven.press_at(ov.OPEN_HANDLED);
+let over_peak_y: f64 = 0.0;
+for (const i: i64 of range(0, 7)) {
+  const u: f64 = to_f64(i) / 6.0;
+  const hand: Point3<World> =
+    lerp_pt3(edge_from, edge_to, u) + Vec3<World> { x: 0.0, y: ov.OVER_LIFT * sin(PI * u), z: 0.0 };
+  const bend: BendPose = ov.bend_for(stance_x, wide_z, 0.0, hand, 1);
+  const body: OvenBody = ov.oven_body_at(stance_x, wide_z, 0.0, bend);
+  const elbow: Point3<World> = two_bone(body.shoulder_r, hand, ov.U, ov.F, body.elbow_hint_wide(hand));
+  ov.verify_arm(body.shoulder_r, elbow, hand);
+  if (hand.y > over_peak_y) {
+    over_peak_y = hand.y;
+  }
+}
+ensure over_peak_y > max(edge_from.y, edge_to.y) + 0.15 else "hand did not lift clear over door edge";
+
+// 3c. Press door flat onto shelf (OPEN_HANDLED -> OPEN_WIDE = 1.50 rad)
+for (const i: i64 of range(0, 10)) {
+  const u: f64 = to_f64(i) / 9.0;
+  const ang: f64 = ov.OPEN_HANDLED + (ov.OPEN_WIDE - ov.OPEN_HANDLED) * u;
+  const hand: Point3<World> = oven.press_at(ang);
+  const bend: BendPose = ov.bend_for(stance_x, wide_z, 0.0, hand, 1);
+  const body: OvenBody = ov.oven_body_at(stance_x, wide_z, 0.0, bend);
+  const elbow: Point3<World> = two_bone(body.shoulder_r, hand, ov.U, ov.F, body.elbow_hint_wide(hand));
+  ov.verify_arm(body.shoulder_r, elbow, hand);
+  if (bend.hip_y < wide_min_hip) {
+    wide_min_hip = bend.hip_y;
+  }
+  if (bend.lean > wide_max_lean) {
+    wide_max_lean = bend.lean;
+  }
+}
+ensure wide_min_hip < ov.HIP else "pressing door flat should bend his knees";
+
+print_line("grab_lean_mrad=" + to_string(round_to_i64(grab_bend.lean * 1000.0)));
+print_line("max_pull_lean_mrad=" + to_string(round_to_i64(max_pull_lean * 1000.0)));
+print_line("min_elbow_clear_mm=" + to_string(round_to_i64(min_elbow_clear * 1000.0)));
+print_line("head_to_steam_mm=" + to_string(round_to_i64(head_to_steam * 1000.0)));
+print_line("over_peak_y_mm=" + to_string(round_to_i64(over_peak_y * 1000.0)));
+print_line("wide_min_hip_mm=" + to_string(round_to_i64(wide_min_hip * 1000.0)));
+print_line("wide_max_lean_mrad=" + to_string(round_to_i64(wide_max_lean * 1000.0)));

@@ -1,0 +1,244 @@
+// Shared xmas_card/v4 Oven Door physics module:
+//   furniture/oven.mjs + actors/husband/reach.mjs + actors/husband/opens_oven.mjs
+//
+// Models the bottom-hinged kitchen oven door (`OvenSpec` + `methods OvenSpec`),
+// the least-bend reach IK solver (`bend_for` + `OvenBody`), and arm-clearance checks
+// using `xmas_stage`'s `<space S>` `Frame3<World>`, `fwd3<World>`, and `rgt3<World>`.
+
+import xmas_stage { World, Frame3, fwd3, rgt3 };
+
+// Husband physique constants needed by oven reach solver & animations (actors/husband/size.mjs SCALE = 1.65)
+const _SCALE: f64 = 1.65;
+const _M: f64 = _SCALE / 100.0;
+const HIP: f64 = 52.0 * _M;
+const _T: f64 = 21.5 * _M;
+const SH: f64 = 21.0 * _M;
+const U: f64 = 25.0 * _M;
+const F: f64 = 25.0 * _M;
+const _NECK_TO_HEAD: f64 = 15.0 * _M;
+const _REACH: f64 = 0.93 * (U + F);
+const _LEAN_MOST: f64 = 0.9;
+const _LOWEST: f64 = 0.6 * HIP;
+const _BAR: f64 = 0.05;
+const _NEAR: f64 = 0.15;
+const _LOW_HAND: f64 = 0.7;
+
+// Oven opening angle milestones (radians) & stance offsets (metres)
+const OPEN_CAREFUL: f64 = 0.40;
+const OPEN_HUSBAND: f64 = 0.55;
+const OPEN_HANDLED: f64 = 0.90;
+const OPEN_WIDE: f64 = 1.50;
+const STANCE_DIST: f64 = 0.85;
+const WIDE_BACK: f64 = 0.20;
+const PEER_EXTRA: f64 = 0.25;
+const OVER_LIFT: f64 = 0.25;
+const STEAM_FACE_R: f64 = 0.15;
+
+// Oven geometry (furniture/oven.mjs + counter.mjs at wife scale 1.2)
+const _WIFE_SCALE: f64 = 1.2;
+
+record OvenSpec {
+  center_x: f64,
+  center_z: f64,
+  heading: f64,
+  across: f64,
+  tall: f64,
+  deep: f64,
+  door_across: f64,
+  door_tall: f64,
+  door_thick: f64,
+  hinge_y: f64,
+  fascia_y: f64,
+}
+
+record BendPose {
+  hip_y: f64,
+  lean: f64,
+}
+
+record OvenBody {
+  hips: Point3<World>,
+  neck: Point3<World>,
+  head: Point3<World>,
+  shoulder_l: Point3<World>,
+  shoulder_r: Point3<World>,
+  fwd: Vec3<World>,
+  rgt: Vec3<World>,
+  t_up: Vec3<World>,
+  t_fwd: Vec3<World>,
+}
+
+const DEFAULT_OVEN: OvenSpec = OvenSpec {
+  center_x: 0.0,
+  center_z: 0.0,
+  heading: PI,
+  across: 0.76,
+  tall: 0.66 * _WIFE_SCALE,
+  deep: 0.60,
+  door_across: 0.70,
+  door_tall: 0.44 * _WIFE_SCALE,
+  door_thick: 0.04,
+  hinge_y: 0.07 * _WIFE_SCALE,
+  fascia_y: 0.585 * _WIFE_SCALE,
+};
+
+methods OvenSpec {
+  function front(self, side: f64, y: f64, out: f64): Point3<World> {
+    const f: Vec3<World> = fwd3<World>(self.heading);
+    const r: Vec3<World> = rgt3<World>(self.heading);
+    const ahead: f64 = self.deep * 0.5 + out;
+    return Point3<World> { x: self.center_x, y: y, z: self.center_z } + r * side + f * ahead;
+  }
+
+  function _door_up(self, angle: f64): Vec3<World> {
+    const f: Vec3<World> = fwd3<World>(self.heading);
+    return f * sin(angle) + Vec3<World> { x: 0.0, y: cos(angle), z: 0.0 };
+  }
+
+  function door_out(self, angle: f64): Vec3<World> {
+    const f: Vec3<World> = fwd3<World>(self.heading);
+    return f * cos(angle) + Vec3<World> { x: 0.0, y: -sin(angle), z: 0.0 };
+  }
+
+  function body_frame(self): Frame3<World> {
+    return Frame3<World> {
+      origin: Point3<World> { x: self.center_x, y: 0.0, z: self.center_z },
+      fwd: fwd3<World>(self.heading),
+      up: Vec3<World> { x: 0.0, y: 1.0, z: 0.0 },
+      right: rgt3<World>(self.heading),
+    };
+  }
+
+  function door_frame(self, angle: f64): Frame3<World> {
+    const out: Vec3<World> = self.door_out(angle);
+    const hinge: Point3<World> = self.front(0.0, self.hinge_y, 0.0);
+    return Frame3<World> {
+      origin: hinge + out * (self.door_thick * 0.5),
+      fwd: out,
+      up: self._door_up(angle),
+      right: rgt3<World>(self.heading),
+    };
+  }
+
+  function handle_at(self, angle: f64, side: f64): Point3<World> {
+    const hinge: Point3<World> = self.front(side, self.hinge_y, 0.0);
+    return hinge
+      + self._door_up(angle) * self.door_tall
+      + self.door_out(angle) * (self.door_thick + 0.06);
+  }
+
+  function grip_at(self, angle: f64, side: f64): Point3<World> {
+    return self.handle_at(angle, side) + self.door_out(angle) * _BAR;
+  }
+
+  function _on_door(self, angle: f64, share: f64, off: f64): Point3<World> {
+    const hinge: Point3<World> = self.front(0.0, self.hinge_y, 0.0);
+    return hinge + self._door_up(angle) * (self.door_tall * share) + self.door_out(angle) * off;
+  }
+
+  function press_at(self, angle: f64): Point3<World> {
+    return self._on_door(angle, 0.70, -0.05);
+  }
+
+  function door_clearance(self, angle: f64, p: Point3<World>): f64 {
+    const hinge: Point3<World> = self.front(0.0, self.hinge_y, 0.0);
+    return dot(p - hinge, self.door_out(angle));
+  }
+
+  function display_at(self): Point3<World> {
+    return self.front(-0.12, self.fascia_y, 0.005);
+  }
+
+  function button_at(self): Point3<World> {
+    return self.front(0.24, self.fascia_y, 0.005);
+  }
+
+  function mouth_center(self): Point3<World> {
+    return self.front(0.0, self.hinge_y + self.door_tall * 0.5, -0.18);
+  }
+}
+
+function oven_body_at(hips_x: f64, hips_z: f64, heading: f64, bend: BendPose): OvenBody {
+  const fwd: Vec3<World> = fwd3<World>(heading);
+  const rgt: Vec3<World> = rgt3<World>(heading);
+  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
+  const t_up: Vec3<World> = fwd * sin(bend.lean) + up_w * cos(bend.lean);
+  const t_fwd: Vec3<World> = fwd * cos(bend.lean) - up_w * sin(bend.lean);
+  const hips: Point3<World> = Point3<World> { x: hips_x, y: bend.hip_y, z: hips_z };
+  const neck: Point3<World> = hips + t_up * _T;
+  const head_lean: f64 = bend.lean * 0.7;
+  const head: Point3<World> =
+    neck + fwd * (_NECK_TO_HEAD * sin(head_lean)) + up_w * (_NECK_TO_HEAD * cos(head_lean));
+  return OvenBody {
+    hips: hips,
+    neck: neck,
+    head: head,
+    shoulder_l: neck - rgt * SH,
+    shoulder_r: neck + rgt * SH,
+    fwd: fwd,
+    rgt: rgt,
+    t_up: t_up,
+    t_fwd: t_fwd,
+  };
+}
+
+// Least-bend reach solver (actors/husband/reach.mjs bendFor):
+// bends back first (0..0.9 rad), then lowers hips (HIP..0.6*HIP) as little as brings shoulder within reach.
+function bend_for(
+  hips_x: f64,
+  hips_z: f64,
+  heading: f64,
+  target: Point3<World>,
+  right_side: i64
+): BendPose {
+  for (const hi_steps: i64 of range(0, 40)) {
+    const hip_y: f64 = HIP - to_f64(hi_steps) * 0.01;
+    if (hip_y >= _LOWEST - 0.000001) {
+      for (const l_steps: i64 of range(0, 91)) {
+        const lean: f64 = to_f64(l_steps) * 0.01;
+        if (lean <= _LEAN_MOST + 0.000001) {
+          const b: OvenBody =
+            oven_body_at(hips_x, hips_z, heading, BendPose { hip_y: hip_y, lean: lean });
+          const sh: Point3<World> = right_side == 1 ? b.shoulder_r : b.shoulder_l;
+          if ((target - sh).length <= _REACH) {
+            return BendPose { hip_y: hip_y, lean: lean };
+          }
+        }
+      }
+    }
+  }
+  fail("oven target is past reach however he bends");
+}
+
+methods OvenBody {
+  function elbow_hint_oven(
+    self,
+    oven: OvenSpec,
+    angle: f64,
+    hand: Point3<World>,
+    handle_pt: Point3<World>
+  ): Vec3<World> {
+    if ((hand - handle_pt).length < _NEAR) {
+      return oven.door_out(angle) * 0.6
+        + Vec3<World> { x: 0.0, y: 0.35, z: 0.0 }
+        + self.rgt * 0.3;
+    }
+    return -self.fwd * 0.4 + self.rgt * 0.35 + Vec3<World> { x: 0.0, y: 0.2, z: 0.0 };
+  }
+
+  function elbow_hint_wide(self, hand: Point3<World>): Vec3<World> {
+    if (hand.y < _LOW_HAND) {
+      return -self.fwd * 0.15 + self.rgt * 0.25 + Vec3<World> { x: 0.0, y: 0.45, z: 0.0 };
+    }
+    return -self.fwd * 0.4 + self.rgt * 0.35 + Vec3<World> { x: 0.0, y: 0.2, z: 0.0 };
+  }
+}
+
+function verify_arm(
+  shoulder: Point3<World>,
+  elbow: Point3<World>,
+  hand: Point3<World>
+): void {
+  ensure abs((elbow - shoulder).length - U) < 0.0001 else "upper arm length drifted";
+  ensure abs((hand - elbow).length - F) < 0.0001 else "forearm length drifted";
+}
