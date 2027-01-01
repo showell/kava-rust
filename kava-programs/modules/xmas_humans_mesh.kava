@@ -291,11 +291,11 @@ methods _RobotLook {
 }
 
 function emit_husband_world(h: HusbandState, tree: TreeState): void {
-  const driving: i64 = match (h.goal) {
-    HusbandGoal.Driving => 1,
-    _ => 0,
+  const driving: bool = match (h.goal) {
+    HusbandGoal.Driving => true,
+    _ => false,
   };
-  if (driving == 1) {
+  if (driving) {
     return;
   }
   const cp: f64 = cos(tree.pitch);
@@ -332,10 +332,10 @@ function emit_wife_world(w: WifeState, door: DoorState): void {
     + Vec3<World> { x: 0.0, y: 0.72, z: 0.0 }
     + fwd3<World>(w.walker.heading) * 0.16
     - rgt3<World>(w.walker.heading) * 0.04;
-  const near_jamb: i64 = abs(w.walker.pos.z - mk.HOUSE_FRONT_Z) < 0.65 ? 1 : 0;
+  const near_jamb: bool = abs(w.walker.pos.z - mk.HOUSE_FRONT_Z) < 0.65;
   const left_h: _HandTarget = match (w.goal) {
-    WifeGoal.SteppingOut(_) => near_jamb == 1 ? _HandTarget.Reach(tucked_l) : _HandTarget.Swing,
-    WifeGoal.SteppingBack(_) => near_jamb == 1 ? _HandTarget.Reach(tucked_l) : _HandTarget.Swing,
+    WifeGoal.SteppingOut(_) => if (near_jamb) { _HandTarget.Reach(tucked_l) } else { _HandTarget.Swing },
+    WifeGoal.SteppingBack(_) => if (near_jamb) { _HandTarget.Reach(tucked_l) } else { _HandTarget.Swing },
     _ => _HandTarget.Swing,
   };
   const right_h: _HandTarget = match (w.goal) {

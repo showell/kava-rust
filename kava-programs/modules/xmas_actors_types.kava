@@ -85,5 +85,5 @@ record CatState {
   goal: CatGoal,
   rise: f64,
   leap: f64,
-  ears_pricked: i64,
+  ears_pricked: bool,
 }

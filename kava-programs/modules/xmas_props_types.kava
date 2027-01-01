@@ -16,7 +16,7 @@ record TruckState {
   speed: f64,
   wheel_spin: f64,
   cab_door_angle: f64,
-  engine_on: i64,
+  engine_on: bool,
 }
 
 enum TreeForm {
@@ -32,7 +32,7 @@ record TreeState {
   pos: Point3<World>,
   heading: f64,
   pitch: f64,
-  bow_tossed: i64,
+  bow_tossed: bool,
 }
 
 enum DoorPhase {

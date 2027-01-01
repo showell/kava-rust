@@ -22,10 +22,10 @@ function step_door(
   prev_ev: StoryEvent[],
   next_ev: StoryEvent[]
 ): DoorState {
-  if (fired(prev_ev, StoryEvent.FrontDoorFlicked) == 1) {
+  if (fired(prev_ev, StoryEvent.FrontDoorFlicked)) {
     return DoorState { phase: DoorPhase.Opening, angle: d.angle, angular_vel: 2.38 };
   }
-  if (fired(prev_ev, StoryEvent.FrontDoorShut) == 1) {
+  if (fired(prev_ev, StoryEvent.FrontDoorShut)) {
     return DoorState { phase: DoorPhase.Closing, angle: d.angle, angular_vel: -1.75 };
   }
   match (d.phase) {

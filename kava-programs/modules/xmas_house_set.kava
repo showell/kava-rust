@@ -101,7 +101,15 @@ function emit_house_and_garage(): void {
     if (lx < 18.20) {
       const ly: f64 = 3.20 - 0.08 * abs(sin(lx * 2.1));
       const rem: i64 = i - (i / cycle) * cycle;
-      const bcol: gl.Color3 = rem == 0 ? _BULB_RED : (rem == 1 ? _BULB_YEL : (rem == 2 ? _BULB_GRN : _BULB_BLU));
+      const bcol: gl.Color3 = if (rem == 0) {
+        _BULB_RED
+      } else if (rem == 1) {
+        _BULB_YEL
+      } else if (rem == 2) {
+        _BULB_GRN
+      } else {
+        _BULB_BLU
+      };
       gl.emit_sphere(Point3<World> { x: lx, y: ly, z: lz }, 0.055, 3, 6, bcol, _OPAQUE, 0);
       if (i > 0) {
         const px: f64 = lx - 0.45;

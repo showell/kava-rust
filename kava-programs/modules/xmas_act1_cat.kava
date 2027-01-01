@@ -33,7 +33,7 @@ function initial_cat(): CatState {
     goal: CatGoal.OnSillWatching,
     rise: 0.0,
     leap: 0.0,
-    ears_pricked: 0,
+    ears_pricked: false,
   };
 }
 
@@ -49,15 +49,16 @@ function step_cat(
   const land_h: f64 = heading_toward(mk.SILL_POS, mk.CAT_LAND_PT, -0.32175);
   match (c.goal) {
     CatGoal.OnSillWatching => {
-      if (fired(prev_ev, StoryEvent.DogOut) == 1) {
-        return CatState {
+      return if (fired(prev_ev, StoryEvent.DogOut)) {
+        CatState {
           ...c,
-          ears_pricked: 1,
+          ears_pricked: true,
           face: c.face.ease_neck(cat_eye, c.walker.heading, dog_pt, 2.0, -1.0, 0.4, 4.0, dt),
           goal: CatGoal.RisingNotice(0.0),
-        };
-      }
-      return c;
+        }
+      } else {
+        c
+      };
     }
     CatGoal.RisingNotice(u) => {
       const nu: f64 = u + dt;

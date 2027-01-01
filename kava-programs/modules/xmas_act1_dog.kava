@@ -62,8 +62,8 @@ function step_dog(
     }
     DogGoal.DartingOut => {
       const prev_z: f64 = d.walker.pos.z;
-      const past_door: i64 = (d.walker.pos.x <= 11.45 or prev_z <= mk.HOUSE_FRONT_Z + 0.05) ? 1 : 0;
-      const target: Point3<World> = past_door == 1 ? mk.DOG_LAWN_PT : mk.DOG_DOORWAY_PT;
+      const past_door: bool = d.walker.pos.x <= 11.45 or prev_z <= mk.HOUSE_FRONT_Z + 0.05;
+      const target: Point3<World> = if (past_door) { mk.DOG_LAWN_PT } else { mk.DOG_DOORWAY_PT };
       const want_h: f64 = heading_toward(d.walker.pos, target, -2.55);
       const nw: Walker = d.walker.step(3.80, want_h, _DOG_DART_GAIT, dt);
       if (prev_z >= mk.DOG_OUT_TRIGGER_Z and nw.pos.z < mk.DOG_OUT_TRIGGER_Z) {
@@ -98,16 +98,17 @@ function step_dog(
         _ => 1.0,
       };
       const nf: FaceState = d.face.ease_neck(dog_piv, d.walker.heading, husb_face, 2.0, -0.6, 1.0, 6.0, dt);
-      if (fired(prev_ev, StoryEvent.TreeOffTruck) == 1) {
-        return DogState {
+      return if (fired(prev_ev, StoryEvent.TreeOffTruck)) {
+        DogState {
           ...d,
           face: nf,
           posture: DogPosture.Lying(1.0, 0.05),
           wag: 0.85,
           goal: DogGoal.StandingAttention,
-        };
-      }
-      return DogState { ...d, face: nf, posture: DogPosture.Lying(next_down, 0.0) };
+        }
+      } else {
+        DogState { ...d, face: nf, posture: DogPosture.Lying(next_down, 0.0) }
+      };
     }
     DogGoal.StandingAttention => {
       const next_rise: f64 = match (d.posture) {
@@ -116,16 +117,17 @@ function step_dog(
       };
       const turned: Walker = d.walker.turn_toward(husband.walker.pos, 1.4, dt);
       const nf: FaceState = d.face.ease_neck(dog_piv, turned.heading, husb_face, 2.0, -0.6, 1.0, 6.0, dt);
-      if (fired(prev_ev, StoryEvent.TreeDropped) == 1) {
-        return DogState {
+      return if (fired(prev_ev, StoryEvent.TreeDropped)) {
+        DogState {
           ...d,
           walker: turned,
           face: nf.look_at(tree.pos),
           posture: DogPosture.Lying(1.0, next_rise),
           goal: DogGoal.WatchingTreeDrop,
-        };
-      }
-      return DogState { ...d, walker: turned, face: nf, posture: DogPosture.Lying(1.0, next_rise) };
+        }
+      } else {
+        DogState { ...d, walker: turned, face: nf, posture: DogPosture.Lying(1.0, next_rise) }
+      };
     }
     DogGoal.WatchingTreeDrop => {
       const next_rise: f64 = match (d.posture) {

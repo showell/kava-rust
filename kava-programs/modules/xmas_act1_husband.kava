@@ -66,9 +66,11 @@ function step_husband(
   const dog_head: Point3<World> = Point3<World> { x: dog.walker.pos.x, y: 0.45, z: dog.walker.pos.z };
   match (h.goal) {
     HusbandGoal.Driving => {
-      const next_g: HusbandGoal = fired(prev_ev, StoryEvent.TruckStopped) == 1
-        ? HusbandGoal.ExitingCab(0.0)
-        : HusbandGoal.Driving;
+      const next_g: HusbandGoal = if (fired(prev_ev, StoryEvent.TruckStopped)) {
+        HusbandGoal.ExitingCab(0.0)
+      } else {
+        HusbandGoal.Driving
+      };
       return HusbandState { ...h, walker: h.walker.place(_cab_seat_pos(truck), truck.heading, 0.0, 0.0), goal: next_g };
     }
     HusbandGoal.ExitingCab(u) => {
@@ -97,29 +99,31 @@ function step_husband(
     }
     HusbandGoal.UnloadingTree(u) => {
       const nu: f64 = u + dt;
-      if (nu >= mk.UNLOAD_SECS) {
-        return HusbandState {
+      return if (nu >= mk.UNLOAD_SECS) {
+        HusbandState {
           ...h, walker: h.walker.place(mk.HUSBAND_OFF_BED_PT, 0.52, 0.0, 0.0),
           lean: 0.12, hip_y: 1.08, goal: HusbandGoal.TippingTree(0.0),
-        };
-      }
-      const k: f64 = clamp(nu / mk.UNLOAD_SECS, 0.0, 1.0);
-      const s: f64 = smooth(k);
-      const nh: f64 = _step_angle(h.walker.heading, lerp(0.25, 0.52, s), 4.5 * dt);
-      return HusbandState {
-        ...h,
-        walker: h.walker.place(lerp_pt3(mk.TAILGATE_STAND, mk.HUSBAND_OFF_BED_PT, s), nh, 0.72, 0.72 * dt),
-        lean: 0.34 * sin(PI * k) + 0.14,
-        hip_y: 1.09 - 0.07 * sin(PI * k),
-        goal: HusbandGoal.UnloadingTree(nu),
+        }
+      } else {
+        const k: f64 = clamp(nu / mk.UNLOAD_SECS, 0.0, 1.0);
+        const s: f64 = smooth(k);
+        const nh: f64 = _step_angle(h.walker.heading, lerp(0.25, 0.52, s), 4.5 * dt);
+        HusbandState {
+          ...h,
+          walker: h.walker.place(lerp_pt3(mk.TAILGATE_STAND, mk.HUSBAND_OFF_BED_PT, s), nh, 0.72, 0.72 * dt),
+          lean: 0.34 * sin(PI * k) + 0.14,
+          hip_y: 1.09 - 0.07 * sin(PI * k),
+          goal: HusbandGoal.UnloadingTree(nu),
+        }
       };
     }
     HusbandGoal.TippingTree(u) => {
       const nu: f64 = u + dt;
-      if (nu >= mk.TIP_DROP_SECS) {
-        return HusbandState { ...h, lean: 0.18, goal: HusbandGoal.TakingButt(0.0) };
-      }
-      return HusbandState { ...h, lean: lerp(0.12, 0.24, nu / mk.TIP_DROP_SECS), goal: HusbandGoal.TippingTree(nu) };
+      return if (nu >= mk.TIP_DROP_SECS) {
+        HusbandState { ...h, lean: 0.18, goal: HusbandGoal.TakingButt(0.0) }
+      } else {
+        HusbandState { ...h, lean: lerp(0.12, 0.24, nu / mk.TIP_DROP_SECS), goal: HusbandGoal.TippingTree(nu) }
+      };
     }
     HusbandGoal.TakingButt(u) => {
       const nu: f64 = u + dt;
@@ -149,9 +153,11 @@ function step_husband(
         };
       }
       const k: f64 = _ease01(nu, mk.DRAG_LAWN_SECS);
-      const pos: Point3<World> = k < 0.55
-        ? lerp_pt3(_LIFT_STAND_PT, mk.HUSBAND_DRAG_MID_PT, k / 0.55)
-        : lerp_pt3(mk.HUSBAND_DRAG_MID_PT, mk.HUSBAND_SIGH_PT, (k - 0.55) / 0.45);
+      const pos: Point3<World> = if (k < 0.55) {
+        lerp_pt3(_LIFT_STAND_PT, mk.HUSBAND_DRAG_MID_PT, k / 0.55)
+      } else {
+        lerp_pt3(mk.HUSBAND_DRAG_MID_PT, mk.HUSBAND_SIGH_PT, (k - 0.55) / 0.45)
+      };
       const head_h: f64 = k < 0.55 ? lerp(1.32, 1.12, k / 0.55) : lerp(1.12, 0.62, (k - 0.55) / 0.45);
       return HusbandState {
         ...h,
@@ -165,15 +171,16 @@ function step_husband(
     HusbandGoal.DroppingTree(u) => {
       const nu: f64 = u + dt;
       const turned: Walker = h.walker.turn_toward(dog.walker.pos, 2.8, dt);
-      if (nu >= mk.TREE_DROP_SECS) {
-        return HusbandState {
+      return if (nu >= mk.TREE_DROP_SECS) {
+        HusbandState {
           ...h, walker: turned, lean: 0.0, droop: 0.0, goal: HusbandGoal.Sighing(0.0),
           face: FaceState { head_yaw: 0.0, head_pitch: -0.18, gaze: GazeTarget.AtPoint(dog_head), expr: FaceExpr.Sighing },
-        };
-      }
-      return HusbandState {
-        ...h, walker: turned, face: h.face.look_at(dog_head),
-        lean: lerp(0.12, 0.0, clamp(nu / mk.TREE_DROP_SECS, 0.0, 1.0)), goal: HusbandGoal.DroppingTree(nu),
+        }
+      } else {
+        HusbandState {
+          ...h, walker: turned, face: h.face.look_at(dog_head),
+          lean: lerp(0.12, 0.0, clamp(nu / mk.TREE_DROP_SECS, 0.0, 1.0)), goal: HusbandGoal.DroppingTree(nu),
+        }
       };
     }
     HusbandGoal.Sighing(u) => {

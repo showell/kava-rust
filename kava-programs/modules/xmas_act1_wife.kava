@@ -44,7 +44,7 @@ function step_wife(
   const dog_head: Point3<World> = Point3<World> { x: dog.walker.pos.x, y: 0.45, z: dog.walker.pos.z };
   match (w.goal) {
     WifeGoal.ByFrontDoor => {
-      if (fired(prev_ev, StoryEvent.TruckStopped) == 1) {
+      if (fired(prev_ev, StoryEvent.TruckStopped)) {
         emit_ev(next_ev, StoryEvent.FrontDoorFlicked);
         return WifeState { ...w, goal: WifeGoal.FlickingDoor(0.0) };
       }
@@ -52,10 +52,11 @@ function step_wife(
     }
     WifeGoal.FlickingDoor(u) => {
       const nu: f64 = u + dt;
-      if (nu >= 0.35) {
-        return WifeState { ...w, lean: 0.0, goal: WifeGoal.WaitingForDog };
-      }
-      return WifeState { ...w, lean: 0.14 * sin(PI * clamp(nu / 0.35, 0.0, 1.0)), goal: WifeGoal.FlickingDoor(nu) };
+      return if (nu >= 0.35) {
+        WifeState { ...w, lean: 0.0, goal: WifeGoal.WaitingForDog }
+      } else {
+        WifeState { ...w, lean: 0.14 * sin(PI * clamp(nu / 0.35, 0.0, 1.0)), goal: WifeGoal.FlickingDoor(nu) }
+      };
     }
     WifeGoal.WaitingForDog => {
       if (dog.walker.pos.z < mk.HOUSE_FRONT_Z - 0.10) {
@@ -85,14 +86,15 @@ function step_wife(
     }
     WifeGoal.LeaningLook(u) => {
       const nu: f64 = u + dt;
-      if (nu >= 0.80) {
-        return WifeState { ...w, lean: 0.0, goal: WifeGoal.SteppingBack(0.0) };
-      }
-      return WifeState {
-        ...w,
-        face: w.face.look_at(dog_head),
-        lean: 0.30 * sin(PI * clamp(nu / 0.80, 0.0, 1.0)),
-        goal: WifeGoal.LeaningLook(nu),
+      return if (nu >= 0.80) {
+        WifeState { ...w, lean: 0.0, goal: WifeGoal.SteppingBack(0.0) }
+      } else {
+        WifeState {
+          ...w,
+          face: w.face.look_at(dog_head),
+          lean: 0.30 * sin(PI * clamp(nu / 0.80, 0.0, 1.0)),
+          goal: WifeGoal.LeaningLook(nu),
+        }
       };
     }
     WifeGoal.SteppingBack(u) => {
@@ -118,10 +120,11 @@ function step_wife(
     }
     WifeGoal.ClosingDoor(u) => {
       const nu: f64 = u + dt;
-      if (nu >= 0.70) {
-        return WifeState { ...w, lean: 0.0, face: calm_face(), goal: WifeGoal.WalkingToKitchen };
-      }
-      return WifeState { ...w, lean: 0.12 * sin(PI * clamp(nu / 0.70, 0.0, 1.0)), goal: WifeGoal.ClosingDoor(nu) };
+      return if (nu >= 0.70) {
+        WifeState { ...w, lean: 0.0, face: calm_face(), goal: WifeGoal.WalkingToKitchen }
+      } else {
+        WifeState { ...w, lean: 0.12 * sin(PI * clamp(nu / 0.70, 0.0, 1.0)), goal: WifeGoal.ClosingDoor(nu) }
+      };
     }
     WifeGoal.WalkingToKitchen => {
       if (w.walker.dist_xz(mk.WIFE_KITCHEN_PT) < 0.25) {

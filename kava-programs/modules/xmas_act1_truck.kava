@@ -19,7 +19,7 @@ function initial_truck(): TruckState {
     speed: _TRUCK_TOP_SPEED,
     wheel_spin: 0.0,
     cab_door_angle: 0.0,
-    engine_on: 1,
+    engine_on: true,
   };
 }
 
@@ -103,7 +103,7 @@ function step_truck(t: TruckState, dt: f64, next_ev: StoryEvent[]): TruckState {
           speed: 0.0,
           wheel_spin: t.wheel_spin,
           cab_door_angle: 0.0,
-          engine_on: 0,
+          engine_on: false,
         };
       }
       return TruckState {

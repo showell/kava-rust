@@ -27,22 +27,22 @@ function step_editor(
     FadePhase.FadingOut(el) => FadePhase.FadingOut(min(mk.FADE_OUT_SECS, el + dt)),
     FadePhase.Clear => FadePhase.Clear,
   };
-  const settled: i64 = match (husband.goal) {
-    HusbandGoal.Done => 1,
-    _ => 0,
+  const settled: bool = match (husband.goal) {
+    HusbandGoal.Done => true,
+    _ => false,
   };
-  if (settled == 1) {
+  if (settled) {
     const next_st: f64 = ed.settle_t + dt;
     if (next_st >= mk.SETTLE_HOLD_SECS) {
       const f_out: FadePhase = match (next_fade) {
         FadePhase.FadingOut(el) => FadePhase.FadingOut(el),
         _ => FadePhase.FadingOut(0.0),
       };
-      const done_now: i64 = match (f_out) {
-        FadePhase.FadingOut(el) => el >= mk.FADE_OUT_SECS ? 1 : 0,
-        _ => 0,
+      const done_now: bool = match (f_out) {
+        FadePhase.FadingOut(el) => el >= mk.FADE_OUT_SECS,
+        _ => false,
       };
-      if (done_now == 1) {
+      if (done_now) {
         emit_ev(next_ev, StoryEvent.ActDone);
         return EditorState { ...ed, act: ActId.MovieDone, fade: f_out, settle_t: next_st };
       }
@@ -70,7 +70,7 @@ function verify_act1_invariants(
   cam: CameraState,
   act_log: StoryEvent[]
 ): void {
-  ensure not (dog.walker.pos.z < mk.HOUSE_FRONT_Z - 0.15 and door.angle < mk.DOOR_CLEAR_ANGLE and occurred(act_log, StoryEvent.FrontDoorShut) == 0)
+  ensure not (dog.walker.pos.z < mk.HOUSE_FRONT_Z - 0.15 and door.angle < mk.DOOR_CLEAR_ANGLE and not occurred(act_log, StoryEvent.FrontDoorShut))
     else "dog crossed doorway before front door cleared";
   ensure tree.pos.y >= 0.18 else "tree sank below snowy ground";
   ensure cat.walker.pos.z >= mk.HOUSE_FRONT_Z + 0.15 else "cat jumped outside instead of into the living room";

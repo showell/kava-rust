@@ -98,8 +98,8 @@ methods Walker {
     };
     const next_h: f64 = wrap_angle(self.heading + self.yaw_rate * dt);
     const clamped_v: f64 = clamp(want_speed, -gait.max_speed, gait.max_speed);
-    const speeding: i64 = (abs(clamped_v) > abs(self.speed) and (self.speed * clamped_v >= 0.0)) ? 1 : 0;
-    const rate: f64 = speeding == 1 ? gait.accel : gait.decel;
+    const speeding: bool = abs(clamped_v) > abs(self.speed) and self.speed * clamped_v >= 0.0;
+    const rate: f64 = if (speeding) { gait.accel } else { gait.decel };
     const err: f64 = wrap_angle(want_heading - next_h);
     const want_yaw: f64 = clamp(err / 0.25, -gait.yaw_rate, gait.yaw_rate);
     return Walker {

@@ -18,7 +18,7 @@ const _WHITE: gl.Color3 = gl.rgb(255, 255, 255);
 const _SHADOW: gl.Color3 = gl.rgb(174, 184, 196);
 
 record _DogBlend {
-  is_sit: i64,
+  is_sit: bool,
   down: f64,
   rise: f64,
 }
@@ -42,11 +42,12 @@ function _emit_bone(a: Point3<World>, b: Point3<World>, ra: f64, rb: f64, sides:
 
 methods _DogRig {
   function _mix(self, stand: f64, lying: f64, propped: f64, sit: f64): f64 {
-    if (self.b.is_sit == 1) {
-      return sit;
-    }
-    const base: f64 = lerp(stand, lying, self.b.down);
-    return self.b.rise > 0.0 ? lerp(base, propped, self.b.rise) : base;
+    return if (self.b.is_sit) {
+      sit
+    } else {
+      const base: f64 = lerp(stand, lying, self.b.down);
+      if (self.b.rise > 0.0) { lerp(base, propped, self.b.rise) } else { base }
+    };
   }
 
   function _base_pt(self, f: f64, u: f64, s: f64): Point3<World> {
@@ -108,11 +109,11 @@ methods _DogRig {
 
 function emit_dog_v4(d: DogState, time: f64): void {
   const b: _DogBlend = match (d.posture) {
-    DogPosture.Sit => _DogBlend { is_sit: 1, down: 0.0, rise: 0.0 },
-    DogPosture.Lying(dn, r) => _DogBlend { is_sit: 0, down: dn, rise: r },
-    DogPosture.Move => _DogBlend { is_sit: 0, down: 0.0, rise: 0.0 },
+    DogPosture.Sit => _DogBlend { is_sit: true, down: 0.0, rise: 0.0 },
+    DogPosture.Lying(dn, r) => _DogBlend { is_sit: false, down: dn, rise: r },
+    DogPosture.Move => _DogBlend { is_sit: false, down: 0.0, rise: 0.0 },
   };
-  const stride_on: i64 = (b.is_sit == 0 and b.down < 0.5 and (abs(d.walker.speed) >= 0.05 or abs(d.walker.yaw_rate) >= 0.2)) ? 1 : 0;
+  const stride_on: bool = not b.is_sit and b.down < 0.5 and (abs(d.walker.speed) >= 0.05 or abs(d.walker.yaw_rate) >= 0.2);
   const rig: _DogRig = _DogRig {
     origin: d.walker.pos,
     h_base: d.walker.heading,
@@ -122,7 +123,7 @@ function emit_dog_v4(d: DogState, time: f64): void {
     head_p: d.face.head_pitch,
     b: b,
     odo: d.walker.odometer,
-    moving: stride_on == 1 ? (1.0 - b.down) : 0.0,
+    moving: if (stride_on) { 1.0 - b.down } else { 0.0 },
   };
   const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
   const fwd_b: Vec3<World> = fwd3<World>(rig.h_base);

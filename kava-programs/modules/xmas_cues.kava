@@ -36,22 +36,22 @@ function emit_ev(next_ev: StoryEvent[], ev: StoryEvent): void {
   next_ev.push(ev);
 }
 
-function fired(prev_ev: StoryEvent[], want: StoryEvent): i64 {
+function fired(prev_ev: StoryEvent[], want: StoryEvent): bool {
   for (const i: i64 of range(0, prev_ev.length)) {
     if (prev_ev[i] == want) {
-      return 1;
+      return true;
     }
   }
-  return 0;
+  return false;
 }
 
-function occurred(act_log: StoryEvent[], want: StoryEvent): i64 {
+function occurred(act_log: StoryEvent[], want: StoryEvent): bool {
   for (const i: i64 of range(0, act_log.length)) {
     if (act_log[i] == want) {
-      return 1;
+      return true;
     }
   }
-  return 0;
+  return false;
 }
 
 function swap_tick_events(
@@ -63,7 +63,7 @@ function swap_tick_events(
   for (const i: i64 of range(0, next_ev.length)) {
     const ev: StoryEvent = next_ev[i];
     prev_ev.push(ev);
-    if (occurred(act_log, ev) == 0) {
+    if (not occurred(act_log, ev)) {
       act_log.push(ev);
     }
   }

@@ -36,7 +36,7 @@ function initial_tree(truck: TruckState): TreeState {
     pos: _bed_tree_pos(truck),
     heading: truck.heading,
     pitch: 0.0,
-    bow_tossed: 0,
+    bow_tossed: false,
   };
 }
 
@@ -79,9 +79,11 @@ function step_tree(tr: TreeState, truck: TruckState, husband: HusbandState): Tre
     }
     HusbandGoal.DraggingToLawn(u) => {
       const k: f64 = smooth(clamp(u / mk.DRAG_LAWN_SECS, 0.0, 1.0));
-      const pos: Point3<World> = k < 0.55
-        ? lerp_pt3(_LIFTED_POS, _DRAG_MID_POS, k / 0.55)
-        : lerp_pt3(_DRAG_MID_POS, _DRAG_END_POS, (k - 0.55) / 0.45);
+      const pos: Point3<World> = if (k < 0.55) {
+        lerp_pt3(_LIFTED_POS, _DRAG_MID_POS, k / 0.55)
+      } else {
+        lerp_pt3(_DRAG_MID_POS, _DRAG_END_POS, (k - 0.55) / 0.45)
+      };
       return TreeState { ...tr, pos: pos, heading: wrap_angle(lerp(0.35, _DROP_HEADING, k)), pitch: _DRAG_PITCH };
     }
     HusbandGoal.DroppingTree(u) => {
