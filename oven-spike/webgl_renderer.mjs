@@ -437,7 +437,7 @@ export function createWebGLRenderer(canvas) {
       gl.uniform3f(luProj, cam.focal, cam.cx, cam.cy);
       gl.uniform2f(luViewport, canvas.width, canvas.height);
       gl.uniform1f(luLinePx, 1.45 * dpr);
-      gl.uniform1f(luZBias, -0.0022);
+      gl.uniform1f(luZBias, -0.0010);
       gl.bufferData(gl.ARRAY_BUFFER, creases, gl.STREAM_DRAW);
       gl.drawArrays(gl.TRIANGLES, 0, creases.length / 10);
       gl.useProgram(prog);

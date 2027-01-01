@@ -165,11 +165,29 @@ function _emit_kitchen_and_oven(angle: f64, buzzing: i64): void {
   );
   for (const gx: i64 of range(-4, 4)) {
     const x: f64 = to_f64(gx) * 0.45;
-    gl.emit_line(Point3<World> { x: x, y: 0.002, z: -2.4 }, Point3<World> { x: x, y: 0.002, z: 0.38 }, _GRID_COL);
+    gl.emit_quad(
+      Point3<World> { x: x - 0.004, y: 0.002, z: -2.4 },
+      Point3<World> { x: x + 0.004, y: 0.002, z: -2.4 },
+      Point3<World> { x: x + 0.004, y: 0.002, z: 0.38 },
+      Point3<World> { x: x - 0.004, y: 0.002, z: 0.38 },
+      n_up,
+      _GRID_COL,
+      _OPAQUE,
+      0
+    );
   }
   for (const gz: i64 of range(-5, 1)) {
     const zz: f64 = to_f64(gz) * 0.45;
-    gl.emit_line(Point3<World> { x: -2.4, y: 0.002, z: zz }, Point3<World> { x: 1.4, y: 0.002, z: zz }, _GRID_COL);
+    gl.emit_quad(
+      Point3<World> { x: -2.4, y: 0.002, z: zz - 0.004 },
+      Point3<World> { x: 1.4, y: 0.002, z: zz - 0.004 },
+      Point3<World> { x: 1.4, y: 0.002, z: zz + 0.004 },
+      Point3<World> { x: -2.4, y: 0.002, z: zz + 0.004 },
+      n_up,
+      _GRID_COL,
+      _OPAQUE,
+      0
+    );
   }
 
   // Counter cabinet to the west (left) of the oven
