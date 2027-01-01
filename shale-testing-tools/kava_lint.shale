@@ -1,0 +1,382 @@
+-- budget: steps=100000000 arena_bytes=268435456 output_bytes=2000000 programs=20
+-- kava_lint.shale: AST-backed linter for Kava modules and programs.
+-- Walks kava-parse's own AST via `kava-rust ast-facts` (zero regex guesswork over
+-- comments or strings).
+--
+-- Usage:
+--   cd ~/showell_repos/kava-rust && shale shale-testing-tools/kava_lint.shale
+--   shale shale-testing-tools/kava_lint.shale scope=xmas
+--   shale shale-testing-tools/kava_lint.shale paths=kava-programs/xmas_oven*.kava strict=1
+--   shale shale-testing-tools/kava_lint.shale self_test=1
+--
+-- Checks:
+-- - `unused_import`: `import m;` or `import m as a;` whose module binding is never used.
+-- - `unused_selective_import`: `import m { x, y as z };` item whose local name is never used.
+-- - `redundant_dual_import`: same module imported via both alias and selective `{ ... }`
+--   when the alias is only used for <= 4 distinct members (consider folding into `{ ... }`).
+-- - `unused_private_decl`: `_`-prefixed top-level declaration or `_`-prefixed method
+--   never referenced in its own file.
+-- - `unused_scene_decl`: non-private top-level `func`/`const`/`const_array`/`let`/`record`/
+--   `enum`/`space` in an executable scene (`xmas_*.kava`, or any scene with `all_scenes=1`)
+--   never referenced in that scene.
+-- - `dead_module_decl`: public declaration/method in an `xmas_*` module (or `mod_*` in
+--   `self_test=1`) that is used NEITHER internally NOR by any external caller.
+-- - `internal_only_export`: public declaration/method in an `xmas_*` module (or `mod_*` in
+--   `self_test=1`) that is only used inside its own module (prefix with `_` to hide it).
+-- - `duplicate_xmas_helper`: top-level `func` name declared independently in 2+ `xmas_*.kava`
+--   files (candidate to share in `xmas_stage` or `xmas_math`).
+-- - `long_kava_file`: `.kava` file exceeding `max_loc` lines (default 600).
+
+const SELF_TEST = arg("self_test", "") == "1"
+const STRICT = arg("strict", "") == "1"
+const ALL_SCENES = arg("all_scenes", "") == "1"
+const SCOPE = arg("scope", "all")
+const PATHS = arg("paths", "")
+const MAX_LOC = arg("max_loc", 600)
+const DUAL_LIMIT = arg("dual_limit", 4)
+
+use("cookbook:findings.shale")
+
+const KINDS = {
+  "unused_import",
+  "unused_selective_import",
+  "redundant_dual_import",
+  "unused_private_decl",
+  "unused_scene_decl",
+  "dead_module_decl",
+  "internal_only_export",
+  "duplicate_xmas_helper",
+  "long_kava_file",
+}
+
+const RUST_ENV = {
+  CARGO_HOME = real("cargo:"),
+  RUSTUP_HOME = real("rustup:"),
+}
+
+function ensure_kava_bin()
+  local bin = "target/debug/kava-rust"
+  local need_build = not exists(bin)
+  if not need_build then
+    local bin_mt = stat(bin).modified
+    for pat in {
+      "crates/kava-cli/src/*.rs",
+      "crates/kava-parse/src/*.rs",
+      "crates/kava-lex/src/*.rs",
+      "crates/kava-vocab/src/*.rs",
+    } do
+      for p in glob(pat) do
+        if stat(p).modified > bin_mt then need_build = true end
+      end
+    end
+  end
+  if need_build then
+    must(run(
+      {real("cargo:bin/rustup"), "run", "stable", "cargo", "build", "--offline", "-p", "kava-cli"},
+      {timeout_ms = 120000, tail = 40, env = RUST_ENV}
+    ))
+  end
+  return bin
+end
+
+function collect_paths()
+  if SELF_TEST then
+    local ps = glob("shale-testing-tools/plants/kava_lint/*.kava")
+    sort(ps)
+    if #ps == 0 then fail("kava_lint: no plant files under shale-testing-tools/plants/kava_lint/") end
+    return ps
+  end
+  if PATHS ~= "" then
+    local ps = {}
+    for pat in split(PATHS, ",") do
+      local trimmed = trim(pat)
+      if trimmed ~= "" then
+        for p in glob(trimmed) do push(ps, p) end
+      end
+    end
+    sort(ps)
+    if #ps == 0 then fail("kava_lint: no files matched paths=" .. PATHS) end
+    return ps
+  end
+  if SCOPE == "xmas" then
+    local ps = {}
+    for p in glob("kava-programs/modules/xmas_*.kava") do push(ps, p) end
+    for p in glob("kava-programs/xmas_*.kava") do
+      local stem = strip_suffix(p, ".kava")
+      if not exists(stem .. ".refused") then push(ps, p) end
+    end
+    sort(ps)
+    return ps
+  end
+  local ps = {}
+  for p in glob("kava-programs/modules/*.kava") do
+    push(ps, p)
+  end
+  for p in glob("kava-programs/*.kava") do
+    local stem = strip_suffix(p, ".kava")
+    if not exists(stem .. ".refused") then
+      push(ps, p)
+    end
+  end
+  sort(ps)
+  if #ps == 0 then fail("kava_lint: no non-refused .kava files found") end
+  return ps
+end
+
+function is_module_path(p)
+  return contains(p, "/modules/") or (SELF_TEST and starts_with(basename(p), "mod_"))
+end
+
+function is_scene_checked(f)
+  if is_module_path(f.path) then return false end
+  if not f.has_top_exec then return false end
+  if SELF_TEST or ALL_SCENES then return true end
+  return starts_with(basename(f.path), "xmas_")
+end
+
+function is_xmas_scene(p)
+  if is_module_path(p) then return false end
+  local b = basename(p)
+  return starts_with(b, "xmas_") or (SELF_TEST and starts_with(b, "dup_"))
+end
+
+function check_self_test_marks(paths, found_at, checks)
+  local wrong = {}
+  local fired = {}
+  local marks = 0
+  for p in paths do
+    local n = 0
+    for l in lines(read(p)) do
+      n = n + 1
+      local key = p .. ":" .. n
+      local got = sort(get(found_at, key, {}))
+      for g in got do fired[split(g, " ")[1]] = true end
+      local mark = re_find(l, "// want: ([^/]+)$")
+      if mark ~= nil then
+        marks = marks + 1
+        if starts_with(basename(p), "quiet_") then
+          push(wrong, key .. ": a quiet plant holds a `// want:` mark")
+        end
+        local want = {}
+        for w in split(mark.groups[1], ",") do push(want, trim(w)) end
+        sort(want)
+        if join(got, ", ") ~= join(want, ", ") then
+          push(wrong, key .. ": found [" .. join(got, ", ") .. "], want [" .. join(want, ", ") .. "]")
+        end
+      elseif #got > 0 then
+        push(wrong, key .. ": found [" .. join(got, ", ") .. "] on an unmarked line")
+      end
+    end
+  end
+  if marks == 0 then push(wrong, "no plant holds a `// want:` mark") end
+  for c in checks do
+    if not has_key(fired, c) then push(wrong, "`" .. c .. "` fires on no plant") end
+  end
+  for w in wrong do print("FAIL " .. w) end
+  if #wrong > 0 then fail("kava_lint self_test: " .. #wrong .. " wrong") end
+  print("kava_lint (Kava) self_test: PASS (" .. #paths .. " plants, " .. marks .. " marked lines, every check fires)")
+end
+
+const bin = ensure_kava_bin()
+const paths = collect_paths()
+local argv = {bin, "ast-facts"}
+for p in paths do push(argv, p) end
+const raw = must(run(argv, {
+  timeout_ms = 60000,
+  whole = 16777216,
+  want = "kava-lint: read AST facts from compiled kava-rust binary",
+}))
+const files = json_read(raw.out)
+
+const shown = {}
+const found_at = {}
+const counts = {}
+for k in KINDS do counts[k] = 0 end
+
+function add_finding(path, line, kind, detail)
+  counts[kind] = counts[kind] + 1
+  push(shown, path .. ":" .. line .. ": " .. kind .. ": " .. detail)
+  push_at(found_at, path .. ":" .. line, kind)
+end
+
+-- Track xmas scene helper names across files for duplicate_xmas_helper,
+-- and track external references into modules for dead_module_decl/internal_only_export.
+local xmas_funcs = {}
+local external_mod_uses = {}
+local method_use_files = {}
+local module_files = {}
+
+for f in files do
+  local bare = {}
+  for r in f.bare_refs do bare[r] = true end
+  local methods = {}
+  for m in f.method_refs do methods[m] = true end
+  local qual_by_mod = {}
+  for pair in f.qualified_refs do
+    local m = pair[1]
+    local mem = pair[2]
+    if not has_key(qual_by_mod, m) then qual_by_mod[m] = {} end
+    qual_by_mod[m][mem] = true
+  end
+
+  local mod_imports = {}
+  local item_imports = {}
+  for imp in f.imports do
+    if imp.kind == "module" then
+      local alias = get(imp, "alias", nil)
+      local bound = alias ~= nil and alias or imp.module
+      local used_members = get(qual_by_mod, bound, {})
+      local n_used = count(used_members)
+      if not has_key(external_mod_uses, imp.module) then external_mod_uses[imp.module] = {} end
+      for mem in keys(used_members) do
+        external_mod_uses[imp.module][mem] = true
+      end
+      mod_imports[imp.module] = {line = imp.line, bound = bound, n_used = n_used}
+      if n_used == 0 then
+        add_finding(f.path, imp.line, "unused_import", "import `" .. imp.module .. "` (as `" .. bound .. "`) is never referenced")
+      end
+    elseif imp.kind == "items" then
+      item_imports[imp.module] = imp.line
+      if not has_key(external_mod_uses, imp.module) then external_mod_uses[imp.module] = {} end
+      for it in imp.items do
+        local alias = get(it, "alias", nil)
+        local local_name = alias ~= nil and alias or it.name
+        if not has_key(bare, local_name) then
+          add_finding(f.path, it.line, "unused_selective_import", "`" .. local_name .. "` imported from `" .. imp.module .. "` is never referenced")
+        else
+          external_mod_uses[imp.module][it.name] = true
+        end
+      end
+    end
+  end
+
+  for m in keys(methods) do
+    if not has_key(method_use_files, m) then method_use_files[m] = {} end
+    method_use_files[m][f.path] = true
+  end
+  if is_module_path(f.path) then
+    push(module_files, f)
+  end
+
+  for m in sort(keys(mod_imports)) do
+    if has_key(item_imports, m) then
+      local info = mod_imports[m]
+      if info.n_used > 0 and info.n_used <= DUAL_LIMIT then
+        add_finding(
+          f.path,
+          info.line,
+          "redundant_dual_import",
+          "`" .. m .. "` imported both as `" .. info.bound .. "` (" .. info.n_used .. " member(s) used) and via `{ ... }`"
+        )
+      end
+    end
+  end
+
+  local check_scene = is_scene_checked(f)
+  for d in f.decls do
+    local used = false
+    if d.kind == "method" then
+      used = has_key(methods, d.name)
+    else
+      used = has_key(bare, d.name)
+    end
+    if d.private then
+      if not used then
+        local owner = get(d, "owner", nil)
+        local label = owner ~= nil and (owner .. "." .. d.name) or d.name
+        add_finding(f.path, d.line, "unused_private_decl", "private " .. d.kind .. " `" .. label .. "` is never referenced")
+      end
+    elseif check_scene then
+      if not used then
+        local owner = get(d, "owner", nil)
+        local label = owner ~= nil and (owner .. "." .. d.name) or d.name
+        add_finding(f.path, d.line, "unused_scene_decl", "top-level " .. d.kind .. " `" .. label .. "` is never referenced")
+      end
+    end
+    if d.kind == "func" and not d.private and is_xmas_scene(f.path) then
+      push_at(xmas_funcs, d.name, {path = f.path, line = d.line})
+    end
+  end
+
+  local loc_cap = SELF_TEST and 35 or MAX_LOC
+  if f.lines > loc_cap then
+    add_finding(f.path, 1, "long_kava_file", f.lines .. " lines (soft cap " .. loc_cap .. ")")
+  end
+end
+
+if PATHS == "" then
+  for mf in module_files do
+    local mod_name = strip_suffix(basename(mf.path), ".kava")
+    local check_mod = SELF_TEST or starts_with(mod_name, "xmas_")
+    if check_mod then
+      local used_ext = get(external_mod_uses, mod_name, {})
+      local bare_in = {}
+      for r in mf.bare_refs do bare_in[r] = true end
+      local methods_in = {}
+      for m in mf.method_refs do methods_in[m] = true end
+      for d in mf.decls do
+        if not d.private then
+          local used_external = false
+          local used_internal = false
+          if d.kind == "method" then
+            local callers = get(method_use_files, d.name, {})
+            for caller_path in keys(callers) do
+              if caller_path ~= mf.path then used_external = true end
+            end
+            used_internal = has_key(methods_in, d.name)
+          else
+            used_external = has_key(used_ext, d.name)
+            used_internal = has_key(bare_in, d.name)
+          end
+          if not used_external then
+            local owner = get(d, "owner", nil)
+            local label = owner ~= nil and (owner .. "." .. d.name) or d.name
+            if not used_internal then
+              add_finding(
+                mf.path,
+                d.line,
+                "dead_module_decl",
+                "public " .. d.kind .. " `" .. label .. "` in `" .. mod_name .. "` is never used internally or externally"
+              )
+            else
+              add_finding(
+                mf.path,
+                d.line,
+                "internal_only_export",
+                "public " .. d.kind .. " `" .. label .. "` in `" .. mod_name .. "` is only used internally (prefix with `_`)"
+              )
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+for fname in sort(keys(xmas_funcs)) do
+  local sites = xmas_funcs[fname]
+  if #sites >= 2 then
+    for s in sites do
+      local others = {}
+      for o in sites do
+        if o.path ~= s.path then push(others, basename(o.path)) end
+      end
+      add_finding(s.path, s.line, "duplicate_xmas_helper", "function `" .. fname .. "` also defined in " .. join(others, ", "))
+    end
+  end
+end
+
+local tally = {}
+local total = 0
+for k in KINDS do
+  push(tally, counts[k] .. " " .. k)
+  total = total + counts[k]
+end
+local summary = "kava_lint: " .. #paths .. " files; " .. join(tally, ", ")
+print_findings(summary, shown)
+
+if SELF_TEST then
+  check_self_test_marks(paths, found_at, KINDS)
+elseif STRICT and total > 0 then
+  fail("kava_lint: " .. total .. " finding(s) in strict mode")
+end

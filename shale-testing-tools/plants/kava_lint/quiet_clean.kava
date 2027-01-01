@@ -1,0 +1,24 @@
+import xmas_math as xm;
+import xmas_stage { World, lerp_pt3 as lp };
+
+const _LIVE_PRIV: f64 = 0.5;
+
+record Counter { n: i64 }
+methods Counter {
+  function _step(self): i64 {
+    return self.n + 1;
+  }
+  function next(self): i64 {
+    return self._step();
+  }
+}
+
+function live_helper(a: Point3<World>, b: Point3<World>): Point3<World> {
+  return lp(a, b, xm.clamp(_LIVE_PRIV, 0.0, 1.0));
+}
+
+const p0: Point3<World> = Point3<World> { x: 0.0, y: 0.0, z: 0.0 };
+const p1: Point3<World> = live_helper(p0, p0);
+const c: Counter = Counter { n: 1 };
+print_line(p1.x);
+print_line(c.next());

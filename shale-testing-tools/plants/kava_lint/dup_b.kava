@@ -1,0 +1,4 @@
+function shared_helper(x: f64): f64 { // want: duplicate_xmas_helper
+  return x + 2.0;
+}
+print_line(shared_helper(2.0));

@@ -1,0 +1,8 @@
+// Plant module: distinguishes internal-only exports from truly dead module exports.
+function helper_only_internal(x: f64): f64 { // want: internal_only_export
+  return x * 2.0;
+}
+
+function dead_public_entry(x: f64): f64 { // want: dead_module_decl
+  return helper_only_internal(x) + 1.0;
+}

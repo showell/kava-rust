@@ -1,0 +1,27 @@
+import xmas_math; // want: unused_import
+import xmas_stage as st; // want: redundant_dual_import
+import xmas_stage {
+  World,
+  Screen, // want: unused_selective_import
+};
+
+const _DEAD_PRIV: i64 = 1; // want: unused_private_decl
+const UNUSED_CONST: i64 = 2; // want: unused_scene_decl
+
+record Box { v: f64 }
+methods Box {
+  function _unused_m(self): f64 { // want: unused_private_decl
+    return self.v;
+  }
+  function unused_pub_m(self): f64 { // want: unused_scene_decl
+    return self.v;
+  }
+  function get(self): f64 {
+    return self.v;
+  }
+}
+
+const p: Point3<World> = Point3<World> { x: 1.0, y: 2.0, z: 3.0 };
+const q: Point3<World> = st.lerp_pt3(p, p, 0.5);
+const b: Box = Box { v: q.x };
+print_line(b.get());

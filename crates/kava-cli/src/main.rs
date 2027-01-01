@@ -1,5 +1,7 @@
 #![deny(dead_code, unused, unreachable_patterns)]
 
+mod ast_facts;
+
 use std::env;
 use std::fs;
 use std::io::{self, Write};
@@ -12,7 +14,7 @@ const UNDECODABLE_STATUS: i32 = 2;
 const USAGE_STATUS: i32 = 2;
 
 fn usage() -> ! {
-    let _ = io::stderr().write_all(b"usage: kava-rust tokens FILE | (vm|wasm|x86|pascal) FILE OUT | run-vm FILE\n");
+    let _ = io::stderr().write_all(b"usage: kava-rust tokens FILE | ast-facts FILE... | (vm|wasm|x86|pascal) FILE OUT | run-vm FILE\n");
     process::exit(USAGE_STATUS);
 }
 
@@ -88,6 +90,27 @@ fn write_output(path: &str, bytes: &[u8], executable: bool) {
 fn main() {
     let args: Vec<String> = env::args().collect();
     match args.as_slice() {
+        [_, cmd, paths @ ..] if cmd == "ast-facts" && !paths.is_empty() => {
+            let mut payload = String::from("[");
+            for (i, path) in paths.iter().enumerate() {
+                if i > 0 {
+                    payload.push_str(",\n");
+                }
+                let source = read_bytes(path);
+                let total_lines = source.iter().filter(|&&b| b == b'\n').count()
+                    + usize::from(!source.is_empty() && source.last() != Some(&b'\n'));
+                let tokens = kava_lex::run(&source).unwrap_or_else(|r| refuse(&r.text()));
+                let program = kava_parse::run(&tokens).unwrap_or_else(|r| refuse(&r.text()));
+                payload.push_str(&ast_facts::emit_program_json(path, &program, total_lines));
+            }
+            payload.push_str("]\n");
+            let stdout = io::stdout();
+            let mut out = stdout.lock();
+            if let Err(err) = out.write_all(payload.as_bytes()).and_then(|()| out.flush()) {
+                let _ = writeln!(io::stderr(), "kava-rust: stdout write failed: {err}");
+                process::exit(USAGE_STATUS);
+            }
+        }
         [_, cmd, path] if cmd == "tokens" => {
             let source = read_bytes(path);
             match kava_lex::run(&source) {

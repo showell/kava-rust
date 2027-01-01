@@ -1,0 +1,124 @@
+-- budget: steps=20000000 arena_bytes=268435456 programs=50
+-- rust_lint_ratchet.shale: automated Rust compiler hygiene ratchet.
+-- Enforces:
+--   1. Per-file LOC ceiling across crates/*/src/*.rs (< max_loc, default 1000).
+--   2. Every crate root retains `#![deny(dead_code, unused, unreachable_patterns)]`.
+--   3. rustc-AST seam symptom counts (from rust_survey_symptoms.shale) never regress
+--      above their checked-in ceilings (and reports any drops ready to tighten).
+--
+-- Usage:
+--   cd ~/showell_repos/kava-rust && shale shale-testing-tools/rust_lint_ratchet.shale
+--   shale shale-testing-tools/rust_lint_ratchet.shale max_loc=1000 warn_loc=900
+
+const MAX_LOC = arg("max_loc", 1000)
+const WARN_LOC = arg("warn_loc", 900)
+
+const SYMPTOM_CEILINGS = {
+  guard_arm = 0,
+  ir_wildcard = 14,
+  raw_int_table = 0,
+  unit_primary_map = 0,
+  id_escape = 36,
+  partial_unwrap = 19,
+  param_bloat = 0,
+}
+
+const SYMPTOM_ORDER = {
+  "guard_arm",
+  "ir_wildcard",
+  "raw_int_table",
+  "unit_primary_map",
+  "id_escape",
+  "partial_unwrap",
+  "param_bloat",
+}
+
+local failures = {}
+local near_cap = {}
+
+-- 1. File LOC ceiling
+local rs_files = glob("crates/*/src/**/*.rs")
+sort(rs_files)
+if #rs_files == 0 then fail("rust_lint_ratchet: no crates/*/src/*.rs found") end
+local max_seen = 0
+local max_path = ""
+for p in rs_files do
+  local n = count_lines(p)
+  if n > max_seen then
+    max_seen = n
+    max_path = p
+  end
+  if n >= MAX_LOC then
+    push(failures, "loc_ceiling: " .. p .. " has " .. n .. " lines (limit < " .. MAX_LOC .. ")")
+  elseif n >= WARN_LOC then
+    push(near_cap, p .. " (" .. n .. " lines)")
+  end
+end
+
+-- 2. Crate-root deny discipline
+const REQUIRED_DENY = "#![deny(dead_code, unused, unreachable_patterns)]"
+local roots = {}
+for pat in {"crates/*/src/lib.rs", "crates/*/src/main.rs"} do
+  for p in glob(pat) do push(roots, p) end
+end
+sort(roots)
+for p in roots do
+  local found_deny = ""
+  for l in lines(read(p)) do
+    local t = trim(l)
+    if t ~= "" and not starts_with(t, "//") then
+      found_deny = t
+      break
+    end
+  end
+  if found_deny ~= REQUIRED_DENY then
+    push(failures, "missing_deny: " .. p .. " first code line is `" .. found_deny .. "`, expected `" .. REQUIRED_DENY .. "`")
+  end
+end
+
+-- 3. Rust AST seam-symptom ratchet
+local survey = must(run(
+  {"shale", "shale-testing-tools/rust_survey_symptoms.shale"},
+  {timeout_ms = 120000, whole = 524288}
+))
+local summary = ""
+for l in lines(survey.out) do
+  if starts_with(l, "rust_survey_symptoms: ") then
+    summary = l
+  end
+end
+if summary == "" then
+  fail("rust_lint_ratchet: could not find summary line from rust_survey_symptoms.shale")
+end
+
+local drops = {}
+local counts_line = {}
+for kind in SYMPTOM_ORDER do
+  local m = re_find(summary, "([0-9]+) " .. kind .. "\\b")
+  if m == nil then
+    fail("rust_lint_ratchet: missing count for `" .. kind .. "` in summary: " .. summary)
+  end
+  local got = parse_int(m.groups[1])
+  local cap = SYMPTOM_CEILINGS[kind]
+  push(counts_line, kind .. "=" .. got .. "/" .. cap)
+  if got > cap then
+    push(failures, "symptom_regression: " .. kind .. " increased from " .. cap .. " to " .. got)
+  elseif got < cap then
+    push(drops, kind .. " dropped " .. cap .. " -> " .. got .. " (tighten ceiling!)")
+  end
+end
+
+print("rust_lint_ratchet: " .. #rs_files .. " .rs files (largest: " .. max_path .. " at " .. max_seen .. " LOC), " .. #roots .. " crate roots")
+print("  symptoms: " .. join(counts_line, ", "))
+if #near_cap > 0 then
+  print("  near LOC cap (>=" .. WARN_LOC .. "): " .. join(near_cap, ", "))
+end
+for d in drops do
+  print("  improve: " .. d)
+end
+
+if #failures > 0 then
+  for f in failures do print("FAIL: " .. f) end
+  fail("rust_lint_ratchet: " .. #failures .. " failure(s)")
+end
+print("ok rust_lint_ratchet")
