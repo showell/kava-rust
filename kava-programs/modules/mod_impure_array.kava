@@ -1,1 +1,4 @@
 const xs: i64[] = [1, 2, 3];
+function bad(): void {
+  xs.push(4);
+}

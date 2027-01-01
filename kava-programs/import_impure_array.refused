@@ -1,1 +1,1 @@
-kava: refused: in module `mod_impure_array`: imported modules cannot declare global arrays; pass arrays as function parameters instead (line 1, column 7)
+kava: refused: in module `mod_impure_array`: module array `xs` is read-only and cannot be modified (line 3, column 3)

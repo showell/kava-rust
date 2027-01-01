@@ -84,6 +84,7 @@ impl<'a> Parser<'a> {
                             let index = self.parse_expr()?;
                             self.expect_punct(Punctuation::CloseBracket, "`]`")?;
                             Ok(Expr::Index {
+                                module: None,
                                 array: name,
                                 array_at: name_at,
                                 index: Box::new(index),
@@ -217,6 +218,26 @@ impl<'a> Parser<'a> {
                         member_at,
                         brace_at,
                     )?;
+                    continue;
+                }
+            }
+            if let Some(Token {
+                kind: Kind::Punctuation(Punctuation::OpenBracket),
+                at: bracket_at,
+            }) = self.peek()
+            {
+                if let Expr::Name(mod_name, mod_at) = expr {
+                    let bracket_at = *bracket_at;
+                    self.pos += 1;
+                    let index = self.parse_expr()?;
+                    self.expect_punct(Punctuation::CloseBracket, "`]`")?;
+                    expr = Expr::Index {
+                        module: Some((mod_name, mod_at)),
+                        array: member,
+                        array_at: member_at,
+                        index: Box::new(index),
+                        at: bracket_at,
+                    };
                     continue;
                 }
             }

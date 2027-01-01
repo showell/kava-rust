@@ -59,8 +59,13 @@ fn rewrite_expr_names(expr: &mut parse::Expr, private_names: &BTreeSet<String>) 
                 rewrite_expr_names(a, private_names);
             }
         }
-        parse::Expr::Index { array, index, .. } => {
-            if private_names.contains(array) {
+        parse::Expr::Index {
+            module,
+            array,
+            index,
+            ..
+        } => {
+            if module.is_none() && private_names.contains(array) {
                 *array = mangle_private(array);
             }
             rewrite_expr_names(index, private_names);
@@ -170,8 +175,10 @@ fn rewrite_stmt_names(stmt: &mut parse::Stmt, private_names: &BTreeSet<String>) 
             }
         }
         parse::Stmt::Break { .. } | parse::Stmt::Continue { .. } => {}
-        parse::Stmt::CallStmt { name, args, .. } => {
-            if private_names.contains(name) {
+        parse::Stmt::CallStmt {
+            module, name, args, ..
+        } => {
+            if module.is_none() && private_names.contains(name) {
                 *name = mangle_private(name);
             }
             for a in args {
@@ -213,8 +220,15 @@ fn collect_expr_refs(expr: &parse::Expr, vars: &mut BTreeSet<String>, calls: &mu
                 collect_expr_refs(a, vars, calls);
             }
         }
-        parse::Expr::Index { array, index, .. } => {
-            vars.insert(array.clone());
+        parse::Expr::Index {
+            module,
+            array,
+            index,
+            ..
+        } => {
+            if module.is_none() {
+                vars.insert(array.clone());
+            }
             collect_expr_refs(index, vars, calls);
         }
         parse::Expr::Field { base, .. } => {

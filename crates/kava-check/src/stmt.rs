@@ -286,7 +286,8 @@ impl CheckCtx<'_> {
                         Some(id) => id,
                         None if exports.records.contains_key(&arm.enum_name)
                             || exports.funcs.contains_key(&arm.enum_name)
-                            || exports.vars.contains_key(&arm.enum_name) =>
+                            || exports.vars.contains_key(&arm.enum_name)
+                            || exports.arrays.contains_key(&arm.enum_name) =>
                         {
                             return Err(Refusal::NotAnEnum {
                                 name: format!("{mod_name}.{}", arm.enum_name),
@@ -428,7 +429,8 @@ impl CheckCtx<'_> {
             Some(sig) => sig,
             None if exports.vars.contains_key(name)
                 || exports.records.contains_key(name)
-                || exports.enums.contains_key(name) =>
+                || exports.enums.contains_key(name)
+                || exports.arrays.contains_key(name) =>
             {
                 return Err(Refusal::NotAFunction {
                     name: format!("{mod_name}.{name}"),
@@ -548,18 +550,37 @@ impl CheckCtx<'_> {
                     let env = self.env();
                     let f64_ty = ValueType::Scalar(ScalarType::F64);
                     let check_f64_arr = |arg: &parse::Expr| -> Result<ArrayRef, Refusal> {
-                        let parse::Expr::Name(aname, at) = arg else {
+                        let (info, at) = if let parse::Expr::Name(aname, at) = arg {
+                            (env.lookup_array(aname, *at)?, *at)
+                        } else if let parse::Expr::Field {
+                            base,
+                            member,
+                            member_at,
+                            ..
+                        } = arg
+                        {
+                            if let parse::Expr::Name(mod_name, mod_at) = base.as_ref() {
+                                (
+                                    env.lookup_module_array(mod_name, *mod_at, member, *member_at)?,
+                                    *member_at,
+                                )
+                            } else {
+                                return Err(Refusal::ExpectedArray {
+                                    name: "<expr>".to_owned(),
+                                    at: expr_pos(arg),
+                                });
+                            }
+                        } else {
                             return Err(Refusal::ExpectedArray {
                                 name: "<expr>".to_owned(),
                                 at: expr_pos(arg),
                             });
                         };
-                        let info = env.lookup_array(aname, *at)?;
                         if info.elem_ty != f64_ty {
                             return Err(Refusal::ArrayElemMismatch {
                                 expected: env.type_name(f64_ty),
                                 found: env.type_name(info.elem_ty),
-                                at: *at,
+                                at,
                             });
                         }
                         Ok(info.reference)
@@ -645,11 +666,13 @@ impl CheckCtx<'_> {
                     if let Some(local_arrays) = self.func_local_arrays.as_deref_mut() {
                         local_arrays.push((id, ty, *name_at));
                     }
+                    let readonly = self.current_module.is_some() && self.at_top_level;
                     self.arrays.insert(
                         name.clone(),
                         ArrayInfo {
                             reference: ArrayRef::Global(id),
                             elem_ty: ty,
+                            readonly,
                         },
                     );
                     out.push(Stmt::InitArray {
@@ -696,6 +719,12 @@ impl CheckCtx<'_> {
                 } => {
                     let env = self.env();
                     let info = env.lookup_array(array, *array_at)?;
+                    if info.readonly {
+                        return Err(Refusal::MutateReadonlyArray {
+                            name: array.clone(),
+                            at: *array_at,
+                        });
+                    }
                     let idx = check_val(
                         index,
                         ValueType::Scalar(ScalarType::Int(IntegerType::I64)),
@@ -717,6 +746,12 @@ impl CheckCtx<'_> {
                 } => {
                     let env = self.env();
                     let info = env.lookup_array(array, *array_at)?;
+                    if info.readonly {
+                        return Err(Refusal::MutateReadonlyArray {
+                            name: array.clone(),
+                            at: *array_at,
+                        });
+                    }
                     let val = check_val(value, info.elem_ty, env)?;
                     out.push(Stmt::ArrayPush {
                         array: info.reference,
@@ -730,6 +765,12 @@ impl CheckCtx<'_> {
                     at: _,
                 } => {
                     let info = self.env().lookup_array(array, *array_at)?;
+                    if info.readonly {
+                        return Err(Refusal::MutateReadonlyArray {
+                            name: array.clone(),
+                            at: *array_at,
+                        });
+                    }
                     out.push(Stmt::ArrayPop {
                         array: info.reference,
                         elem_ty: info.elem_ty,
@@ -741,6 +782,12 @@ impl CheckCtx<'_> {
                     at: _,
                 } => {
                     let info = self.env().lookup_array(array, *array_at)?;
+                    if info.readonly {
+                        return Err(Refusal::MutateReadonlyArray {
+                            name: array.clone(),
+                            at: *array_at,
+                        });
+                    }
                     out.push(Stmt::ArrayClear {
                         array: info.reference,
                         elem_ty: info.elem_ty,

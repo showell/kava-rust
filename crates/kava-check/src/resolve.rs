@@ -53,6 +53,7 @@ pub(crate) fn resolve_record(
             } else if exports.enums.contains_key(name)
                 || exports.funcs.contains_key(name)
                 || exports.vars.contains_key(name)
+                || exports.arrays.contains_key(name)
             {
                 Err(Refusal::NotARecord {
                     name: format!("{mod_name}.{name}"),
@@ -86,6 +87,7 @@ pub(crate) fn resolve_variant_call<'a>(
         if exports.records.contains_key(enum_name)
             || exports.funcs.contains_key(enum_name)
             || exports.vars.contains_key(enum_name)
+            || exports.arrays.contains_key(enum_name)
         {
             return Err(Refusal::NotAnEnum {
                 name: format!("{mod_name}.{enum_name}"),
@@ -110,6 +112,7 @@ pub(crate) fn resolve_variant_call<'a>(
         if exports.vars.contains_key(variant)
             || exports.records.contains_key(variant)
             || exports.enums.contains_key(variant)
+            || exports.arrays.contains_key(variant)
         {
             return Err(Refusal::NotAFunction {
                 name: format!("{enum_name}.{variant}"),
@@ -208,6 +211,12 @@ pub(crate) fn resolve_field(
                     at: member_at,
                 });
             }
+            if exports.arrays.contains_key(member) {
+                return Err(Refusal::ArrayWhereScalar {
+                    name: format!("{name}.{member}"),
+                    at: member_at,
+                });
+            }
             return Err(Refusal::UnknownModuleMember {
                 module: name.clone(),
                 member: member.to_owned(),
@@ -281,6 +290,16 @@ pub(crate) fn resolve_field(
                 if let Some(&enum_id) = exports.enums.get(enum_name) {
                     let tag = env.lookup_variant(enum_id, member, member_at)?;
                     return Ok(ResolvedField::EnumVariant { enum_id, tag });
+                }
+                if let Some(&info) = exports.arrays.get(enum_name) {
+                    if member == "length" {
+                        return Ok(ResolvedField::ArrayLen(info.reference));
+                    }
+                    return Err(Refusal::UnknownMember {
+                        base: format!("{mod_name}.{enum_name}"),
+                        member: member.to_owned(),
+                        at: member_at,
+                    });
                 }
                 if exports.records.contains_key(enum_name) {
                     return Err(Refusal::RecordAsValue {

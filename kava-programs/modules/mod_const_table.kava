@@ -1,0 +1,21 @@
+record Pt {
+  x: f64,
+  y: f64,
+  label: string,
+}
+
+const _WEIGHTS: f64[] = [0.25, 0.5, 0.25];
+
+const POINTS: Pt[] = [
+  Pt { x: 1.0, y: 2.0, label: "a" },
+  Pt { x: 3.0, y: 4.0, label: "b" },
+  Pt { x: 5.0, y: 6.0, label: "c" },
+];
+
+function weighted_x(): f64 {
+  let acc: f64 = 0.0;
+  for (const i of range(0, _WEIGHTS.length)) {
+    acc = acc + _WEIGHTS[i] * POINTS[i].x;
+  }
+  return acc;
+}

@@ -243,6 +243,7 @@ pub(crate) struct CheckedUnit {
     pub(crate) enums: BTreeMap<String, EnumId>,
     pub(crate) records: BTreeMap<String, RecordId>,
     pub(crate) vars: BTreeMap<String, VarInfo>,
+    pub(crate) arrays: BTreeMap<String, ArrayInfo>,
 }
 
 pub(crate) fn check_unit(
@@ -549,6 +550,7 @@ pub(crate) fn check_unit(
                                 ArrayInfo {
                                     reference: ArrayRef::Param(id),
                                     elem_ty,
+                                    readonly: false,
                                 },
                             );
                         }
@@ -614,5 +616,6 @@ pub(crate) fn check_unit(
         enums: enum_names,
         records: record_names,
         vars: global_vars,
+        arrays: global_arrays,
     })
 }

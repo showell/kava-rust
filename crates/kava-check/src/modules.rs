@@ -129,13 +129,7 @@ fn validate_pure_module(module: &str, program: &parse::Program) -> Result<(), Re
     for item in &program.items {
         match item {
             parse::TopItem::Enum(_) | parse::TopItem::Record(_) | parse::TopItem::Func(_) => {}
-            parse::TopItem::Stmt(parse::Stmt::Const { .. }) => {}
-            parse::TopItem::Stmt(parse::Stmt::ConstArray { name_at, .. }) => {
-                return Err(Refusal::in_module(
-                    module,
-                    Refusal::ArrayInModule { at: *name_at }.text(),
-                ));
-            }
+            parse::TopItem::Stmt(parse::Stmt::Const { .. } | parse::Stmt::ConstArray { .. }) => {}
             parse::TopItem::Stmt(stmt) => {
                 return Err(Refusal::in_module(
                     module,
@@ -185,6 +179,13 @@ fn build_exports(
             exports.private_names.insert(name);
         } else {
             exports.vars.insert(name, info);
+        }
+    }
+    for (name, info) in unit.arrays {
+        if name.starts_with('_') {
+            exports.private_names.insert(name);
+        } else {
+            exports.arrays.insert(name, info);
         }
     }
     exports

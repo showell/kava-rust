@@ -59,8 +59,19 @@ pub(crate) fn infer_value_type(
             })
         }
         parse::Expr::Index {
-            array, array_at, ..
-        } => Ok(Some(env.lookup_array(array, *array_at)?.elem_ty)),
+            module,
+            array,
+            array_at,
+            ..
+        } => {
+            let info = match module {
+                Some((mod_name, mod_at)) => {
+                    env.lookup_module_array(mod_name, *mod_at, array, *array_at)?
+                }
+                None => env.lookup_array(array, *array_at)?,
+            };
+            Ok(Some(info.elem_ty))
+        }
         parse::Expr::Field {
             base,
             member,
@@ -122,6 +133,12 @@ fn check_array_expr(
     match expr {
         parse::Expr::Name(aname, at) => {
             let info = env.lookup_array(aname, *at)?;
+            if info.readonly {
+                return Err(Refusal::PassReadonlyArray {
+                    name: aname.clone(),
+                    at: *at,
+                });
+            }
             if info.elem_ty != expected_elem {
                 return Err(Refusal::ArrayElemMismatch {
                     expected: env.type_name(expected_elem),
@@ -130,6 +147,26 @@ fn check_array_expr(
                 });
             }
             Ok(ArrayExpr::Ref(info.reference))
+        }
+        parse::Expr::Field {
+            base,
+            member,
+            member_at,
+            ..
+        } => {
+            if let parse::Expr::Name(mod_name, mod_at) = base.as_ref() {
+                if env.modules.contains_key(mod_name) {
+                    let _ = env.lookup_module_array(mod_name, *mod_at, member, *member_at)?;
+                    return Err(Refusal::PassReadonlyArray {
+                        name: format!("{mod_name}.{member}"),
+                        at: *member_at,
+                    });
+                }
+            }
+            Err(Refusal::ExpectedArray {
+                name: "<expr>".to_owned(),
+                at: expr_pos(expr),
+            })
         }
         parse::Expr::Ternary {
             cond,
@@ -408,12 +445,18 @@ fn check_val_ctx(
             })
         }
         parse::Expr::Index {
+            module,
             array,
             array_at,
             index,
             at,
         } => {
-            let info = env.lookup_array(array, *array_at)?;
+            let info = match module {
+                Some((mod_name, mod_at)) => {
+                    env.lookup_module_array(mod_name, *mod_at, array, *array_at)?
+                }
+                None => env.lookup_array(array, *array_at)?,
+            };
             if info.elem_ty != expected {
                 return Err(Refusal::TypeMismatch {
                     expected: env.type_name(expected),

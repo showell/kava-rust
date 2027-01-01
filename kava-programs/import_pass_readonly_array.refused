@@ -1,0 +1,1 @@
+kava: refused: module array `mod_const_table.POINTS` is read-only and cannot be passed to a mutable array parameter (line 7, column 24)

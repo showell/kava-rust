@@ -109,7 +109,8 @@ pub enum Refusal {
     ImportCycle { chain: String, at: Position },
     ImportDepthExceeded { module: String, limit: usize, at: Position },
     DisallowedInModule { at: Position },
-    ArrayInModule { at: Position },
+    MutateReadonlyArray { name: String, at: Position },
+    PassReadonlyArray { name: String, at: Position },
     UnknownModule { name: String, at: Position },
     UnknownModuleMember { module: String, member: String, at: Position },
     NotAFunction { name: String, at: Position },
@@ -485,8 +486,12 @@ impl Refusal {
                 "kava: refused: imported modules may only contain `import`, `enum`, `record`, `const`, and `function` definitions (line {}, column {})\n",
                 at.line, at.column
             ),
-            Refusal::ArrayInModule { at } => format!(
-                "kava: refused: imported modules cannot declare global arrays; pass arrays as function parameters instead (line {}, column {})\n",
+            Refusal::MutateReadonlyArray { name, at } => format!(
+                "kava: refused: module array `{name}` is read-only and cannot be modified (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::PassReadonlyArray { name, at } => format!(
+                "kava: refused: module array `{name}` is read-only and cannot be passed to a mutable array parameter (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::UnknownModule { name, at } => format!(

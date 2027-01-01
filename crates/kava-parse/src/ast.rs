@@ -73,6 +73,7 @@ pub enum Expr {
         args: Vec<Expr>,
     },
     Index {
+        module: Option<(String, Position)>,
         array: String,
         array_at: Position,
         index: Box<Expr>,

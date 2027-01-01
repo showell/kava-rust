@@ -1,0 +1,9 @@
+import mod_const_table;
+
+print_line(mod_const_table.POINTS.length);
+for (const i of range(0, mod_const_table.POINTS.length)) {
+  const p: mod_const_table.Pt = mod_const_table.POINTS[i];
+  print_line(p.label);
+  print_line(p.x + p.y);
+}
+print_line(mod_const_table.weighted_x());

@@ -39,6 +39,7 @@ pub(crate) struct VarInfo {
 pub(crate) struct ArrayInfo {
     pub(crate) reference: ArrayRef,
     pub(crate) elem_ty: ValueType,
+    pub(crate) readonly: bool,
 }
 
 pub(crate) enum Frame<'a> {
@@ -68,6 +69,7 @@ pub(crate) struct ModuleExports {
     pub(crate) enums: BTreeMap<String, EnumId>,
     pub(crate) records: BTreeMap<String, RecordId>,
     pub(crate) vars: BTreeMap<String, VarInfo>,
+    pub(crate) arrays: BTreeMap<String, ArrayInfo>,
     pub(crate) private_names: BTreeSet<String>,
 }
 
@@ -127,6 +129,54 @@ impl<'a> ExprEnv<'a> {
             })
     }
 
+    pub(crate) fn lookup_module_array(
+        &self,
+        module: &str,
+        mod_at: Position,
+        name: &str,
+        at: Position,
+    ) -> Result<ArrayInfo, Refusal> {
+        let exports = match self.modules.get(module) {
+            Some(exports) => exports,
+            None => {
+                if self.vars.contains_key(module)
+                    || self.arrays.contains_key(module)
+                    || self.enums.contains_key(module)
+                    || self.records.contains_key(module)
+                    || self.funcs.contains_key(module)
+                {
+                    return Err(Refusal::ExpectedArray {
+                        name: format!("{module}.{name}"),
+                        at,
+                    });
+                }
+                return Err(Refusal::UnknownModule {
+                    name: module.to_owned(),
+                    at: mod_at,
+                });
+            }
+        };
+        exports.check_access(module, name, at)?;
+        if let Some(&info) = exports.arrays.get(name) {
+            return Ok(info);
+        }
+        if exports.vars.contains_key(name)
+            || exports.funcs.contains_key(name)
+            || exports.enums.contains_key(name)
+            || exports.records.contains_key(name)
+        {
+            return Err(Refusal::ExpectedArray {
+                name: format!("{module}.{name}"),
+                at,
+            });
+        }
+        Err(Refusal::UnknownModuleMember {
+            module: module.to_owned(),
+            member: name.to_owned(),
+            at,
+        })
+    }
+
     pub(crate) fn enum_display_name(&self, id: EnumId) -> String {
         let name = &self.enum_defs.get(id).name;
         match self.enum_modules.get(id).as_deref() {
@@ -183,7 +233,10 @@ impl<'a> ExprEnv<'a> {
                     Ok(ValueType::Enum(id))
                 } else if let Some(&id) = exports.records.get(name) {
                     Ok(ValueType::Record(id))
-                } else if exports.funcs.contains_key(name) || exports.vars.contains_key(name) {
+                } else if exports.funcs.contains_key(name)
+                    || exports.vars.contains_key(name)
+                    || exports.arrays.contains_key(name)
+                {
                     Err(Refusal::UnknownType {
                         name: format!("{mod_name}.{name}"),
                         at: *at,

@@ -1,0 +1,7 @@
+import mod_const_table;
+
+function mutate(xs: mod_const_table.Pt[]): void {
+  xs.clear();
+}
+
+mutate(mod_const_table.POINTS);

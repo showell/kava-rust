@@ -1,0 +1,2 @@
+import mod_const_table;
+print_line(mod_const_table._WEIGHTS[0]);

@@ -129,26 +129,24 @@ impl<'a> Parser<'a> {
     fn parse_array_lit(&mut self) -> Result<Vec<Expr>, Refusal> {
         self.expect_punct(Punctuation::OpenBracket, "`[`")?;
         let mut elements = Vec::new();
-        if !matches!(
+        while !matches!(
             self.peek(),
             Some(Token {
                 kind: Kind::Punctuation(Punctuation::CloseBracket),
                 ..
             })
         ) {
-            loop {
-                elements.push(self.parse_expr()?);
-                if matches!(
-                    self.peek(),
-                    Some(Token {
-                        kind: Kind::Punctuation(Punctuation::Comma),
-                        ..
-                    })
-                ) {
-                    self.pos += 1;
-                } else {
-                    break;
-                }
+            elements.push(self.parse_expr()?);
+            if matches!(
+                self.peek(),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::Comma),
+                    ..
+                })
+            ) {
+                self.pos += 1;
+            } else {
+                break;
             }
         }
         self.expect_punct(Punctuation::CloseBracket, "`]`")?;

@@ -112,6 +112,68 @@ mod tests {
     }
 
     #[test]
+    fn refuses_all_mutations_and_mutable_passes_of_readonly_module_arrays() {
+        let check_mod = |mod_src: &'static [u8]| {
+            let main_src = b"import m;\nprint_line(1);\n";
+            let prog = parse::run(&kava_lex::run(main_src).unwrap()).unwrap();
+            run_with_loader(&prog, &mut |name| {
+                if name == "m" {
+                    ModuleLoad::Loaded(mod_src.to_vec())
+                } else {
+                    ModuleLoad::NotFound
+                }
+            })
+        };
+        for bad_body in [
+            b"const a: i64[] = [1]; function f(): void { a[0] = 2; }\n".as_slice(),
+            b"const a: i64[] = [1]; function f(): void { a.push(2); }\n".as_slice(),
+            b"const a: i64[] = [1]; function f(): void { a.pop(); }\n".as_slice(),
+            b"const a: i64[] = [1]; function f(): void { a.clear(); }\n".as_slice(),
+            b"const a: i64[] = [1]; function g(x: i64[]): void {} function f(): void { g(a); }\n"
+                .as_slice(),
+            b"const a: i64[] = [1]; function g(x: i64[]): void {} function f(): void { const b: i64[] = [2]; g(a.length == b.length ? a : b); }\n"
+                .as_slice(),
+        ] {
+            let err = check_mod(bad_body).unwrap_err();
+            assert!(
+                err.text().contains("is read-only"),
+                "expected read-only refusal, got: {}",
+                err.text()
+            );
+        }
+
+        // Importer-side diagnostics: kind mismatches, privacy, non-module index, polygon, trailing commas.
+        let tbl_mod = b"const XS: f64[] = [0.0, 1.0, 2.0,]; const _PRIV: i64[] = [7];\n";
+        let check_tbl = |src: &[u8]| {
+            let prog = parse::run(&kava_lex::run(src).unwrap()).unwrap();
+            run_with_loader(&prog, &mut |name| {
+                if name == "t" {
+                    ModuleLoad::Loaded(tbl_mod.to_vec())
+                } else {
+                    ModuleLoad::NotFound
+                }
+            })
+        };
+        assert!(check_tbl(b"import t;\npolygon(t.XS, t.XS);\nprint_line(t.XS.length);\n").is_ok());
+        assert!(matches!(
+            check_tbl(b"import t;\nprint_line(t._PRIV.length);\n"),
+            Err(Refusal::PrivateSymbol { .. })
+        ));
+        assert!(matches!(
+            check_tbl(b"import t;\nconst x: t.XS = 1;\n"),
+            Err(Refusal::UnknownType { .. })
+        ));
+        assert!(matches!(
+            check_tbl(b"import t;\nt.XS();\n"),
+            Err(Refusal::NotAFunction { .. })
+        ));
+        assert!(matches!(
+            check_tbl(b"record R { x: i64, }\nconst r: R = R { x: 1 };\nprint_line(r.x[0]);\n"),
+            Err(Refusal::ExpectedArray { .. })
+        ));
+    }
+
+    #[test]
     fn refuses_local_array_when_recursive_in_initializer_or_branch() {
         let check = |src: &[u8]| run(&parse::run(&kava_lex::run(src).unwrap()).unwrap());
         assert!(matches!(
@@ -424,11 +486,14 @@ match (m) {
         .contains("may only contain"));
         assert!(check_with(
             b"import m;\nprint_line(1);\n",
-            &[("m", b"const xs: i64[] = [];\n")],
+            &[(
+                "m",
+                b"const xs: i64[] = []; function bad(): void { xs.push(1); }\n",
+            )],
         )
         .unwrap_err()
         .text()
-        .contains("cannot declare global arrays"));
+        .contains("is read-only"));
 
         // Privacy (`_` prefix), unknown member, non-transitivity, name collision, value/stmt misuse.
         assert!(matches!(
