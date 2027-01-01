@@ -7,7 +7,7 @@ import { createWebGLRenderer } from "./webgl_renderer.mjs";
 import { instantiateKavaWasm } from "./loader.mjs";
 import { SOURCES } from "./sources.js";
 
-const STEP_DT = 1 / 15;
+const STEP_DT = 1 / 30;
 
 const canvas = document.getElementById("canvas");
 const simPlay = document.getElementById("sim-play");
@@ -44,7 +44,7 @@ showSelectedSource();
 function syncCanvasDpr() {
   const dpr = Math.max(1, window.devicePixelRatio || 1);
   const cssW = canvas.clientWidth || 720;
-  const cssH = canvas.clientHeight || 480;
+  const cssH = canvas.clientHeight || 405;
   const w = Math.round(cssW * dpr);
   const h = Math.round(cssH * dpr);
   if (canvas.width !== w || canvas.height !== h) {
@@ -111,7 +111,7 @@ function drawCurrent() {
     showCreases: true,
     shadeMode: 0,
   });
-  simScrub.max = String(Math.max(0, frameHistory.length - 1));
+  simScrub.max = String(Math.max(0, maxFrames - 1));
   simScrub.value = String(curPos);
   simFrame.textContent = `Frame ${curPos + 1} / ${maxFrames}`;
   const staticTris = frame.staticLayer ? frame.staticLayer.triCount : 0;
@@ -256,10 +256,32 @@ simNext.addEventListener("click", () => {
   stopLoop();
   advanceOneFrame();
 });
+function stepToFrame(targetIdx) {
+  const clamped = Math.max(0, Math.min(maxFrames - 1, targetIdx));
+  while (frameHistory.length - 1 < clamped && liveInst && !liveFailed) {
+    try {
+      const tick = liveInst.step(STEP_DT);
+      const decoded = parseK3D1Records(tick.bytes, 0, k3dState);
+      if (decoded.frames.length !== 1) {
+        liveInst.kill();
+        throw new Error(`step() emitted ${decoded.frames.length} K3D1 frames (expected 1)`);
+      }
+      lastStepMs = tick.execMs;
+      lastDecodeMs = decoded.decodeMs;
+      frameHistory.push(decoded.frames[0]);
+    } catch (err) {
+      if (liveInst) liveInst.kill();
+      showError(String(err && err.message ? err.message : err));
+      return;
+    }
+  }
+  curPos = Math.min(clamped, frameHistory.length - 1);
+  drawCurrent();
+}
+
 simScrub.addEventListener("input", () => {
   stopLoop();
-  curPos = Math.max(0, Math.min(frameHistory.length - 1, Number(simScrub.value)));
-  drawCurrent();
+  stepToFrame(Number(simScrub.value));
 });
 simScrub.addEventListener("change", () => simScrub.blur());
 simScrub.addEventListener("pointerup", () => simScrub.blur());

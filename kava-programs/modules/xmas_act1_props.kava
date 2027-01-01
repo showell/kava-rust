@@ -1,21 +1,27 @@
-// Pure fractal state machines for Act 1 props (`Truck`, `FrontDoor`, `Tree`).
-// Every step function is pure `(state, ...) -> State`; zero `mut`, zero side effects
-// other than appending public occurrences to `next_ev`.
+// Pure fractal state machines for Act 1 props (`Truck`, `FrontDoor`, `Tree`),
+// faithfully ported from `xmas_card/v4/props/truck*.mjs`, `house/door_opening.mjs`,
+// and `props/tree*.mjs`. Uses `_ =>` wildcard arms and zero `mut`.
 
 import xmas_math { clamp, lerp, smooth };
 import xmas_stage { World };
 import xmas_cues { StoryEvent, emit_ev, fired };
-import xmas_actor_core { wrap_rad, approach_val, heading_toward };
+import xmas_actor_core { wrap_rad, approach_val };
 import xmas_props_types { TruckState, TruckPhase, TreeState, TreeForm, DoorState, DoorPhase };
 import xmas_actors_types { HusbandState, HusbandGoal };
 import xmas_act1_marks as mk;
 
+const _TRUCK_TOP_SPEED: f64 = 7.20;
+const _TRUCK_TURN_SPEED: f64 = 3.456;
+const _TRUCK_DECEL: f64 = 4.50;
+const _DOOR_DRAG: f64 = 0.60;
+const _DOOR_HINGE_FRIC: f64 = 1.50;
+
 function initial_truck(): TruckState {
   return TruckState {
     phase: TruckPhase.Approaching,
-    pos: Point3<World> { x: mk.TRUCK_START_X, y: 0.0, z: mk.STREET_Z },
-    heading: PI * 0.5,
-    speed: 4.4,
+    pos: Point3<World> { x: mk.TRUCK_START_X, y: 0.0, z: mk.NORTH_LANE_Z },
+    heading: -PI * 0.5,
+    speed: _TRUCK_TOP_SPEED,
     wheel_spin: 0.0,
     cab_door_angle: 0.0,
     engine_on: 1,
@@ -30,14 +36,18 @@ function initial_front_door(): DoorState {
   };
 }
 
+function _bed_tree_pos(truck: TruckState): Point3<World> {
+  return Point3<World> {
+    x: truck.pos.x - sin(truck.heading) * mk.TRUCK_BED_BEHIND_WHEEL,
+    y: mk.TRUCK_BED_FLOOR + 0.24,
+    z: truck.pos.z - cos(truck.heading) * mk.TRUCK_BED_BEHIND_WHEEL,
+  };
+}
+
 function initial_tree(truck: TruckState): TreeState {
   return TreeState {
     form: TreeForm.Netted,
-    pos: Point3<World> {
-      x: truck.pos.x - sin(truck.heading) * 1.32,
-      y: mk.TRUCK_BED_FLOOR + 0.24,
-      z: truck.pos.z - cos(truck.heading) * 1.32,
-    },
+    pos: _bed_tree_pos(truck),
     heading: truck.heading,
     pitch: 0.0,
     bow_tossed: 0,
@@ -46,84 +56,113 @@ function initial_tree(truck: TruckState): TreeState {
 
 function step_truck(
   t: TruckState,
-  husband: HusbandState,
   dt: f64,
   next_ev: StoryEvent[]
 ): TruckState {
-  const next_cab: f64 = match (husband.goal) {
-    HusbandGoal.ExitingCab(u) => 1.15 * sin(PI * clamp(u / 1.1, 0.0, 1.0)),
-    HusbandGoal.Driving => approach_val(t.cab_door_angle, 0.0, 2.4 * dt),
-    HusbandGoal.WalkingToTailgate => approach_val(t.cab_door_angle, 0.0, 2.4 * dt),
-    HusbandGoal.UnloadingTree(u) => approach_val(t.cab_door_angle, 0.0, 2.4 * dt),
-    HusbandGoal.DraggingToLawn(u) => approach_val(t.cab_door_angle, 0.0, 2.4 * dt),
-    HusbandGoal.Sighing(u) => approach_val(t.cab_door_angle, 0.0, 2.4 * dt),
-    HusbandGoal.Done => approach_val(t.cab_door_angle, 0.0, 2.4 * dt),
-  };
-
   match (t.phase) {
     TruckPhase.Approaching => {
-      const nx: f64 = t.pos.x + t.speed * dt;
-      const spin: f64 = t.wheel_spin + (t.speed * dt) / 0.36;
-      if (nx >= mk.TRUCK_TURN_X) {
-        emit_ev(next_ev, StoryEvent.TruckTurningIn);
+      // Drives WEST (-x) along NORTH_LANE_Z = 2.0 from x = 21.5 toward turn tangent x = 7.9.
+      const dist_to_turn: f64 = max(0.0, t.pos.x - mk.TRUCK_TURN_CENTER_X);
+      const want_v: f64 = dist_to_turn < 9.0
+        ? max(_TRUCK_TURN_SPEED, lerp(_TRUCK_TURN_SPEED, _TRUCK_TOP_SPEED, dist_to_turn / 9.0))
+        : _TRUCK_TOP_SPEED;
+      const nv: f64 = approach_val(t.speed, want_v, _TRUCK_DECEL * dt);
+      const nx: f64 = t.pos.x - nv * dt;
+      const spin: f64 = t.wheel_spin + (nv * dt) / 0.40;
+      if (nx <= mk.TRUCK_TURN_CENTER_X) {
+        // Enter exact right-hand quarter-circle R = 3.5m centered at (7.9, 5.5)
+        const over: f64 = mk.TRUCK_TURN_CENTER_X - nx;
+        const arc_a: f64 = over / mk.TRUCK_TURN_R;
+        const h: f64 = -PI * 0.5 + arc_a;
+        const px: f64 = mk.TRUCK_TURN_CENTER_X - sin(arc_a) * mk.TRUCK_TURN_R;
+        const pz: f64 = mk.TRUCK_TURN_CENTER_Z - cos(arc_a) * mk.TRUCK_TURN_R;
         return TruckState {
           ...t,
           phase: TruckPhase.TurningIn,
-          pos: Point3<World> { x: nx, y: 0.0, z: t.pos.z },
+          pos: Point3<World> { x: px, y: 0.0, z: pz },
+          heading: h,
+          speed: nv,
           wheel_spin: spin,
-          cab_door_angle: next_cab,
         };
       }
       return TruckState {
         ...t,
-        pos: Point3<World> { x: nx, y: 0.0, z: t.pos.z },
+        pos: Point3<World> { x: nx, y: 0.0, z: mk.NORTH_LANE_Z },
+        heading: -PI * 0.5,
+        speed: nv,
         wheel_spin: spin,
-        cab_door_angle: next_cab,
       };
     }
     TruckPhase.TurningIn => {
-      const park_pt: Point3<World> = Point3<World> { x: mk.DRIVEWAY_X, y: 0.0, z: mk.TRUCK_PARK_Z };
-      const dist: f64 = hypot(park_pt.x - t.pos.x, park_pt.z - t.pos.z);
-      const want_h: f64 = dist > 2.2
-        ? heading_toward(t.pos, park_pt, 0.0)
-        : 0.0;
-      const next_h: f64 = wrap_rad(t.heading + clamp(wrap_rad(want_h - t.heading), -1.35 * dt, 1.35 * dt));
-      const want_speed: f64 = dist < 2.8 ? max(0.55, dist * 1.15) : 3.6;
-      const next_speed: f64 = approach_val(t.speed, want_speed, 2.8 * dt);
-      const nx: f64 = t.pos.x + sin(next_h) * next_speed * dt;
-      const nz: f64 = t.pos.z + cos(next_h) * next_speed * dt;
-      const next_pos: Point3<World> = Point3<World> {
-        x: clamp(nx, mk.TRUCK_START_X, mk.DRIVEWAY_X),
-        y: 0.0,
-        z: min(nz, mk.TRUCK_PARK_Z),
-      };
-      const rem: f64 = hypot(park_pt.x - next_pos.x, park_pt.z - next_pos.z);
-      if (rem < 0.14 or next_pos.z >= mk.TRUCK_PARK_Z - 0.02) {
+      // Quarter-circle arc from heading -PI/2 -> 0, then north along x = 4.4 to z = 13.8.
+      const prev_mid_z: f64 = t.pos.z - cos(t.heading);
+      if (t.heading < -0.001) {
+        const nv: f64 = approach_val(t.speed, _TRUCK_TURN_SPEED, _TRUCK_DECEL * dt);
+        const da: f64 = (nv * dt) / mk.TRUCK_TURN_R;
+        const raw_h: f64 = t.heading + da;
+        if (raw_h >= 0.0) {
+          // Carry excess arc distance smoothly onto straight north driveway (zero speed dip!)
+          const over_z: f64 = raw_h * mk.TRUCK_TURN_R;
+          const pz: f64 = mk.TRUCK_TURN_CENTER_Z + over_z;
+          const cur_mid_z: f64 = pz - 1.0;
+          if (prev_mid_z <= mk.KERB_Z and cur_mid_z > mk.KERB_Z) {
+            emit_ev(next_ev, StoryEvent.TruckTurningIn);
+          }
+          return TruckState {
+            ...t,
+            pos: Point3<World> { x: mk.DRIVEWAY_MID_X, y: 0.0, z: pz },
+            heading: 0.0,
+            speed: nv,
+            wheel_spin: t.wheel_spin + (nv * dt) / 0.40,
+          };
+        }
+        const arc_a: f64 = raw_h + PI * 0.5;
+        const px: f64 = mk.TRUCK_TURN_CENTER_X - sin(arc_a) * mk.TRUCK_TURN_R;
+        const pz: f64 = mk.TRUCK_TURN_CENTER_Z - cos(arc_a) * mk.TRUCK_TURN_R;
+        const cur_mid_z: f64 = pz - cos(raw_h);
+        if (prev_mid_z <= mk.KERB_Z and cur_mid_z > mk.KERB_Z) {
+          emit_ev(next_ev, StoryEvent.TruckTurningIn);
+        }
+        return TruckState {
+          ...t,
+          pos: Point3<World> { x: px, y: 0.0, z: pz },
+          heading: raw_h,
+          speed: nv,
+          wheel_spin: t.wheel_spin + (nv * dt) / 0.40,
+        };
+      }
+      // Straight north along driveway x = 4.4, braking smoothly to stop at z = 13.8.
+      const rem: f64 = max(0.0, mk.TRUCK_PARK_Z - t.pos.z);
+      const brake_v: f64 = sqrt(2.0 * _TRUCK_DECEL * 0.85 * rem);
+      const want_v: f64 = min(_TRUCK_TURN_SPEED, min(brake_v, rem / dt));
+      const nv: f64 = approach_val(t.speed, want_v, _TRUCK_DECEL * dt);
+      const nz: f64 = min(mk.TRUCK_PARK_Z, t.pos.z + nv * dt);
+      const cur_mid_z: f64 = nz - 1.0;
+      if (prev_mid_z <= mk.KERB_Z and cur_mid_z > mk.KERB_Z) {
+        emit_ev(next_ev, StoryEvent.TruckTurningIn);
+      }
+      if (mk.TRUCK_PARK_Z - nz < 0.02 and nv < 0.08) {
         emit_ev(next_ev, StoryEvent.TruckStopped);
         return TruckState {
           phase: TruckPhase.Parked,
-          pos: park_pt,
+          pos: Point3<World> { x: mk.DRIVEWAY_MID_X, y: 0.0, z: mk.TRUCK_PARK_Z },
           heading: 0.0,
           speed: 0.0,
           wheel_spin: t.wheel_spin,
-          cab_door_angle: next_cab,
+          cab_door_angle: 0.0,
           engine_on: 0,
         };
       }
       return TruckState {
         ...t,
-        pos: next_pos,
-        heading: next_h,
-        speed: next_speed,
-        wheel_spin: t.wheel_spin + (next_speed * dt) / 0.36,
-        cab_door_angle: next_cab,
+        pos: Point3<World> { x: mk.DRIVEWAY_MID_X, y: 0.0, z: nz },
+        heading: 0.0,
+        speed: nv,
+        wheel_spin: t.wheel_spin + (nv * dt) / 0.40,
       };
     }
     TruckPhase.Parked => {
-      return TruckState {
-        ...t,
-        cab_door_angle: next_cab,
-      };
+      return t;
     }
   }
 }
@@ -135,33 +174,32 @@ function step_door(
   next_ev: StoryEvent[]
 ): DoorState {
   if (fired(prev_ev, StoryEvent.FrontDoorFlicked) == 1) {
+    // Initial flick impulse sized so drag + Coulomb hinge friction coasts to ~1.01 rad (~58 deg)
     return DoorState {
       phase: DoorPhase.Opening,
       angle: d.angle,
-      angular_vel: 3.1,
+      angular_vel: 2.38,
     };
   }
   if (fired(prev_ev, StoryEvent.FrontDoorShut) == 1) {
     return DoorState {
       phase: DoorPhase.Closing,
       angle: d.angle,
-      angular_vel: -2.2,
+      angular_vel: -1.75,
     };
   }
   match (d.phase) {
-    DoorPhase.Closed => {
-      return d;
-    }
     DoorPhase.Opening => {
       const next_a: f64 = min(mk.DOOR_OPEN_TARGET, d.angle + d.angular_vel * dt);
-      const next_v: f64 = max(0.35, d.angular_vel * exp(-1.6 * dt));
+      const dec: f64 = d.angular_vel * exp(-_DOOR_DRAG * dt) - _DOOR_HINGE_FRIC * dt;
+      const next_v: f64 = max(0.0, dec);
       if (d.angle < mk.DOOR_CLEAR_ANGLE and next_a >= mk.DOOR_CLEAR_ANGLE) {
         emit_ev(next_ev, StoryEvent.FrontDoorCleared);
       }
-      if (next_a >= mk.DOOR_OPEN_TARGET - 0.01) {
+      if (next_v <= 0.01 or next_a >= mk.DOOR_OPEN_TARGET - 0.005) {
         return DoorState {
           phase: DoorPhase.Coasting,
-          angle: mk.DOOR_OPEN_TARGET,
+          angle: next_a,
           angular_vel: 0.0,
         };
       }
@@ -170,9 +208,6 @@ function step_door(
         angle: next_a,
         angular_vel: next_v,
       };
-    }
-    DoorPhase.Coasting => {
-      return d;
     }
     DoorPhase.Closing => {
       const next_a: f64 = max(0.0, d.angle + d.angular_vel * dt);
@@ -189,6 +224,9 @@ function step_door(
         angular_vel: d.angular_vel,
       };
     }
+    _ => {
+      return d;
+    }
   }
 }
 
@@ -197,81 +235,120 @@ function step_tree(
   truck: TruckState,
   husband: HusbandState
 ): TreeState {
-  const bed_back: Point3<World> = Point3<World> {
-    x: truck.pos.x - sin(truck.heading) * 1.32,
-    y: mk.TRUCK_BED_FLOOR + 0.24,
-    z: truck.pos.z - cos(truck.heading) * 1.32,
+  const bed_pos: Point3<World> = _bed_tree_pos(truck);
+  // CG kept inside bed until tip (`pulled_z = tailgate - 0.12`, CG = 10.48 + 0.24 = 10.72 > 10.60)
+  const pulled_z: f64 = mk.TRUCK_TAILGATE_Z - 0.12;
+  // Tipped tree leans cleanly against tailgate edge (y=0.64 at z=9.45, pitch=0.46 -> butt rests on 0.80 bed, tip grazes y=0.03)
+  const tipped_pos: Point3<World> = Point3<World> {
+    x: mk.DRIVEWAY_MID_X,
+    y: 0.64,
+    z: mk.TRUCK_TAILGATE_Z - 1.15,
   };
-  const off_bed_pt: Point3<World> = Point3<World> {
-    x: mk.DRIVEWAY_X - 0.10,
-    y: 0.24,
-    z: mk.TRUCK_PARK_Z + mk.TRUCK_TAILGATE_OFF - 1.15,
+  const tipped_pitch: f64 = 0.46;
+  const drag_pitch: f64 = 0.36;
+  const drag_y: f64 = 1.20 * sin(drag_pitch) + 0.04;
+  // Lifted butt sits right behind Husband's right hand at `p1 = (4.92, 0, 10.35)`
+  const lifted_pos: Point3<World> = Point3<World> {
+    x: 4.46,
+    y: drag_y,
+    z: 9.22,
   };
+  const drag_end_pos: Point3<World> = Point3<World> {
+    x: mk.LAWN_DROP_PT.x,
+    y: drag_y,
+    z: mk.LAWN_DROP_PT.z,
+  };
+  const drop_heading: f64 = 0.58;
 
   match (husband.goal) {
     HusbandGoal.Driving => {
-      return TreeState { ...tr, pos: bed_back, heading: truck.heading, pitch: 0.0 };
+      return TreeState { ...tr, pos: bed_pos, heading: truck.heading, pitch: 0.0 };
     }
-    HusbandGoal.ExitingCab(u) => {
-      return TreeState { ...tr, pos: bed_back, heading: 0.0, pitch: 0.0 };
+    HusbandGoal.ExitingCab(_) => {
+      return TreeState { ...tr, pos: bed_pos, heading: 0.0, pitch: 0.0 };
+    }
+    HusbandGoal.WalkingToCorner => {
+      return TreeState { ...tr, pos: bed_pos, heading: 0.0, pitch: 0.0 };
     }
     HusbandGoal.WalkingToTailgate => {
-      return TreeState { ...tr, pos: bed_back, heading: 0.0, pitch: 0.0 };
+      return TreeState { ...tr, pos: bed_pos, heading: 0.0, pitch: 0.0 };
     }
     HusbandGoal.UnloadingTree(u) => {
-      const k: f64 = clamp(u / mk.UNLOAD_SECS, 0.0, 1.0);
-      if (k < 0.65) {
-        const s: f64 = smooth(k / 0.65);
-        return TreeState {
-          ...tr,
-          pos: Point3<World> {
-            x: mk.DRIVEWAY_X,
-            y: mk.TRUCK_BED_FLOOR + 0.24,
-            z: lerp(bed_back.z, mk.TRUCK_PARK_Z + mk.TRUCK_TAILGATE_OFF - 0.35, s),
-          },
-          heading: 0.0,
-          pitch: 0.0,
-        };
-      }
-      const d: f64 = smooth((k - 0.65) / 0.35);
+      const k: f64 = smooth(clamp(u / mk.UNLOAD_SECS, 0.0, 1.0));
       return TreeState {
         ...tr,
         pos: Point3<World> {
-          x: lerp(mk.DRIVEWAY_X, off_bed_pt.x, d),
-          y: lerp(mk.TRUCK_BED_FLOOR + 0.24, off_bed_pt.y, d * d),
-          z: lerp(mk.TRUCK_PARK_Z + mk.TRUCK_TAILGATE_OFF - 0.35, off_bed_pt.z, d),
+          x: mk.DRIVEWAY_MID_X,
+          y: mk.TRUCK_BED_FLOOR + 0.24,
+          z: lerp(bed_pos.z, pulled_z, k),
         },
         heading: 0.0,
-        pitch: 0.34 * sin(PI * d),
-      };
-    }
-    HusbandGoal.DraggingToLawn(u) => {
-      const k: f64 = smooth(clamp(u / mk.DRAG_LAWN_SECS, 0.0, 1.0));
-      const drop_y: f64 = k < 0.85 ? 0.34 : lerp(0.34, 0.22, (k - 0.85) / 0.15);
-      return TreeState {
-        ...tr,
-        pos: Point3<World> {
-          x: lerp(off_bed_pt.x, mk.LAWN_DROP_PT.x, k),
-          y: drop_y,
-          z: lerp(off_bed_pt.z, mk.LAWN_DROP_PT.z, k),
-        },
-        heading: lerp(0.0, -0.52, k),
-        pitch: k < 0.85 ? 0.14 : lerp(0.14, 0.0, (k - 0.85) / 0.15),
-      };
-    }
-    HusbandGoal.Sighing(u) => {
-      return TreeState {
-        ...tr,
-        pos: Point3<World> { x: mk.LAWN_DROP_PT.x, y: 0.22, z: mk.LAWN_DROP_PT.z },
-        heading: -0.52,
         pitch: 0.0,
       };
     }
-    HusbandGoal.Done => {
+    HusbandGoal.TippingTree(u) => {
+      const k: f64 = clamp(u / mk.TIP_DROP_SECS, 0.0, 1.0);
+      const grav: f64 = smooth(k);
       return TreeState {
         ...tr,
-        pos: Point3<World> { x: mk.LAWN_DROP_PT.x, y: 0.22, z: mk.LAWN_DROP_PT.z },
-        heading: -0.52,
+        pos: Point3<World> {
+          x: mk.DRIVEWAY_MID_X,
+          y: lerp(mk.TRUCK_BED_FLOOR + 0.24, tipped_pos.y, grav),
+          z: lerp(pulled_z, tipped_pos.z, grav),
+        },
+        heading: 0.0,
+        pitch: lerp(0.0, tipped_pitch, grav),
+      };
+    }
+    HusbandGoal.TakingButt(u) => {
+      const k: f64 = smooth(clamp(u / mk.TAKE_BUTT_SECS, 0.0, 1.0));
+      return TreeState {
+        ...tr,
+        pos: Point3<World> {
+          x: lerp(tipped_pos.x, lifted_pos.x, k),
+          y: lerp(tipped_pos.y, lifted_pos.y, k),
+          z: lerp(tipped_pos.z, lifted_pos.z, k),
+        },
+        heading: lerp(0.0, 0.35, k),
+        pitch: lerp(tipped_pitch, drag_pitch, k),
+      };
+    }
+    HusbandGoal.DraggingToLawn(u) => {
+      // Tree trails behind Husband's right hand with tip grazing snow (`y = drag_y`)!
+      const k: f64 = smooth(clamp(u / mk.DRAG_LAWN_SECS, 0.0, 1.0));
+      const mid_pt: Point3<World> = Point3<World> { x: 5.95, y: drag_y, z: 9.65 };
+      const px: f64 = k < 0.55
+        ? lerp(lifted_pos.x, mid_pt.x, k / 0.55)
+        : lerp(mid_pt.x, drag_end_pos.x, (k - 0.55) / 0.45);
+      const pz: f64 = k < 0.55
+        ? lerp(lifted_pos.z, mid_pt.z, k / 0.55)
+        : lerp(mid_pt.z, drag_end_pos.z, (k - 0.55) / 0.45);
+      return TreeState {
+        ...tr,
+        pos: Point3<World> { x: px, y: drag_y, z: pz },
+        heading: wrap_rad(lerp(0.35, drop_heading, k)),
+        pitch: drag_pitch,
+      };
+    }
+    HusbandGoal.DroppingTree(u) => {
+      const k: f64 = clamp(u / 0.45, 0.0, 1.0);
+      const g: f64 = k * k;
+      return TreeState {
+        ...tr,
+        pos: Point3<World> {
+          x: drag_end_pos.x,
+          y: lerp(drag_y, 0.24, g),
+          z: drag_end_pos.z,
+        },
+        heading: drop_heading,
+        pitch: lerp(drag_pitch, 0.0, g),
+      };
+    }
+    _ => {
+      return TreeState {
+        ...tr,
+        pos: Point3<World> { x: mk.LAWN_DROP_PT.x, y: 0.24, z: mk.LAWN_DROP_PT.z },
+        heading: drop_heading,
         pitch: 0.0,
       };
     }

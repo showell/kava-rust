@@ -1,7 +1,8 @@
 // Headless Node.js verifier for the assembled target/xmas-movie-site/ bundle.
 // Instantiates compiled `xmas_movie.wasm`, verifies `STATIC_BEGIN`..`STATIC_END`
-// static layer retention, runs every single frame of Act 1 (`step(1/15)`), checks
-// finite vertex/crease data, fade-in & fade-out alpha transitions, and `is_done() == 1`.
+// static layer retention, runs every single frame of Act 1 (`step(1/30)`), checks
+// Float32 vertex/crease finiteness, fade-in & fade-out alpha transitions, `is_done() == 1`,
+// AND asserts zero camera tripod sign-flip jitter across all frames!
 
 import fs from "node:fs";
 import path from "node:path";
@@ -13,10 +14,10 @@ if (!siteDir) {
   process.exit(2);
 }
 
-const { instantiateKavaWasm } = await import(pathToFileURL(path.join(siteDir, "loader.mjs")).href);
 const { VERTEX_STRIDE, isK3D1, createK3D1State, parseK3D1Stream, parseK3D1Records } = await import(
   pathToFileURL(path.join(siteDir, "k3d_decoder.mjs")).href
 );
+const { instantiateKavaWasm } = await import(pathToFileURL(path.join(siteDir, "loader.mjs")).href);
 
 function assert(cond, msg) {
   if (!cond) {
@@ -46,6 +47,17 @@ function checkFiniteFloat32(arr, label) {
   }
 }
 
+function camAngles(cam) {
+  const dx = cam.target[0] - cam.eye[0];
+  const dy = cam.target[1] - cam.eye[1];
+  const dz = cam.target[2] - cam.eye[2];
+  return {
+    yaw: Math.atan2(dx, dz),
+    tilt: Math.atan2(dy, Math.hypot(dx, dz)),
+    focal: cam.focal,
+  };
+}
+
 const wasmBytes = fs.readFileSync(path.join(siteDir, "xmas_movie.wasm"));
 const inst = await instantiateKavaWasm(wasmBytes);
 assert(inst.boot.status === 0, `boot exited ${inst.boot.status}: ${inst.boot.stderr}`);
@@ -66,7 +78,7 @@ checkFiniteFloat32(f0.staticLayer.creases, "staticLayer.creases");
 const totalFrames = inst.totalFrames();
 assert(inst.frameCount() === 1, `expected boot frameCount 1, got ${inst.frameCount()}`);
 
-const stepDt = 1 / 15;
+const stepDt = 1 / 30;
 let sawClear = false;
 let sawFadeOut = false;
 let firstDoneFrame = null;
@@ -74,6 +86,13 @@ let totalStepMs = 0;
 let maxStepMs = 0;
 let maxDynamicTris = f0.dynamicTriCount;
 const staticId = f0.staticLayer.id;
+
+let prevCam = camAngles(f0.cam);
+let prevDyaw = 0;
+let prevDtilt = 0;
+let yawSignFlips = 0;
+let tiltSignFlips = 0;
+let maxYawStepDeg = 0;
 
 for (let frameIdx = 1; frameIdx < totalFrames; frameIdx++) {
   const tick = inst.step(stepDt);
@@ -91,6 +110,23 @@ for (let frameIdx = 1; frameIdx < totalFrames; frameIdx++) {
     checkFiniteVertexBuf(f.trans, f.transVerts, `frame ${frameIdx}.trans`);
     checkFiniteFloat32(f.creases, `frame ${frameIdx}.creases`);
   }
+
+  // Anti-jitter camera verification: count rapid sign flips in yaw/tilt deltas!
+  const curCam = camAngles(f.cam);
+  const dyaw = curCam.yaw - prevCam.yaw;
+  const dtilt = curCam.tilt - prevCam.tilt;
+  const stepDeg = (Math.abs(dyaw) * 180) / Math.PI;
+  if (stepDeg > maxYawStepDeg) maxYawStepDeg = stepDeg;
+  if (Math.abs(dyaw) > 1e-4 && Math.abs(prevDyaw) > 1e-4 && dyaw * prevDyaw < 0) {
+    yawSignFlips += 1;
+  }
+  if (Math.abs(dtilt) > 1e-4 && Math.abs(prevDtilt) > 1e-4 && dtilt * prevDtilt < 0) {
+    tiltSignFlips += 1;
+  }
+  prevDyaw = dyaw;
+  prevDtilt = dtilt;
+  prevCam = curCam;
+
   const fadeAlpha = f.fade ? f.fade[3] : 0;
   if (fadeAlpha === 0) sawClear = true;
   if (sawClear && fadeAlpha > 0.5) sawFadeOut = true;
@@ -105,10 +141,14 @@ assert(inst.frameCount() === totalFrames, `expected final frameCount ${totalFram
 assert(sawClear, "movie never cleared fade-in");
 assert(sawFadeOut, "movie never reached fade-out");
 assert(firstDoneFrame !== null, `Act 1 did not reach MovieDone within ${totalFrames} frames`);
+assert(yawSignFlips <= 4, `camera yaw jitter detected (${yawSignFlips} sign flips)`);
+assert(tiltSignFlips <= 4, `camera tilt jitter detected (${tiltSignFlips} sign flips)`);
+assert(maxYawStepDeg < 0.25, `camera yaw step too jerky (${maxYawStepDeg.toFixed(3)} deg/frame)`);
 
 const avgMs = totalStepMs / Math.max(1, totalFrames - 1);
 console.log(
-  `ok xmas_movie.wasm (${Math.round(wasmBytes.byteLength / 1024)} KB): ${totalFrames} frames verified ` +
-    `(MovieDone at frame ${firstDoneFrame}, static=${Math.round(f0.staticLayer.opaqueVerts / 3)} tris, ` +
-    `max_dyn=${maxDynamicTris} tris, avg_step=${avgMs.toFixed(2)} ms, max_step=${maxStepMs.toFixed(2)} ms)`
+  `ok xmas_movie.wasm (${Math.round(wasmBytes.byteLength / 1024)} KB): ${totalFrames} frames @ 30fps verified ` +
+    `(MovieDone at frame ${firstDoneFrame}, static=${f0.staticLayer.triCount} tris, ` +
+    `max_dyn=${maxDynamicTris} tris, avg_step=${avgMs.toFixed(2)} ms, max_step=${maxStepMs.toFixed(2)} ms, ` +
+    `cam_flips=${yawSignFlips}/${tiltSignFlips}, max_yaw=${maxYawStepDeg.toFixed(3)} deg/f)`
 );

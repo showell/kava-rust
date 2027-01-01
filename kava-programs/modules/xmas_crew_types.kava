@@ -1,5 +1,5 @@
 // Minimal state records for Crew state machines: `CameraState` (tripod/handheld
-// cameraman) and `EditorState` (act sequencing, split/inset layouts, fades).
+// cameraman matching `xmas_card/v4/crew/tripod.mjs`) and `EditorState`.
 
 import xmas_stage { World };
 
@@ -13,6 +13,7 @@ enum ShotGoal {
   WideHouse,
   Act1Arrival,
   Act1DoorAndDog,
+  Act1DoorClosing,
   Act1TreeUnload,
   Act1LawnDrop,
 }
@@ -25,10 +26,12 @@ record CameraState {
   yaw_rate: f64,
   tilt_rate: f64,
   fov_rate: f64,
+  want_yaw: f64,
+  want_tilt: f64,
+  want_fov: f64,
   aspect: f64,
   mode: CameraRigMode,
   shot: ShotGoal,
-  focus: Point3<World>,
 }
 
 enum ActId {

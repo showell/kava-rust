@@ -6,9 +6,13 @@ import xmas_actor_core { Walker, FaceState };
 enum HusbandGoal {
   Driving,
   ExitingCab(f64),
+  WalkingToCorner,
   WalkingToTailgate,
   UnloadingTree(f64),
+  TippingTree(f64),
+  TakingButt(f64),
   DraggingToLawn(f64),
+  DroppingTree(f64),
   Sighing(f64),
   Done,
 }
@@ -19,13 +23,16 @@ record HusbandState {
   goal: HusbandGoal,
   lean: f64,
   hip_y: f64,
+  droop: f64,
 }
 
 enum WifeGoal {
   ByFrontDoor,
-  ReactingToTruck(f64),
   FlickingDoor(f64),
-  SteppingOutLook(f64),
+  WaitingForDog,
+  SteppingOut(f64),
+  LeaningLook(f64),
+  SteppingBack(f64),
   ClosingDoor(f64),
   WalkingToKitchen,
   Done,
@@ -46,7 +53,7 @@ enum DogPosture {
 }
 
 enum DogGoal {
-  AtArch,
+  WaitingInside,
   DartingOut,
   TrottingToLawn,
   LyingWatch,
@@ -66,8 +73,9 @@ record DogState {
 
 enum CatGoal {
   OnSillWatching,
-  NoticingDog(f64),
-  LeapingOffSill(f64),
+  RisingNotice(f64),
+  GatheringTwist(f64),
+  LeapingIntoRoom(f64),
   InsideDone,
 }
 
@@ -75,7 +83,7 @@ record CatState {
   walker: Walker,
   face: FaceState,
   goal: CatGoal,
-  crouch: f64,
-  tail_curl: f64,
+  rise: f64,
+  leap: f64,
   ears_pricked: i64,
 }

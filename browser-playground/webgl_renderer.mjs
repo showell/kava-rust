@@ -32,8 +32,8 @@ vec4 project_world(vec3 p) {
   float focal = u_proj.x;
   float cx = u_proj.y;
   float cy = u_proj.z;
-  float near = 0.1;
-  float far  = 80.0;
+  float near = 0.2;
+  float far  = 180.0;
   float clip_x = (rx * focal + z * (cx - 200.0)) / (200.0 * u_aspect);
   float clip_y = (uy * focal + z * (200.0 - cy)) / 200.0;
   float clip_z = (z * (far + near) - 2.0 * near * far) / (far - near) + u_z_bias * z;
@@ -84,8 +84,8 @@ void main() {
   float focal = u_proj.x;
   float cx = u_proj.y;
   float cy = u_proj.z;
-  float near = 0.1;
-  float far  = 80.0;
+  float near = 0.2;
+  float far  = 180.0;
   float clip_x = (rx * focal + z * (cx - 200.0)) / (200.0 * u_aspect);
   float clip_y = (uy * focal + z * (200.0 - cy)) / 200.0;
   float clip_z = (z * (far + near) - 2.0 * near * far) / (far - near);
@@ -128,7 +128,8 @@ void main() {
   vec3 d0 = pos - u_eye;
   float z0 = max(0.2, dot(d0, u_fwd));
   if (u_extrude > 0.0) {
-    pos += normalize(a_norm) * (u_extrude * z0);
+    float px_to_world = (200.0 * z0) / max(1.0, u_proj.x);
+    pos += normalize(a_norm) * (u_extrude * px_to_world);
   }
   vec3 d = pos - u_eye;
   float rx = dot(d, u_right);
@@ -137,8 +138,8 @@ void main() {
   float focal = u_proj.x;
   float cx = u_proj.y;
   float cy = u_proj.z;
-  float near = 0.1;
-  float far  = 80.0;
+  float near = 0.2;
+  float far  = 180.0;
   float clip_x = (rx * focal + z * (cx - 200.0)) / (200.0 * u_aspect);
   float clip_y = (uy * focal + z * (200.0 - cy)) / 200.0;
   float clip_z = (z * (far + near) - 2.0 * near * far) / (far - near) + u_z_bias * z;
@@ -413,7 +414,7 @@ export function createWebGLRenderer(canvas) {
     if (showOutlines && (cachedStaticOutlinedVerts > 0 || outlinedVerts > 0)) {
       gl.enable(gl.CULL_FACE);
       gl.cullFace(gl.FRONT);
-      gl.uniform1f(uExtrude, 0.0028);
+      gl.uniform1f(uExtrude, 0.0046);
       gl.uniform1f(uZBias, 0.0);
       gl.uniform1i(uMode, 3);
       if (cachedStaticOutlinedVerts > 0) {

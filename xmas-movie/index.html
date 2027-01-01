@@ -19,7 +19,7 @@
   button, select { font-size: 0.86rem; padding: 4px 10px; }
   .sim-bar input[type=range] { flex: 1 1 140px; max-width: 220px; }
   #sim-frame { font-family: ui-monospace, monospace; color: #0f172a; }
-  canvas { width: 100%; max-width: 720px; aspect-ratio: 3 / 2; border: 1px solid #cbd5e1; border-radius: 5px; background: #b8cee4; cursor: grab; touch-action: none; display: block; }
+  canvas { width: 100%; max-width: 720px; aspect-ratio: 16 / 9; border: 1px solid #cbd5e1; border-radius: 5px; background: #b7cadc; cursor: grab; touch-action: none; display: block; }
   canvas:active { cursor: grabbing; }
   .metrics { font-family: ui-monospace, monospace; font-size: 0.78rem; color: #475569; margin: 6px 0 0; }
   .source-bar { display: flex; gap: 8px; align-items: center; margin: 0 0 6px; flex-wrap: wrap; }
@@ -51,7 +51,7 @@
         <strong id="sim-frame">Frame 1</strong>
         <button id="orbit-reset" type="button" title="Snap back to director camera">Reset View</button>
       </div>
-      <canvas id="canvas" width="720" height="480"></canvas>
+      <canvas id="canvas" width="720" height="405"></canvas>
       <p class="metrics" id="stage-metrics">loading xmas_movie.wasm&hellip;</p>
       <div class="error-box" id="error-box" hidden></div>
     </div>

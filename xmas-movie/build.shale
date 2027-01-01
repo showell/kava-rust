@@ -45,11 +45,12 @@ const SOURCE_LIST = {
   { label = "xmas_crew_types.kava", role = "CameraState & EditorState", path = "kava-programs/modules/xmas_crew_types.kava" },
   { label = "xmas_act1_marks.kava", role = "Act 1 world marks & timing constants", path = "kava-programs/modules/xmas_act1_marks.kava" },
   { label = "xmas_act1_props.kava", role = "Pure Truck, FrontDoor, Tree transitions", path = "kava-programs/modules/xmas_act1_props.kava" },
-  { label = "xmas_act1_actors.kava", role = "Pure Husband, Wife, Dog, Cat transitions", path = "kava-programs/modules/xmas_act1_actors.kava" },
+  { label = "xmas_act1_humans.kava", role = "Pure Husband & Wife transitions", path = "kava-programs/modules/xmas_act1_humans.kava" },
+  { label = "xmas_act1_pets.kava", role = "Pure Dog & Cat transitions (sill->living room leap)", path = "kava-programs/modules/xmas_act1_pets.kava" },
   { label = "xmas_act1_crew.kava", role = "Pure Camera tripod, Editor fade, invariants", path = "kava-programs/modules/xmas_act1_crew.kava" },
-  { label = "xmas_act1_sets.kava", role = "Static outdoor cottage set (STATIC_BEGIN..END)", path = "kava-programs/modules/xmas_act1_sets.kava" },
-  { label = "xmas_act1_render.kava", role = "Dynamic 3D truck, door, tree, cast emitters", path = "kava-programs/modules/xmas_act1_render.kava" },
-  { label = "xmas_robot_mesh.kava", role = "Shared 3D robot body/limb emitter", path = "kava-programs/modules/xmas_robot_mesh.kava" },
+  { label = "xmas_act1_sets.kava", role = "Static ranch house, garage, living room & yard", path = "kava-programs/modules/xmas_act1_sets.kava" },
+  { label = "xmas_act1_render.kava", role = "Dynamic 3D truck, door, tree, husband & wife", path = "kava-programs/modules/xmas_act1_render.kava" },
+  { label = "xmas_pets_mesh.kava", role = "Faithful v4 3D Dog & Cat rigs and poses", path = "kava-programs/modules/xmas_pets_mesh.kava" },
   { label = "kava_mesh.kava", role = "Pure-Kava K3D1 v1.1 binary protocol", path = "kava-programs/modules/kava_mesh.kava" },
 }
 

@@ -1,5 +1,7 @@
-// Static World-space outdoor set for Act 1 (`truck-arrival`).
+// Static World-space outdoor + living-room interior set for Act 1 (`truck-arrival`),
+// faithfully ported 1:1 from `xmas_card/v4` (`outside/*.mjs`, `house/*.mjs`, `furniture/*.mjs`).
 // Emitted ONCE at boot inside `STATIC_BEGIN`..`STATIC_END` and retained in GPU VBOs.
+// Explicitly NO invented props (no mailbox, no chimney, no porch columns, no road dashes).
 
 import xmas_stage { World, Frame3 };
 import kava_mesh as gl;
@@ -7,34 +9,58 @@ import xmas_act1_marks as mk;
 
 const _OPAQUE: u8 = 255;
 
-const _SNOW_MAIN: gl.Color3 = gl.rgb(232, 240, 248);
-const _SNOW_DRIFT: gl.Color3 = gl.rgb(242, 247, 252);
-const _STREET_ASPHALT: gl.Color3 = gl.rgb(74, 82, 94);
-const _STREET_STRIPE: gl.Color3 = gl.rgb(218, 206, 146);
-const _DRIVEWAY_GRAY: gl.Color3 = gl.rgb(186, 198, 212);
-const _WALKWAY_STONE: gl.Color3 = gl.rgb(174, 184, 198);
+// Ground & paving palette (`outside/*.mjs`)
+const _SNOW_GROUND: gl.Color3 = gl.rgb(243, 246, 249);
+const _ROAD_GRAY: gl.Color3 = gl.rgb(154, 163, 171);
+const _SIDEWALK: gl.Color3 = gl.rgb(215, 221, 226);
+const _DRIVEWAY: gl.Color3 = gl.rgb(201, 208, 214);
+const _WALKWAY: gl.Color3 = gl.rgb(210, 216, 221);
+const _STEP_PAD: gl.Color3 = gl.rgb(185, 179, 168);
 
-const _WALL_CREAM: gl.Color3 = gl.rgb(238, 228, 210);
-const _WALL_SIDE: gl.Color3 = gl.rgb(216, 204, 184);
-const _WALL_INK: gl.Color3 = gl.rgb(78, 68, 56);
-const _TRIM_WHITE: gl.Color3 = gl.rgb(246, 248, 252);
-const _ROOF_SNOW: gl.Color3 = gl.rgb(240, 246, 252);
-const _ROOF_EAVE: gl.Color3 = gl.rgb(96, 66, 56);
-const _CHIMNEY_BRICK: gl.Color3 = gl.rgb(156, 68, 54);
-const _CHIMNEY_DARK: gl.Color3 = gl.rgb(112, 48, 38);
+// House & garage palette (`house/palette.mjs`, side/back 0.85 shaded)
+const _WALL_FRONT: gl.Color3 = gl.rgb(232, 214, 176);
+const _WALL_SIDE: gl.Color3 = gl.rgb(197, 182, 150);
+const _WALL_INK: gl.Color3 = gl.rgb(92, 82, 66);
+const _TRIM: gl.Color3 = gl.rgb(255, 250, 240);
+const _ROOF_SNOW: gl.Color3 = gl.rgb(238, 242, 245);
+const _ROOF_EDGE: gl.Color3 = gl.rgb(122, 74, 42);
+const _GARAGE_DOOR: gl.Color3 = gl.rgb(244, 241, 234);
+const _GARAGE_GROOVE: gl.Color3 = gl.rgb(207, 199, 184);
 
-const _FOYER_WARM: gl.Color3 = gl.rgb(228, 178, 114);
-const _FOYER_FLOOR: gl.Color3 = gl.rgb(164, 114, 72);
-const _WINDOW_GLOW: gl.Color3 = gl.rgb(252, 218, 134);
-const _SILL_WOOD: gl.Color3 = gl.rgb(138, 92, 56);
-const _LANTERN_GLOW: gl.Color3 = gl.rgb(255, 226, 132);
+// Hall & living-room interior palette (`house/front_door.mjs`, `house/living_room.mjs`, `furniture/*.mjs`)
+const _HALL_WALL: gl.Color3 = gl.rgb(31, 22, 16);
+const _HALL_SIDE: gl.Color3 = gl.rgb(58, 42, 30);
+const _HALL_FLOOR: gl.Color3 = gl.rgb(74, 54, 38);
+const _LR_FLOOR: gl.Color3 = gl.rgb(201, 168, 120);
+const _LR_WALL: gl.Color3 = gl.rgb(239, 217, 166);
+const _LR_WALL_SIDE: gl.Color3 = gl.rgb(218, 196, 148);
+const _SHADE_COL: gl.Color3 = gl.rgb(255, 231, 163);
+const _SHADE_RAIL: gl.Color3 = gl.rgb(168, 135, 79);
+const _RUG_BORDER: gl.Color3 = gl.rgb(216, 194, 154);
+const _RUG_FIELD: gl.Color3 = gl.rgb(155, 61, 61);
+const _BED_RIM: gl.Color3 = gl.rgb(91, 111, 138);
+const _BED_CUSHION: gl.Color3 = gl.rgb(201, 207, 216);
+const _BOX_CARD: gl.Color3 = gl.rgb(201, 162, 107);
+const _STAND_GREEN: gl.Color3 = gl.rgb(47, 107, 58);
+const _STAND_RED: gl.Color3 = gl.rgb(184, 50, 43);
+const _SHELF_WOOD: gl.Color3 = gl.rgb(123, 85, 52);
+const _CHAIR_RED: gl.Color3 = gl.rgb(140, 59, 59);
+const _TABLE_WOOD: gl.Color3 = gl.rgb(110, 74, 44);
 
-const _PINE_GREEN: gl.Color3 = gl.rgb(42, 98, 58);
-const _PINE_SNOW: gl.Color3 = gl.rgb(236, 244, 252);
-const _TRUNK_BROWN: gl.Color3 = gl.rgb(102, 68, 42);
-const _MAILBOX_BLUE: gl.Color3 = gl.rgb(58, 86, 126);
+// Hedges, neighbours, background firs, Christmas eaves lights
+const _HEDGE_GREEN: gl.Color3 = gl.rgb(79, 122, 85);
+const _HEDGE_SIDE: gl.Color3 = gl.rgb(67, 103, 72);
+const _HEDGE_TOP: gl.Color3 = gl.rgb(233, 240, 234);
+const _FIR_GREEN: gl.Color3 = gl.rgb(95, 138, 106);
+const _FIR_SNOW: gl.Color3 = gl.rgb(238, 243, 246);
+const _NEIGH_WIN: gl.Color3 = gl.rgb(156, 195, 230);
+const _WIRE_COL: gl.Color3 = gl.rgb(47, 58, 47);
+const _BULB_RED: gl.Color3 = gl.rgb(255, 90, 74);
+const _BULB_YEL: gl.Color3 = gl.rgb(255, 210, 58);
+const _BULB_GRN: gl.Color3 = gl.rgb(74, 208, 106);
+const _BULB_BLU: gl.Color3 = gl.rgb(74, 168, 255);
 
-function _world_frame(x: f64, y: f64, z: f64): Frame3<World> {
+function _wframe(x: f64, y: f64, z: f64): Frame3<World> {
   return Frame3<World> {
     origin: Point3<World> { x: x, y: y, z: z },
     fwd: Vec3<World> { x: 0.0, y: 0.0, z: 1.0 },
@@ -43,350 +69,396 @@ function _world_frame(x: f64, y: f64, z: f64): Frame3<World> {
   };
 }
 
-function _emit_evergreen(x: f64, z: f64, scale: f64): void {
-  const base: Point3<World> = Point3<World> { x: x, y: 0.0, z: z };
-  gl.emit_tube(
-    base,
-    Point3<World> { x: x, y: 0.65 * scale, z: z },
-    0.11 * scale,
-    8,
-    _TRUNK_BROWN,
-    1
-  );
-  // Three snow-dusted stacked tiers using open frustum bands
-  gl.emit_frustum_band(
-    Point3<World> { x: x, y: 0.55 * scale, z: z },
-    Point3<World> { x: x, y: 1.75 * scale, z: z },
-    0.92 * scale,
-    0.22 * scale,
-    10,
-    _PINE_GREEN,
-    1
-  );
-  gl.emit_frustum_band(
-    Point3<World> { x: x, y: 1.45 * scale, z: z },
-    Point3<World> { x: x, y: 2.55 * scale, z: z },
-    0.72 * scale,
-    0.16 * scale,
-    10,
-    _PINE_GREEN,
-    1
-  );
-  gl.emit_frustum_band(
-    Point3<World> { x: x, y: 2.25 * scale, z: z },
-    Point3<World> { x: x, y: 3.25 * scale, z: z },
-    0.50 * scale,
-    0.04 * scale,
-    10,
-    _PINE_SNOW,
-    1
+function _emit_box_bounds(
+  x0: f64,
+  x1: f64,
+  y0: f64,
+  y1: f64,
+  z0: f64,
+  z1: f64,
+  front_c: gl.Color3,
+  side_c: gl.Color3,
+  top_c: gl.Color3,
+  creased: i64
+): void {
+  gl.emit_box(
+    _wframe((x0 + x1) * 0.5, 0.0, (z0 + z1) * 0.5),
+    (z1 - z0) * 0.5, y0, y1, (x1 - x0) * 0.5,
+    side_c, side_c, top_c, front_c, _WALL_INK, creased
   );
 }
 
-function _emit_house(): void {
+// Emits a gable roof + gable end triangles over box [x0..x1] x [z0..z1] with wall top `eaves`,
+// peak `ridge_y` at `ridge_z`, overhang `over_w` (west), `over_e` (east), `over_z` (south/north).
+function _emit_gable_roof(
+  x0: f64,
+  x1: f64,
+  z0: f64,
+  z1: f64,
+  eaves: f64,
+  ridge_y: f64,
+  over_w: f64,
+  over_e: f64,
+  over_z: f64,
+  gable_col: gl.Color3
+): void {
+  const rx0: f64 = x0 - over_w;
+  const rx1: f64 = x1 + over_e;
+  const rz0: f64 = z0 - over_z;
+  const rz1: f64 = z1 + over_z;
+  const ridge_z: f64 = (z0 + z1) * 0.5;
+  const half_run: f64 = ridge_z - rz0;
+  const rise: f64 = ridge_y - eaves;
+
+  // South slope (facing Cam 1)
+  gl.emit_quad(
+    Point3<World> { x: rx0, y: eaves, z: rz0 },
+    Point3<World> { x: rx1, y: eaves, z: rz0 },
+    Point3<World> { x: rx1, y: ridge_y, z: ridge_z },
+    Point3<World> { x: rx0, y: ridge_y, z: ridge_z },
+    Vec3<World> { x: 0.0, y: half_run, z: -rise }, _ROOF_SNOW, _OPAQUE, 0
+  );
+  // North slope
+  gl.emit_quad(
+    Point3<World> { x: rx1, y: eaves, z: rz1 },
+    Point3<World> { x: rx0, y: eaves, z: rz1 },
+    Point3<World> { x: rx0, y: ridge_y, z: ridge_z },
+    Point3<World> { x: rx1, y: ridge_y, z: ridge_z },
+    Vec3<World> { x: 0.0, y: half_run, z: rise }, _ROOF_SNOW, _OPAQUE, 0
+  );
+  // Brown fascia band along south eave (`0.06` m thick)
+  gl.emit_quad(
+    Point3<World> { x: rx0, y: eaves - 0.06, z: rz0 },
+    Point3<World> { x: rx1, y: eaves - 0.06, z: rz0 },
+    Point3<World> { x: rx1, y: eaves, z: rz0 },
+    Point3<World> { x: rx0, y: eaves, z: rz0 },
+    Vec3<World> { x: 0.0, y: 0.0, z: -1.0 }, _ROOF_EDGE, _OPAQUE, 0
+  );
+  gl.emit_line(Point3<World> { x: rx0, y: ridge_y, z: ridge_z }, Point3<World> { x: rx1, y: ridge_y, z: ridge_z }, _WALL_INK);
+  gl.emit_line(Point3<World> { x: rx0, y: eaves, z: rz0 }, Point3<World> { x: rx1, y: eaves, z: rz0 }, _ROOF_EDGE);
+
+  // West & east gable end walls flush with roof slope
+  const g_eave: f64 = eaves + rise * (over_z / half_run);
+  gl.emit_quad(
+    Point3<World> { x: x0, y: eaves, z: z0 },
+    Point3<World> { x: x0, y: eaves, z: z1 },
+    Point3<World> { x: x0, y: g_eave, z: z1 },
+    Point3<World> { x: x0, y: g_eave, z: z0 },
+    Vec3<World> { x: -1.0, y: 0.0, z: 0.0 }, gable_col, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: x0, y: g_eave, z: z0 },
+    Point3<World> { x: x0, y: g_eave, z: z1 },
+    Point3<World> { x: x0, y: ridge_y, z: ridge_z },
+    Point3<World> { x: x0, y: ridge_y, z: ridge_z },
+    Vec3<World> { x: -1.0, y: 0.0, z: 0.0 }, gable_col, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: x1, y: eaves, z: z1 },
+    Point3<World> { x: x1, y: eaves, z: z0 },
+    Point3<World> { x: x1, y: g_eave, z: z0 },
+    Point3<World> { x: x1, y: g_eave, z: z1 },
+    Vec3<World> { x: 1.0, y: 0.0, z: 0.0 }, gable_col, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: x1, y: g_eave, z: z1 },
+    Point3<World> { x: x1, y: g_eave, z: z0 },
+    Point3<World> { x: x1, y: ridge_y, z: ridge_z },
+    Point3<World> { x: x1, y: ridge_y, z: ridge_z },
+    Vec3<World> { x: 1.0, y: 0.0, z: 0.0 }, gable_col, _OPAQUE, 0
+  );
+}
+
+function _emit_window_trim(x0: f64, x1: f64, y0: f64, y1: f64, fz: f64): void {
+  const mx: f64 = (x0 + x1) * 0.5;
+  const my: f64 = (y0 + y1) * 0.5;
+  const tz: f64 = fz - 0.03;
+  // Outer frame + exterior sill + cross mullions
+  _emit_box_bounds(x0 - 0.06, x0, y0 - 0.06, y1 + 0.06, tz - 0.02, fz, _TRIM, _TRIM, _TRIM, 0);
+  _emit_box_bounds(x1, x1 + 0.06, y0 - 0.06, y1 + 0.06, tz - 0.02, fz, _TRIM, _TRIM, _TRIM, 0);
+  _emit_box_bounds(x0 - 0.06, x1 + 0.06, y1, y1 + 0.07, tz - 0.02, fz, _TRIM, _TRIM, _TRIM, 0);
+  _emit_box_bounds(x0 - 0.08, x1 + 0.08, y0 - 0.08, y0, tz - 0.04, fz, _TRIM, _TRIM, _TRIM, 1);
+  // Cross mullions
+  _emit_box_bounds(mx - 0.035, mx + 0.035, y0, y1, tz, fz - 0.01, _TRIM, _TRIM, _TRIM, 0);
+  _emit_box_bounds(x0, x1, my - 0.035, my + 0.035, tz, fz - 0.01, _TRIM, _TRIM, _TRIM, 0);
+}
+
+function _emit_living_room_interior(): void {
+  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
   const fz: f64 = mk.HOUSE_FRONT_Z;
-  const bz: f64 = fz + 4.80;
-  const wall_h: f64 = 3.35;
-  const lx: f64 = -4.20;
-  const rx: f64 = 2.20;
-  const door_l: f64 = mk.DOOR_HINGE_X - mk.DOOR_WIDTH;
-  const door_r: f64 = mk.DOOR_HINGE_X;
-  const wall_t: f64 = 0.22;
-  const wall_mid_z: f64 = fz + wall_t * 0.5;
-  const wall_hd: f64 = wall_t * 0.5;
+  const bz: f64 = mk.HOUSE_BACK_Z;
+  const lx: f64 = 12.20;
+  const rx: f64 = mk.HOUSE_X1 - 0.18;
 
-  // Front wall split cleanly around the open doorway [door_l, door_r] x [0, DOOR_HEIGHT]
-  const left_cx: f64 = (lx + door_l) * 0.5;
-  const left_hw: f64 = (door_l - lx) * 0.5;
-  gl.emit_box(
-    _world_frame(left_cx, 0.0, wall_mid_z),
-    wall_hd, 0.0, wall_h, left_hw,
-    _WALL_CREAM, _WALL_SIDE, _WALL_SIDE, _WALL_CREAM, _WALL_INK, 1
+  // Floor & walls inside living room (cleanly inset inside exterior walls!)
+  gl.emit_quad(
+    Point3<World> { x: lx, y: 0.012, z: fz + 0.16 },
+    Point3<World> { x: rx, y: 0.012, z: fz + 0.16 },
+    Point3<World> { x: rx, y: 0.012, z: bz - 0.18 },
+    Point3<World> { x: lx, y: 0.012, z: bz - 0.18 },
+    up_w, _LR_FLOOR, _OPAQUE, 0
   );
-  const right_cx: f64 = (door_r + rx) * 0.5;
-  const right_hw: f64 = (rx - door_r) * 0.5;
-  gl.emit_box(
-    _world_frame(right_cx, 0.0, wall_mid_z),
-    wall_hd, 0.0, wall_h, right_hw,
-    _WALL_CREAM, _WALL_SIDE, _WALL_SIDE, _WALL_CREAM, _WALL_INK, 1
+  // Back wall (z = 25.82) & east/west interior walls
+  gl.emit_quad(
+    Point3<World> { x: lx, y: 0.012, z: bz - 0.18 },
+    Point3<World> { x: rx, y: 0.012, z: bz - 0.18 },
+    Point3<World> { x: rx, y: 3.00, z: bz - 0.18 },
+    Point3<World> { x: lx, y: 3.00, z: bz - 0.18 },
+    Vec3<World> { x: 0.0, y: 0.0, z: -1.0 }, _LR_WALL, _OPAQUE, 0
   );
-  gl.emit_box(
-    _world_frame(mk.DOOR_CENTER_X, 0.0, wall_mid_z),
-    wall_hd, mk.DOOR_HEIGHT, wall_h, mk.DOOR_WIDTH * 0.5,
-    _WALL_CREAM, _WALL_SIDE, _WALL_SIDE, _WALL_CREAM, _WALL_INK, 1
+  gl.emit_quad(
+    Point3<World> { x: rx, y: 0.012, z: fz + 0.16 },
+    Point3<World> { x: rx, y: 0.012, z: bz - 0.18 },
+    Point3<World> { x: rx, y: 3.00, z: bz - 0.18 },
+    Point3<World> { x: rx, y: 3.00, z: fz + 0.16 },
+    Vec3<World> { x: -1.0, y: 0.0, z: 0.0 }, _LR_WALL_SIDE, _OPAQUE, 0
   );
-
-  // Side & rear cottage walls + cozy warm foyer interior visible through the open front door
-  const depth_hd: f64 = (bz - (fz + wall_t)) * 0.5;
-  const depth_cz: f64 = (bz + (fz + wall_t)) * 0.5;
-  gl.emit_box(
-    _world_frame(lx + wall_hd, 0.0, depth_cz),
-    depth_hd, 0.0, wall_h, wall_hd,
-    _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, _WALL_INK, 1
-  );
-  gl.emit_box(
-    _world_frame(rx - wall_hd, 0.0, depth_cz),
-    depth_hd, 0.0, wall_h, wall_hd,
-    _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, _WALL_INK, 1
-  );
-  gl.emit_box(
-    _world_frame((lx + rx) * 0.5, 0.0, bz - wall_hd),
-    wall_hd, 0.0, wall_h, (rx - lx) * 0.5,
-    _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, _WALL_INK, 1
+  gl.emit_quad(
+    Point3<World> { x: lx + 0.02, y: 0.012, z: bz - 0.18 },
+    Point3<World> { x: lx + 0.02, y: 0.012, z: fz + 1.60 },
+    Point3<World> { x: lx + 0.02, y: 3.00, z: fz + 1.60 },
+    Point3<World> { x: lx + 0.02, y: 3.00, z: bz - 0.18 },
+    Vec3<World> { x: 1.0, y: 0.0, z: 0.0 }, _LR_WALL_SIDE, _OPAQUE, 0
   );
 
-  // Warm interior foyer floor & back backdrop wall behind front door
+  // Rug: centre [16.2, 22.4], 1.8 x 4.0 m
+  gl.emit_quad(
+    Point3<World> { x: 15.3, y: 0.018, z: 20.4 }, Point3<World> { x: 17.1, y: 0.018, z: 20.4 },
+    Point3<World> { x: 17.1, y: 0.018, z: 24.4 }, Point3<World> { x: 15.3, y: 0.018, z: 24.4 },
+    up_w, _RUG_BORDER, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: 15.48, y: 0.022, z: 20.6 }, Point3<World> { x: 16.92, y: 0.022, z: 20.6 },
+    Point3<World> { x: 16.92, y: 0.022, z: 24.2 }, Point3<World> { x: 15.48, y: 0.022, z: 24.2 },
+    up_w, _RUG_FIELD, _OPAQUE, 0
+  );
+
+  // Dog's bed [17.25, 20.6], ornament box [16.0, 20.9], tree stand [17.1, 24.9],
+  // bookshelf [17.95, 22.9], armchair [12.98, 24.92], side table [12.53, 23.95]
+  _emit_box_bounds(16.78, 17.72, 0.018, 0.14, 20.22, 20.98, _BED_RIM, _BED_RIM, _BED_CUSHION, 0);
+  _emit_box_bounds(15.75, 16.25, 0.018, 0.22, 20.72, 21.08, _BOX_CARD, _BOX_CARD, _BOX_CARD, 1);
+  gl.emit_tube(Point3<World> { x: 17.1, y: 0.02, z: 24.9 }, Point3<World> { x: 17.1, y: 0.22, z: 24.9 }, 0.24, 8, _STAND_GREEN, 0);
+  gl.emit_tube(Point3<World> { x: 17.1, y: 0.22, z: 24.9 }, Point3<World> { x: 17.1, y: 0.34, z: 24.9 }, 0.09, 8, _STAND_RED, 0);
+  _emit_box_bounds(17.70, 18.00, 0.018, 1.80, 22.20, 23.60, _SHELF_WOOD, _SHELF_WOOD, _SHELF_WOOD, 1);
+  _emit_box_bounds(12.52, 13.44, 0.018, 0.96, 24.48, 25.36, _CHAIR_RED, _CHAIR_RED, _CHAIR_RED, 1);
+  _emit_box_bounds(12.29, 12.77, 0.018, 0.58, 23.71, 24.19, _TABLE_WOOD, _TABLE_WOOD, _TABLE_WOOD, 1);
+
+  // Interior windowsill (`x: 14.4..16.0`, `z: 16.0..16.45`, `y = 0.90`) where Cat sits!
+  _emit_box_bounds(mk.LR_WIN_X0, mk.LR_WIN_X1, mk.WIN_SILL_Y - 0.06, mk.WIN_SILL_Y, fz + 0.02, fz + 0.45, _TRIM, _TRIM, _TRIM, 1);
+
+  // Pulled-down window shade (`y: 1.36..2.30`, `z = 16.03`) + bottom rail (`y: 1.36..1.42`)
+  gl.emit_quad(
+    Point3<World> { x: mk.LR_WIN_X0, y: mk.SHADE_BOTTOM_Y, z: fz + 0.04 },
+    Point3<World> { x: mk.LR_WIN_X1, y: mk.SHADE_BOTTOM_Y, z: fz + 0.04 },
+    Point3<World> { x: mk.LR_WIN_X1, y: mk.WIN_TOP_Y, z: fz + 0.04 },
+    Point3<World> { x: mk.LR_WIN_X0, y: mk.WIN_TOP_Y, z: fz + 0.04 },
+    Vec3<World> { x: 0.0, y: 0.0, z: -1.0 }, _SHADE_COL, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: mk.LR_WIN_X0, y: mk.SHADE_BOTTOM_Y, z: fz + 0.03 },
+    Point3<World> { x: mk.LR_WIN_X1, y: mk.SHADE_BOTTOM_Y, z: fz + 0.03 },
+    Point3<World> { x: mk.LR_WIN_X1, y: mk.SHADE_BOTTOM_Y + 0.06, z: fz + 0.03 },
+    Point3<World> { x: mk.LR_WIN_X0, y: mk.SHADE_BOTTOM_Y + 0.06, z: fz + 0.03 },
+    Vec3<World> { x: 0.0, y: 0.0, z: -1.0 }, _SHADE_RAIL, _OPAQUE, 0
+  );
+}
+
+function _emit_house_and_garage(): void {
+  const fz: f64 = mk.HOUSE_FRONT_Z;
+  const bz: f64 = mk.HOUSE_BACK_Z;
+  const eaves: f64 = 3.30;
+  const wt: f64 = 0.16;
+
+  // --- Attached Garage (`x: 2.6..6.19`, inset 1 cm from house west wall to prevent seam Z-fighting) ---
+  _emit_box_bounds(mk.GARAGE_X0, mk.GARAGE_X1 - 0.01, 0.0, 2.70, fz, mk.GARAGE_BACK_Z, _WALL_FRONT, _WALL_SIDE, _WALL_SIDE, 1);
+  _emit_gable_roof(mk.GARAGE_X0, mk.GARAGE_X1 - 0.01, fz, mk.GARAGE_BACK_Z, 2.70, 4.10, 0.30, 0.0, 0.30, _WALL_SIDE);
+  // Shut white garage door (`x: 3.0..5.8`, `y: 0..2.2`, `z = 15.98`) + 3 horizontal grooves + trim
+  gl.emit_quad(
+    Point3<World> { x: 3.00, y: 0.0, z: fz - 0.02 }, Point3<World> { x: 5.80, y: 0.0, z: fz - 0.02 },
+    Point3<World> { x: 5.80, y: 2.20, z: fz - 0.02 }, Point3<World> { x: 3.00, y: 2.20, z: fz - 0.02 },
+    Vec3<World> { x: 0.0, y: 0.0, z: -1.0 }, _GARAGE_DOOR, _OPAQUE, 0
+  );
+  for (const g: i64 of range(1, 4)) {
+    const gy: f64 = to_f64(g) * 0.55;
+    gl.emit_line(Point3<World> { x: 3.02, y: gy, z: fz - 0.025 }, Point3<World> { x: 5.78, y: gy, z: fz - 0.025 }, _GARAGE_GROOVE);
+  }
+  _emit_box_bounds(2.90, 3.00, 0.0, 2.30, fz - 0.04, fz, _TRIM, _TRIM, _TRIM, 0);
+  _emit_box_bounds(5.80, 5.90, 0.0, 2.30, fz - 0.04, fz, _TRIM, _TRIM, _TRIM, 0);
+  _emit_box_bounds(2.90, 5.90, 2.20, 2.30, fz - 0.04, fz, _TRIM, _TRIM, _TRIM, 0);
+
+  // --- Main Ranch House (`x: 6.2..18.2`, `z: 16.0..26.0`, eaves `3.3`, ridge `6.5`) ---
+  // Front wall split cleanly around BOTH Front Door (`10.7..11.7, y: 0..2.2`) AND Living-Room Window (`14.4..16.0, y: 0.9..2.3`)
+  _emit_box_bounds(mk.HOUSE_X0, mk.DOOR_HINGE_X, 0.0, eaves, fz, fz + wt, _WALL_FRONT, _WALL_SIDE, _WALL_SIDE, 0);
+  _emit_box_bounds(mk.DOOR_HINGE_X, mk.DOOR_EAST_X, mk.DOOR_HEIGHT, eaves, fz, fz + wt, _WALL_FRONT, _WALL_SIDE, _WALL_SIDE, 0);
+  _emit_box_bounds(mk.DOOR_EAST_X, mk.LR_WIN_X0, 0.0, eaves, fz, fz + wt, _WALL_FRONT, _WALL_SIDE, _WALL_SIDE, 0);
+  // Wall below living-room window stops at `WIN_SILL_Y - 0.06` so interior sill top (`y=0.90`) never Z-fights!
+  _emit_box_bounds(mk.LR_WIN_X0, mk.LR_WIN_X1, 0.0, mk.WIN_SILL_Y - 0.06, fz, fz + wt, _WALL_FRONT, _WALL_SIDE, _WALL_SIDE, 0);
+  _emit_box_bounds(mk.LR_WIN_X0, mk.LR_WIN_X1, mk.WIN_TOP_Y, eaves, fz, fz + wt, _WALL_FRONT, _WALL_SIDE, _WALL_SIDE, 0);
+  _emit_box_bounds(mk.LR_WIN_X1, mk.HOUSE_X1, 0.0, eaves, fz, fz + wt, _WALL_FRONT, _WALL_SIDE, _WALL_SIDE, 0);
+  // Crisp outer house front corner creases
+  gl.emit_line(Point3<World> { x: mk.HOUSE_X0, y: 0.0, z: fz }, Point3<World> { x: mk.HOUSE_X0, y: eaves, z: fz }, _WALL_INK);
+  gl.emit_line(Point3<World> { x: mk.HOUSE_X1, y: 0.0, z: fz }, Point3<World> { x: mk.HOUSE_X1, y: eaves, z: fz }, _WALL_INK);
+
+  // Side & rear main house walls
+  _emit_box_bounds(mk.HOUSE_X0, mk.HOUSE_X0 + wt, 0.0, eaves, fz + wt, bz, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 1);
+  _emit_box_bounds(mk.HOUSE_X1 - wt, mk.HOUSE_X1, 0.0, eaves, fz + wt, bz, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 1);
+  _emit_box_bounds(mk.HOUSE_X0, mk.HOUSE_X1, 0.0, eaves, bz - wt, bz, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 1);
+
+  // Main gable roof (`overhang = 0.30` all around, ridge at `y = 6.50, z = 21.0`)
+  _emit_gable_roof(mk.HOUSE_X0, mk.HOUSE_X1, fz, bz, eaves, 6.50, 0.30, 0.30, 0.30, _WALL_SIDE);
+
+  // Dark hall interior behind Front Door (`x: 10.2..12.2`, `z: 16.0..19.0`; east partition starts north of arch at z = 17.60!)
   const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
   gl.emit_quad(
-    Point3<World> { x: lx + 0.2, y: 0.012, z: fz + 0.04 },
-    Point3<World> { x: rx - 0.2, y: 0.012, z: fz + 0.04 },
-    Point3<World> { x: rx - 0.2, y: 0.012, z: bz - 0.2 },
-    Point3<World> { x: lx + 0.2, y: 0.012, z: bz - 0.2 },
-    up_w, _FOYER_FLOOR, _OPAQUE, 0
+    Point3<World> { x: 10.2, y: 0.012, z: fz + 0.02 }, Point3<World> { x: 12.2, y: 0.012, z: fz + 0.02 },
+    Point3<World> { x: 12.2, y: 0.012, z: fz + 3.00 }, Point3<World> { x: 10.2, y: 0.012, z: fz + 3.00 },
+    up_w, _HALL_FLOOR, _OPAQUE, 0
   );
   gl.emit_quad(
-    Point3<World> { x: lx + 0.25, y: 0.012, z: fz + 2.45 },
-    Point3<World> { x: rx - 0.25, y: 0.012, z: fz + 2.45 },
-    Point3<World> { x: rx - 0.25, y: wall_h - 0.1, z: fz + 2.45 },
-    Point3<World> { x: lx + 0.25, y: wall_h - 0.1, z: fz + 2.45 },
-    Vec3<World> { x: 0.0, y: 0.0, z: -1.0 }, _FOYER_WARM, _OPAQUE, 0
-  );
-
-  // Crisp white door frame trim
-  gl.emit_box(
-    _world_frame(door_l - 0.05, 0.0, fz - 0.02),
-    0.04, 0.0, mk.DOOR_HEIGHT + 0.08, 0.05,
-    _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _WALL_INK, 1
-  );
-  gl.emit_box(
-    _world_frame(door_r + 0.05, 0.0, fz - 0.02),
-    0.04, 0.0, mk.DOOR_HEIGHT + 0.08, 0.05,
-    _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _WALL_INK, 1
-  );
-  gl.emit_box(
-    _world_frame(mk.DOOR_CENTER_X, 0.0, fz - 0.02),
-    0.05, mk.DOOR_HEIGHT, mk.DOOR_HEIGHT + 0.10, mk.DOOR_WIDTH * 0.5 + 0.10,
-    _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _WALL_INK, 1
-  );
-
-  // Warm lit front living-room window around SILL_POS (-1.90, 1.18, fz - 0.10)
-  const wx: f64 = mk.SILL_POS.x;
-  const wy0: f64 = mk.SILL_POS.y;
-  const wy1: f64 = wy0 + 1.18;
-  const whw: f64 = 0.68;
-  const wz: f64 = fz - 0.015;
-  gl.emit_quad(
-    Point3<World> { x: wx - whw, y: wy0, z: wz },
-    Point3<World> { x: wx + whw, y: wy0, z: wz },
-    Point3<World> { x: wx + whw, y: wy1, z: wz },
-    Point3<World> { x: wx - whw, y: wy1, z: wz },
-    Vec3<World> { x: 0.0, y: 0.0, z: -1.0 }, _WINDOW_GLOW, _OPAQUE, 0
-  );
-  // Crisp white window mullions & outer frame
-  gl.emit_box(_world_frame(wx, 0.0, wz - 0.02), 0.02, wy0, wy1, 0.03, _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _WALL_INK, 0);
-  gl.emit_box(_world_frame(wx, 0.0, wz - 0.02), 0.02, (wy0 + wy1) * 0.5 - 0.025, (wy0 + wy1) * 0.5 + 0.025, whw, _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _WALL_INK, 0);
-  gl.emit_box(_world_frame(wx - whw - 0.04, 0.0, wz - 0.02), 0.03, wy0 - 0.04, wy1 + 0.08, 0.04, _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _WALL_INK, 1);
-  gl.emit_box(_world_frame(wx + whw + 0.04, 0.0, wz - 0.02), 0.03, wy0 - 0.04, wy1 + 0.08, 0.04, _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _WALL_INK, 1);
-  gl.emit_box(_world_frame(wx, 0.0, wz - 0.02), 0.03, wy1, wy1 + 0.08, whw + 0.08, _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _WALL_INK, 1);
-
-  // Deep exterior wooden windowsill (z in [2.04, 2.50]) so Cat clears the window & wall cleanly
-  gl.emit_box(
-    _world_frame(wx, 0.0, fz - 0.23),
-    0.23, wy0 - 0.08, wy0, whw + 0.10,
-    _SILL_WOOD, _SILL_WOOD, _SILL_WOOD, _SILL_WOOD, _WALL_INK, 1
-  );
-
-  // Second small glowing window on east side of door
-  const ex: f64 = 1.20;
-  gl.emit_quad(
-    Point3<World> { x: ex - 0.42, y: 1.32, z: wz },
-    Point3<World> { x: ex + 0.42, y: 1.32, z: wz },
-    Point3<World> { x: ex + 0.42, y: 2.26, z: wz },
-    Point3<World> { x: ex - 0.42, y: 2.26, z: wz },
-    Vec3<World> { x: 0.0, y: 0.0, z: -1.0 }, _WINDOW_GLOW, _OPAQUE, 0
-  );
-  gl.emit_box(_world_frame(ex, 0.0, wz - 0.02), 0.02, 1.32, 2.26, 0.025, _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _WALL_INK, 0);
-  gl.emit_box(_world_frame(ex, 0.0, wz - 0.02), 0.02, 1.77, 1.82, 0.42, _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _WALL_INK, 0);
-  gl.emit_box(_world_frame(ex, 0.0, wz - 0.03), 0.03, 1.26, 1.32, 0.48, _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _WALL_INK, 1);
-  gl.emit_box(_world_frame(ex, 0.0, wz - 0.03), 0.03, 2.26, 2.33, 0.48, _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _WALL_INK, 1);
-
-  // Porch canopy, twin columns, and warm porch lantern
-  gl.emit_box(
-    _world_frame(mk.DOOR_CENTER_X, 0.0, fz - 0.56),
-    0.60, 2.38, 2.58, 0.88,
-    _ROOF_EAVE, _ROOF_EAVE, _ROOF_SNOW, _ROOF_EAVE, _WALL_INK, 1
-  );
-  gl.emit_box(
-    _world_frame(mk.DOOR_CENTER_X - 0.78, 0.0, fz - 1.04),
-    0.055, 0.0, 2.38, 0.055,
-    _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _WALL_INK, 1
-  );
-  gl.emit_box(
-    _world_frame(mk.DOOR_CENTER_X + 0.78, 0.0, fz - 1.04),
-    0.055, 0.0, 2.38, 0.055,
-    _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _TRIM_WHITE, _WALL_INK, 1
-  );
-  gl.emit_sphere(
-    Point3<World> { x: door_r + 0.24, y: 1.98, z: fz - 0.09 },
-    0.085, 5, 10, _LANTERN_GLOW, _OPAQUE, 1
-  );
-
-  // Pitched snowy gable roof (ridge runs east-west at z = (fz + bz) * 0.5, y = 5.35)
-  const ridge_z: f64 = (fz + bz) * 0.5;
-  const ridge_y: f64 = 5.35;
-  const eave_y: f64 = wall_h - 0.08;
-  const over_x: f64 = 0.35;
-  const over_z: f64 = 0.38;
-  const r_lx: f64 = lx - over_x;
-  const r_rx: f64 = rx + over_x;
-  const r_fz: f64 = fz - over_z;
-  const r_bz: f64 = bz + over_z;
-
-  // Front (south) roof slope
-  gl.emit_quad(
-    Point3<World> { x: r_lx, y: eave_y, z: r_fz },
-    Point3<World> { x: r_rx, y: eave_y, z: r_fz },
-    Point3<World> { x: r_rx, y: ridge_y, z: ridge_z },
-    Point3<World> { x: r_lx, y: ridge_y, z: ridge_z },
-    Vec3<World> { x: 0.0, y: 2.78, z: -2.08 }, _ROOF_SNOW, _OPAQUE, 0
-  );
-  // Rear (north) roof slope
-  gl.emit_quad(
-    Point3<World> { x: r_rx, y: eave_y, z: r_bz },
-    Point3<World> { x: r_lx, y: eave_y, z: r_bz },
-    Point3<World> { x: r_lx, y: ridge_y, z: ridge_z },
-    Point3<World> { x: r_rx, y: ridge_y, z: ridge_z },
-    Vec3<World> { x: 0.0, y: 2.78, z: 2.08 }, _ROOF_SNOW, _OPAQUE, 0
-  );
-  // Crisp ridge & eave crease lines
-  gl.emit_line(Point3<World> { x: r_lx, y: ridge_y, z: ridge_z }, Point3<World> { x: r_rx, y: ridge_y, z: ridge_z }, _WALL_INK);
-  gl.emit_line(Point3<World> { x: r_lx, y: eave_y, z: r_fz }, Point3<World> { x: r_rx, y: eave_y, z: r_fz }, _WALL_INK);
-  gl.emit_line(Point3<World> { x: r_lx, y: eave_y, z: r_fz }, Point3<World> { x: r_lx, y: ridge_y, z: ridge_z }, _WALL_INK);
-  gl.emit_line(Point3<World> { x: r_rx, y: eave_y, z: r_fz }, Point3<World> { x: r_rx, y: ridge_y, z: ridge_z }, _WALL_INK);
-
-  // West & east gable end walls aligned flush to the pitched roof underside (zero eave gap)
-  const gable_eave_y: f64 = eave_y + (ridge_y - eave_y) * (over_z / (ridge_z - r_fz));
-  gl.emit_quad(
-    Point3<World> { x: lx, y: wall_h, z: fz },
-    Point3<World> { x: lx, y: wall_h, z: bz },
-    Point3<World> { x: lx, y: gable_eave_y, z: bz },
-    Point3<World> { x: lx, y: gable_eave_y, z: fz },
-    Vec3<World> { x: -1.0, y: 0.0, z: 0.0 }, _WALL_SIDE, _OPAQUE, 0
+    Point3<World> { x: 10.2, y: 0.012, z: fz + 3.00 }, Point3<World> { x: 12.2, y: 0.012, z: fz + 3.00 },
+    Point3<World> { x: 12.2, y: 2.95, z: fz + 3.00 }, Point3<World> { x: 10.2, y: 2.95, z: fz + 3.00 },
+    Vec3<World> { x: 0.0, y: 0.0, z: -1.0 }, _HALL_WALL, _OPAQUE, 0
   );
   gl.emit_quad(
-    Point3<World> { x: lx, y: gable_eave_y, z: fz },
-    Point3<World> { x: lx, y: gable_eave_y, z: bz },
-    Point3<World> { x: lx, y: ridge_y, z: ridge_z },
-    Point3<World> { x: lx, y: ridge_y, z: ridge_z },
-    Vec3<World> { x: -1.0, y: 0.0, z: 0.0 }, _WALL_SIDE, _OPAQUE, 0
-  );
-  gl.emit_quad(
-    Point3<World> { x: rx, y: wall_h, z: bz },
-    Point3<World> { x: rx, y: wall_h, z: fz },
-    Point3<World> { x: rx, y: gable_eave_y, z: fz },
-    Point3<World> { x: rx, y: gable_eave_y, z: bz },
-    Vec3<World> { x: 1.0, y: 0.0, z: 0.0 }, _WALL_SIDE, _OPAQUE, 0
-  );
-  gl.emit_quad(
-    Point3<World> { x: rx, y: gable_eave_y, z: bz },
-    Point3<World> { x: rx, y: gable_eave_y, z: fz },
-    Point3<World> { x: rx, y: ridge_y, z: ridge_z },
-    Point3<World> { x: rx, y: ridge_y, z: ridge_z },
-    Vec3<World> { x: 1.0, y: 0.0, z: 0.0 }, _WALL_SIDE, _OPAQUE, 0
+    Point3<World> { x: 12.20, y: 0.012, z: fz + 1.60 }, Point3<World> { x: 12.20, y: 0.012, z: fz + 3.00 },
+    Point3<World> { x: 12.20, y: 2.95, z: fz + 3.00 }, Point3<World> { x: 12.20, y: 2.95, z: fz + 1.60 },
+    Vec3<World> { x: -1.0, y: 0.0, z: 0.0 }, _HALL_SIDE, _OPAQUE, 0
   );
 
-  // Red brick chimney rising through the snowy roof
-  gl.emit_box(
-    _world_frame(-2.90, 0.0, ridge_z - 0.55),
-    0.34, wall_h, ridge_y + 0.72, 0.34,
-    _CHIMNEY_BRICK, _CHIMNEY_DARK, _ROOF_SNOW, _CHIMNEY_DARK, _WALL_INK, 1
+  // Front door white trim frame (`0.10` left/right, `0.12` lintel)
+  _emit_box_bounds(mk.DOOR_HINGE_X - 0.10, mk.DOOR_HINGE_X, 0.0, mk.DOOR_HEIGHT + 0.10, fz - 0.04, fz, _TRIM, _TRIM, _TRIM, 0);
+  _emit_box_bounds(mk.DOOR_EAST_X, mk.DOOR_EAST_X + 0.10, 0.0, mk.DOOR_HEIGHT + 0.10, fz - 0.04, fz, _TRIM, _TRIM, _TRIM, 0);
+  _emit_box_bounds(mk.DOOR_HINGE_X - 0.10, mk.DOOR_EAST_X + 0.10, mk.DOOR_HEIGHT, mk.DOOR_HEIGHT + 0.12, fz - 0.04, fz, _TRIM, _TRIM, _TRIM, 0);
+
+  // Bedroom window (left of door: `x: 7.4..9.0`, `y: 0.9..2.3`, shade fully down)
+  gl.emit_quad(
+    Point3<World> { x: 7.40, y: mk.WIN_SILL_Y, z: fz - 0.015 }, Point3<World> { x: 9.00, y: mk.WIN_SILL_Y, z: fz - 0.015 },
+    Point3<World> { x: 9.00, y: mk.WIN_TOP_Y, z: fz - 0.015 }, Point3<World> { x: 7.40, y: mk.WIN_TOP_Y, z: fz - 0.015 },
+    Vec3<World> { x: 0.0, y: 0.0, z: -1.0 }, _SHADE_COL, _OPAQUE, 0
   );
+  _emit_window_trim(7.40, 9.00, mk.WIN_SILL_Y, mk.WIN_TOP_Y, fz);
+
+  // Living-room window trim + real interior room behind cutout!
+  _emit_window_trim(mk.LR_WIN_X0, mk.LR_WIN_X1, mk.WIN_SILL_Y, mk.WIN_TOP_Y, fz);
+  _emit_living_room_interior();
+
+  // Multi-colored Christmas eaves lights along main house front (`x = 6.4..18.2` step `0.45`, `z = 15.68`)
+  const lz: f64 = fz - 0.32;
+  const cycle: i64 = 4;
+  for (const i: i64 of range(0, 27)) {
+    const lx: f64 = 6.40 + to_f64(i) * 0.45;
+    if (lx < 18.20) {
+      const ly: f64 = 3.20 - 0.08 * abs(sin(lx * 2.1));
+      const rem: i64 = i - (i / cycle) * cycle;
+      const bcol: gl.Color3 = rem == 0 ? _BULB_RED : (rem == 1 ? _BULB_YEL : (rem == 2 ? _BULB_GRN : _BULB_BLU));
+      gl.emit_sphere(Point3<World> { x: lx, y: ly, z: lz }, 0.055, 3, 6, bcol, _OPAQUE, 0);
+      if (i > 0) {
+        const px: f64 = lx - 0.45;
+        const py: f64 = 3.20 - 0.08 * abs(sin(px * 2.1));
+        gl.emit_line(Point3<World> { x: px, y: py + 0.04, z: lz }, Point3<World> { x: lx, y: ly + 0.04, z: lz }, _WIRE_COL);
+      }
+    }
+  }
+}
+
+function _emit_neighbour(x0: f64, x1: f64, z0: f64, z1: f64, h: f64, wall_c: gl.Color3, side_c: gl.Color3): void {
+  _emit_box_bounds(x0, x1, 0.0, h, z0, z1, wall_c, side_c, side_c, 1);
+  _emit_gable_roof(x0, x1, z0, z1, h, h + 2.60, 0.25, 0.25, 0.25, side_c);
+  // Exact v4 `outside/neighbours.mjs`: 3 white-trimmed front windows (width 1.4 m, step 3.4 m, y: 1.0..2.3)
+  for (const i: i64 of range(0, 3)) {
+    const wx0: f64 = x0 + 1.20 + to_f64(i) * 3.40;
+    const wx1: f64 = wx0 + 1.40;
+    if (wx1 < x1 - 0.5) {
+      gl.emit_quad(
+        Point3<World> { x: wx0 - 0.08, y: 0.92, z: z0 - 0.015 }, Point3<World> { x: wx1 + 0.08, y: 0.92, z: z0 - 0.015 },
+        Point3<World> { x: wx1 + 0.08, y: 2.38, z: z0 - 0.015 }, Point3<World> { x: wx0 - 0.08, y: 2.38, z: z0 - 0.015 },
+        Vec3<World> { x: 0.0, y: 0.0, z: -1.0 }, _TRIM, _OPAQUE, 0
+      );
+      gl.emit_quad(
+        Point3<World> { x: wx0, y: 1.00, z: z0 - 0.025 }, Point3<World> { x: wx1, y: 1.00, z: z0 - 0.025 },
+        Point3<World> { x: wx1, y: 2.30, z: z0 - 0.025 }, Point3<World> { x: wx0, y: 2.30, z: z0 - 0.025 },
+        Vec3<World> { x: 0.0, y: 0.0, z: -1.0 }, _NEIGH_WIN, _OPAQUE, 0
+      );
+    }
+  }
+}
+
+function _v4_rand(seed: f64, idx: i64): f64 {
+  const s: f64 = sin(seed * 127.1 + to_f64(idx) * 311.7) * 43758.5453;
+  const f: f64 = s - to_f64(truncate_to_i64(s));
+  return f < 0.0 ? f + 1.0 : f;
 }
 
 function emit_act1_static_set(): void {
   const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
 
-  // Wide snowy ground plane
+  // Wide snowy ground (`x: -80..100`, `z: -60..80`, `y = 0`)
   gl.emit_quad(
-    Point3<World> { x: -18.0, y: 0.0, z: -15.0 },
-    Point3<World> { x: 18.0, y: 0.0, z: -15.0 },
-    Point3<World> { x: 18.0, y: 0.0, z: 16.0 },
-    Point3<World> { x: -18.0, y: 0.0, z: 16.0 },
-    up_w, _SNOW_MAIN, _OPAQUE, 0
+    Point3<World> { x: -80.0, y: 0.0, z: -60.0 }, Point3<World> { x: 100.0, y: 0.0, z: -60.0 },
+    Point3<World> { x: 100.0, y: 0.0, z: 80.0 }, Point3<World> { x: -80.0, y: 0.0, z: 80.0 },
+    up_w, _SNOW_GROUND, _OPAQUE, 0
   );
 
-  // Street along STREET_Z = -7.20
-  const st_z0: f64 = mk.STREET_Z - 1.80;
-  const st_z1: f64 = mk.STREET_Z + 1.80;
+  // Street (`z: -4.0..+4.0`, flat gray, NO road dashes!)
   gl.emit_quad(
-    Point3<World> { x: -18.0, y: 0.004, z: st_z0 },
-    Point3<World> { x: 18.0, y: 0.004, z: st_z0 },
-    Point3<World> { x: 18.0, y: 0.004, z: st_z1 },
-    Point3<World> { x: -18.0, y: 0.004, z: st_z1 },
-    up_w, _STREET_ASPHALT, _OPAQUE, 0
+    Point3<World> { x: -80.0, y: 0.004, z: -4.0 }, Point3<World> { x: 100.0, y: 0.004, z: -4.0 },
+    Point3<World> { x: 100.0, y: 0.004, z: 4.0 }, Point3<World> { x: -80.0, y: 0.004, z: 4.0 },
+    up_w, _ROAD_GRAY, _OPAQUE, 0
   );
-  // Dashed yellow centerline along the street
-  for (const i: i64 of range(-5, 6)) {
-    const cx: f64 = to_f64(i) * 3.0;
-    gl.emit_quad(
-      Point3<World> { x: cx - 0.75, y: 0.008, z: mk.STREET_Z - 0.07 },
-      Point3<World> { x: cx + 0.75, y: 0.008, z: mk.STREET_Z - 0.07 },
-      Point3<World> { x: cx + 0.75, y: 0.008, z: mk.STREET_Z + 0.07 },
-      Point3<World> { x: cx - 0.75, y: 0.008, z: mk.STREET_Z + 0.07 },
-      up_w, _STREET_STRIPE, _OPAQUE, 0
+  // North & south sidewalks (`z: 4.0..5.6` and `-5.6..-4.0`)
+  gl.emit_quad(
+    Point3<World> { x: -80.0, y: 0.006, z: 4.0 }, Point3<World> { x: 100.0, y: 0.006, z: 4.0 },
+    Point3<World> { x: 100.0, y: 0.006, z: mk.KERB_Z }, Point3<World> { x: -80.0, y: 0.006, z: mk.KERB_Z },
+    up_w, _SIDEWALK, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: -80.0, y: 0.006, z: -5.6 }, Point3<World> { x: 100.0, y: 0.006, z: -5.6 },
+    Point3<World> { x: 100.0, y: 0.006, z: -4.0 }, Point3<World> { x: -80.0, y: 0.006, z: -4.0 },
+    up_w, _SIDEWALK, _OPAQUE, 0
+  );
+
+  // Driveway (`x: 2.6..6.2`, `z: 5.6..16.0`) & straight front walkway (`x: 10.7..11.7`, `z: 5.6..16.0`)
+  gl.emit_quad(
+    Point3<World> { x: mk.GARAGE_X0, y: 0.008, z: mk.KERB_Z }, Point3<World> { x: mk.GARAGE_X1, y: 0.008, z: mk.KERB_Z },
+    Point3<World> { x: mk.GARAGE_X1, y: 0.008, z: mk.HOUSE_FRONT_Z }, Point3<World> { x: mk.GARAGE_X0, y: 0.008, z: mk.HOUSE_FRONT_Z },
+    up_w, _DRIVEWAY, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: mk.DOOR_HINGE_X, y: 0.008, z: mk.KERB_Z }, Point3<World> { x: mk.DOOR_EAST_X, y: 0.008, z: mk.KERB_Z },
+    Point3<World> { x: mk.DOOR_EAST_X, y: 0.008, z: mk.HOUSE_FRONT_Z }, Point3<World> { x: mk.DOOR_HINGE_X, y: 0.008, z: mk.HOUSE_FRONT_Z },
+    up_w, _WALKWAY, _OPAQUE, 0
+  );
+  // Flat front step pad (`x: 10.55..11.85`, `z: 15.7..16.0`)
+  gl.emit_quad(
+    Point3<World> { x: 10.55, y: 0.011, z: mk.HOUSE_FRONT_Z - 0.30 }, Point3<World> { x: 11.85, y: 0.011, z: mk.HOUSE_FRONT_Z - 0.30 },
+    Point3<World> { x: 11.85, y: 0.011, z: mk.HOUSE_FRONT_Z }, Point3<World> { x: 10.55, y: 0.011, z: mk.HOUSE_FRONT_Z },
+    up_w, _STEP_PAD, _OPAQUE, 0
+  );
+
+  // Property-line hedges (`west: 0.1..1.0`, `east: 20.8..21.7`, `z: 5.6..24.0`, `h: 1.3`)
+  _emit_box_bounds(0.10, 1.00, 0.0, 1.30, mk.KERB_Z, 24.00, _HEDGE_GREEN, _HEDGE_SIDE, _HEDGE_TOP, 1);
+  _emit_box_bounds(20.80, 21.70, 0.0, 1.30, mk.KERB_Z, 24.00, _HEDGE_GREEN, _HEDGE_SIDE, _HEDGE_TOP, 1);
+
+  // Full-scale main ranch house + attached garage + visible living-room interior
+  _emit_house_and_garage();
+
+  // Neighbour houses (`outside/neighbours.mjs`)
+  _emit_neighbour(-14.9, -2.4, 16.0, 26.0, 4.2, gl.rgb(201, 211, 220), gl.rgb(171, 179, 187));
+  _emit_neighbour(24.2, 36.7, 16.0, 26.0, 4.2, gl.rgb(217, 194, 176), gl.rgb(184, 165, 150));
+
+  // 16 snowy background firs behind house (`outside/firs.mjs`: z in 36..39, height 7.0 m)
+  for (const i: i64 of range(0, 16)) {
+    const fx: f64 = -17.8 + 4.6 * to_f64(i) + 2.0 * _v4_rand(71.0, i);
+    const fz: f64 = 36.0 + 3.0 * _v4_rand(72.0, i);
+    gl.emit_frustum_band(
+      Point3<World> { x: fx, y: 0.0, z: fz },
+      Point3<World> { x: fx, y: 5.25, z: fz },
+      1.95, 0.50, 8, _FIR_GREEN, 0
+    );
+    gl.emit_frustum_band(
+      Point3<World> { x: fx, y: 5.25, z: fz },
+      Point3<World> { x: fx, y: 7.00, z: fz },
+      0.50, 0.04, 8, _FIR_SNOW, 0
     );
   }
-
-  // Cleared driveway at DRIVEWAY_X = 3.20 connecting street to garage side
-  gl.emit_quad(
-    Point3<World> { x: mk.DRIVEWAY_X - 1.55, y: 0.006, z: st_z1 - 0.04 },
-    Point3<World> { x: mk.DRIVEWAY_X + 1.55, y: 0.006, z: st_z1 - 0.04 },
-    Point3<World> { x: mk.DRIVEWAY_X + 1.55, y: 0.006, z: mk.HOUSE_FRONT_Z + 2.80 },
-    Point3<World> { x: mk.DRIVEWAY_X - 1.55, y: 0.006, z: mk.HOUSE_FRONT_Z + 2.80 },
-    up_w, _DRIVEWAY_GRAY, _OPAQUE, 0
-  );
-
-  // Stone front walkway from porch to driveway
-  gl.emit_quad(
-    Point3<World> { x: mk.DOOR_CENTER_X - 0.85, y: 0.008, z: mk.HOUSE_FRONT_Z - 1.12 },
-    Point3<World> { x: mk.DOOR_CENTER_X + 0.85, y: 0.008, z: mk.HOUSE_FRONT_Z - 1.12 },
-    Point3<World> { x: mk.DOOR_CENTER_X + 0.85, y: 0.008, z: mk.HOUSE_FRONT_Z },
-    Point3<World> { x: mk.DOOR_CENTER_X - 0.85, y: 0.008, z: mk.HOUSE_FRONT_Z },
-    up_w, _WALKWAY_STONE, _OPAQUE, 0
-  );
-  gl.emit_quad(
-    Point3<World> { x: mk.DOOR_CENTER_X - 0.45, y: 0.007, z: mk.HOUSE_FRONT_Z - 1.95 },
-    Point3<World> { x: mk.DRIVEWAY_X - 1.50, y: 0.007, z: mk.HOUSE_FRONT_Z - 1.95 },
-    Point3<World> { x: mk.DRIVEWAY_X - 1.50, y: 0.007, z: mk.HOUSE_FRONT_Z - 1.10 },
-    Point3<World> { x: mk.DOOR_CENTER_X - 0.45, y: 0.007, z: mk.HOUSE_FRONT_Z - 1.10 },
-    up_w, _WALKWAY_STONE, _OPAQUE, 0
-  );
-
-  // Subtle snow mounds flanking the front yard
-  gl.emit_sphere(Point3<World> { x: -5.4, y: -0.55, z: -2.2 }, 1.25, 4, 10, _SNOW_DRIFT, _OPAQUE, 0);
-  gl.emit_sphere(Point3<World> { x: 6.4, y: -0.60, z: -1.6 }, 1.40, 4, 10, _SNOW_DRIFT, _OPAQUE, 0);
-
-  // Cottage house
-  _emit_house();
-
-  // Roadside mailbox at driveway entrance
-  const mb_x: f64 = mk.DRIVEWAY_X - 1.92;
-  const mb_z: f64 = st_z1 + 0.35;
-  gl.emit_tube(
-    Point3<World> { x: mb_x, y: 0.0, z: mb_z },
-    Point3<World> { x: mb_x, y: 1.05, z: mb_z },
-    0.045, 8, _TRUNK_BROWN, 1
-  );
-  gl.emit_box(
-    _world_frame(mb_x, 0.0, mb_z),
-    0.22, 1.04, 1.26, 0.12,
-    _MAILBOX_BLUE, _MAILBOX_BLUE, _SNOW_DRIFT, _MAILBOX_BLUE, _WALL_INK, 1
-  );
-
-  // Winter evergreen pines framing the yard
-  _emit_evergreen(-6.2, 2.2, 1.15);
-  _emit_evergreen(-5.1, 6.2, 1.35);
-  _emit_evergreen(6.2, 1.8, 1.10);
-  _emit_evergreen(5.8, 6.0, 1.30);
-  _emit_evergreen(0.5, 9.2, 1.40);
 }
