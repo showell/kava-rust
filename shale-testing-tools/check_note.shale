@@ -1,0 +1,37 @@
+-- budget: steps=50000000 programs=20
+-- check_note.shale: local wrapper around `repos:essay-surface/scripts/check_note.shale`
+-- so kava-rust agents always validate `.note` files through the server's own `render-note`
+-- binary (and retrieve the exact external URL) before handing a link to the user.
+--
+-- Usage:
+--   cd ~/showell_repos/kava-rust && shale shale-testing-tools/check_note.shale note=NAME.note
+--   shale shale-testing-tools/check_note.shale note=NAME.note from=path/to/draft.note
+
+const NOTE = arg("note", "")
+const FROM = arg("from", "")
+
+if NOTE == "" or not ends_with(NOTE, ".note") then
+  fail("check_note: give note=NAME.note")
+end
+
+const DEST = "essays:notes/" .. NOTE
+
+if FROM ~= "" then
+  if not exists(FROM) then
+    fail("check_note: source file not found: " .. FROM)
+  end
+  replace(DEST, read(FROM))
+end
+
+if not exists(DEST) then
+  fail("check_note: no note at " .. DEST)
+end
+
+local r = run(
+  {"shale", "repos:essay-surface/scripts/check_note.shale", "note=" .. NOTE},
+  {timeout_ms = 60000, whole = 65536}
+)
+print(trim(r.out))
+if r.code ~= 0 then
+  fail("check_note: " .. NOTE .. " failed essay-surface validation; fix the line above before sharing the URL")
+end
