@@ -1,0 +1,3 @@
+for (const x: f64 of range(0.0, 10.0)) {
+  print_line(x);
+}

@@ -1,0 +1,3 @@
+space Ground(x, z);
+const p: Point3<Ground> = Point3<Ground> { x: 1.0, y: 2.0, z: 3.0 };
+print_line(p.x);

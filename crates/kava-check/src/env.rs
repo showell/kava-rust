@@ -94,6 +94,63 @@ impl ModuleExports {
     }
 }
 
+#[derive(Copy, Clone, Debug)]
+pub(crate) enum SpaceRecords {
+    Both {
+        p2: RecordId,
+        v2: RecordId,
+        p3: RecordId,
+        v3: RecordId,
+    },
+    Dim2 {
+        p2: RecordId,
+        v2: RecordId,
+    },
+    Dim3 {
+        p3: RecordId,
+        v3: RecordId,
+    },
+}
+
+impl SpaceRecords {
+    pub(crate) fn get(self, kind: parse::AffineKind) -> Result<RecordId, usize> {
+        match (self, kind) {
+            (
+                SpaceRecords::Both { p2, .. } | SpaceRecords::Dim2 { p2, .. },
+                parse::AffineKind::Point2,
+            ) => Ok(p2),
+            (
+                SpaceRecords::Both { v2, .. } | SpaceRecords::Dim2 { v2, .. },
+                parse::AffineKind::Vec2,
+            ) => Ok(v2),
+            (
+                SpaceRecords::Both { p3, .. } | SpaceRecords::Dim3 { p3, .. },
+                parse::AffineKind::Point3,
+            ) => Ok(p3),
+            (
+                SpaceRecords::Both { v3, .. } | SpaceRecords::Dim3 { v3, .. },
+                parse::AffineKind::Vec3,
+            ) => Ok(v3),
+            (SpaceRecords::Dim2 { .. }, parse::AffineKind::Point3 | parse::AffineKind::Vec3) => {
+                Err(2)
+            }
+            (SpaceRecords::Dim3 { .. }, parse::AffineKind::Point2 | parse::AffineKind::Vec2) => {
+                Err(3)
+            }
+        }
+    }
+
+    pub(crate) fn type_hint(self, name: &str) -> String {
+        match self {
+            SpaceRecords::Both { .. } => {
+                format!("`Point2<{name}>`, `Vec2<{name}>`, `Point3<{name}>`, or `Vec3<{name}>`")
+            }
+            SpaceRecords::Dim2 { .. } => format!("`Point2<{name}>` or `Vec2<{name}>`"),
+            SpaceRecords::Dim3 { .. } => format!("`Point3<{name}>` or `Vec3<{name}>`"),
+        }
+    }
+}
+
 #[derive(Copy, Clone)]
 pub(crate) struct ExprEnv<'a> {
     pub(crate) funcs: &'a BTreeMap<String, FuncSig>,
@@ -106,7 +163,7 @@ pub(crate) struct ExprEnv<'a> {
     pub(crate) spaces: &'a BTreeMap<String, SpaceId>,
     pub(crate) space_names: &'a PrimaryMap<SpaceId, String>,
     pub(crate) space_modules: &'a PrimaryMap<SpaceId, Option<String>>,
-    pub(crate) space_records: &'a PrimaryMap<SpaceId, [RecordId; 4]>,
+    pub(crate) space_records: &'a PrimaryMap<SpaceId, SpaceRecords>,
     pub(crate) affine_of_record: &'a BTreeMap<RecordId, (parse::AffineKind, SpaceId)>,
     pub(crate) vars: &'a BTreeMap<String, VarInfo>,
     pub(crate) arrays: &'a BTreeMap<String, ArrayInfo>,
@@ -217,8 +274,20 @@ impl<'a> ExprEnv<'a> {
         format!("{}<{}>", kind.as_str(), self.space_display_name(space))
     }
 
-    pub(crate) fn affine_record(&self, kind: parse::AffineKind, space: SpaceId) -> RecordId {
-        self.space_records.get(space)[kind.index()]
+    pub(crate) fn resolve_affine_record(
+        &self,
+        kind: parse::AffineKind,
+        space: SpaceId,
+        at: Position,
+    ) -> Result<RecordId, Refusal> {
+        let recs = *self.space_records.get(space);
+        recs.get(kind)
+            .map_err(|space_dim| Refusal::SpaceDimUnavailable {
+                ty: self.affine_type_name(kind, space),
+                space: self.space_display_name(space),
+                space_dim,
+                at,
+            })
     }
 
     pub(crate) fn affine_of_val(&self, ty: ValueType) -> Option<(parse::AffineKind, SpaceId)> {
@@ -315,9 +384,11 @@ impl<'a> ExprEnv<'a> {
                     Ok(ValueType::Enum(id))
                 } else if let Some(&id) = self.records.get(name) {
                     Ok(ValueType::Record(id))
-                } else if self.spaces.contains_key(name) {
+                } else if let Some(&sid) = self.spaces.get(name) {
+                    let hint = self.space_records.get(sid).type_hint(name);
                     Err(Refusal::SpaceAsType {
                         name: name.clone(),
+                        hint,
                         at: *at,
                     })
                 } else {
@@ -338,9 +409,12 @@ impl<'a> ExprEnv<'a> {
                     Ok(ValueType::Enum(id))
                 } else if let Some(&id) = exports.records.get(name) {
                     Ok(ValueType::Record(id))
-                } else if exports.spaces.contains_key(name) {
+                } else if let Some(&sid) = exports.spaces.get(name) {
+                    let full = format!("{mod_name}.{name}");
+                    let hint = self.space_records.get(sid).type_hint(&full);
                     Err(Refusal::SpaceAsType {
-                        name: format!("{mod_name}.{name}"),
+                        name: full,
+                        hint,
                         at: *at,
                     })
                 } else if exports.funcs.contains_key(name)
@@ -364,10 +438,12 @@ impl<'a> ExprEnv<'a> {
                 space_module,
                 space_name,
                 space_at,
-                ..
+                at,
             } => {
                 let space_id = self.resolve_space(space_module.as_ref(), space_name, *space_at)?;
-                Ok(ValueType::Record(self.affine_record(*kind, space_id)))
+                Ok(ValueType::Record(
+                    self.resolve_affine_record(*kind, space_id, *at)?,
+                ))
             }
         }
     }

@@ -6,7 +6,7 @@ use kava_vocab::{IntegerType, PrimaryMap, Relation, ScalarType};
 
 use crate::env::{
     ensure_fresh_name, expr_pos, ArrayInfo, ExprEnv, Frame, FuncSig, ModuleExports, Mutability,
-    VarInfo,
+    SpaceRecords, VarInfo,
 };
 use crate::expr::{check_bool, check_pair, check_val, infer_value_type};
 use crate::ir::{
@@ -129,6 +129,16 @@ impl LetTracker {
     }
 }
 
+fn require_range_int(val_ty: ValueType, at: Position) -> Result<IntegerType, Refusal> {
+    match val_ty {
+        ValueType::Scalar(ScalarType::Int(t)) => Ok(t),
+        ValueType::Scalar(ScalarType::F64) => Err(Refusal::RangeF64Bounds { at }),
+        ValueType::Enum(_) => Err(Refusal::RangeEnumBounds { at }),
+        ValueType::String => Err(Refusal::RangeStringBounds { at }),
+        ValueType::Record(_) => Err(Refusal::RangeRecordBounds { at }),
+    }
+}
+
 pub(crate) fn stmt_pos(stmt: &parse::Stmt) -> Position {
     match stmt {
         parse::Stmt::Const { name_at, .. }
@@ -171,7 +181,7 @@ pub(crate) struct CheckCtx<'a> {
     pub(crate) spaces: &'a BTreeMap<String, SpaceId>,
     pub(crate) space_names: &'a PrimaryMap<SpaceId, String>,
     pub(crate) space_modules: &'a PrimaryMap<SpaceId, Option<String>>,
-    pub(crate) space_records: &'a PrimaryMap<SpaceId, [RecordId; 4]>,
+    pub(crate) space_records: &'a PrimaryMap<SpaceId, SpaceRecords>,
     pub(crate) affine_of_record: &'a BTreeMap<RecordId, (parse::AffineKind, SpaceId)>,
     pub(crate) frame: Frame<'a>,
     pub(crate) vars: &'a mut BTreeMap<String, VarInfo>,
@@ -600,27 +610,26 @@ impl CheckCtx<'_> {
                 parse::Stmt::ForRange {
                     name,
                     name_at,
+                    ty: declared_ty,
                     lo,
                     hi,
                     body,
                 } => {
                     self.ensure_fresh(name, *name_at)?;
-                    let (val_ty, checked_lo, checked_hi) = check_pair(lo, hi, self.env())?;
-                    let ty = match val_ty {
-                        ValueType::Scalar(ScalarType::Int(t)) => t,
-                        ValueType::Scalar(ScalarType::F64) => {
-                            return Err(Refusal::RangeF64Bounds { at: expr_pos(lo) });
-                        }
-                        ValueType::Enum(_) => {
-                            return Err(Refusal::RangeEnumBounds { at: expr_pos(lo) });
-                        }
-                        ValueType::String => {
-                            return Err(Refusal::RangeStringBounds { at: expr_pos(lo) });
-                        }
-                        ValueType::Record(_) => {
-                            return Err(Refusal::RangeRecordBounds { at: expr_pos(lo) });
-                        }
-                    };
+                    let (ty, checked_lo, checked_hi) =
+                        if let Some((ty_name, ty_at)) = declared_ty {
+                            let env = self.env();
+                            let val_ty = env.resolve_type(ty_name)?;
+                            let ty = require_range_int(val_ty, *ty_at)?;
+                            let clo = check_val(lo, val_ty, env)?;
+                            let chi = check_val(hi, val_ty, env)?;
+                            (ty, clo, chi)
+                        } else {
+                            let (val_ty, clo, chi) = check_pair(lo, hi, self.env())?;
+                            let ty = require_range_int(val_ty, expr_pos(lo))?;
+                            (ty, clo, chi)
+                        };
+                    let val_ty = ValueType::Scalar(ScalarType::Int(ty));
                     let cur = self.frame.mint(val_ty);
                     let loop_var = (
                         name.clone(),

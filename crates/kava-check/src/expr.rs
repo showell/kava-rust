@@ -149,10 +149,12 @@ pub(crate) fn infer_value_type(
             space_module,
             space_name,
             space_at,
+            at,
             ..
         } => {
             let space_id = env.resolve_space(space_module.as_ref(), space_name, *space_at)?;
-            Ok(Some(ValueType::Record(env.affine_record(*kind, space_id))))
+            let record_id = env.resolve_affine_record(*kind, space_id, *at)?;
+            Ok(Some(ValueType::Record(record_id)))
         }
         parse::Expr::Match {
             scrutinee,
@@ -743,7 +745,7 @@ pub(crate) fn check_val_ctx(
             at,
         } => {
             let space_id = env.resolve_space(space_module.as_ref(), space_name, *space_at)?;
-            let record_id = env.affine_record(*kind, space_id);
+            let record_id = env.resolve_affine_record(*kind, space_id, *at)?;
             check_record_lit_body(
                 RecordLitBody {
                     record_id,

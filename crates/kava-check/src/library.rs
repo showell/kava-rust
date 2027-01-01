@@ -6,7 +6,8 @@ const MATH_SOURCE: &str = include_str!("math.kava");
 const PRIVATE_PREFIX: &str = "\0lib:";
 const PUBLIC_VARS: &[&str] = &["PI"];
 const PUBLIC_FUNCS: &[&str] = &[
-    "abs", "min", "max", "sin", "cos", "tan", "atan", "atan2", "acos", "asin", "exp", "hypot",
+    "abs", "min", "max", "sin", "cos", "tan", "atan", "atan2", "acos", "asin", "exp", "ln", "pow",
+    "hypot",
 ];
 
 pub(crate) fn is_public_name(name: &str) -> bool {

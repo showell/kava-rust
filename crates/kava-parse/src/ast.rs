@@ -29,15 +29,6 @@ impl AffineKind {
         }
     }
 
-    pub fn index(self) -> usize {
-        match self {
-            AffineKind::Point2 => 0,
-            AffineKind::Vec2 => 1,
-            AffineKind::Point3 => 2,
-            AffineKind::Vec3 => 3,
-        }
-    }
-
     pub fn dim(self) -> usize {
         match self {
             AffineKind::Point2 | AffineKind::Vec2 => 2,
@@ -239,9 +230,16 @@ pub struct RecordDef {
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
+pub enum SpaceAxes {
+    Two([(String, Position); 2]),
+    Three([(String, Position); 3]),
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
 pub struct SpaceDef {
     pub name: String,
     pub name_at: Position,
+    pub axes: Option<SpaceAxes>,
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -311,6 +309,7 @@ pub enum Stmt {
     ForRange {
         name: String,
         name_at: Position,
+        ty: Option<(TypeName, Position)>,
         lo: Expr,
         hi: Expr,
         body: Vec<Stmt>,

@@ -2,14 +2,16 @@
 //   actors/husband/pull_plan.mjs + slide_off_plan.mjs + truck_frame.mjs +
 //   lifting_body.mjs + world/limb.mjs + props/{tree,tree_in_bed,truck_size}.mjs
 //
-// Uses two nominal affine coordinate spaces:
-//   - Truck: truck at origin facing north (x east, y up, z north, rear wheel at origin)
-//   - World: lot coordinates where the truck is parked
+// Uses nominal 3D and 2D axis-labeled affine coordinate spaces:
+//   - Truck / TruckPlan(x, z): truck at origin facing north (x east, y up, z north)
+//   - World / WorldPlan(x, z): lot coordinates where the truck is parked
 // Every pose, arm bone length, clearance, tailgate pivot, and ground touchdown
 // is checked with `ensure` contracts.
 
 space Truck;
+space TruckPlan(x, z);
 space World;
+space WorldPlan(x, z);
 
 // --- Constants (exact match to xmas_card/v4) ---
 const DT: f64 = 1.0 / 30.0;
@@ -85,8 +87,8 @@ record BodyPose {
 record ActorPose {
   heading: f64,
   lean: f64,
-  foot_l: Point2<Truck>,
-  foot_r: Point2<Truck>,
+  foot_l: Point2<TruckPlan>,
+  foot_r: Point2<TruckPlan>,
   body: BodyPose,
   elbow_l: Point3<Truck>,
   elbow_r: Point3<Truck>,
@@ -95,7 +97,7 @@ record ActorPose {
 }
 
 record ParkPose {
-  pos: Point2<World>,
+  pos: Point2<WorldPlan>,
   heading: f64,
 }
 
@@ -104,64 +106,24 @@ enum SupportKind {
   Ground,
 }
 
-// --- Exact ln(x) for x > 0 so pow(1 - f, 0.95) matches Math.pow to ~1e-15 ---
-const LN_TERMS: i64 = 12;
-const PITCH_SWEEP_COUNT: i64 = 201;
-const PITCH_HALF_INDEX: i64 = 100;
-const CLEARANCE_STATIONS: i64 = 121;
-const GRIP_ITERS: i64 = 6;
-const STROKE_STEPS: i64 = 21;
-const DROP_MAX_FRAMES: i64 = 300;
-const BISECT_STEPS: i64 = 30;
-const LN2: f64 = 0.6931471805599453;
-const SQRT2: f64 = 1.4142135623730951;
-const INV_SQRT2: f64 = 0.7071067811865476;
-
-function ln_pos(x_in: f64): f64 {
-  ensure x_in > 0.0 and x_in - x_in == 0.0 else "ln_pos requires positive finite argument";
-  let x: f64 = x_in;
-  let k: i64 = 0;
-  while (x > SQRT2) {
-    x = x * 0.5;
-    k = k + 1;
-  }
-  while (x < INV_SQRT2) {
-    x = x * 2.0;
-    k = k - 1;
-  }
-  const u: f64 = (x - 1.0) / (x + 1.0);
-  const u2: f64 = u * u;
-  let term: f64 = u;
-  let sum: f64 = u;
-  for (const n of range(1, LN_TERMS)) {
-    term = term * u2;
-    sum = sum + term / to_f64(2 * n + 1);
-  }
-  return 2.0 * sum + to_f64(k) * LN2;
-}
-
-function pow_pos(base: f64, p: f64): f64 {
-  return exp(p * ln_pos(base));
-}
-
-// --- Frame bridge between space Truck and space World (truck_frame.mjs) ---
+// --- Frame bridge between space Truck/TruckPlan and space World/WorldPlan ---
 function truck_to_world(park: ParkPose, p: Point3<Truck>): Point3<World> {
   const c: f64 = cos(park.heading);
   const s: f64 = sin(park.heading);
   return Point3<World> {
     x: park.pos.x + p.x * c + p.z * s,
     y: p.y,
-    z: park.pos.y - p.x * s + p.z * c,
+    z: park.pos.z - p.x * s + p.z * c,
   };
 }
 
-function world_to_truck_flat(park: ParkPose, p: Point2<World>): Point2<Truck> {
+function world_to_truck_flat(park: ParkPose, p: Point2<WorldPlan>): Point2<TruckPlan> {
   const c: f64 = cos(park.heading);
   const s: f64 = sin(park.heading);
-  const d: Vec2<World> = p - park.pos;
-  return Point2<Truck> {
-    x: d.x * c - d.y * s,
-    y: d.x * s + d.y * c,
+  const d: Vec2<WorldPlan> = p - park.pos;
+  return Point2<TruckPlan> {
+    x: d.x * c - d.z * s,
+    z: d.x * s + d.z * c,
   };
 }
 
@@ -169,7 +131,7 @@ function world_to_truck_flat(park: ParkPose, p: Point2<World>): Point2<Truck> {
 function radius_of(station: f64): f64 {
   const f: f64 = min(0.999, max(0.0, station / TREE_LENGTH));
   const taper: f64 = f < 0.08 ? 0.7 + 3.75 * f : 1.0;
-  const cone: f64 = TREE_WIDTH * pow_pos(1.0 - f, 0.95) * taper;
+  const cone: f64 = TREE_WIDTH * pow(1.0 - f, 0.95) * taper;
   return (cone / 100.0) * 1.35 * TREE_WRAPPED;
 }
 
@@ -216,8 +178,8 @@ function rest_on_bed(x: f64, z: f64, heading: f64, radii: f64[]): TreePose {
   let best_y: f64 = 0.0;
   let best_pitch: f64 = 0.0;
   let best_cg: f64 = 1000000.0;
-  for (const i of range(0, PITCH_SWEEP_COUNT)) {
-    const pitch: f64 = to_f64(i - PITCH_HALF_INDEX) * 0.002;
+  for (const i: i64 of range(-100, 101)) {
+    const pitch: f64 = to_f64(i) * 0.002;
     const probe: TreePose = TreePose {
       center: Point3<Truck> { x: x, y: 0.0, z: z },
       heading: heading,
@@ -252,10 +214,10 @@ function right3(a: f64): Vec3<Truck> {
   return Vec3<Truck> { x: cos(a), y: 0.0, z: -sin(a) };
 }
 
-function body_at(hips_xz: Point2<Truck>, heading: f64, lean: f64, hip_y: f64): BodyPose {
+function body_at(hips_xz: Point2<TruckPlan>, heading: f64, lean: f64, hip_y: f64): BodyPose {
   const fwd: Vec3<Truck> = forward3(heading);
   const rgt: Vec3<Truck> = right3(heading);
-  const hips: Point3<Truck> = Point3<Truck> { x: hips_xz.x, y: hip_y, z: hips_xz.y };
+  const hips: Point3<Truck> = Point3<Truck> { x: hips_xz.x, y: hip_y, z: hips_xz.z };
   const neck: Point3<Truck> =
     hips + fwd * (T * sin(lean)) + Vec3<Truck> { x: 0.0, y: T * cos(lean), z: 0.0 };
   const head: Point3<Truck> =
@@ -313,7 +275,7 @@ function verify_pose_bones(pose: ActorPose): void {
 }
 
 function move_pose(pose: ActorPose, by: Vec3<Truck>): ActorPose {
-  const by2: Vec2<Truck> = Vec2<Truck> { x: by.x, y: by.z };
+  const by2: Vec2<TruckPlan> = Vec2<TruckPlan> { x: by.x, z: by.z };
   return ActorPose {
     heading: pose.heading,
     lean: pose.lean,
@@ -375,7 +337,7 @@ const back3: Vec3<Truck> = Vec3<Truck> { x: -dir_x, y: 0.0, z: -dir_z };
 
 const zc: f64 = TAILGATE_Z - TOES_BACK - (FOOT_LENGTH / 2.0) * M;
 let r_pass: f64 = 0.0;
-for (const i of range(0, CLEARANCE_STATIONS)) {
+for (const i: i64 of range(0, 121)) {
   const st: f64 = to_f64(i) * 0.02;
   const p: Point3<Truck> = tree_point_at(tree_pulled, st);
   if (p.z <= zc + 0.3 and p.z >= zc - STEP - 0.3) {
@@ -386,13 +348,13 @@ const end_butt: Point3<Truck> = tree_point_at(tree_pulled, 0.0);
 const axis_x_at_zc: f64 = end_butt.x + (zc - end_butt.z) * (dir_x / dir_z);
 const xc: f64 = axis_x_at_zc - (W + r_pass + TOLERANCE);
 
-const foot_l1: Point2<Truck> = Point2<Truck> { x: xc - FOOT, y: zc };
-const foot_r1: Point2<Truck> = Point2<Truck> { x: xc + FOOT, y: zc };
-const foot_r2: Point2<Truck> = Point2<Truck> { x: foot_r1.x, y: zc - STEP };
-const hips1_xz: Point2<Truck> = Point2<Truck> { x: xc, y: zc };
-const hips2_xz: Point2<Truck> = Point2<Truck> {
+const foot_l1: Point2<TruckPlan> = Point2<TruckPlan> { x: xc - FOOT, z: zc };
+const foot_r1: Point2<TruckPlan> = Point2<TruckPlan> { x: xc + FOOT, z: zc };
+const foot_r2: Point2<TruckPlan> = Point2<TruckPlan> { x: foot_r1.x, z: zc - STEP };
+const hips1_xz: Point2<TruckPlan> = Point2<TruckPlan> { x: xc, z: zc };
+const hips2_xz: Point2<TruckPlan> = Point2<TruckPlan> {
   x: (foot_l1.x + foot_r2.x) * 0.5,
-  y: (foot_l1.y + foot_r2.y) * 0.5,
+  z: (foot_l1.z + foot_r2.z) * 0.5,
 };
 
 // 6-round sphere-line fixed point for right-hand grip on tree top.
@@ -400,7 +362,7 @@ const s1_reach: Point3<Truck> = body_at(hips1_xz, 0.0, REACH_LEAN, HIP).shoulder
 const a0: Point3<Truck> = tree_point_at(tree_start, 0.0);
 let grip_st: f64 = (a0.z - (zc + 0.8)) / dir_z;
 let g1_p: Point3<Truck> = tree_top_of(tree_start, grip_st);
-for (const iter of range(0, GRIP_ITERS)) {
+for (const iter: i64 of range(0, 6)) {
   const o: Vec3<Truck> = Vec3<Truck> {
     x: a0.x - s1_reach.x,
     y: g1_p.y - s1_reach.y,
@@ -420,7 +382,7 @@ const elbow1_r: Point3<Truck> = g1_p + back3 * F;
 const elbow2_r: Point3<Truck> = g2_p + back3 * F;
 
 const hip2: f64 = min(HIP, 0.99 * sqrt(LEG * LEG - (STEP * 0.5) * (STEP * 0.5)));
-const rel2: Vec3<Truck> = elbow2_r - Point3<Truck> { x: hips2_xz.x, y: hip2, z: hips2_xz.y };
+const rel2: Vec3<Truck> = elbow2_r - Point3<Truck> { x: hips2_xz.x, y: hip2, z: hips2_xz.z };
 const f2: Vec3<Truck> = forward3(TURN);
 const r2: Vec3<Truck> = right3(TURN);
 const lean2: f64 = lean_for(dot(rel2, f2), elbow2_r.y, dot(rel2, r2) - SH, hip2);
@@ -468,7 +430,7 @@ verify_pose_bones(pose2);
 
 // 21-step stroke clearance check between tree and right hip / knee.
 let clearance: f64 = 1000000.0;
-for (const i of range(0, STROKE_STEPS)) {
+for (const i: i64 of range(0, 21)) {
   const k: f64 = to_f64(i) / 20.0;
   const tr: TreePose = TreePose {
     center: tree_start.center + (tree_pulled.center - tree_start.center) * k,
@@ -480,7 +442,7 @@ for (const i of range(0, STROKE_STEPS)) {
   const r_unit: Vec3<Truck> = r_mix / r_mix.length;
   const right_hip: Point3<Truck> = hips + r_unit * W;
   const right_knee: Point3<Truck> = hips + Vec3<Truck> { x: 0.0, y: -0.3, z: 0.0 } + r_unit * FOOT;
-  for (const s of range(0, CLEARANCE_STATIONS)) {
+  for (const s: i64 of range(0, 121)) {
     const st: f64 = to_f64(s) * 0.02;
     const p: Point3<Truck> = tree_point_at(tr, st);
     const rad: f64 = radius_of(st);
@@ -529,7 +491,7 @@ ensure d_cg > 0.0 else "tree CG is still over bed and will not tip";
 const drop_thetas: f64[] = [];
 let theta: f64 = theta0;
 let omega: f64 = 0.0;
-for (const step of range(0, DROP_MAX_FRAMES)) {
+for (const step: i64 of range(0, 300)) {
   drop_thetas.push(theta);
   if (lowest_above(tree_at_pitch(tree_pulled, edge_pt, edge_at, re, theta), SupportKind.Ground, NETTED_RADII) <= 0.0) {
     break;
@@ -542,7 +504,7 @@ ensure drop_thetas.length >= 2 else "tree never began tipping";
 // 30-step bisection for exact ground touchdown pitch.
 let lo: f64 = drop_thetas[drop_thetas.length - 2];
 let hi: f64 = drop_thetas[drop_thetas.length - 1];
-for (const b_iter of range(0, BISECT_STEPS)) {
+for (const b_iter: i64 of range(0, 30)) {
   const mid: f64 = (lo + hi) * 0.5;
   if (lowest_above(tree_at_pitch(tree_pulled, edge_pt, edge_at, re, mid), SupportKind.Ground, NETTED_RADII) > 0.0) {
     lo = mid;
@@ -557,7 +519,7 @@ ensure rest_gap >= 0.0 and rest_gap < 0.0001 else "bisection did not settle tree
 
 // === PHASE 3: TRANSFORM TRUCK -> WORLD & VERIFY AGAINST xmas_card/v4 ===
 const park: ParkPose = ParkPose {
-  pos: Point2<World> { x: PARK_X, y: PARK_Z },
+  pos: Point2<WorldPlan> { x: PARK_X, z: PARK_Z },
   heading: PARK_HEADING,
 };
 const rest_base_w: Point3<World> = truck_to_world(park, tree_point_at(tree_rest, 0.0));
@@ -567,22 +529,22 @@ ensure abs((rest_tip_w - rest_base_w).length - TREE_LENGTH) < 0.000001
 
 // Verify round-trip frame bridge with a rotated parking heading as well.
 const tilted_park: ParkPose = ParkPose {
-  pos: Point2<World> { x: PARK_X, y: PARK_Z },
+  pos: Point2<WorldPlan> { x: PARK_X, z: PARK_Z },
   heading: 0.42,
 };
 const foot_w3: Point3<World> = truck_to_world(
   tilted_park,
-  Point3<Truck> { x: pose3.foot_l.x, y: 0.0, z: pose3.foot_l.y }
+  Point3<Truck> { x: pose3.foot_l.x, y: 0.0, z: pose3.foot_l.z }
 );
-const foot_rt: Point2<Truck> = world_to_truck_flat(
+const foot_rt: Point2<TruckPlan> = world_to_truck_flat(
   tilted_park,
-  Point2<World> { x: foot_w3.x, y: foot_w3.z }
+  Point2<WorldPlan> { x: foot_w3.x, z: foot_w3.z }
 );
 ensure (foot_rt - pose3.foot_l).length < 0.000000000001 else "truck<->world round-trip drifted";
 
 // Verify chirality: truck heading +pi/2 (east) maps truck +z (0, 0, 1) to world +x.
 const east_park: ParkPose = ParkPose {
-  pos: Point2<World> { x: PARK_X, y: PARK_Z },
+  pos: Point2<WorldPlan> { x: PARK_X, z: PARK_Z },
   heading: PI * 0.5,
 };
 const east_fwd_w: Point3<World> = truck_to_world(

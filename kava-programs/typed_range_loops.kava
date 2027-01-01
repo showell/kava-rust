@@ -1,0 +1,32 @@
+// Typed `for (const i: T of range(lo, hi))` loops across integer widths.
+
+let sum_i64: i64 = 0;
+for (const i: i64 of range(-3, 5)) {
+  sum_i64 = sum_i64 + i;
+}
+expect sum_i64 == 4;
+
+let sum_u8: u32 = 0;
+for (const b: u8 of range(0, 10)) {
+  sum_u8 = sum_u8 + to_u32(b);
+}
+expect sum_u8 == 45;
+
+let sum_u32: u32 = 0;
+for (const k: u32 of range(100, 105)) {
+  sum_u32 = sum_u32 + k;
+}
+expect sum_u32 == 510;
+
+// Untyped form still infers from typed bounds.
+const LIM: i32 = 4;
+let sum_i32: i32 = 0;
+for (const j of range(0, LIM)) {
+  sum_i32 = sum_i32 + j;
+}
+expect sum_i32 == 6;
+
+print_line(sum_i64);
+print_line(sum_u8);
+print_line(sum_u32);
+print_line(sum_i32);

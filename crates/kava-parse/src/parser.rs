@@ -4,8 +4,8 @@ use kava_lex::{Kind, Position, Punctuation, Token, Tokens};
 use kava_vocab::MAX_STMT_NESTING;
 
 use crate::ast::{
-    AffineKind, EnumDef, EnumVariantDef, Expr, FuncDef, ImportDecl, MatchArm, Param, Program,
-    RecordDef, RecordFieldDef, Refusal, ReturnType, SpaceDef, Stmt, TopItem, TypeName, TypeSpec,
+    AffineKind, Expr, FuncDef, ImportDecl, MatchArm, Param, Program, Refusal, ReturnType, Stmt,
+    TopItem, TypeName, TypeSpec,
 };
 
 #[derive(Copy, Clone, Eq, PartialEq)]
@@ -75,7 +75,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn expect_type_name(&mut self) -> Result<TypeName, Refusal> {
+    pub(crate) fn expect_type_name(&mut self) -> Result<TypeName, Refusal> {
         match self.peek() {
             Some(Token {
                 kind: Kind::Type(ty),
@@ -337,98 +337,6 @@ impl<'a> Parser<'a> {
         Ok(params)
     }
 
-    fn parse_enum(&mut self) -> Result<EnumDef, Refusal> {
-        self.expect_kind(Kind::Enum, "`enum`")?;
-        let (name, name_at) = self.expect_name("an enum name")?;
-        self.expect_punct(Punctuation::OpenBrace, "`{`")?;
-        let mut variants = Vec::new();
-        while !matches!(
-            self.peek(),
-            Some(Token {
-                kind: Kind::Punctuation(Punctuation::CloseBrace),
-                ..
-            })
-        ) {
-            if self.peek().is_none() {
-                return Err(Refusal::Expected {
-                    expected: "`}`",
-                    at: self.end_at,
-                });
-            }
-            let (vname, vat) = self.expect_name("a variant name")?;
-            let mut fields = Vec::new();
-            if matches!(
-                self.peek(),
-                Some(Token {
-                    kind: Kind::Punctuation(Punctuation::OpenParen),
-                    ..
-                })
-            ) {
-                self.pos += 1;
-                if matches!(
-                    self.peek(),
-                    Some(Token {
-                        kind: Kind::Punctuation(Punctuation::CloseParen),
-                        ..
-                    })
-                ) {
-                    return Err(Refusal::EmptyVariantPayload {
-                        at: self.current_at(),
-                    });
-                }
-                loop {
-                    let ty = self.expect_type_name()?;
-                    if let Some(Token {
-                        kind: Kind::Punctuation(Punctuation::OpenBracket),
-                        at,
-                    }) = self.peek()
-                    {
-                        return Err(Refusal::ArrayFieldInEnum { at: *at });
-                    }
-                    fields.push(ty);
-                    if matches!(
-                        self.peek(),
-                        Some(Token {
-                            kind: Kind::Punctuation(Punctuation::Comma),
-                            ..
-                        })
-                    ) {
-                        self.pos += 1;
-                    } else {
-                        break;
-                    }
-                }
-                self.expect_punct(Punctuation::CloseParen, "`)`")?;
-            }
-            variants.push(EnumVariantDef {
-                name: vname,
-                name_at: vat,
-                fields,
-            });
-            if matches!(
-                self.peek(),
-                Some(Token {
-                    kind: Kind::Punctuation(Punctuation::Comma),
-                    ..
-                })
-            ) {
-                self.pos += 1;
-            } else {
-                break;
-            }
-        }
-        let close_at = self.current_at();
-        self.expect_punct(Punctuation::CloseBrace, "`}`")?;
-        if variants.is_empty() {
-            return Err(Refusal::EmptyBlock { at: close_at });
-        }
-        Ok(EnumDef {
-            name,
-            name_at,
-            variants,
-        })
-    }
-
     fn parse_match(&mut self) -> Result<Stmt, Refusal> {
         let at = self.current_at();
         self.expect_kind(Kind::Match, "`match`")?;
@@ -475,70 +383,6 @@ impl<'a> Parser<'a> {
             arms,
             at,
         })
-    }
-
-    fn parse_record(&mut self) -> Result<RecordDef, Refusal> {
-        self.expect_kind(Kind::Record, "`record`")?;
-        let (name, name_at) = self.expect_name("a record name")?;
-        self.expect_punct(Punctuation::OpenBrace, "`{`")?;
-        let mut fields = Vec::new();
-        while !matches!(
-            self.peek(),
-            Some(Token {
-                kind: Kind::Punctuation(Punctuation::CloseBrace),
-                ..
-            })
-        ) {
-            if self.peek().is_none() {
-                return Err(Refusal::Expected {
-                    expected: "`}`",
-                    at: self.end_at,
-                });
-            }
-            let (fname, fname_at) = self.expect_name("a field name")?;
-            self.expect_punct(Punctuation::Colon, "`:`")?;
-            let ty = self.expect_type_name()?;
-            if let Some(Token {
-                kind: Kind::Punctuation(Punctuation::OpenBracket),
-                at,
-            }) = self.peek()
-            {
-                return Err(Refusal::ArrayFieldInRecord { at: *at });
-            }
-            fields.push(RecordFieldDef {
-                name: fname,
-                name_at: fname_at,
-                ty,
-            });
-            if matches!(
-                self.peek(),
-                Some(Token {
-                    kind: Kind::Punctuation(Punctuation::Comma),
-                    ..
-                })
-            ) {
-                self.pos += 1;
-            } else {
-                break;
-            }
-        }
-        let close_at = self.current_at();
-        self.expect_punct(Punctuation::CloseBrace, "`}`")?;
-        if fields.is_empty() {
-            return Err(Refusal::EmptyRecord { at: close_at });
-        }
-        Ok(RecordDef {
-            name,
-            name_at,
-            fields,
-        })
-    }
-
-    fn parse_space(&mut self) -> Result<SpaceDef, Refusal> {
-        self.expect_kind(Kind::Space, "`space`")?;
-        let (name, name_at) = self.expect_name("a space name")?;
-        self.expect_punct(Punctuation::Semicolon, "`;`")?;
-        Ok(SpaceDef { name, name_at })
     }
 
     fn parse_func(&mut self) -> Result<FuncDef, Refusal> {
@@ -679,6 +523,19 @@ impl<'a> Parser<'a> {
         self.expect_punct(Punctuation::OpenParen, "`(`")?;
         self.expect_kind(Kind::Const, "`const`")?;
         let (name, name_at) = self.expect_name("a loop variable name")?;
+        let ty = if matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::Colon),
+                ..
+            })
+        ) {
+            self.pos += 1;
+            let ty_at = self.current_at();
+            Some((self.expect_type_name()?, ty_at))
+        } else {
+            None
+        };
         self.expect_kind(Kind::Of, "`of`")?;
         let (range_name, range_at) = self.expect_name("`range`")?;
         if range_name != "range" {
@@ -697,6 +554,7 @@ impl<'a> Parser<'a> {
         Ok(Stmt::ForRange {
             name,
             name_at,
+            ty,
             lo,
             hi,
             body,

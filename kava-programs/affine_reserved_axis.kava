@@ -1,0 +1,2 @@
+space Bad(x, length);
+print_line(1);

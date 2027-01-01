@@ -1,11 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use kava_parse as parse;
-use kava_vocab::{Id, IntegerType, PrimaryMap, ScalarType};
+use kava_vocab::{IntegerType, PrimaryMap, ScalarType};
 
 use crate::env::{
     ensure_fresh_name, ArrayInfo, ExprEnv, Frame, FuncSig, ModuleExports, Mutability, ParamType,
-    VarInfo,
+    SpaceRecords, VarInfo,
 };
 use crate::ir::{
     ArgExpr, ArrayExpr, ArrayGlobalId, ArrayParamId, ArrayRef, BoolExpr, CheckedProgram, EnumDef,
@@ -217,7 +217,7 @@ pub(crate) struct SharedTables {
     pub(crate) record_modules: PrimaryMap<RecordId, Option<String>>,
     pub(crate) space_names: PrimaryMap<SpaceId, String>,
     pub(crate) space_modules: PrimaryMap<SpaceId, Option<String>>,
-    pub(crate) space_records: PrimaryMap<SpaceId, [RecordId; 4]>,
+    pub(crate) space_records: PrimaryMap<SpaceId, SpaceRecords>,
     pub(crate) affine_of_record: BTreeMap<RecordId, (parse::AffineKind, SpaceId)>,
     pub(crate) func_table: PrimaryMap<FuncId, String>,
     pub(crate) global_table: PrimaryMap<GlobalId, ValueType>,
@@ -507,6 +507,29 @@ pub(crate) fn check_unit(
                     allow_lib_public: is_lib,
                 };
                 ensure_fresh_name(&s.name, s.name_at, resolve_env, is_lib)?;
+                if let Some(axes) = &s.axes {
+                    let slice: &[(String, kava_lex::Position)] = match axes {
+                        parse::SpaceAxes::Two(a) => a,
+                        parse::SpaceAxes::Three(a) => a,
+                    };
+                    let mut seen_axes = BTreeSet::new();
+                    for (aname, aat) in slice {
+                        if aname == "length" {
+                            return Err(Refusal::ReservedAxisName {
+                                space: s.name.clone(),
+                                axis: aname.clone(),
+                                at: *aat,
+                            });
+                        }
+                        if !seen_axes.insert(aname.as_str()) {
+                            return Err(Refusal::DuplicateAxis {
+                                space: s.name.clone(),
+                                axis: aname.clone(),
+                                at: *aat,
+                            });
+                        }
+                    }
+                }
                 let space_id = tables.space_names.push(s.name.clone());
                 let smod_id = tables
                     .space_modules
@@ -514,46 +537,55 @@ pub(crate) fn check_unit(
                 debug_assert_eq!(space_id, smod_id);
                 let f64_ty = ValueType::Scalar(ScalarType::F64);
                 let f64_bucket = ScalarType::F64.bucket_index();
-                let kinds = [
-                    parse::AffineKind::Point2,
-                    parse::AffineKind::Vec2,
-                    parse::AffineKind::Point3,
-                    parse::AffineKind::Vec3,
-                ];
-                let mut rec_ids = [RecordId::from_index(0); 4];
-                for kind in kinds {
-                    let mut fields = vec![
-                        RecordField {
-                            name: "x".to_owned(),
-                            ty: f64_ty,
-                        },
-                        RecordField {
-                            name: "y".to_owned(),
-                            ty: f64_ty,
-                        },
-                    ];
-                    if kind.dim() == 3 {
-                        fields.push(RecordField {
-                            name: "z".to_owned(),
-                            ty: f64_ty,
+                let mut push_affine =
+                    |kind: parse::AffineKind, axis_names: &[&str]| -> RecordId {
+                        let fields = axis_names
+                            .iter()
+                            .map(|&n| RecordField {
+                                name: n.to_owned(),
+                                ty: f64_ty,
+                            })
+                            .collect();
+                        let mut counts = [0usize; 6];
+                        counts[f64_bucket] = axis_names.len();
+                        let rid = tables.record_defs.push(RecordDef {
+                            name: format!("{}<{}>", kind.as_str(), s.name),
+                            fields,
                         });
+                        let cid = tables.record_counts.push(counts);
+                        let mid = tables
+                            .record_modules
+                            .push(base.current_module.map(str::to_owned));
+                        debug_assert_eq!(rid, cid);
+                        debug_assert_eq!(rid, mid);
+                        tables.affine_of_record.insert(rid, (kind, space_id));
+                        rid
+                    };
+                let recs = match &s.axes {
+                    None => SpaceRecords::Both {
+                        p2: push_affine(parse::AffineKind::Point2, &["x", "y"]),
+                        v2: push_affine(parse::AffineKind::Vec2, &["x", "y"]),
+                        p3: push_affine(parse::AffineKind::Point3, &["x", "y", "z"]),
+                        v3: push_affine(parse::AffineKind::Vec3, &["x", "y", "z"]),
+                    },
+                    Some(parse::SpaceAxes::Two([(a0, _), (a1, _)])) => SpaceRecords::Dim2 {
+                        p2: push_affine(parse::AffineKind::Point2, &[a0.as_str(), a1.as_str()]),
+                        v2: push_affine(parse::AffineKind::Vec2, &[a0.as_str(), a1.as_str()]),
+                    },
+                    Some(parse::SpaceAxes::Three([(a0, _), (a1, _), (a2, _)])) => {
+                        SpaceRecords::Dim3 {
+                            p3: push_affine(
+                                parse::AffineKind::Point3,
+                                &[a0.as_str(), a1.as_str(), a2.as_str()],
+                            ),
+                            v3: push_affine(
+                                parse::AffineKind::Vec3,
+                                &[a0.as_str(), a1.as_str(), a2.as_str()],
+                            ),
+                        }
                     }
-                    let mut counts = [0usize; 6];
-                    counts[f64_bucket] = kind.dim();
-                    let rid = tables.record_defs.push(RecordDef {
-                        name: format!("{}<{}>", kind.as_str(), s.name),
-                        fields,
-                    });
-                    let cid = tables.record_counts.push(counts);
-                    let mid = tables
-                        .record_modules
-                        .push(base.current_module.map(str::to_owned));
-                    debug_assert_eq!(rid, cid);
-                    debug_assert_eq!(rid, mid);
-                    tables.affine_of_record.insert(rid, (kind, space_id));
-                    rec_ids[kind.index()] = rid;
-                }
-                let sr_id = tables.space_records.push(rec_ids);
+                };
+                let sr_id = tables.space_records.push(recs);
                 debug_assert_eq!(space_id, sr_id);
                 space_names.insert(s.name.clone(), space_id);
             }

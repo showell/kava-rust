@@ -1,0 +1,25 @@
+// Custom axis-labeled spaces: 2D `space Ground(x, z);` and 3D `space Cam(u, v, w);`.
+
+space Ground(x, z,);
+space Cam(u, v, w,);
+
+const a: Point2<Ground> = Point2<Ground> { x: 1.0, z: 2.0 };
+const b: Point2<Ground> = Point2<Ground> { ...a, x: 4.0, z: 6.0 };
+const d: Vec2<Ground> = b - a;
+expect d.x == 3.0;
+expect d.z == 4.0;
+expect d.length == 5.0;
+expect dot(d, Vec2<Ground> { x: 1.0, z: -1.0 }) == -1.0;
+
+const cu: Vec3<Cam> = Vec3<Cam> { u: 1.0, v: 0.0, w: 0.0 };
+const cv: Vec3<Cam> = Vec3<Cam> { u: 0.0, v: 1.0, w: 0.0 };
+const cw: Vec3<Cam> = cross(cu, cv);
+expect cw.u == 0.0;
+expect cw.v == 0.0;
+expect cw.w == 1.0;
+
+const p: Point3<Cam> = Point3<Cam> { u: 2.0, v: 3.0, w: 4.0 } + cw * 2.0;
+expect p.w == 6.0;
+
+print_line(round_to_i64(d.length));
+print_line(round_to_i64(p.w));

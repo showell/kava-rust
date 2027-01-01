@@ -31,9 +31,12 @@ pub enum Refusal {
     DuplicateEnum { name: String, at: Position },
     DuplicateRecord { name: String, at: Position },
     DuplicateSpace { name: String, at: Position },
+    DuplicateAxis { space: String, axis: String, at: Position },
+    ReservedAxisName { space: String, axis: String, at: Position },
+    SpaceDimUnavailable { ty: String, space: String, space_dim: usize, at: Position },
     UnknownSpace { name: String, at: Position },
     NotASpace { name: String, at: Position },
-    SpaceAsType { name: String, at: Position },
+    SpaceAsType { name: String, hint: String, at: Position },
     SpaceAsValue { name: String, at: Position },
     SpaceMismatch { left: String, right: String, at: Position },
     AffineDimMismatch { left: String, right: String, at: Position },
@@ -166,6 +169,23 @@ impl Refusal {
                 "kava: refused: space `{name}` is already defined (line {}, column {})\n",
                 at.line, at.column
             ),
+            Refusal::DuplicateAxis { space, axis, at } => format!(
+                "kava: refused: duplicate axis `{axis}` in space `{space}` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ReservedAxisName { space, axis, at } => format!(
+                "kava: refused: axis `{axis}` in space `{space}` is reserved for vector `.length` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::SpaceDimUnavailable {
+                ty,
+                space,
+                space_dim,
+                at,
+            } => format!(
+                "kava: refused: `{ty}` is not allowed; space `{space}` is {space_dim}D (line {}, column {})\n",
+                at.line, at.column
+            ),
             Refusal::UnknownSpace { name, at } => format!(
                 "kava: refused: unknown space `{name}` (line {}, column {})\n",
                 at.line, at.column
@@ -174,8 +194,8 @@ impl Refusal {
                 "kava: refused: `{name}` is not a space (line {}, column {})\n",
                 at.line, at.column
             ),
-            Refusal::SpaceAsType { name, at } => format!(
-                "kava: refused: space `{name}` is not a type; write `Point2<{name}>`, `Vec2<{name}>`, `Point3<{name}>`, or `Vec3<{name}>` (line {}, column {})\n",
+            Refusal::SpaceAsType { name, hint, at } => format!(
+                "kava: refused: space `{name}` is not a type; write {hint} (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::SpaceAsValue { name, at } => format!(

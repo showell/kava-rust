@@ -83,9 +83,9 @@ fn plan_affine_binary(
                     at: sides.at,
                 });
             }
-            let l_rec = env.affine_record(lk, ls);
-            let r_rec = env.affine_record(rk, rs);
-            let v_rec = env.affine_record(lk.as_vec(), ls);
+            let l_rec = env.resolve_affine_record(lk, ls, sides.at)?;
+            let r_rec = env.resolve_affine_record(rk, rs, sides.at)?;
+            let v_rec = env.resolve_affine_record(lk.as_vec(), ls, sides.at)?;
             match (lk.is_point(), rk.is_point(), sides.op) {
                 (true, true, BinOp::Sub) => Ok(Some(AffineBinPlan::AddSub {
                     op: F64Op::Sub,
@@ -206,7 +206,7 @@ fn plan_affine_binary(
                             F64Op::Div
                         },
                         scalar_first: false,
-                        vec_rec: env.affine_record(lk, ls),
+                        vec_rec: env.resolve_affine_record(lk, ls, sides.at)?,
                     })),
                     None => Err(Refusal::IntegerLiteralWhereF64 { at: sides.right_at }),
                     Some(other) => Err(Refusal::TypeMismatch {
@@ -250,7 +250,7 @@ fn plan_affine_binary(
                     Some(ValueType::Scalar(ScalarType::F64)) => Ok(Some(AffineBinPlan::Scale {
                         op: F64Op::Mul,
                         scalar_first: true,
-                        vec_rec: env.affine_record(rk, rs),
+                        vec_rec: env.resolve_affine_record(rk, rs, sides.at)?,
                     })),
                     None => Err(Refusal::IntegerLiteralWhereF64 { at: sides.left_at }),
                     Some(other) => Err(Refusal::TypeMismatch {
@@ -466,7 +466,7 @@ fn expect_affine_vec(
             at,
         });
     }
-    Ok((kind, space, env.affine_record(kind, space)))
+    Ok((kind, space, env.resolve_affine_record(kind, space, at)?))
 }
 
 fn check_matching_affine(

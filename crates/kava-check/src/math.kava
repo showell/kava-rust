@@ -1,5 +1,5 @@
 // kava's math library: PI, abs, min, max, sin, cos, tan, atan, atan2, acos,
-// asin, exp and hypot, compiled with each program that names them. A name
+// asin, exp, ln, pow and hypot, compiled with each program that names them. A name
 // starting with _ is the library's own, invisible to programs.
 //
 // sin and cos are FreeBSD msun's (fdlibm's maintained descendant). Its
@@ -694,4 +694,256 @@ function exp(x: f64): f64 {
   const c: f64 = r - t * (_EXP_P1 + t * (_EXP_P2 + t * (_EXP_P3 + t * (_EXP_P4 + t * _EXP_P5))));
   const y: f64 = 1.0 - ((lo - (r * c) / (2.0 - c)) - hi);
   return _scale_pow2(y, k);
+}
+
+// High-precision exp(p_hi + p_lo) where p_lo is a small error term from hi+lo
+// multiplication. Shares _EXP_P1..P5 and _scale_pow2 with exp().
+function _exp_hilo(p_hi: f64, p_lo: f64): f64 {
+  const sum: f64 = p_hi + p_lo;
+  if (sum != sum) {
+    return sum;
+  }
+  if (sum > _EXP_O_THRESH) {
+    return _INF;
+  }
+  if (sum < _EXP_U_THRESH) {
+    return 0.0;
+  }
+  const k: i64 = round_to_i64(sum * _INV_LN2);
+  const fk: f64 = to_f64(k);
+  const hi: f64 = p_hi - fk * _LN2_HI;
+  const lo: f64 = fk * _LN2_LO - p_lo;
+  const r: f64 = hi - lo;
+  const t: f64 = r * r;
+  const c: f64 = r - t * (_EXP_P1 + t * (_EXP_P2 + t * (_EXP_P3 + t * (_EXP_P4 + t * _EXP_P5))));
+  const y: f64 = 1.0 - ((lo - (r * c) / (2.0 - c)) - hi);
+  return _scale_pow2(y, k);
+}
+
+// e_log.c: exact binary power-of-2 reduction to [sqrt(2)/2, sqrt(2)] + msun
+// minimax polynomial Lg1..Lg7. Handles normals and subnormals in O(1).
+const _SQRT2: f64 = 1.4142135623730951;
+const _INV_SQRT2: f64 = 0.7071067811865476;
+// 0x3FE5555555555593, 0x3FD999999997FA04, 0x3FD2492494229359, 0x3FCC71C51D8E78AF,
+// 0x3FC7466496CB03DE, 0x3FC39A09D078C69F, 0x3FC2F112DF3E5244
+const _LG1: f64 = 0.6666666666666735;
+const _LG2: f64 = 0.3999999999940942;
+const _LG3: f64 = 0.2857142874366239;
+const _LG4: f64 = 0.22222198432149784;
+const _LG5: f64 = 0.1818357216161805;
+const _LG6: f64 = 0.15313837699209373;
+const _LG7: f64 = 0.14798198605116586;
+
+function _ln_reduce_k(x_in: f64): i64 {
+  let x: f64 = x_in;
+  let k: i64 = 0;
+  if (x < _INV_SQRT2) {
+    if (x < _P2_M512 * _SQRT2) { x = x * _P2_512; k = k - _K512; }
+    if (x < _P2_M512 * _SQRT2) { x = x * _P2_512; k = k - _K512; }
+    if (x < _P2_M256 * _SQRT2) { x = x * _P2_256; k = k - _K256; }
+    if (x < _P2_M128 * _SQRT2) { x = x * _P2_128; k = k - _K128; }
+    if (x < _P2_M64 * _SQRT2) { x = x * _P2_64; k = k - _K64; }
+    if (x < _P2_M32 * _SQRT2) { x = x * _P2_32; k = k - _K32; }
+    if (x < _P2_M16 * _SQRT2) { x = x * _P2_16; k = k - _K16; }
+    if (x < _P2_M8 * _SQRT2) { x = x * _P2_8; k = k - _K8; }
+    if (x < _P2_M4 * _SQRT2) { x = x * _P2_4; k = k - _K4; }
+    if (x < _P2_M2 * _SQRT2) { x = x * _P2_2; k = k - 2; }
+    if (x < _INV_SQRT2) { k = k - 1; }
+  } else if (x > _SQRT2) {
+    if (x >= _P2_512 * _INV_SQRT2) { x = x * _P2_M512; k = k + _K512; }
+    if (x >= _P2_512 * _INV_SQRT2) { x = x * _P2_M512; k = k + _K512; }
+    if (x >= _P2_256 * _INV_SQRT2) { x = x * _P2_M256; k = k + _K256; }
+    if (x >= _P2_128 * _INV_SQRT2) { x = x * _P2_M128; k = k + _K128; }
+    if (x >= _P2_64 * _INV_SQRT2) { x = x * _P2_M64; k = k + _K64; }
+    if (x >= _P2_32 * _INV_SQRT2) { x = x * _P2_M32; k = k + _K32; }
+    if (x >= _P2_16 * _INV_SQRT2) { x = x * _P2_M16; k = k + _K16; }
+    if (x >= _P2_8 * _INV_SQRT2) { x = x * _P2_M8; k = k + _K8; }
+    if (x >= _P2_4 * _INV_SQRT2) { x = x * _P2_M4; k = k + _K4; }
+    if (x >= _P2_2 * _INV_SQRT2) { x = x * _P2_M2; k = k + 2; }
+    if (x > _SQRT2) { k = k + 1; }
+  }
+  return k;
+}
+
+function ln(x_in: f64): f64 {
+  if (x_in != x_in) {
+    return x_in;
+  }
+  if (x_in < 0.0) {
+    return _NAN;
+  }
+  if (x_in == 0.0) {
+    return -_INF;
+  }
+  if (x_in == _INF) {
+    return _INF;
+  }
+  if (x_in == 1.0) {
+    return 0.0;
+  }
+  const k: i64 = _ln_reduce_k(x_in);
+  const m: f64 = _scale_pow2(x_in, -k);
+  const f: f64 = m - 1.0;
+  const s: f64 = f / (2.0 + f);
+  const z: f64 = s * s;
+  const w: f64 = z * z;
+  const t1: f64 = w * (_LG2 + w * (_LG4 + w * _LG6));
+  const t2: f64 = z * (_LG1 + w * (_LG3 + w * (_LG5 + w * _LG7)));
+  const r: f64 = t2 + t1;
+  const hfsq: f64 = _HALF * f * f;
+  const dk: f64 = to_f64(k);
+  return dk * _LN2_HI - ((hfsq - (s * (hfsq + r) + dk * _LN2_LO)) - f);
+}
+
+// 2^53: every finite f64 with |y| >= 2^53 is an even integer.
+const _TWO_53: f64 = 9007199254740992.0;
+const _POW_SAFE_INT: f64 = 32.0;
+// For |y| >= 2^900 and ax != 1.0, |y * ln(ax)| >= 2^847 >> 745, guaranteeing overflow/underflow.
+const _POW_HUGE_Y: f64 = _P2_512 * _P2_256 * _P2_128;
+
+function _is_odd_int(y: f64): i64 {
+  const ay: f64 = abs(y);
+  if (ay >= _TWO_53 or ay == _INF or y != y) {
+    return 0;
+  }
+  const iy: i64 = round_to_i64(ay);
+  if (to_f64(iy) != ay) {
+    return 0;
+  }
+  return iy % 2 != 0 ? 1 : 0;
+}
+
+function _pow_int(base_in: f64, exp_in: i64): f64 {
+  let b: f64 = base_in;
+  let e: i64 = exp_in;
+  const neg: i64 = e < 0 ? 1 : 0;
+  if (neg == 1) {
+    e = -e;
+  }
+  let acc: f64 = 1.0;
+  while (e > 0) {
+    if (e % 2 != 0) {
+      acc = acc * b;
+    }
+    e = e / 2;
+    if (e > 0) {
+      b = b * b;
+    }
+  }
+  return neg == 1 ? 1.0 / acc : acc;
+}
+
+// High-precision ax^y for ax > 0, ax != 1, finite y: keeps ~100 bits of ln(ax)
+// via Knuth TwoSum and computes y * (ln_hi + ln_lo) via Dekker TwoProd before _exp_hilo.
+function _pow_pos(ax: f64, y: f64): f64 {
+  if (abs(y) >= _POW_HUGE_Y) {
+    if (ax > 1.0) {
+      return y > 0.0 ? _INF : 0.0;
+    }
+    return y > 0.0 ? 0.0 : _INF;
+  }
+  const k: i64 = _ln_reduce_k(ax);
+  const m: f64 = _scale_pow2(ax, -k);
+  const f: f64 = m - 1.0;
+  const s: f64 = f / (2.0 + f);
+  const z: f64 = s * s;
+  const w: f64 = z * z;
+  const t1: f64 = w * (_LG2 + w * (_LG4 + w * _LG6));
+  const t2: f64 = z * (_LG1 + w * (_LG3 + w * (_LG5 + w * _LG7)));
+  const r: f64 = t2 + t1;
+  const hfsq: f64 = _HALF * f * f;
+  // Error-free TwoSum(f, -hfsq) -> (m_hi, m_lo)
+  const nh: f64 = -hfsq;
+  const m_hi: f64 = f + nh;
+  const mv: f64 = m_hi - f;
+  const m_lo: f64 = (f - (m_hi - mv)) + (nh - mv) + s * (hfsq + r);
+  // dk * _LN2_HI is bit-exact for |k| <= 1074 (11 + 32 <= 53 bits).
+  const dk: f64 = to_f64(k);
+  const k_hi: f64 = dk * _LN2_HI;
+  const ln_hi: f64 = k_hi + m_hi;
+  const lv: f64 = ln_hi - k_hi;
+  const ln_lo: f64 = (k_hi - (ln_hi - lv)) + (m_hi - lv) + (m_lo + dk * _LN2_LO);
+  // Dekker TwoProd(y, ln_hi) -> (p_hi, p_lo)
+  const p_hi: f64 = y * ln_hi;
+  const yh: f64 = y * _SPLIT;
+  const y_hi: f64 = yh - (yh - y);
+  const y_lo: f64 = y - y_hi;
+  const lh: f64 = ln_hi * _SPLIT;
+  const l_hi: f64 = lh - (lh - ln_hi);
+  const l_lo: f64 = ln_hi - l_hi;
+  const prod_err: f64 = ((y_hi * l_hi - p_hi) + y_hi * l_lo + y_lo * l_hi) + y_lo * l_lo;
+  const p_lo: f64 = prod_err + y * ln_lo;
+  return _exp_hilo(p_hi, p_lo);
+}
+
+// IEEE-754 pow(x, y): special values, safe small-integer fast path, and hi+lo _pow_pos.
+function pow(x: f64, y: f64): f64 {
+  if (y == 0.0) {
+    return 1.0;
+  }
+  if (x == 1.0) {
+    return 1.0;
+  }
+  if (x != x or y != y) {
+    return _NAN;
+  }
+  if (y == 1.0) {
+    return x;
+  }
+  if (y == 2.0) {
+    return x * x;
+  }
+  if (y == _HALF and x >= 0.0) {
+    return x == 0.0 ? 0.0 : sqrt(x);
+  }
+  if (abs(y) == _INF) {
+    const ax: f64 = abs(x);
+    if (ax == 1.0) {
+      return 1.0;
+    }
+    if (ax > 1.0) {
+      return y > 0.0 ? _INF : 0.0;
+    }
+    return y > 0.0 ? 0.0 : _INF;
+  }
+  if (x == 0.0) {
+    const neg_zero: i64 = 1.0 / x < 0.0 ? 1 : 0;
+    const odd: i64 = _is_odd_int(y);
+    if (y < 0.0) {
+      return (neg_zero == 1 and odd == 1) ? -_INF : _INF;
+    }
+    return (neg_zero == 1 and odd == 1) ? -0.0 : 0.0;
+  }
+  if (abs(x) == _INF) {
+    if (x > 0.0) {
+      return y > 0.0 ? _INF : 0.0;
+    }
+    const odd: i64 = _is_odd_int(y);
+    if (y > 0.0) {
+      return odd == 1 ? -_INF : _INF;
+    }
+    return odd == 1 ? -0.0 : 0.0;
+  }
+  // Safe exact integer fast path: for |y| <= 32 and |x| in (2^-16, 2^16),
+  // |x|^|y| is strictly in (2^-512, 2^512), preventing premature overflow/subnormals.
+  const ax: f64 = abs(x);
+  const ay: f64 = abs(y);
+  if (ay <= _POW_SAFE_INT and ax > _P2_M16 and ax < _P2_16) {
+    const iy: i64 = round_to_i64(y);
+    if (to_f64(iy) == y) {
+      return _pow_int(x, iy);
+    }
+  }
+  if (x < 0.0) {
+    if (ay >= _TWO_53) {
+      return _pow_pos(ax, y);
+    }
+    const iy: i64 = round_to_i64(y);
+    if (to_f64(iy) != y) {
+      return _NAN;
+    }
+    const mag: f64 = _pow_pos(ax, y);
+    return iy % 2 != 0 ? -mag : mag;
+  }
+  return _pow_pos(ax, y);
 }

@@ -1,13 +1,14 @@
 #![deny(dead_code, unused, unreachable_patterns)]
 
 mod ast;
+mod decls;
 mod expr;
 mod parser;
 
 pub use ast::{
     AffineKind, EnumDef, EnumVariantDef, Expr, FuncDef, ImportDecl, MatchArm, MatchExprArm, Param,
-    Program, RecordDef, RecordFieldDef, Refusal, ReturnType, SpaceDef, Stmt, TopItem, TypeName,
-    TypeSpec,
+    Program, RecordDef, RecordFieldDef, Refusal, ReturnType, SpaceAxes, SpaceDef, Stmt, TopItem,
+    TypeName, TypeSpec,
 };
 use kava_lex::Tokens;
 

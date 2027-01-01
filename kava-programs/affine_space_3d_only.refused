@@ -1,0 +1,1 @@
+kava: refused: `Point2<Cam>` is not allowed; space `Cam` is 3D (line 2, column 10)

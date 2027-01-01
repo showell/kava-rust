@@ -7160,7 +7160,7 @@ begin
           if Less_f64(t307, t308) then begin
           end else begin
             t309 := Int64($0000000000000000);
-            Diagnostic_text('kava: ensure failed (line 296, column 5): ');
+            Diagnostic_text('kava: ensure failed (line 291, column 5): ');
             Diagnostic_string(t309);
             Diagnostic_text(#10);
             Diagnostic_end(1);
@@ -7893,7 +7893,7 @@ begin
   if Less_f64(t14, t15) then begin
   end else begin
     t16 := Int64($0000000000000001);
-    Diagnostic_text('kava: ensure failed (line 237, column 1): ');
+    Diagnostic_text('kava: ensure failed (line 232, column 1): ');
     Diagnostic_string(t16);
     Diagnostic_text(#10);
     Diagnostic_end(1);
@@ -7914,7 +7914,7 @@ begin
   if Less_f64(t20, t21) then begin
   end else begin
     t22 := Int64($0000000000000002);
-    Diagnostic_text('kava: ensure failed (line 238, column 1): ');
+    Diagnostic_text('kava: ensure failed (line 233, column 1): ');
     Diagnostic_string(t22);
     Diagnostic_text(#10);
     Diagnostic_end(1);
@@ -7934,7 +7934,7 @@ begin
   if Less_f64(t26, t27) then begin
   end else begin
     t28 := Int64($0000000000000003);
-    Diagnostic_text('kava: ensure failed (line 239, column 1): ');
+    Diagnostic_text('kava: ensure failed (line 234, column 1): ');
     Diagnostic_string(t28);
     Diagnostic_text(#10);
     Diagnostic_end(1);
@@ -8110,7 +8110,7 @@ begin
     if Less_equal_f64(t129, t130) then begin
     end else begin
       t131 := Int64($0000000000000004);
-      Diagnostic_text('kava: ensure failed (line 430, column 3): ');
+      Diagnostic_text('kava: ensure failed (line 425, column 3): ');
       Diagnostic_string(t131);
       Diagnostic_text(#10);
       Diagnostic_end(1);
@@ -8129,7 +8129,7 @@ begin
     if Less_equal_f64(t141, t142) then begin
     end else begin
       t143 := Int64($0000000000000005);
-      Diagnostic_text('kava: ensure failed (line 431, column 3): ');
+      Diagnostic_text('kava: ensure failed (line 426, column 3): ');
       Diagnostic_string(t143);
       Diagnostic_text(#10);
       Diagnostic_end(1);
@@ -8143,7 +8143,7 @@ begin
     if Greater_f64(t147, t149) then begin
     end else begin
       t150 := Int64($0000000000000006);
-      Diagnostic_text('kava: ensure failed (line 434, column 3): ');
+      Diagnostic_text('kava: ensure failed (line 429, column 3): ');
       Diagnostic_string(t150);
       Diagnostic_text(#10);
       Diagnostic_end(1);
@@ -8166,7 +8166,7 @@ begin
       if Less_equal_f64(t163, t165) then begin
       end else begin
         t166 := Int64($0000000000000007);
-        Diagnostic_text('kava: ensure failed (line 437, column 5): ');
+        Diagnostic_text('kava: ensure failed (line 432, column 5): ');
         Diagnostic_string(t166);
         Diagnostic_text(#10);
         Diagnostic_end(1);
@@ -8203,7 +8203,7 @@ begin
   if Equal_integer(t185, t186) then begin
   end else begin
     t187 := Int64($0000000000000008);
-    Diagnostic_text('kava: ensure failed (line 448, column 1): ');
+    Diagnostic_text('kava: ensure failed (line 443, column 1): ');
     Diagnostic_string(t187);
     Diagnostic_text(#10);
     Diagnostic_end(1);
@@ -8213,7 +8213,7 @@ begin
   if Less_f64(t188, t189) then begin
   end else begin
     t190 := Int64($0000000000000009);
-    Diagnostic_text('kava: ensure failed (line 449, column 1): ');
+    Diagnostic_text('kava: ensure failed (line 444, column 1): ');
     Diagnostic_string(t190);
     Diagnostic_text(#10);
     Diagnostic_end(1);
@@ -8223,7 +8223,7 @@ begin
   if Greater_equal_f64(t191, t192) then begin
   end else begin
     t193 := Int64($000000000000000A);
-    Diagnostic_text('kava: ensure failed (line 450, column 1): ');
+    Diagnostic_text('kava: ensure failed (line 445, column 1): ');
     Diagnostic_string(t193);
     Diagnostic_text(#10);
     Diagnostic_end(1);
@@ -8233,7 +8233,7 @@ begin
   if Greater_equal_f64(t194, t195) then begin
   end else begin
     t196 := Int64($000000000000000B);
-    Diagnostic_text('kava: ensure failed (line 451, column 1): ');
+    Diagnostic_text('kava: ensure failed (line 446, column 1): ');
     Diagnostic_string(t196);
     Diagnostic_text(#10);
     Diagnostic_end(1);
@@ -8259,7 +8259,7 @@ begin
   if Not_equal_integer(t205, t206) then begin
   end else begin
     t207 := Int64($000000000000000C);
-    Diagnostic_text('kava: ensure failed (line 452, column 1): ');
+    Diagnostic_text('kava: ensure failed (line 447, column 1): ');
     Diagnostic_string(t207);
     Diagnostic_text(#10);
     Diagnostic_end(1);
@@ -8269,7 +8269,7 @@ begin
   if Equal_integer(t208, t209) then begin
   end else begin
     t210 := Int64($000000000000000D);
-    Diagnostic_text('kava: ensure failed (line 453, column 1): ');
+    Diagnostic_text('kava: ensure failed (line 448, column 1): ');
     Diagnostic_string(t210);
     Diagnostic_text(#10);
     Diagnostic_end(1);
@@ -8288,7 +8288,7 @@ begin
   if Less_f64(t220, t221) then begin
   end else begin
     t222 := Int64($000000000000000E);
-    Diagnostic_text('kava: ensure failed (line 454, column 1): ');
+    Diagnostic_text('kava: ensure failed (line 449, column 1): ');
     Diagnostic_string(t222);
     Diagnostic_text(#10);
     Diagnostic_end(1);
@@ -8314,7 +8314,7 @@ begin
   if Not_equal_integer(t231, t232) then begin
   end else begin
     t233 := Int64($000000000000000F);
-    Diagnostic_text('kava: ensure failed (line 455, column 1): ');
+    Diagnostic_text('kava: ensure failed (line 450, column 1): ');
     Diagnostic_string(t233);
     Diagnostic_text(#10);
     Diagnostic_end(1);

@@ -1,0 +1,3 @@
+space Cam(u, v, w);
+const p: Point2<Cam> = Point2<Cam> { u: 1.0, v: 2.0 };
+print_line(p.u);

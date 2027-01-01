@@ -1,0 +1,82 @@
+// Tests for math.kava `ln` and `pow` including IEEE-754 edge cases and subnormals.
+
+const INF: f64 = 1.0 / 0.0;
+const NAN_VAL: f64 = 0.0 / 0.0;
+
+// ln basic & high-accuracy values
+expect ln(1.0) == 0.0;
+expect abs(ln(exp(1.0)) - 1.0) < 0.00000000000001;
+expect abs(ln(2.0) - 0.6931471805599453) < 0.000000000000001;
+expect abs(ln(0.5) - (-0.6931471805599453)) < 0.000000000000001;
+expect abs(ln(10.0) - 2.302585092994046) < 0.000000000000001;
+
+// ln across extreme normal & subnormal magnitudes
+const tiny_sub: f64 = exp(-744.0);
+expect tiny_sub > 0.0;
+// exp(-744.0) rounds to the subnormal 2^-1073, so ln(tiny_sub) == -1073 * ln(2).
+expect abs(ln(tiny_sub) - (-1073.0 * ln(2.0))) < 0.000000000001;
+const mid_sub: f64 = exp(-720.0);
+expect abs(ln(mid_sub) - (-720.0)) < 0.0000000001;
+const huge_val: f64 = exp(700.0);
+expect abs(ln(huge_val) - 700.0) < 0.000000000001;
+
+// ln special values
+expect ln(0.0) == -INF;
+expect ln(INF) == INF;
+const ln_neg: f64 = ln(-1.0);
+expect ln_neg != ln_neg;
+const ln_nan: f64 = ln(NAN_VAL);
+expect ln_nan != ln_nan;
+
+// pow exact integer & real exponents
+expect pow(2.0, 10.0) == 1024.0;
+expect pow(2.0, -3.0) == 0.125;
+expect pow(-2.0, 3.0) == -8.0;
+expect pow(-2.0, 4.0) == 16.0;
+expect pow(9.0, 0.5) == 3.0;
+expect pow(3.0, 2.0) == 9.0;
+expect abs(pow(0.5, 0.95) - 0.5176324619206888) < 0.0000000000001;
+expect abs(pow(10.0, -2.5) - 0.0031622776601683794) < 0.0000000000001;
+
+// pow IEEE-754 special values
+expect pow(NAN_VAL, 0.0) == 1.0;
+expect pow(1.0, NAN_VAL) == 1.0;
+expect pow(1.0, INF) == 1.0;
+expect pow(-1.0, INF) == 1.0;
+expect pow(-1.0, -INF) == 1.0;
+expect pow(2.0, INF) == INF;
+expect pow(2.0, -INF) == 0.0;
+expect pow(0.5, INF) == 0.0;
+expect pow(0.5, -INF) == INF;
+expect pow(0.0, 3.0) == 0.0;
+expect pow(0.0, -2.0) == INF;
+expect 1.0 / pow(-0.0, 3.0) == -INF;
+expect pow(-0.0, -3.0) == -INF;
+expect pow(-0.0, -2.0) == INF;
+expect pow(-INF, 3.0) == -INF;
+expect pow(-INF, 2.0) == INF;
+expect pow(-0.0, 0.5) == 0.0;
+const pow_neg_frac: f64 = pow(-2.0, 0.5);
+expect pow_neg_frac != pow_neg_frac;
+
+// Regression tests for subnormal negative exponents & high-exponent precision:
+// pow(65536, -64) == 2^-1024 (subnormal > 0) and strictly > pow(65536, -65).
+const p_sub64: f64 = pow(65536.0, -64.0);
+const p_sub65: f64 = pow(65536.0, -65.0);
+expect p_sub64 > 0.0;
+expect p_sub64 > p_sub65;
+expect abs(ln(p_sub64) - (-1024.0 * ln(2.0))) < 0.00000000001;
+// High-precision large-exponent pow: exact 2^1023 (0 ULP error, unlike exp(1023*ln(2))).
+const p_2_512: f64 = pow(2.0, 512.0);
+const p_2_1023: f64 = pow(2.0, 1023.0);
+expect p_2_1023 == p_2_512 * (p_2_512 * 0.5);
+expect pow(10.0, 15.0) == 1000000000000000.0;
+// Negative base with negative odd exponent into subnormals keeps sign.
+const p_neg_sub: f64 = pow(-65536.0, -65.0);
+expect p_neg_sub < 0.0;
+// Exact reciprocal near f64::MAX without premature subnormal underflow.
+const tiny_norm: f64 = pow(2.0, -512.0);
+expect pow(1.1 * tiny_norm, -2.0) > 100000000000000000000.0;
+
+print_line(round_to_i64(pow(2.0, 10.0)));
+print_line(round_to_i64(ln(exp(7.0))));

@@ -3,12 +3,12 @@
 //   actors/wife.mjs + actors/wife/door_tasks.mjs + world/body.mjs +
 //   pace/{braking,turning}.mjs + world/segments.mjs + scenes/truck_arrival.mjs
 //
-// Uses `space World` with `Point2<World>` and `Vec2<World>` for doorway hinge,
+// Uses `space Floor(x, z)` with `Point2<Floor>` and `Vec2<Floor>` for doorway hinge,
 // free edge, floor spots, and panel distance, `exp` for air drag, `enum` +
 // expression-level `match` for the closed-loop phase machine, and per-frame
 // `ensure` continuity, arm-reach, and panel-clearance contracts.
 
-space World;
+space Floor(x, z);
 
 // --- Constants (exact match to xmas_card/v4) ---
 const DT: f64 = 1.0 / 30.0;
@@ -18,9 +18,9 @@ const HINGE: f64 = 1.5;
 // Front door placement (house/front_door.mjs + world/plan.mjs)
 const DOOR_WIDTH: f64 = 1.0;
 const STOP_RADIANS: f64 = (95.0 * PI) / 180.0;
-const DOOR_HINGE: Point2<World> = Point2<World> { x: 10.7, y: 16.0 };
-const SPOT_AT_DOOR: Point2<World> = Point2<World> { x: 11.65, y: 16.88 };
-const SPOT_OUT_STEP: Point2<World> = Point2<World> { x: 11.38, y: 15.80 };
+const DOOR_HINGE: Point2<Floor> = Point2<Floor> { x: 10.7, z: 16.0 };
+const SPOT_AT_DOOR: Point2<Floor> = Point2<Floor> { x: 11.65, z: 16.88 };
+const SPOT_OUT_STEP: Point2<Floor> = Point2<Floor> { x: 11.38, z: 15.80 };
 
 // Wife's gait & pose rates (actors/wife.mjs + actors/wife/door_tasks.mjs)
 const STEP_TOP: f64 = 0.9;
@@ -47,11 +47,6 @@ const SHUT_STIFFNESS: f64 = 5.0;
 const SHUT_DAMPING: f64 = 3.5;
 const SHUT_MOST: f64 = 4.0;
 
-// Iteration bounds
-const COAST_MAX_FRAMES: i64 = 600;
-const BISECT_STEPS: i64 = 40;
-const CYCLE_MAX_FRAMES: i64 = 600;
-
 // --- Types ---
 record DoorState {
   angle: f64,
@@ -60,7 +55,7 @@ record DoorState {
 }
 
 record WifeState {
-  pos: Point2<World>,
+  pos: Point2<Floor>,
   speed: f64,
   heading: f64,
   yaw: f64,
@@ -112,31 +107,31 @@ function wrap_angle(a: f64): f64 {
   return atan2(sin(a), cos(a));
 }
 
-function dir_of(heading: f64): Vec2<World> {
-  return Vec2<World> { x: sin(heading), y: cos(heading) };
+function dir_of(heading: f64): Vec2<Floor> {
+  return Vec2<Floor> { x: sin(heading), z: cos(heading) };
 }
 
 function braking_speed(decel: f64, distance: f64): f64 {
   return sqrt(2.0 * decel * BRAKE_RESERVE * distance);
 }
 
-function door_edge(angle: f64): Point2<World> {
-  return DOOR_HINGE + Vec2<World> { x: cos(angle) * DOOR_WIDTH, y: sin(angle) * DOOR_WIDTH };
+function door_edge(angle: f64): Point2<Floor> {
+  return DOOR_HINGE + Vec2<Floor> { x: cos(angle) * DOOR_WIDTH, z: sin(angle) * DOOR_WIDTH };
 }
 
-function from_segment(p: Point2<World>, a: Point2<World>, b: Point2<World>): f64 {
-  const ab: Vec2<World> = b - a;
+function from_segment(p: Point2<Floor>, a: Point2<Floor>, b: Point2<Floor>): f64 {
+  const ab: Vec2<Floor> = b - a;
   const denom: f64 = dot(ab, ab);
   const k: f64 = denom > 0.0 ? clamp(dot(p - a, ab) / denom, 0.0, 1.0) : 0.0;
   return (p - (a + ab * k)).length;
 }
 
-function from_panel(p: Point2<World>, angle: f64): f64 {
+function from_panel(p: Point2<Floor>, angle: f64): f64 {
   return from_segment(p, DOOR_HINGE, door_edge(angle));
 }
 
-function tuck_at(pos: Point2<World>): f64 {
-  return clamp((TUCK_DIST + TUCK_EASE - abs(pos.y - DOOR_HINGE.y)) / TUCK_EASE, 0.0, 1.0);
+function tuck_at(pos: Point2<Floor>): f64 {
+  return clamp((TUCK_DIST + TUCK_EASE - abs(pos.z - DOOR_HINGE.z)) / TUCK_EASE, 0.0, 1.0);
 }
 
 // --- Door physics (house/door_opening.mjs + house/door_coast.mjs) ---
@@ -186,7 +181,7 @@ function guide_door(d: DoorState, target: f64): f64 {
 function coasts_to(angle_in: f64, omega_in: f64): f64 {
   let angle: f64 = angle_in;
   let omega: f64 = omega_in;
-  for (const n of range(0, COAST_MAX_FRAMES)) {
+  for (const n: i64 of range(0, 600)) {
     if (omega == 0.0) {
       break;
     }
@@ -205,7 +200,7 @@ function coasts_to(angle_in: f64, omega_in: f64): f64 {
 function speed_to_coast(angle: f64, target: f64): f64 {
   let lo: f64 = 0.0;
   let hi: f64 = 10.0;
-  for (const i of range(0, BISECT_STEPS)) {
+  for (const i: i64 of range(0, 40)) {
     const mid: f64 = (lo + hi) * 0.5;
     if (coasts_to(angle, mid) < target) {
       lo = mid;
@@ -219,7 +214,7 @@ function speed_to_coast(angle: f64, target: f64): f64 {
 function speed_to_shut(angle: f64): f64 {
   let lo: f64 = 0.0;
   let hi: f64 = 10.0;
-  for (const i of range(0, BISECT_STEPS)) {
+  for (const i: i64 of range(0, 40)) {
     const mid: f64 = (lo + hi) * 0.5;
     if (coasts_to(angle, -mid) > 0.0) {
       lo = mid;
@@ -239,8 +234,8 @@ ensure abs(ref_coast_end - 1.350000) < 0.00001 else "coasts_to mismatch";
 ensure abs(ref_w_shut - (-2.544204)) < 0.00001 else "speed_to_shut mismatch";
 
 // --- Wife kinematics (exact port of world/body.mjs stepWalker + pose easing) ---
-const STEP_VEC: Vec2<World> = SPOT_OUT_STEP - SPOT_AT_DOOR;
-const DOOR_HEADING: f64 = atan2(STEP_VEC.x, STEP_VEC.y);
+const STEP_VEC: Vec2<Floor> = SPOT_OUT_STEP - SPOT_AT_DOOR;
+const DOOR_HEADING: f64 = atan2(STEP_VEC.x, STEP_VEC.z);
 const STRAIGHT_OUT_HEADING: f64 = PI;
 
 function step_wife(
@@ -253,7 +248,7 @@ function step_wife(
   holding: i64
 ): WifeState {
   // Position and heading advance from previous frame's velocity & yaw (world/body.mjs).
-  const pos: Point2<World> = w.pos + dir_of(w.heading) * (w.speed * DT);
+  const pos: Point2<Floor> = w.pos + dir_of(w.heading) * (w.speed * DT);
   const heading: f64 = wrap_angle(w.heading + w.yaw * DT);
   const s_want: f64 = want_speed == 0.0 ? 1.0 : sign_f64(want_speed);
   const s_cur: f64 = w.speed == 0.0 ? s_want : sign_f64(w.speed);
@@ -302,12 +297,12 @@ function step_wait_coast(d: DoorState, w: WifeState): StepResult {
 function step_walk(
   d: DoorState,
   w: WifeState,
-  target: Point2<World>,
+  target: Point2<Floor>,
   want_reach: f64,
   cur: DoorPhase,
   next: DoorPhase
 ): StepResult {
-  const line_dir: Vec2<World> = dir_of(DOOR_HEADING);
+  const line_dir: Vec2<Floor> = dir_of(DOOR_HEADING);
   const left: f64 = dot(target - w.pos, line_dir);
   const want_v: f64 =
     abs(left) > 0.02 ? sign_f64(left) * min(STEP_TOP, braking_speed(DECEL, abs(left))) : 0.0;
@@ -398,11 +393,11 @@ let total_frames: i64 = 0;
 let peak_angle: f64 = 0.0;
 let peak_tuck: f64 = 0.0;
 let peak_lean: f64 = 0.0;
-let min_z: f64 = SPOT_AT_DOOR.y;
+let min_z: f64 = SPOT_AT_DOOR.z;
 let min_panel_gap: f64 = 1000000.0;
 let reached_done: i64 = 0;
 
-for (const frame of range(0, CYCLE_MAX_FRAMES)) {
+for (const frame: i64 of range(0, 600)) {
   const is_done: i64 = match (phase) {
     DoorPhase.Done => 1,
     DoorPhase.FlickOpen => 0,
@@ -419,7 +414,7 @@ for (const frame of range(0, CYCLE_MAX_FRAMES)) {
     break;
   }
   const prev_angle: f64 = door.angle;
-  const prev_pos: Point2<World> = wife.pos;
+  const prev_pos: Point2<Floor> = wife.pos;
   const res: StepResult = step_phase(door, wife, phase);
   door = res.door;
   wife = res.wife;
@@ -440,13 +435,13 @@ for (const frame of range(0, CYCLE_MAX_FRAMES)) {
   peak_angle = max(peak_angle, door.angle);
   peak_tuck = max(peak_tuck, wife.tuck);
   peak_lean = max(peak_lean, wife.lean);
-  min_z = min(min_z, wife.pos.y);
+  min_z = min(min_z, wife.pos.z);
   min_panel_gap = min(min_panel_gap, gap);
 }
 
 // Final post-cycle contracts.
 ensure reached_done == 1 else "door cycle did not finish within frame budget";
-ensure min_z < DOOR_HINGE.y else "wife never stepped out through doorway";
+ensure min_z < DOOR_HINGE.z else "wife never stepped out through doorway";
 ensure peak_lean >= 0.25 else "wife never leaned out to look around";
 ensure peak_tuck >= 0.9 else "wife never tucked arm through doorway";
 ensure door.angle == 0.0 and door.omega == 0.0 else "door failed to come to rest shut";
