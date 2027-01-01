@@ -1,0 +1,56 @@
+// Minimal state records for Crew state machines: `CameraState` (tripod/handheld
+// cameraman) and `EditorState` (act sequencing, split/inset layouts, fades).
+
+import xmas_stage { World };
+
+enum CameraRigMode {
+  TripodOutdoors,
+  TripodIndoors,
+  Handheld(f64),
+}
+
+enum ShotGoal {
+  WideHouse,
+  Act1Arrival,
+  Act1DoorAndDog,
+  Act1TreeUnload,
+  Act1LawnDrop,
+}
+
+record CameraState {
+  pos: Point3<World>,
+  yaw: f64,
+  tilt: f64,
+  fov: f64,
+  yaw_rate: f64,
+  tilt_rate: f64,
+  fov_rate: f64,
+  aspect: f64,
+  mode: CameraRigMode,
+  shot: ShotGoal,
+  focus: Point3<World>,
+}
+
+enum ActId {
+  Act1TruckArrival,
+  MovieDone,
+}
+
+enum ScreenLayout {
+  Full,
+  SplitLeftRight(f64),
+  InsetGrowing(f64),
+}
+
+enum FadePhase {
+  Clear,
+  FadingOut(f64),
+  FadingIn(f64),
+}
+
+record EditorState {
+  act: ActId,
+  layout: ScreenLayout,
+  fade: FadePhase,
+  settle_t: f64,
+}

@@ -1,0 +1,51 @@
+// Shared world coordinates and timing marks for Act 1 (`truck-arrival`).
+// World frame: +x east, +y up, +z north (meters). House front faces south (-z).
+
+import xmas_stage { World };
+
+const HOUSE_FRONT_Z: f64 = 2.50;
+const DOOR_HINGE_X: f64 = 0.18;
+const DOOR_WIDTH: f64 = 0.96;
+const DOOR_HEIGHT: f64 = 2.05;
+const DOOR_CENTER_X: f64 = DOOR_HINGE_X - DOOR_WIDTH * 0.5;
+const DOOR_CLEAR_ANGLE: f64 = 0.72;
+const DOOR_OPEN_TARGET: f64 = 1.38;
+
+const SILL_POS: Point3<World> = Point3<World> { x: -1.90, y: 1.18, z: HOUSE_FRONT_Z - 0.26 };
+const CAT_LAND_PT: Point3<World> = Point3<World> { x: -2.65, y: 0.0, z: HOUSE_FRONT_Z - 0.95 };
+
+const DRIVEWAY_X: f64 = 3.20;
+const STREET_Z: f64 = -7.20;
+const TRUCK_START_X: f64 = -6.80;
+const TRUCK_TURN_X: f64 = 0.20;
+const TRUCK_PARK_Z: f64 = 0.60;
+const TRUCK_BED_FLOOR: f64 = 0.80;
+const TRUCK_TAILGATE_OFF: f64 = -2.20;
+const TRUCK_CAB_DOOR_OFF_X: f64 = -0.95;
+const TRUCK_CAB_DOOR_OFF_Z: f64 = 0.60;
+
+const TAILGATE_STAND: Point3<World> = Point3<World> {
+  x: DRIVEWAY_X - 0.56,
+  y: 0.0,
+  z: TRUCK_PARK_Z + TRUCK_TAILGATE_OFF - 0.42,
+};
+const LAWN_DROP_PT: Point3<World> = Point3<World> { x: 1.05, y: 0.0, z: -3.20 };
+const HUSBAND_SIGH_PT: Point3<World> = Point3<World> { x: 0.68, y: 0.0, z: -3.48 };
+
+// Positioned on the latch side outside the 0.96m inward door sweep radius, within arm reach of knob.
+const WIFE_INDOOR_PT: Point3<World> = Point3<World> { x: DOOR_HINGE_X - DOOR_WIDTH - 0.14, y: 0.0, z: HOUSE_FRONT_Z + 0.52 };
+const WIFE_PORCH_PT: Point3<World> = Point3<World> { x: DOOR_CENTER_X - 0.05, y: 0.0, z: HOUSE_FRONT_Z - 0.68 };
+const WIFE_KITCHEN_PT: Point3<World> = Point3<World> { x: -1.80, y: 0.0, z: HOUSE_FRONT_Z + 2.40 };
+
+// Positioned behind the 0.96m inward door sweep radius so the door never intersects Dog.
+const DOG_ARCH_PT: Point3<World> = Point3<World> { x: DOOR_CENTER_X, y: 0.0, z: HOUSE_FRONT_Z + 1.15 };
+const DOG_LAWN_PT: Point3<World> = Point3<World> { x: -0.35, y: 0.0, z: -2.05 };
+
+const CAM1_EYE: Point3<World> = Point3<World> { x: -4.60, y: 3.90, z: -11.40 };
+
+const WIFE_REACT_SECS: f64 = 0.45;
+const UNLOAD_SECS: f64 = 2.60;
+const DRAG_LAWN_SECS: f64 = 2.20;
+const SIGH_SECS: f64 = 1.60;
+const SETTLE_HOLD_SECS: f64 = 0.85;
+const FADE_OUT_SECS: f64 = 0.75;

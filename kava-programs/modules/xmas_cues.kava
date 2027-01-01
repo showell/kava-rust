@@ -1,0 +1,71 @@
+// Public story events and double-buffered pure-Kava CueBus (zero enum indexing).
+// Every tick k, all sibling state machines read `prev_ev` (frame k-1) and append
+// new public occurrences to `next_ev` (frame k); `swap_tick_events` commits them
+// at the end of tick k and records distinct occurrences in `act_log`.
+
+enum StoryEvent {
+  // Act 1: truck-arrival
+  TruckTurningIn,
+  TruckStopped,
+  FrontDoorFlicked,
+  FrontDoorCleared,
+  FrontDoorShut,
+  DogOut,
+  CatLandedOffSill,
+  TreeOffTruck,
+  TreeDropped,
+  HusbandSighed,
+  // Acts 2-5 (ready for full movie composition)
+  TreeThroughArch,
+  BowUndone,
+  OrnamentHung(i64),
+  SplitKitchen,
+  OvenTimerBuzzed,
+  WifeCalled,
+  HusbandReachedKitchen,
+  OvenOpenedBare,
+  HusbandCaughtSelf,
+  CatLandedOnFloor,
+  MittsOffered,
+  MittsOn,
+  CatPounce,
+  ActDone,
+}
+
+function emit_ev(next_ev: StoryEvent[], ev: StoryEvent): void {
+  next_ev.push(ev);
+}
+
+function fired(prev_ev: StoryEvent[], want: StoryEvent): i64 {
+  for (const i: i64 of range(0, prev_ev.length)) {
+    if (prev_ev[i] == want) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+function occurred(act_log: StoryEvent[], want: StoryEvent): i64 {
+  for (const i: i64 of range(0, act_log.length)) {
+    if (act_log[i] == want) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+function swap_tick_events(
+  prev_ev: StoryEvent[],
+  next_ev: StoryEvent[],
+  act_log: StoryEvent[]
+): void {
+  prev_ev.clear();
+  for (const i: i64 of range(0, next_ev.length)) {
+    const ev: StoryEvent = next_ev[i];
+    prev_ev.push(ev);
+    if (occurred(act_log, ev) == 0) {
+      act_log.push(ev);
+    }
+  }
+  next_ev.clear();
+}

@@ -1,0 +1,490 @@
+// Pure fractal state machines for the 4 cast actors in Act 1 (`truck-arrival`):
+//   Husband, Wife, Dog, Cat.
+// Reaction latencies live inside each actor's own goal phase (no global timer tables);
+// physical state (`door.angle`, `dog.walker.pos`) is observed directly.
+
+import xmas_math { clamp, lerp, smooth };
+import xmas_stage { World };
+import xmas_cues { StoryEvent, emit_ev, fired };
+import xmas_actor_core {
+  Walker, Gait, GazeTarget, FaceExpr, FaceState,
+  heading_toward, step_walker, place_walker, turn_toward, look_at,
+};
+import xmas_props_types { TruckState, DoorState, TreeState };
+import xmas_actors_types {
+  HusbandState, HusbandGoal, WifeState, WifeGoal,
+  DogState, DogGoal, DogPosture, CatState, CatGoal,
+};
+import xmas_act1_marks as mk;
+
+const _HUMAN_GAIT: Gait = Gait {
+  max_speed: 1.55,
+  accel: 3.2,
+  decel: 4.5,
+  yaw_rate: 4.2,
+  yaw_accel: 12.0,
+};
+
+const _DOG_GAIT: Gait = Gait {
+  max_speed: 2.85,
+  accel: 6.5,
+  decel: 7.5,
+  yaw_rate: 6.0,
+  yaw_accel: 18.0,
+};
+
+function _calm_face(): FaceState {
+  return FaceState {
+    head_yaw: 0.0,
+    head_pitch: 0.0,
+    gaze: GazeTarget.Straight,
+    expr: FaceExpr.Calm,
+  };
+}
+
+function _cab_seat_pos(truck: TruckState): Point3<World> {
+  return Point3<World> {
+    x: truck.pos.x - cos(truck.heading) * 0.35 + sin(truck.heading) * 0.55,
+    y: 0.0,
+    z: truck.pos.z + sin(truck.heading) * 0.35 + cos(truck.heading) * 0.55,
+  };
+}
+
+function initial_husband(truck: TruckState): HusbandState {
+  return HusbandState {
+    walker: Walker {
+      pos: _cab_seat_pos(truck),
+      heading: truck.heading,
+      speed: 0.0,
+      yaw_rate: 0.0,
+      odometer: 0.0,
+    },
+    face: _calm_face(),
+    goal: HusbandGoal.Driving,
+    lean: 0.0,
+    hip_y: 0.96,
+  };
+}
+
+function initial_wife(): WifeState {
+  return WifeState {
+    walker: Walker {
+      pos: mk.WIFE_INDOOR_PT,
+      heading: PI,
+      speed: 0.0,
+      yaw_rate: 0.0,
+      odometer: 0.0,
+    },
+    face: _calm_face(),
+    goal: WifeGoal.ByFrontDoor,
+    lean: 0.0,
+    hip_y: 0.90,
+  };
+}
+
+function initial_dog(): DogState {
+  return DogState {
+    walker: Walker {
+      pos: mk.DOG_ARCH_PT,
+      heading: PI,
+      speed: 0.0,
+      yaw_rate: 0.0,
+      odometer: 0.0,
+    },
+    face: _calm_face(),
+    posture: DogPosture.Move,
+    goal: DogGoal.AtArch,
+    bend: 0.0,
+    wag: 0.35,
+  };
+}
+
+function initial_cat(): CatState {
+  return CatState {
+    walker: Walker {
+      pos: mk.SILL_POS,
+      heading: PI * 0.85,
+      speed: 0.0,
+      yaw_rate: 0.0,
+      odometer: 0.0,
+    },
+    face: FaceState {
+      head_yaw: 0.0,
+      head_pitch: 0.0,
+      gaze: GazeTarget.Straight,
+      expr: FaceExpr.Coy,
+    },
+    goal: CatGoal.OnSillWatching,
+    crouch: 0.4,
+    tail_curl: 0.5,
+    ears_pricked: 0,
+  };
+}
+
+function step_husband(
+  h: HusbandState,
+  truck: TruckState,
+  dog: DogState,
+  dt: f64,
+  prev_ev: StoryEvent[],
+  next_ev: StoryEvent[]
+): HusbandState {
+  const cab_exit_pt: Point3<World> = Point3<World> {
+    x: mk.DRIVEWAY_X + mk.TRUCK_CAB_DOOR_OFF_X - 0.35,
+    y: 0.0,
+    z: mk.TRUCK_PARK_Z + mk.TRUCK_CAB_DOOR_OFF_Z,
+  };
+  match (h.goal) {
+    HusbandGoal.Driving => {
+      const seat: Point3<World> = _cab_seat_pos(truck);
+      const next_g: HusbandGoal = fired(prev_ev, StoryEvent.TruckStopped) == 1
+        ? HusbandGoal.ExitingCab(0.0)
+        : HusbandGoal.Driving;
+      return HusbandState {
+        ...h,
+        walker: place_walker(h.walker, seat, truck.heading, 0.0, 0.0),
+        goal: next_g,
+      };
+    }
+    HusbandGoal.ExitingCab(u) => {
+      const nu: f64 = u + dt;
+      const s: f64 = smooth(clamp(nu / 1.1, 0.0, 1.0));
+      const seat0: Point3<World> = Point3<World> {
+        x: mk.DRIVEWAY_X - 0.35,
+        y: 0.0,
+        z: mk.TRUCK_PARK_Z + mk.TRUCK_CAB_DOOR_OFF_Z,
+      };
+      const pos: Point3<World> = Point3<World> {
+        x: lerp(seat0.x, cab_exit_pt.x, s),
+        y: 0.0,
+        z: lerp(seat0.z, cab_exit_pt.z, s),
+      };
+      return HusbandState {
+        ...h,
+        walker: place_walker(h.walker, pos, lerp(0.0, -PI * 0.85, s), 0.85, 0.85 * dt),
+        goal: nu >= 1.1 ? HusbandGoal.WalkingToTailgate : HusbandGoal.ExitingCab(nu),
+      };
+    }
+    HusbandGoal.WalkingToTailgate => {
+      const dist: f64 = hypot(mk.TAILGATE_STAND.x - h.walker.pos.x, mk.TAILGATE_STAND.z - h.walker.pos.z);
+      const want_h: f64 = heading_toward(h.walker.pos, mk.TAILGATE_STAND, PI);
+      const want_v: f64 = dist < 0.7 ? max(0.35, dist * 1.4) : 1.45;
+      const nw: Walker = step_walker(h.walker, want_v, want_h, _HUMAN_GAIT, dt);
+      if (dist < 0.16) {
+        return HusbandState {
+          ...h,
+          walker: place_walker(nw, mk.TAILGATE_STAND, 0.85, 0.0, 0.0),
+          goal: HusbandGoal.UnloadingTree(0.0),
+        };
+      }
+      return HusbandState { ...h, walker: nw };
+    }
+    HusbandGoal.UnloadingTree(u) => {
+      const nu: f64 = u + dt;
+      const k: f64 = clamp(nu / mk.UNLOAD_SECS, 0.0, 1.0);
+      const s: f64 = smooth(k);
+      const stand_end: Point3<World> = Point3<World> {
+        x: mk.TAILGATE_STAND.x - 0.10,
+        y: 0.0,
+        z: mk.TAILGATE_STAND.z - 0.92,
+      };
+      const pos: Point3<World> = Point3<World> {
+        x: lerp(mk.TAILGATE_STAND.x, stand_end.x, s),
+        y: 0.0,
+        z: lerp(mk.TAILGATE_STAND.z, stand_end.z, s),
+      };
+      if (nu >= mk.UNLOAD_SECS) {
+        emit_ev(next_ev, StoryEvent.TreeOffTruck);
+        return HusbandState {
+          ...h,
+          walker: place_walker(h.walker, stand_end, 0.35, 0.75, 0.0),
+          lean: 0.18,
+          hip_y: 0.90,
+          goal: HusbandGoal.DraggingToLawn(0.0),
+        };
+      }
+      return HusbandState {
+        ...h,
+        walker: place_walker(h.walker, pos, lerp(0.85, 0.35, s), 0.70, 0.70 * dt),
+        lean: 0.30 * sin(PI * k) + 0.18,
+        hip_y: 0.96 - 0.08 * sin(PI * k),
+        goal: HusbandGoal.UnloadingTree(nu),
+      };
+    }
+    HusbandGoal.DraggingToLawn(u) => {
+      const nu: f64 = u + dt;
+      const k: f64 = smooth(clamp(nu / mk.DRAG_LAWN_SECS, 0.0, 1.0));
+      const p0: Point3<World> = Point3<World> { x: mk.TAILGATE_STAND.x - 0.10, y: 0.0, z: mk.TAILGATE_STAND.z - 0.92 };
+      const pos: Point3<World> = Point3<World> {
+        x: lerp(p0.x, mk.HUSBAND_SIGH_PT.x, k),
+        y: 0.0,
+        z: lerp(p0.z, mk.HUSBAND_SIGH_PT.z, k),
+      };
+      if (nu >= mk.DRAG_LAWN_SECS) {
+        emit_ev(next_ev, StoryEvent.TreeDropped);
+        const sigh_h: f64 = heading_toward(mk.HUSBAND_SIGH_PT, dog.walker.pos, -0.4);
+        return HusbandState {
+          ...h,
+          walker: place_walker(h.walker, mk.HUSBAND_SIGH_PT, sigh_h, 0.0, 0.0),
+          face: FaceState {
+            head_yaw: 0.0,
+            head_pitch: -0.15,
+            gaze: GazeTarget.AtPoint(dog.walker.pos),
+            expr: FaceExpr.Sighing,
+          },
+          lean: 0.04,
+          hip_y: 0.96,
+          goal: HusbandGoal.Sighing(0.0),
+        };
+      }
+      return HusbandState {
+        ...h,
+        walker: place_walker(h.walker, pos, lerp(0.35, -0.42, k), 0.90, 0.90 * dt),
+        lean: 0.22 * (1.0 - 0.5 * k),
+        hip_y: 0.91 + 0.05 * k,
+        goal: HusbandGoal.DraggingToLawn(nu),
+      };
+    }
+    HusbandGoal.Sighing(u) => {
+      const nu: f64 = u + dt;
+      if (nu >= mk.SIGH_SECS) {
+        emit_ev(next_ev, StoryEvent.HusbandSighed);
+        return HusbandState { ...h, lean: 0.0, goal: HusbandGoal.Done };
+      }
+      return HusbandState {
+        ...h,
+        lean: 0.07 * sin(PI * clamp(nu / mk.SIGH_SECS, 0.0, 1.0)),
+        goal: HusbandGoal.Sighing(nu),
+      };
+    }
+    HusbandGoal.Done => {
+      return h;
+    }
+  }
+}
+
+function step_wife(
+  w: WifeState,
+  dt: f64,
+  prev_ev: StoryEvent[],
+  next_ev: StoryEvent[]
+): WifeState {
+  match (w.goal) {
+    WifeGoal.ByFrontDoor => {
+      if (fired(prev_ev, StoryEvent.TruckStopped) == 1) {
+        return WifeState { ...w, goal: WifeGoal.ReactingToTruck(0.0) };
+      }
+      return w;
+    }
+    WifeGoal.ReactingToTruck(u) => {
+      const nu: f64 = u + dt;
+      if (nu >= mk.WIFE_REACT_SECS) {
+        emit_ev(next_ev, StoryEvent.FrontDoorFlicked);
+        return WifeState { ...w, goal: WifeGoal.FlickingDoor(0.0) };
+      }
+      return WifeState { ...w, goal: WifeGoal.ReactingToTruck(nu) };
+    }
+    WifeGoal.FlickingDoor(u) => {
+      const nu: f64 = u + dt;
+      if (nu >= 0.85) {
+        return WifeState { ...w, goal: WifeGoal.SteppingOutLook(0.0) };
+      }
+      return WifeState { ...w, lean: 0.14 * sin(PI * clamp(nu / 0.85, 0.0, 1.0)), goal: WifeGoal.FlickingDoor(nu) };
+    }
+    WifeGoal.SteppingOutLook(u) => {
+      const nu: f64 = u + dt;
+      const k: f64 = clamp(nu / 2.2, 0.0, 1.0);
+      const out_k: f64 = k < 0.35 ? smooth(k / 0.35) : (k < 0.72 ? 1.0 : smooth((1.0 - k) / 0.28));
+      const walk_spd: f64 = (k < 0.35 or k >= 0.72) ? 0.95 : 0.0;
+      const pos: Point3<World> = Point3<World> {
+        x: lerp(mk.WIFE_INDOOR_PT.x, mk.WIFE_PORCH_PT.x, out_k),
+        y: 0.0,
+        z: lerp(mk.WIFE_INDOOR_PT.z, mk.WIFE_PORCH_PT.z, out_k),
+      };
+      if (nu >= 2.2) {
+        emit_ev(next_ev, StoryEvent.FrontDoorShut);
+        return WifeState {
+          ...w,
+          walker: place_walker(w.walker, mk.WIFE_INDOOR_PT, PI, 0.0, 0.0),
+          lean: 0.0,
+          goal: WifeGoal.ClosingDoor(0.0),
+        };
+      }
+      return WifeState {
+        ...w,
+        walker: place_walker(w.walker, pos, lerp(PI, PI - 0.55, out_k), walk_spd, walk_spd * dt),
+        lean: 0.08 * out_k,
+        goal: WifeGoal.SteppingOutLook(nu),
+      };
+    }
+    WifeGoal.ClosingDoor(u) => {
+      const nu: f64 = u + dt;
+      if (nu >= 0.9) {
+        return WifeState { ...w, goal: WifeGoal.WalkingToKitchen };
+      }
+      return WifeState { ...w, goal: WifeGoal.ClosingDoor(nu) };
+    }
+    WifeGoal.WalkingToKitchen => {
+      const dist: f64 = hypot(mk.WIFE_KITCHEN_PT.x - w.walker.pos.x, mk.WIFE_KITCHEN_PT.z - w.walker.pos.z);
+      if (dist < 0.2) {
+        return WifeState { ...w, walker: Walker { ...w.walker, speed: 0.0 }, goal: WifeGoal.Done };
+      }
+      const want_h: f64 = heading_toward(w.walker.pos, mk.WIFE_KITCHEN_PT, 0.0);
+      const nw: Walker = step_walker(w.walker, 1.25, want_h, _HUMAN_GAIT, dt);
+      return WifeState { ...w, walker: nw };
+    }
+    WifeGoal.Done => {
+      return w;
+    }
+  }
+}
+
+function step_dog(
+  d: DogState,
+  door: DoorState,
+  husband: HusbandState,
+  tree: TreeState,
+  dt: f64,
+  prev_ev: StoryEvent[],
+  next_ev: StoryEvent[]
+): DogState {
+  match (d.goal) {
+    DogGoal.AtArch => {
+      // Dog reacts directly to the physical front door opening right in front of him!
+      if (door.angle >= mk.DOOR_CLEAR_ANGLE) {
+        emit_ev(next_ev, StoryEvent.DogOut);
+        return DogState { ...d, wag: 0.95, goal: DogGoal.DartingOut };
+      }
+      return d;
+    }
+    DogGoal.DartingOut => {
+      const porch_out: Point3<World> = Point3<World> { x: mk.DOOR_CENTER_X - 0.12, y: 0.0, z: mk.HOUSE_FRONT_Z - 1.15 };
+      const dist: f64 = hypot(porch_out.x - d.walker.pos.x, porch_out.z - d.walker.pos.z);
+      const want_h: f64 = heading_toward(d.walker.pos, porch_out, PI);
+      const nw: Walker = step_walker(d.walker, 2.5, want_h, _DOG_GAIT, dt);
+      if (dist < 0.25) {
+        return DogState { ...d, walker: nw, goal: DogGoal.TrottingToLawn };
+      }
+      return DogState { ...d, walker: nw, bend: 0.12 };
+    }
+    DogGoal.TrottingToLawn => {
+      const dist: f64 = hypot(mk.DOG_LAWN_PT.x - d.walker.pos.x, mk.DOG_LAWN_PT.z - d.walker.pos.z);
+      const want_h: f64 = heading_toward(d.walker.pos, mk.DOG_LAWN_PT, PI);
+      const want_v: f64 = dist < 0.8 ? max(0.4, dist * 2.0) : 2.35;
+      const nw: Walker = step_walker(d.walker, want_v, want_h, _DOG_GAIT, dt);
+      if (dist < 0.18) {
+        const face_h: f64 = heading_toward(mk.DOG_LAWN_PT, husband.walker.pos, PI * 0.5);
+        return DogState {
+          ...d,
+          walker: Walker { ...nw, pos: mk.DOG_LAWN_PT, heading: face_h, speed: 0.0, yaw_rate: 0.0 },
+          posture: DogPosture.Lying(0.1, 0.45),
+          bend: 0.0,
+          wag: 0.55,
+          goal: DogGoal.LyingWatch,
+        };
+      }
+      return DogState { ...d, walker: nw, bend: 0.18 };
+    }
+    DogGoal.LyingWatch => {
+      const next_down: f64 = match (d.posture) {
+        DogPosture.Lying(down, rise) => min(1.0, down + 2.4 * dt),
+        DogPosture.Move => 1.0,
+        DogPosture.Sit => 1.0,
+      };
+      const turned: Walker = turn_toward(d.walker, husband.walker.pos, 2.5, dt);
+      if (fired(prev_ev, StoryEvent.TreeOffTruck) == 1) {
+        return DogState {
+          ...d,
+          walker: turned,
+          posture: DogPosture.Move,
+          wag: 0.90,
+          goal: DogGoal.StandingAttention,
+        };
+      }
+      return DogState {
+        ...d,
+        walker: turned,
+        face: look_at(d.face, husband.walker.pos),
+        posture: DogPosture.Lying(next_down, 0.50),
+      };
+    }
+    DogGoal.StandingAttention => {
+      const turned: Walker = turn_toward(d.walker, husband.walker.pos, 3.2, dt);
+      if (fired(prev_ev, StoryEvent.TreeDropped) == 1) {
+        return DogState {
+          ...d,
+          walker: turned,
+          face: look_at(d.face, tree.pos),
+          goal: DogGoal.WatchingTreeDrop,
+        };
+      }
+      return DogState {
+        ...d,
+        walker: turned,
+        face: look_at(d.face, husband.walker.pos),
+      };
+    }
+    DogGoal.WatchingTreeDrop => {
+      return DogState {
+        ...d,
+        walker: turn_toward(d.walker, tree.pos, 3.0, dt),
+        face: look_at(d.face, tree.pos),
+        wag: 0.40,
+      };
+    }
+    DogGoal.Done => {
+      return d;
+    }
+  }
+}
+
+function step_cat(
+  c: CatState,
+  dog: DogState,
+  dt: f64,
+  next_ev: StoryEvent[]
+): CatState {
+  match (c.goal) {
+    CatGoal.OnSillWatching => {
+      // Cat notices dog once dog is ~1m (3 ft) outside the front door!
+      if (dog.walker.pos.z < mk.HOUSE_FRONT_Z - 0.95) {
+        return CatState { ...c, ears_pricked: 1, crouch: 0.65, goal: CatGoal.NoticingDog(0.0) };
+      }
+      return c;
+    }
+    CatGoal.NoticingDog(u) => {
+      const nu: f64 = u + dt;
+      if (nu >= 0.45) {
+        return CatState { ...c, goal: CatGoal.LeapingOffSill(0.0) };
+      }
+      return CatState { ...c, goal: CatGoal.NoticingDog(nu) };
+    }
+    CatGoal.LeapingOffSill(u) => {
+      const nu: f64 = u + dt;
+      const k: f64 = clamp(nu / 0.55, 0.0, 1.0);
+      const arc_y: f64 = lerp(mk.SILL_POS.y, 0.0, k) + 0.36 * sin(PI * k);
+      const pos: Point3<World> = Point3<World> {
+        x: lerp(mk.SILL_POS.x, mk.CAT_LAND_PT.x, k),
+        y: arc_y,
+        z: lerp(mk.SILL_POS.z, mk.CAT_LAND_PT.z, k),
+      };
+      if (nu >= 0.55) {
+        emit_ev(next_ev, StoryEvent.CatLandedOffSill);
+        return CatState {
+          ...c,
+          walker: place_walker(c.walker, mk.CAT_LAND_PT, PI * 0.72, 0.0, 0.0),
+          crouch: 0.25,
+          goal: CatGoal.InsideDone,
+        };
+      }
+      return CatState {
+        ...c,
+        walker: place_walker(c.walker, pos, lerp(PI * 0.85, -PI * 0.65, k), 0.0, 0.0),
+        goal: CatGoal.LeapingOffSill(nu),
+      };
+    }
+    CatGoal.InsideDone => {
+      return c;
+    }
+  }
+}

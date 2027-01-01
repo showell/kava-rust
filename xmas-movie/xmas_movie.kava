@@ -1,0 +1,129 @@
+// Xmas Movie (`xmas_movie.kava`) — compiled-Wasm WebGL2 (`K3D1`) fractal story simulation.
+// Vertical Slice: Act 1 (`truck-arrival`) — pure immutable values, ZERO `mut`, ZERO
+// single-element state hacks, ONE top-level `WorldState` record, ONE append-only `_HISTORY`.
+//
+// Boot emits `K3D1` header + `STATIC_BEGIN`..`STATIC_END` outdoor cottage set + Frame 0.
+// Each `step(dt)` advances every prop, actor, and crew state machine purely, verifies the
+// Director's cross-actor `ensure` invariants, appends the new `WorldState` to `_HISTORY`,
+// and streams exactly ONE dynamic `K3D1` frame (camera + dynamic actors/props + fade).
+
+import kava_mesh as gl;
+import xmas_cues { StoryEvent, swap_tick_events };
+import xmas_world_types { WorldState };
+import xmas_props_types { TruckState, DoorState, TreeState };
+import xmas_actors_types { HusbandState, WifeState, DogState, CatState };
+import xmas_crew_types { CameraState, EditorState, ActId };
+import xmas_act1_props as props;
+import xmas_act1_actors as actors;
+import xmas_act1_crew as crew;
+import xmas_act1_sets as sets;
+import xmas_act1_render as ren;
+
+const _SKY_WINTER: gl.Color3 = gl.rgb(184, 206, 228);
+const _BLACK: gl.Color3 = gl.rgb(12, 14, 18);
+const _ZERO_U8: u8 = 0;
+const _MAX_ACT1_FRAMES: i64 = 265;
+
+function _initial_world(): WorldState {
+  const truck0: TruckState = props.initial_truck();
+  return WorldState {
+    frame: 0,
+    time: 0.0,
+    truck: truck0,
+    tree: props.initial_tree(truck0),
+    door: props.initial_front_door(),
+    husband: actors.initial_husband(truck0),
+    wife: actors.initial_wife(),
+    dog: actors.initial_dog(),
+    cat: actors.initial_cat(),
+    cam: crew.initial_camera(),
+    editor: crew.initial_editor(),
+  };
+}
+
+// Single append-only timeline of immutable WorldState snapshots + double-buffered CueBus.
+const _HISTORY: WorldState[] = [_initial_world()];
+const _PREV_EV: StoryEvent[] = [];
+const _NEXT_EV: StoryEvent[] = [];
+const _ACT_LOG: StoryEvent[] = [];
+
+function _step_world(w: WorldState, dt: f64): WorldState {
+  if (w.editor.act == ActId.MovieDone) {
+    return WorldState { ...w, frame: w.frame + 1, time: w.time + dt };
+  }
+
+  // Every entity reads previous-frame world + `_PREV_EV`, emits to `_NEXT_EV`, returns a fresh value.
+  const next_truck: TruckState = props.step_truck(w.truck, w.husband, dt, _NEXT_EV);
+  const next_door: DoorState = props.step_door(w.door, dt, _PREV_EV, _NEXT_EV);
+  const next_husband: HusbandState = actors.step_husband(w.husband, w.truck, w.dog, dt, _PREV_EV, _NEXT_EV);
+  const next_wife: WifeState = actors.step_wife(w.wife, dt, _PREV_EV, _NEXT_EV);
+  const next_dog: DogState = actors.step_dog(w.dog, w.door, w.husband, w.tree, dt, _PREV_EV, _NEXT_EV);
+  const next_cat: CatState = actors.step_cat(w.cat, w.dog, dt, _NEXT_EV);
+  const next_tree: TreeState = props.step_tree(w.tree, next_truck, next_husband);
+  const next_cam: CameraState = crew.step_camera(w.cam, next_truck, next_husband, next_dog, next_tree, dt, _PREV_EV);
+  const next_ed: EditorState = crew.step_editor(w.editor, next_husband, dt, _NEXT_EV);
+
+  swap_tick_events(_PREV_EV, _NEXT_EV, _ACT_LOG);
+  crew.verify_act1_invariants(next_dog, next_door, next_tree, next_cam, _ACT_LOG);
+
+  return WorldState {
+    frame: w.frame + 1,
+    time: w.time + dt,
+    truck: next_truck,
+    tree: next_tree,
+    door: next_door,
+    husband: next_husband,
+    wife: next_wife,
+    dog: next_dog,
+    cat: next_cat,
+    cam: next_cam,
+    editor: next_ed,
+  };
+}
+
+function _emit_dynamic_frame(w: WorldState): void {
+  gl.emit_bg(_SKY_WINTER);
+  gl.emit_viewport(0.0, 0.0, 1.0, 1.0);
+  gl.emit_camera(w.cam.pos, crew.camera_target(w.cam), crew.camera_focal(w.cam), 200.0, 200.0);
+
+  ren.emit_moving_truck(w.truck, w.time);
+  ren.emit_front_door(w.door);
+  ren.emit_tree_world(w.tree);
+  ren.emit_husband_world(w.husband, w.tree);
+  ren.emit_wife_world(w.wife, w.door);
+  ren.emit_dog_3d(w.dog, w.time);
+  ren.emit_cat_3d(w.cat, w.time);
+
+  const fade_a: u8 = crew.fade_alpha_u8(w.editor);
+  if (fade_a != _ZERO_U8) {
+    gl.emit_fade(_BLACK, fade_a);
+  }
+  gl.emit_frame_end(66.7);
+}
+
+export function frame_count(): i64 {
+  return _HISTORY.length;
+}
+
+export function total_frames(): i64 {
+  return _MAX_ACT1_FRAMES;
+}
+
+export function is_done(): i64 {
+  const cur: WorldState = _HISTORY[_HISTORY.length - 1];
+  return cur.editor.act == ActId.MovieDone ? 1 : 0;
+}
+
+export function step(dt: f64): void {
+  const cur: WorldState = _HISTORY[_HISTORY.length - 1];
+  const next: WorldState = _step_world(cur, dt);
+  _HISTORY.push(next);
+  _emit_dynamic_frame(next);
+}
+
+// Boot: emit K3D1 stream header + retained static cottage set + Frame 0.
+gl.emit_header();
+gl.emit_static_begin();
+sets.emit_act1_static_set();
+gl.emit_static_end();
+_emit_dynamic_frame(_HISTORY[0]);

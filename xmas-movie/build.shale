@@ -1,0 +1,72 @@
+-- budget: steps=20000000 arena_bytes=268435456 programs=50
+-- xmas-movie/build.shale: compiles xmas-movie/xmas_movie.kava directly to standalone
+-- WebAssembly (`xmas_movie.wasm`), assembles target/xmas-movie-site/ reusing
+-- browser-playground's shared WebGL2 K3D1 decoder/renderer/loader, embeds read-only
+-- Kava module sources for browsing, and verifies every frame under Node.js.
+
+const SITE = "target/xmas-movie-site"
+const RUST_ENV = {
+  CARGO_HOME = real("cargo:"),
+  RUSTUP_HOME = real("rustup:"),
+}
+const RUSTUP = real("cargo:bin/rustup")
+
+const build_cli = must(run(
+  {RUSTUP, "run", "stable", "cargo", "build", "--offline", "-p", "kava-cli", "--release"},
+  {timeout_ms = 120000, tail = 40, env = RUST_ENV}
+))
+const cli_bin = "target/release/kava-rust"
+print("ok cargo build kava-cli release (" .. build_cli.ms .. " ms)")
+
+if exists(SITE) then remove_tree(SITE) end
+mkdir(SITE)
+
+const wasm_out = SITE .. "/xmas_movie.wasm"
+const compiled = must(run(
+  {cli_bin, "--module-dir", "kava-programs/modules", "wasm", "xmas-movie/xmas_movie.kava", wasm_out},
+  {timeout_ms = 60000, tail = 40, want = "xmas-movie: compile xmas_movie.kava to standalone Wasm"}
+))
+print("ok kava-rust wasm xmas_movie.kava (" .. compiled.ms .. " ms, " .. #read(wasm_out) .. " bytes)")
+
+for f in {"index.html", "movie.js"} do
+  copy("xmas-movie/" .. f, SITE .. "/" .. f)
+end
+for f in {"loader.mjs", "k3d_decoder.mjs", "webgl_renderer.mjs"} do
+  copy("browser-playground/" .. f, SITE .. "/" .. f)
+end
+
+const SOURCE_LIST = {
+  { label = "xmas_movie.kava", role = "Top-level simulation & K3D1 boot/step", path = "xmas-movie/xmas_movie.kava" },
+  { label = "xmas_world_types.kava", role = "Top-level fractal WorldState record", path = "kava-programs/modules/xmas_world_types.kava" },
+  { label = "xmas_cues.kava", role = "StoryEvent enum & double-buffered CueBus", path = "kava-programs/modules/xmas_cues.kava" },
+  { label = "xmas_actor_core.kava", role = "Shared Walker kinematics & FaceState", path = "kava-programs/modules/xmas_actor_core.kava" },
+  { label = "xmas_props_types.kava", role = "TruckState, TreeState, DoorState", path = "kava-programs/modules/xmas_props_types.kava" },
+  { label = "xmas_actors_types.kava", role = "Husband, Wife, Dog, Cat state records", path = "kava-programs/modules/xmas_actors_types.kava" },
+  { label = "xmas_crew_types.kava", role = "CameraState & EditorState", path = "kava-programs/modules/xmas_crew_types.kava" },
+  { label = "xmas_act1_marks.kava", role = "Act 1 world marks & timing constants", path = "kava-programs/modules/xmas_act1_marks.kava" },
+  { label = "xmas_act1_props.kava", role = "Pure Truck, FrontDoor, Tree transitions", path = "kava-programs/modules/xmas_act1_props.kava" },
+  { label = "xmas_act1_actors.kava", role = "Pure Husband, Wife, Dog, Cat transitions", path = "kava-programs/modules/xmas_act1_actors.kava" },
+  { label = "xmas_act1_crew.kava", role = "Pure Camera tripod, Editor fade, invariants", path = "kava-programs/modules/xmas_act1_crew.kava" },
+  { label = "xmas_act1_sets.kava", role = "Static outdoor cottage set (STATIC_BEGIN..END)", path = "kava-programs/modules/xmas_act1_sets.kava" },
+  { label = "xmas_act1_render.kava", role = "Dynamic 3D truck, door, tree, cast emitters", path = "kava-programs/modules/xmas_act1_render.kava" },
+  { label = "xmas_robot_mesh.kava", role = "Shared 3D robot body/limb emitter", path = "kava-programs/modules/xmas_robot_mesh.kava" },
+  { label = "kava_mesh.kava", role = "Pure-Kava K3D1 v1.1 binary protocol", path = "kava-programs/modules/kava_mesh.kava" },
+}
+
+local entries = {}
+for item in SOURCE_LIST do
+  push(
+    entries,
+    "  { label: " .. json_write(item.label)
+      .. ", role: " .. json_write(item.role)
+      .. ", source: " .. json_write(read(item.path)) .. " },"
+  )
+end
+create(SITE .. "/sources.js", "export const SOURCES = [\n" .. join(entries, "\n") .. "\n];\n")
+
+const verify = must(run(
+  {"node", real("xmas-movie/verify_under_node.mjs"), real(SITE)},
+  {timeout_ms = 60000, whole = 65536, want = "xmas-movie: verify compiled Wasm static layer and all Act 1 frames under Node.js"}
+))
+print(trim(verify.out))
+print("ok assembled " .. SITE .. "/")

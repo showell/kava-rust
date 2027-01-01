@@ -1,0 +1,22 @@
+// Top-level fractal `WorldState` record composing all Props, Actors, and Crew.
+// Each entity owns its own small value record (3..23 scalar leaves); `WorldState`
+// composes them (~128 leaves <= 256 limit) so the entire simulation runs as a single
+// pure transition `step_world(w: WorldState, ...): WorldState` on one `_HISTORY: WorldState[]`.
+
+import xmas_props_types { TruckState, TreeState, DoorState };
+import xmas_actors_types { HusbandState, WifeState, DogState, CatState };
+import xmas_crew_types { CameraState, EditorState };
+
+record WorldState {
+  frame: i64,
+  time: f64,
+  truck: TruckState,
+  tree: TreeState,
+  door: DoorState,
+  husband: HusbandState,
+  wife: WifeState,
+  dog: DogState,
+  cat: CatState,
+  cam: CameraState,
+  editor: EditorState,
+}

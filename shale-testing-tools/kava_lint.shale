@@ -106,6 +106,7 @@ function collect_paths()
       if not exists(stem .. ".refused") then push(ps, p) end
     end
     for p in glob("browser-playground/demos/xmas_*.kava") do push(ps, p) end
+    for p in glob("xmas-movie/*.kava") do push(ps, p) end
     sort(ps)
     return ps
   end
@@ -120,6 +121,9 @@ function collect_paths()
     end
   end
   for p in glob("browser-playground/demos/*.kava") do
+    push(ps, p)
+  end
+  for p in glob("xmas-movie/*.kava") do
     push(ps, p)
   end
   sort(ps)

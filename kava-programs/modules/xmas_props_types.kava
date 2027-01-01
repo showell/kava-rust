@@ -1,0 +1,49 @@
+// Minimal movable state records for Act 1 props (`Truck`, `Tree`, `FrontDoor`).
+// Fixed architectural dimensions & static solids live in `const` specs, not state.
+
+import xmas_stage { World };
+
+enum TruckPhase {
+  Approaching,
+  TurningIn,
+  Parked,
+}
+
+record TruckState {
+  phase: TruckPhase,
+  pos: Point3<World>,
+  heading: f64,
+  speed: f64,
+  wheel_spin: f64,
+  cab_door_angle: f64,
+  engine_on: i64,
+}
+
+enum TreeForm {
+  Netted,
+  Bagged,
+  Unwrapping(f64),
+  Fluffed(f64),
+  Decorated(i64),
+}
+
+record TreeState {
+  form: TreeForm,
+  pos: Point3<World>,
+  heading: f64,
+  pitch: f64,
+  bow_tossed: i64,
+}
+
+enum DoorPhase {
+  Closed,
+  Opening,
+  Coasting,
+  Closing,
+}
+
+record DoorState {
+  phase: DoorPhase,
+  angle: f64,
+  angular_vel: f64,
+}

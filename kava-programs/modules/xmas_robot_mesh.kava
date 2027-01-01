@@ -74,7 +74,7 @@ function _emit_foot_and_shadow(
   shadow_col: gl.Color3
 ): void {
   const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
-  const g: Point3<World> = Point3<World> { x: foot.x, y: 0.004, z: foot.z };
+  const g: Point3<World> = Point3<World> { x: foot.x, y: 0.015, z: foot.z };
   gl.emit_quad(
     g - fwd * foot_half - rgt * 0.042,
     g + fwd * foot_half - rgt * 0.042,

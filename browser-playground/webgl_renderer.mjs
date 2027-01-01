@@ -1,9 +1,11 @@
 // Thin WebGL2 hardware Z-buffer + 4x MSAA monitor for `K3D1` World-space 3D frames.
 // Consumes frames decoded by `k3d_decoder.mjs`:
-//  - Opaque & translucent meshes in tight 28-byte/vertex layout (6 x f32 + 4 x u8 RGBA)
+//  - Retained static World-space GPU VBOs (`STATIC_BEGIN`..`STATIC_END`) + dynamic meshes
+//  - Multi-viewport scissor passes (`VIEWPORT`) for split-screen and growing insets
 //  - Perspective-scaled inverted-hull silhouette outlines along smooth vertex normals
 //  - Crisp screen-space quad 3D box crease lines with per-edge logical pixel width
 //  - Depth-tested soft volumetric 3D billboards sorted far-to-near per active orbit camera
+//  - Full-canvas fade overlay (`FADE`) for smooth transitions between acts
 
 import { VERTEX_STRIDE } from "./k3d_decoder.mjs";
 
@@ -17,6 +19,7 @@ uniform vec3 u_right;
 uniform vec3 u_up;
 uniform vec3 u_fwd;
 uniform vec3 u_proj;
+uniform float u_aspect;
 uniform vec2 u_viewport;
 uniform float u_dpr;
 uniform float u_z_bias;
@@ -30,8 +33,8 @@ vec4 project_world(vec3 p) {
   float cx = u_proj.y;
   float cy = u_proj.z;
   float near = 0.1;
-  float far  = 40.0;
-  float clip_x = (rx * focal + z * (cx - 200.0)) / 200.0;
+  float far  = 80.0;
+  float clip_x = (rx * focal + z * (cx - 200.0)) / (200.0 * u_aspect);
   float clip_y = (uy * focal + z * (200.0 - cy)) / 200.0;
   float clip_z = (z * (far + near) - 2.0 * near * far) / (far - near) + u_z_bias * z;
   return vec4(clip_x, clip_y, clip_z, z);
@@ -69,6 +72,7 @@ uniform vec3 u_right;
 uniform vec3 u_up;
 uniform vec3 u_fwd;
 uniform vec3 u_proj;
+uniform float u_aspect;
 out vec2 v_uv;
 out vec4 v_col;
 void main() {
@@ -81,8 +85,8 @@ void main() {
   float cx = u_proj.y;
   float cy = u_proj.z;
   float near = 0.1;
-  float far  = 40.0;
-  float clip_x = (rx * focal + z * (cx - 200.0)) / 200.0;
+  float far  = 80.0;
+  float clip_x = (rx * focal + z * (cx - 200.0)) / (200.0 * u_aspect);
   float clip_y = (uy * focal + z * (200.0 - cy)) / 200.0;
   float clip_z = (z * (far + near) - 2.0 * near * far) / (far - near);
   gl_Position = vec4(clip_x, clip_y, clip_z, z);
@@ -98,7 +102,6 @@ out vec4 out_col;
 void main() {
   float r = length(v_uv);
   if (r >= 1.0) discard;
-  // Soft billowing storybook cloud disc with subtle top-lit volume shading
   float soft = 1.0 - smoothstep(0.42, 1.0, r);
   vec3 cloud = v_col.rgb * mix(vec3(0.90, 0.93, 0.97), vec3(1.0, 1.0, 1.0), 0.5 + 0.5 * v_uv.y);
   out_col = vec4(cloud, v_col.a * soft);
@@ -114,6 +117,7 @@ uniform vec3 u_right;
 uniform vec3 u_up;
 uniform vec3 u_fwd;
 uniform vec3 u_proj; // (focal, cx, cy) on 400x400 logical canvas
+uniform float u_aspect; // viewport width / height (1.0 for square)
 uniform float u_extrude; // >0 for inverted-hull outline pass
 uniform float u_z_bias;
 out vec3 v_world;
@@ -134,8 +138,8 @@ void main() {
   float cx = u_proj.y;
   float cy = u_proj.z;
   float near = 0.1;
-  float far  = 40.0;
-  float clip_x = (rx * focal + z * (cx - 200.0)) / 200.0;
+  float far  = 80.0;
+  float clip_x = (rx * focal + z * (cx - 200.0)) / (200.0 * u_aspect);
   float clip_y = (uy * focal + z * (200.0 - cy)) / 200.0;
   float clip_z = (z * (far + near) - 2.0 * near * far) / (far - near) + u_z_bias * z;
   gl_Position = vec4(clip_x, clip_y, clip_z, z);
@@ -188,6 +192,21 @@ void main() {
   }
 }`;
 
+const FADE_VS = `#version 300 es
+precision highp float;
+void main() {
+  vec2 p = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);
+  gl_Position = vec4(p, 0.0, 1.0);
+}`;
+
+const FADE_FS = `#version 300 es
+precision highp float;
+uniform vec4 u_fade_col;
+out vec4 out_col;
+void main() {
+  out_col = u_fade_col;
+}`;
+
 function cross3(a, b) {
   return [
     a[1] * b[2] - a[2] * b[1],
@@ -232,12 +251,14 @@ export function createWebGLRenderer(canvas) {
   const prog = linkProg(MAIN_VS, MAIN_FS);
   const lineProg = linkProg(LINE_VS, LINE_FS);
   const puffProg = linkProg(PUFF_VS, PUFF_FS);
+  const fadeProg = linkProg(FADE_VS, FADE_FS);
 
   const uEye = gl.getUniformLocation(prog, "u_eye");
   const uRight = gl.getUniformLocation(prog, "u_right");
   const uUp = gl.getUniformLocation(prog, "u_up");
   const uFwd = gl.getUniformLocation(prog, "u_fwd");
   const uProj = gl.getUniformLocation(prog, "u_proj");
+  const uAspect = gl.getUniformLocation(prog, "u_aspect");
   const uExtrude = gl.getUniformLocation(prog, "u_extrude");
   const uZBias = gl.getUniformLocation(prog, "u_z_bias");
   const uMode = gl.getUniformLocation(prog, "u_mode");
@@ -248,6 +269,7 @@ export function createWebGLRenderer(canvas) {
   const luUp = gl.getUniformLocation(lineProg, "u_up");
   const luFwd = gl.getUniformLocation(lineProg, "u_fwd");
   const luProj = gl.getUniformLocation(lineProg, "u_proj");
+  const luAspect = gl.getUniformLocation(lineProg, "u_aspect");
   const luViewport = gl.getUniformLocation(lineProg, "u_viewport");
   const luDpr = gl.getUniformLocation(lineProg, "u_dpr");
   const luZBias = gl.getUniformLocation(lineProg, "u_z_bias");
@@ -257,44 +279,84 @@ export function createWebGLRenderer(canvas) {
   const puUp = gl.getUniformLocation(puffProg, "u_up");
   const puFwd = gl.getUniformLocation(puffProg, "u_fwd");
   const puProj = gl.getUniformLocation(puffProg, "u_proj");
+  const puAspect = gl.getUniformLocation(puffProg, "u_aspect");
 
-  // VAO 1: 28-byte-per-vertex mesh stream (6 x f32 + 4 x u8 normalized RGBA)
-  const meshVao = gl.createVertexArray();
-  const meshVbo = gl.createBuffer();
-  gl.bindVertexArray(meshVao);
-  gl.bindBuffer(gl.ARRAY_BUFFER, meshVbo);
-  gl.enableVertexAttribArray(0);
-  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, VERTEX_STRIDE, 0);
-  gl.enableVertexAttribArray(1);
-  gl.vertexAttribPointer(1, 3, gl.FLOAT, false, VERTEX_STRIDE, 12);
-  gl.enableVertexAttribArray(2);
-  gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, true, VERTEX_STRIDE, 24);
+  const fuFadeCol = gl.getUniformLocation(fadeProg, "u_fade_col");
 
-  // VAO 2: 40-byte-per-vertex FX stream (creases & soft billboards, 10 x f32)
-  const fxVao = gl.createVertexArray();
-  const fxVbo = gl.createBuffer();
-  gl.bindVertexArray(fxVao);
-  gl.bindBuffer(gl.ARRAY_BUFFER, fxVbo);
-  gl.enableVertexAttribArray(0);
-  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 40, 0);
-  gl.enableVertexAttribArray(1);
-  gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 40, 12);
-  gl.enableVertexAttribArray(2);
-  gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 40, 24);
+  function makeMeshVao() {
+    const vao = gl.createVertexArray();
+    const vbo = gl.createBuffer();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, VERTEX_STRIDE, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, VERTEX_STRIDE, 12);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, true, VERTEX_STRIDE, 24);
+    return { vao, vbo };
+  }
+
+  function makeFxVao() {
+    const vao = gl.createVertexArray();
+    const vbo = gl.createBuffer();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 40, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 40, 12);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 40, 24);
+    return { vao, vbo };
+  }
+
+  const dynMesh = makeMeshVao();
+  const dynFx = makeFxVao();
+  const staticOpaque = makeMeshVao();
+  const staticOutlined = makeMeshVao();
+  const staticCrease = makeFxVao();
+  const fadeVao = gl.createVertexArray();
+
+  let cachedStaticLayer = null;
+  let cachedStaticOpaqueVerts = 0;
+  let cachedStaticOutlinedVerts = 0;
+  let cachedStaticCreaseVerts = 0;
+
+  function syncStaticLayer(layer) {
+    if (!layer) {
+      cachedStaticLayer = null;
+      cachedStaticOpaqueVerts = 0;
+      cachedStaticOutlinedVerts = 0;
+      cachedStaticCreaseVerts = 0;
+      return;
+    }
+    if (layer === cachedStaticLayer) return;
+    cachedStaticLayer = layer;
+    cachedStaticOpaqueVerts = layer.opaqueVerts;
+    cachedStaticOutlinedVerts = layer.outlinedVerts;
+    cachedStaticCreaseVerts = layer.creaseVerts;
+    if (layer.opaqueVerts > 0) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, staticOpaque.vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, layer.opaque, gl.STATIC_DRAW);
+    }
+    if (layer.outlinedVerts > 0) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, staticOutlined.vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, layer.outlined, gl.STATIC_DRAW);
+    }
+    if (layer.creaseVerts > 0) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, staticCrease.vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, layer.creases, gl.STATIC_DRAW);
+    }
+  }
 
   gl.enable(gl.DEPTH_TEST);
   gl.depthFunc(gl.LESS);
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
-  function renderFrame(frame, opts = {}) {
-    const {
-      orbitYaw = 0,
-      orbitPitch = 0,
-      showOutlines = true,
-      showCreases = true,
-      shadeMode = 0,
-    } = opts;
-    const { cam, bg, opaque, opaqueVerts, outlined, outlinedVerts, trans, transVerts, creases, creaseVerts, puffs } = frame;
+  function renderPass(pass, vpPx, opts) {
+    const { orbitYaw, orbitPitch, showOutlines, showCreases, shadeMode } = opts;
+    const { cam, bg, opaque, opaqueVerts, outlined, outlinedVerts, trans, transVerts, creases, creaseVerts, puffs } = pass;
 
     const dx = cam.eye[0] - cam.target[0];
     const dy = cam.eye[1] - cam.target[1];
@@ -313,61 +375,83 @@ export function createWebGLRenderer(canvas) {
     const right = norm3(cross3([0, 1, 0], fwd));
     const up = cross3(fwd, right);
 
-    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.viewport(vpPx[0], vpPx[1], vpPx[2], vpPx[3]);
+    gl.scissor(vpPx[0], vpPx[1], vpPx[2], vpPx[3]);
     gl.clearColor(bg[0], bg[1], bg[2], 1.0);
     gl.depthMask(true);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
+    const aspect = vpPx[2] / Math.max(1, vpPx[3]);
     gl.useProgram(prog);
-    gl.bindVertexArray(meshVao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, meshVbo);
     gl.uniform3fv(uEye, eye);
     gl.uniform3fv(uRight, right);
     gl.uniform3fv(uUp, up);
     gl.uniform3fv(uFwd, fwd);
     gl.uniform3f(uProj, cam.focal, cam.cx, cam.cy);
+    gl.uniform1f(uAspect, aspect);
     gl.uniform3f(uInkCol, 0.16, 0.21, 0.28);
 
-    // 1. Opaque shaded pass
+    // 1. Opaque shaded pass (retained static + dynamic)
     gl.disable(gl.BLEND);
     gl.disable(gl.CULL_FACE);
     gl.depthMask(true);
     gl.uniform1f(uExtrude, 0.0);
     gl.uniform1f(uZBias, 0.0);
     gl.uniform1i(uMode, shadeMode);
+    if (cachedStaticOpaqueVerts > 0) {
+      gl.bindVertexArray(staticOpaque.vao);
+      gl.drawArrays(gl.TRIANGLES, 0, cachedStaticOpaqueVerts);
+    }
     if (opaqueVerts > 0) {
+      gl.bindVertexArray(dynMesh.vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, dynMesh.vbo);
       gl.bufferData(gl.ARRAY_BUFFER, opaque, gl.STREAM_DRAW);
       gl.drawArrays(gl.TRIANGLES, 0, opaqueVerts);
     }
 
     // 2. Inverted-hull silhouette outlines
-    if (showOutlines && outlinedVerts > 0) {
+    if (showOutlines && (cachedStaticOutlinedVerts > 0 || outlinedVerts > 0)) {
       gl.enable(gl.CULL_FACE);
       gl.cullFace(gl.FRONT);
       gl.uniform1f(uExtrude, 0.0028);
       gl.uniform1f(uZBias, 0.0);
       gl.uniform1i(uMode, 3);
-      gl.bufferData(gl.ARRAY_BUFFER, outlined, gl.STREAM_DRAW);
-      gl.drawArrays(gl.TRIANGLES, 0, outlinedVerts);
+      if (cachedStaticOutlinedVerts > 0) {
+        gl.bindVertexArray(staticOutlined.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, cachedStaticOutlinedVerts);
+      }
+      if (outlinedVerts > 0) {
+        gl.bindVertexArray(dynMesh.vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, dynMesh.vbo);
+        gl.bufferData(gl.ARRAY_BUFFER, outlined, gl.STREAM_DRAW);
+        gl.drawArrays(gl.TRIANGLES, 0, outlinedVerts);
+      }
       gl.disable(gl.CULL_FACE);
     }
 
     // 3. Crisp screen-space quad 3D box crease edges
-    if (showCreases && creaseVerts > 0) {
+    if (showCreases && (cachedStaticCreaseVerts > 0 || creaseVerts > 0)) {
       const dpr = canvas.clientWidth > 0 ? canvas.width / canvas.clientWidth : 1.0;
       gl.useProgram(lineProg);
-      gl.bindVertexArray(fxVao);
-      gl.bindBuffer(gl.ARRAY_BUFFER, fxVbo);
       gl.uniform3fv(luEye, eye);
       gl.uniform3fv(luRight, right);
       gl.uniform3fv(luUp, up);
       gl.uniform3fv(luFwd, fwd);
       gl.uniform3f(luProj, cam.focal, cam.cx, cam.cy);
-      gl.uniform2f(luViewport, canvas.width, canvas.height);
+      gl.uniform1f(luAspect, aspect);
+      gl.uniform2f(luViewport, vpPx[2], vpPx[3]);
       gl.uniform1f(luDpr, dpr);
       gl.uniform1f(luZBias, -0.0010);
-      gl.bufferData(gl.ARRAY_BUFFER, creases, gl.STREAM_DRAW);
-      gl.drawArrays(gl.TRIANGLES, 0, creaseVerts);
+      if (cachedStaticCreaseVerts > 0) {
+        gl.bindVertexArray(staticCrease.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, cachedStaticCreaseVerts);
+      }
+      if (creaseVerts > 0) {
+        gl.bindVertexArray(dynFx.vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, dynFx.vbo);
+        gl.bufferData(gl.ARRAY_BUFFER, creases, gl.STREAM_DRAW);
+        gl.drawArrays(gl.TRIANGLES, 0, creaseVerts);
+      }
     }
 
     // 4. Depth-tested soft volumetric billboards (sorted far-to-near for active orbit camera)
@@ -393,13 +477,14 @@ export function createWebGLRenderer(canvas) {
       gl.depthMask(false);
       gl.disable(gl.CULL_FACE);
       gl.useProgram(puffProg);
-      gl.bindVertexArray(fxVao);
-      gl.bindBuffer(gl.ARRAY_BUFFER, fxVbo);
+      gl.bindVertexArray(dynFx.vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, dynFx.vbo);
       gl.uniform3fv(puEye, eye);
       gl.uniform3fv(puRight, right);
       gl.uniform3fv(puUp, up);
       gl.uniform3fv(puFwd, fwd);
       gl.uniform3f(puProj, cam.focal, cam.cx, cam.cy);
+      gl.uniform1f(puAspect, aspect);
       gl.bufferData(gl.ARRAY_BUFFER, data, gl.STREAM_DRAW);
       gl.drawArrays(gl.TRIANGLES, 0, sorted.length * 6);
       gl.depthMask(true);
@@ -409,8 +494,8 @@ export function createWebGLRenderer(canvas) {
     // 5. Any remaining translucent triangle meshes
     if (transVerts > 0) {
       gl.useProgram(prog);
-      gl.bindVertexArray(meshVao);
-      gl.bindBuffer(gl.ARRAY_BUFFER, meshVbo);
+      gl.bindVertexArray(dynMesh.vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, dynMesh.vbo);
       gl.enable(gl.BLEND);
       gl.depthMask(false);
       gl.enable(gl.CULL_FACE);
@@ -420,9 +505,47 @@ export function createWebGLRenderer(canvas) {
       gl.uniform1i(uMode, 4);
       gl.bufferData(gl.ARRAY_BUFFER, trans, gl.STREAM_DRAW);
       gl.drawArrays(gl.TRIANGLES, 0, transVerts);
-      gl.disable(gl.CULL_FACE);
       gl.depthMask(true);
+      gl.disable(gl.CULL_FACE);
       gl.disable(gl.BLEND);
+    }
+  }
+
+  function renderFrame(frame, opts = {}) {
+    const merged = {
+      orbitYaw: opts.orbitYaw ?? 0,
+      orbitPitch: opts.orbitPitch ?? 0,
+      showOutlines: opts.showOutlines ?? true,
+      showCreases: opts.showCreases ?? true,
+      shadeMode: opts.shadeMode ?? 0,
+    };
+    syncStaticLayer(frame.staticLayer ?? null);
+    const passes = frame.passes && frame.passes.length > 0 ? frame.passes : [frame];
+    const cw = canvas.width;
+    const ch = canvas.height;
+
+    gl.enable(gl.SCISSOR_TEST);
+    for (const pass of passes) {
+      const vp = pass.viewport ?? [0, 0, 1, 1];
+      const x0 = Math.round(vp[0] * cw);
+      const x1 = Math.round((vp[0] + vp[2]) * cw);
+      const y1 = Math.round(ch - vp[1] * ch);
+      const y0 = Math.round(ch - (vp[1] + vp[3]) * ch);
+      renderPass(pass, [x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0)], merged);
+    }
+    gl.disable(gl.SCISSOR_TEST);
+
+    // 6. Optional full-canvas fade overlay (transitions between acts)
+    if (frame.fade && frame.fade[3] > 0.001) {
+      gl.viewport(0, 0, cw, ch);
+      gl.disable(gl.DEPTH_TEST);
+      gl.enable(gl.BLEND);
+      gl.useProgram(fadeProg);
+      gl.bindVertexArray(fadeVao);
+      gl.uniform4fv(fuFadeCol, frame.fade);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.disable(gl.BLEND);
+      gl.enable(gl.DEPTH_TEST);
     }
   }
 

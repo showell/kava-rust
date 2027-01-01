@@ -1,0 +1,232 @@
+// Pure fractal state machines for Act 1 Crew (`Cameraman` eased tripod + `VideoEditor`
+// settle/fade) and the Director's cross-actor `ensure` invariant verifier.
+
+import xmas_math { clamp, lerp };
+import xmas_stage { World, lerp_pt3 };
+import xmas_cues { StoryEvent, emit_ev, fired, occurred };
+import xmas_actor_core { wrap_rad, approach_val };
+import xmas_props_types { TruckState, DoorState, TreeState };
+import xmas_actors_types { HusbandState, HusbandGoal, DogState };
+import xmas_crew_types {
+  CameraState, CameraRigMode, ShotGoal,
+  EditorState, ActId, ScreenLayout, FadePhase,
+};
+import xmas_act1_marks as mk;
+
+const _YAW_MAX: f64 = 0.55;
+const _YAW_ACCEL: f64 = 1.40;
+const _TILT_MAX: f64 = 0.35;
+const _TILT_ACCEL: f64 = 1.00;
+const _FOV_MAX: f64 = 18.0;
+const _FOV_ACCEL: f64 = 32.0;
+
+function _eased_err(err: f64, rate: f64, max_rate: f64, accel: f64, dt: f64): f64 {
+  const dist: f64 = abs(err);
+  const brake: f64 = sqrt(2.0 * accel * dist);
+  const want_mag: f64 = min(max_rate, brake);
+  const want_rate: f64 = err >= 0.0 ? want_mag : -want_mag;
+  return approach_val(rate, want_rate, accel * dt);
+}
+
+function _eased_axis(cur: f64, rate: f64, want: f64, max_rate: f64, accel: f64, dt: f64): f64 {
+  return _eased_err(want - cur, rate, max_rate, accel, dt);
+}
+
+function _eased_angle(cur: f64, rate: f64, want: f64, max_rate: f64, accel: f64, dt: f64): f64 {
+  return _eased_err(wrap_rad(want - cur), rate, max_rate, accel, dt);
+}
+
+function _next_shot(cur: ShotGoal, prev_ev: StoryEvent[]): ShotGoal {
+  if (fired(prev_ev, StoryEvent.TreeDropped) == 1) {
+    return ShotGoal.Act1LawnDrop;
+  }
+  if (fired(prev_ev, StoryEvent.TreeOffTruck) == 1) {
+    return ShotGoal.Act1TreeUnload;
+  }
+  if (fired(prev_ev, StoryEvent.DogOut) == 1) {
+    return ShotGoal.Act1DoorAndDog;
+  }
+  if (fired(prev_ev, StoryEvent.TruckTurningIn) == 1) {
+    return ShotGoal.Act1Arrival;
+  }
+  return cur;
+}
+
+function initial_camera(): CameraState {
+  const focus0: Point3<World> = Point3<World> { x: -0.25, y: 1.40, z: 0.40 };
+  const dx: f64 = focus0.x - mk.CAM1_EYE.x;
+  const dy: f64 = focus0.y - mk.CAM1_EYE.y;
+  const dz: f64 = focus0.z - mk.CAM1_EYE.z;
+  return CameraState {
+    pos: mk.CAM1_EYE,
+    yaw: atan2(dx, dz),
+    tilt: atan2(dy, hypot(dx, dz)),
+    fov: 46.0,
+    yaw_rate: 0.0,
+    tilt_rate: 0.0,
+    fov_rate: 0.0,
+    aspect: 1.0,
+    mode: CameraRigMode.TripodOutdoors,
+    shot: ShotGoal.WideHouse,
+    focus: focus0,
+  };
+}
+
+function initial_editor(): EditorState {
+  return EditorState {
+    act: ActId.Act1TruckArrival,
+    layout: ScreenLayout.Full,
+    fade: FadePhase.FadingIn(0.45),
+    settle_t: 0.0,
+  };
+}
+
+function step_camera(
+  cam: CameraState,
+  truck: TruckState,
+  husband: HusbandState,
+  dog: DogState,
+  tree: TreeState,
+  dt: f64,
+  prev_ev: StoryEvent[]
+): CameraState {
+  const next_shot: ShotGoal = _next_shot(cam.shot, prev_ev);
+
+  const want_focus: Point3<World> = match (next_shot) {
+    ShotGoal.WideHouse => Point3<World> { x: -0.20, y: 1.40, z: 0.40 },
+    ShotGoal.Act1Arrival => lerp_pt3(
+      Point3<World> { x: 0.40, y: 1.30, z: 0.80 },
+      Point3<World> { x: truck.pos.x, y: 1.20, z: truck.pos.z },
+      0.35
+    ),
+    ShotGoal.Act1DoorAndDog => lerp_pt3(
+      Point3<World> { x: 0.30, y: 1.20, z: 0.20 },
+      Point3<World> { x: dog.walker.pos.x, y: 0.65, z: dog.walker.pos.z },
+      0.30
+    ),
+    ShotGoal.Act1TreeUnload => lerp_pt3(
+      Point3<World> { x: husband.walker.pos.x, y: 0.95, z: husband.walker.pos.z },
+      Point3<World> { x: dog.walker.pos.x, y: 0.60, z: dog.walker.pos.z },
+      0.35
+    ),
+    ShotGoal.Act1LawnDrop => lerp_pt3(
+      Point3<World> { x: tree.pos.x, y: 0.65, z: tree.pos.z },
+      Point3<World> { x: dog.walker.pos.x, y: 0.55, z: dog.walker.pos.z },
+      0.42
+    ),
+  };
+
+  const want_fov: f64 = match (next_shot) {
+    ShotGoal.WideHouse => 46.0,
+    ShotGoal.Act1Arrival => 39.0,
+    ShotGoal.Act1DoorAndDog => 35.0,
+    ShotGoal.Act1TreeUnload => 30.0,
+    ShotGoal.Act1LawnDrop => 26.0,
+  };
+
+  const smooth_focus: Point3<World> = lerp_pt3(cam.focus, want_focus, clamp(dt * 1.8, 0.0, 1.0));
+  const dx: f64 = smooth_focus.x - cam.pos.x;
+  const dy: f64 = smooth_focus.y - cam.pos.y;
+  const dz: f64 = smooth_focus.z - cam.pos.z;
+  const want_yaw: f64 = atan2(dx, dz);
+  const want_tilt: f64 = atan2(dy, hypot(dx, dz));
+
+  const next_yr: f64 = _eased_angle(cam.yaw, cam.yaw_rate, want_yaw, _YAW_MAX, _YAW_ACCEL, dt);
+  const next_tr: f64 = _eased_axis(cam.tilt, cam.tilt_rate, want_tilt, _TILT_MAX, _TILT_ACCEL, dt);
+  const next_fr: f64 = _eased_axis(cam.fov, cam.fov_rate, want_fov, _FOV_MAX, _FOV_ACCEL, dt);
+
+  return CameraState {
+    ...cam,
+    yaw: wrap_rad(cam.yaw + next_yr * dt),
+    tilt: clamp(cam.tilt + next_tr * dt, -0.75, 0.45),
+    fov: clamp(cam.fov + next_fr * dt, 18.0, 62.0),
+    yaw_rate: next_yr,
+    tilt_rate: next_tr,
+    fov_rate: next_fr,
+    shot: next_shot,
+    focus: smooth_focus,
+  };
+}
+
+function step_editor(
+  ed: EditorState,
+  husband: HusbandState,
+  dt: f64,
+  next_ev: StoryEvent[]
+): EditorState {
+  const next_fade: FadePhase = match (ed.fade) {
+    FadePhase.FadingIn(rem) => (rem - dt <= 0.0) ? FadePhase.Clear : FadePhase.FadingIn(rem - dt),
+    FadePhase.FadingOut(el) => FadePhase.FadingOut(min(mk.FADE_OUT_SECS, el + dt)),
+    FadePhase.Clear => FadePhase.Clear,
+  };
+
+  const settled: i64 = match (husband.goal) {
+    HusbandGoal.Done => 1,
+    HusbandGoal.Driving => 0,
+    HusbandGoal.ExitingCab(u) => 0,
+    HusbandGoal.WalkingToTailgate => 0,
+    HusbandGoal.UnloadingTree(u) => 0,
+    HusbandGoal.DraggingToLawn(u) => 0,
+    HusbandGoal.Sighing(u) => 0,
+  };
+  if (settled == 1) {
+    const next_st: f64 = ed.settle_t + dt;
+    if (next_st >= mk.SETTLE_HOLD_SECS) {
+      const f_out: FadePhase = match (next_fade) {
+        FadePhase.FadingOut(el) => FadePhase.FadingOut(el),
+        FadePhase.Clear => FadePhase.FadingOut(0.0),
+        FadePhase.FadingIn(rem) => FadePhase.FadingOut(0.0),
+      };
+      const done_now: i64 = match (f_out) {
+        FadePhase.FadingOut(el) => el >= mk.FADE_OUT_SECS ? 1 : 0,
+        FadePhase.Clear => 0,
+        FadePhase.FadingIn(rem) => 0,
+      };
+      if (done_now == 1) {
+        emit_ev(next_ev, StoryEvent.ActDone);
+        return EditorState { ...ed, act: ActId.MovieDone, fade: f_out, settle_t: next_st };
+      }
+      return EditorState { ...ed, fade: f_out, settle_t: next_st };
+    }
+    return EditorState { ...ed, fade: next_fade, settle_t: next_st };
+  }
+  return EditorState { ...ed, fade: next_fade };
+}
+
+function camera_focal(cam: CameraState): f64 {
+  const half_rad: f64 = (cam.fov * 0.5) * (PI / 180.0);
+  return 200.0 / tan(half_rad);
+}
+
+function camera_target(cam: CameraState): Point3<World> {
+  const cp: f64 = cos(cam.tilt);
+  const fwd: Vec3<World> = Vec3<World> {
+    x: sin(cam.yaw) * cp,
+    y: sin(cam.tilt),
+    z: cos(cam.yaw) * cp,
+  };
+  return cam.pos + fwd * 8.0;
+}
+
+function fade_alpha_u8(ed: EditorState): u8 {
+  const a: f64 = match (ed.fade) {
+    FadePhase.Clear => 0.0,
+    FadePhase.FadingIn(rem) => clamp(rem / 0.45, 0.0, 1.0),
+    FadePhase.FadingOut(el) => clamp(el / mk.FADE_OUT_SECS, 0.0, 1.0),
+  };
+  return round_to_u8(lerp(0.0, 255.0, a));
+}
+
+// Director's cross-actor invariants verified on EVERY frame!
+function verify_act1_invariants(
+  dog: DogState,
+  door: DoorState,
+  tree: TreeState,
+  cam: CameraState,
+  act_log: StoryEvent[]
+): void {
+  ensure not (dog.walker.pos.z < mk.HOUSE_FRONT_Z - 0.15 and door.angle < mk.DOOR_CLEAR_ANGLE and occurred(act_log, StoryEvent.FrontDoorShut) == 0)
+    else "dog crossed doorway before front door cleared";
+  ensure tree.pos.y >= 0.18 else "tree sank below snowy ground";
+  ensure cam.fov >= 18.0 and cam.fov <= 62.0 else "camera fov out of physical lens bounds";
+}

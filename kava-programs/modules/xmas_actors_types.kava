@@ -1,0 +1,81 @@
+// Minimal persistent state records for the 4 cast actors (`Husband`, `Wife`, `Dog`, `Cat`).
+// 3D limb IK, torso/head frames, and meshes are derived purely each frame from these records.
+
+import xmas_actor_core { Walker, FaceState };
+
+enum HusbandGoal {
+  Driving,
+  ExitingCab(f64),
+  WalkingToTailgate,
+  UnloadingTree(f64),
+  DraggingToLawn(f64),
+  Sighing(f64),
+  Done,
+}
+
+record HusbandState {
+  walker: Walker,
+  face: FaceState,
+  goal: HusbandGoal,
+  lean: f64,
+  hip_y: f64,
+}
+
+enum WifeGoal {
+  ByFrontDoor,
+  ReactingToTruck(f64),
+  FlickingDoor(f64),
+  SteppingOutLook(f64),
+  ClosingDoor(f64),
+  WalkingToKitchen,
+  Done,
+}
+
+record WifeState {
+  walker: Walker,
+  face: FaceState,
+  goal: WifeGoal,
+  lean: f64,
+  hip_y: f64,
+}
+
+enum DogPosture {
+  Move,
+  Sit,
+  Lying(f64, f64),
+}
+
+enum DogGoal {
+  AtArch,
+  DartingOut,
+  TrottingToLawn,
+  LyingWatch,
+  StandingAttention,
+  WatchingTreeDrop,
+  Done,
+}
+
+record DogState {
+  walker: Walker,
+  face: FaceState,
+  posture: DogPosture,
+  goal: DogGoal,
+  bend: f64,
+  wag: f64,
+}
+
+enum CatGoal {
+  OnSillWatching,
+  NoticingDog(f64),
+  LeapingOffSill(f64),
+  InsideDone,
+}
+
+record CatState {
+  walker: Walker,
+  face: FaceState,
+  goal: CatGoal,
+  crouch: f64,
+  tail_curl: f64,
+  ears_pricked: i64,
+}

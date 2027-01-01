@@ -3,12 +3,16 @@
 //   - Mesh vertices: 28 bytes/vertex (6 x f32 pos+normal, 4 x u8 normalized RGBA)
 //   - Crease quads:  40 bytes/vertex (6 x f32 pos+other, 3 x f32 rgb, 1 x f32 signed width_px)
 //   - Puffs:         lightweight objects sorted far-to-near per active orbit camera
+//   - Retained static layer (`STATIC_BEGIN`..`STATIC_END`), multi-viewport passes (`VIEWPORT`),
+//     and full-screen fade overlays (`FADE`).
 
 export const VERTEX_STRIDE = 28; // 6*4 + 4*1 bytes
 const DEFAULT_CREASE_PX = 1.45;
 
 const TAG_CAMERA = 0x01;
 const TAG_BG = 0x02;
+const TAG_VIEWPORT = 0x03;
+const TAG_FADE = 0x04;
 const TAG_TRI_FLAT = 0x10;
 const TAG_TRI_FLAT_OUT = 0x11;
 const TAG_TRI_SMOOTH = 0x12;
@@ -19,6 +23,8 @@ const TAG_QUAD_SMOOTH = 0x16;
 const TAG_QUAD_SMOOTH_OUT = 0x17;
 const TAG_CREASE = 0x20;
 const TAG_PUFF = 0x30;
+const TAG_STATIC_BEGIN = 0x40;
+const TAG_STATIC_END = 0x41;
 const TAG_FRAME_END = 0x7f;
 
 export function isK3D1(bytes) {
@@ -146,10 +152,60 @@ class CreaseBuf {
   }
 }
 
+function newPassAcc(viewport, cam, bg) {
+  return {
+    viewport,
+    cam,
+    bg,
+    opaque: new MeshBuf(1024),
+    outlined: new MeshBuf(512),
+    trans: new MeshBuf(32),
+    creases: new CreaseBuf(160),
+    puffs: [],
+    hasExplicitViewport: false,
+  };
+}
+
+function passHasContent(acc) {
+  return (
+    acc.opaque.verts > 0 ||
+    acc.outlined.verts > 0 ||
+    acc.trans.verts > 0 ||
+    acc.creases.len > 0 ||
+    acc.puffs.length > 0
+  );
+}
+
+function sealPass(acc) {
+  const op = acc.opaque.finish();
+  const ol = acc.outlined.finish();
+  const tr = acc.trans.finish();
+  const cr = acc.creases.finish();
+  return {
+    viewport: acc.viewport,
+    cam: acc.cam,
+    bg: acc.bg,
+    opaque: op.bytes,
+    opaqueVerts: op.verts,
+    outlined: ol.bytes,
+    outlinedVerts: ol.verts,
+    trans: tr.bytes,
+    transVerts: tr.verts,
+    creases: cr,
+    creaseVerts: cr.length / 10,
+    puffs: acc.puffs,
+    triCount: (op.verts + tr.verts) / 3,
+    lineCount: cr.length / 60,
+  };
+}
+
+let nextGlobalStaticId = 1;
+
 export function createK3D1State() {
   return {
     cam: { eye: [-2.65, 1.65, -2.55], target: [-0.18, 0.92, -0.42], focal: 355, cx: 200, cy: 212 },
     bg: [243 / 255, 234 / 255, 219 / 255],
+    staticLayer: null,
   };
 }
 
@@ -160,11 +216,11 @@ export function parseK3D1Records(bytes, startOffset, state) {
   const frames = [];
   let cam = state.cam;
   let bg = state.bg;
-  let opaque = new MeshBuf(1024);
-  let outlined = new MeshBuf(512);
-  let trans = new MeshBuf(32);
-  let creases = new CreaseBuf(160);
-  let puffs = [];
+  let passes = [];
+  let cur = newPassAcc([0, 0, 1, 1], cam, bg);
+  let fade = null;
+  let inStatic = false;
+  let staticAcc = null;
 
   let pos = startOffset;
   const need = (n, tag) => {
@@ -175,7 +231,61 @@ export function parseK3D1Records(bytes, startOffset, state) {
 
   while (pos < end) {
     const tag = bytes[pos++];
-    if (tag === TAG_CAMERA) {
+    const target = inStatic ? staticAcc : cur;
+    if (tag === TAG_STATIC_BEGIN) {
+      if (inStatic) {
+        throw new Error(`K3D1: nested STATIC_BEGIN at byte ${pos - 1}`);
+      }
+      inStatic = true;
+      staticAcc = newPassAcc([0, 0, 1, 1], cam, bg);
+    } else if (tag === TAG_STATIC_END) {
+      if (!inStatic) {
+        throw new Error(`K3D1: STATIC_END without STATIC_BEGIN at byte ${pos - 1}`);
+      }
+      const sealed = sealPass(staticAcc);
+      state.staticLayer = {
+        id: nextGlobalStaticId++,
+        opaque: sealed.opaque,
+        opaqueVerts: sealed.opaqueVerts,
+        outlined: sealed.outlined,
+        outlinedVerts: sealed.outlinedVerts,
+        creases: sealed.creases,
+        creaseVerts: sealed.creaseVerts,
+        triCount: sealed.opaqueVerts / 3,
+        lineCount: sealed.lineCount,
+      };
+      inStatic = false;
+      staticAcc = null;
+    } else if (tag === TAG_VIEWPORT) {
+      if (inStatic) {
+        throw new Error(`K3D1: VIEWPORT not allowed inside STATIC block at byte ${pos - 1}`);
+      }
+      need(16, tag);
+      const vp = [
+        dv.getFloat32(pos, true),
+        dv.getFloat32(pos + 4, true),
+        dv.getFloat32(pos + 8, true),
+        dv.getFloat32(pos + 12, true),
+      ];
+      pos += 16;
+      if (cur.hasExplicitViewport || passHasContent(cur)) {
+        passes.push(sealPass(cur));
+        cur = newPassAcc(vp, cam, bg);
+      } else {
+        cur.viewport = vp;
+      }
+      cur.hasExplicitViewport = true;
+    } else if (tag === TAG_FADE) {
+      if (inStatic) {
+        throw new Error(`K3D1: FADE not allowed inside STATIC block at byte ${pos - 1}`);
+      }
+      need(4, tag);
+      fade = [bytes[pos] / 255, bytes[pos + 1] / 255, bytes[pos + 2] / 255, bytes[pos + 3] / 255];
+      pos += 4;
+    } else if (tag === TAG_CAMERA) {
+      if (inStatic) {
+        throw new Error(`K3D1: CAMERA not allowed inside STATIC block at byte ${pos - 1}`);
+      }
       need(36, tag);
       cam = {
         eye: [dv.getFloat32(pos, true), dv.getFloat32(pos + 4, true), dv.getFloat32(pos + 8, true)],
@@ -185,10 +295,15 @@ export function parseK3D1Records(bytes, startOffset, state) {
         cy: dv.getFloat32(pos + 32, true),
       };
       pos += 36;
+      cur.cam = cam;
     } else if (tag === TAG_BG) {
+      if (inStatic) {
+        throw new Error(`K3D1: BG not allowed inside STATIC block at byte ${pos - 1}`);
+      }
       need(4, tag);
       bg = [bytes[pos] / 255, bytes[pos + 1] / 255, bytes[pos + 2] / 255];
       pos += 4;
+      cur.bg = bg;
     } else if (tag === TAG_TRI_FLAT || tag === TAG_TRI_FLAT_OUT) {
       need(52, tag);
       const p0x = dv.getFloat32(pos, true), p0y = dv.getFloat32(pos + 4, true), p0z = dv.getFloat32(pos + 8, true);
@@ -197,11 +312,14 @@ export function parseK3D1Records(bytes, startOffset, state) {
       const nx = dv.getFloat32(pos + 36, true), ny = dv.getFloat32(pos + 40, true), nz = dv.getFloat32(pos + 44, true);
       const r = bytes[pos + 48], g = bytes[pos + 49], b = bytes[pos + 50], a = bytes[pos + 51];
       pos += 52;
-      const dst = a < 255 ? trans : opaque;
+      if (inStatic && a < 255) {
+        throw new Error(`K3D1: translucent triangle not allowed inside STATIC block at byte ${pos - 53}`);
+      }
+      const dst = a < 255 ? target.trans : target.opaque;
       const startByte = dst.verts * VERTEX_STRIDE;
       dst.pushCanonTri(p0x, p0y, p0z, nx, ny, nz, p1x, p1y, p1z, nx, ny, nz, p2x, p2y, p2z, nx, ny, nz, r, g, b, a);
       if (tag === TAG_TRI_FLAT_OUT && a === 255) {
-        outlined.appendSlice(dst.u8, startByte, 3);
+        target.outlined.appendSlice(dst.u8, startByte, 3);
       }
     } else if (tag === TAG_TRI_SMOOTH || tag === TAG_TRI_SMOOTH_OUT) {
       need(76, tag);
@@ -213,11 +331,14 @@ export function parseK3D1Records(bytes, startOffset, state) {
       const n2x = dv.getFloat32(pos + 60, true), n2y = dv.getFloat32(pos + 64, true), n2z = dv.getFloat32(pos + 68, true);
       const r = bytes[pos + 72], g = bytes[pos + 73], b = bytes[pos + 74], a = bytes[pos + 75];
       pos += 76;
-      const dst = a < 255 ? trans : opaque;
+      if (inStatic && a < 255) {
+        throw new Error(`K3D1: translucent triangle not allowed inside STATIC block at byte ${pos - 77}`);
+      }
+      const dst = a < 255 ? target.trans : target.opaque;
       const startByte = dst.verts * VERTEX_STRIDE;
       dst.pushCanonTri(p0x, p0y, p0z, n0x, n0y, n0z, p1x, p1y, p1z, n1x, n1y, n1z, p2x, p2y, p2z, n2x, n2y, n2z, r, g, b, a);
       if (tag === TAG_TRI_SMOOTH_OUT && a === 255) {
-        outlined.appendSlice(dst.u8, startByte, 3);
+        target.outlined.appendSlice(dst.u8, startByte, 3);
       }
     } else if (tag === TAG_QUAD_FLAT || tag === TAG_QUAD_FLAT_OUT) {
       need(64, tag);
@@ -228,12 +349,15 @@ export function parseK3D1Records(bytes, startOffset, state) {
       const nx = dv.getFloat32(pos + 48, true), ny = dv.getFloat32(pos + 52, true), nz = dv.getFloat32(pos + 56, true);
       const r = bytes[pos + 60], g = bytes[pos + 61], b = bytes[pos + 62], a = bytes[pos + 63];
       pos += 64;
-      const dst = a < 255 ? trans : opaque;
+      if (inStatic && a < 255) {
+        throw new Error(`K3D1: translucent quad not allowed inside STATIC block at byte ${pos - 65}`);
+      }
+      const dst = a < 255 ? target.trans : target.opaque;
       const startByte = dst.verts * VERTEX_STRIDE;
       dst.pushCanonTri(p0x, p0y, p0z, nx, ny, nz, p1x, p1y, p1z, nx, ny, nz, p2x, p2y, p2z, nx, ny, nz, r, g, b, a);
       dst.pushCanonTri(p0x, p0y, p0z, nx, ny, nz, p2x, p2y, p2z, nx, ny, nz, p3x, p3y, p3z, nx, ny, nz, r, g, b, a);
       if (tag === TAG_QUAD_FLAT_OUT && a === 255) {
-        outlined.appendSlice(dst.u8, startByte, 6);
+        target.outlined.appendSlice(dst.u8, startByte, 6);
       }
     } else if (tag === TAG_QUAD_SMOOTH || tag === TAG_QUAD_SMOOTH_OUT) {
       need(100, tag);
@@ -247,12 +371,15 @@ export function parseK3D1Records(bytes, startOffset, state) {
       const n3x = dv.getFloat32(pos + 84, true), n3y = dv.getFloat32(pos + 88, true), n3z = dv.getFloat32(pos + 92, true);
       const r = bytes[pos + 96], g = bytes[pos + 97], b = bytes[pos + 98], a = bytes[pos + 99];
       pos += 100;
-      const dst = a < 255 ? trans : opaque;
+      if (inStatic && a < 255) {
+        throw new Error(`K3D1: translucent quad not allowed inside STATIC block at byte ${pos - 101}`);
+      }
+      const dst = a < 255 ? target.trans : target.opaque;
       const startByte = dst.verts * VERTEX_STRIDE;
       dst.pushCanonTri(p0x, p0y, p0z, n0x, n0y, n0z, p1x, p1y, p1z, n1x, n1y, n1z, p2x, p2y, p2z, n2x, n2y, n2z, r, g, b, a);
       dst.pushCanonTri(p0x, p0y, p0z, n0x, n0y, n0z, p2x, p2y, p2z, n2x, n2y, n2z, p3x, p3y, p3z, n3x, n3y, n3z, r, g, b, a);
       if (tag === TAG_QUAD_SMOOTH_OUT && a === 255) {
-        outlined.appendSlice(dst.u8, startByte, 6);
+        target.outlined.appendSlice(dst.u8, startByte, 6);
       }
     } else if (tag === TAG_CREASE) {
       need(28, tag);
@@ -261,10 +388,13 @@ export function parseK3D1Records(bytes, startOffset, state) {
       const r = bytes[pos + 24] / 255, g = bytes[pos + 25] / 255, b = bytes[pos + 26] / 255;
       const wq = bytes[pos + 27];
       pos += 28;
-      creases.pushLine(ax, ay, az, bx, by, bz, r, g, b, wq > 0 ? wq / 16 : DEFAULT_CREASE_PX);
+      target.creases.pushLine(ax, ay, az, bx, by, bz, r, g, b, wq > 0 ? wq / 16 : DEFAULT_CREASE_PX);
     } else if (tag === TAG_PUFF) {
+      if (inStatic) {
+        throw new Error(`K3D1: PUFF not allowed inside STATIC block at byte ${pos - 1}`);
+      }
       need(20, tag);
-      puffs.push({
+      target.puffs.push({
         x: dv.getFloat32(pos, true),
         y: dv.getFloat32(pos + 4, true),
         z: dv.getFloat32(pos + 8, true),
@@ -276,40 +406,54 @@ export function parseK3D1Records(bytes, startOffset, state) {
       });
       pos += 20;
     } else if (tag === TAG_FRAME_END) {
+      if (inStatic) {
+        throw new Error(`K3D1: unclosed STATIC_BEGIN before FRAME_END at byte ${pos - 1}`);
+      }
       need(4, tag);
       const rawMs = dv.getFloat32(pos, true);
       pos += 4;
       const durationMs = Math.max(16, Math.min(5000, Number.isFinite(rawMs) && rawMs > 0 ? rawMs : 85));
-      const op = opaque.finish();
-      const ol = outlined.finish();
-      const tr = trans.finish();
-      const cr = creases.finish();
+      passes.push(sealPass(cur));
+      const p0 = passes[0];
+      let dynamicTriCount = 0;
+      let dynamicLineCount = 0;
+      for (const p of passes) {
+        dynamicTriCount += p.triCount;
+        dynamicLineCount += p.lineCount;
+      }
+      const triCount = (state.staticLayer ? state.staticLayer.triCount : 0) + dynamicTriCount;
+      const lineCount = (state.staticLayer ? state.staticLayer.lineCount : 0) + dynamicLineCount;
       frames.push({
-        cam,
-        bg,
-        opaque: op.bytes,
-        opaqueVerts: op.verts,
-        outlined: ol.bytes,
-        outlinedVerts: ol.verts,
-        trans: tr.bytes,
-        transVerts: tr.verts,
-        creases: cr,
-        creaseVerts: cr.length / 10,
-        puffs,
-        triCount: (op.verts + tr.verts) / 3,
-        lineCount: cr.length / 60,
+        cam: p0.cam,
+        bg: p0.bg,
+        opaque: p0.opaque,
+        opaqueVerts: p0.opaqueVerts,
+        outlined: p0.outlined,
+        outlinedVerts: p0.outlinedVerts,
+        trans: p0.trans,
+        transVerts: p0.transVerts,
+        creases: p0.creases,
+        creaseVerts: p0.creaseVerts,
+        puffs: p0.puffs,
+        passes,
+        staticLayer: state.staticLayer,
+        fade,
+        triCount,
+        dynamicTriCount,
+        lineCount,
         durationMs,
       });
-      opaque = new MeshBuf(Math.max(256, op.verts));
-      outlined = new MeshBuf(Math.max(128, ol.verts));
-      trans = new MeshBuf(32);
-      creases = new CreaseBuf(Math.max(64, cr.length / 60));
-      puffs = [];
+      passes = [];
+      cur = newPassAcc([0, 0, 1, 1], cam, bg);
+      fade = null;
     } else {
-      throw new Error(`K3D1: unknown tag 0x${tag.toString(16)} at byte ${pos - 1}`);
+      throw new Error(`K3D1: unknown record tag 0x${tag.toString(16)} at byte ${pos - 1}`);
     }
   }
 
+  if (inStatic) {
+    throw new Error("K3D1: unclosed STATIC_BEGIN at end of stream");
+  }
   state.cam = cam;
   state.bg = bg;
   return { frames, decodeMs: performance.now() - t0 };
@@ -322,7 +466,7 @@ export function parseK3D1Stream(bytes, state) {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const flags = dv.getUint32(4, true);
   if (flags !== 0) {
-    throw new Error(`K3D1: unsupported flags 0x${flags.toString(16)}`);
+    throw new Error(`K3D1: unsupported flags ${flags}`);
   }
   return parseK3D1Records(bytes, 8, state);
 }

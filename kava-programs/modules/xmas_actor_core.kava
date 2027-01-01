@@ -1,0 +1,123 @@
+// Shared actor locomotion (`Walker`, lagged-velocity Euler from xmas_card/v4/world/body.mjs)
+// and head/face perception types (`GazeTarget`, `FaceExpr`, `FaceState`).
+
+import xmas_math { clamp };
+import xmas_stage { World };
+
+record Walker {
+  pos: Point3<World>,
+  heading: f64,
+  speed: f64,
+  yaw_rate: f64,
+  odometer: f64,
+}
+
+record Gait {
+  max_speed: f64,
+  accel: f64,
+  decel: f64,
+  yaw_rate: f64,
+  yaw_accel: f64,
+}
+
+enum GazeTarget {
+  Straight,
+  AtPoint(Point3<World>),
+  AtAngles(f64, f64),
+}
+
+enum FaceExpr {
+  Calm,
+  Focused,
+  Startled,
+  Sighing,
+  Calling,
+  Coy,
+}
+
+record FaceState {
+  head_yaw: f64,
+  head_pitch: f64,
+  gaze: GazeTarget,
+  expr: FaceExpr,
+}
+
+function wrap_rad(a: f64): f64 {
+  const two_pi: f64 = 2.0 * PI;
+  let r: f64 = a;
+  while (r > PI) {
+    r = r - two_pi;
+  }
+  while (r < -PI) {
+    r = r + two_pi;
+  }
+  return r;
+}
+
+function approach_val(cur: f64, target: f64, step: f64): f64 {
+  const diff: f64 = target - cur;
+  if (abs(diff) <= step) {
+    return target;
+  }
+  return diff > 0.0 ? cur + step : cur - step;
+}
+
+function heading_toward(from: Point3<World>, to: Point3<World>, fallback: f64): f64 {
+  const dx: f64 = to.x - from.x;
+  const dz: f64 = to.z - from.z;
+  if (hypot(dx, dz) < 0.001) {
+    return fallback;
+  }
+  return atan2(dx, dz);
+}
+
+// Pure lagged-velocity Euler walker step: moves by previous frame's velocity,
+// then eases speed and yaw_rate toward desired target within gait limits.
+function step_walker(w: Walker, want_speed: f64, want_heading: f64, gait: Gait, dt: f64): Walker {
+  const dx: f64 = sin(w.heading);
+  const dz: f64 = cos(w.heading);
+  const next_pos: Point3<World> = Point3<World> {
+    x: w.pos.x + dx * w.speed * dt,
+    y: w.pos.y,
+    z: w.pos.z + dz * w.speed * dt,
+  };
+  const next_odo: f64 = w.odometer + abs(w.speed) * dt;
+  const next_h: f64 = wrap_rad(w.heading + w.yaw_rate * dt);
+
+  const clamped_v: f64 = clamp(want_speed, -gait.max_speed, gait.max_speed);
+  const speeding: i64 = (abs(clamped_v) > abs(w.speed) and (w.speed * clamped_v >= 0.0)) ? 1 : 0;
+  const rate: f64 = speeding == 1 ? gait.accel : gait.decel;
+  const next_speed: f64 = approach_val(w.speed, clamped_v, rate * dt);
+
+  const err: f64 = wrap_rad(want_heading - next_h);
+  const want_yaw: f64 = clamp(err / 0.25, -gait.yaw_rate, gait.yaw_rate);
+  const next_yaw: f64 = approach_val(w.yaw_rate, want_yaw, gait.yaw_accel * dt);
+
+  return Walker {
+    pos: next_pos,
+    heading: next_h,
+    speed: next_speed,
+    yaw_rate: next_yaw,
+    odometer: next_odo,
+  };
+}
+
+function place_walker(w: Walker, pos: Point3<World>, heading: f64, speed: f64, odo_add: f64): Walker {
+  return Walker {
+    pos: pos,
+    heading: heading,
+    speed: speed,
+    yaw_rate: 0.0,
+    odometer: w.odometer + odo_add,
+  };
+}
+
+function turn_toward(w: Walker, target: Point3<World>, max_rate: f64, dt: f64): Walker {
+  const face_h: f64 = heading_toward(w.pos, target, w.heading);
+  const next_h: f64 = wrap_rad(w.heading + clamp(wrap_rad(face_h - w.heading), -max_rate * dt, max_rate * dt));
+  return Walker { ...w, heading: next_h };
+}
+
+function look_at(f: FaceState, target: Point3<World>): FaceState {
+  return FaceState { ...f, gaze: GazeTarget.AtPoint(target) };
+}

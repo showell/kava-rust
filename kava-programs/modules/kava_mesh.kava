@@ -7,6 +7,8 @@
 // Record tags (u8):
 //   0x01 CAMERA         eye(3xf32) target(3xf32) focal(f32) cx(f32) cy(f32)
 //   0x02 BG             r g b pad (4xu8)
+//   0x03 VIEWPORT       x y w h (4xf32 normalized 0..1, top-left origin)
+//   0x04 FADE           r g b alpha (4xu8)
 //   0x10 TRI_FLAT       p0 p1 p2 n (12xf32) rgba (4xu8)
 //   0x11 TRI_FLAT_OUT   same + inverted-hull outline pass
 //   0x14 QUAD_FLAT      p0 p1 p2 p3 n (15xf32) rgba (4xu8)
@@ -15,6 +17,8 @@
 //   0x17 QUAD_SMOOTH_OUT same + inverted-hull outline pass
 //   0x20 CREASE         a(3xf32) b(3xf32) r g b width_q4 (4xu8)
 //   0x30 PUFF           center(3xf32) radius(f32) rgba (4xu8)
+//   0x40 STATIC_BEGIN   (0 bytes) begin retained World-space static geometry
+//   0x41 STATIC_END     (0 bytes) seal retained static geometry until next STATIC_BEGIN
 //   0x7F FRAME_END      duration_ms(f32) + write_flush()
 
 import xmas_stage { World, Frame3, unit3 };
@@ -31,6 +35,8 @@ const _MAGIC_1: u8 = 49;
 
 const _TAG_CAMERA: u8 = 1;
 const _TAG_BG: u8 = 2;
+const _TAG_VIEWPORT: u8 = 3;
+const _TAG_FADE: u8 = 4;
 const _TAG_TRI_FLAT: u8 = 16;
 const _TAG_TRI_FLAT_OUT: u8 = 17;
 const _TAG_QUAD_FLAT: u8 = 20;
@@ -39,6 +45,8 @@ const _TAG_QUAD_SMOOTH: u8 = 22;
 const _TAG_QUAD_SMOOTH_OUT: u8 = 23;
 const _TAG_CREASE: u8 = 32;
 const _TAG_PUFF: u8 = 48;
+const _TAG_STATIC_BEGIN: u8 = 64;
+const _TAG_STATIC_END: u8 = 65;
 const _TAG_FRAME_END: u8 = 127;
 
 record Color3 {
@@ -90,6 +98,27 @@ function emit_camera(eye: Point3<World>, target: Point3<World>, focal: f64, cx: 
 function emit_bg(c: Color3): void {
   write_u8(_TAG_BG);
   _write_rgba(c, _ZERO_U8);
+}
+
+function emit_viewport(x: f64, y: f64, w: f64, h: f64): void {
+  write_u8(_TAG_VIEWPORT);
+  write_f32(x);
+  write_f32(y);
+  write_f32(w);
+  write_f32(h);
+}
+
+function emit_fade(c: Color3, alpha: u8): void {
+  write_u8(_TAG_FADE);
+  _write_rgba(c, alpha);
+}
+
+function emit_static_begin(): void {
+  write_u8(_TAG_STATIC_BEGIN);
+}
+
+function emit_static_end(): void {
+  write_u8(_TAG_STATIC_END);
 }
 
 function emit_line(a: Point3<World>, b: Point3<World>, col: Color3): void {
