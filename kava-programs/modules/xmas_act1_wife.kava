@@ -1,0 +1,137 @@
+// Pure fractal state machine for Wife in Act 1 (`xmas_card/v4/actors/wife*.mjs`):
+// flicks door open for Dog, steps out to watch Dog, backs inside, shuts door, heads to kitchen.
+
+import xmas_math { clamp, smooth, wrap_angle };
+import xmas_stage { World, lerp_pt3 };
+import xmas_cues { StoryEvent, emit_ev, fired };
+import xmas_actor_core { Walker, Gait, calm_face, heading_toward };
+import xmas_actors_types { WifeState, WifeGoal, DogState };
+import xmas_act1_marks as mk;
+
+const _WIFE_GAIT: Gait = Gait {
+  max_speed: 1.15,
+  accel: 3.2,
+  decel: 4.5,
+  yaw_rate: 4.0,
+  yaw_accel: 12.0,
+};
+
+function initial_wife(): WifeState {
+  const door_h: f64 = heading_toward(mk.WIFE_INDOOR_PT, mk.WIFE_STEP_PT, PI);
+  return WifeState {
+    walker: Walker {
+      pos: mk.WIFE_INDOOR_PT,
+      heading: door_h,
+      speed: 0.0,
+      yaw_rate: 0.0,
+      odometer: 0.0,
+    },
+    face: calm_face(),
+    goal: WifeGoal.ByFrontDoor,
+    lean: 0.0,
+    hip_y: 0.63,
+  };
+}
+
+function step_wife(
+  w: WifeState,
+  dog: DogState,
+  dt: f64,
+  prev_ev: StoryEvent[],
+  next_ev: StoryEvent[]
+): WifeState {
+  const door_h: f64 = heading_toward(mk.WIFE_INDOOR_PT, mk.WIFE_STEP_PT, PI);
+  const dog_head: Point3<World> = Point3<World> { x: dog.walker.pos.x, y: 0.45, z: dog.walker.pos.z };
+  match (w.goal) {
+    WifeGoal.ByFrontDoor => {
+      if (fired(prev_ev, StoryEvent.TruckStopped) == 1) {
+        emit_ev(next_ev, StoryEvent.FrontDoorFlicked);
+        return WifeState { ...w, goal: WifeGoal.FlickingDoor(0.0) };
+      }
+      return w;
+    }
+    WifeGoal.FlickingDoor(u) => {
+      const nu: f64 = u + dt;
+      if (nu >= 0.35) {
+        return WifeState { ...w, lean: 0.0, goal: WifeGoal.WaitingForDog };
+      }
+      return WifeState { ...w, lean: 0.14 * sin(PI * clamp(nu / 0.35, 0.0, 1.0)), goal: WifeGoal.FlickingDoor(nu) };
+    }
+    WifeGoal.WaitingForDog => {
+      if (dog.walker.pos.z < mk.HOUSE_FRONT_Z - 0.10) {
+        return WifeState { ...w, goal: WifeGoal.SteppingOut(0.0) };
+      }
+      return w;
+    }
+    WifeGoal.SteppingOut(u) => {
+      const nu: f64 = u + dt;
+      const dur: f64 = 1.20;
+      const k: f64 = smooth(clamp(nu / dur, 0.0, 1.0));
+      const h_arc: f64 = wrap_angle(door_h + wrap_angle(PI - door_h) * k);
+      if (nu >= dur) {
+        return WifeState {
+          ...w,
+          walker: w.walker.place(mk.WIFE_STEP_PT, PI, 0.0, 0.0),
+          face: w.face.look_at(dog_head),
+          goal: WifeGoal.LeaningLook(0.0),
+        };
+      }
+      return WifeState {
+        ...w,
+        walker: w.walker.place(lerp_pt3(mk.WIFE_INDOOR_PT, mk.WIFE_STEP_PT, k), h_arc, 0.90, 0.90 * dt),
+        face: w.face.look_at(dog_head),
+        goal: WifeGoal.SteppingOut(nu),
+      };
+    }
+    WifeGoal.LeaningLook(u) => {
+      const nu: f64 = u + dt;
+      if (nu >= 0.80) {
+        return WifeState { ...w, lean: 0.0, goal: WifeGoal.SteppingBack(0.0) };
+      }
+      return WifeState {
+        ...w,
+        face: w.face.look_at(dog_head),
+        lean: 0.30 * sin(PI * clamp(nu / 0.80, 0.0, 1.0)),
+        goal: WifeGoal.LeaningLook(nu),
+      };
+    }
+    WifeGoal.SteppingBack(u) => {
+      const nu: f64 = u + dt;
+      const dur: f64 = 1.20;
+      const k: f64 = smooth(clamp(nu / dur, 0.0, 1.0));
+      const h_arc: f64 = wrap_angle(PI + wrap_angle(door_h - PI) * k);
+      if (nu >= dur) {
+        emit_ev(next_ev, StoryEvent.FrontDoorShut);
+        return WifeState {
+          ...w,
+          walker: w.walker.place(mk.WIFE_INDOOR_PT, door_h, 0.0, 0.0),
+          lean: 0.0,
+          goal: WifeGoal.ClosingDoor(0.0),
+        };
+      }
+      return WifeState {
+        ...w,
+        walker: w.walker.place(lerp_pt3(mk.WIFE_STEP_PT, mk.WIFE_INDOOR_PT, k), h_arc, 0.90, 0.90 * dt),
+        face: w.face.look_at(dog_head),
+        goal: WifeGoal.SteppingBack(nu),
+      };
+    }
+    WifeGoal.ClosingDoor(u) => {
+      const nu: f64 = u + dt;
+      if (nu >= 0.70) {
+        return WifeState { ...w, lean: 0.0, face: calm_face(), goal: WifeGoal.WalkingToKitchen };
+      }
+      return WifeState { ...w, lean: 0.12 * sin(PI * clamp(nu / 0.70, 0.0, 1.0)), goal: WifeGoal.ClosingDoor(nu) };
+    }
+    WifeGoal.WalkingToKitchen => {
+      if (w.walker.dist_xz(mk.WIFE_KITCHEN_PT) < 0.25) {
+        return WifeState { ...w, walker: w.walker.place(mk.WIFE_KITCHEN_PT, 0.0, 0.0, 0.0), goal: WifeGoal.Done };
+      }
+      const want_h: f64 = heading_toward(w.walker.pos, mk.WIFE_KITCHEN_PT, 0.0);
+      return WifeState { ...w, walker: w.walker.step(1.10, want_h, _WIFE_GAIT, dt) };
+    }
+    WifeGoal.Done => {
+      return w;
+    }
+  }
+}

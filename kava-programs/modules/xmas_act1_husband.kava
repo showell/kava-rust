@@ -1,0 +1,196 @@
+// Pure fractal state machine for Husband in Act 1 (`xmas_card/v4/actors/husband*.mjs`):
+// rides in cab, exits to tailgate, pulls tree off bed, tips & lifts butt, drags to lawn, sighs at Dog.
+
+import xmas_math { clamp, lerp, smooth, wrap_angle };
+import xmas_stage { World, lerp_pt3 };
+import xmas_cues { StoryEvent, emit_ev, fired };
+import xmas_actor_core {
+  Walker, Gait, GazeTarget, FaceExpr, FaceState, calm_face, heading_toward,
+};
+import xmas_props_types { TruckState };
+import xmas_actors_types { HusbandState, HusbandGoal, DogState };
+import xmas_act1_marks as mk;
+
+const _HUSBAND_GAIT: Gait = Gait {
+  max_speed: 1.85,
+  accel: 4.2,
+  decel: 5.5,
+  yaw_rate: 4.8,
+  yaw_accel: 14.0,
+};
+
+const _CAB_SEAT0: Point3<World> = Point3<World> { x: 3.95, y: 0.0, z: 13.60 };
+const _LIFT_STAND_PT: Point3<World> = Point3<World> { x: 4.92, y: 0.0, z: 10.35 };
+
+function _cab_seat_pos(truck: TruckState): Point3<World> {
+  return Point3<World> {
+    x: truck.pos.x - cos(truck.heading) * 0.45 - sin(truck.heading) * 0.20,
+    y: 0.0,
+    z: truck.pos.z + sin(truck.heading) * 0.45 - cos(truck.heading) * 0.20,
+  };
+}
+
+function _ease01(u: f64, dur: f64): f64 {
+  return smooth(clamp(u / dur, 0.0, 1.0));
+}
+
+function _step_angle(cur: f64, target: f64, max_step: f64): f64 {
+  return wrap_angle(cur + clamp(wrap_angle(target - cur), -max_step, max_step));
+}
+
+function initial_husband(truck: TruckState): HusbandState {
+  return HusbandState {
+    walker: Walker {
+      pos: _cab_seat_pos(truck),
+      heading: truck.heading,
+      speed: 0.0,
+      yaw_rate: 0.0,
+      odometer: 0.0,
+    },
+    face: calm_face(),
+    goal: HusbandGoal.Driving,
+    lean: 0.0,
+    hip_y: 1.09,
+    droop: 0.0,
+  };
+}
+
+function step_husband(
+  h: HusbandState,
+  truck: TruckState,
+  dog: DogState,
+  dt: f64,
+  prev_ev: StoryEvent[],
+  next_ev: StoryEvent[]
+): HusbandState {
+  const dog_head: Point3<World> = Point3<World> { x: dog.walker.pos.x, y: 0.45, z: dog.walker.pos.z };
+  match (h.goal) {
+    HusbandGoal.Driving => {
+      const next_g: HusbandGoal = fired(prev_ev, StoryEvent.TruckStopped) == 1
+        ? HusbandGoal.ExitingCab(0.0)
+        : HusbandGoal.Driving;
+      return HusbandState { ...h, walker: h.walker.place(_cab_seat_pos(truck), truck.heading, 0.0, 0.0), goal: next_g };
+    }
+    HusbandGoal.ExitingCab(u) => {
+      const nu: f64 = u + dt;
+      const s: f64 = _ease01(nu, mk.EXIT_CAB_SECS);
+      return HusbandState {
+        ...h,
+        walker: h.walker.place(lerp_pt3(_CAB_SEAT0, mk.HUSBAND_CAB_DOOR_PT, s), lerp(-PI * 0.5, -PI * 0.92, s), 1.35, 1.35 * dt),
+        lean: 0.05,
+        goal: nu >= mk.EXIT_CAB_SECS ? HusbandGoal.WalkingToCorner : HusbandGoal.ExitingCab(nu),
+      };
+    }
+    HusbandGoal.WalkingToCorner => {
+      const nw: Walker = h.walker.step(1.75, heading_toward(h.walker.pos, mk.HUSBAND_CORNER_PT, PI), _HUSBAND_GAIT, dt);
+      const next_g: HusbandGoal = h.walker.dist_xz(mk.HUSBAND_CORNER_PT) < 0.25 ? HusbandGoal.WalkingToTailgate : h.goal;
+      return HusbandState { ...h, walker: nw, lean: 0.05, goal: next_g };
+    }
+    HusbandGoal.WalkingToTailgate => {
+      const dist: f64 = h.walker.dist_xz(mk.TAILGATE_STAND);
+      const want_h: f64 = dist < 0.35 ? 0.28 : heading_toward(h.walker.pos, mk.TAILGATE_STAND, PI * 0.5);
+      const nw: Walker = h.walker.step(dist < 0.65 ? max(0.45, dist * 1.6) : 1.55, want_h, _HUSBAND_GAIT, dt);
+      if (dist < 0.18) {
+        return HusbandState { ...h, walker: nw.place(mk.TAILGATE_STAND, nw.heading, 0.0, 0.0), lean: 0.20, goal: HusbandGoal.UnloadingTree(0.0) };
+      }
+      return HusbandState { ...h, walker: nw, lean: 0.05 };
+    }
+    HusbandGoal.UnloadingTree(u) => {
+      const nu: f64 = u + dt;
+      if (nu >= mk.UNLOAD_SECS) {
+        return HusbandState {
+          ...h, walker: h.walker.place(mk.HUSBAND_OFF_BED_PT, 0.52, 0.0, 0.0),
+          lean: 0.12, hip_y: 1.08, goal: HusbandGoal.TippingTree(0.0),
+        };
+      }
+      const k: f64 = clamp(nu / mk.UNLOAD_SECS, 0.0, 1.0);
+      const s: f64 = smooth(k);
+      const nh: f64 = _step_angle(h.walker.heading, lerp(0.25, 0.52, s), 4.5 * dt);
+      return HusbandState {
+        ...h,
+        walker: h.walker.place(lerp_pt3(mk.TAILGATE_STAND, mk.HUSBAND_OFF_BED_PT, s), nh, 0.72, 0.72 * dt),
+        lean: 0.34 * sin(PI * k) + 0.14,
+        hip_y: 1.09 - 0.07 * sin(PI * k),
+        goal: HusbandGoal.UnloadingTree(nu),
+      };
+    }
+    HusbandGoal.TippingTree(u) => {
+      const nu: f64 = u + dt;
+      if (nu >= mk.TIP_DROP_SECS) {
+        return HusbandState { ...h, lean: 0.18, goal: HusbandGoal.TakingButt(0.0) };
+      }
+      return HusbandState { ...h, lean: lerp(0.12, 0.24, nu / mk.TIP_DROP_SECS), goal: HusbandGoal.TippingTree(nu) };
+    }
+    HusbandGoal.TakingButt(u) => {
+      const nu: f64 = u + dt;
+      if (nu >= mk.TAKE_BUTT_SECS) {
+        emit_ev(next_ev, StoryEvent.TreeOffTruck);
+        return HusbandState {
+          ...h, walker: h.walker.place(_LIFT_STAND_PT, 1.32, 0.90, 0.0),
+          lean: 0.15, hip_y: 1.05, goal: HusbandGoal.DraggingToLawn(0.0),
+        };
+      }
+      const k: f64 = _ease01(nu, mk.TAKE_BUTT_SECS);
+      return HusbandState {
+        ...h,
+        walker: h.walker.place(lerp_pt3(mk.HUSBAND_OFF_BED_PT, _LIFT_STAND_PT, k), lerp(0.52, 1.32, k), 0.75, 0.75 * dt),
+        lean: 0.24 - 0.09 * k,
+        hip_y: 1.03 + 0.03 * k,
+        goal: HusbandGoal.TakingButt(nu),
+      };
+    }
+    HusbandGoal.DraggingToLawn(u) => {
+      const nu: f64 = u + dt;
+      if (nu >= mk.DRAG_LAWN_SECS) {
+        emit_ev(next_ev, StoryEvent.TreeDropped);
+        return HusbandState {
+          ...h, walker: h.walker.place(mk.HUSBAND_SIGH_PT, 0.62, 0.0, 0.0),
+          lean: 0.12, hip_y: 1.09, goal: HusbandGoal.DroppingTree(0.0),
+        };
+      }
+      const k: f64 = _ease01(nu, mk.DRAG_LAWN_SECS);
+      const pos: Point3<World> = k < 0.55
+        ? lerp_pt3(_LIFT_STAND_PT, mk.HUSBAND_DRAG_MID_PT, k / 0.55)
+        : lerp_pt3(mk.HUSBAND_DRAG_MID_PT, mk.HUSBAND_SIGH_PT, (k - 0.55) / 0.45);
+      const head_h: f64 = k < 0.55 ? lerp(1.32, 1.12, k / 0.55) : lerp(1.12, 0.62, (k - 0.55) / 0.45);
+      return HusbandState {
+        ...h,
+        walker: h.walker.place(pos, head_h, 1.25, 1.25 * dt),
+        face: k > 0.25 and k < 0.55 ? h.face.look_at(dog_head) : calm_face(),
+        lean: 0.15,
+        hip_y: 1.06,
+        goal: HusbandGoal.DraggingToLawn(nu),
+      };
+    }
+    HusbandGoal.DroppingTree(u) => {
+      const nu: f64 = u + dt;
+      const turned: Walker = h.walker.turn_toward(dog.walker.pos, 2.8, dt);
+      if (nu >= mk.TREE_DROP_SECS) {
+        return HusbandState {
+          ...h, walker: turned, lean: 0.0, droop: 0.0, goal: HusbandGoal.Sighing(0.0),
+          face: FaceState { head_yaw: 0.0, head_pitch: -0.18, gaze: GazeTarget.AtPoint(dog_head), expr: FaceExpr.Sighing },
+        };
+      }
+      return HusbandState {
+        ...h, walker: turned, face: h.face.look_at(dog_head),
+        lean: lerp(0.12, 0.0, clamp(nu / mk.TREE_DROP_SECS, 0.0, 1.0)), goal: HusbandGoal.DroppingTree(nu),
+      };
+    }
+    HusbandGoal.Sighing(u) => {
+      const nu: f64 = u + dt;
+      const turned: Walker = h.walker.turn_toward(dog.walker.pos, 2.4, dt);
+      if (nu >= mk.SIGH_LOOK_SECS + mk.SIGH_SECS) {
+        emit_ev(next_ev, StoryEvent.HusbandSighed);
+        return HusbandState { ...h, walker: turned, face: h.face.look_at(dog_head), lean: 0.10, droop: 0.60, goal: HusbandGoal.Done };
+      }
+      const sk: f64 = _ease01(nu - mk.SIGH_LOOK_SECS, mk.SIGH_SECS);
+      return HusbandState {
+        ...h, walker: turned, face: h.face.look_at(dog_head),
+        lean: 0.10 * sk, droop: 0.60 * sk, goal: HusbandGoal.Sighing(nu),
+      };
+    }
+    HusbandGoal.Done => {
+      return h;
+    }
+  }
+}

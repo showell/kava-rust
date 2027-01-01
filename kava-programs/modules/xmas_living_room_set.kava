@@ -1,0 +1,92 @@
+// Static living-room interior & furniture (`xmas_card/v4/house/living_room.mjs`, `furniture/*.mjs`),
+// visible through the Act 1 front window and reusable directly as the indoor stage for Acts 2-5.
+
+import xmas_stage { World };
+import kava_mesh as gl;
+import xmas_act1_marks as mk;
+import xmas_arch_mesh { emit_box_bounds };
+
+const _OPAQUE: u8 = 255;
+
+const _TRIM: gl.Color3 = gl.rgb(255, 250, 240);
+const _LR_FLOOR: gl.Color3 = gl.rgb(201, 168, 120);
+const _LR_WALL: gl.Color3 = gl.rgb(239, 217, 166);
+const _LR_WALL_SIDE: gl.Color3 = gl.rgb(218, 196, 148);
+const _SHADE_COL: gl.Color3 = gl.rgb(255, 231, 163);
+const _SHADE_RAIL: gl.Color3 = gl.rgb(168, 135, 79);
+const _RUG_BORDER: gl.Color3 = gl.rgb(216, 194, 154);
+const _RUG_FIELD: gl.Color3 = gl.rgb(155, 61, 61);
+const _BED_RIM: gl.Color3 = gl.rgb(91, 111, 138);
+const _BED_CUSHION: gl.Color3 = gl.rgb(201, 207, 216);
+const _BOX_CARD: gl.Color3 = gl.rgb(201, 162, 107);
+const _STAND_GREEN: gl.Color3 = gl.rgb(47, 107, 58);
+const _STAND_RED: gl.Color3 = gl.rgb(184, 50, 43);
+const _SHELF_WOOD: gl.Color3 = gl.rgb(123, 85, 52);
+const _CHAIR_RED: gl.Color3 = gl.rgb(140, 59, 59);
+const _TABLE_WOOD: gl.Color3 = gl.rgb(110, 74, 44);
+
+function emit_living_room_interior(): void {
+  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
+  const fz: f64 = mk.HOUSE_FRONT_Z;
+  const bz: f64 = mk.HOUSE_BACK_Z;
+  const lx: f64 = 12.20;
+  const rx: f64 = mk.HOUSE_X1 - 0.18;
+
+  // Floor & interior walls (cleanly inset inside exterior walls)
+  gl.emit_quad(
+    Point3<World> { x: lx, y: 0.012, z: fz + 0.16 }, Point3<World> { x: rx, y: 0.012, z: fz + 0.16 },
+    Point3<World> { x: rx, y: 0.012, z: bz - 0.18 }, Point3<World> { x: lx, y: 0.012, z: bz - 0.18 },
+    up_w, _LR_FLOOR, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: lx, y: 0.012, z: bz - 0.18 }, Point3<World> { x: rx, y: 0.012, z: bz - 0.18 },
+    Point3<World> { x: rx, y: 3.00, z: bz - 0.18 }, Point3<World> { x: lx, y: 3.00, z: bz - 0.18 },
+    Vec3<World> { x: 0.0, y: 0.0, z: -1.0 }, _LR_WALL, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: rx, y: 0.012, z: fz + 0.16 }, Point3<World> { x: rx, y: 0.012, z: bz - 0.18 },
+    Point3<World> { x: rx, y: 3.00, z: bz - 0.18 }, Point3<World> { x: rx, y: 3.00, z: fz + 0.16 },
+    Vec3<World> { x: -1.0, y: 0.0, z: 0.0 }, _LR_WALL_SIDE, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: lx + 0.02, y: 0.012, z: bz - 0.18 }, Point3<World> { x: lx + 0.02, y: 0.012, z: fz + 1.60 },
+    Point3<World> { x: lx + 0.02, y: 3.00, z: fz + 1.60 }, Point3<World> { x: lx + 0.02, y: 3.00, z: bz - 0.18 },
+    Vec3<World> { x: 1.0, y: 0.0, z: 0.0 }, _LR_WALL_SIDE, _OPAQUE, 0
+  );
+
+  // Rug, Dog's bed, ornament box, tree stand, bookshelf, armchair, side table
+  gl.emit_quad(
+    Point3<World> { x: 15.3, y: 0.018, z: 20.4 }, Point3<World> { x: 17.1, y: 0.018, z: 20.4 },
+    Point3<World> { x: 17.1, y: 0.018, z: 24.4 }, Point3<World> { x: 15.3, y: 0.018, z: 24.4 },
+    up_w, _RUG_BORDER, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: 15.48, y: 0.022, z: 20.6 }, Point3<World> { x: 16.92, y: 0.022, z: 20.6 },
+    Point3<World> { x: 16.92, y: 0.022, z: 24.2 }, Point3<World> { x: 15.48, y: 0.022, z: 24.2 },
+    up_w, _RUG_FIELD, _OPAQUE, 0
+  );
+  emit_box_bounds(16.78, 17.72, 0.018, 0.14, 20.22, 20.98, _BED_RIM, _BED_RIM, _BED_CUSHION, 0);
+  emit_box_bounds(15.75, 16.25, 0.018, 0.22, 20.72, 21.08, _BOX_CARD, _BOX_CARD, _BOX_CARD, 1);
+  gl.emit_tube(Point3<World> { x: 17.1, y: 0.02, z: 24.9 }, Point3<World> { x: 17.1, y: 0.22, z: 24.9 }, 0.24, 8, _STAND_GREEN, 0);
+  gl.emit_tube(Point3<World> { x: 17.1, y: 0.22, z: 24.9 }, Point3<World> { x: 17.1, y: 0.34, z: 24.9 }, 0.09, 8, _STAND_RED, 0);
+  emit_box_bounds(17.70, 18.00, 0.018, 1.80, 22.20, 23.60, _SHELF_WOOD, _SHELF_WOOD, _SHELF_WOOD, 1);
+  emit_box_bounds(12.52, 13.44, 0.018, 0.96, 24.48, 25.36, _CHAIR_RED, _CHAIR_RED, _CHAIR_RED, 1);
+  emit_box_bounds(12.29, 12.77, 0.018, 0.58, 23.71, 24.19, _TABLE_WOOD, _TABLE_WOOD, _TABLE_WOOD, 1);
+
+  // Interior windowsill (`y = 0.90`) + pulled-down shade & bottom rail
+  emit_box_bounds(mk.LR_WIN_X0, mk.LR_WIN_X1, mk.WIN_SILL_Y - 0.06, mk.WIN_SILL_Y, fz + 0.02, fz + 0.45, _TRIM, _TRIM, _TRIM, 1);
+  gl.emit_quad(
+    Point3<World> { x: mk.LR_WIN_X0, y: mk.SHADE_BOTTOM_Y, z: fz + 0.04 },
+    Point3<World> { x: mk.LR_WIN_X1, y: mk.SHADE_BOTTOM_Y, z: fz + 0.04 },
+    Point3<World> { x: mk.LR_WIN_X1, y: mk.WIN_TOP_Y, z: fz + 0.04 },
+    Point3<World> { x: mk.LR_WIN_X0, y: mk.WIN_TOP_Y, z: fz + 0.04 },
+    Vec3<World> { x: 0.0, y: 0.0, z: -1.0 }, _SHADE_COL, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: mk.LR_WIN_X0, y: mk.SHADE_BOTTOM_Y, z: fz + 0.03 },
+    Point3<World> { x: mk.LR_WIN_X1, y: mk.SHADE_BOTTOM_Y, z: fz + 0.03 },
+    Point3<World> { x: mk.LR_WIN_X1, y: mk.SHADE_BOTTOM_Y + 0.06, z: fz + 0.03 },
+    Point3<World> { x: mk.LR_WIN_X0, y: mk.SHADE_BOTTOM_Y + 0.06, z: fz + 0.03 },
+    Vec3<World> { x: 0.0, y: 0.0, z: -1.0 }, _SHADE_RAIL, _OPAQUE, 0
+  );
+}

@@ -49,8 +49,8 @@ const TRUCK_TURN_R: f64 = 3.50;
 const TRUCK_PARK_Z: f64 = 13.80;
 const TRUCK_BED_FLOOR: f64 = 0.80;
 const TRUCK_BED_BEHIND_WHEEL: f64 = 2.56;
-const TRUCK_WHEEL_TO_TAILGATE: f64 = 3.20;
-const TRUCK_TAILGATE_Z: f64 = TRUCK_PARK_Z - TRUCK_WHEEL_TO_TAILGATE;
+const _TRUCK_WHEEL_TO_TAILGATE: f64 = 3.20;
+const TRUCK_TAILGATE_Z: f64 = TRUCK_PARK_Z - _TRUCK_WHEEL_TO_TAILGATE;
 
 // Husband marks (`actors/husband/*.mjs`, `scenes/truck_arrival_marks.mjs`)
 const HUSBAND_CAB_DOOR_PT: Point3<World> = Point3<World> { x: 2.75, y: 0.0, z: 13.20 };

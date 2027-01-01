@@ -1,0 +1,65 @@
+// Dynamic 3D `K3D1` emitter for the 2.4 m netted pine tree (`xmas_card/v4/props/tree_art.mjs`).
+
+import xmas_stage { World, unit3 };
+import kava_mesh as gl;
+import xmas_props_types { TreeState };
+
+const _TREE_EVEN: gl.Color3 = gl.rgb(43, 112, 53);
+const _TREE_ODD: gl.Color3 = gl.rgb(47, 122, 58);
+const _TREE_NET: gl.Color3 = gl.rgb(245, 240, 225);
+const _TRUNK_COL: gl.Color3 = gl.rgb(107, 68, 35);
+
+function _tree_tier_r(f: f64): f64 {
+  const base_tap: f64 = f < 0.08 ? (0.70 + 3.75 * f) : 1.0;
+  const cone: f64 = 75.0 * pow(max(0.001, 1.0 - f), 0.95) * base_tap;
+  const s7: f64 = f * 7.0;
+  const saw: f64 = s7 - to_f64(truncate_to_i64(s7));
+  return ((cone * (0.78 + 0.22 * saw)) / 100.0) * 1.35 * 0.26;
+}
+
+function emit_tree_world(tr: TreeState): void {
+  const cp: f64 = cos(tr.pitch);
+  const axis: Vec3<World> = Vec3<World> {
+    x: sin(tr.heading) * cp,
+    y: sin(tr.pitch),
+    z: cos(tr.heading) * cp,
+  };
+  const len: f64 = 2.40;
+  const butt: Point3<World> = tr.pos + axis * (len * 0.50);
+  const tip: Point3<World> = tr.pos - axis * (len * 0.50);
+  const to_tip: Vec3<World> = -axis;
+
+  const ref_v: Vec3<World> = abs(axis.y) < 0.9
+    ? Vec3<World> { x: 0.0, y: 1.0, z: 0.0 }
+    : Vec3<World> { x: 1.0, y: 0.0, z: 0.0 };
+  const u_ax: Vec3<World> = unit3(cross(ref_v, to_tip));
+  const v_ax: Vec3<World> = cross(to_tip, u_ax);
+
+  gl.emit_tube(butt + axis * 0.20, butt - axis * 0.05, 0.052, 8, _TRUNK_COL, 1);
+  gl.emit_cap(butt, axis, _tree_tier_r(0.0), 10, _TREE_EVEN);
+  gl.emit_cap(tip, to_tip, 0.015, 10, _TREE_ODD);
+
+  const segs: i64 = 12;
+  const spokes: i64 = 10;
+  for (const i: i64 of range(0, segs)) {
+    const f0: f64 = to_f64(i) / to_f64(segs);
+    const f1: f64 = to_f64(i + 1) / to_f64(segs);
+    const p0: Point3<World> = butt + to_tip * (len * f0);
+    const p1: Point3<World> = butt + to_tip * (len * f1);
+    const r0: f64 = max(0.016, _tree_tier_r(f0));
+    const r1: f64 = max(0.012, _tree_tier_r(f1));
+    const col: gl.Color3 = (i - (i / 2) * 2) == 0 ? _TREE_EVEN : _TREE_ODD;
+    gl.emit_frustum_band(p0, p1, r0, r1, spokes, col, 1);
+
+    for (const k: i64 of range(0, spokes)) {
+      const a0: f64 = (2.0 * PI * to_f64(k)) / to_f64(spokes);
+      const a_p: f64 = (2.0 * PI * to_f64(k + 1)) / to_f64(spokes);
+      const a_m: f64 = (2.0 * PI * to_f64(k - 1)) / to_f64(spokes);
+      const q0: Point3<World> = p0 + (u_ax * cos(a0) + v_ax * sin(a0)) * (r0 + 0.008);
+      const qp: Point3<World> = p1 + (u_ax * cos(a_p) + v_ax * sin(a_p)) * (r1 + 0.008);
+      const qm: Point3<World> = p1 + (u_ax * cos(a_m) + v_ax * sin(a_m)) * (r1 + 0.008);
+      gl.emit_line(q0, qp, _TREE_NET);
+      gl.emit_line(q0, qm, _TREE_NET);
+    }
+  }
+}

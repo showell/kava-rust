@@ -1,0 +1,121 @@
+// Pure fractal state machine for the Act 1 pickup truck (`xmas_card/v4/props/truck*.mjs`):
+// approaches west along the street, rounds the quarter-circle turn into the driveway, and brakes to park.
+
+import xmas_math { lerp, approach };
+import xmas_stage { World };
+import xmas_cues { StoryEvent, emit_ev };
+import xmas_props_types { TruckState, TruckPhase };
+import xmas_act1_marks as mk;
+
+const _TRUCK_TOP_SPEED: f64 = 7.20;
+const _TRUCK_TURN_SPEED: f64 = 3.456;
+const _TRUCK_DECEL: f64 = 4.50;
+
+function initial_truck(): TruckState {
+  return TruckState {
+    phase: TruckPhase.Approaching,
+    pos: Point3<World> { x: mk.TRUCK_START_X, y: 0.0, z: mk.NORTH_LANE_Z },
+    heading: -PI * 0.5,
+    speed: _TRUCK_TOP_SPEED,
+    wheel_spin: 0.0,
+    cab_door_angle: 0.0,
+    engine_on: 1,
+  };
+}
+
+function step_truck(t: TruckState, dt: f64, next_ev: StoryEvent[]): TruckState {
+  match (t.phase) {
+    TruckPhase.Approaching => {
+      const dist_to_turn: f64 = max(0.0, t.pos.x - mk.TRUCK_TURN_CENTER_X);
+      const want_v: f64 = dist_to_turn < 9.0
+        ? max(_TRUCK_TURN_SPEED, lerp(_TRUCK_TURN_SPEED, _TRUCK_TOP_SPEED, dist_to_turn / 9.0))
+        : _TRUCK_TOP_SPEED;
+      const nv: f64 = approach(t.speed, want_v, _TRUCK_DECEL * dt);
+      const nx: f64 = t.pos.x - nv * dt;
+      const spin: f64 = t.wheel_spin + (nv * dt) / 0.40;
+      if (nx <= mk.TRUCK_TURN_CENTER_X) {
+        const arc_a: f64 = (mk.TRUCK_TURN_CENTER_X - nx) / mk.TRUCK_TURN_R;
+        return TruckState {
+          ...t,
+          phase: TruckPhase.TurningIn,
+          pos: Point3<World> {
+            x: mk.TRUCK_TURN_CENTER_X - sin(arc_a) * mk.TRUCK_TURN_R,
+            y: 0.0,
+            z: mk.TRUCK_TURN_CENTER_Z - cos(arc_a) * mk.TRUCK_TURN_R,
+          },
+          heading: -PI * 0.5 + arc_a,
+          speed: nv,
+          wheel_spin: spin,
+        };
+      }
+      return TruckState {
+        ...t,
+        pos: Point3<World> { x: nx, y: 0.0, z: mk.NORTH_LANE_Z },
+        heading: -PI * 0.5,
+        speed: nv,
+        wheel_spin: spin,
+      };
+    }
+    TruckPhase.TurningIn => {
+      const prev_mid_z: f64 = t.pos.z - cos(t.heading);
+      if (t.heading < -0.001) {
+        const nv: f64 = approach(t.speed, _TRUCK_TURN_SPEED, _TRUCK_DECEL * dt);
+        const raw_h: f64 = t.heading + (nv * dt) / mk.TRUCK_TURN_R;
+        if (raw_h >= 0.0) {
+          const pz: f64 = mk.TRUCK_TURN_CENTER_Z + raw_h * mk.TRUCK_TURN_R;
+          if (prev_mid_z <= mk.KERB_Z and pz - 1.0 > mk.KERB_Z) {
+            emit_ev(next_ev, StoryEvent.TruckTurningIn);
+          }
+          return TruckState {
+            ...t,
+            pos: Point3<World> { x: mk.DRIVEWAY_MID_X, y: 0.0, z: pz },
+            heading: 0.0,
+            speed: nv,
+            wheel_spin: t.wheel_spin + (nv * dt) / 0.40,
+          };
+        }
+        const arc_a: f64 = raw_h + PI * 0.5;
+        const pz: f64 = mk.TRUCK_TURN_CENTER_Z - cos(arc_a) * mk.TRUCK_TURN_R;
+        if (prev_mid_z <= mk.KERB_Z and pz - cos(raw_h) > mk.KERB_Z) {
+          emit_ev(next_ev, StoryEvent.TruckTurningIn);
+        }
+        return TruckState {
+          ...t,
+          pos: Point3<World> { x: mk.TRUCK_TURN_CENTER_X - sin(arc_a) * mk.TRUCK_TURN_R, y: 0.0, z: pz },
+          heading: raw_h,
+          speed: nv,
+          wheel_spin: t.wheel_spin + (nv * dt) / 0.40,
+        };
+      }
+      const rem: f64 = max(0.0, mk.TRUCK_PARK_Z - t.pos.z);
+      const want_v: f64 = min(_TRUCK_TURN_SPEED, min(sqrt(2.0 * _TRUCK_DECEL * 0.85 * rem), rem / dt));
+      const nv: f64 = approach(t.speed, want_v, _TRUCK_DECEL * dt);
+      const nz: f64 = min(mk.TRUCK_PARK_Z, t.pos.z + nv * dt);
+      if (prev_mid_z <= mk.KERB_Z and nz - 1.0 > mk.KERB_Z) {
+        emit_ev(next_ev, StoryEvent.TruckTurningIn);
+      }
+      if (mk.TRUCK_PARK_Z - nz < 0.02 and nv < 0.08) {
+        emit_ev(next_ev, StoryEvent.TruckStopped);
+        return TruckState {
+          phase: TruckPhase.Parked,
+          pos: Point3<World> { x: mk.DRIVEWAY_MID_X, y: 0.0, z: mk.TRUCK_PARK_Z },
+          heading: 0.0,
+          speed: 0.0,
+          wheel_spin: t.wheel_spin,
+          cab_door_angle: 0.0,
+          engine_on: 0,
+        };
+      }
+      return TruckState {
+        ...t,
+        pos: Point3<World> { x: mk.DRIVEWAY_MID_X, y: 0.0, z: nz },
+        heading: 0.0,
+        speed: nv,
+        wheel_spin: t.wheel_spin + (nv * dt) / 0.40,
+      };
+    }
+    TruckPhase.Parked => {
+      return t;
+    }
+  }
+}

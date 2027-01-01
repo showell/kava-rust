@@ -1,0 +1,39 @@
+// Dynamic 3D `K3D1` emitter for the swinging front door and wreath (`xmas_card/v4/house/front_door.mjs`).
+
+import xmas_stage { World, Frame3 };
+import kava_mesh as gl;
+import xmas_props_types { DoorState };
+import xmas_act1_marks as mk;
+
+const _OPAQUE: u8 = 255;
+const _DOOR_SHUT: gl.Color3 = gl.rgb(122, 59, 42);
+const _DOOR_OPEN: gl.Color3 = gl.rgb(51, 25, 15);
+const _DOOR_INK: gl.Color3 = gl.rgb(36, 17, 10);
+const _WREATH_GREEN: gl.Color3 = gl.rgb(47, 122, 58);
+const _BOW_RED: gl.Color3 = gl.rgb(221, 51, 51);
+
+function emit_front_door(d: DoorState): void {
+  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
+  const a: f64 = d.angle;
+  const leaf_dir: Vec3<World> = Vec3<World> { x: cos(a), y: 0.0, z: sin(a) };
+  const leaf_out: Vec3<World> = Vec3<World> { x: sin(a), y: 0.0, z: -cos(a) };
+  const hinge: Point3<World> = Point3<World> { x: mk.DOOR_HINGE_X, y: 0.0, z: mk.HOUSE_FRONT_Z };
+  const fr: Frame3<World> = Frame3<World> {
+    origin: hinge + leaf_dir * (mk.DOOR_WIDTH * 0.5),
+    fwd: leaf_dir,
+    up: up_w,
+    right: leaf_out,
+  };
+  const col: gl.Color3 = a > 0.02 ? _DOOR_OPEN : _DOOR_SHUT;
+  gl.emit_box(fr, mk.DOOR_WIDTH * 0.5, 0.0, mk.DOOR_HEIGHT - 0.005, 0.023, col, col, col, col, _DOOR_INK, 1);
+
+  if (a < 0.60) {
+    const wc: Point3<World> = fr.at(0.0, 1.50, 0.045);
+    for (const i: i64 of range(0, 8)) {
+      const th: f64 = (2.0 * PI * to_f64(i)) / 8.0;
+      const p: Point3<World> = wc + leaf_dir * (cos(th) * 0.14) + up_w * (sin(th) * 0.19);
+      gl.emit_sphere(p, 0.058, 3, 6, _WREATH_GREEN, _OPAQUE, 0);
+    }
+    gl.emit_sphere(wc - up_w * 0.19, 0.052, 3, 6, _BOW_RED, _OPAQUE, 1);
+  }
+}

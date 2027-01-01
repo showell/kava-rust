@@ -1,0 +1,354 @@
+// Dynamic 3D `K3D1` emitter for Husband & Wife robots (`xmas_card/v4/draw/robot/*.mjs`).
+// Uses tagged-union hand targets, `const` robot look records, and `methods _RobotLook`
+// so Husband and Wife share one clean 2-parameter renderer with zero integer role flags.
+
+import xmas_math { clamp, wrap_angle };
+import xmas_stage {
+  World, Frame3, RobotDims,
+  fwd3, rgt3, two_bone, clamp_reach, torso_frame, head_frame,
+};
+import xmas_actor_core { Walker, GazeTarget, FaceState };
+import kava_mesh as gl;
+import xmas_props_types { DoorState, TreeState };
+import xmas_actors_types { HusbandState, HusbandGoal, WifeState, WifeGoal };
+import xmas_act1_marks as mk;
+
+const _OPAQUE: u8 = 255;
+const _WHITE: gl.Color3 = gl.rgb(255, 255, 255);
+const _PUPIL: gl.Color3 = gl.rgb(28, 36, 48);
+const _BLACK_INK: gl.Color3 = gl.rgb(43, 43, 43);
+const _ANT_YELLOW: gl.Color3 = gl.rgb(242, 194, 48);
+const _LED_GREEN: gl.Color3 = gl.rgb(95, 201, 106);
+const _SHADOW_COL: gl.Color3 = gl.rgb(168, 178, 190);
+const _H_PANEL: gl.Color3 = gl.rgb(217, 228, 238);
+const _W_APRON: gl.Color3 = gl.rgb(255, 250, 240);
+const _W_HEART: gl.Color3 = gl.rgb(214, 58, 47);
+
+enum _RobotRole {
+  Husband,
+  Wife,
+}
+
+enum _HandTarget {
+  Swing,
+  Reach(Point3<World>),
+}
+
+record _RobotLook {
+  role: _RobotRole,
+  dims: RobotDims,
+  paint: gl.Color3,
+  trim: gl.Color3,
+  dark: gl.Color3,
+  thigh: f64,
+  shin: f64,
+  upper_a: f64,
+  leg_r: f64,
+  arm_r: f64,
+  eye_r: f64,
+  eye_spread: f64,
+}
+
+record _RobotPose {
+  walker: Walker,
+  face: FaceState,
+  lean: f64,
+  hip_y: f64,
+  droop: f64,
+  left_hand: _HandTarget,
+  right_hand: _HandTarget,
+  fore_a: f64,
+}
+
+const _HUSBAND_LOOK: _RobotLook = _RobotLook {
+  role: _RobotRole.Husband,
+  dims: RobotDims {
+    torso_h: 0.464, torso_drop: 0.055, torso_hw: 0.218, torso_hd: 0.137,
+    sh_up: 0.355, sh_side: 0.246, neck_h: 0.068,
+    head_h: 0.246, head_hw: 0.143, head_hd: 0.116, ant_h: 0.164,
+  },
+  paint: gl.rgb(159, 179, 200),
+  trim: gl.rgb(79, 99, 120),
+  dark: gl.rgb(122, 141, 163),
+  thigh: 0.56,
+  shin: 0.56,
+  upper_a: 0.48,
+  leg_r: 0.064,
+  arm_r: 0.052,
+  eye_r: 0.076,
+  eye_spread: 0.143 * 0.58,
+};
+
+const _WIFE_LOOK: _RobotLook = _RobotLook {
+  role: _RobotRole.Wife,
+  dims: RobotDims {
+    torso_h: 0.552, torso_drop: 0.048, torso_hw: 0.192, torso_hd: 0.120,
+    sh_up: 0.456, sh_side: 0.216, neck_h: 0.060,
+    head_h: 0.312, head_hw: 0.180, head_hd: 0.144, ant_h: 0.144,
+  },
+  paint: gl.rgb(169, 216, 200),
+  trim: gl.rgb(74, 122, 106),
+  dark: gl.rgb(134, 181, 165),
+  thigh: 0.324,
+  shin: 0.324,
+  upper_a: 0.312,
+  leg_r: 0.056,
+  arm_r: 0.046,
+  eye_r: 0.068,
+  eye_spread: 0.180 * 0.46,
+};
+
+function _emit_wire_ring(head: Frame3<World>, f: f64, cy: f64, cs: f64, r: f64, col: gl.Color3): void {
+  const segs: i64 = 10;
+  for (const i: i64 of range(0, segs)) {
+    const t0: f64 = (2.0 * PI * to_f64(i)) / to_f64(segs);
+    const t1: f64 = (2.0 * PI * to_f64(i + 1)) / to_f64(segs);
+    gl.emit_line(
+      head.at(f, cy + sin(t0) * r, cs + cos(t0) * r),
+      head.at(f, cy + sin(t1) * r, cs + cos(t1) * r),
+      col
+    );
+  }
+}
+
+function _gaze_head_yaw(face: FaceState, eye_pos: Point3<World>, body_h: f64): f64 {
+  return match (face.gaze) {
+    GazeTarget.AtPoint(tgt) => clamp(wrap_angle(atan2(tgt.x - eye_pos.x, tgt.z - eye_pos.z) - body_h), -1.35, 1.35),
+    _ => 0.0,
+  };
+}
+
+function _gaze_head_pitch(face: FaceState, eye_pos: Point3<World>, lean: f64): f64 {
+  return match (face.gaze) {
+    GazeTarget.AtPoint(tgt) => clamp(atan2(tgt.y - eye_pos.y, max(0.3, hypot(tgt.x - eye_pos.x, tgt.z - eye_pos.z))), -0.60, 0.35),
+    _ => -lean * 0.45,
+  };
+}
+
+methods _RobotLook {
+  function _emit_leg(
+    self,
+    hip: Point3<World>,
+    foot_goal: Point3<World>,
+    fwd: Vec3<World>,
+    rgt: Vec3<World>,
+    side: f64
+  ): void {
+    const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
+    const foot: Point3<World> = clamp_reach(hip, foot_goal, (self.thigh + self.shin) * 0.992);
+    const knee: Point3<World> = two_bone(hip, foot, self.thigh, self.shin, fwd + rgt * (side * 0.12));
+    const g: Point3<World> = Point3<World> { x: foot.x, y: 0.015, z: foot.z };
+    gl.emit_quad(
+      g - fwd * 0.10 - rgt * 0.05, g + fwd * 0.10 - rgt * 0.05,
+      g + fwd * 0.10 + rgt * 0.05, g - fwd * 0.10 + rgt * 0.05,
+      up_w, _SHADOW_COL, _OPAQUE, 0
+    );
+    gl.emit_tube(foot - fwd * 0.09, foot + fwd * 0.09, 0.042, 8, self.trim, 1);
+    gl.emit_limb(hip, knee, self.leg_r, self.paint);
+    gl.emit_limb(knee, foot, self.leg_r * 0.92, self.paint);
+  }
+
+  function _emit_arm(
+    self,
+    sh: Point3<World>,
+    target: _HandTarget,
+    swing: Point3<World>,
+    fore_a: f64,
+    hint: Vec3<World>
+  ): void {
+    const raw: Point3<World> = match (target) {
+      _HandTarget.Reach(pt) => pt,
+      _HandTarget.Swing => swing,
+    };
+    const hand: Point3<World> = clamp_reach(sh, raw, (self.upper_a + fore_a) * 0.992);
+    const elbow: Point3<World> = two_bone(sh, hand, self.upper_a, fore_a, hint);
+    gl.emit_limb(sh, elbow, self.arm_r, self.paint);
+    gl.emit_limb(elbow, hand, self.arm_r * 0.92, self.paint);
+    gl.emit_sphere(hand, self.arm_r * 1.15, 4, 8, self.trim, _OPAQUE, 1);
+  }
+
+  function _emit_torso_front(self, torso: Frame3<World>): void {
+    const pf: f64 = self.dims.torso_hd + 0.007;
+    match (self.role) {
+      _RobotRole.Wife => {
+        const aw: f64 = self.dims.torso_hw * 0.68;
+        gl.emit_quad(
+          torso.at(pf, 0.08, -aw), torso.at(pf, 0.08, aw),
+          torso.at(pf, self.dims.torso_h - 0.14, aw), torso.at(pf, self.dims.torso_h - 0.14, -aw),
+          torso.fwd, _W_APRON, _OPAQUE, 0
+        );
+        const hy: f64 = self.dims.torso_h - 0.26;
+        gl.emit_sphere(torso.at(pf + 0.006, hy + 0.025, -0.026), 0.032, 3, 6, _W_HEART, _OPAQUE, 0);
+        gl.emit_sphere(torso.at(pf + 0.006, hy + 0.025, 0.026), 0.032, 3, 6, _W_HEART, _OPAQUE, 0);
+        gl.emit_sphere(torso.at(pf + 0.006, hy - 0.015, 0.0), 0.036, 3, 6, _W_HEART, _OPAQUE, 0);
+        gl.emit_sphere(torso.at(pf + 0.006, self.dims.torso_h - 0.39, 0.0), 0.026, 3, 6, _LED_GREEN, _OPAQUE, 0);
+      }
+      _RobotRole.Husband => {
+        const pw: f64 = self.dims.torso_hw * 0.50;
+        gl.emit_quad(
+          torso.at(pf, self.dims.torso_h * 0.36, -pw), torso.at(pf, self.dims.torso_h * 0.36, pw),
+          torso.at(pf, self.dims.torso_h * 0.74, pw), torso.at(pf, self.dims.torso_h * 0.74, -pw),
+          torso.fwd, _H_PANEL, _OPAQUE, 0
+        );
+        gl.emit_sphere(torso.at(pf + 0.007, self.dims.torso_h * 0.50, 0.0), 0.030, 3, 6, _LED_GREEN, _OPAQUE, 0);
+      }
+    }
+  }
+
+  function _emit_face_details(self, head: Frame3<World>, ef: f64, ey: f64): void {
+    match (self.role) {
+      _RobotRole.Wife => {
+        const gf: f64 = ef + self.eye_r * 0.55;
+        _emit_wire_ring(head, gf, ey, -self.eye_spread, 0.072, _BLACK_INK);
+        _emit_wire_ring(head, gf, ey, self.eye_spread, 0.072, _BLACK_INK);
+        gl.emit_line(head.at(gf, ey, -self.eye_spread + 0.072), head.at(gf, ey, self.eye_spread - 0.072), _BLACK_INK);
+        const sm_y: f64 = self.dims.head_h * 0.34;
+        for (const k: i64 of range(0, 6)) {
+          const a0: f64 = 0.20 + (PI - 0.40) * (to_f64(k) / 6.0);
+          const a1: f64 = 0.20 + (PI - 0.40) * (to_f64(k + 1) / 6.0);
+          gl.emit_line(
+            head.at(ef + 0.008, sm_y - 0.048 * sin(a0), 0.052 * cos(a0)),
+            head.at(ef + 0.008, sm_y - 0.048 * sin(a1), 0.052 * cos(a1)),
+            _BLACK_INK
+          );
+        }
+      }
+      _RobotRole.Husband => {
+        const my: f64 = self.dims.head_h * 0.24;
+        gl.emit_line(head.at(ef + 0.008, my, -0.068), head.at(ef + 0.008, my, 0.068), self.trim);
+      }
+    }
+  }
+
+  function _emit(self, p: _RobotPose): void {
+    const pos: Point3<World> = p.walker.pos;
+    const fwd: Vec3<World> = fwd3<World>(p.walker.heading);
+    const rgt: Vec3<World> = rgt3<World>(p.walker.heading);
+    const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
+    const t_up: Vec3<World> = fwd * sin(p.lean) + up_w * cos(p.lean);
+    const t_fwd: Vec3<World> = fwd * cos(p.lean) - up_w * sin(p.lean);
+
+    const stride_amp: f64 = clamp(abs(p.walker.speed) * 0.16, 0.0, 0.24);
+    const phase: f64 = p.walker.odometer * 5.2;
+    const s_l: f64 = sin(phase);
+    const lift_l: f64 = max(0.0, cos(phase)) * stride_amp * 0.35;
+    const lift_r: f64 = max(0.0, -cos(phase)) * stride_amp * 0.35;
+
+    const hips: Point3<World> = Point3<World> { x: pos.x, y: p.hip_y - abs(s_l) * stride_amp * 0.12, z: pos.z };
+    const hip_s: f64 = self.dims.torso_hw * 0.50;
+    const sh_mid: Point3<World> = hips + t_up * self.dims.sh_up;
+    const sh_l: Point3<World> = sh_mid - rgt * self.dims.sh_side;
+    const sh_r: Point3<World> = sh_mid + rgt * self.dims.sh_side;
+    const neck: Point3<World> = hips + t_up * self.dims.torso_h;
+
+    const head_h: f64 = p.walker.heading + _gaze_head_yaw(p.face, neck, p.walker.heading);
+    const head_p: f64 = _gaze_head_pitch(p.face, neck, p.lean);
+    const hf0: Vec3<World> = fwd3<World>(head_h);
+    const torso: Frame3<World> = torso_frame(hips, t_fwd, t_up, rgt);
+    const head: Frame3<World> = head_frame(
+      neck, hf0 * cos(head_p) + up_w * sin(head_p), -hf0 * sin(head_p) + up_w * cos(head_p), rgt3<World>(head_h), self.dims
+    );
+
+    // Torso, belt, back vents, role chest emblem
+    gl.emit_box(torso, self.dims.torso_hd, -self.dims.torso_drop, self.dims.torso_h, self.dims.torso_hw, self.paint, self.paint, self.paint, self.paint, self.trim, 1);
+    gl.emit_box(torso, self.dims.torso_hd + 0.005, 0.0, 0.072, self.dims.torso_hw + 0.004, self.trim, self.trim, self.trim, self.trim, self.trim, 0);
+    const bf: f64 = -(self.dims.torso_hd + 0.006);
+    const bw: f64 = self.dims.torso_hw * 0.56;
+    gl.emit_quad(
+      torso.at(bf, self.dims.torso_h * 0.25, -bw), torso.at(bf, self.dims.torso_h * 0.82, -bw),
+      torso.at(bf, self.dims.torso_h * 0.82, bw), torso.at(bf, self.dims.torso_h * 0.25, bw),
+      -torso.fwd, self.dark, _OPAQUE, 0
+    );
+    for (const v: i64 of range(0, 4)) {
+      const vy: f64 = self.dims.torso_h * (0.34 + to_f64(v) * 0.12);
+      gl.emit_line(torso.at(bf - 0.004, vy, -bw * 0.68), torso.at(bf - 0.004, vy, bw * 0.68), self.trim);
+    }
+    self._emit_torso_front(torso);
+
+    // Neck, head, eyes, role face details, drooping antenna
+    gl.emit_tube(neck, neck + head.up * (self.dims.neck_h + 0.02), 0.048, 8, self.trim, 1);
+    gl.emit_box(head, self.dims.head_hd, 0.0, self.dims.head_h, self.dims.head_hw, self.paint, self.paint, self.paint, self.paint, self.trim, 1);
+    gl.emit_line(head.at(-(self.dims.head_hd + 0.006), 0.03, 0.0), head.at(-(self.dims.head_hd + 0.006), self.dims.head_h - 0.03, 0.0), self.trim);
+    const ef: f64 = self.dims.head_hd + 0.008;
+    const ey: f64 = self.dims.head_h * 0.58;
+    gl.emit_sphere(head.at(ef, ey, -self.eye_spread), self.eye_r, 4, 8, _WHITE, _OPAQUE, 0);
+    gl.emit_sphere(head.at(ef, ey, self.eye_spread), self.eye_r, 4, 8, _WHITE, _OPAQUE, 0);
+    gl.emit_sphere(head.at(ef + self.eye_r * 0.70, ey, -self.eye_spread), self.eye_r * 0.46, 3, 6, _PUPIL, _OPAQUE, 0);
+    gl.emit_sphere(head.at(ef + self.eye_r * 0.70, ey, self.eye_spread), self.eye_r * 0.46, 3, 6, _PUPIL, _OPAQUE, 0);
+    self._emit_face_details(head, ef, ey);
+
+    const ant1: Point3<World> = head.at(-0.04 - 0.16 * p.droop, self.dims.head_h + self.dims.ant_h * (1.0 - p.droop), 0.0);
+    gl.emit_tube(head.at(-0.02, self.dims.head_h, 0.0), ant1, 0.012, 6, self.trim, 0);
+    gl.emit_sphere(ant1, 0.036, 4, 8, _ANT_YELLOW, _OPAQUE, 1);
+
+    // Symmetric legs & arms via shared methods
+    self._emit_leg(hips - rgt * hip_s, Point3<World> { x: pos.x, y: lift_l, z: pos.z } - rgt * hip_s + fwd * (s_l * stride_amp), fwd, rgt, -1.0);
+    self._emit_leg(hips + rgt * hip_s, Point3<World> { x: pos.x, y: lift_r, z: pos.z } + rgt * hip_s - fwd * (s_l * stride_amp), fwd, rgt, 1.0);
+    const arm_drop: f64 = (self.upper_a + p.fore_a) * 0.80;
+    self._emit_arm(sh_l, p.left_hand, sh_l - up_w * arm_drop + fwd * (-s_l * stride_amp * 0.8 + 0.06) - rgt * 0.03, p.fore_a, -fwd * 0.6 - rgt * 0.6 - up_w * 0.4);
+    self._emit_arm(sh_r, p.right_hand, sh_r - up_w * arm_drop + fwd * (s_l * stride_amp * 0.8 + 0.06) + rgt * 0.03, p.fore_a, -fwd * 0.6 + rgt * 0.6 - up_w * 0.4);
+  }
+}
+
+function emit_husband_world(h: HusbandState, tree: TreeState): void {
+  const driving: i64 = match (h.goal) {
+    HusbandGoal.Driving => 1,
+    _ => 0,
+  };
+  if (driving == 1) {
+    return;
+  }
+  const cp: f64 = cos(tree.pitch);
+  const t_axis: Vec3<World> = Vec3<World> { x: sin(tree.heading) * cp, y: sin(tree.pitch), z: cos(tree.heading) * cp };
+  const up_perp: Vec3<World> = Vec3<World> { x: -sin(tree.heading) * sin(tree.pitch), y: cp, z: -cos(tree.heading) * sin(tree.pitch) };
+  const pull_grip: Point3<World> = tree.pos - t_axis * 0.55 + Vec3<World> { x: 0.0, y: 0.24, z: 0.0 };
+  const butt_grip: Point3<World> = tree.pos + t_axis * 1.02 + up_perp * 0.24;
+  const rail_brace: Point3<World> = Point3<World> { x: mk.DRIVEWAY_MID_X - 0.84, y: 1.24, z: mk.TRUCK_TAILGATE_Z + 0.55 };
+
+  const left_h: _HandTarget = match (h.goal) {
+    HusbandGoal.UnloadingTree(u) => u < mk.UNLOAD_SECS * 0.5 ? _HandTarget.Reach(rail_brace) : _HandTarget.Swing,
+    _ => _HandTarget.Swing,
+  };
+  const right_h: _HandTarget = match (h.goal) {
+    HusbandGoal.UnloadingTree(_) => _HandTarget.Reach(pull_grip),
+    HusbandGoal.TakingButt(_) => _HandTarget.Reach(butt_grip),
+    HusbandGoal.DraggingToLawn(_) => _HandTarget.Reach(butt_grip),
+    _ => _HandTarget.Swing,
+  };
+  _HUSBAND_LOOK._emit(_RobotPose {
+    walker: h.walker, face: h.face, lean: h.lean, hip_y: h.hip_y, droop: h.droop,
+    left_hand: left_h, right_hand: right_h, fore_a: 0.48,
+  });
+}
+
+function emit_wife_world(w: WifeState, door: DoorState): void {
+  const a: f64 = door.angle;
+  const knob: Point3<World> = Point3<World> {
+    x: mk.DOOR_HINGE_X + cos(a) * (mk.DOOR_WIDTH * 0.88) - sin(a) * 0.055,
+    y: 0.96,
+    z: mk.HOUSE_FRONT_Z + sin(a) * (mk.DOOR_WIDTH * 0.88) + cos(a) * 0.055,
+  };
+  const tucked_l: Point3<World> = w.walker.pos
+    + Vec3<World> { x: 0.0, y: 0.72, z: 0.0 }
+    + fwd3<World>(w.walker.heading) * 0.16
+    - rgt3<World>(w.walker.heading) * 0.04;
+  const near_jamb: i64 = abs(w.walker.pos.z - mk.HOUSE_FRONT_Z) < 0.65 ? 1 : 0;
+  const left_h: _HandTarget = match (w.goal) {
+    WifeGoal.SteppingOut(_) => near_jamb == 1 ? _HandTarget.Reach(tucked_l) : _HandTarget.Swing,
+    WifeGoal.SteppingBack(_) => near_jamb == 1 ? _HandTarget.Reach(tucked_l) : _HandTarget.Swing,
+    _ => _HandTarget.Swing,
+  };
+  const right_h: _HandTarget = match (w.goal) {
+    WifeGoal.FlickingDoor(_) => _HandTarget.Reach(knob),
+    WifeGoal.ClosingDoor(_) => _HandTarget.Reach(knob),
+    _ => _HandTarget.Swing,
+  };
+  const fore_a: f64 = match (right_h) {
+    _HandTarget.Reach(_) => 0.405,
+    _HandTarget.Swing => 0.312,
+  };
+  _WIFE_LOOK._emit(_RobotPose {
+    walker: w.walker, face: w.face, lean: w.lean, hip_y: w.hip_y, droop: 0.0,
+    left_hand: left_h, right_hand: right_h, fore_a: fore_a,
+  });
+}

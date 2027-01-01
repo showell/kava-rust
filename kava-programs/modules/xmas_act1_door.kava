@@ -1,0 +1,54 @@
+// Pure fractal state machine for the Act 1 front door (`xmas_card/v4/house/door_opening.mjs`):
+// viscous drag + Coulomb hinge friction coasting after Wife's flick, then firm close.
+
+import xmas_cues { StoryEvent, emit_ev, fired };
+import xmas_props_types { DoorState, DoorPhase };
+import xmas_act1_marks as mk;
+
+const _DOOR_DRAG: f64 = 0.60;
+const _DOOR_HINGE_FRIC: f64 = 1.50;
+
+function initial_front_door(): DoorState {
+  return DoorState {
+    phase: DoorPhase.Closed,
+    angle: 0.0,
+    angular_vel: 0.0,
+  };
+}
+
+function step_door(
+  d: DoorState,
+  dt: f64,
+  prev_ev: StoryEvent[],
+  next_ev: StoryEvent[]
+): DoorState {
+  if (fired(prev_ev, StoryEvent.FrontDoorFlicked) == 1) {
+    return DoorState { phase: DoorPhase.Opening, angle: d.angle, angular_vel: 2.38 };
+  }
+  if (fired(prev_ev, StoryEvent.FrontDoorShut) == 1) {
+    return DoorState { phase: DoorPhase.Closing, angle: d.angle, angular_vel: -1.75 };
+  }
+  match (d.phase) {
+    DoorPhase.Opening => {
+      const next_a: f64 = min(mk.DOOR_OPEN_TARGET, d.angle + d.angular_vel * dt);
+      const next_v: f64 = max(0.0, d.angular_vel * exp(-_DOOR_DRAG * dt) - _DOOR_HINGE_FRIC * dt);
+      if (d.angle < mk.DOOR_CLEAR_ANGLE and next_a >= mk.DOOR_CLEAR_ANGLE) {
+        emit_ev(next_ev, StoryEvent.FrontDoorCleared);
+      }
+      if (next_v <= 0.01 or next_a >= mk.DOOR_OPEN_TARGET - 0.005) {
+        return DoorState { phase: DoorPhase.Coasting, angle: next_a, angular_vel: 0.0 };
+      }
+      return DoorState { phase: DoorPhase.Opening, angle: next_a, angular_vel: next_v };
+    }
+    DoorPhase.Closing => {
+      const next_a: f64 = max(0.0, d.angle + d.angular_vel * dt);
+      if (next_a <= 0.005) {
+        return DoorState { phase: DoorPhase.Closed, angle: 0.0, angular_vel: 0.0 };
+      }
+      return DoorState { phase: DoorPhase.Closing, angle: next_a, angular_vel: d.angular_vel };
+    }
+    _ => {
+      return d;
+    }
+  }
+}

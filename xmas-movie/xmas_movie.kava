@@ -9,13 +9,24 @@ import xmas_world_types { WorldState };
 import xmas_props_types { TruckState, DoorState, TreeState };
 import xmas_actors_types { HusbandState, WifeState, DogState, CatState };
 import xmas_crew_types { CameraState, EditorState, ActId };
-import xmas_act1_props as props;
-import xmas_act1_humans as humans;
-import xmas_act1_pets as pets_sim;
-import xmas_act1_crew as crew;
-import xmas_act1_sets as sets;
-import xmas_act1_render as ren;
-import xmas_pets_mesh as pets;
+import xmas_act1_truck as truck_sim;
+import xmas_act1_door as door_sim;
+import xmas_act1_tree as tree_sim;
+import xmas_act1_husband as husband_sim;
+import xmas_act1_wife as wife_sim;
+import xmas_act1_dog as dog_sim;
+import xmas_act1_cat as cat_sim;
+import xmas_act1_camera as cam_sim;
+import xmas_act1_editor as ed_sim;
+import xmas_yard_set { emit_act1_yard };
+import xmas_house_set { emit_house_and_garage };
+import xmas_living_room_set { emit_living_room_interior };
+import xmas_v4_truck_mesh { emit_moving_truck };
+import xmas_v4_door_mesh { emit_front_door };
+import xmas_v4_tree_mesh { emit_tree_world };
+import xmas_humans_mesh { emit_husband_world, emit_wife_world };
+import xmas_dog_mesh { emit_dog_v4 };
+import xmas_cat_mesh { emit_cat_v4 };
 
 // Mid-tone winter sky matching `xmas_card/v4/draw/sky.mjs` (#8fa9c4 -> #dfe7ef)
 const _SKY_WINTER: gl.Color3 = gl.rgb(183, 202, 220);
@@ -24,19 +35,19 @@ const _ZERO_U8: u8 = 0;
 const _MAX_ACT1_FRAMES: i64 = 655;
 
 function _initial_world(): WorldState {
-  const truck0: TruckState = props.initial_truck();
+  const truck0: TruckState = truck_sim.initial_truck();
   return WorldState {
     frame: 0,
     time: 0.0,
     truck: truck0,
-    tree: props.initial_tree(truck0),
-    door: props.initial_front_door(),
-    husband: humans.initial_husband(truck0),
-    wife: humans.initial_wife(),
-    dog: pets_sim.initial_dog(),
-    cat: pets_sim.initial_cat(),
-    cam: crew.initial_camera(),
-    editor: crew.initial_editor(),
+    tree: tree_sim.initial_tree(truck0),
+    door: door_sim.initial_front_door(),
+    husband: husband_sim.initial_husband(truck0),
+    wife: wife_sim.initial_wife(),
+    dog: dog_sim.initial_dog(),
+    cat: cat_sim.initial_cat(),
+    cam: cam_sim.initial_camera(),
+    editor: ed_sim.initial_editor(),
   };
 }
 
@@ -51,20 +62,20 @@ function _step_world(w: WorldState, dt: f64): WorldState {
     return WorldState { ...w, frame: w.frame + 1, time: w.time + dt };
   }
 
-  const next_truck: TruckState = props.step_truck(w.truck, dt, _NEXT_EV);
-  const next_door: DoorState = props.step_door(w.door, dt, _PREV_EV, _NEXT_EV);
-  const next_husband: HusbandState = humans.step_husband(w.husband, w.truck, w.dog, dt, _PREV_EV, _NEXT_EV);
-  const next_wife: WifeState = humans.step_wife(w.wife, w.dog, dt, _PREV_EV, _NEXT_EV);
-  const next_dog: DogState = pets_sim.step_dog(w.dog, w.door, w.husband, w.tree, dt, _PREV_EV, _NEXT_EV);
-  const next_cat: CatState = pets_sim.step_cat(w.cat, w.dog, dt, _PREV_EV, _NEXT_EV);
-  const next_tree: TreeState = props.step_tree(w.tree, next_truck, next_husband);
-  const next_cam: CameraState = crew.step_camera(
+  const next_truck: TruckState = truck_sim.step_truck(w.truck, dt, _NEXT_EV);
+  const next_door: DoorState = door_sim.step_door(w.door, dt, _PREV_EV, _NEXT_EV);
+  const next_husband: HusbandState = husband_sim.step_husband(w.husband, w.truck, w.dog, dt, _PREV_EV, _NEXT_EV);
+  const next_wife: WifeState = wife_sim.step_wife(w.wife, w.dog, dt, _PREV_EV, _NEXT_EV);
+  const next_dog: DogState = dog_sim.step_dog(w.dog, w.door, w.husband, w.tree, dt, _PREV_EV, _NEXT_EV);
+  const next_cat: CatState = cat_sim.step_cat(w.cat, w.dog, dt, _PREV_EV, _NEXT_EV);
+  const next_tree: TreeState = tree_sim.step_tree(w.tree, next_truck, next_husband);
+  const next_cam: CameraState = cam_sim.step_camera(
     w.cam, next_truck, next_husband, next_wife, next_dog, next_cat, next_door, next_tree, dt, _PREV_EV
   );
-  const next_ed: EditorState = crew.step_editor(w.editor, next_husband, dt, _NEXT_EV);
+  const next_ed: EditorState = ed_sim.step_editor(w.editor, next_husband, dt, _NEXT_EV);
 
   swap_tick_events(_PREV_EV, _NEXT_EV, _ACT_LOG);
-  crew.verify_act1_invariants(next_dog, next_door, next_tree, next_cat, next_cam, _ACT_LOG);
+  ed_sim.verify_act1_invariants(next_dog, next_door, next_tree, next_cat, next_cam, _ACT_LOG);
 
   return WorldState {
     frame: w.frame + 1,
@@ -84,17 +95,17 @@ function _step_world(w: WorldState, dt: f64): WorldState {
 function _emit_dynamic_frame(w: WorldState): void {
   gl.emit_bg(_SKY_WINTER);
   gl.emit_viewport(0.0, 0.0, 1.0, 1.0);
-  gl.emit_camera(w.cam.pos, crew.camera_target(w.cam), crew.camera_focal(w.cam), 200.0, 200.0);
+  gl.emit_camera(w.cam.pos, cam_sim.camera_target(w.cam), cam_sim.camera_focal(w.cam), 200.0, 200.0);
 
-  ren.emit_moving_truck(w.truck);
-  ren.emit_front_door(w.door);
-  ren.emit_tree_world(w.tree);
-  ren.emit_husband_world(w.husband, w.tree);
-  ren.emit_wife_world(w.wife, w.door);
-  pets.emit_dog_v4(w.dog, w.time);
-  pets.emit_cat_v4(w.cat, w.time);
+  emit_moving_truck(w.truck);
+  emit_front_door(w.door);
+  emit_tree_world(w.tree);
+  emit_husband_world(w.husband, w.tree);
+  emit_wife_world(w.wife, w.door);
+  emit_dog_v4(w.dog, w.time);
+  emit_cat_v4(w.cat, w.time);
 
-  const fade_a: u8 = crew.fade_alpha_u8(w.editor);
+  const fade_a: u8 = ed_sim.fade_alpha_u8(w.editor);
   if (fade_a != _ZERO_U8) {
     gl.emit_fade(_BLACK, fade_a);
   }
@@ -121,9 +132,11 @@ export function step(dt: f64): void {
   _emit_dynamic_frame(next);
 }
 
-// Boot: emit K3D1 stream header + retained static house/yard/living-room set + Frame 0.
+// Boot: emit K3D1 stream header + retained static yard/house/living-room set + Frame 0.
 gl.emit_header();
 gl.emit_static_begin();
-sets.emit_act1_static_set();
+emit_act1_yard();
+emit_house_and_garage();
+emit_living_room_interior();
 gl.emit_static_end();
 _emit_dynamic_frame(_HISTORY[0]);

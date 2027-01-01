@@ -1,0 +1,62 @@
+// Dynamic 3D `K3D1` emitter for the lifted red pickup truck (`xmas_card/v4/props/truck_art.mjs`).
+
+import xmas_stage { World, Frame3, fwd3, rgt3 };
+import kava_mesh as gl;
+import xmas_props_types { TruckState };
+
+const _OPAQUE: u8 = 255;
+
+const _TRUCK_RED: gl.Color3 = gl.rgb(192, 57, 43);
+const _TRUCK_SIDE: gl.Color3 = gl.rgb(163, 48, 37);
+const _TRUCK_TOP: gl.Color3 = gl.rgb(208, 74, 60);
+const _TRUCK_BULK: gl.Color3 = gl.rgb(168, 48, 36);
+const _TRUCK_BED: gl.Color3 = gl.rgb(125, 36, 26);
+const _TRUCK_CHASSIS: gl.Color3 = gl.rgb(51, 51, 51);
+const _TRUCK_WIN: gl.Color3 = gl.rgb(42, 58, 72);
+const _TRUCK_INK: gl.Color3 = gl.rgb(64, 20, 16);
+const _TIRE_COL: gl.Color3 = gl.rgb(34, 34, 34);
+const _HUB_COL: gl.Color3 = gl.rgb(170, 170, 170);
+const _SHADOW_COL: gl.Color3 = gl.rgb(168, 178, 190);
+
+function _emit_wheel(mid_fr: Frame3<World>, lz: f64, lx: f64, side_sign: f64): void {
+  const hw: f64 = 0.10;
+  gl.emit_tube(mid_fr.at(lz, 0.40, lx - hw), mid_fr.at(lz, 0.40, lx + hw), 0.40, 12, _TIRE_COL, 1);
+  gl.emit_tube(
+    mid_fr.at(lz, 0.40, lx + side_sign * (hw - 0.02)),
+    mid_fr.at(lz, 0.40, lx + side_sign * (hw + 0.01)),
+    0.16, 10, _HUB_COL, 0
+  );
+}
+
+function emit_moving_truck(t: TruckState): void {
+  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
+  const fwd: Vec3<World> = fwd3<World>(t.heading);
+  const rgt: Vec3<World> = rgt3<World>(t.heading);
+  const mid_fr: Frame3<World> = Frame3<World> {
+    origin: t.pos - fwd * 1.00,
+    fwd: fwd,
+    up: up_w,
+    right: rgt,
+  };
+
+  gl.emit_quad(
+    mid_fr.at(-2.22, 0.013, -1.02), mid_fr.at(2.22, 0.013, -1.02),
+    mid_fr.at(2.22, 0.013, 1.02), mid_fr.at(-2.22, 0.013, 1.02),
+    up_w, _SHADOW_COL, _OPAQUE, 0
+  );
+  gl.emit_box(Frame3<World> { ...mid_fr, origin: mid_fr.at(0.275, 0.0, 0.0) }, 1.925, 0.25, 0.45, 0.85, _TRUCK_CHASSIS, _TRUCK_CHASSIS, _TRUCK_CHASSIS, _TRUCK_CHASSIS, _TRUCK_CHASSIS, 0);
+  gl.emit_box(Frame3<World> { ...mid_fr, origin: mid_fr.at(1.80, 0.0, 0.0) }, 0.40, 0.45, 1.15, 0.90, _TRUCK_RED, _TRUCK_SIDE, _TRUCK_TOP, _TRUCK_RED, _TRUCK_INK, 1);
+  gl.emit_box(Frame3<World> { ...mid_fr, origin: mid_fr.at(0.70, 0.0, 0.0) }, 0.70, 0.45, 1.90, 0.90, _TRUCK_RED, _TRUCK_SIDE, _TRUCK_TOP, _TRUCK_RED, _TRUCK_INK, 1);
+  gl.emit_quad(mid_fr.at(1.41, 1.20, -0.80), mid_fr.at(1.41, 1.20, 0.80), mid_fr.at(1.41, 1.75, 0.80), mid_fr.at(1.41, 1.75, -0.80), fwd, _TRUCK_WIN, _OPAQUE, 0);
+  gl.emit_quad(mid_fr.at(0.15, 1.20, -0.91), mid_fr.at(1.25, 1.20, -0.91), mid_fr.at(1.25, 1.75, -0.91), mid_fr.at(0.15, 1.75, -0.91), -rgt, _TRUCK_WIN, _OPAQUE, 0);
+  gl.emit_quad(mid_fr.at(1.25, 1.20, 0.91), mid_fr.at(0.15, 1.20, 0.91), mid_fr.at(0.15, 1.75, 0.91), mid_fr.at(1.25, 1.75, 0.91), rgt, _TRUCK_WIN, _OPAQUE, 0);
+  gl.emit_box(Frame3<World> { ...mid_fr, origin: mid_fr.at(-1.10, 0.0, 0.0) }, 1.10, 0.70, 0.80, 0.90, _TRUCK_BED, _TRUCK_BED, _TRUCK_BED, _TRUCK_BED, _TRUCK_INK, 1);
+  gl.emit_box(Frame3<World> { ...mid_fr, origin: mid_fr.at(-1.10, 0.0, -0.84) }, 1.10, 0.80, 1.20, 0.06, _TRUCK_RED, _TRUCK_SIDE, _TRUCK_TOP, _TRUCK_RED, _TRUCK_INK, 1);
+  gl.emit_box(Frame3<World> { ...mid_fr, origin: mid_fr.at(-1.10, 0.0, 0.84) }, 1.10, 0.80, 1.20, 0.06, _TRUCK_RED, _TRUCK_SIDE, _TRUCK_TOP, _TRUCK_RED, _TRUCK_INK, 1);
+  gl.emit_box(Frame3<World> { ...mid_fr, origin: mid_fr.at(-0.06, 0.0, 0.0) }, 0.06, 0.80, 1.20, 0.78, _TRUCK_BULK, _TRUCK_BULK, _TRUCK_TOP, _TRUCK_BULK, _TRUCK_INK, 1);
+
+  _emit_wheel(mid_fr, -1.65, -1.00, -1.0);
+  _emit_wheel(mid_fr, -1.65, 1.00, 1.0);
+  _emit_wheel(mid_fr, 1.30, -1.00, -1.0);
+  _emit_wheel(mid_fr, 1.30, 1.00, 1.0);
+}

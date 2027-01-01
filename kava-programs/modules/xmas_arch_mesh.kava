@@ -1,0 +1,109 @@
+// Reusable architectural 3D helpers (`emit_box_bounds`, `emit_gable_roof`, `emit_window_trim`)
+// shared across yard, house, and living-room static sets.
+
+import xmas_stage { World, Frame3 };
+import kava_mesh as gl;
+
+const _OPAQUE: u8 = 255;
+const _WALL_INK: gl.Color3 = gl.rgb(92, 82, 66);
+const _TRIM: gl.Color3 = gl.rgb(255, 250, 240);
+const _ROOF_SNOW: gl.Color3 = gl.rgb(238, 242, 245);
+const _ROOF_EDGE: gl.Color3 = gl.rgb(122, 74, 42);
+
+function emit_box_bounds(
+  x0: f64,
+  x1: f64,
+  y0: f64,
+  y1: f64,
+  z0: f64,
+  z1: f64,
+  front_c: gl.Color3,
+  side_c: gl.Color3,
+  top_c: gl.Color3,
+  creased: i64
+): void {
+  const fr: Frame3<World> = Frame3<World> {
+    origin: Point3<World> { x: (x0 + x1) * 0.5, y: 0.0, z: (z0 + z1) * 0.5 },
+    fwd: Vec3<World> { x: 0.0, y: 0.0, z: 1.0 },
+    up: Vec3<World> { x: 0.0, y: 1.0, z: 0.0 },
+    right: Vec3<World> { x: 1.0, y: 0.0, z: 0.0 },
+  };
+  gl.emit_box(
+    fr, (z1 - z0) * 0.5, y0, y1, (x1 - x0) * 0.5,
+    side_c, side_c, top_c, front_c, _WALL_INK, creased
+  );
+}
+
+// Emits a snowy gable roof + gable end walls over box [x0..x1] x [z0..z1].
+function emit_gable_roof(
+  x0: f64,
+  x1: f64,
+  z0: f64,
+  z1: f64,
+  eaves: f64,
+  ridge_y: f64,
+  over_w: f64,
+  over_e: f64,
+  over_z: f64,
+  gable_col: gl.Color3
+): void {
+  const rx0: f64 = x0 - over_w;
+  const rx1: f64 = x1 + over_e;
+  const rz0: f64 = z0 - over_z;
+  const rz1: f64 = z1 + over_z;
+  const ridge_z: f64 = (z0 + z1) * 0.5;
+  const half_run: f64 = ridge_z - rz0;
+  const rise: f64 = ridge_y - eaves;
+
+  gl.emit_quad(
+    Point3<World> { x: rx0, y: eaves, z: rz0 }, Point3<World> { x: rx1, y: eaves, z: rz0 },
+    Point3<World> { x: rx1, y: ridge_y, z: ridge_z }, Point3<World> { x: rx0, y: ridge_y, z: ridge_z },
+    Vec3<World> { x: 0.0, y: half_run, z: -rise }, _ROOF_SNOW, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: rx1, y: eaves, z: rz1 }, Point3<World> { x: rx0, y: eaves, z: rz1 },
+    Point3<World> { x: rx0, y: ridge_y, z: ridge_z }, Point3<World> { x: rx1, y: ridge_y, z: ridge_z },
+    Vec3<World> { x: 0.0, y: half_run, z: rise }, _ROOF_SNOW, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: rx0, y: eaves - 0.06, z: rz0 }, Point3<World> { x: rx1, y: eaves - 0.06, z: rz0 },
+    Point3<World> { x: rx1, y: eaves, z: rz0 }, Point3<World> { x: rx0, y: eaves, z: rz0 },
+    Vec3<World> { x: 0.0, y: 0.0, z: -1.0 }, _ROOF_EDGE, _OPAQUE, 0
+  );
+  gl.emit_line(Point3<World> { x: rx0, y: ridge_y, z: ridge_z }, Point3<World> { x: rx1, y: ridge_y, z: ridge_z }, _WALL_INK);
+  gl.emit_line(Point3<World> { x: rx0, y: eaves, z: rz0 }, Point3<World> { x: rx1, y: eaves, z: rz0 }, _ROOF_EDGE);
+
+  const g_eave: f64 = eaves + rise * (over_z / half_run);
+  gl.emit_quad(
+    Point3<World> { x: x0, y: eaves, z: z0 }, Point3<World> { x: x0, y: eaves, z: z1 },
+    Point3<World> { x: x0, y: g_eave, z: z1 }, Point3<World> { x: x0, y: g_eave, z: z0 },
+    Vec3<World> { x: -1.0, y: 0.0, z: 0.0 }, gable_col, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: x0, y: g_eave, z: z0 }, Point3<World> { x: x0, y: g_eave, z: z1 },
+    Point3<World> { x: x0, y: ridge_y, z: ridge_z }, Point3<World> { x: x0, y: ridge_y, z: ridge_z },
+    Vec3<World> { x: -1.0, y: 0.0, z: 0.0 }, gable_col, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: x1, y: eaves, z: z1 }, Point3<World> { x: x1, y: eaves, z: z0 },
+    Point3<World> { x: x1, y: g_eave, z: z0 }, Point3<World> { x: x1, y: g_eave, z: z1 },
+    Vec3<World> { x: 1.0, y: 0.0, z: 0.0 }, gable_col, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: x1, y: g_eave, z: z1 }, Point3<World> { x: x1, y: g_eave, z: z0 },
+    Point3<World> { x: x1, y: ridge_y, z: ridge_z }, Point3<World> { x: x1, y: ridge_y, z: ridge_z },
+    Vec3<World> { x: 1.0, y: 0.0, z: 0.0 }, gable_col, _OPAQUE, 0
+  );
+}
+
+function emit_window_trim(x0: f64, x1: f64, y0: f64, y1: f64, fz: f64): void {
+  const mx: f64 = (x0 + x1) * 0.5;
+  const my: f64 = (y0 + y1) * 0.5;
+  const tz: f64 = fz - 0.03;
+  emit_box_bounds(x0 - 0.06, x0, y0 - 0.06, y1 + 0.06, tz - 0.02, fz, _TRIM, _TRIM, _TRIM, 0);
+  emit_box_bounds(x1, x1 + 0.06, y0 - 0.06, y1 + 0.06, tz - 0.02, fz, _TRIM, _TRIM, _TRIM, 0);
+  emit_box_bounds(x0 - 0.06, x1 + 0.06, y1, y1 + 0.07, tz - 0.02, fz, _TRIM, _TRIM, _TRIM, 0);
+  emit_box_bounds(x0 - 0.08, x1 + 0.08, y0 - 0.08, y0, tz - 0.04, fz, _TRIM, _TRIM, _TRIM, 1);
+  emit_box_bounds(mx - 0.035, mx + 0.035, y0, y1, tz, fz - 0.01, _TRIM, _TRIM, _TRIM, 0);
+  emit_box_bounds(x0, x1, my - 0.035, my + 0.035, tz, fz - 0.01, _TRIM, _TRIM, _TRIM, 0);
+}

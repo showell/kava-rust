@@ -1,0 +1,135 @@
+// Pure fractal state machine for Cat in Act 1 (`xmas_card/v4/actors/cat*.mjs`):
+// watches from interior sill, rises when Dog bolts out, gathers twist, leaps parabolically into living room.
+
+import xmas_math { clamp, lerp, smooth, approach };
+import xmas_stage { World };
+import xmas_cues { StoryEvent, emit_ev, fired };
+import xmas_actor_core { Walker, GazeTarget, FaceExpr, FaceState, heading_toward };
+import xmas_actors_types { DogState, CatState, CatGoal };
+import xmas_act1_marks as mk;
+
+// Exact v4 parabolic sill-to-living-room leap (`world/flight.mjs`): vy0 = 1.2, g = 9.8, drop = 0.9 => T = 0.56817 s.
+const _CAT_LEAP_VY0: f64 = 1.20;
+const _CAT_LEAP_G: f64 = 9.80;
+const _CAT_LEAP_T: f64 = 0.56817;
+const _CAT_LOOK_SECS: f64 = 0.35;
+const _CAT_GATHER_SECS: f64 = 0.24;
+
+function initial_cat(): CatState {
+  return CatState {
+    walker: Walker {
+      pos: mk.SILL_POS,
+      heading: -PI * 0.5,
+      speed: 0.0,
+      yaw_rate: 0.0,
+      odometer: 0.0,
+    },
+    face: FaceState {
+      head_yaw: 0.0,
+      head_pitch: 0.0,
+      gaze: GazeTarget.Straight,
+      expr: FaceExpr.Coy,
+    },
+    goal: CatGoal.OnSillWatching,
+    rise: 0.0,
+    leap: 0.0,
+    ears_pricked: 0,
+  };
+}
+
+function step_cat(
+  c: CatState,
+  dog: DogState,
+  dt: f64,
+  prev_ev: StoryEvent[],
+  next_ev: StoryEvent[]
+): CatState {
+  const dog_pt: Point3<World> = Point3<World> { x: dog.walker.pos.x, y: 0.40, z: dog.walker.pos.z };
+  const cat_eye: Point3<World> = Point3<World> { x: c.walker.pos.x, y: c.walker.pos.y + 0.24, z: c.walker.pos.z };
+  const land_h: f64 = heading_toward(mk.SILL_POS, mk.CAT_LAND_PT, -0.32175);
+  match (c.goal) {
+    CatGoal.OnSillWatching => {
+      if (fired(prev_ev, StoryEvent.DogOut) == 1) {
+        return CatState {
+          ...c,
+          ears_pricked: 1,
+          face: c.face.ease_neck(cat_eye, c.walker.heading, dog_pt, 2.0, -1.0, 0.4, 4.0, dt),
+          goal: CatGoal.RisingNotice(0.0),
+        };
+      }
+      return c;
+    }
+    CatGoal.RisingNotice(u) => {
+      const nu: f64 = u + dt;
+      const nr: f64 = min(1.0, c.rise + 5.0 * dt);
+      const nf: FaceState = c.face.ease_neck(cat_eye, c.walker.heading, dog_pt, 2.0, -1.0, 0.4, 4.0, dt);
+      if (nr >= 0.98 and nu >= _CAT_LOOK_SECS) {
+        return CatState { ...c, rise: 1.0, face: nf, goal: CatGoal.GatheringTwist(0.0) };
+      }
+      return CatState { ...c, rise: nr, face: nf, goal: CatGoal.RisingNotice(nu) };
+    }
+    CatGoal.GatheringTwist(u) => {
+      const nu: f64 = u + dt;
+      const k: f64 = clamp(nu / _CAT_GATHER_SECS, 0.0, 1.0);
+      const h: f64 = lerp(-PI * 0.5, land_h, smooth(k));
+      const nl: f64 = min(0.40, c.leap + 3.0 * dt);
+      const nf: FaceState = FaceState {
+        ...c.face,
+        head_yaw: approach(c.face.head_yaw, 0.0, 4.5 * dt),
+        head_pitch: approach(c.face.head_pitch, -0.15, 4.0 * dt),
+      };
+      if (nu >= _CAT_GATHER_SECS) {
+        return CatState {
+          ...c,
+          walker: c.walker.place(mk.SILL_POS, land_h, 0.0, 0.0),
+          face: nf,
+          leap: 0.40,
+          goal: CatGoal.LeapingIntoRoom(0.0),
+        };
+      }
+      return CatState {
+        ...c,
+        walker: c.walker.place(mk.SILL_POS, h, 0.0, 0.0),
+        face: nf,
+        leap: nl,
+        goal: CatGoal.GatheringTwist(nu),
+      };
+    }
+    CatGoal.LeapingIntoRoom(u) => {
+      const nu: f64 = u + dt;
+      const k: f64 = clamp(nu / _CAT_LEAP_T, 0.0, 1.0);
+      const y: f64 = max(0.0, mk.SILL_POS.y + _CAT_LEAP_VY0 * nu - 0.5 * _CAT_LEAP_G * nu * nu);
+      const pos: Point3<World> = Point3<World> {
+        x: lerp(mk.SILL_POS.x, mk.CAT_LAND_PT.x, k),
+        y: y,
+        z: lerp(mk.SILL_POS.z, mk.CAT_LAND_PT.z, k),
+      };
+      const nl: f64 = k < 0.85 ? lerp(0.40, 0.85, k / 0.85) : lerp(0.85, 1.0, (k - 0.85) / 0.15);
+      const nf: FaceState = FaceState {
+        ...c.face,
+        head_yaw: approach(c.face.head_yaw, 0.0, 6.0 * dt),
+        head_pitch: approach(c.face.head_pitch, 0.0, 6.0 * dt),
+      };
+      if (nu >= _CAT_LEAP_T) {
+        emit_ev(next_ev, StoryEvent.CatLandedOffSill);
+        return CatState {
+          ...c,
+          walker: c.walker.place(mk.CAT_LAND_PT, land_h, 0.0, 0.0),
+          face: nf,
+          leap: 1.0,
+          goal: CatGoal.InsideDone,
+        };
+      }
+      return CatState {
+        ...c,
+        walker: c.walker.place(pos, land_h, 0.0, 0.0),
+        face: nf,
+        leap: nl,
+        goal: CatGoal.LeapingIntoRoom(nu),
+      };
+    }
+    CatGoal.InsideDone => {
+      return c;
+    }
+  }
+}

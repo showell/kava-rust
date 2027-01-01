@@ -1,0 +1,78 @@
+// Pure VideoEditor fade/settle state machine and Director's per-frame Act 1 invariants.
+
+import xmas_math { clamp, lerp };
+import xmas_cues { StoryEvent, emit_ev, occurred };
+import xmas_props_types { DoorState, TreeState };
+import xmas_actors_types { HusbandState, HusbandGoal, DogState, CatState };
+import xmas_crew_types { CameraState, EditorState, ActId, ScreenLayout, FadePhase };
+import xmas_act1_marks as mk;
+
+function initial_editor(): EditorState {
+  return EditorState {
+    act: ActId.Act1TruckArrival,
+    layout: ScreenLayout.Full,
+    fade: FadePhase.FadingIn(0.40),
+    settle_t: 0.0,
+  };
+}
+
+function step_editor(
+  ed: EditorState,
+  husband: HusbandState,
+  dt: f64,
+  next_ev: StoryEvent[]
+): EditorState {
+  const next_fade: FadePhase = match (ed.fade) {
+    FadePhase.FadingIn(rem) => (rem - dt <= 0.0) ? FadePhase.Clear : FadePhase.FadingIn(rem - dt),
+    FadePhase.FadingOut(el) => FadePhase.FadingOut(min(mk.FADE_OUT_SECS, el + dt)),
+    FadePhase.Clear => FadePhase.Clear,
+  };
+  const settled: i64 = match (husband.goal) {
+    HusbandGoal.Done => 1,
+    _ => 0,
+  };
+  if (settled == 1) {
+    const next_st: f64 = ed.settle_t + dt;
+    if (next_st >= mk.SETTLE_HOLD_SECS) {
+      const f_out: FadePhase = match (next_fade) {
+        FadePhase.FadingOut(el) => FadePhase.FadingOut(el),
+        _ => FadePhase.FadingOut(0.0),
+      };
+      const done_now: i64 = match (f_out) {
+        FadePhase.FadingOut(el) => el >= mk.FADE_OUT_SECS ? 1 : 0,
+        _ => 0,
+      };
+      if (done_now == 1) {
+        emit_ev(next_ev, StoryEvent.ActDone);
+        return EditorState { ...ed, act: ActId.MovieDone, fade: f_out, settle_t: next_st };
+      }
+      return EditorState { ...ed, fade: f_out, settle_t: next_st };
+    }
+    return EditorState { ...ed, fade: next_fade, settle_t: next_st };
+  }
+  return EditorState { ...ed, fade: next_fade };
+}
+
+function fade_alpha_u8(ed: EditorState): u8 {
+  const a: f64 = match (ed.fade) {
+    FadePhase.Clear => 0.0,
+    FadePhase.FadingIn(rem) => clamp(rem / 0.40, 0.0, 1.0),
+    FadePhase.FadingOut(el) => clamp(el / mk.FADE_OUT_SECS, 0.0, 1.0),
+  };
+  return round_to_u8(lerp(0.0, 255.0, a));
+}
+
+function verify_act1_invariants(
+  dog: DogState,
+  door: DoorState,
+  tree: TreeState,
+  cat: CatState,
+  cam: CameraState,
+  act_log: StoryEvent[]
+): void {
+  ensure not (dog.walker.pos.z < mk.HOUSE_FRONT_Z - 0.15 and door.angle < mk.DOOR_CLEAR_ANGLE and occurred(act_log, StoryEvent.FrontDoorShut) == 0)
+    else "dog crossed doorway before front door cleared";
+  ensure tree.pos.y >= 0.18 else "tree sank below snowy ground";
+  ensure cat.walker.pos.z >= mk.HOUSE_FRONT_Z + 0.15 else "cat jumped outside instead of into the living room";
+  ensure cam.fov >= 10.0 and cam.fov <= 62.0 else "camera fov out of physical lens bounds";
+}
