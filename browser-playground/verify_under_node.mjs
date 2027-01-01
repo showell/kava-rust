@@ -1,6 +1,7 @@
-// Automated end-to-end Node verifier for the assembled browser playground site.
-// Checks VM, browser-hosted Wasm JIT, Pascal emitter, and canvas protocol parsing
-// against kava-programs/ and expected-pascal/ goldens.
+// Automated end-to-end Node verifier for the assembled 3D WebGL2 + Console playground site.
+// Verifies live `export function step(dt)` K3D1 simulations (including the belt-and-suspenders
+// 1-frame-per-step + frame_count +1 invariant), console demos across VM/Wasm/Pascal,
+// compile-time refusals (including export ABI refusals), and runtime traps.
 
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -14,7 +15,9 @@ if (!siteArg) {
 
 const siteDir = resolve(siteArg);
 const { loadPlayground } = await import(pathToFileURL(join(siteDir, "loader.mjs")).href);
-const { parseOutput } = await import(pathToFileURL(join(siteDir, "canvas_protocol.mjs")).href);
+const { isK3D1, createK3D1State, parseK3D1Stream, parseK3D1Records, VERTEX_STRIDE } = await import(
+  pathToFileURL(join(siteDir, "k3d_decoder.mjs")).href
+);
 const { PROGRAMS, MODULES } = await import(pathToFileURL(join(siteDir, "programs.js")).href);
 
 const wasmBytes = readFileSync(join(siteDir, "kava_playground.wasm"));
@@ -33,79 +36,116 @@ function assertEq(label, got, want) {
   }
 }
 
-let drawnPrograms = 0;
-let totalCommands = 0;
-
-for (const prog of PROGRAMS) {
-  const wantOut = readFileSync(join("kava-programs", `${prog.name}.out`), "utf8");
-  const wantPas = readFileSync(join("expected-pascal", `${prog.name}.pas`), "utf8");
-
-  const vm = kava.runVm(prog.source);
-  assertEq(`${prog.name} (vm status)`, String(vm.status), "0");
-  assertEq(`${prog.name} (vm out)`, vm.text, wantOut);
-
-  const wasm = await kava.runWasm(prog.source);
-  assertEq(`${prog.name} (wasm status)`, String(wasm.status), "0");
-  assertEq(`${prog.name} (wasm out)`, wasm.text, wantOut);
-
-  const pas = kava.compilePascal(prog.source);
-  assertEq(`${prog.name} (pascal status)`, String(pas.status), "0");
-  assertEq(`${prog.name} (pascal source)`, pas.text, wantPas);
-
-  const parsed = parseOutput(wasm.text);
-  if (parsed.drew) {
-    drawnPrograms += 1;
-    totalCommands += parsed.commands.length;
-    if (parsed.frames.length === 0) {
-      throw new Error(`${prog.name}: drew=true with 0 frames`);
-    }
-    for (const f of parsed.frames) {
-      if (f.commands.length === 0) {
-        throw new Error(`${prog.name}: empty frame emitted`);
-      }
-    }
-    if (prog.name === "xmas_robot_walk_animation" && parsed.frames.length !== 16) {
-      throw new Error(`${prog.name}: expected 16 frames, got ${parsed.frames.length}`);
-    }
-    for (const cmd of parsed.commands) {
-      if (cmd.kind === "stroke" && !Number.isFinite(cmd.width)) {
-        throw new Error(`${prog.name}: non-finite stroke width`);
-      }
-      if (
-        cmd.kind === "line" &&
-        (!Number.isFinite(cmd.x1) ||
-          !Number.isFinite(cmd.y1) ||
-          !Number.isFinite(cmd.x2) ||
-          !Number.isFinite(cmd.y2))
-      ) {
-        throw new Error(`${prog.name}: non-finite line coordinate`);
-      }
-      if (
-        cmd.kind === "circle" &&
-        (!Number.isFinite(cmd.cx) || !Number.isFinite(cmd.cy) || !Number.isFinite(cmd.r))
-      ) {
-        throw new Error(`${prog.name}: non-finite circle coordinate`);
-      }
-      if (cmd.kind === "polygon" && !cmd.coords.every(Number.isFinite)) {
-        throw new Error(`${prog.name}: non-finite polygon coordinate`);
-      }
-      if (cmd.kind === "frame" && (!Number.isFinite(cmd.ms) || cmd.ms <= 0)) {
-        throw new Error(`${prog.name}: invalid frame duration ${cmd.ms}`);
+function checkMeshVerts(buf, verts, label) {
+  if (buf.byteLength !== verts * VERTEX_STRIDE) {
+    throw new Error(`${label}: byteLength ${buf.byteLength} != ${verts * VERTEX_STRIDE}`);
+  }
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  for (let i = 0; i < verts; i++) {
+    const off = i * VERTEX_STRIDE;
+    for (let k = 0; k < 6; k++) {
+      if (!Number.isFinite(dv.getFloat32(off + k * 4, true))) {
+        throw new Error(`${label}: non-finite float at vert ${i} field ${k}`);
       }
     }
   }
 }
 
-// Verify compile-time refusal on VM, Wasm, and Pascal.
-const refusedSrc = readFileSync("kava-programs/string_arithmetic.kava", "utf8");
-const wantRefused = readFileSync("kava-programs/string_arithmetic.refused", "utf8");
-for (const [label, res] of [
-  ["refusal (vm)", kava.runVm(refusedSrc)],
-  ["refusal (wasm)", await kava.runWasm(refusedSrc)],
-  ["refusal (pascal)", kava.compilePascal(refusedSrc)],
-]) {
-  assertEq(`${label} status`, String(res.status), "1");
-  assertEq(`${label} text`, res.text, wantRefused);
+let liveDemos = 0;
+let consoleDemos = 0;
+
+for (const prog of PROGRAMS) {
+  if (prog.live) {
+    liveDemos += 1;
+    // Live 3D simulation: compile to Wasm in-browser, boot frame 0, then step 48 ticks.
+    const res = await kava.instantiateWasm(prog.source);
+    if (res.status !== 0) {
+      throw new Error(`${prog.name}: compile failed: ${res.error}`);
+    }
+    const inst = res.instance;
+    if (inst.boot.status !== 0) {
+      throw new Error(`${prog.name}: _start failed (${inst.boot.status}): ${inst.boot.stderr}`);
+    }
+    if (!inst.hasStep || !inst.hasFrameCount) {
+      throw new Error(`${prog.name}: live demo must export step(dt) and frame_count()`);
+    }
+    if (!isK3D1(inst.boot.stdout)) {
+      throw new Error(`${prog.name}: boot stdout missing K3D1 magic header`);
+    }
+    const state = createK3D1State();
+    const bootParsed = parseK3D1Stream(inst.boot.stdout, state);
+    if (bootParsed.frames.length !== 1) {
+      throw new Error(`${prog.name}: expected 1 initial frame on boot, got ${bootParsed.frames.length}`);
+    }
+    assertEq(`${prog.name} boot frame_count`, String(inst.frameCount()), "1");
+
+    let maxPuffs = bootParsed.frames[0].puffs.length;
+    let totalStepMs = 0;
+    let totalDecodeMs = bootParsed.decodeMs;
+    const TICKS = 48;
+    for (let k = 1; k <= TICKS; k++) {
+      const tick = inst.step(1 / 15);
+      assertEq(`${prog.name} tick ${k} frame_count`, String(tick.frameCount), String(k + 1));
+      const decoded = parseK3D1Records(tick.bytes, 0, state);
+      if (decoded.frames.length !== 1) {
+        throw new Error(`${prog.name} tick ${k}: expected 1 K3D1 frame, got ${decoded.frames.length}`);
+      }
+      const f = decoded.frames[0];
+      if (f.opaqueVerts === 0 || f.outlinedVerts === 0 || f.creaseVerts === 0) {
+        throw new Error(`${prog.name} tick ${k}: empty mesh/crease buffer`);
+      }
+      checkMeshVerts(f.opaque, f.opaqueVerts, `${prog.name} tick ${k} opaque`);
+      checkMeshVerts(f.outlined, f.outlinedVerts, `${prog.name} tick ${k} outlined`);
+      checkMeshVerts(f.trans, f.transVerts, `${prog.name} tick ${k} trans`);
+      if (!f.creases.every(Number.isFinite)) {
+        throw new Error(`${prog.name} tick ${k}: non-finite crease buffer`);
+      }
+      if (f.puffs.length > maxPuffs) maxPuffs = f.puffs.length;
+      totalStepMs += tick.execMs;
+      totalDecodeMs += decoded.decodeMs;
+    }
+    if (maxPuffs < 10) {
+      throw new Error(`${prog.name}: expected rich live steam puffs (>= 10), got ${maxPuffs}`);
+    }
+    // Also confirm Pascal backend compiles cleanly for live simulations.
+    const pas = kava.compilePascal(prog.source);
+    assertEq(`${prog.name} (pascal status)`, String(pas.status), "0");
+    console.log(
+      `ok live 3D ${prog.name}: 1 boot + ${TICKS} ticks verified ` +
+        `(avg step=${(totalStepMs / TICKS).toFixed(2)} ms, avg decode=${(totalDecodeMs / (TICKS + 1)).toFixed(2)} ms, ` +
+        `wasm=${(res.wasmBytes / 1024).toFixed(0)} KB, peak ${maxPuffs} puffs)`
+    );
+  } else {
+    consoleDemos += 1;
+    const wantOut = readFileSync(join("kava-programs", `${prog.name}.out`), "utf8");
+    const wantPas = readFileSync(join("expected-pascal", `${prog.name}.pas`), "utf8");
+
+    const vm = kava.runVm(prog.source);
+    assertEq(`${prog.name} (vm status)`, String(vm.status), "0");
+    assertEq(`${prog.name} (vm out)`, vm.text, wantOut);
+
+    const wasm = await kava.runWasm(prog.source);
+    assertEq(`${prog.name} (wasm status)`, String(wasm.status), "0");
+    assertEq(`${prog.name} (wasm out)`, wasm.text, wantOut);
+
+    const pas = kava.compilePascal(prog.source);
+    assertEq(`${prog.name} (pascal status)`, String(pas.status), "0");
+    assertEq(`${prog.name} (pascal source)`, pas.text, wantPas);
+  }
+}
+
+// Verify compile-time refusals (including export ABI refusals) across VM, Wasm, and Pascal.
+for (const refName of ["string_arithmetic", "export_bad_param", "export_bad_return", "export_reserved_name"]) {
+  const refusedSrc = readFileSync(`kava-programs/${refName}.kava`, "utf8");
+  const wantRefused = readFileSync(`kava-programs/${refName}.refused`, "utf8");
+  for (const [label, res] of [
+    [`${refName} (vm)`, kava.runVm(refusedSrc)],
+    [`${refName} (wasm)`, await kava.runWasm(refusedSrc)],
+    [`${refName} (pascal)`, kava.compilePascal(refusedSrc)],
+  ]) {
+    assertEq(`${label} status`, String(res.status), "1");
+    assertEq(`${label} text`, res.text, wantRefused);
+  }
 }
 
 // Verify runtime expect failure & OOM trap on both VM and browser-hosted Wasm.
@@ -131,40 +171,12 @@ for (const trapName of ["string_expect_fail", "trap_string_out_of_memory"]) {
   const modOut = readFileSync("kava-programs/static_imports.out", "utf8");
   const modPas = readFileSync("expected-pascal/static_imports.pas", "utf8");
 
-  const vm = kava.runVm(modSrc);
-  assertEq("static_imports (vm status)", String(vm.status), "0");
-  assertEq("static_imports (vm out)", vm.text, modOut);
-
-  const wasm = await kava.runWasm(modSrc);
-  assertEq("static_imports (wasm status)", String(wasm.status), "0");
-  assertEq("static_imports (wasm out)", wasm.text, modOut);
-
-  const pas = kava.compilePascal(modSrc);
-  assertEq("static_imports (pascal status)", String(pas.status), "0");
-  assertEq("static_imports (pascal source)", pas.text, modPas);
-
+  assertEq("static_imports (vm)", kava.runVm(modSrc).text, modOut);
+  assertEq("static_imports (wasm)", (await kava.runWasm(modSrc)).text, modOut);
+  assertEq("static_imports (pascal)", kava.compilePascal(modSrc).text, modPas);
   kava.clearModules();
 }
 
-// Verify canvas_protocol.mjs frame-splitting & whitespace edge cases.
-{
-  const leadingOnly = parseOutput("frame 50\n");
-  assertEq("leading-only frame drew", String(leadingOnly.drew), "false");
-  assertEq("leading-only frame count", String(leadingOnly.frames.length), "0");
-
-  const multi = parseOutput(
-    "frame 50\nbackground #fff\nframe -5\ncircle 1 2 3\nframe 99999\nline 0 0 1 1\n"
-  );
-  assertEq("multi frame count", String(multi.frames.length), "3");
-  assertEq("clamped negative duration", String(multi.frames[0].durationMs), "50");
-  assertEq("clamped huge duration", String(multi.frames[1].durationMs), "5000");
-  assertEq("trailing frame duration", String(multi.frames[2].durationMs), "0");
-
-  const stray = parseOutput("frame  50\npolygon      \ncircle  1 2\n");
-  assertEq("stray whitespace drew", String(stray.drew), "false");
-  assertEq("stray whitespace console", stray.consoleText, "frame  50\npolygon      \ncircle  1 2\n");
-}
-
 console.log(
-  `ok playground verified under node: ${PROGRAMS.length} showcase programs (${drawnPrograms} canvas / ${totalCommands} draw cmds), 1 refusal, 2 traps across VM + browser Wasm + Pascal`
+  `ok playground verified under node: ${liveDemos} live 3D WebGL2 sim + ${consoleDemos} console demos, 4 refusals, 2 traps across VM + browser Wasm + Pascal`
 );

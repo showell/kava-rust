@@ -1,4 +1,6 @@
 // Zero-dependency loader for kava_playground.wasm and Kava-compiled WASI modules.
+// Supports batch runs (console / batch K3D1) and live tick-by-tick simulations
+// driving exported `step(dt)` / `frame_count()` / `on_key(code, down)` callbacks.
 // Works identically in browsers and Node.js.
 
 const encoder = new TextEncoder();
@@ -11,20 +13,36 @@ class WasiExit extends Error {
   }
 }
 
-async function runCompiledWasm(wasmBytes) {
-  const chunks = [];
+function concatChunks(chunks) {
+  let total = 0;
+  for (const c of chunks) total += c.length;
+  const merged = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) {
+    merged.set(c, off);
+    off += c.length;
+  }
+  return merged;
+}
+
+export async function instantiateKavaWasm(wasmBytes) {
+  let stdoutChunks = [];
+  let stderrChunks = [];
   let memory = null;
+  let dead = false;
 
   const imports = {
     wasi_snapshot_preview1: {
-      fd_write(_fd, iovsPtr, iovsLen, nwrittenPtr) {
+      fd_write(fd, iovsPtr, iovsLen, nwrittenPtr) {
+        if (fd !== 1 && fd !== 2) return 8;
+        const target = fd === 1 ? stdoutChunks : stderrChunks;
         const view = new DataView(memory.buffer);
         const mem = new Uint8Array(memory.buffer);
         let written = 0;
         for (let i = 0; i < iovsLen; i++) {
           const ptr = view.getUint32(iovsPtr + i * 8, true);
           const len = view.getUint32(iovsPtr + i * 8 + 4, true);
-          chunks.push(mem.slice(ptr, ptr + len));
+          target.push(mem.slice(ptr, ptr + len));
           written += len;
         }
         view.setUint32(nwrittenPtr, written, true);
@@ -37,28 +55,105 @@ async function runCompiledWasm(wasmBytes) {
   };
 
   const { instance } = await WebAssembly.instantiate(wasmBytes, imports);
-  memory = instance.exports.memory;
+  const exports = instance.exports;
+  memory = exports.memory;
 
-  let status = 0;
-  try {
-    instance.exports._start();
-  } catch (err) {
-    if (err instanceof WasiExit) {
-      status = err.code;
-    } else {
-      throw err;
+  function runCall(fn) {
+    if (dead) {
+      throw new Error("Wasm simulation already exited or trapped; reset to restart");
     }
+    stdoutChunks = [];
+    stderrChunks = [];
+    const t0 = performance.now();
+    let status = 0;
+    let value = undefined;
+    try {
+      value = fn();
+    } catch (err) {
+      if (err instanceof WasiExit) {
+        status = err.code;
+        if (status !== 0) dead = true;
+      } else {
+        dead = true;
+        throw err;
+      }
+    }
+    const execMs = performance.now() - t0;
+    const stdout = concatChunks(stdoutChunks);
+    const stderr = decoder.decode(concatChunks(stderrChunks));
+    stdoutChunks = [];
+    stderrChunks = [];
+    return { status, stdout, stderr, execMs, value };
   }
 
-  let total = 0;
-  for (const c of chunks) total += c.length;
-  const merged = new Uint8Array(total);
-  let off = 0;
-  for (const c of chunks) {
-    merged.set(c, off);
-    off += c.length;
-  }
-  return { status, text: decoder.decode(merged) };
+  const boot = runCall(() => exports._start());
+  const hasStep = typeof exports.step === "function";
+  const hasFrameCount = typeof exports.frame_count === "function";
+  const hasOnKey = typeof exports.on_key === "function";
+
+  return {
+    boot,
+    hasStep,
+    hasFrameCount,
+    hasOnKey,
+    exports,
+    kill() {
+      dead = true;
+    },
+    frameCount() {
+      if (!hasFrameCount) return null;
+      const res = runCall(() => exports.frame_count());
+      if (res.status !== 0) {
+        throw new Error(`frame_count() exited ${res.status}: ${res.stderr.trim()}`);
+      }
+      return Number(res.value);
+    },
+    step(dt) {
+      if (!hasStep) {
+        throw new Error("Wasm module does not export step(dt)");
+      }
+      const beforeCount = hasFrameCount ? this.frameCount() : null;
+      const res = runCall(() => exports.step(dt));
+      if (res.status !== 0) {
+        throw new Error(`step(${dt}) trapped (exit ${res.status}): ${res.stderr.trim()}`);
+      }
+      const afterCount = hasFrameCount ? this.frameCount() : null;
+      if (beforeCount !== null && afterCount !== beforeCount + 1) {
+        dead = true;
+        throw new Error(
+          `step() history invariant violated: frame_count went from ${beforeCount} to ${afterCount} (expected +1)`
+        );
+      }
+      return {
+        bytes: res.stdout,
+        stderr: res.stderr,
+        execMs: res.execMs,
+        frameCount: afterCount,
+      };
+    },
+    onKey(code, down) {
+      if (!hasOnKey) return;
+      const res = runCall(() => exports.on_key(BigInt(code), down ? 1n : 0n));
+      if (res.status !== 0) {
+        throw new Error(`on_key() trapped (exit ${res.status}): ${res.stderr.trim()}`);
+      }
+    },
+  };
+}
+
+async function runCompiledWasm(wasmBytes) {
+  const inst = await instantiateKavaWasm(wasmBytes);
+  const combined =
+    inst.boot.stderr.length > 0
+      ? decoder.decode(inst.boot.stdout) + inst.boot.stderr
+      : decoder.decode(inst.boot.stdout);
+  return {
+    status: inst.boot.status,
+    bytes: inst.boot.stdout,
+    stderr: inst.boot.stderr,
+    text: combined,
+    execMs: inst.boot.execMs,
+  };
 }
 
 export async function loadPlayground(wasmBytes) {
@@ -110,7 +205,7 @@ export async function loadPlayground(wasmBytes) {
     },
     runVm(sourceText) {
       const { status, bytes } = callCompiler(exports.run_vm, sourceText);
-      return { status, text: decoder.decode(bytes) };
+      return { status, bytes, text: decoder.decode(bytes) };
     },
     compileWasm(sourceText) {
       const { status, bytes } = callCompiler(exports.compile_wasm, sourceText);
@@ -122,9 +217,17 @@ export async function loadPlayground(wasmBytes) {
     async runWasm(sourceText) {
       const compiled = this.compileWasm(sourceText);
       if (compiled.status !== 0) {
-        return { status: compiled.status, text: compiled.error };
+        return { status: compiled.status, bytes: new Uint8Array(), stderr: "", text: compiled.error };
       }
       return await runCompiledWasm(compiled.wasm);
+    },
+    async instantiateWasm(sourceText) {
+      const compiled = this.compileWasm(sourceText);
+      if (compiled.status !== 0) {
+        return { status: compiled.status, error: compiled.error, instance: null, wasmBytes: 0 };
+      }
+      const inst = await instantiateKavaWasm(compiled.wasm);
+      return { status: 0, error: null, instance: inst, wasmBytes: compiled.wasm.byteLength };
     },
     compilePascal(sourceText) {
       const { status, bytes } = callCompiler(exports.compile_pascal, sourceText);

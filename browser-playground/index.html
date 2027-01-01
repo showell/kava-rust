@@ -5,32 +5,36 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>kava-rust playground</title>
 <style>
-  body { font-family: system-ui, sans-serif; margin: 0; }
-  .page { max-width: 1280px; margin: 0 auto; padding: 10px 16px 16px; box-sizing: border-box; }
-  h1 { font-size: 1.25rem; margin: 0 0 4px; }
-  .note { margin: 0 0 8px; color: #555; font-size: 0.9rem; }
-  .bar { display: flex; gap: 10px; align-items: center; margin: 0 0 8px; flex-wrap: wrap; }
-  select { max-width: 100%; }
-  #ending { color: #555; font-size: 0.9rem; }
+  body { font-family: system-ui, sans-serif; margin: 0; background: #faf8f4; color: #1e242c; }
+  .page { max-width: 1360px; margin: 0 auto; padding: 10px 16px 16px; box-sizing: border-box; }
+  h1 { font-size: 1.2rem; margin: 0 0 2px; }
+  .note { margin: 0 0 8px; color: #555; font-size: 0.88rem; }
+  .bar { display: flex; gap: 8px; align-items: center; margin: 0 0 8px; flex-wrap: wrap; }
+  select, button { font-size: 0.88rem; padding: 4px 10px; }
+  #ending { color: #475569; font-size: 0.85rem; font-family: ui-monospace, monospace; }
   .cols { display: flex; gap: 16px; flex-wrap: wrap; }
-  .col { flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; }
-  .col:first-child { flex: 0 1 680px; }
+  .col { flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; }
+  .col:first-child { flex: 1 1 560px; }
   .label { font-size: 0.8rem; color: #555; margin: 0 0 4px; }
-  textarea, pre { font-family: ui-monospace, monospace; font-size: 0.95rem; width: 100%; box-sizing: border-box; padding: 0.5rem; margin: 0; }
+  textarea, pre { font-family: ui-monospace, monospace; font-size: 0.88rem; width: 100%; box-sizing: border-box; padding: 0.5rem; margin: 0; border: 1px solid #cbd5e1; border-radius: 4px; background: #fff; }
   textarea { height: 60vh; resize: vertical; }
-  canvas { border: 1px solid #ccc; align-self: flex-start; margin: 0 0 8px; background: white; }
+  canvas { width: 460px; height: 460px; max-width: 100%; border: 1px solid #cbd5e1; border-radius: 4px; align-self: flex-start; margin: 0 0 6px; background: #f3eadb; cursor: grab; touch-action: none; }
+  canvas:active { cursor: grabbing; }
   .pane { display: flex; flex-direction: column; min-height: 0; }
   .pane[hidden] { display: none; }
-  .anim-bar { display: flex; gap: 8px; align-items: center; margin: 0 0 6px; font-size: 0.85rem; color: #555; }
-  .anim-bar[hidden] { display: none; }
+  .sim-bar { display: flex; gap: 6px; align-items: center; margin: 0 0 6px; font-size: 0.82rem; color: #475569; flex-wrap: wrap; }
+  .sim-bar[hidden] { display: none; }
+  .sim-bar input[type=range] { width: 130px; }
+  .sim-bar label { display: inline-flex; gap: 3px; align-items: center; cursor: pointer; }
+  .metrics { font-family: ui-monospace, monospace; font-size: 0.78rem; color: #475569; margin: 0 0 6px; }
   #console { flex: 1 1 auto; }
-  dialog#pascal, dialog#modules { width: 48vw; height: 90vh; max-width: none; max-height: none; margin: 5vh 1vw 5vh auto; padding: 0; border: 1px solid #999; }
+  dialog#pascal, dialog#modules { width: 52vw; height: 90vh; max-width: none; max-height: none; margin: 5vh 1vw 5vh auto; padding: 0; border: 1px solid #999; }
   dialog#pascal[open], dialog#modules[open] { display: flex; flex-direction: column; }
   dialog#pascal header, dialog#modules header { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid #ddd; }
-  dialog#pascal header span, dialog#modules header span { flex: 1; color: #555; font-size: 0.9rem; }
-  dialog#pascal pre#pascal-text, dialog#modules pre#modules-text { flex: 1 1 0; height: auto; margin: 0; white-space: pre; overflow: auto; }
+  dialog#pascal header span, dialog#modules header span { flex: 1; color: #555; font-size: 0.88rem; }
+  dialog#pascal pre#pascal-text, dialog#modules pre#modules-text { flex: 1 1 0; height: auto; margin: 0; white-space: pre; overflow: auto; border: 0; }
   pre { height: 40vh; background: #f4f4f4; overflow: auto; white-space: pre-wrap; }
-  @media (min-width: 820px) {
+  @media (min-width: 900px) {
     .page { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
     .cols { flex: 1 1 0; flex-wrap: nowrap; min-height: 0; }
     textarea, pre { flex: 1 1 0; height: 0; min-height: 200px; resize: none; }
@@ -40,27 +44,43 @@
 <body>
 <div class="page">
   <h1>kava-rust playground</h1>
-  <p class="note">Compiles kava in your browser (zero-dependency Rust &rarr; WebAssembly) and runs on kava's VM.</p>
+  <p class="note">Compiles kava directly to standalone WebAssembly in your browser and runs live 3D <code>K3D1</code> simulations on WebGL2 (drag canvas to orbit) or console output.</p>
   <div class="bar">
     <select id="programs"></select>
     <button id="run" disabled>Run</button>
     <button id="show-pascal" disabled>Pascal</button>
     <button id="show-modules" type="button">Modules</button>
-    <span id="ending">loading the compiler&hellip;</span>
+    <span id="ending">loading compiler&hellip;</span>
   </div>
   <div class="cols">
     <div class="col">
-      <p class="label">Program</p>
+      <p class="label">Program (editable &mdash; compiles to Wasm in-browser)</p>
       <textarea id="source" spellcheck="false"></textarea>
     </div>
     <div class="col">
-      <div class="pane" id="drawing" hidden>
-        <p class="label">Canvas</p>
-        <div class="anim-bar" id="anim-controls" hidden>
-          <button id="anim-toggle" type="button">Pause</button>
-          <span id="anim-status"></span>
+      <div class="pane" id="stage-pane" hidden>
+        <p class="label">3D WebGL2 Monitor (<code>K3D1</code> binary stream &mdash; drag to orbit)</p>
+        <div class="sim-bar" id="sim-controls" hidden>
+          <button id="sim-play" type="button">Pause</button>
+          <button id="sim-prev" type="button" title="Step back 1 frame">&lt;</button>
+          <button id="sim-next" type="button" title="Step forward 1 frame">&gt;</button>
+          <input id="sim-scrub" type="range" min="0" max="0" value="0">
+          <button id="sim-reset" type="button">Reset</button>
+          <span id="sim-frame">Frame 1</span>
         </div>
-        <canvas id="canvas" width="400" height="400"></canvas>
+        <div class="sim-bar" id="view-controls">
+          <button id="orbit-reset" type="button">Reset View</button>
+          <button id="orbit-front" type="button">Front</button>
+          <label><input id="chk-outlines" type="checkbox" checked> Outlines</label>
+          <label><input id="chk-creases" type="checkbox" checked> Creases</label>
+          <select id="sel-shade">
+            <option value="0" selected>Soft Cel</option>
+            <option value="1">Smooth</option>
+            <option value="2">Flat</option>
+          </select>
+        </div>
+        <canvas id="canvas" width="460" height="460"></canvas>
+        <p class="metrics" id="stage-metrics"></p>
       </div>
       <div class="pane" id="console" hidden>
         <p class="label">Console</p>

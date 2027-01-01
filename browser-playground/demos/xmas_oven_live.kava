@@ -1,0 +1,332 @@
+// Live tick-by-tick 3D Oven Door simulation (`K3D1` binary stream + WebGL2 monitor).
+// Uses a Roc-style `_HISTORY: _SimState[]` timeline: `_start()` emits the K3D1
+// header + frame 0, and the browser clocks `export function step(dt: f64)` per tick.
+
+import xmas_math { smooth, lerp, clamp };
+import xmas_stage { World, lerp_pt3, lerp_vec3, fwd3 };
+import xmas_oven_physics as ov;
+import xmas_oven_physics { OvenSpec, BendPose, OvenBody };
+import kava_mesh as gl;
+import kava_mesh { Color3 };
+import xmas_kitchen_mesh as km;
+
+const _OVEN: OvenSpec = ov.DEFAULT_OVEN;
+const _OVEN_FRONT_Z: f64 = _OVEN.center_z - _OVEN.deep * 0.5;
+const _STANCE_X: f64 = _OVEN.center_x - ov.SH;
+const _STANCE_Z: f64 = _OVEN_FRONT_Z - ov.STANCE_DIST;
+const _WIDE_Z: f64 = _STANCE_Z - ov.WIDE_BACK;
+const _STEP_LIFT: f64 = 0.085;
+
+const _CAM_EYE: Point3<World> = Point3<World> { x: -2.65, y: 1.65, z: -2.55 };
+const _CAM_TARGET: Point3<World> = Point3<World> { x: -0.18, y: 0.92, z: -0.42 };
+const _BG_COL: Color3 = gl.rgb(243, 234, 219);
+const _STEAM_COL: Color3 = gl.rgb(255, 255, 255);
+
+const _PUFF_LIFE: f64 = 1.6;
+const _PUFF_R0: f64 = 0.05;
+const _PUFF_R1: f64 = 0.18;
+const _PUFF_RISE: f64 = 0.70;
+const _PUFF_OUT: f64 = 0.30;
+const _PUFF_DRAG: f64 = 1.2;
+const _PUFF_MAX: i64 = 160;
+const _ALPHA_MIN: u8 = 2;
+const _HASH_GUSH_STRIDE: i64 = 31;
+const _HASH_GUSH_STEP: i64 = 3;
+const _HASH_TRICK_STRIDE: i64 = 37;
+const _HASH_TRICK_STEP: i64 = 5;
+
+const _CYCLE_LEN: f64 = 3.60;
+
+// Keyframe poses shared across ticks
+const _STAND_BEND: BendPose = BendPose { hip_y: ov.HIP, lean: 0.0 };
+const _GRAB_PT: Point3<World> = _OVEN.grip_at(0.0, 0.0);
+const _GRAB_BEND: BendPose = ov.bend_for(_STANCE_X, _STANCE_Z, 0.0, _GRAB_PT, 1);
+const _PULL_END_PT: Point3<World> = _OVEN.grip_at(ov.OPEN_HUSBAND, 0.0);
+const _PULL_END_BEND: BendPose = ov.bend_for(_STANCE_X, _STANCE_Z, 0.0, _PULL_END_PT, 1);
+const _PEER_BEND: BendPose = BendPose {
+  hip_y: _PULL_END_BEND.hip_y,
+  lean: min(0.9, _PULL_END_BEND.lean + ov.PEER_EXTRA),
+};
+const _STAND_BODY: OvenBody = ov.oven_body_at(_STANCE_X, _STANCE_Z, 0.0, _STAND_BEND);
+const _HANG_R_0: Point3<World> = _STAND_BODY.shoulder_r + Vec3<World> { x: 0.04, y: -0.90 * (ov.U + ov.F), z: 0.06 };
+const _HINT_HANG: Vec3<World> = Vec3<World> { x: 0.3, y: 0.2, z: -0.4 };
+const _EDGE_FROM: Point3<World> = _OVEN.grip_at(ov.OPEN_HANDLED, 0.0);
+const _EDGE_TO: Point3<World> = _OVEN.press_at(ov.OPEN_HANDLED);
+const _WIDE_GRAB_BEND: BendPose = ov.bend_for(_STANCE_X, _WIDE_Z, 0.0, _PULL_END_PT, 1);
+
+record _SteamPuff {
+  x: f64,
+  y: f64,
+  z: f64,
+  vx: f64,
+  vy: f64,
+  vz: f64,
+  r: f64,
+  age: f64,
+  big: f64,
+  alive: i64,
+}
+
+record _SimState {
+  t: f64,
+  angle: f64,
+  heat: f64,
+  puffs_acc: f64,
+  gush_acc: f64,
+  tick: i64,
+}
+
+const _PUFFS: _SteamPuff[] = [];
+const _HISTORY: _SimState[] = [_SimState {
+  t: 0.0,
+  angle: 0.0,
+  heat: 1.0,
+  puffs_acc: 0.0,
+  gush_acc: 0.0,
+  tick: 0,
+}];
+
+function _hash01(seed: i64, idx: i64): f64 {
+  const v: f64 = abs(sin(to_f64(seed) * 12.9898 + to_f64(idx) * 78.233) * 43758.5453);
+  return v - to_f64(truncate_to_i64(v));
+}
+
+function _spawn_puff(p: _SteamPuff): void {
+  for (const i: i64 of range(0, _PUFFS.length)) {
+    if (_PUFFS[i].alive == 0) {
+      _PUFFS[i] = p;
+      return;
+    }
+  }
+  if (_PUFFS.length < _PUFF_MAX) {
+    _PUFFS.push(p);
+  }
+}
+
+function _door_angle_at(t: f64): f64 {
+  if (t < 0.50) {
+    return 0.0;
+  }
+  if (t < 0.95) {
+    return ov.OPEN_HUSBAND * smooth((t - 0.50) / 0.45);
+  }
+  if (t < 2.00) {
+    return ov.OPEN_HUSBAND;
+  }
+  if (t < 2.40) {
+    return lerp(ov.OPEN_HUSBAND, ov.OPEN_HANDLED, smooth((t - 2.00) / 0.40));
+  }
+  if (t < 2.75) {
+    return ov.OPEN_HANDLED;
+  }
+  if (t < 3.20) {
+    return lerp(ov.OPEN_HANDLED, ov.OPEN_WIDE, smooth((t - 2.75) / 0.45));
+  }
+  return ov.OPEN_WIDE;
+}
+
+function _rig_at(t: f64, angle: f64): km.OvenRig {
+  if (t < 0.50) {
+    const u: f64 = smooth(clamp(t / 0.50, 0.0, 1.0));
+    const bend: BendPose = BendPose {
+      hip_y: lerp(_STAND_BEND.hip_y, _GRAB_BEND.hip_y, u),
+      lean: lerp(_STAND_BEND.lean, _GRAB_BEND.lean, u),
+    };
+    const hand: Point3<World> = lerp_pt3(_HANG_R_0, _GRAB_PT, u);
+    const b: OvenBody = ov.oven_body_at(_STANCE_X, _STANCE_Z, 0.0, bend);
+    const hint: Vec3<World> = lerp_vec3(_HINT_HANG, b.elbow_hint_oven(_OVEN, 0.0, _GRAB_PT, _GRAB_PT), u);
+    return km.solve_oven_rig(_STANCE_X, _STANCE_Z, bend, _STANCE_Z, 0.0, _STANCE_Z, 0.0, hand, hint, 0, 0);
+  }
+  if (t < 0.95) {
+    const hand: Point3<World> = _OVEN.grip_at(angle, 0.0);
+    const bend: BendPose = ov.bend_for(_STANCE_X, _STANCE_Z, 0.0, hand, 1);
+    const b: OvenBody = ov.oven_body_at(_STANCE_X, _STANCE_Z, 0.0, bend);
+    return km.solve_oven_rig(_STANCE_X, _STANCE_Z, bend, _STANCE_Z, 0.0, _STANCE_Z, 0.0, hand, b.elbow_hint_oven(_OVEN, angle, hand, hand), 0, 0);
+  }
+  if (t < 1.25) {
+    const u: f64 = smooth((t - 0.95) / 0.30);
+    const bend: BendPose = BendPose {
+      hip_y: lerp(_PULL_END_BEND.hip_y, _PEER_BEND.hip_y, u),
+      lean: lerp(_PULL_END_BEND.lean, _PEER_BEND.lean, u),
+    };
+    const b: OvenBody = ov.oven_body_at(_STANCE_X, _STANCE_Z, 0.0, bend);
+    const knee_rest: Point3<World> = b.hips + b.fwd * 0.16 + b.rgt * km.HIP_SPREAD - Vec3<World> { x: 0.0, y: 0.34, z: 0.0 };
+    const hand: Point3<World> = lerp_pt3(_PULL_END_PT, knee_rest, u);
+    return km.solve_oven_rig(_STANCE_X, _STANCE_Z, bend, _STANCE_Z, 0.0, _STANCE_Z, 0.0, hand, _HINT_HANG, 0, u > 0.7 ? 1 : 0);
+  }
+  if (t < 1.80) {
+    const k: f64 = (t - 1.25) / 0.55;
+    const u: f64 = smooth(k);
+    const s_l: f64 = smooth(min(1.0, k * 2.0));
+    const s_r: f64 = smooth(max(0.0, k * 2.0 - 1.0));
+    const hz: f64 = lerp(_STANCE_Z, _WIDE_Z, u);
+    const fl_z: f64 = lerp(_STANCE_Z, _WIDE_Z, s_l);
+    const fr_z: f64 = lerp(_STANCE_Z, _WIDE_Z, s_r);
+    const lift_l: f64 = k < 0.5 ? _STEP_LIFT * sin(PI * s_l) : 0.0;
+    const lift_r: f64 = k >= 0.5 ? _STEP_LIFT * sin(PI * s_r) : 0.0;
+    const bend: BendPose = BendPose {
+      hip_y: lerp(_PEER_BEND.hip_y, ov.HIP, u),
+      lean: lerp(_PEER_BEND.lean, 0.0, u),
+    };
+    const b: OvenBody = ov.oven_body_at(_STANCE_X, hz, 0.0, bend);
+    const guard_pt: Point3<World> = b.shoulder_r + b.fwd * 0.26 - b.rgt * 0.10 - Vec3<World> { x: 0.0, y: 0.22, z: 0.0 };
+    const hang_pt: Point3<World> = b.shoulder_r + Vec3<World> { x: 0.04, y: -0.88 * (ov.U + ov.F), z: 0.06 };
+    const hand: Point3<World> = lerp_pt3(guard_pt, hang_pt, u);
+    return km.solve_oven_rig(_STANCE_X, hz, bend, fl_z, lift_l, fr_z, lift_r, hand, _HINT_HANG, k > 0.72 ? 1 : 0, k < 0.35 ? 1 : 0);
+  }
+  if (t < 2.00) {
+    const u: f64 = smooth((t - 1.80) / 0.20);
+    const bend: BendPose = BendPose {
+      hip_y: lerp(ov.HIP, _WIDE_GRAB_BEND.hip_y, u),
+      lean: lerp(0.0, _WIDE_GRAB_BEND.lean, u),
+    };
+    const b: OvenBody = ov.oven_body_at(_STANCE_X, _WIDE_Z, 0.0, bend);
+    const hang_pt: Point3<World> = b.shoulder_r + Vec3<World> { x: 0.04, y: -0.88 * (ov.U + ov.F), z: 0.06 };
+    const hand: Point3<World> = lerp_pt3(hang_pt, _PULL_END_PT, u);
+    return km.solve_oven_rig(_STANCE_X, _WIDE_Z, bend, _WIDE_Z, 0.0, _WIDE_Z, 0.0, hand, b.elbow_hint_wide(hand), 1, 0);
+  }
+  if (t < 2.40) {
+    const hand: Point3<World> = _OVEN.grip_at(angle, 0.0);
+    const bend: BendPose = ov.bend_for(_STANCE_X, _WIDE_Z, 0.0, hand, 1);
+    const b: OvenBody = ov.oven_body_at(_STANCE_X, _WIDE_Z, 0.0, bend);
+    return km.solve_oven_rig(_STANCE_X, _WIDE_Z, bend, _WIDE_Z, 0.0, _WIDE_Z, 0.0, hand, b.elbow_hint_wide(hand), 1, 0);
+  }
+  if (t < 2.75) {
+    const u: f64 = smooth((t - 2.40) / 0.35);
+    const hand: Point3<World> = lerp_pt3(_EDGE_FROM, _EDGE_TO, u) + Vec3<World> { x: 0.0, y: ov.OVER_LIFT * sin(PI * u), z: 0.0 };
+    const bend: BendPose = ov.bend_for(_STANCE_X, _WIDE_Z, 0.0, hand, 1);
+    const b: OvenBody = ov.oven_body_at(_STANCE_X, _WIDE_Z, 0.0, bend);
+    return km.solve_oven_rig(_STANCE_X, _WIDE_Z, bend, _WIDE_Z, 0.0, _WIDE_Z, 0.0, hand, b.elbow_hint_wide(hand), 1, 0);
+  }
+  const hand: Point3<World> = _OVEN.press_at(angle);
+  const bend: BendPose = ov.bend_for(_STANCE_X, _WIDE_Z, 0.0, hand, 1);
+  const b: OvenBody = ov.oven_body_at(_STANCE_X, _WIDE_Z, 0.0, bend);
+  return km.solve_oven_rig(_STANCE_X, _WIDE_Z, bend, _WIDE_Z, 0.0, _WIDE_Z, 0.0, hand, b.elbow_hint_wide(hand), 1, 0);
+}
+
+function _step_steam(prev: _SimState, next_angle: f64, dt: f64, wrapped: i64): _SimState {
+  if (wrapped == 1) {
+    _PUFFS.clear();
+  }
+  const k_drag: f64 = exp(-_PUFF_DRAG * dt);
+  for (const i: i64 of range(0, _PUFFS.length)) {
+    const p: _SteamPuff = _PUFFS[i];
+    if (p.alive == 1) {
+      const next_age: f64 = p.age + dt;
+      if (next_age >= _PUFF_LIFE) {
+        _PUFFS[i] = _SteamPuff { ...p, alive: 0 };
+      } else {
+        const nr: f64 = (_PUFF_R0 + (_PUFF_R1 - _PUFF_R0) * sqrt(next_age / _PUFF_LIFE)) * p.big;
+        _PUFFS[i] = _SteamPuff {
+          x: p.x + p.vx * dt,
+          y: p.y + p.vy * dt,
+          z: p.z + p.vz * dt,
+          vx: p.vx * k_drag,
+          vy: p.vy * k_drag + 0.25 * dt,
+          vz: p.vz * k_drag,
+          r: nr,
+          age: next_age,
+          big: p.big,
+          alive: 1,
+        };
+      }
+    }
+  }
+
+  let next_heat: f64 = wrapped == 1 ? 1.0 : prev.heat;
+  const open: f64 = sin(min(next_angle, PI * 0.5));
+  const swing: f64 = wrapped == 1 ? 0.0 : max(0.0, next_angle - prev.angle);
+  let puffs_acc: f64 = (wrapped == 1 ? 0.0 : prev.puffs_acc) + 40.0 * dt * open * next_heat;
+  let gush_acc: f64 = (wrapped == 1 ? 0.0 : prev.gush_acc) + 120.0 * max(0.0, swing - 0.6 * dt) * next_heat;
+  const fwd_o: Vec3<World> = fwd3<World>(_OVEN.heading);
+  const next_tick: i64 = prev.tick + 1;
+
+  const n_gush: i64 = truncate_to_i64(gush_acc);
+  gush_acc = gush_acc - to_f64(n_gush);
+  for (const g: i64 of range(0, n_gush)) {
+    if (next_heat > 0.01) {
+      const idx_g: i64 = next_tick * _HASH_GUSH_STRIDE + g * _HASH_GUSH_STEP;
+      const s: f64 = _hash01(7, idx_g);
+      const w: f64 = _hash01(11, idx_g + 1);
+      const start_p: Point3<World> = _OVEN.front(-0.28 + 0.56 * s, _OVEN.hinge_y + _OVEN.door_tall - 0.03 - 0.10 * w, 0.10);
+      const jet: f64 = 1.6 * min(3.0, 1.0 / max(open, 0.3333));
+      const big: f64 = 1.8;
+      _spawn_puff(_SteamPuff {
+        x: start_p.x, y: start_p.y, z: start_p.z,
+        vx: fwd_o.x * _PUFF_OUT * jet * (0.6 + 0.4 * w) + (s - 0.5) * 0.10,
+        vy: _PUFF_RISE * jet * (0.7 + 0.3 * s),
+        vz: fwd_o.z * _PUFF_OUT * jet * (0.6 + 0.4 * w),
+        r: _PUFF_R0 * big, age: 0.0, big: big, alive: 1,
+      });
+      next_heat = max(0.0, next_heat - 0.007);
+    }
+  }
+
+  const n_trickle: i64 = truncate_to_i64(puffs_acc);
+  puffs_acc = puffs_acc - to_f64(n_trickle);
+  for (const tr: i64 of range(0, n_trickle)) {
+    if (next_heat > 0.01) {
+      const idx_t: i64 = next_tick * _HASH_TRICK_STRIDE + tr * _HASH_TRICK_STEP;
+      const s: f64 = _hash01(13, idx_t);
+      const w: f64 = _hash01(17, idx_t + 1);
+      const start_p: Point3<World> = _OVEN.front(-0.28 + 0.56 * s, _OVEN.hinge_y + _OVEN.door_tall - 0.03, 0.10);
+      _spawn_puff(_SteamPuff {
+        x: start_p.x, y: start_p.y, z: start_p.z,
+        vx: fwd_o.x * _PUFF_OUT * open * (0.6 + 0.4 * w) + (s - 0.5) * 0.08,
+        vy: _PUFF_RISE * (0.8 + 0.4 * w),
+        vz: fwd_o.z * _PUFF_OUT * open * (0.6 + 0.4 * w),
+        r: _PUFF_R0, age: 0.0, big: 1.0, alive: 1,
+      });
+      next_heat = max(0.0, next_heat - 0.022);
+    }
+  }
+
+  return _SimState {
+    t: prev.t,
+    angle: next_angle,
+    heat: next_heat,
+    puffs_acc: puffs_acc,
+    gush_acc: gush_acc,
+    tick: next_tick,
+  };
+}
+
+function _render_frame(s: _SimState, delay_ms: f64): void {
+  const buzzing: i64 = (s.t < 0.50 and s.tick % 2 == 0) ? 1 : 0;
+  const rig: km.OvenRig = _rig_at(s.t, s.angle);
+  gl.emit_camera(_CAM_EYE, _CAM_TARGET, 355.0, 200.0, 212.0);
+  gl.emit_bg(_BG_COL);
+  km.emit_kitchen_and_oven(_OVEN, s.angle, buzzing);
+  km.emit_husband(rig);
+  for (const i: i64 of range(0, _PUFFS.length)) {
+    const p: _SteamPuff = _PUFFS[i];
+    if (p.alive == 1) {
+      const alpha_f: f64 = max(0.0, 0.68 * (1.0 - p.age / _PUFF_LIFE));
+      const alpha_b: u8 = round_to_u8(alpha_f * 255.0);
+      if (alpha_b > _ALPHA_MIN) {
+        gl.emit_puff(Point3<World> { x: p.x, y: p.y, z: p.z }, p.r, _STEAM_COL, alpha_b);
+      }
+    }
+  }
+  gl.emit_frame_end(delay_ms);
+}
+
+export function step(dt: f64): void {
+  const prev: _SimState = _HISTORY[_HISTORY.length - 1];
+  const raw_t: f64 = prev.t + dt;
+  const wrapped: i64 = raw_t >= _CYCLE_LEN ? 1 : 0;
+  const next_t: f64 = wrapped == 1 ? (raw_t - _CYCLE_LEN) : raw_t;
+  const next_angle: f64 = _door_angle_at(next_t);
+  const stepped: _SimState = _step_steam(prev, next_angle, dt, wrapped);
+  const next: _SimState = _SimState { ...stepped, t: next_t };
+  _HISTORY.push(next);
+  _render_frame(next, dt * 1000.0);
+}
+
+export function frame_count(): i64 {
+  return _HISTORY.length;
+}
+
+// Boot: emit K3D1 stream header + initial frame 0
+gl.emit_header();
+_render_frame(_HISTORY[0], 66.7);

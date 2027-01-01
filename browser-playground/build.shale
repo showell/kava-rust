@@ -1,28 +1,25 @@
 -- budget: steps=20000000 arena_bytes=268435456 programs=50
 -- browser-playground/build.shale: compiles kava-playground to wasm32-unknown-unknown,
--- assembles target/playground-site/ (zero external dependencies), and verifies every
--- showcase program, refusal, and trap under Node.js across VM, Wasm, and Pascal.
+-- assembles target/playground-site/ (WebGL2 K3D1 + Console, zero external deps),
+-- and verifies every showcase program, live simulation step invariant, refusal,
+-- and trap under Node.js across VM, Wasm, and Pascal.
 
 const SITE = "target/playground-site"
-const RUSTUP = real("cargo:bin") .. "/rustup"
+const RUST_ENV = {
+  CARGO_HOME = real("cargo:"),
+  RUSTUP_HOME = real("rustup:"),
+}
+const RUSTUP = real("cargo:bin/rustup")
 
 const SHOWCASE = {
-  { name = "xmas_oven_door_animation", title = "Xmas oven door physics (animated canvas)" },
-  { name = "xmas_tree_unload_animation", title = "Xmas tree off truck physics (animated canvas)" },
-  { name = "xmas_front_door_animation", title = "Xmas front door physics (animated canvas)" },
-  { name = "xmas_lit_room", title = "Xmas 3D lit living room (canvas)" },
-  { name = "xmas_robot_walk_animation", title = "Xmas 3D walking robot loop (animated canvas)" },
-  { name = "xmas_dog_rig", title = "Xmas 3D dog quadruped rig (canvas)" },
-  { name = "fractal_tree", title = "Fractal tree (canvas)" },
-  { name = "turtle_spiral", title = "Turtle spiral (canvas)" },
-  { name = "clock_face_drawing", title = "Clock face at 10:10 (canvas)" },
-  { name = "prime_sieve", title = "Prime sieve (Eratosthenes <= 200)" },
-  { name = "fibonacci_sequence", title = "Fibonacci bignum sequence F(0)..F(100)" },
+  { name = "xmas_oven_live", path = "browser-playground/demos/xmas_oven_live.kava", title = "Xmas Oven Door (live 3D WebGL2 simulation)", live = true },
+  { name = "prime_sieve", path = "kava-programs/prime_sieve.kava", title = "Prime sieve (Eratosthenes <= 200)", live = false },
+  { name = "fibonacci_sequence", path = "kava-programs/fibonacci_sequence.kava", title = "Fibonacci bignum sequence F(0)..F(100)", live = false },
 }
 
 const build = must(run(
   {RUSTUP, "run", "stable", "cargo", "build", "--offline", "-p", "kava-playground", "--target", "wasm32-unknown-unknown", "--release"},
-  {timeout_ms = 120000, tail = 40}
+  {timeout_ms = 120000, tail = 40, env = RUST_ENV}
 ))
 const wasm_src = "target/wasm32-unknown-unknown/release/kava_playground.wasm"
 print("ok cargo build wasm32-unknown-unknown (" .. build.ms .. " ms, " .. #read(wasm_src) .. " bytes)")
@@ -31,18 +28,18 @@ if exists(SITE) then remove_tree(SITE) end
 mkdir(SITE)
 
 copy(wasm_src, SITE .. "/kava_playground.wasm")
-for f in {"index.html", "playground.js", "loader.mjs", "canvas_protocol.mjs"} do
+for f in {"index.html", "playground.js", "loader.mjs", "k3d_decoder.mjs", "webgl_renderer.mjs"} do
   copy("browser-playground/" .. f, SITE .. "/" .. f)
 end
 
 local items = {}
 for entry in SHOWCASE do
-  local text = read("kava-programs/" .. entry.name .. ".kava")
-  push(items, "  { name: " .. json_write(entry.name) .. ", title: " .. json_write(entry.title) .. ", source: " .. json_write(text) .. " },")
+  local text = read(entry.path)
+  push(items, "  { name: " .. json_write(entry.name) .. ", title: " .. json_write(entry.title) .. ", live: " .. (entry.live and "true" or "false") .. ", source: " .. json_write(text) .. " },")
 end
 
 local mod_items = {}
-for mname in {"xmas_math", "xmas_stage", "xmas_door_physics", "xmas_truck_physics", "xmas_oven_physics"} do
+for mname in {"kava_mesh", "xmas_kitchen_mesh", "xmas_oven_physics", "xmas_stage", "xmas_math"} do
   local mp = "kava-programs/modules/" .. mname .. ".kava"
   push(mod_items, "  " .. json_write(mname) .. ": " .. json_write(read(mp)) .. ",")
 end

@@ -146,28 +146,27 @@ class CreaseBuf {
   }
 }
 
-export function parseK3D1Frames(bytes) {
+export function createK3D1State() {
+  return {
+    cam: { eye: [-2.65, 1.65, -2.55], target: [-0.18, 0.92, -0.42], focal: 355, cx: 200, cy: 212 },
+    bg: [243 / 255, 234 / 255, 219 / 255],
+  };
+}
+
+export function parseK3D1Records(bytes, startOffset, state) {
   const t0 = performance.now();
-  if (!isK3D1(bytes)) {
-    throw new Error("K3D1: missing magic header");
-  }
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const end = bytes.byteLength;
-  const flags = dv.getUint32(4, true);
-  if (flags !== 0) {
-    throw new Error(`K3D1: unsupported flags 0x${flags.toString(16)}`);
-  }
-
   const frames = [];
-  let cam = { eye: [-2.65, 1.65, -2.55], target: [-0.18, 0.92, -0.42], focal: 355, cx: 200, cy: 212 };
-  let bg = [243 / 255, 234 / 255, 219 / 255];
+  let cam = state.cam;
+  let bg = state.bg;
   let opaque = new MeshBuf(1024);
   let outlined = new MeshBuf(512);
   let trans = new MeshBuf(32);
   let creases = new CreaseBuf(160);
   let puffs = [];
 
-  let pos = 8;
+  let pos = startOffset;
   const need = (n, tag) => {
     if (pos + n > end) {
       throw new Error(`K3D1: truncated record 0x${tag.toString(16)} at byte ${pos}`);
@@ -311,5 +310,23 @@ export function parseK3D1Frames(bytes) {
     }
   }
 
+  state.cam = cam;
+  state.bg = bg;
   return { frames, decodeMs: performance.now() - t0 };
+}
+
+export function parseK3D1Stream(bytes, state) {
+  if (!isK3D1(bytes)) {
+    throw new Error("K3D1: missing magic header");
+  }
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const flags = dv.getUint32(4, true);
+  if (flags !== 0) {
+    throw new Error(`K3D1: unsupported flags 0x${flags.toString(16)}`);
+  }
+  return parseK3D1Records(bytes, 8, state);
+}
+
+export function parseK3D1Frames(bytes) {
+  return parseK3D1Stream(bytes, createK3D1State());
 }
