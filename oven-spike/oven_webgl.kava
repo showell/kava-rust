@@ -10,8 +10,8 @@ import xmas_stage {
 };
 import xmas_oven_physics as ov;
 import xmas_oven_physics { OvenSpec, BendPose, OvenBody };
-import xmas_mesh as gl;
-import xmas_mesh { Color3 };
+import kava_mesh as gl;
+import kava_mesh { Color3 };
 
 const _HM: f64 = 1.65 / 100.0;
 const _THIGH: f64 = 27.0 * _HM;
@@ -19,7 +19,8 @@ const _SHIN: f64 = 27.0 * _HM;
 const _HIP_SPREAD: f64 = 9.0 * _HM;
 const _FOOT_HALF: f64 = 8.0 * _HM;
 const _STEP_LIFT: f64 = 0.085;
-const _OPAQUE: i64 = 255;
+const _OPAQUE: u8 = 255;
+const _ALPHA_MIN: u8 = 2;
 const _TUBE_SIDES: i64 = 10;
 const _SPH_STACKS: i64 = 5;
 const _SPH_SLICES: i64 = 10;
@@ -598,8 +599,8 @@ function _step_and_emit_steam(angle: f64): void {
     const p: _SteamPuff = _PUFFS[i];
     if (p.alive == 1) {
       const alpha_f: f64 = max(0.0, 0.68 * (1.0 - p.age / _PUFF_LIFE));
-      const alpha_b: i64 = round_to_i64(alpha_f * 255.0);
-      if (alpha_b > 2) {
+      const alpha_b: u8 = round_to_u8(alpha_f * 255.0);
+      if (alpha_b > _ALPHA_MIN) {
         gl.emit_puff(Point3<World> { x: p.x, y: p.y, z: p.z }, p.r, _STEAM_COL, alpha_b);
       }
     }
@@ -619,10 +620,11 @@ function _emit_webgl_frame(angle: f64, buzzing: i64, r: _OvenRig, delay_ms: f64)
   _emit_kitchen_and_oven(angle, buzzing);
   _emit_husband(r);
   _step_and_emit_steam(angle);
-  show_frame(delay_ms);
+  gl.emit_frame_end(delay_ms);
 }
 
-// --- 34-frame oven choreography ---
+// --- 34-frame oven choreography (`K3D1` binary stream) ---
+gl.emit_header();
 const STAND_BEND: BendPose = BendPose { hip_y: ov.HIP, lean: 0.0 };
 const GRAB_PT: Point3<World> = _OVEN.grip_at(0.0, 0.0);
 const GRAB_BEND: BendPose = ov.bend_for(_STANCE_X, _STANCE_Z, 0.0, GRAB_PT, 1);

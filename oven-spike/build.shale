@@ -19,10 +19,9 @@ const bin = real("target/debug/kava-rust")
 
 const work = fresh_dir("scratch:", "oven-spike-build")
 mkdir(work .. "/modules")
-for m in {"xmas_math", "xmas_stage", "xmas_oven_physics"} do
+for m in {"xmas_math", "xmas_stage", "xmas_oven_physics", "kava_mesh"} do
   copy("kava-programs/modules/" .. m .. ".kava", work .. "/modules/" .. m .. ".kava")
 end
-copy("oven-spike/modules/xmas_mesh.kava", work .. "/modules/xmas_mesh.kava")
 copy("kava-programs/xmas_oven_door_animation.kava", work .. "/oven_vector.kava")
 copy("oven-spike/oven_webgl.kava", work .. "/oven_webgl.kava")
 
@@ -40,13 +39,15 @@ end
 
 copy("oven-spike/index.html", SITE .. "/index.html")
 copy("oven-spike/spike.js", SITE .. "/spike.js")
-copy("oven-spike/webgl_renderer.mjs", SITE .. "/webgl_renderer.mjs")
+copy("browser-playground/k3d_decoder.mjs", SITE .. "/k3d_decoder.mjs")
+copy("browser-playground/webgl_renderer.mjs", SITE .. "/webgl_renderer.mjs")
 copy("browser-playground/canvas_protocol.mjs", SITE .. "/canvas_protocol.mjs")
 
 const SOURCE_LIST = {
-  { label = "xmas_mesh.kava", path = "oven-spike/modules/xmas_mesh.kava" },
+  { label = "kava_mesh.kava", path = "kava-programs/modules/kava_mesh.kava" },
   { label = "oven_webgl.kava", path = "oven-spike/oven_webgl.kava" },
-  { label = "webgl_renderer.mjs", path = "oven-spike/webgl_renderer.mjs" },
+  { label = "k3d_decoder.mjs", path = "browser-playground/k3d_decoder.mjs" },
+  { label = "webgl_renderer.mjs", path = "browser-playground/webgl_renderer.mjs" },
   { label = "xmas_oven_physics.kava", path = "kava-programs/modules/xmas_oven_physics.kava" },
   { label = "xmas_oven_door_animation.kava", path = "kava-programs/xmas_oven_door_animation.kava" },
 }

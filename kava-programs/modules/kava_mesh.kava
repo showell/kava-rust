@@ -1,115 +1,134 @@
-// Pure-Kava 3D mesh emitter for the Thin WebGL2 host.
-// Emits World-space 3D geometry with outward normals (flat or smooth), base RGBA,
-// silhouette-outline flag, and crisp 3D box crease edges — leaving GPU lighting,
-// cel-shading, inverted-hull outlines, hardware Z-buffering, and 4x MSAA to WebGL2.
+// Pure-Kava binary 3D mesh emitter (`K3D1` protocol) for the Thin WebGL2 host.
+// Emits World-space triangles/quads (flat or smooth normals), crisp 3D crease
+// segments, and soft volumetric 3D billboards via Kava's generic binary stdout
+// builtins (`write_u8`, `write_u32`, `write_f32`, `write_flush`).
+//
+// Stream header (8 bytes): ASCII "K3D1" + u32 flags (0).
+// Record tags (u8):
+//   0x01 CAMERA         eye(3xf32) target(3xf32) focal(f32) cx(f32) cy(f32)
+//   0x02 BG             r g b pad (4xu8)
+//   0x10 TRI_FLAT       p0 p1 p2 n (12xf32) rgba (4xu8)
+//   0x11 TRI_FLAT_OUT   same + inverted-hull outline pass
+//   0x14 QUAD_FLAT      p0 p1 p2 p3 n (15xf32) rgba (4xu8)
+//   0x15 QUAD_FLAT_OUT  same + inverted-hull outline pass
+//   0x16 QUAD_SMOOTH    p0 n0 p1 n1 p2 n2 p3 n3 (24xf32) rgba (4xu8)
+//   0x17 QUAD_SMOOTH_OUT same + inverted-hull outline pass
+//   0x20 CREASE         a(3xf32) b(3xf32) r g b width_q4 (4xu8)
+//   0x30 PUFF           center(3xf32) radius(f32) rgba (4xu8)
+//   0x7F FRAME_END      duration_ms(f32) + write_flush()
 
 import xmas_stage { World, Frame3, unit3 };
 
 const _TWO_PI: f64 = 2.0 * PI;
-const _OPAQUE: i64 = 255;
+const _ZERO_U8: u8 = 0;
+const _ZERO_U32: u32 = 0;
+const _OPAQUE: u8 = 255;
+
+const _MAGIC_K: u8 = 75;
+const _MAGIC_3: u8 = 51;
+const _MAGIC_D: u8 = 68;
+const _MAGIC_1: u8 = 49;
+
+const _TAG_CAMERA: u8 = 1;
+const _TAG_BG: u8 = 2;
+const _TAG_TRI_FLAT: u8 = 16;
+const _TAG_TRI_FLAT_OUT: u8 = 17;
+const _TAG_QUAD_FLAT: u8 = 20;
+const _TAG_QUAD_FLAT_OUT: u8 = 21;
+const _TAG_QUAD_SMOOTH: u8 = 22;
+const _TAG_QUAD_SMOOTH_OUT: u8 = 23;
+const _TAG_CREASE: u8 = 32;
+const _TAG_PUFF: u8 = 48;
+const _TAG_FRAME_END: u8 = 127;
 
 record Color3 {
-  r: i64,
-  g: i64,
-  b: i64,
+  r: u8,
+  g: u8,
+  b: u8,
 }
 
-function rgb(r: i64, g: i64, b: i64): Color3 {
+function rgb(r: u8, g: u8, b: u8): Color3 {
   return Color3 { r: r, g: g, b: b };
 }
 
-function _print_pt(p: Point3<World>): void {
-  print(p.x);
-  print(" ");
-  print(p.y);
-  print(" ");
-  print(p.z);
+function _write_pt(p: Point3<World>): void {
+  write_f32(p.x);
+  write_f32(p.y);
+  write_f32(p.z);
 }
 
-function _print_vec(v: Vec3<World>): void {
-  print(v.x);
-  print(" ");
-  print(v.y);
-  print(" ");
-  print(v.z);
+function _write_vec(v: Vec3<World>): void {
+  write_f32(v.x);
+  write_f32(v.y);
+  write_f32(v.z);
 }
 
-function _print_rgb(c: Color3): void {
-  print(c.r);
-  print(" ");
-  print(c.g);
-  print(" ");
-  print(c.b);
+function _write_rgba(c: Color3, alpha: u8): void {
+  write_u8(c.r);
+  write_u8(c.g);
+  write_u8(c.b);
+  write_u8(alpha);
+}
+
+function emit_header(): void {
+  write_u8(_MAGIC_K);
+  write_u8(_MAGIC_3);
+  write_u8(_MAGIC_D);
+  write_u8(_MAGIC_1);
+  write_u32(_ZERO_U32);
 }
 
 function emit_camera(eye: Point3<World>, target: Point3<World>, focal: f64, cx: f64, cy: f64): void {
-  print("cam ");
-  _print_pt(eye);
-  print(" ");
-  _print_pt(target);
-  print(" ");
-  print(focal);
-  print(" ");
-  print(cx);
-  print(" ");
-  print_line(cy);
+  write_u8(_TAG_CAMERA);
+  _write_pt(eye);
+  _write_pt(target);
+  write_f32(focal);
+  write_f32(cx);
+  write_f32(cy);
 }
 
 function emit_bg(c: Color3): void {
-  print("bg ");
-  print(c.r);
-  print(" ");
-  print(c.g);
-  print(" ");
-  print_line(c.b);
+  write_u8(_TAG_BG);
+  _write_rgba(c, _ZERO_U8);
 }
 
 function emit_line(a: Point3<World>, b: Point3<World>, col: Color3): void {
-  print("l ");
-  _print_pt(a);
-  print(" ");
-  _print_pt(b);
-  print(" ");
-  _print_rgb(col);
-  print_line("");
+  write_u8(_TAG_CREASE);
+  _write_pt(a);
+  _write_pt(b);
+  _write_rgba(col, _ZERO_U8);
 }
 
 // Camera-facing soft volumetric billboard sprite (steam, smoke, flames, snow glow).
-function emit_puff(center: Point3<World>, radius: f64, col: Color3, alpha: i64): void {
-  print("p ");
-  _print_pt(center);
-  print(" ");
-  print(radius);
-  print(" ");
-  _print_rgb(col);
-  print(" ");
-  print_line(alpha);
+function emit_puff(center: Point3<World>, radius: f64, col: Color3, alpha: u8): void {
+  write_u8(_TAG_PUFF);
+  _write_pt(center);
+  write_f32(radius);
+  _write_rgba(col, alpha);
 }
 
-function emit_tri(
+function emit_frame_end(duration_ms: f64): void {
+  write_u8(_TAG_FRAME_END);
+  write_f32(duration_ms);
+  write_flush();
+}
+
+function _emit_tri(
   a: Point3<World>,
   b: Point3<World>,
   c: Point3<World>,
   normal: Vec3<World>,
   col: Color3,
-  alpha: i64,
+  alpha: u8,
   outline: i64
 ): void {
   const n: Vec3<World> = unit3(normal);
-  print("t ");
-  _print_pt(a);
-  print(" ");
-  _print_pt(b);
-  print(" ");
-  _print_pt(c);
-  print(" ");
-  _print_vec(n);
-  print(" ");
-  _print_rgb(col);
-  print(" ");
-  print(alpha);
-  print(" ");
-  print_line(outline);
+  write_u8(outline == 1 ? _TAG_TRI_FLAT_OUT : _TAG_TRI_FLAT);
+  _write_pt(a);
+  _write_pt(b);
+  _write_pt(c);
+  _write_vec(n);
+  _write_rgba(col, alpha);
 }
 
 function emit_quad(
@@ -119,30 +138,20 @@ function emit_quad(
   d: Point3<World>,
   normal: Vec3<World>,
   col: Color3,
-  alpha: i64,
+  alpha: u8,
   outline: i64
 ): void {
   const n: Vec3<World> = unit3(normal);
-  print("q ");
-  _print_pt(a);
-  print(" ");
-  _print_pt(b);
-  print(" ");
-  _print_pt(c);
-  print(" ");
-  _print_pt(d);
-  print(" ");
-  _print_vec(n);
-  print(" ");
-  _print_rgb(col);
-  print(" ");
-  print(alpha);
-  print(" ");
-  print_line(outline);
+  write_u8(outline == 1 ? _TAG_QUAD_FLAT_OUT : _TAG_QUAD_FLAT);
+  _write_pt(a);
+  _write_pt(b);
+  _write_pt(c);
+  _write_pt(d);
+  _write_vec(n);
+  _write_rgba(col, alpha);
 }
 
-// Smooth-normal quad (4 per-vertex normals for seamless curved lighting & inverted-hull outlines).
-function emit_smooth_quad(
+function _emit_smooth_quad(
   a: Point3<World>,
   na: Vec3<World>,
   b: Point3<World>,
@@ -152,31 +161,19 @@ function emit_smooth_quad(
   d: Point3<World>,
   nd: Vec3<World>,
   col: Color3,
-  alpha: i64,
+  alpha: u8,
   outline: i64
 ): void {
-  print("qs ");
-  _print_pt(a);
-  print(" ");
-  _print_vec(na);
-  print(" ");
-  _print_pt(b);
-  print(" ");
-  _print_vec(nb);
-  print(" ");
-  _print_pt(c);
-  print(" ");
-  _print_vec(nc);
-  print(" ");
-  _print_pt(d);
-  print(" ");
-  _print_vec(nd);
-  print(" ");
-  _print_rgb(col);
-  print(" ");
-  print(alpha);
-  print(" ");
-  print_line(outline);
+  write_u8(outline == 1 ? _TAG_QUAD_SMOOTH_OUT : _TAG_QUAD_SMOOTH);
+  _write_pt(a);
+  _write_vec(na);
+  _write_pt(b);
+  _write_vec(nb);
+  _write_pt(c);
+  _write_vec(nc);
+  _write_pt(d);
+  _write_vec(nd);
+  _write_rgba(col, alpha);
 }
 
 // Oriented 3D box over [-hd, hd] x [u0, u1] x [-hw, hw] with exact face normals
@@ -260,21 +257,20 @@ function emit_tube(
     const a1: Point3<World> = a + n1 * radius;
     const b0: Point3<World> = b + n0 * radius;
     const b1: Point3<World> = b + n1 * radius;
-    emit_smooth_quad(a0, n0, a1, n1, b1, n1, b0, n0, base_col, _OPAQUE, outlined);
-    emit_tri(a, a1, a0, -axis, base_col, _OPAQUE, outlined);
-    emit_tri(b, b0, b1, axis, base_col, _OPAQUE, outlined);
+    _emit_smooth_quad(a0, n0, a1, n1, b1, n1, b0, n0, base_col, _OPAQUE, outlined);
+    _emit_tri(a, a1, a0, -axis, base_col, _OPAQUE, outlined);
+    _emit_tri(b, b0, b1, axis, base_col, _OPAQUE, outlined);
   }
 }
 
-// Smooth-normal 3D UV-sphere (watertight continuous normals for clean inverted-hull outlines
-// and Fresnel-faded translucent steam when alpha < 255).
+// Smooth-normal 3D UV-sphere (watertight continuous normals for clean inverted-hull outlines).
 function emit_sphere(
   center: Point3<World>,
   radius: f64,
   stacks: i64,
   slices: i64,
   base_col: Color3,
-  alpha: i64,
+  alpha: u8,
   outlined: i64
 ): void {
   const st_f: f64 = to_f64(stacks);
@@ -293,7 +289,7 @@ function emit_sphere(
       const n01: Vec3<World> = Vec3<World> { x: cp0 * cos(th1), y: sp0, z: cp0 * sin(th1) };
       const n11: Vec3<World> = Vec3<World> { x: cp1 * cos(th1), y: sp1, z: cp1 * sin(th1) };
       const n10: Vec3<World> = Vec3<World> { x: cp1 * cos(th0), y: sp1, z: cp1 * sin(th0) };
-      emit_smooth_quad(
+      _emit_smooth_quad(
         center + n00 * radius, n00,
         center + n01 * radius, n01,
         center + n11 * radius, n11,

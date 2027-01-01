@@ -1,6 +1,7 @@
-// Synchronized 2-way compiled-Wasm runner: Cel-Shaded Thin WebGL2 vs 2D Vector Canvas.
+// Synchronized 2-way compiled-Wasm runner: Cel-Shaded Thin WebGL2 (K3D1 binary) vs 2D Vector Canvas.
 import { parseOutput, renderCommands } from "./canvas_protocol.mjs";
-import { parseMeshFrames, createWebGLRenderer } from "./webgl_renderer.mjs";
+import { parseK3D1Frames } from "./k3d_decoder.mjs";
+import { createWebGLRenderer } from "./webgl_renderer.mjs";
 import { SOURCES } from "./sources.js";
 
 const decoder = new TextDecoder("utf-8");
@@ -63,20 +64,29 @@ async function runWasm(url) {
     merged.set(c, off);
     off += c.length;
   }
+  let errTotal = 0;
+  for (const c of stderrChunks) errTotal += c.length;
+  const errBuf = new Uint8Array(errTotal);
+  let errOff = 0;
+  for (const c of stderrChunks) {
+    errBuf.set(c, errOff);
+    errOff += c.length;
+  }
   return {
     status,
     wasmBytes: bytes.byteLength,
     outBytes: total,
     execMs,
-    text: decoder.decode(merged),
+    bytes: merged,
+    stderr: decoder.decode(errBuf).trim(),
   };
 }
 
-function fmtMetrics(runRes, frameCount, decodeMs, extra) {
-  const perFrame = (runRes.execMs / Math.max(1, frameCount)).toFixed(1);
+function fmtMetrics(runRes, frameCount, decodeMs, wireLabel, extra) {
+  const perFrame = (runRes.execMs / Math.max(1, frameCount)).toFixed(2);
   const wasmKb = (runRes.wasmBytes / 1024).toFixed(0);
   const outKb = (runRes.outBytes / 1024).toFixed(0);
-  return `wasm: ${runRes.execMs.toFixed(0)} ms (${perFrame} ms/f) | decode: ${decodeMs.toFixed(0)} ms | bin: ${wasmKb} KB | text: ${outKb} KB${extra}`;
+  return `wasm: ${runRes.execMs.toFixed(1)} ms (${perFrame} ms/f) | decode: ${decodeMs.toFixed(1)} ms | bin: ${wasmKb} KB | ${wireLabel}: ${outKb} KB${extra}`;
 }
 
 // Source browser tabs
@@ -126,10 +136,16 @@ async function boot() {
     runWasm("./oven_webgl.wasm"),
     runWasm("./oven_vector.wasm"),
   ]);
+  if (glRun.status !== 0) {
+    throw new Error(`oven_webgl.wasm exited ${glRun.status}: ${glRun.stderr}`);
+  }
+  if (vecRun.status !== 0) {
+    throw new Error(`oven_vector.wasm exited ${vecRun.status}: ${vecRun.stderr}`);
+  }
 
-  const glParsed = parseMeshFrames(glRun.text);
+  const glParsed = parseK3D1Frames(glRun.bytes);
   const tVec0 = performance.now();
-  const vecParsed = parseOutput(vecRun.text);
+  const vecParsed = parseOutput(decoder.decode(vecRun.bytes));
   const vecDecodeMs = performance.now() - tVec0;
 
   const nFrames = Math.min(glParsed.frames.length, vecParsed.frames.length);
@@ -138,9 +154,9 @@ async function boot() {
   const tris = glParsed.frames[0]?.triCount ?? 0;
   const lns = glParsed.frames[0]?.lineCount ?? 0;
   document.getElementById("metrics-gl").textContent = fmtMetrics(
-    glRun, glParsed.frames.length, glParsed.decodeMs, ` | ${tris} tris, ${lns} lines/f`
+    glRun, glParsed.frames.length, glParsed.decodeMs, "K3D1", ` | ${tris} tris, ${lns} lines/f`
   );
-  document.getElementById("metrics-vec").textContent = fmtMetrics(vecRun, vecParsed.frames.length, vecDecodeMs, "");
+  document.getElementById("metrics-vec").textContent = fmtMetrics(vecRun, vecParsed.frames.length, vecDecodeMs, "text", "");
   statusEl.textContent = `Ready (${nFrames} synchronized frames)`;
 
   let cur = 0;
