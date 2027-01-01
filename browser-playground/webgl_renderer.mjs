@@ -9,6 +9,22 @@
 
 import { VERTEX_STRIDE } from "./k3d_decoder.mjs";
 
+export const NEAR_PLANE_M = 0.2;
+export const FAR_PLANE_M = 180.0;
+export const CREASE_BIAS_MIN_M = 0.003;
+export const CREASE_BIAS_MAX_M = 0.014;
+export const CREASE_BIAS_SLOPE = 0.0012;
+
+export function creaseBiasAt(z) {
+  return Math.max(CREASE_BIAS_MIN_M, Math.min(CREASE_BIAS_MAX_M, CREASE_BIAS_SLOPE * z));
+}
+
+const NEAR_GLSL = NEAR_PLANE_M.toFixed(4);
+const FAR_GLSL = FAR_PLANE_M.toFixed(4);
+const BIAS_MIN_GLSL = CREASE_BIAS_MIN_M.toFixed(4);
+const BIAS_MAX_GLSL = CREASE_BIAS_MAX_M.toFixed(4);
+const BIAS_SLOPE_GLSL = CREASE_BIAS_SLOPE.toFixed(4);
+
 const LINE_VS = `#version 300 es
 precision highp float;
 layout(location = 0) in vec3 a_pos;
@@ -22,26 +38,45 @@ uniform vec3 u_proj;
 uniform float u_aspect;
 uniform vec2 u_viewport;
 uniform float u_dpr;
-uniform float u_z_bias;
 out vec4 v_col;
 vec4 project_world(vec3 p) {
   vec3 d = p - u_eye;
   float rx = dot(d, u_right);
   float uy = dot(d, u_up);
-  float z  = max(0.101, dot(d, u_fwd));
+  float z  = dot(d, u_fwd);
   float focal = u_proj.x;
   float cx = u_proj.y;
   float cy = u_proj.z;
-  float near = 0.2;
-  float far  = 180.0;
+  float near = ${NEAR_GLSL};
+  float far  = ${FAR_GLSL};
   float clip_x = (rx * focal + z * (cx - 200.0)) / (200.0 * u_aspect);
   float clip_y = (uy * focal + z * (200.0 - cy)) / 200.0;
-  float clip_z = (z * (far + near) - 2.0 * near * far) / (far - near) + u_z_bias * z;
+  float bias_m = clamp(${BIAS_SLOPE_GLSL} * z, ${BIAS_MIN_GLSL}, ${BIAS_MAX_GLSL});
+  float zb = max(0.05, z - bias_m);
+  float ndc_zb = (zb * (far + near) - 2.0 * near * far) / ((far - near) * zb);
+  float clip_z = ndc_zb * z;
   return vec4(clip_x, clip_y, clip_z, z);
 }
 void main() {
-  vec4 ca = project_world(a_pos);
-  vec4 cb = project_world(a_other);
+  float z_clip = ${NEAR_GLSL} + ${BIAS_MAX_GLSL} + 0.005;
+  float za = dot(a_pos - u_eye, u_fwd);
+  float zb = dot(a_other - u_eye, u_fwd);
+  if (za < z_clip && zb < z_clip) {
+    gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
+    v_col = vec4(0.0);
+    return;
+  }
+  vec3 pa = a_pos;
+  vec3 pb = a_other;
+  if (za < z_clip) {
+    float t = (z_clip - za) / max(1e-5, zb - za);
+    pa = mix(a_pos, a_other, t);
+  } else if (zb < z_clip) {
+    float t = (z_clip - zb) / max(1e-5, za - zb);
+    pb = mix(a_other, a_pos, t);
+  }
+  vec4 ca = project_world(pa);
+  vec4 cb = project_world(pb);
   vec2 ndc_a = ca.xy / ca.w;
   vec2 ndc_b = cb.xy / cb.w;
   vec2 half_vp = u_viewport * 0.5;
@@ -80,12 +115,12 @@ void main() {
   vec3 d = pos - u_eye;
   float rx = dot(d, u_right);
   float uy = dot(d, u_up);
-  float z  = max(0.101, dot(d, u_fwd));
+  float z  = dot(d, u_fwd);
   float focal = u_proj.x;
   float cx = u_proj.y;
   float cy = u_proj.z;
-  float near = 0.2;
-  float far  = 180.0;
+  float near = ${NEAR_GLSL};
+  float far  = ${FAR_GLSL};
   float clip_x = (rx * focal + z * (cx - 200.0)) / (200.0 * u_aspect);
   float clip_y = (uy * focal + z * (200.0 - cy)) / 200.0;
   float clip_z = (z * (far + near) - 2.0 * near * far) / (far - near);
@@ -119,14 +154,13 @@ uniform vec3 u_fwd;
 uniform vec3 u_proj; // (focal, cx, cy) on 400x400 logical canvas
 uniform float u_aspect; // viewport width / height (1.0 for square)
 uniform float u_extrude; // >0 for inverted-hull outline pass
-uniform float u_z_bias;
 out vec3 v_world;
 out vec3 v_norm;
 out vec4 v_col;
 void main() {
   vec3 pos = a_pos;
   vec3 d0 = pos - u_eye;
-  float z0 = max(0.2, dot(d0, u_fwd));
+  float z0 = max(${NEAR_GLSL}, dot(d0, u_fwd));
   if (u_extrude > 0.0) {
     float px_to_world = (200.0 * z0) / max(1.0, u_proj.x);
     pos += normalize(a_norm) * (u_extrude * px_to_world);
@@ -138,11 +172,11 @@ void main() {
   float focal = u_proj.x;
   float cx = u_proj.y;
   float cy = u_proj.z;
-  float near = 0.2;
-  float far  = 180.0;
+  float near = ${NEAR_GLSL};
+  float far  = ${FAR_GLSL};
   float clip_x = (rx * focal + z * (cx - 200.0)) / (200.0 * u_aspect);
   float clip_y = (uy * focal + z * (200.0 - cy)) / 200.0;
-  float clip_z = (z * (far + near) - 2.0 * near * far) / (far - near) + u_z_bias * z;
+  float clip_z = (z * (far + near) - 2.0 * near * far) / (far - near);
   gl_Position = vec4(clip_x, clip_y, clip_z, z);
   v_world = pos;
   v_norm = a_norm;
@@ -261,7 +295,6 @@ export function createWebGLRenderer(canvas) {
   const uProj = gl.getUniformLocation(prog, "u_proj");
   const uAspect = gl.getUniformLocation(prog, "u_aspect");
   const uExtrude = gl.getUniformLocation(prog, "u_extrude");
-  const uZBias = gl.getUniformLocation(prog, "u_z_bias");
   const uMode = gl.getUniformLocation(prog, "u_mode");
   const uInkCol = gl.getUniformLocation(prog, "u_ink_col");
 
@@ -273,7 +306,6 @@ export function createWebGLRenderer(canvas) {
   const luAspect = gl.getUniformLocation(lineProg, "u_aspect");
   const luViewport = gl.getUniformLocation(lineProg, "u_viewport");
   const luDpr = gl.getUniformLocation(lineProg, "u_dpr");
-  const luZBias = gl.getUniformLocation(lineProg, "u_z_bias");
 
   const puEye = gl.getUniformLocation(puffProg, "u_eye");
   const puRight = gl.getUniformLocation(puffProg, "u_right");
@@ -397,7 +429,6 @@ export function createWebGLRenderer(canvas) {
     gl.disable(gl.CULL_FACE);
     gl.depthMask(true);
     gl.uniform1f(uExtrude, 0.0);
-    gl.uniform1f(uZBias, 0.0);
     gl.uniform1i(uMode, shadeMode);
     if (cachedStaticOpaqueVerts > 0) {
       gl.bindVertexArray(staticOpaque.vao);
@@ -415,7 +446,6 @@ export function createWebGLRenderer(canvas) {
       gl.enable(gl.CULL_FACE);
       gl.cullFace(gl.FRONT);
       gl.uniform1f(uExtrude, 0.0046);
-      gl.uniform1f(uZBias, 0.0);
       gl.uniform1i(uMode, 3);
       if (cachedStaticOutlinedVerts > 0) {
         gl.bindVertexArray(staticOutlined.vao);
@@ -430,9 +460,10 @@ export function createWebGLRenderer(canvas) {
       gl.disable(gl.CULL_FACE);
     }
 
-    // 3. Crisp screen-space quad 3D box crease edges
+    // 3. Crisp screen-space quad 3D box crease edges (constant world-space Z bias, no Z writes)
     if (showCreases && (cachedStaticCreaseVerts > 0 || creaseVerts > 0)) {
       const dpr = canvas.clientWidth > 0 ? canvas.width / canvas.clientWidth : 1.0;
+      gl.depthMask(false);
       gl.useProgram(lineProg);
       gl.uniform3fv(luEye, eye);
       gl.uniform3fv(luRight, right);
@@ -442,7 +473,6 @@ export function createWebGLRenderer(canvas) {
       gl.uniform1f(luAspect, aspect);
       gl.uniform2f(luViewport, vpPx[2], vpPx[3]);
       gl.uniform1f(luDpr, dpr);
-      gl.uniform1f(luZBias, -0.0010);
       if (cachedStaticCreaseVerts > 0) {
         gl.bindVertexArray(staticCrease.vao);
         gl.drawArrays(gl.TRIANGLES, 0, cachedStaticCreaseVerts);
@@ -453,6 +483,7 @@ export function createWebGLRenderer(canvas) {
         gl.bufferData(gl.ARRAY_BUFFER, creases, gl.STREAM_DRAW);
         gl.drawArrays(gl.TRIANGLES, 0, creaseVerts);
       }
+      gl.depthMask(true);
     }
 
     // 4. Depth-tested soft volumetric billboards (sorted far-to-near for active orbit camera)
@@ -502,7 +533,6 @@ export function createWebGLRenderer(canvas) {
       gl.enable(gl.CULL_FACE);
       gl.cullFace(gl.BACK);
       gl.uniform1f(uExtrude, 0.0);
-      gl.uniform1f(uZBias, 0.0);
       gl.uniform1i(uMode, 4);
       gl.bufferData(gl.ARRAY_BUFFER, trans, gl.STREAM_DRAW);
       gl.drawArrays(gl.TRIANGLES, 0, transVerts);

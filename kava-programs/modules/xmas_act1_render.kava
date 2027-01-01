@@ -189,7 +189,7 @@ function emit_front_door(d: DoorState): void {
     right: leaf_out,
   };
   const col: gl.Color3 = a > 0.02 ? _DOOR_OPEN : _DOOR_SHUT;
-  gl.emit_box(fr, mk.DOOR_WIDTH * 0.5, 0.0, mk.DOOR_HEIGHT - 0.05, 0.023, col, col, col, col, _DOOR_INK, 1);
+  gl.emit_box(fr, mk.DOOR_WIDTH * 0.5, 0.0, mk.DOOR_HEIGHT - 0.005, 0.023, col, col, col, col, _DOOR_INK, 1);
 
   if (a < 0.60) {
     const wc: Point3<World> = fr.at(0.0, 1.50, 0.045);
@@ -236,7 +236,7 @@ function emit_tree_world(tr: TreeState): void {
   gl.emit_cap(tip, to_tip, 0.015, 10, _TREE_ODD);
 
   const segs: i64 = 12;
-  const spokes: i64 = 8;
+  const spokes: i64 = 10;
   for (const i: i64 of range(0, segs)) {
     const f0: f64 = to_f64(i) / to_f64(segs);
     const f1: f64 = to_f64(i + 1) / to_f64(segs);
@@ -245,9 +245,9 @@ function emit_tree_world(tr: TreeState): void {
     const r0: f64 = max(0.016, _tree_tier_r(f0));
     const r1: f64 = max(0.012, _tree_tier_r(f1));
     const col: gl.Color3 = (i - (i / 2) * 2) == 0 ? _TREE_EVEN : _TREE_ODD;
-    gl.emit_frustum_band(p0, p1, r0, r1, 10, col, 1);
+    gl.emit_frustum_band(p0, p1, r0, r1, spokes, col, 1);
 
-    // Crisp white diamond netting cross-hatch (`gl.emit_line`, constant screen thickness!)
+    // Crisp white diamond netting diagonals aligned to the 10-sided frustum quads (+8 mm proud!)
     for (const k: i64 of range(0, spokes)) {
       const a0: f64 = (2.0 * PI * to_f64(k)) / to_f64(spokes);
       const a_p: f64 = (2.0 * PI * to_f64(k + 1)) / to_f64(spokes);
@@ -412,11 +412,11 @@ function _emit_v4_robot(
   gl.emit_sphere(head.at(ef + eye_r * 0.70, ey, es), eye_r * 0.46, 3, 6, _PUPIL, _OPAQUE, 0);
 
   if (is_wife == 1) {
-    // Thin black circular wire glasses frames (`r = 0.084`) + nose bridge + curved smile arc!
+    // Thin black circular wire glasses frames (`r = 0.072`, clear nose bridge!) + curved smile arc
     const gf: f64 = ef + eye_r * 0.55;
-    _emit_wire_ring(head, gf, ey, -es, 0.084, _BLACK_INK);
-    _emit_wire_ring(head, gf, ey, es, 0.084, _BLACK_INK);
-    gl.emit_line(head.at(gf, ey, -es + 0.084), head.at(gf, ey, es - 0.084), _BLACK_INK);
+    _emit_wire_ring(head, gf, ey, -es, 0.072, _BLACK_INK);
+    _emit_wire_ring(head, gf, ey, es, 0.072, _BLACK_INK);
+    gl.emit_line(head.at(gf, ey, -es + 0.072), head.at(gf, ey, es - 0.072), _BLACK_INK);
     const sm_y: f64 = dims.head_h * 0.34;
     for (const k: i64 of range(0, 6)) {
       const a0: f64 = 0.20 + (PI - 0.40) * (to_f64(k) / 6.0);
@@ -530,10 +530,11 @@ function emit_wife_world(w: WifeState, door: DoorState): void {
     _ => 0,
   };
   const a: f64 = door.angle;
+  // Interior door knob offset `-leaf_out * 0.055` so Wife's 5.3 cm hand sphere never pokes through exterior face!
   const knob: Point3<World> = Point3<World> {
-    x: mk.DOOR_HINGE_X + cos(a) * (mk.DOOR_WIDTH * 0.88),
+    x: mk.DOOR_HINGE_X + cos(a) * (mk.DOOR_WIDTH * 0.88) - sin(a) * 0.055,
     y: 0.96,
-    z: mk.HOUSE_FRONT_Z + sin(a) * (mk.DOOR_WIDTH * 0.88),
+    z: mk.HOUSE_FRONT_Z + sin(a) * (mk.DOOR_WIDTH * 0.88) + cos(a) * 0.055,
   };
   // Left hand tucked in front of waist to clear east door jamb (`x = 11.70`) while stepping through
   const tucked_l: Point3<World> = w.walker.pos

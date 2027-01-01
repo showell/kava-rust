@@ -18,11 +18,40 @@ const { VERTEX_STRIDE, isK3D1, createK3D1State, parseK3D1Stream, parseK3D1Record
   pathToFileURL(path.join(siteDir, "k3d_decoder.mjs")).href
 );
 const { instantiateKavaWasm } = await import(pathToFileURL(path.join(siteDir, "loader.mjs")).href);
+const { NEAR_PLANE_M, FAR_PLANE_M, CREASE_BIAS_MAX_M, creaseBiasAt } = await import(
+  pathToFileURL(path.join(siteDir, "webgl_renderer.mjs")).href
+);
 
 function assert(cond, msg) {
   if (!cond) {
     console.error("FAIL:", msg);
     process.exit(1);
+  }
+}
+
+// Verify world-space crease depth bias prevents BOTH Z-fighting and through-wall/dog bleed!
+{
+  const rendererSrc = fs.readFileSync(path.join(siteDir, "webgl_renderer.mjs"), "utf8");
+  assert(
+    !rendererSrc.includes("u_z_bias * z"),
+    "LINE_VS must not apply clip-space u_z_bias * z (causes quadratic depth bleed at distance)"
+  );
+  assert(
+    CREASE_BIAS_MAX_M >= 0.008 && CREASE_BIAS_MAX_M <= 0.020,
+    `CREASE_BIAS_MAX_M out of safe bounds (${CREASE_BIAS_MAX_M} m)`
+  );
+  const ndcAt = (z) => (z * (FAR_PLANE_M + NEAR_PLANE_M) - 2 * NEAR_PLANE_M * FAR_PLANE_M) / ((FAR_PLANE_M - NEAR_PLANE_M) * z);
+  const depth01 = (z) => 0.5 * ndcAt(z) + 0.5;
+  for (const z of [2.0, 3.2, 10.0, 25.0, 32.0, 42.0, 55.0]) {
+    const b = creaseBiasAt(z);
+    const ulps = (depth01(z) - depth01(z - b)) * 16777216;
+    assert(ulps >= 10, `crease bias at z=${z}m too small (${ulps.toFixed(1)} 24-bit ULPs)`);
+    // Close kitchen cooktop (2.0 cm) and distant front door (4.6 cm) must NEVER bleed back edges!
+    const minWall = z < 6.0 ? 0.020 : 0.046;
+    assert(
+      depth01(z + minWall - b) > depth01(z),
+      `crease behind ${minWall * 100}cm surface bleeds through at z=${z}m (bias=${b}m)`
+    );
   }
 }
 

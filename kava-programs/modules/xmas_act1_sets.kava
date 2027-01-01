@@ -299,10 +299,12 @@ function _emit_house_and_garage(): void {
   gl.emit_line(Point3<World> { x: mk.HOUSE_X0, y: 0.0, z: fz }, Point3<World> { x: mk.HOUSE_X0, y: eaves, z: fz }, _WALL_INK);
   gl.emit_line(Point3<World> { x: mk.HOUSE_X1, y: 0.0, z: fz }, Point3<World> { x: mk.HOUSE_X1, y: eaves, z: fz }, _WALL_INK);
 
-  // Side & rear main house walls
-  _emit_box_bounds(mk.HOUSE_X0, mk.HOUSE_X0 + wt, 0.0, eaves, fz + wt, bz, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 1);
-  _emit_box_bounds(mk.HOUSE_X1 - wt, mk.HOUSE_X1, 0.0, eaves, fz + wt, bz, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 1);
-  _emit_box_bounds(mk.HOUSE_X0, mk.HOUSE_X1, 0.0, eaves, bz - wt, bz, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 1);
+  // Side & rear main house walls (non-overlapping at rear corners; clean outer corner creases only)
+  _emit_box_bounds(mk.HOUSE_X0, mk.HOUSE_X0 + wt, 0.0, eaves, fz + wt, bz - wt, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 0);
+  _emit_box_bounds(mk.HOUSE_X1 - wt, mk.HOUSE_X1, 0.0, eaves, fz + wt, bz - wt, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 0);
+  _emit_box_bounds(mk.HOUSE_X0, mk.HOUSE_X1, 0.0, eaves, bz - wt, bz, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 0);
+  gl.emit_line(Point3<World> { x: mk.HOUSE_X0, y: 0.0, z: bz }, Point3<World> { x: mk.HOUSE_X0, y: eaves, z: bz }, _WALL_INK);
+  gl.emit_line(Point3<World> { x: mk.HOUSE_X1, y: 0.0, z: bz }, Point3<World> { x: mk.HOUSE_X1, y: eaves, z: bz }, _WALL_INK);
 
   // Main gable roof (`overhang = 0.30` all around, ridge at `y = 6.50, z = 21.0`)
   _emit_gable_roof(mk.HOUSE_X0, mk.HOUSE_X1, fz, bz, eaves, 6.50, 0.30, 0.30, 0.30, _WALL_SIDE);
@@ -325,10 +327,10 @@ function _emit_house_and_garage(): void {
     Vec3<World> { x: -1.0, y: 0.0, z: 0.0 }, _HALL_SIDE, _OPAQUE, 0
   );
 
-  // Front door white trim frame (`0.10` left/right, `0.12` lintel)
+  // Front door white trim frame (`0.10` left/right, `0.13` lintel overlapping top door seam cleanly)
   _emit_box_bounds(mk.DOOR_HINGE_X - 0.10, mk.DOOR_HINGE_X, 0.0, mk.DOOR_HEIGHT + 0.10, fz - 0.04, fz, _TRIM, _TRIM, _TRIM, 0);
   _emit_box_bounds(mk.DOOR_EAST_X, mk.DOOR_EAST_X + 0.10, 0.0, mk.DOOR_HEIGHT + 0.10, fz - 0.04, fz, _TRIM, _TRIM, _TRIM, 0);
-  _emit_box_bounds(mk.DOOR_HINGE_X - 0.10, mk.DOOR_EAST_X + 0.10, mk.DOOR_HEIGHT, mk.DOOR_HEIGHT + 0.12, fz - 0.04, fz, _TRIM, _TRIM, _TRIM, 0);
+  _emit_box_bounds(mk.DOOR_HINGE_X - 0.10, mk.DOOR_EAST_X + 0.10, mk.DOOR_HEIGHT - 0.01, mk.DOOR_HEIGHT + 0.12, fz - 0.04, fz, _TRIM, _TRIM, _TRIM, 0);
 
   // Bedroom window (left of door: `x: 7.4..9.0`, `y: 0.9..2.3`, shade fully down)
   gl.emit_quad(
