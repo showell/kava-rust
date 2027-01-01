@@ -1,6 +1,62 @@
 use kava_lex::{F64Literal, Magnitude, Position};
 use kava_vocab::{BinOp, Relation, ScalarType};
 
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Debug)]
+pub enum AffineKind {
+    Point2,
+    Vec2,
+    Point3,
+    Vec3,
+}
+
+impl AffineKind {
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "Point2" => Some(AffineKind::Point2),
+            "Vec2" => Some(AffineKind::Vec2),
+            "Point3" => Some(AffineKind::Point3),
+            "Vec3" => Some(AffineKind::Vec3),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AffineKind::Point2 => "Point2",
+            AffineKind::Vec2 => "Vec2",
+            AffineKind::Point3 => "Point3",
+            AffineKind::Vec3 => "Vec3",
+        }
+    }
+
+    pub fn index(self) -> usize {
+        match self {
+            AffineKind::Point2 => 0,
+            AffineKind::Vec2 => 1,
+            AffineKind::Point3 => 2,
+            AffineKind::Vec3 => 3,
+        }
+    }
+
+    pub fn dim(self) -> usize {
+        match self {
+            AffineKind::Point2 | AffineKind::Vec2 => 2,
+            AffineKind::Point3 | AffineKind::Vec3 => 3,
+        }
+    }
+
+    pub fn is_point(self) -> bool {
+        matches!(self, AffineKind::Point2 | AffineKind::Point3)
+    }
+
+    pub fn as_vec(self) -> Self {
+        match self {
+            AffineKind::Point2 | AffineKind::Vec2 => AffineKind::Vec2,
+            AffineKind::Point3 | AffineKind::Vec3 => AffineKind::Vec3,
+        }
+    }
+}
+
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum TypeName {
     Scalar(ScalarType),
@@ -8,6 +64,13 @@ pub enum TypeName {
     Named {
         module: Option<(String, Position)>,
         name: String,
+        at: Position,
+    },
+    Affine {
+        kind: AffineKind,
+        space_module: Option<(String, Position)>,
+        space_name: String,
+        space_at: Position,
         at: Position,
     },
 }
@@ -102,6 +165,15 @@ pub enum Expr {
         fields: Vec<(String, Position, Expr)>,
         at: Position,
     },
+    AffineLit {
+        kind: AffineKind,
+        space_module: Option<(String, Position)>,
+        space_name: String,
+        space_at: Position,
+        base: Option<Box<Expr>>,
+        fields: Vec<(String, Position, Expr)>,
+        at: Position,
+    },
     Match {
         scrutinee: Box<Expr>,
         scrutinee_at: Position,
@@ -164,6 +236,12 @@ pub struct RecordDef {
     pub name: String,
     pub name_at: Position,
     pub fields: Vec<RecordFieldDef>,
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
+pub struct SpaceDef {
+    pub name: String,
+    pub name_at: Position,
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -287,6 +365,7 @@ pub enum Stmt {
 pub enum TopItem {
     Enum(EnumDef),
     Record(RecordDef),
+    Space(SpaceDef),
     Func(FuncDef),
     Stmt(Stmt),
 }

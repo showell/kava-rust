@@ -1,0 +1,1 @@
+kava: refused: cannot multiply `Vec3<World>` and `Vec3<World>` with `*`; use `dot(a, b)` or `cross(a, b)` (line 4, column 28)

@@ -1,0 +1,5 @@
+space World;
+const a: Vec2<World> = Vec2<World> { x: 1.0, y: 2.0 };
+const b: Vec3<World> = Vec3<World> { x: 1.0, y: 2.0, z: 3.0 };
+const bad: Vec3<World> = a + b;
+print_line(bad.x);

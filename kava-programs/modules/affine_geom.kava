@@ -1,0 +1,9 @@
+space World;
+space Truck;
+space _Secret;
+
+const WORLD_ORIGIN: Point3<World> = Point3<World> { x: 0.0, y: 0.0, z: 0.0 };
+
+function truck_to_world(p: Point3<Truck>, offset: Vec3<World>): Point3<World> {
+  return WORLD_ORIGIN + offset + Vec3<World> { x: p.x, y: p.y, z: p.z };
+}

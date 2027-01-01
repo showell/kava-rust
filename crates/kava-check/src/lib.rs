@@ -1,5 +1,6 @@
 #![deny(dead_code, unused, unreachable_patterns)]
 
+mod affine;
 mod builtins;
 mod check;
 mod env;

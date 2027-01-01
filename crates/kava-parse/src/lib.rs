@@ -5,8 +5,9 @@ mod expr;
 mod parser;
 
 pub use ast::{
-    EnumDef, EnumVariantDef, Expr, FuncDef, ImportDecl, MatchArm, MatchExprArm, Param, Program,
-    RecordDef, RecordFieldDef, Refusal, ReturnType, Stmt, TopItem, TypeName, TypeSpec,
+    AffineKind, EnumDef, EnumVariantDef, Expr, FuncDef, ImportDecl, MatchArm, MatchExprArm, Param,
+    Program, RecordDef, RecordFieldDef, Refusal, ReturnType, SpaceDef, Stmt, TopItem, TypeName,
+    TypeSpec,
 };
 use kava_lex::Tokens;
 
@@ -27,7 +28,9 @@ mod tests {
             .iter()
             .filter_map(|i| match i {
                 TopItem::Func(f) => Some(f),
-                TopItem::Enum(_) | TopItem::Record(_) | TopItem::Stmt(_) => None,
+                TopItem::Enum(_) | TopItem::Record(_) | TopItem::Space(_) | TopItem::Stmt(_) => {
+                    None
+                }
             })
             .collect();
         let stmts_count = program

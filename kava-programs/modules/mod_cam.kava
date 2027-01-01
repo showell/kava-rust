@@ -20,7 +20,7 @@ function eval_spec(s: FeetSpec): f64 {
       return t;
     }
     FeetSpec.Offset(v) => {
-      return mod_vec.dot(v, v);
+      return mod_vec.dot3(v, v);
     }
   }
 }

@@ -1,0 +1,3 @@
+space World;
+const p: Point3<World> = Point3<World> { x: 1.0, y: 2.0, z: 3.0 };
+print_line(p.length);

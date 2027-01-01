@@ -10,8 +10,8 @@ use crate::env::{
 };
 use crate::expr::{check_bool, check_pair, check_val, infer_value_type};
 use crate::ir::{
-    ArrayGlobalId, ArrayRef, EnumDef, EnumId, MatchArm, PrintableType, RecordDef, RecordId, Stmt,
-    ValueType, Var,
+    ArrayGlobalId, ArrayRef, EnumDef, EnumId, MatchArm, PrintableType, RecordDef, RecordId,
+    SpaceId, Stmt, ValueType, Var,
 };
 use crate::refusal::{ExitKind, Refusal};
 
@@ -168,6 +168,11 @@ pub(crate) struct CheckCtx<'a> {
     pub(crate) records: &'a BTreeMap<String, RecordId>,
     pub(crate) record_defs: &'a PrimaryMap<RecordId, RecordDef>,
     pub(crate) record_modules: &'a PrimaryMap<RecordId, Option<String>>,
+    pub(crate) spaces: &'a BTreeMap<String, SpaceId>,
+    pub(crate) space_names: &'a PrimaryMap<SpaceId, String>,
+    pub(crate) space_modules: &'a PrimaryMap<SpaceId, Option<String>>,
+    pub(crate) space_records: &'a PrimaryMap<SpaceId, [RecordId; 4]>,
+    pub(crate) affine_of_record: &'a BTreeMap<RecordId, (parse::AffineKind, SpaceId)>,
     pub(crate) frame: Frame<'a>,
     pub(crate) vars: &'a mut BTreeMap<String, VarInfo>,
     pub(crate) array_table: &'a mut PrimaryMap<ArrayGlobalId, ValueType>,
@@ -193,6 +198,11 @@ impl CheckCtx<'_> {
             records: self.records,
             record_defs: self.record_defs,
             record_modules: self.record_modules,
+            spaces: self.spaces,
+            space_names: self.space_names,
+            space_modules: self.space_modules,
+            space_records: self.space_records,
+            affine_of_record: self.affine_of_record,
             vars: self.vars,
             arrays: self.arrays,
             modules: self.modules,
@@ -252,6 +262,11 @@ impl CheckCtx<'_> {
             records: self.records,
             record_defs: self.record_defs,
             record_modules: self.record_modules,
+            spaces: self.spaces,
+            space_names: self.space_names,
+            space_modules: self.space_modules,
+            space_records: self.space_records,
+            affine_of_record: self.affine_of_record,
             frame: self.frame.reborrow(),
             vars: &mut child_vars,
             array_table: self.array_table,
@@ -293,6 +308,7 @@ impl CheckCtx<'_> {
                     match exports.enums.get(&arm.enum_name).copied() {
                         Some(id) => id,
                         None if exports.records.contains_key(&arm.enum_name)
+                            || exports.spaces.contains_key(&arm.enum_name)
                             || exports.funcs.contains_key(&arm.enum_name)
                             || exports.vars.contains_key(&arm.enum_name)
                             || exports.arrays.contains_key(&arm.enum_name) =>
@@ -679,7 +695,7 @@ impl CheckCtx<'_> {
                         }
                         ValueType::Record(id) => {
                             return Err(Refusal::ExpectOnRecord {
-                                record_name: self.record_defs.get(id).name.clone(),
+                                record_name: self.env().record_display_name(id),
                                 at: *at,
                             });
                         }
@@ -770,7 +786,7 @@ impl CheckCtx<'_> {
                         }
                         ValueType::Record(id) => {
                             return Err(Refusal::PrintRecord {
-                                record_name: self.record_defs.get(id).name.clone(),
+                                record_name: env.record_display_name(id),
                                 at: expr_pos(value),
                             });
                         }

@@ -1,7 +1,7 @@
 use kava_lex::{Kind, Position, Punctuation, Token};
 use kava_vocab::{BinOp, Relation};
 
-use crate::ast::{Expr, MatchExprArm, Refusal};
+use crate::ast::{AffineKind, Expr, MatchExprArm, Refusal};
 use crate::parser::Parser;
 
 impl<'a> Parser<'a> {
@@ -99,7 +99,14 @@ impl<'a> Parser<'a> {
                             let at = *at;
                             self.parse_record_lit(None, name, name_at, at)
                         }
-                        _ => Ok(Expr::Name(name, name_at)),
+                        _ => {
+                            if let Some(kind) = AffineKind::from_name(&name) {
+                                if self.peek_affine_lit() {
+                                    return self.parse_affine_lit(kind, name_at);
+                                }
+                            }
+                            Ok(Expr::Name(name, name_at))
+                        }
                     }
                 }
                 _ => Err(Refusal::Expected {
@@ -235,13 +242,30 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_record_lit(
+    fn peek_affine_lit(&self) -> bool {
+        let rest = &self.tokens[self.pos..];
+        let is_less = |t: &Token| matches!(t.kind, Kind::Punctuation(Punctuation::Less));
+        let is_name = |t: &Token| matches!(t.kind, Kind::Name(_));
+        let is_dot = |t: &Token| matches!(t.kind, Kind::Punctuation(Punctuation::Dot));
+        let is_greater = |t: &Token| matches!(t.kind, Kind::Punctuation(Punctuation::Greater));
+        let is_brace = |t: &Token| matches!(t.kind, Kind::Punctuation(Punctuation::OpenBrace));
+        (rest.len() >= 4
+            && is_less(&rest[0])
+            && is_name(&rest[1])
+            && is_greater(&rest[2])
+            && is_brace(&rest[3]))
+            || (rest.len() >= 6
+                && is_less(&rest[0])
+                && is_name(&rest[1])
+                && is_dot(&rest[2])
+                && is_name(&rest[3])
+                && is_greater(&rest[4])
+                && is_brace(&rest[5]))
+    }
+
+    fn parse_brace_fields(
         &mut self,
-        module: Option<(String, Position)>,
-        name: String,
-        name_at: Position,
-        at: Position,
-    ) -> Result<Expr, Refusal> {
+    ) -> Result<(Option<Box<Expr>>, Vec<(String, Position, Expr)>), Refusal> {
         self.expect_punct(Punctuation::OpenBrace, "`{`")?;
         let mut base = None;
         if matches!(
@@ -307,6 +331,33 @@ impl<'a> Parser<'a> {
                 Refusal::EmptyRecord { at: close_at }
             });
         }
+        Ok((base, fields))
+    }
+
+    fn parse_affine_lit(&mut self, kind: AffineKind, at: Position) -> Result<Expr, Refusal> {
+        self.expect_punct(Punctuation::Less, "`<`")?;
+        let (space_module, space_name, space_at) = self.parse_space_ref()?;
+        self.expect_punct(Punctuation::Greater, "`>`")?;
+        let (base, fields) = self.parse_brace_fields()?;
+        Ok(Expr::AffineLit {
+            kind,
+            space_module,
+            space_name,
+            space_at,
+            base,
+            fields,
+            at,
+        })
+    }
+
+    fn parse_record_lit(
+        &mut self,
+        module: Option<(String, Position)>,
+        name: String,
+        name_at: Position,
+        at: Position,
+    ) -> Result<Expr, Refusal> {
+        let (base, fields) = self.parse_brace_fields()?;
         Ok(Expr::RecordLit {
             module,
             name,

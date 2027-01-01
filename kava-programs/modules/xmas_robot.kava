@@ -238,7 +238,7 @@ function _two_bone_3d(
   const axis: xmas_vec.Vec3 = raw_d > 0.000000000001
     ? xmas_vec.scale(diff, 1.0 / raw_d)
     : xmas_vec.v3(0.0, -1.0, 0.0);
-  const perp_raw: xmas_vec.Vec3 = xmas_vec.sub(hint, xmas_vec.scale(axis, xmas_vec.dot(hint, axis)));
+  const perp_raw: xmas_vec.Vec3 = xmas_vec.sub(hint, xmas_vec.scale(axis, xmas_vec.dot3(hint, axis)));
   const perp_len: f64 = xmas_vec.length(perp_raw);
   const perp: xmas_vec.Vec3 = perp_len > 0.000000000001
     ? xmas_vec.scale(perp_raw, 1.0 / perp_len)
@@ -305,7 +305,7 @@ function _paint_torso_features(
   const yaw: f64 = actor.heading + actor.bend;
   const fwd_n: xmas_vec.Vec3 = xmas_vec.v3(sin(yaw), 0.0, cos(yaw));
   const front_c: xmas_vec.Vec3 = _body_point(actor, rig.torso_hd, hip_y + rig.torso * 0.5, 0.0, SpineEnd.Front);
-  if (xmas_vec.dot(fwd_n, xmas_vec.norm(xmas_vec.sub(cam.eye, front_c))) <= 0.24) {
+  if (xmas_vec.dot3(fwd_n, xmas_vec.norm(xmas_vec.sub(cam.eye, front_c))) <= 0.24) {
     return;
   }
   const f: f64 = rig.torso_hd + rig.feat_pad;
@@ -351,7 +351,7 @@ function _paint_head_features(
   const yaw: f64 = actor.heading + actor.bend;
   const fwd_n: xmas_vec.Vec3 = xmas_vec.v3(sin(yaw), 0.0, cos(yaw));
   const face_c: xmas_vec.Vec3 = _body_point(actor, rig.head_hd, neck_y + rig.head_h * 0.5, 0.0, SpineEnd.Front);
-  if (xmas_vec.dot(fwd_n, xmas_vec.norm(xmas_vec.sub(cam.eye, face_c))) <= 0.24) {
+  if (xmas_vec.dot3(fwd_n, xmas_vec.norm(xmas_vec.sub(cam.eye, face_c))) <= 0.24) {
     return;
   }
   const f: f64 = rig.head_hd + rig.feat_pad;
@@ -436,7 +436,7 @@ function paint_robot(
   for (const leg_i of range(0, _TWO_I)) {
     const side: f64 = leg_i == 0 ? -1.0 : 1.0;
     const f: _Foot = leg_i == 0 ? wp.left : wp.right;
-    const is_far: f64 = xmas_vec.dot(to_eye, xmas_vec.scale(right_n, side));
+    const is_far: f64 = xmas_vec.dot3(to_eye, xmas_vec.scale(right_n, side));
     const col: string = is_far < 0.0 ? actor.style.far_limb : actor.style.near_limb;
     const ik: _PlanarIk = _planar_ik(
       xmas_vec.v2(0.0, -hip_y),
@@ -468,7 +468,7 @@ function paint_robot(
 
   for (const arm_i of range(0, _TWO_I)) {
     const side: f64 = arm_i == 0 ? -1.0 : 1.0;
-    const is_far: f64 = xmas_vec.dot(to_eye, xmas_vec.scale(right_n, side));
+    const is_far: f64 = xmas_vec.dot3(to_eye, xmas_vec.scale(right_n, side));
     const col: string = is_far < 0.0 ? actor.style.far_limb : actor.style.near_limb;
     const sh_local: xmas_vec.Vec3 = xmas_vec.v3(0.0, sh_y, side * rig.shoulder_s);
     const swing: f64 = arm_i == 0 ? wp.arm_swing : -wp.arm_swing;

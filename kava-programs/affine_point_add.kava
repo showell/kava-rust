@@ -1,0 +1,5 @@
+space World;
+const a: Point3<World> = Point3<World> { x: 1.0, y: 2.0, z: 3.0 };
+const b: Point3<World> = Point3<World> { x: 4.0, y: 5.0, z: 6.0 };
+const bad: Point3<World> = a + b;
+print_line(bad.x);

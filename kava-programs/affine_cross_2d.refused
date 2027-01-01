@@ -1,0 +1,1 @@
+kava: refused: `cross` requires 3D vectors `Vec3<S>`, got `Vec2<World>` (line 4, column 26)

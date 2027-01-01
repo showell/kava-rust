@@ -120,7 +120,7 @@ function paint_box(
   const nz: xmas_vec.Vec3 = xmas_vec.scale(uz, -1.0);
 
   // +Y top face
-  if (xmas_vec.dot(uy, to_eye) > hy) {
+  if (xmas_vec.dot3(uy, to_eye) > hy) {
     paint_quad(cam, p010, p110, p111, p011, xmas_vec.lit_color(color, uy, light_dir), edge_col, edge_w);
     if (ribbon != "") {
       paint_quad(
@@ -142,7 +142,7 @@ function paint_box(
     }
   }
   // +X face
-  if (xmas_vec.dot(ux, to_eye) > hx) {
+  if (xmas_vec.dot3(ux, to_eye) > hx) {
     paint_quad(cam, p100, p101, p111, p110, xmas_vec.lit_color(color, ux, light_dir), edge_col, edge_w);
     if (ribbon != "") {
       paint_quad(
@@ -156,7 +156,7 @@ function paint_box(
     }
   }
   // -X face
-  if (xmas_vec.dot(nx, to_eye) > hx) {
+  if (xmas_vec.dot3(nx, to_eye) > hx) {
     paint_quad(cam, p001, p000, p010, p011, xmas_vec.lit_color(color, nx, light_dir), edge_col, edge_w);
     if (ribbon != "") {
       paint_quad(
@@ -170,7 +170,7 @@ function paint_box(
     }
   }
   // +Z face
-  if (xmas_vec.dot(uz, to_eye) > hz) {
+  if (xmas_vec.dot3(uz, to_eye) > hz) {
     paint_quad(cam, p001, p101, p111, p011, xmas_vec.lit_color(color, uz, light_dir), edge_col, edge_w);
     if (ribbon != "") {
       paint_quad(
@@ -184,7 +184,7 @@ function paint_box(
     }
   }
   // -Z face
-  if (xmas_vec.dot(nz, to_eye) > hz) {
+  if (xmas_vec.dot3(nz, to_eye) > hz) {
     paint_quad(cam, p100, p000, p010, p110, xmas_vec.lit_color(color, nz, light_dir), edge_col, edge_w);
     if (ribbon != "") {
       paint_quad(

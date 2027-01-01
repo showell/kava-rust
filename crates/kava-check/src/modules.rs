@@ -128,7 +128,10 @@ impl GraphLoader<'_> {
 fn validate_pure_module(module: &str, program: &parse::Program) -> Result<(), Refusal> {
     for item in &program.items {
         match item {
-            parse::TopItem::Enum(_) | parse::TopItem::Record(_) | parse::TopItem::Func(_) => {}
+            parse::TopItem::Enum(_)
+            | parse::TopItem::Record(_)
+            | parse::TopItem::Space(_)
+            | parse::TopItem::Func(_) => {}
             parse::TopItem::Stmt(parse::Stmt::Const { .. } | parse::Stmt::ConstArray { .. }) => {}
             parse::TopItem::Stmt(stmt) => {
                 return Err(Refusal::in_module(
@@ -169,6 +172,13 @@ fn build_exports(
             exports.private_names.insert(name);
         } else {
             exports.records.insert(name, id);
+        }
+    }
+    for (name, id) in unit.spaces {
+        if name.starts_with('_') {
+            exports.private_names.insert(name);
+        } else {
+            exports.spaces.insert(name, id);
         }
     }
     for (name, info) in unit.vars {

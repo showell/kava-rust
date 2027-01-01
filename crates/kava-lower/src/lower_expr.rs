@@ -1,5 +1,5 @@
 use kava_check::{ArgExpr, ArrayExpr, ScalarExpr, ToStringType};
-use kava_vocab::{Id, IntegerType, ScalarType};
+use kava_vocab::{F64Op, Id, IntegerType, ScalarType};
 
 use crate::cond::lower_cond;
 use crate::layout::{leaf_scalar_types, EnumLayout, RecordLayout};
@@ -49,7 +49,13 @@ fn pure_var_field_range(
         | ScalarExpr::RecordLit { .. }
         | ScalarExpr::RecordUpdate { .. }
         | ScalarExpr::MatchBind { .. }
-        | ScalarExpr::Match { .. } => None,
+        | ScalarExpr::Match { .. }
+        | ScalarExpr::AffineBinary { .. }
+        | ScalarExpr::AffineScale { .. }
+        | ScalarExpr::AffineNegate { .. }
+        | ScalarExpr::AffineDot { .. }
+        | ScalarExpr::AffineCross { .. }
+        | ScalarExpr::AffineNorm { .. } => None,
     }
 }
 
@@ -105,7 +111,13 @@ fn pure_array_field_range<'a>(
         | ScalarExpr::RecordLit { .. }
         | ScalarExpr::RecordUpdate { .. }
         | ScalarExpr::MatchBind { .. }
-        | ScalarExpr::Match { .. } => None,
+        | ScalarExpr::Match { .. }
+        | ScalarExpr::AffineBinary { .. }
+        | ScalarExpr::AffineScale { .. }
+        | ScalarExpr::AffineNegate { .. }
+        | ScalarExpr::AffineDot { .. }
+        | ScalarExpr::AffineCross { .. }
+        | ScalarExpr::AffineNorm { .. } => None,
     }
 }
 
@@ -230,6 +242,18 @@ pub(crate) fn lower_args(
         }
     }
     lowered
+}
+
+fn emit_f64_bin(
+    op: F64Op,
+    left: ValueId,
+    right: ValueId,
+    ctx: &mut LowerCtx<'_, '_>,
+    out: &mut Vec<Stmt>,
+) -> ValueId {
+    let id = ctx.values.push(ScalarType::F64);
+    out.push(Stmt::Def(id, Op::F64Binary { op, left, right }));
+    id
 }
 
 pub(crate) fn lower_val(
@@ -607,6 +631,92 @@ pub(crate) fn lower_expr(
                     id
                 })
                 .collect()
+        }
+        ScalarExpr::AffineBinary {
+            op,
+            left,
+            right,
+            ..
+        } => {
+            let l = lower_expr(left, ctx, out);
+            let r = lower_expr(right, ctx, out);
+            assert_eq!(l.len(), r.len());
+            l.into_iter()
+                .zip(r)
+                .map(|(lv, rv)| emit_f64_bin(*op, lv, rv, ctx, out))
+                .collect()
+        }
+        ScalarExpr::AffineScale {
+            op,
+            scalar_first,
+            vec,
+            scalar,
+            ..
+        } => {
+            let (v, s) = if *scalar_first {
+                let s = lower_val(scalar, ctx, out);
+                let v = lower_expr(vec, ctx, out);
+                (v, s)
+            } else {
+                let v = lower_expr(vec, ctx, out);
+                let s = lower_val(scalar, ctx, out);
+                (v, s)
+            };
+            v.into_iter()
+                .map(|vi| {
+                    let (left, right) = if *scalar_first { (s, vi) } else { (vi, s) };
+                    emit_f64_bin(*op, left, right, ctx, out)
+                })
+                .collect()
+        }
+        ScalarExpr::AffineNegate { inner, .. } => {
+            let v = lower_expr(inner, ctx, out);
+            v.into_iter()
+                .map(|vi| {
+                    let id = ctx.values.push(ScalarType::F64);
+                    out.push(Stmt::Def(id, Op::F64Negate(vi)));
+                    id
+                })
+                .collect()
+        }
+        ScalarExpr::AffineDot { left, right } => {
+            let l = lower_expr(left, ctx, out);
+            let r = lower_expr(right, ctx, out);
+            assert!(l.len() == r.len() && (l.len() == 2 || l.len() == 3));
+            let mut acc = emit_f64_bin(F64Op::Mul, l[0], r[0], ctx, out);
+            for (&lv, &rv) in l[1..].iter().zip(&r[1..]) {
+                let prod = emit_f64_bin(F64Op::Mul, lv, rv, ctx, out);
+                acc = emit_f64_bin(F64Op::Add, acc, prod, ctx, out);
+            }
+            vec![acc]
+        }
+        ScalarExpr::AffineCross { left, right, .. } => {
+            let l = lower_expr(left, ctx, out);
+            let r = lower_expr(right, ctx, out);
+            assert_eq!(l.len(), 3);
+            assert_eq!(r.len(), 3);
+            let x1 = emit_f64_bin(F64Op::Mul, l[1], r[2], ctx, out);
+            let x2 = emit_f64_bin(F64Op::Mul, l[2], r[1], ctx, out);
+            let cx = emit_f64_bin(F64Op::Sub, x1, x2, ctx, out);
+            let y1 = emit_f64_bin(F64Op::Mul, l[2], r[0], ctx, out);
+            let y2 = emit_f64_bin(F64Op::Mul, l[0], r[2], ctx, out);
+            let cy = emit_f64_bin(F64Op::Sub, y1, y2, ctx, out);
+            let z1 = emit_f64_bin(F64Op::Mul, l[0], r[1], ctx, out);
+            let z2 = emit_f64_bin(F64Op::Mul, l[1], r[0], ctx, out);
+            let cz = emit_f64_bin(F64Op::Sub, z1, z2, ctx, out);
+            vec![cx, cy, cz]
+        }
+        ScalarExpr::AffineNorm { inner } => {
+            let v = lower_expr(inner, ctx, out);
+            assert!(v.len() == 2 || v.len() == 3);
+            let mut acc = emit_f64_bin(F64Op::Mul, v[0], v[0], ctx, out);
+            for &vi in &v[1..] {
+                let sq = emit_f64_bin(F64Op::Mul, vi, vi, ctx, out);
+                acc = emit_f64_bin(F64Op::Add, acc, sq, ctx, out);
+            }
+            let res = ctx.values.push(ScalarType::F64);
+            out.push(Stmt::Def(res, Op::Sqrt(acc)));
+            vec![res]
         }
     }
 }

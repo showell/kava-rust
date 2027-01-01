@@ -24,6 +24,7 @@ impl CheckCtx<'_> {
                     || self.vars.contains_key(mod_name)
                     || self.enums.contains_key(mod_name)
                     || self.records.contains_key(mod_name)
+                    || self.spaces.contains_key(mod_name)
                     || self.funcs.contains_key(mod_name)
                 {
                     return Err(Refusal::UnknownMember {
@@ -44,6 +45,7 @@ impl CheckCtx<'_> {
             None if exports.vars.contains_key(name)
                 || exports.records.contains_key(name)
                 || exports.enums.contains_key(name)
+                || exports.spaces.contains_key(name)
                 || exports.arrays.contains_key(name) =>
             {
                 return Err(Refusal::NotAFunction {

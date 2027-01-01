@@ -1,1 +1,1 @@
-kava: refused: in module `mod_impure_stmt`: imported modules may only contain `import`, `enum`, `record`, `const`, and `function` definitions (line 1, column 5)
+kava: refused: in module `mod_impure_stmt`: imported modules may only contain `import`, `space`, `enum`, `record`, `const`, and `function` definitions (line 1, column 5)

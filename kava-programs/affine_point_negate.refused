@@ -1,0 +1,1 @@
+kava: refused: cannot negate point `Point3<World>`; negate a vector instead (line 3, column 28)

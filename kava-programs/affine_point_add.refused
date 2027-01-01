@@ -1,0 +1,1 @@
+kava: refused: cannot add two points `Point3<World>`; subtract them for a `Vec3<World>` or add a `Vec3<World>` to a point (line 4, column 30)

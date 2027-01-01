@@ -1,0 +1,103 @@
+import affine_geom;
+
+space Local;
+
+record Pose {
+  pos: Point3<affine_geom.World>,
+  vel: Vec3<affine_geom.World>,
+}
+
+enum Anchor {
+  Origin,
+  At(Point2<Local>),
+}
+
+const LOG: i64[] = [];
+
+function log_vec(tag: i64, x: f64, y: f64, z: f64): Vec3<Local> {
+  LOG.push(tag);
+  return Vec3<Local> { x: x, y: y, z: z };
+}
+
+function log_pt(tag: i64, x: f64, y: f64, z: f64): Point3<Local> {
+  LOG.push(tag);
+  return Point3<Local> { x: x, y: y, z: z };
+}
+
+function log_scale(tag: i64, s: f64): f64 {
+  LOG.push(tag);
+  return s;
+}
+
+// Compile-time constant folding of affine algebra.
+const P0: Point3<Local> = Point3<Local> { x: 1.0, y: 2.0, z: 3.0 };
+const P1: Point3<Local> = Point3<Local> { ...P0, z: 7.0 };
+const D01: Vec3<Local> = P1 - P0;
+expect D01.x == 0.0;
+expect D01.y == 0.0;
+expect D01.z == 4.0;
+
+// 2D affine operations + match expression returning Point2<Local>.
+const A2: Point2<Local> = Point2<Local> { x: 1.0, y: 2.0 };
+const B2: Point2<Local> = Point2<Local> { x: 4.0, y: 6.0 };
+const V2: Vec2<Local> = B2 - A2;
+expect V2.length == 5.0;
+expect (B2 - A2).length == 5.0;
+expect dot(V2, Vec2<Local> { x: 2.0, y: -1.0 }) == 2.0;
+
+const shifted2: Point2<Local> = A2 + V2 * 0.5;
+expect shifted2.x == 2.5;
+expect shifted2.y == 4.0;
+
+const anc: Anchor = Anchor.At(shifted2);
+const resolved2: Point2<Local> = match (anc) {
+  Anchor.Origin => Point2<Local> { x: 0.0, y: 0.0 },
+  Anchor.At(p) => p - Vec2<Local> { x: 0.5, y: 1.0 },
+};
+expect resolved2.x == 2.0;
+expect resolved2.y == 3.0;
+
+// 3D affine algebra, cross product, negation, division, scalar*vec.
+const u: Vec3<Local> = Vec3<Local> { x: 1.0, y: 0.0, z: 0.0 };
+const v: Vec3<Local> = Vec3<Local> { x: 0.0, y: 1.0, z: 0.0 };
+const w: Vec3<Local> = cross(u, v);
+ensure w == Vec3<Local> { x: 0.0, y: 0.0, z: 1.0 } else "cross(u, v) mismatch";
+ensure -w == Vec3<Local> { x: 0.0, y: 0.0, z: -1.0 } else "negated cross mismatch";
+
+const scaled: Vec3<Local> = (2.0 * u + v * 4.0) / 2.0;
+expect scaled.x == 1.0;
+expect scaled.y == 2.0;
+expect scaled.z == 0.0;
+expect (scaled + Vec3<Local> { x: 0.0, y: 0.0, z: 2.0 }).length == 3.0;
+
+// Cross-module spaces, explicit frame transform, records, and arrays.
+const pt_truck: Point3<affine_geom.Truck> = Point3<affine_geom.Truck> { x: 1.5, y: 0.5, z: 2.0 };
+const offset_world: Vec3<affine_geom.World> = Vec3<affine_geom.World> { x: 10.0, y: 0.0, z: -1.0 };
+const pt_world: Point3<affine_geom.World> = affine_geom.truck_to_world(pt_truck, offset_world);
+const pose: Pose = Pose { pos: pt_world, vel: offset_world * 0.5 };
+const trail: Point3<affine_geom.World>[] = [];
+trail.push(pose.pos);
+trail.push(pose.pos + pose.vel);
+expect trail.length == 2;
+expect trail[1].x == 16.5;
+expect trail[1].y == 0.5;
+expect trail[1].z == 0.5;
+
+// Single-evaluation and left-to-right order checks.
+const s_vec: Vec3<Local> = log_scale(1, 3.0) * log_vec(2, 1.0, 2.0, 3.0);
+const d_val: f64 = dot(log_vec(3, 1.0, 0.0, 0.0), log_vec(4, 2.0, 5.0, 0.0));
+const c_vec: Vec3<Local> = cross(log_vec(5, 1.0, 0.0, 0.0), log_vec(6, 0.0, 1.0, 0.0));
+const n_val: f64 = log_vec(7, 3.0, 4.0, 0.0).length;
+const dist_val: f64 = (log_pt(8, 1.0, 2.0, 3.0) - log_pt(9, 1.0, 2.0, 6.0)).length;
+expect s_vec.z == 9.0;
+expect d_val == 2.0;
+expect c_vec.z == 1.0;
+expect n_val == 5.0;
+expect dist_val == 3.0;
+expect LOG.length == 9;
+for (const i of range(0, LOG.length)) {
+  expect LOG[i] == i + 1;
+}
+
+print_line(trail[1].x);
+print_line(dist_val);

@@ -30,6 +30,15 @@ pub enum Refusal {
     DuplicateFunction { name: String, at: Position },
     DuplicateEnum { name: String, at: Position },
     DuplicateRecord { name: String, at: Position },
+    DuplicateSpace { name: String, at: Position },
+    UnknownSpace { name: String, at: Position },
+    NotASpace { name: String, at: Position },
+    SpaceAsType { name: String, at: Position },
+    SpaceAsValue { name: String, at: Position },
+    SpaceMismatch { left: String, right: String, at: Position },
+    AffineDimMismatch { left: String, right: String, at: Position },
+    PointNegation { ty: String, at: Position },
+    AffineInvalidOp { msg: String, at: Position },
     DuplicateVariant { enum_name: String, variant: String, at: Position },
     DuplicateField { record_name: String, field: String, at: Position },
     CyclicRecord { name: String, at: Position },
@@ -151,6 +160,42 @@ impl Refusal {
             ),
             Refusal::DuplicateRecord { name, at } => format!(
                 "kava: refused: record `{name}` is already defined (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::DuplicateSpace { name, at } => format!(
+                "kava: refused: space `{name}` is already defined (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::UnknownSpace { name, at } => format!(
+                "kava: refused: unknown space `{name}` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::NotASpace { name, at } => format!(
+                "kava: refused: `{name}` is not a space (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::SpaceAsType { name, at } => format!(
+                "kava: refused: space `{name}` is not a type; write `Point2<{name}>`, `Vec2<{name}>`, `Point3<{name}>`, or `Vec3<{name}>` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::SpaceAsValue { name, at } => format!(
+                "kava: refused: space `{name}` cannot be used as a value (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::SpaceMismatch { left, right, at } => format!(
+                "kava: refused: cannot combine `{left}` and `{right}` from different spaces (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::AffineDimMismatch { left, right, at } => format!(
+                "kava: refused: cannot combine 2D and 3D affine values `{left}` and `{right}` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::PointNegation { ty, at } => format!(
+                "kava: refused: cannot negate point `{ty}`; negate a vector instead (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::AffineInvalidOp { msg, at } => format!(
+                "kava: refused: {msg} (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::DuplicateVariant { enum_name, variant, at } => format!(
@@ -485,7 +530,7 @@ impl Refusal {
                 at.line, at.column
             ),
             Refusal::DisallowedInModule { at } => format!(
-                "kava: refused: imported modules may only contain `import`, `enum`, `record`, `const`, and `function` definitions (line {}, column {})\n",
+                "kava: refused: imported modules may only contain `import`, `space`, `enum`, `record`, `const`, and `function` definitions (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::MutateReadonlyArray { name, at } => format!(

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use kava_parse as parse;
-use kava_vocab::{IntegerType, PrimaryMap, ScalarType};
+use kava_vocab::{Id, IntegerType, PrimaryMap, ScalarType};
 
 use crate::env::{
     ensure_fresh_name, ArrayInfo, ExprEnv, Frame, FuncSig, ModuleExports, Mutability, ParamType,
@@ -10,7 +10,7 @@ use crate::env::{
 use crate::ir::{
     ArgExpr, ArrayExpr, ArrayGlobalId, ArrayParamId, ArrayRef, BoolExpr, CheckedProgram, EnumDef,
     EnumId, EnumVariant, FuncDef, FuncId, GlobalId, LocalId, ParamSlot, RecordDef, RecordField,
-    RecordId, ScalarExpr, Stmt, ValueType, Var,
+    RecordId, ScalarExpr, SpaceId, Stmt, ValueType, Var,
 };
 use crate::refusal::Refusal;
 use crate::stmt::{always_returns, CheckCtx, LetTracker};
@@ -63,8 +63,14 @@ fn scalar_expr_calls_func(target: FuncId, expr: &ScalarExpr) -> bool {
         }
         ScalarExpr::Binary { left, right, .. }
         | ScalarExpr::F64Binary { left, right, .. }
-        | ScalarExpr::StringConcat { left, right } => {
+        | ScalarExpr::StringConcat { left, right }
+        | ScalarExpr::AffineBinary { left, right, .. }
+        | ScalarExpr::AffineDot { left, right }
+        | ScalarExpr::AffineCross { left, right, .. } => {
             scalar_expr_calls_func(target, left) || scalar_expr_calls_func(target, right)
+        }
+        ScalarExpr::AffineScale { vec, scalar, .. } => {
+            scalar_expr_calls_func(target, vec) || scalar_expr_calls_func(target, scalar)
         }
         ScalarExpr::F64Negate(e)
         | ScalarExpr::Sqrt(e)
@@ -74,7 +80,9 @@ fn scalar_expr_calls_func(target: FuncId, expr: &ScalarExpr) -> bool {
         | ScalarExpr::ArrayGet { index: e, .. }
         | ScalarExpr::StringLen(e)
         | ScalarExpr::ToString { value: e, .. }
-        | ScalarExpr::FieldGet { base: e, .. } => scalar_expr_calls_func(target, e),
+        | ScalarExpr::FieldGet { base: e, .. }
+        | ScalarExpr::AffineNegate { inner: e, .. }
+        | ScalarExpr::AffineNorm { inner: e } => scalar_expr_calls_func(target, e),
         ScalarExpr::If {
             cond,
             then_expr,
@@ -207,6 +215,10 @@ pub(crate) struct SharedTables {
     pub(crate) record_defs: PrimaryMap<RecordId, RecordDef>,
     pub(crate) record_counts: PrimaryMap<RecordId, [usize; 6]>,
     pub(crate) record_modules: PrimaryMap<RecordId, Option<String>>,
+    pub(crate) space_names: PrimaryMap<SpaceId, String>,
+    pub(crate) space_modules: PrimaryMap<SpaceId, Option<String>>,
+    pub(crate) space_records: PrimaryMap<SpaceId, [RecordId; 4]>,
+    pub(crate) affine_of_record: BTreeMap<RecordId, (parse::AffineKind, SpaceId)>,
     pub(crate) func_table: PrimaryMap<FuncId, String>,
     pub(crate) global_table: PrimaryMap<GlobalId, ValueType>,
     pub(crate) array_table: PrimaryMap<ArrayGlobalId, ValueType>,
@@ -223,6 +235,10 @@ impl SharedTables {
             record_defs: PrimaryMap::new(),
             record_counts: PrimaryMap::new(),
             record_modules: PrimaryMap::new(),
+            space_names: PrimaryMap::new(),
+            space_modules: PrimaryMap::new(),
+            space_records: PrimaryMap::new(),
+            affine_of_record: BTreeMap::new(),
             func_table: PrimaryMap::new(),
             global_table: PrimaryMap::new(),
             array_table: PrimaryMap::new(),
@@ -255,6 +271,7 @@ pub(crate) struct CheckedUnit {
     pub(crate) funcs: BTreeMap<String, FuncSig>,
     pub(crate) enums: BTreeMap<String, EnumId>,
     pub(crate) records: BTreeMap<String, RecordId>,
+    pub(crate) spaces: BTreeMap<String, SpaceId>,
     pub(crate) vars: BTreeMap<String, VarInfo>,
     pub(crate) arrays: BTreeMap<String, ArrayInfo>,
 }
@@ -266,6 +283,7 @@ pub(crate) fn check_unit(
 ) -> Result<CheckedUnit, Refusal> {
     let mut enum_names: BTreeMap<String, EnumId> = BTreeMap::new();
     let mut record_names: BTreeMap<String, RecordId> = BTreeMap::new();
+    let mut space_names: BTreeMap<String, SpaceId> = BTreeMap::new();
     let mut func_names: BTreeMap<String, FuncSig> = base.funcs.clone();
     let mut global_vars: BTreeMap<String, VarInfo> = base.vars.clone();
     let mut global_arrays: BTreeMap<String, ArrayInfo> = BTreeMap::new();
@@ -289,6 +307,11 @@ pub(crate) fn check_unit(
                     records: &record_names,
                     record_defs: &tables.record_defs,
                     record_modules: &tables.record_modules,
+                    spaces: &space_names,
+                    space_names: &tables.space_names,
+                    space_modules: &tables.space_modules,
+                    space_records: &tables.space_records,
+                    affine_of_record: &tables.affine_of_record,
                     vars: &global_vars,
                     arrays: &global_arrays,
                     modules: base.modules,
@@ -386,6 +409,11 @@ pub(crate) fn check_unit(
                     records: &record_names,
                     record_defs: &tables.record_defs,
                     record_modules: &tables.record_modules,
+                    spaces: &space_names,
+                    space_names: &tables.space_names,
+                    space_modules: &tables.space_modules,
+                    space_records: &tables.space_records,
+                    affine_of_record: &tables.affine_of_record,
                     vars: &global_vars,
                     arrays: &global_arrays,
                     modules: base.modules,
@@ -450,6 +478,85 @@ pub(crate) fn check_unit(
                 debug_assert_eq!(id, mod_id);
                 record_names.insert(r.name.clone(), id);
             }
+            parse::TopItem::Space(s) => {
+                if space_names.contains_key(&s.name) {
+                    return Err(Refusal::DuplicateSpace {
+                        name: s.name.clone(),
+                        at: s.name_at,
+                    });
+                }
+                let resolve_env = ExprEnv {
+                    funcs: &func_names,
+                    enums: &enum_names,
+                    enum_defs: &tables.enum_defs,
+                    enum_modules: &tables.enum_modules,
+                    records: &record_names,
+                    record_defs: &tables.record_defs,
+                    record_modules: &tables.record_modules,
+                    spaces: &space_names,
+                    space_names: &tables.space_names,
+                    space_modules: &tables.space_modules,
+                    space_records: &tables.space_records,
+                    affine_of_record: &tables.affine_of_record,
+                    vars: &global_vars,
+                    arrays: &global_arrays,
+                    modules: base.modules,
+                    current_module: base.current_module,
+                    match_binds: None,
+                    next_match_bind: 0,
+                    allow_lib_public: is_lib,
+                };
+                ensure_fresh_name(&s.name, s.name_at, resolve_env, is_lib)?;
+                let space_id = tables.space_names.push(s.name.clone());
+                let smod_id = tables
+                    .space_modules
+                    .push(base.current_module.map(str::to_owned));
+                debug_assert_eq!(space_id, smod_id);
+                let f64_ty = ValueType::Scalar(ScalarType::F64);
+                let f64_bucket = ScalarType::F64.bucket_index();
+                let kinds = [
+                    parse::AffineKind::Point2,
+                    parse::AffineKind::Vec2,
+                    parse::AffineKind::Point3,
+                    parse::AffineKind::Vec3,
+                ];
+                let mut rec_ids = [RecordId::from_index(0); 4];
+                for kind in kinds {
+                    let mut fields = vec![
+                        RecordField {
+                            name: "x".to_owned(),
+                            ty: f64_ty,
+                        },
+                        RecordField {
+                            name: "y".to_owned(),
+                            ty: f64_ty,
+                        },
+                    ];
+                    if kind.dim() == 3 {
+                        fields.push(RecordField {
+                            name: "z".to_owned(),
+                            ty: f64_ty,
+                        });
+                    }
+                    let mut counts = [0usize; 6];
+                    counts[f64_bucket] = kind.dim();
+                    let rid = tables.record_defs.push(RecordDef {
+                        name: format!("{}<{}>", kind.as_str(), s.name),
+                        fields,
+                    });
+                    let cid = tables.record_counts.push(counts);
+                    let mid = tables
+                        .record_modules
+                        .push(base.current_module.map(str::to_owned));
+                    debug_assert_eq!(rid, cid);
+                    debug_assert_eq!(rid, mid);
+                    tables.affine_of_record.insert(rid, (kind, space_id));
+                    rec_ids[kind.index()] = rid;
+                }
+                let sr_id = tables.space_records.push(rec_ids);
+                debug_assert_eq!(space_id, sr_id);
+                space_names.insert(s.name.clone(), space_id);
+            }
             parse::TopItem::Stmt(stmt) => {
                 let mut ctx = CheckCtx {
                     funcs: &func_names,
@@ -459,6 +566,11 @@ pub(crate) fn check_unit(
                     records: &record_names,
                     record_defs: &tables.record_defs,
                     record_modules: &tables.record_modules,
+                    spaces: &space_names,
+                    space_names: &tables.space_names,
+                    space_modules: &tables.space_modules,
+                    space_records: &tables.space_records,
+                    affine_of_record: &tables.affine_of_record,
                     frame: Frame::Global(&mut tables.global_table),
                     vars: &mut global_vars,
                     array_table: &mut tables.array_table,
@@ -491,6 +603,11 @@ pub(crate) fn check_unit(
                     records: &record_names,
                     record_defs: &tables.record_defs,
                     record_modules: &tables.record_modules,
+                    spaces: &space_names,
+                    space_names: &tables.space_names,
+                    space_modules: &tables.space_modules,
+                    space_records: &tables.space_records,
+                    affine_of_record: &tables.affine_of_record,
                     vars: &global_vars,
                     arrays: &global_arrays,
                     modules: base.modules,
@@ -545,6 +662,11 @@ pub(crate) fn check_unit(
                         records: &record_names,
                         record_defs: &tables.record_defs,
                         record_modules: &tables.record_modules,
+                        spaces: &space_names,
+                        space_names: &tables.space_names,
+                        space_modules: &tables.space_modules,
+                        space_records: &tables.space_records,
+                        affine_of_record: &tables.affine_of_record,
                         vars: &local_vars,
                         arrays: &func_arrays,
                         modules: base.modules,
@@ -592,6 +714,11 @@ pub(crate) fn check_unit(
                     records: &record_names,
                     record_defs: &tables.record_defs,
                     record_modules: &tables.record_modules,
+                    spaces: &space_names,
+                    space_names: &tables.space_names,
+                    space_modules: &tables.space_modules,
+                    space_records: &tables.space_records,
+                    affine_of_record: &tables.affine_of_record,
                     frame: Frame::Local(&mut locals),
                     vars: &mut local_vars,
                     array_table: &mut tables.array_table,
@@ -640,6 +767,7 @@ pub(crate) fn check_unit(
         funcs: func_names,
         enums: enum_names,
         records: record_names,
+        spaces: space_names,
         vars: global_vars,
         arrays: global_arrays,
     })

@@ -97,6 +97,19 @@ impl EnumDef {
 }
 
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Debug)]
+pub struct SpaceId(u32);
+
+impl Id for SpaceId {
+    fn from_index(index: usize) -> Self {
+        Self(u32::try_from(index).expect("space id fits in u32"))
+    }
+
+    fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Debug)]
 pub struct RecordId(u32);
 
 impl Id for RecordId {
@@ -289,6 +302,35 @@ pub enum ScalarExpr {
         /// Exhaustive arms indexed by variant tag `0..enums[enum_id].variants.len()`.
         arms: Vec<MatchExprArm>,
     },
+    AffineBinary {
+        op: F64Op,
+        left: Box<ScalarExpr>,
+        right: Box<ScalarExpr>,
+        result: RecordId,
+    },
+    AffineScale {
+        op: F64Op,
+        scalar_first: bool,
+        vec: Box<ScalarExpr>,
+        scalar: Box<ScalarExpr>,
+        result: RecordId,
+    },
+    AffineNegate {
+        inner: Box<ScalarExpr>,
+        result: RecordId,
+    },
+    AffineDot {
+        left: Box<ScalarExpr>,
+        right: Box<ScalarExpr>,
+    },
+    AffineCross {
+        left: Box<ScalarExpr>,
+        right: Box<ScalarExpr>,
+        result: RecordId,
+    },
+    AffineNorm {
+        inner: Box<ScalarExpr>,
+    },
 }
 
 impl ScalarExpr {
@@ -311,13 +353,19 @@ impl ScalarExpr {
             ScalarExpr::F64Binary { .. }
             | ScalarExpr::F64Negate(_)
             | ScalarExpr::Sqrt(_)
-            | ScalarExpr::ToF64 { .. } => ValueType::Scalar(ScalarType::F64),
+            | ScalarExpr::ToF64 { .. }
+            | ScalarExpr::AffineDot { .. }
+            | ScalarExpr::AffineNorm { .. } => ValueType::Scalar(ScalarType::F64),
             ScalarExpr::ArrayGet { elem_ty, .. } => *elem_ty,
             ScalarExpr::ArrayLen { .. } | ScalarExpr::StringLen(_) => {
                 ValueType::Scalar(ScalarType::Int(IntegerType::I64))
             }
             ScalarExpr::RecordLit { record_id, .. }
-            | ScalarExpr::RecordUpdate { record_id, .. } => ValueType::Record(*record_id),
+            | ScalarExpr::RecordUpdate { record_id, .. }
+            | ScalarExpr::AffineBinary { result: record_id, .. }
+            | ScalarExpr::AffineScale { result: record_id, .. }
+            | ScalarExpr::AffineNegate { result: record_id, .. }
+            | ScalarExpr::AffineCross { result: record_id, .. } => ValueType::Record(*record_id),
             ScalarExpr::FieldGet { field_ty, .. } => *field_ty,
         }
     }

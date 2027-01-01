@@ -2,11 +2,12 @@ use kava_lex::Position;
 use kava_parse as parse;
 use kava_vocab::{BinOp, IntegerType, Relation, ScalarType};
 
-use crate::builtins::check_builtin_call;
+use crate::affine::{check_affine_binary, check_affine_negate, infer_binary_type};
+use crate::builtins::{check_builtin_call, infer_builtin_call};
 use crate::env::{
     expr_pos, f64_op_of, is_print_builtin, ExprBuiltin, ExprEnv, FuncSig, ParamType, StmtBuiltin,
 };
-use crate::ir::{ArgExpr, ArrayExpr, BoolExpr, ScalarExpr, ValueType};
+use crate::ir::{ArgExpr, ArrayExpr, BoolExpr, RecordId, ScalarExpr, ValueType};
 use crate::match_expr::{check_match_expr, infer_match_expr_type, MatchExprSpec};
 use crate::refusal::Refusal;
 use crate::resolve::{
@@ -26,12 +27,27 @@ pub(crate) fn infer_value_type(
         | parse::Expr::Or { at, .. } => Err(Refusal::ExpectedScalar { at: *at }),
         parse::Expr::F64(_, _) => Ok(Some(ValueType::Scalar(ScalarType::F64))),
         parse::Expr::String(_, _) => Ok(Some(ValueType::String)),
-        parse::Expr::Negate(inner, _) => infer_value_type(inner, env),
+        parse::Expr::Negate(inner, at) => {
+            let ty = infer_value_type(inner, env)?;
+            if let Some(t) = ty {
+                if let Some((kind, space)) = env.affine_of_val(t) {
+                    if kind.is_point() {
+                        return Err(Refusal::PointNegation {
+                            ty: env.affine_type_name(kind, space),
+                            at: *at,
+                        });
+                    }
+                }
+            }
+            Ok(ty)
+        }
         parse::Expr::Name(name, at) => Ok(Some(resolve_name(name, *at, env)?.ty())),
-        parse::Expr::Binary { left, right, .. } => match infer_value_type(left, env)? {
-            Some(ty) => Ok(Some(ty)),
-            None => infer_value_type(right, env),
-        },
+        parse::Expr::Binary {
+            op,
+            left,
+            right,
+            at,
+        } => infer_binary_type(*op, left, right, *at, env),
         parse::Expr::Ternary {
             then_expr,
             else_expr,
@@ -40,9 +56,13 @@ pub(crate) fn infer_value_type(
             Some(ty) => Ok(Some(ty)),
             None => infer_value_type(else_expr, env),
         },
-        parse::Expr::Call { name, name_at, .. } => {
+        parse::Expr::Call {
+            name,
+            name_at,
+            args,
+        } => {
             if let Some(builtin) = ExprBuiltin::from_name(name) {
-                return Ok(Some(builtin.ret_ty()));
+                return Ok(Some(infer_builtin_call(builtin, name, *name_at, args, env)?));
             }
             if StmtBuiltin::from_name(name).is_some() || is_print_builtin(name) {
                 return Err(Refusal::VoidAsValue {
@@ -84,6 +104,7 @@ pub(crate) fn infer_value_type(
             ResolvedField::ArrayLen(_) | ResolvedField::StringLen => {
                 Ok(Some(ValueType::Scalar(ScalarType::Int(IntegerType::I64))))
             }
+            ResolvedField::VecLen(_) => Ok(Some(ValueType::Scalar(ScalarType::F64))),
             ResolvedField::RecordField { field_ty, .. } => Ok(Some(field_ty)),
         },
         parse::Expr::VariantCall {
@@ -122,6 +143,16 @@ pub(crate) fn infer_value_type(
         } => {
             let record_id = resolve_record(module.as_ref(), name, *name_at, env)?;
             Ok(Some(ValueType::Record(record_id)))
+        }
+        parse::Expr::AffineLit {
+            kind,
+            space_module,
+            space_name,
+            space_at,
+            ..
+        } => {
+            let space_id = env.resolve_space(space_module.as_ref(), space_name, *space_at)?;
+            Ok(Some(ValueType::Record(env.affine_record(*kind, space_id))))
         }
         parse::Expr::Match {
             scrutinee,
@@ -296,10 +327,16 @@ pub(crate) fn check_val_ctx(
                 enum_name: env.enum_defs.get(id).name.clone(),
                 at: *at,
             }),
-            ValueType::Record(id) => Err(Refusal::RecordArithmetic {
-                record_name: env.record_defs.get(id).name.clone(),
-                at: *at,
-            }),
+            ValueType::Record(id) => {
+                if env.affine_of_record.contains_key(&id) {
+                    check_affine_negate(inner, *at, expected, env)
+                } else {
+                    Err(Refusal::RecordArithmetic {
+                        record_name: env.record_display_name(id),
+                        at: *at,
+                    })
+                }
+            }
             ValueType::String => Err(Refusal::StringArithmetic { at: *at }),
             ValueType::Scalar(ScalarType::F64) => {
                 if let parse::Expr::F64(lit, _) = inner.as_ref() {
@@ -373,10 +410,16 @@ pub(crate) fn check_val_ctx(
                 enum_name: env.enum_defs.get(id).name.clone(),
                 at: *at,
             }),
-            ValueType::Record(id) => Err(Refusal::RecordArithmetic {
-                record_name: env.record_defs.get(id).name.clone(),
-                at: *at,
-            }),
+            ValueType::Record(id) => {
+                if env.affine_of_record.contains_key(&id) {
+                    check_affine_binary(*op, left, right, *at, expected, env)
+                } else {
+                    Err(Refusal::RecordArithmetic {
+                        record_name: env.record_display_name(id),
+                        at: *at,
+                    })
+                }
+            }
             ValueType::String if *op == BinOp::Add => Ok(ScalarExpr::StringConcat {
                 left: Box::new(check_val_ctx(left, ValueType::String, env, true)?),
                 right: Box::new(check_val_ctx(right, ValueType::String, env, true)?),
@@ -555,6 +598,20 @@ pub(crate) fn check_val_ctx(
                 let checked_base = check_val(base, ValueType::String, env)?;
                 Ok(ScalarExpr::StringLen(Box::new(checked_base)))
             }
+            ResolvedField::VecLen(record_id) => {
+                let f64_ty = ValueType::Scalar(ScalarType::F64);
+                if expected != f64_ty {
+                    return Err(Refusal::TypeMismatch {
+                        expected: env.type_name(expected),
+                        found: env.type_name(f64_ty),
+                        at: *at,
+                    });
+                }
+                let checked_base = check_val(base, ValueType::Record(record_id), env)?;
+                Ok(ScalarExpr::AffineNorm {
+                    inner: Box::new(checked_base),
+                })
+            }
             ResolvedField::RecordField {
                 record_id,
                 field_index,
@@ -664,55 +721,40 @@ pub(crate) fn check_val_ctx(
             at,
         } => {
             let record_id = resolve_record(module.as_ref(), name, *name_at, env)?;
-            let found = ValueType::Record(record_id);
-            if expected != found {
-                return Err(Refusal::TypeMismatch {
-                    expected: env.type_name(expected),
-                    found: env.type_name(found),
-                    at: *name_at,
-                });
-            }
-            let def = env.record_defs.get(record_id);
-            let mut seen = vec![false; def.fields.len()];
-            let checked_base = match base {
-                Some(b) => Some(Box::new(check_val(b, found, env)?)),
-                None => None,
-            };
-            let mut checked_fields = Vec::with_capacity(fields.len());
-            for (fname, fat, fexpr) in fields {
-                let (idx, fty) = env.lookup_field(record_id, fname, *fat)?;
-                if seen[idx] {
-                    return Err(Refusal::DuplicateField {
-                        record_name: def.name.clone(),
-                        field: fname.clone(),
-                        at: *fat,
-                    });
-                }
-                seen[idx] = true;
-                let val = check_val(fexpr, fty, env)?;
-                checked_fields.push((idx, val));
-            }
-            if let Some(base) = checked_base {
-                Ok(ScalarExpr::RecordUpdate {
+            check_record_lit_body(
+                RecordLitBody {
                     record_id,
-                    base,
-                    updates: checked_fields,
-                })
-            } else {
-                for (idx, field) in def.fields.iter().enumerate() {
-                    if !seen[idx] {
-                        return Err(Refusal::MissingField {
-                            record_name: def.name.clone(),
-                            field: field.name.clone(),
-                            at: *at,
-                        });
-                    }
-                }
-                Ok(ScalarExpr::RecordLit {
+                    base: base.as_deref(),
+                    fields,
+                    name_at: *name_at,
+                    at: *at,
+                },
+                expected,
+                env,
+            )
+        }
+        parse::Expr::AffineLit {
+            kind,
+            space_module,
+            space_name,
+            space_at,
+            base,
+            fields,
+            at,
+        } => {
+            let space_id = env.resolve_space(space_module.as_ref(), space_name, *space_at)?;
+            let record_id = env.affine_record(*kind, space_id);
+            check_record_lit_body(
+                RecordLitBody {
                     record_id,
-                    fields: checked_fields,
-                })
-            }
+                    base: base.as_deref(),
+                    fields,
+                    name_at: *at,
+                    at: *at,
+                },
+                expected,
+                env,
+            )
         }
         parse::Expr::Match {
             scrutinee,
@@ -730,6 +772,77 @@ pub(crate) fn check_val_ctx(
             env,
             in_op,
         ),
+    }
+}
+
+struct RecordLitBody<'a> {
+    record_id: RecordId,
+    base: Option<&'a parse::Expr>,
+    fields: &'a [(String, Position, parse::Expr)],
+    name_at: Position,
+    at: Position,
+}
+
+fn check_record_lit_body(
+    body: RecordLitBody<'_>,
+    expected: ValueType,
+    env: ExprEnv<'_>,
+) -> Result<ScalarExpr, Refusal> {
+    let RecordLitBody {
+        record_id,
+        base,
+        fields,
+        name_at,
+        at,
+    } = body;
+    let found = ValueType::Record(record_id);
+    if expected != found {
+        return Err(Refusal::TypeMismatch {
+            expected: env.type_name(expected),
+            found: env.type_name(found),
+            at: name_at,
+        });
+    }
+    let def = env.record_defs.get(record_id);
+    let mut seen = vec![false; def.fields.len()];
+    let checked_base = match base {
+        Some(b) => Some(Box::new(check_val(b, found, env)?)),
+        None => None,
+    };
+    let mut checked_fields = Vec::with_capacity(fields.len());
+    for (fname, fat, fexpr) in fields {
+        let (idx, fty) = env.lookup_field(record_id, fname, *fat)?;
+        if seen[idx] {
+            return Err(Refusal::DuplicateField {
+                record_name: env.record_display_name(record_id),
+                field: fname.clone(),
+                at: *fat,
+            });
+        }
+        seen[idx] = true;
+        let val = check_val(fexpr, fty, env)?;
+        checked_fields.push((idx, val));
+    }
+    if let Some(base) = checked_base {
+        Ok(ScalarExpr::RecordUpdate {
+            record_id,
+            base,
+            updates: checked_fields,
+        })
+    } else {
+        for (idx, field) in def.fields.iter().enumerate() {
+            if !seen[idx] {
+                return Err(Refusal::MissingField {
+                    record_name: env.record_display_name(record_id),
+                    field: field.name.clone(),
+                    at,
+                });
+            }
+        }
+        Ok(ScalarExpr::RecordLit {
+            record_id,
+            fields: checked_fields,
+        })
     }
 }
 
@@ -777,7 +890,7 @@ pub(crate) fn check_bool(
                 ValueType::Record(id) => {
                     if !matches!(rel, Relation::Equal | Relation::NotEqual) {
                         return Err(Refusal::RecordOrderedCompare {
-                            record_name: env.record_defs.get(id).name.clone(),
+                            record_name: env.record_display_name(id),
                             at: *cmp_at,
                         });
                     }

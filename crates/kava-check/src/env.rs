@@ -6,7 +6,7 @@ use kava_vocab::{BinOp, F64Op, IntegerType, PrimaryMap, ScalarType};
 
 use crate::ir::{
     ArrayRef, EnumDef, EnumId, FuncId, GlobalId, LocalId, MatchBindId, RecordDef, RecordId,
-    ValueType, Var,
+    SpaceId, ValueType, Var,
 };
 use crate::refusal::Refusal;
 
@@ -69,6 +69,7 @@ pub(crate) struct ModuleExports {
     pub(crate) funcs: BTreeMap<String, FuncSig>,
     pub(crate) enums: BTreeMap<String, EnumId>,
     pub(crate) records: BTreeMap<String, RecordId>,
+    pub(crate) spaces: BTreeMap<String, SpaceId>,
     pub(crate) vars: BTreeMap<String, VarInfo>,
     pub(crate) arrays: BTreeMap<String, ArrayInfo>,
     pub(crate) private_names: BTreeSet<String>,
@@ -102,6 +103,11 @@ pub(crate) struct ExprEnv<'a> {
     pub(crate) records: &'a BTreeMap<String, RecordId>,
     pub(crate) record_defs: &'a PrimaryMap<RecordId, RecordDef>,
     pub(crate) record_modules: &'a PrimaryMap<RecordId, Option<String>>,
+    pub(crate) spaces: &'a BTreeMap<String, SpaceId>,
+    pub(crate) space_names: &'a PrimaryMap<SpaceId, String>,
+    pub(crate) space_modules: &'a PrimaryMap<SpaceId, Option<String>>,
+    pub(crate) space_records: &'a PrimaryMap<SpaceId, [RecordId; 4]>,
+    pub(crate) affine_of_record: &'a BTreeMap<RecordId, (parse::AffineKind, SpaceId)>,
     pub(crate) vars: &'a BTreeMap<String, VarInfo>,
     pub(crate) arrays: &'a BTreeMap<String, ArrayInfo>,
     pub(crate) modules: &'a BTreeMap<String, ModuleExports>,
@@ -155,6 +161,7 @@ impl<'a> ExprEnv<'a> {
                     || self.arrays.contains_key(module)
                     || self.enums.contains_key(module)
                     || self.records.contains_key(module)
+                    || self.spaces.contains_key(module)
                     || self.funcs.contains_key(module)
                 {
                     return Err(Refusal::ExpectedArray {
@@ -176,6 +183,7 @@ impl<'a> ExprEnv<'a> {
             || exports.funcs.contains_key(name)
             || exports.enums.contains_key(name)
             || exports.records.contains_key(name)
+            || exports.spaces.contains_key(name)
         {
             return Err(Refusal::ExpectedArray {
                 name: format!("{module}.{name}"),
@@ -197,7 +205,87 @@ impl<'a> ExprEnv<'a> {
         }
     }
 
+    pub(crate) fn space_display_name(&self, id: SpaceId) -> String {
+        let name = self.space_names.get(id);
+        match self.space_modules.get(id).as_deref() {
+            Some(m) if self.current_module != Some(m) => format!("{m}.{name}"),
+            _ => name.clone(),
+        }
+    }
+
+    pub(crate) fn affine_type_name(&self, kind: parse::AffineKind, space: SpaceId) -> String {
+        format!("{}<{}>", kind.as_str(), self.space_display_name(space))
+    }
+
+    pub(crate) fn affine_record(&self, kind: parse::AffineKind, space: SpaceId) -> RecordId {
+        self.space_records.get(space)[kind.index()]
+    }
+
+    pub(crate) fn affine_of_val(&self, ty: ValueType) -> Option<(parse::AffineKind, SpaceId)> {
+        match ty {
+            ValueType::Record(id) => self.affine_of_record.get(&id).copied(),
+            ValueType::Scalar(_) | ValueType::Enum(_) | ValueType::String => None,
+        }
+    }
+
+    pub(crate) fn resolve_space(
+        &self,
+        module: Option<&(String, Position)>,
+        name: &str,
+        at: Position,
+    ) -> Result<SpaceId, Refusal> {
+        match module {
+            None => {
+                if let Some(&id) = self.spaces.get(name) {
+                    Ok(id)
+                } else if self.enums.contains_key(name)
+                    || self.records.contains_key(name)
+                    || self.funcs.contains_key(name)
+                    || self.lookup_var_ty(name).is_some()
+                    || self.arrays.contains_key(name)
+                    || self.modules.contains_key(name)
+                {
+                    Err(Refusal::NotASpace {
+                        name: name.to_owned(),
+                        at,
+                    })
+                } else {
+                    Err(Refusal::UnknownSpace {
+                        name: name.to_owned(),
+                        at,
+                    })
+                }
+            }
+            Some((mod_name, mod_at)) => {
+                let exports = self.lookup_module(mod_name, *mod_at)?;
+                exports.check_access(mod_name, name, at)?;
+                if let Some(&id) = exports.spaces.get(name) {
+                    Ok(id)
+                } else if exports.enums.contains_key(name)
+                    || exports.records.contains_key(name)
+                    || exports.funcs.contains_key(name)
+                    || exports.vars.contains_key(name)
+                    || exports.arrays.contains_key(name)
+                {
+                    Err(Refusal::NotASpace {
+                        name: format!("{mod_name}.{name}"),
+                        at,
+                    })
+                } else {
+                    Err(Refusal::UnknownModuleMember {
+                        module: mod_name.clone(),
+                        member: name.to_owned(),
+                        at,
+                    })
+                }
+            }
+        }
+    }
+
     pub(crate) fn record_display_name(&self, id: RecordId) -> String {
+        if let Some(&(kind, space)) = self.affine_of_record.get(&id) {
+            return self.affine_type_name(kind, space);
+        }
         let name = &self.record_defs.get(id).name;
         match self.record_modules.get(id).as_deref() {
             Some(m) if self.current_module != Some(m) => format!("{m}.{name}"),
@@ -227,6 +315,11 @@ impl<'a> ExprEnv<'a> {
                     Ok(ValueType::Enum(id))
                 } else if let Some(&id) = self.records.get(name) {
                     Ok(ValueType::Record(id))
+                } else if self.spaces.contains_key(name) {
+                    Err(Refusal::SpaceAsType {
+                        name: name.clone(),
+                        at: *at,
+                    })
                 } else {
                     Err(Refusal::UnknownType {
                         name: name.clone(),
@@ -245,6 +338,11 @@ impl<'a> ExprEnv<'a> {
                     Ok(ValueType::Enum(id))
                 } else if let Some(&id) = exports.records.get(name) {
                     Ok(ValueType::Record(id))
+                } else if exports.spaces.contains_key(name) {
+                    Err(Refusal::SpaceAsType {
+                        name: format!("{mod_name}.{name}"),
+                        at: *at,
+                    })
                 } else if exports.funcs.contains_key(name)
                     || exports.vars.contains_key(name)
                     || exports.arrays.contains_key(name)
@@ -260,6 +358,16 @@ impl<'a> ExprEnv<'a> {
                         at: *at,
                     })
                 }
+            }
+            parse::TypeName::Affine {
+                kind,
+                space_module,
+                space_name,
+                space_at,
+                ..
+            } => {
+                let space_id = self.resolve_space(space_module.as_ref(), space_name, *space_at)?;
+                Ok(ValueType::Record(self.affine_record(*kind, space_id)))
             }
         }
     }
@@ -296,7 +404,7 @@ impl<'a> ExprEnv<'a> {
             .find(|(_, f)| f.name == field)
             .map(|(i, f)| (i, f.ty))
             .ok_or_else(|| Refusal::UnknownField {
-                record_name: def.name.clone(),
+                record_name: self.record_display_name(record_id),
                 field: field.to_owned(),
                 at,
             })
@@ -331,6 +439,7 @@ pub(crate) fn expr_pos(expr: &parse::Expr) -> Position {
         | parse::Expr::Field { at, .. }
         | parse::Expr::VariantCall { enum_at: at, .. }
         | parse::Expr::RecordLit { at, .. }
+        | parse::Expr::AffineLit { at, .. }
         | parse::Expr::Match { at, .. } => *at,
     }
 }
@@ -343,6 +452,8 @@ pub(crate) enum ExprBuiltin {
     TruncateToI64,
     Widen(IntegerType),
     ToString,
+    Dot,
+    Cross,
 }
 
 impl ExprBuiltin {
@@ -357,18 +468,23 @@ impl ExprBuiltin {
             "to_i32" => Some(ExprBuiltin::Widen(IntegerType::I32)),
             "to_i64" => Some(ExprBuiltin::Widen(IntegerType::I64)),
             "to_string" => Some(ExprBuiltin::ToString),
+            "dot" => Some(ExprBuiltin::Dot),
+            "cross" => Some(ExprBuiltin::Cross),
             _ => None,
         }
     }
 
-    pub(crate) fn ret_ty(self) -> ValueType {
+    pub(crate) fn fixed_ret_ty(self) -> Option<ValueType> {
         match self {
-            ExprBuiltin::Sqrt | ExprBuiltin::ToF64 => ValueType::Scalar(ScalarType::F64),
-            ExprBuiltin::RoundToI64 | ExprBuiltin::TruncateToI64 => {
-                ValueType::Scalar(ScalarType::Int(IntegerType::I64))
+            ExprBuiltin::Sqrt | ExprBuiltin::ToF64 | ExprBuiltin::Dot => {
+                Some(ValueType::Scalar(ScalarType::F64))
             }
-            ExprBuiltin::Widen(to) => ValueType::Scalar(ScalarType::Int(to)),
-            ExprBuiltin::ToString => ValueType::String,
+            ExprBuiltin::RoundToI64 | ExprBuiltin::TruncateToI64 => {
+                Some(ValueType::Scalar(ScalarType::Int(IntegerType::I64)))
+            }
+            ExprBuiltin::Widen(to) => Some(ValueType::Scalar(ScalarType::Int(to))),
+            ExprBuiltin::ToString => Some(ValueType::String),
+            ExprBuiltin::Cross => None,
         }
     }
 }
@@ -423,6 +539,7 @@ pub(crate) fn ensure_fresh_name(
         || env.funcs.contains_key(name)
         || env.enums.contains_key(name)
         || env.records.contains_key(name)
+        || env.spaces.contains_key(name)
         || env.modules.contains_key(name)
         || (!allow_lib_public && is_reserved_name(name))
     {

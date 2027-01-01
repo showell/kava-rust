@@ -4,8 +4,8 @@ use kava_lex::{Kind, Position, Punctuation, Token, Tokens};
 use kava_vocab::MAX_STMT_NESTING;
 
 use crate::ast::{
-    EnumDef, EnumVariantDef, Expr, FuncDef, ImportDecl, MatchArm, Param, Program, RecordDef,
-    RecordFieldDef, Refusal, ReturnType, Stmt, TopItem, TypeName, TypeSpec,
+    AffineKind, EnumDef, EnumVariantDef, Expr, FuncDef, ImportDecl, MatchArm, Param, Program,
+    RecordDef, RecordFieldDef, Refusal, ReturnType, SpaceDef, Stmt, TopItem, TypeName, TypeSpec,
 };
 
 #[derive(Copy, Clone, Eq, PartialEq)]
@@ -56,6 +56,25 @@ impl<'a> Parser<'a> {
         self.expect_kind(Kind::Punctuation(want), label)
     }
 
+    pub(crate) fn parse_space_ref(
+        &mut self,
+    ) -> Result<(Option<(String, Position)>, String, Position), Refusal> {
+        let (first, first_at) = self.expect_name("a space name")?;
+        if matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::Dot),
+                ..
+            })
+        ) {
+            self.pos += 1;
+            let (name, at) = self.expect_name("a space name")?;
+            Ok((Some((first, first_at)), name, at))
+        } else {
+            Ok((None, first, first_at))
+        }
+    }
+
     fn expect_type_name(&mut self) -> Result<TypeName, Refusal> {
         match self.peek() {
             Some(Token {
@@ -80,6 +99,26 @@ impl<'a> Parser<'a> {
                 let first = first.clone();
                 let first_at = *first_at;
                 self.pos += 1;
+                if let Some(kind) = AffineKind::from_name(&first) {
+                    if matches!(
+                        self.peek(),
+                        Some(Token {
+                            kind: Kind::Punctuation(Punctuation::Less),
+                            ..
+                        })
+                    ) {
+                        self.pos += 1;
+                        let (space_module, space_name, space_at) = self.parse_space_ref()?;
+                        self.expect_punct(Punctuation::Greater, "`>`")?;
+                        return Ok(TypeName::Affine {
+                            kind,
+                            space_module,
+                            space_name,
+                            space_at,
+                            at: first_at,
+                        });
+                    }
+                }
                 if matches!(
                     self.peek(),
                     Some(Token {
@@ -493,6 +532,13 @@ impl<'a> Parser<'a> {
             name_at,
             fields,
         })
+    }
+
+    fn parse_space(&mut self) -> Result<SpaceDef, Refusal> {
+        self.expect_kind(Kind::Space, "`space`")?;
+        let (name, name_at) = self.expect_name("a space name")?;
+        self.expect_punct(Punctuation::Semicolon, "`;`")?;
+        Ok(SpaceDef { name, name_at })
     }
 
     fn parse_func(&mut self) -> Result<FuncDef, Refusal> {
@@ -924,6 +970,8 @@ pub(crate) fn run(tokens: &Tokens) -> Result<Program, Refusal> {
             items.push(TopItem::Enum(parser.parse_enum()?));
         } else if tok.kind == Kind::Record {
             items.push(TopItem::Record(parser.parse_record()?));
+        } else if tok.kind == Kind::Space {
+            items.push(TopItem::Space(parser.parse_space()?));
         } else if tok.kind == Kind::Function {
             items.push(TopItem::Func(parser.parse_func()?));
         } else {

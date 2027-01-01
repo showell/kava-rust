@@ -1,0 +1,1 @@
+kava: refused: cannot combine `Vec3<World>` and `Vec3<Truck>` from different spaces (line 5, column 28)

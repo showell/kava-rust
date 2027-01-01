@@ -46,11 +46,11 @@ function scale(a: Vec3, s: f64): Vec3 {
   return v3(a.x * s, a.y * s, a.z * s);
 }
 
-function dot(a: Vec3, b: Vec3): f64 {
+function dot3(a: Vec3, b: Vec3): f64 {
   return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
-function cross(a: Vec3, b: Vec3): Vec3 {
+function cross3(a: Vec3, b: Vec3): Vec3 {
   return v3(
     a.y * b.z - a.z * b.y,
     a.z * b.x - a.x * b.z,
@@ -59,7 +59,7 @@ function cross(a: Vec3, b: Vec3): Vec3 {
 }
 
 function length(a: Vec3): f64 {
-  return sqrt(dot(a, a));
+  return sqrt(dot3(a, a));
 }
 
 function norm(a: Vec3): Vec3 {
@@ -86,7 +86,7 @@ function _clamp_byte(v: f64): i64 {
 }
 
 function lit_color(base: Rgb, normal: Vec3, light_dir: Vec3): string {
-  const ndl: f64 = max(0.0, dot(norm(normal), light_dir));
+  const ndl: f64 = max(0.0, dot3(norm(normal), light_dir));
   const shade: f64 = AMBIENT_LIGHT + DIFFUSE_LIGHT * ndl;
   const r: i64 = _clamp_byte(to_f64(base.r) * shade);
   const g: i64 = _clamp_byte(to_f64(base.g) * shade);

@@ -80,7 +80,8 @@ fn rewrite_expr_names(expr: &mut parse::Expr, private_names: &BTreeSet<String>) 
                 rewrite_expr_names(a, private_names);
             }
         }
-        parse::Expr::RecordLit { base, fields, .. } => {
+        parse::Expr::RecordLit { base, fields, .. }
+        | parse::Expr::AffineLit { base, fields, .. } => {
             if let Some(b) = base {
                 rewrite_expr_names(b, private_names);
             }
@@ -253,7 +254,8 @@ fn collect_expr_refs(expr: &parse::Expr, vars: &mut BTreeSet<String>, calls: &mu
                 collect_expr_refs(a, vars, calls);
             }
         }
-        parse::Expr::RecordLit { base, fields, .. } => {
+        parse::Expr::RecordLit { base, fields, .. }
+        | parse::Expr::AffineLit { base, fields, .. } => {
             if let Some(b) = base {
                 collect_expr_refs(b, vars, calls);
             }
@@ -377,7 +379,9 @@ pub(crate) fn collect_used_math(programs: &[&parse::Program]) -> Option<parse::P
     for program in programs {
         for item in &program.items {
             match item {
-                parse::TopItem::Enum(_) | parse::TopItem::Record(_) => {}
+                parse::TopItem::Enum(_)
+                | parse::TopItem::Record(_)
+                | parse::TopItem::Space(_) => {}
                 parse::TopItem::Stmt(s) => collect_stmt_refs(s, &mut user_vars, &mut user_calls),
                 parse::TopItem::Func(f) => {
                     for s in &f.body {
@@ -408,13 +412,14 @@ pub(crate) fn collect_used_math(programs: &[&parse::Program]) -> Option<parse::P
             }
             parse::TopItem::Enum(_)
             | parse::TopItem::Record(_)
+            | parse::TopItem::Space(_)
             | parse::TopItem::Stmt(_)
             | parse::TopItem::Func(_) => {}
         }
     }
     for item in &mut lib.items {
         match item {
-            parse::TopItem::Enum(_) | parse::TopItem::Record(_) => {}
+            parse::TopItem::Enum(_) | parse::TopItem::Record(_) | parse::TopItem::Space(_) => {}
             parse::TopItem::Stmt(s) => {
                 if let parse::Stmt::Const { name, .. } = s {
                     if private_names.contains(name) {
@@ -444,7 +449,10 @@ pub(crate) fn collect_used_math(programs: &[&parse::Program]) -> Option<parse::P
             parse::TopItem::Func(f) => {
                 func_index.insert(f.name.clone(), i);
             }
-            parse::TopItem::Enum(_) | parse::TopItem::Record(_) | parse::TopItem::Stmt(_) => {}
+            parse::TopItem::Enum(_)
+            | parse::TopItem::Record(_)
+            | parse::TopItem::Space(_)
+            | parse::TopItem::Stmt(_) => {}
         }
     }
 

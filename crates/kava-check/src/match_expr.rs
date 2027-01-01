@@ -22,6 +22,7 @@ pub(crate) fn resolve_match_arm_enum(
             match exports.enums.get(enum_name).copied() {
                 Some(id) => Ok(id),
                 None if exports.records.contains_key(enum_name)
+                    || exports.spaces.contains_key(enum_name)
                     || exports.funcs.contains_key(enum_name)
                     || exports.vars.contains_key(enum_name)
                     || exports.arrays.contains_key(enum_name) =>
@@ -41,6 +42,7 @@ pub(crate) fn resolve_match_arm_enum(
         None => match env.enums.get(enum_name).copied() {
             Some(id) => Ok(id),
             None if env.records.contains_key(enum_name)
+                || env.spaces.contains_key(enum_name)
                 || env.funcs.contains_key(enum_name)
                 || env.lookup_var_ty(enum_name).is_some()
                 || env.arrays.contains_key(enum_name) =>

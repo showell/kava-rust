@@ -1,0 +1,1 @@
+kava: refused: cannot scale point `Point3<World>`; scale a `Vec3<World>` instead (line 3, column 30)

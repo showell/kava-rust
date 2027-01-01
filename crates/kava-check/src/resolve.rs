@@ -14,6 +14,7 @@ pub(crate) enum ResolvedField {
     ModuleConst(VarInfo),
     ArrayLen(ArrayRef),
     StringLen,
+    VecLen(RecordId),
     RecordField {
         record_id: RecordId,
         field_index: usize,
@@ -51,6 +52,7 @@ pub(crate) fn resolve_record(
             if let Some(&id) = exports.records.get(name) {
                 Ok(id)
             } else if exports.enums.contains_key(name)
+                || exports.spaces.contains_key(name)
                 || exports.funcs.contains_key(name)
                 || exports.vars.contains_key(name)
                 || exports.arrays.contains_key(name)
@@ -85,6 +87,7 @@ pub(crate) fn resolve_variant_call<'a>(
             return Ok(ResolvedVariantCall::EnumVariant(enum_id));
         }
         if exports.records.contains_key(enum_name)
+            || exports.spaces.contains_key(enum_name)
             || exports.funcs.contains_key(enum_name)
             || exports.vars.contains_key(enum_name)
             || exports.arrays.contains_key(enum_name)
@@ -112,6 +115,7 @@ pub(crate) fn resolve_variant_call<'a>(
         if exports.vars.contains_key(variant)
             || exports.records.contains_key(variant)
             || exports.enums.contains_key(variant)
+            || exports.spaces.contains_key(variant)
             || exports.arrays.contains_key(variant)
         {
             return Err(Refusal::NotAFunction {
@@ -137,6 +141,7 @@ pub(crate) fn resolve_variant_call<'a>(
     if env.lookup_var_ty(enum_name).is_some()
         || env.arrays.contains_key(enum_name)
         || env.records.contains_key(enum_name)
+        || env.spaces.contains_key(enum_name)
         || env.funcs.contains_key(enum_name)
     {
         return Err(Refusal::NotAnEnum {
@@ -189,6 +194,11 @@ pub(crate) fn resolve_name(
             name: name.to_owned(),
             at,
         })
+    } else if env.spaces.contains_key(name) {
+        Err(Refusal::SpaceAsValue {
+            name: name.to_owned(),
+            at,
+        })
     } else if env.modules.contains_key(name) {
         Err(Refusal::ModuleAsValue {
             name: name.to_owned(),
@@ -200,6 +210,34 @@ pub(crate) fn resolve_name(
             at,
         })
     }
+}
+
+fn resolve_record_member(
+    record_id: RecordId,
+    member: &str,
+    member_at: Position,
+    env: ExprEnv<'_>,
+) -> Result<ResolvedField, Refusal> {
+    if member == "length" {
+        if let Some(&(kind, space)) = env.affine_of_record.get(&record_id) {
+            if kind.is_point() {
+                return Err(Refusal::AffineInvalidOp {
+                    msg: format!(
+                        "`{}` has no `.length`; use `(a - b).length` for the distance between two points",
+                        env.affine_type_name(kind, space)
+                    ),
+                    at: member_at,
+                });
+            }
+            return Ok(ResolvedField::VecLen(record_id));
+        }
+    }
+    let (field_index, field_ty) = env.lookup_field(record_id, member, member_at)?;
+    Ok(ResolvedField::RecordField {
+        record_id,
+        field_index,
+        field_ty,
+    })
 }
 
 pub(crate) fn resolve_field(
@@ -222,6 +260,12 @@ pub(crate) fn resolve_field(
             }
             if exports.records.contains_key(member) {
                 return Err(Refusal::RecordAsValue {
+                    name: format!("{name}.{member}"),
+                    at: member_at,
+                });
+            }
+            if exports.spaces.contains_key(member) {
+                return Err(Refusal::SpaceAsValue {
                     name: format!("{name}.{member}"),
                     at: member_at,
                 });
@@ -254,6 +298,12 @@ pub(crate) fn resolve_field(
                 at: *base_at,
             });
         }
+        if env.spaces.contains_key(name) {
+            return Err(Refusal::SpaceAsValue {
+                name: name.clone(),
+                at: *base_at,
+            });
+        }
         if let Some(info) = env.arrays.get(name).copied() {
             if member == "length" {
                 return Ok(ResolvedField::ArrayLen(info.reference));
@@ -267,12 +317,7 @@ pub(crate) fn resolve_field(
         if let Some(ty) = env.lookup_var_ty(name) {
             return match ty {
                 ValueType::Record(record_id) => {
-                    let (field_index, field_ty) = env.lookup_field(record_id, member, member_at)?;
-                    Ok(ResolvedField::RecordField {
-                        record_id,
-                        field_index,
-                        field_ty,
-                    })
+                    resolve_record_member(record_id, member, member_at, env)
                 }
                 ValueType::String => {
                     if member == "length" {
@@ -349,12 +394,7 @@ pub(crate) fn resolve_field(
 
     match infer_value_type(base, env)? {
         Some(ValueType::Record(record_id)) => {
-            let (field_index, field_ty) = env.lookup_field(record_id, member, member_at)?;
-            Ok(ResolvedField::RecordField {
-                record_id,
-                field_index,
-                field_ty,
-            })
+            resolve_record_member(record_id, member, member_at, env)
         }
         Some(ValueType::String) if member == "length" => Ok(ResolvedField::StringLen),
         Some(other) => Err(Refusal::FieldOnNonRecord {

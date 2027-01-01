@@ -1,0 +1,1 @@
+kava: refused: `dot` expects a vector, got `Point3<World>` (line 4, column 16)

@@ -23,8 +23,8 @@ function make(
 ): Camera {
   const fwd: xmas_vec.Vec3 = xmas_vec.norm(xmas_vec.sub(target, eye));
   const world_up: xmas_vec.Vec3 = xmas_vec.v3(0.0, 1.0, 0.0);
-  const right: xmas_vec.Vec3 = xmas_vec.norm(xmas_vec.cross(world_up, fwd));
-  const up: xmas_vec.Vec3 = xmas_vec.cross(fwd, right);
+  const right: xmas_vec.Vec3 = xmas_vec.norm(xmas_vec.cross3(world_up, fwd));
+  const up: xmas_vec.Vec3 = xmas_vec.cross3(fwd, right);
   return Camera {
     eye: eye,
     right: right,
@@ -37,14 +37,14 @@ function make(
 }
 
 function depth(cam: Camera, p: xmas_vec.Vec3): f64 {
-  return xmas_vec.dot(xmas_vec.sub(p, cam.eye), cam.fwd);
+  return xmas_vec.dot3(xmas_vec.sub(p, cam.eye), cam.fwd);
 }
 
 function project(cam: Camera, p: xmas_vec.Vec3): xmas_vec.Vec2 {
   const d: xmas_vec.Vec3 = xmas_vec.sub(p, cam.eye);
-  const z: f64 = max(MIN_Z, xmas_vec.dot(d, cam.fwd));
-  const rx: f64 = xmas_vec.dot(d, cam.right);
-  const uy: f64 = xmas_vec.dot(d, cam.up);
+  const z: f64 = max(MIN_Z, xmas_vec.dot3(d, cam.fwd));
+  const rx: f64 = xmas_vec.dot3(d, cam.right);
+  const uy: f64 = xmas_vec.dot3(d, cam.up);
   return xmas_vec.v2(
     cam.cx + (rx / z) * cam.focal,
     cam.cy - (uy / z) * cam.focal

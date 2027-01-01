@@ -2,6 +2,7 @@ use kava_lex::Position;
 use kava_parse as parse;
 use kava_vocab::{IntegerType, Rounding, ScalarType};
 
+use crate::affine::{check_cross_builtin, check_dot_builtin, infer_cross_type};
 use crate::env::{can_widen, expr_pos, ExprBuiltin, ExprEnv};
 use crate::expr::{check_val, infer_value_type};
 use crate::ir::{ScalarExpr, ToStringType, ValueType};
@@ -19,15 +20,27 @@ fn check_single_arg(name: &str, name_at: Position, args: &[parse::Expr]) -> Resu
     Ok(())
 }
 
-pub(crate) fn check_builtin_call(
+pub(crate) fn infer_builtin_call(
     builtin: ExprBuiltin,
     name: &str,
     name_at: Position,
     args: &[parse::Expr],
-    expected: ValueType,
     env: ExprEnv<'_>,
-) -> Result<ScalarExpr, Refusal> {
-    let ret_val_ty = builtin.ret_ty();
+) -> Result<ValueType, Refusal> {
+    if let Some(ty) = builtin.fixed_ret_ty() {
+        return Ok(ty);
+    }
+    infer_cross_type(name, name_at, args, env)
+}
+
+fn check_unary_ret(
+    name: &str,
+    name_at: Position,
+    args: &[parse::Expr],
+    expected: ValueType,
+    ret_val_ty: ValueType,
+    env: ExprEnv<'_>,
+) -> Result<(), Refusal> {
     check_single_arg(name, name_at, args)?;
     if expected != ret_val_ty {
         return Err(Refusal::TypeMismatch {
@@ -36,13 +49,36 @@ pub(crate) fn check_builtin_call(
             at: name_at,
         });
     }
+    Ok(())
+}
+
+pub(crate) fn check_builtin_call(
+    builtin: ExprBuiltin,
+    name: &str,
+    name_at: Position,
+    args: &[parse::Expr],
+    expected: ValueType,
+    env: ExprEnv<'_>,
+) -> Result<ScalarExpr, Refusal> {
     match builtin {
-        ExprBuiltin::Sqrt => Ok(ScalarExpr::Sqrt(Box::new(check_val(
-            &args[0],
-            ValueType::Scalar(ScalarType::F64),
-            env,
-        )?))),
+        ExprBuiltin::Dot => check_dot_builtin(name, name_at, args, expected, env),
+        ExprBuiltin::Cross => check_cross_builtin(name, name_at, args, expected, env),
+        ExprBuiltin::Sqrt => {
+            let f64_ty = ValueType::Scalar(ScalarType::F64);
+            check_unary_ret(name, name_at, args, expected, f64_ty, env)?;
+            Ok(ScalarExpr::Sqrt(Box::new(check_val(
+                &args[0], f64_ty, env,
+            )?)))
+        }
         ExprBuiltin::ToF64 => {
+            check_unary_ret(
+                name,
+                name_at,
+                args,
+                expected,
+                ValueType::Scalar(ScalarType::F64),
+                env,
+            )?;
             let arg_ty = infer_value_type(&args[0], env)?.ok_or_else(|| {
                 Refusal::UntypedLiteral {
                     at: expr_pos(&args[0]),
@@ -73,6 +109,14 @@ pub(crate) fn check_builtin_call(
             })
         }
         ExprBuiltin::RoundToI64 | ExprBuiltin::TruncateToI64 => {
+            check_unary_ret(
+                name,
+                name_at,
+                args,
+                expected,
+                ValueType::Scalar(ScalarType::Int(IntegerType::I64)),
+                env,
+            )?;
             if let Some(arg_ty) = infer_value_type(&args[0], env)? {
                 if arg_ty != ValueType::Scalar(ScalarType::F64) {
                     return Err(Refusal::NoConversion {
@@ -97,6 +141,14 @@ pub(crate) fn check_builtin_call(
             })
         }
         ExprBuiltin::Widen(to) => {
+            check_unary_ret(
+                name,
+                name_at,
+                args,
+                expected,
+                ValueType::Scalar(ScalarType::Int(to)),
+                env,
+            )?;
             let from_s = infer_value_type(&args[0], env)?.ok_or_else(|| {
                 Refusal::UntypedLiteral {
                     at: expr_pos(&args[0]),
@@ -125,6 +177,7 @@ pub(crate) fn check_builtin_call(
             })
         }
         ExprBuiltin::ToString => {
+            check_unary_ret(name, name_at, args, expected, ValueType::String, env)?;
             let arg_ty = infer_value_type(&args[0], env)?.ok_or_else(|| {
                 Refusal::UntypedLiteral {
                     at: expr_pos(&args[0]),
@@ -140,7 +193,7 @@ pub(crate) fn check_builtin_call(
                 }
                 ValueType::Record(id) => {
                     return Err(Refusal::ToStringRecord {
-                        record_name: env.record_defs.get(id).name.clone(),
+                        record_name: env.record_display_name(id),
                         at: expr_pos(&args[0]),
                     });
                 }

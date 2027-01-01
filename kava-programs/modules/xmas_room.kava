@@ -412,7 +412,7 @@ function _add_tree_tier(
     );
     const mid_a: f64 = (a0 + a1) * 0.5;
     const normal: xmas_vec.Vec3 = xmas_vec.norm(xmas_vec.v3(cos(mid_a), radius / height, sin(mid_a)));
-    if (xmas_vec.dot(normal, xmas_vec.sub(cam.eye, centroid)) > 0.0) {
+    if (xmas_vec.dot3(normal, xmas_vec.sub(cam.eye, centroid)) > 0.0) {
       items.push(RoomItem {
         depth: xmas_cam.depth(cam, centroid),
         prim: RoomPrim.TreeFacet(p0, p1, apex, normal, base_rgb),
