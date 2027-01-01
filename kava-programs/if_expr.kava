@@ -1,0 +1,87 @@
+space Demo;
+
+record Pair {
+  a: i64,
+  b: i64,
+}
+
+enum Choice {
+  Zero,
+  Val(i64),
+}
+
+function classify(n: i64): string {
+  return if (n < 0) {
+    "neg"
+  } else if (n == 0) {
+    "zero"
+  } else {
+    "pos"
+  };
+}
+
+function safe_div(a: i64, b: i64): i64 {
+  return if (b == 0) {
+    0
+  } else {
+    const q: i64 = a / b;
+    q + 1
+  };
+}
+
+function pick_pair(flag: bool, x: i64): Pair {
+  return if (flag) {
+    const doubled: i64 = x * 2;
+    Pair { a: doubled, b: doubled + 1 }
+  } else {
+    const neg: i64 = -x;
+    Pair { a: neg, b: x }
+  };
+}
+
+function first_of(xs: i64[]): i64 {
+  return xs[0];
+}
+
+function pick_first(a: i64[], b: i64[], use_a: bool): i64 {
+  const chosen: i64 = first_of(if (use_a) { a } else { b });
+  return chosen;
+}
+
+function count_pts<space S>(pts: Point2<S>[]): i64 {
+  return pts.length;
+}
+
+const arr_a: i64[] = [10];
+const arr_b: i64[] = [20];
+const pts_a: Point2<Demo>[] = [Point2<Demo> { x: 1.0, y: 2.0 }];
+const pts_b: Point2<Demo>[] = [];
+
+const c: Choice = if (true) { Choice.Val(7) } else { Choice.Zero };
+const cv: i64 = match (c) {
+  Choice.Zero => 0,
+  Choice.Val(v) => if (v > 5) {
+    const bonus: i64 = 10;
+    v + bonus
+  } else {
+    v
+  },
+};
+
+const p1: Pair = pick_pair(true, 4);
+const p2: Pair = pick_pair(false, 4);
+const nested_bool: bool = if (p1.a == 8) { p2.a < 0 } else { false };
+
+print_line(classify(-3));
+print_line(classify(0));
+print_line(classify(5));
+print_line(safe_div(10, 0));
+print_line(safe_div(10, 2));
+print_line(p1.a);
+print_line(p1.b);
+print_line(p2.a);
+print_line(cv);
+print_line(nested_bool);
+print_line(pick_first(arr_a, arr_b, true));
+print_line(pick_first(arr_a, arr_b, false));
+print_line(count_pts(if (true) { pts_a } else { pts_b }));

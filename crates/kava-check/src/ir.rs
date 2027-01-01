@@ -137,6 +137,7 @@ pub struct RecordDef {
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum ValueType {
     Scalar(ScalarType),
+    Bool,
     Enum(EnumId),
     Record(RecordId),
     String,
@@ -175,14 +176,16 @@ pub enum ArgExpr {
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum PrintableType {
     Scalar(ScalarType),
+    Bool,
     Enum(EnumId),
     String,
 }
 
-/// Value type accepted by `to_string(...)`: a scalar or an enum (never `string` or record).
+/// Value type accepted by `to_string(...)`: a scalar, `bool`, or an enum (never `string` or record).
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum ToStringType {
     Scalar(ScalarType),
+    Bool,
     Enum(EnumId),
 }
 
@@ -190,6 +193,7 @@ impl ToStringType {
     pub fn as_value_type(self) -> ValueType {
         match self {
             ToStringType::Scalar(s) => ValueType::Scalar(s),
+            ToStringType::Bool => ValueType::Bool,
             ToStringType::Enum(id) => ValueType::Enum(id),
         }
     }
@@ -217,6 +221,7 @@ pub struct MatchExprArm {
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum ScalarExpr {
     Literal { ty: ScalarType, bits: u64 },
+    Bool(Box<BoolExpr>),
     EnumVariant {
         enum_id: EnumId,
         tag: u8,
@@ -258,6 +263,10 @@ pub enum ScalarExpr {
         cond: BoolExpr,
         then_expr: Box<ScalarExpr>,
         else_expr: Box<ScalarExpr>,
+    },
+    Block {
+        binds: Vec<(MatchBindId, ValueType, ScalarExpr)>,
+        tail: Box<ScalarExpr>,
     },
     Call {
         func: FuncId,
@@ -340,6 +349,7 @@ impl ScalarExpr {
     pub fn ty(&self) -> ValueType {
         match self {
             ScalarExpr::Literal { ty, .. } => ValueType::Scalar(*ty),
+            ScalarExpr::Bool(_) => ValueType::Bool,
             ScalarExpr::EnumVariant { enum_id, .. } => ValueType::Enum(*enum_id),
             ScalarExpr::StringLiteral(_)
             | ScalarExpr::StringConcat { .. }
@@ -349,6 +359,7 @@ impl ScalarExpr {
             | ScalarExpr::If { ty, .. }
             | ScalarExpr::Call { ty, .. }
             | ScalarExpr::Match { ty, .. } => *ty,
+            ScalarExpr::Block { tail, .. } => tail.ty(),
             ScalarExpr::Binary { ty, .. } | ScalarExpr::Widen { to: ty, .. } => {
                 ValueType::Scalar(ScalarType::Int(*ty))
             }
@@ -377,6 +388,8 @@ impl ScalarExpr {
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum BoolExpr {
+    Literal(bool),
+    Value(Box<ScalarExpr>),
     Compare {
         rel: Relation,
         ty: ValueType,

@@ -273,7 +273,7 @@ impl<'a> ExprEnv<'a> {
     pub(crate) fn affine_of_val(&self, ty: ValueType) -> Option<(parse::AffineKind, SpaceId)> {
         match ty {
             ValueType::Record(id) => self.tables.affine_of_record.get(&id).copied(),
-            ValueType::Scalar(_) | ValueType::Enum(_) | ValueType::String => None,
+            ValueType::Scalar(_) | ValueType::Bool | ValueType::Enum(_) | ValueType::String => None,
         }
     }
 
@@ -357,6 +357,7 @@ impl<'a> ExprEnv<'a> {
     pub(crate) fn type_name(&self, ty: ValueType) -> String {
         match ty {
             ValueType::Scalar(s) => s.as_str().to_owned(),
+            ValueType::Bool => "bool".to_owned(),
             ValueType::Enum(id) => self.enum_display_name(id),
             ValueType::Record(id) => self.record_display_name(id),
             ValueType::String => "string".to_owned(),
@@ -366,6 +367,7 @@ impl<'a> ExprEnv<'a> {
     pub(crate) fn resolve_type(&mut self, ty: &parse::TypeName) -> Result<ValueType, Refusal> {
         match ty {
             parse::TypeName::Scalar(s) => Ok(ValueType::Scalar(*s)),
+            parse::TypeName::Bool => Ok(ValueType::Bool),
             parse::TypeName::String => Ok(ValueType::String),
             parse::TypeName::Named {
                 module: None,
@@ -546,7 +548,8 @@ pub(crate) fn f64_op_of(op: BinOp, at: Position) -> Result<F64Op, Refusal> {
 
 pub(crate) fn expr_pos(expr: &parse::Expr) -> Position {
     match expr {
-        parse::Expr::Integer(_, at)
+        parse::Expr::Bool(_, at)
+        | parse::Expr::Integer(_, at)
         | parse::Expr::F64(_, at)
         | parse::Expr::String(_, at)
         | parse::Expr::Negate(_, at)
@@ -557,6 +560,7 @@ pub(crate) fn expr_pos(expr: &parse::Expr) -> Position {
         | parse::Expr::And { at, .. }
         | parse::Expr::Or { at, .. }
         | parse::Expr::Ternary { at, .. }
+        | parse::Expr::If { at, .. }
         | parse::Expr::Call { name_at: at, .. }
         | parse::Expr::Index { at, .. }
         | parse::Expr::Field { at, .. }

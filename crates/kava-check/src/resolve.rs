@@ -417,7 +417,7 @@ pub(crate) fn resolve_field(
                         })
                     }
                 }
-                ValueType::Scalar(_) | ValueType::Enum(_) => {
+                ValueType::Scalar(_) | ValueType::Bool | ValueType::Enum(_) => {
                     if member == "length" {
                         Err(Refusal::ExpectedArray {
                             name: name.clone(),

@@ -58,6 +58,7 @@ pub struct SpaceRef {
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum TypeName {
     Scalar(ScalarType),
+    Bool,
     String,
     Named {
         module: Option<(String, Position)>,
@@ -108,7 +109,23 @@ pub enum ReturnType {
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
+pub struct ExprConstBind {
+    pub name: String,
+    pub name_at: Position,
+    pub ty: TypeName,
+    pub value: Expr,
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
+pub struct ExprBlock {
+    pub binds: Vec<ExprConstBind>,
+    pub tail: Box<Expr>,
+    pub at: Position,
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
 pub enum Expr {
+    Bool(bool, Position),
     Integer(Magnitude, Position),
     F64(F64Literal, Position),
     String(String, Position),
@@ -141,6 +158,12 @@ pub enum Expr {
         cond: Box<Expr>,
         then_expr: Box<Expr>,
         else_expr: Box<Expr>,
+        at: Position,
+    },
+    If {
+        cond: Box<Expr>,
+        then_branch: ExprBlock,
+        else_branch: ExprBlock,
         at: Position,
     },
     Call {

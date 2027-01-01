@@ -101,7 +101,7 @@ impl Collector {
 
     fn visit_type_name(&mut self, ty: &TypeName, scope: &Scope<'_>) {
         match ty {
-            TypeName::Scalar(_) | TypeName::String => {}
+            TypeName::Scalar(_) | TypeName::Bool | TypeName::String => {}
             TypeName::Named {
                 module,
                 name,
@@ -142,7 +142,7 @@ impl Collector {
 
     fn visit_expr(&mut self, expr: &Expr, scope: &Scope<'_>) {
         match expr {
-            Expr::Integer(_, _) | Expr::F64(_, _) | Expr::String(_, _) => {}
+            Expr::Bool(_, _) | Expr::Integer(_, _) | Expr::F64(_, _) | Expr::String(_, _) => {}
             Expr::Negate(inner, _) | Expr::Not(inner, _) => self.visit_expr(inner, scope),
             Expr::Name(name, _) => self.note_bare(name, scope),
             Expr::Binary { left, right, .. }
@@ -161,6 +161,23 @@ impl Collector {
                 self.visit_expr(cond, scope);
                 self.visit_expr(then_expr, scope);
                 self.visit_expr(else_expr, scope);
+            }
+            Expr::If {
+                cond,
+                then_branch,
+                else_branch,
+                ..
+            } => {
+                self.visit_expr(cond, scope);
+                for branch in [then_branch, else_branch] {
+                    let mut child = scope.clone();
+                    for b in &branch.binds {
+                        self.visit_type_name(&b.ty, &child);
+                        self.visit_expr(&b.value, &child);
+                        child.locals.insert(b.name.clone());
+                    }
+                    self.visit_expr(&branch.tail, &child);
+                }
             }
             Expr::Call {
                 name,

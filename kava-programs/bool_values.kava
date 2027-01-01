@@ -1,0 +1,52 @@
+record Toggle {
+  id: i64,
+  on: bool,
+}
+
+enum Status {
+  Idle,
+  Ready(bool),
+}
+
+function is_even(n: i64): bool {
+  return n % 2 == 0;
+}
+
+function both(a: bool, b: bool): bool {
+  return a and b;
+}
+
+const flags: bool[] = [true, false];
+flags.push(is_even(4));
+flags[1] = not flags[1];
+
+const t1: Toggle = Toggle { id: 1, on: true };
+const t2: Toggle = Toggle { ...t1, on: false };
+const s1: Status = Status.Ready(true);
+const s2: Status = Status.Ready(false);
+
+let keep_going: bool = true;
+let steps: i64 = 0;
+while (keep_going) {
+  steps = steps + 1;
+  if (steps == 3) {
+    keep_going = false;
+  }
+}
+
+expect flags[0] == true;
+expect flags[1] == true;
+expect flags[2] == true;
+ensure t1 != t2 else "toggle records should differ";
+ensure s1 != s2 else "status enums should differ";
+expect both(is_even(2), not is_even(3)) == true;
+
+const msg: string = to_string(t1.on) + "/" + to_string(t2.on);
+print_line(msg);
+print_line(flags[0]);
+print_line(t2.on);
+print_line(match (s1) {
+  Status.Idle => false,
+  Status.Ready(b) => b,
+});
+print_line(steps);

@@ -1,15 +1,16 @@
 use kava_lex::Position;
 use kava_parse as parse;
-use kava_vocab::{BinOp, IntegerType, Relation, ScalarType};
+use kava_vocab::{BinOp, Id, IntegerType, Relation, ScalarType};
 
 use crate::affine::{check_affine_binary, check_affine_negate};
 use crate::builtins::check_builtin_call;
 use crate::env::{
-    expr_pos, f64_op_of, is_print_builtin, ExprBuiltin, ExprEnv, FuncSig, ParamType, StmtBuiltin,
+    ensure_fresh_name, expr_pos, f64_op_of, is_print_builtin, ExprBuiltin, ExprEnv, FuncSig,
+    ParamType, StmtBuiltin,
 };
 use crate::generics::resolve_generic_call;
 pub(crate) use crate::infer::infer_value_type;
-use crate::ir::{ArgExpr, ArrayExpr, BoolExpr, RecordId, ScalarExpr, ValueType};
+use crate::ir::{ArgExpr, ArrayExpr, BoolExpr, MatchBindId, RecordId, ScalarExpr, ValueType};
 use crate::match_expr::{check_match_expr, MatchExprSpec};
 use crate::methods::check_method_call_expr;
 use crate::refusal::Refusal;
@@ -71,6 +72,16 @@ pub(crate) fn check_array_expr(
             then_arr: Box::new(check_array_expr(then_expr, expected_elem, env)?),
             else_arr: Box::new(check_array_expr(else_expr, expected_elem, env)?),
         }),
+        parse::Expr::If {
+            cond,
+            then_branch,
+            else_branch,
+            ..
+        } if then_branch.binds.is_empty() && else_branch.binds.is_empty() => Ok(ArrayExpr::If {
+            cond: check_bool(cond, env, expr_pos(cond))?,
+            then_arr: Box::new(check_array_expr(&then_branch.tail, expected_elem, env)?),
+            else_arr: Box::new(check_array_expr(&else_branch.tail, expected_elem, env)?),
+        }),
         _ => Err(Refusal::ExpectedArray {
             name: "<expr>".to_owned(),
             at: expr_pos(expr),
@@ -130,9 +141,20 @@ pub(crate) fn check_val_ctx(
     in_op: bool,
 ) -> Result<ScalarExpr, Refusal> {
     match expr {
+        parse::Expr::Bool(b, at) => match expected {
+            ValueType::Bool => Ok(ScalarExpr::Bool(Box::new(BoolExpr::Literal(*b)))),
+            ValueType::Scalar(_)
+            | ValueType::Enum(_)
+            | ValueType::Record(_)
+            | ValueType::String => Err(Refusal::TypeMismatch {
+                expected: env.type_name(expected),
+                found: "bool".to_owned(),
+                at: *at,
+            }),
+        },
         parse::Expr::Integer(mag, at) => match expected {
             ValueType::Scalar(ScalarType::F64) => Err(Refusal::IntegerLiteralWhereF64 { at: *at }),
-            ValueType::Enum(_) | ValueType::Record(_) | ValueType::String => {
+            ValueType::Bool | ValueType::Enum(_) | ValueType::Record(_) | ValueType::String => {
                 Err(Refusal::TypeMismatch {
                     expected: env.type_name(expected),
                     found: "integer".to_owned(),
@@ -159,7 +181,7 @@ pub(crate) fn check_val_ctx(
                 bits: lit.bits(),
             }),
             ValueType::Scalar(ScalarType::Int(_)) => Err(Refusal::F64WhereInteger { at: *at }),
-            ValueType::Enum(_) | ValueType::Record(_) | ValueType::String => {
+            ValueType::Bool | ValueType::Enum(_) | ValueType::Record(_) | ValueType::String => {
                 Err(Refusal::TypeMismatch {
                     expected: env.type_name(expected),
                     found: "f64".to_owned(),
@@ -169,7 +191,7 @@ pub(crate) fn check_val_ctx(
         },
         parse::Expr::String(s, at) => match expected {
             ValueType::String => Ok(ScalarExpr::StringLiteral(s.clone())),
-            ValueType::Scalar(_) | ValueType::Enum(_) | ValueType::Record(_) => {
+            ValueType::Scalar(_) | ValueType::Bool | ValueType::Enum(_) | ValueType::Record(_) => {
                 Err(Refusal::TypeMismatch {
                     expected: env.type_name(expected),
                     found: "string".to_owned(),
@@ -178,6 +200,7 @@ pub(crate) fn check_val_ctx(
             }
         },
         parse::Expr::Negate(inner, at) => match expected {
+            ValueType::Bool => Err(Refusal::BoolArithmetic { at: *at }),
             ValueType::Enum(id) => Err(Refusal::EnumArithmetic {
                 enum_name: env.tables.enum_defs.get(id).name.clone(),
                 at: *at,
@@ -261,6 +284,7 @@ pub(crate) fn check_val_ctx(
             right,
             at,
         } => match expected {
+            ValueType::Bool => Err(Refusal::BoolArithmetic { at: *at }),
             ValueType::Enum(id) => Err(Refusal::EnumArithmetic {
                 enum_name: env.tables.enum_defs.get(id).name.clone(),
                 at: *at,
@@ -307,7 +331,16 @@ pub(crate) fn check_val_ctx(
         parse::Expr::Compare { at, .. }
         | parse::Expr::Not(_, at)
         | parse::Expr::And { at, .. }
-        | parse::Expr::Or { at, .. } => Err(Refusal::ExpectedScalar { at: *at }),
+        | parse::Expr::Or { at, .. } => {
+            if expected != ValueType::Bool {
+                return Err(Refusal::TypeMismatch {
+                    expected: env.type_name(expected),
+                    found: "bool".to_owned(),
+                    at: *at,
+                });
+            }
+            Ok(ScalarExpr::Bool(Box::new(check_bool(expr, env, *at)?)))
+        }
         parse::Expr::Ternary {
             cond,
             then_expr,
@@ -318,6 +351,17 @@ pub(crate) fn check_val_ctx(
             cond: check_bool(cond, env, *at)?,
             then_expr: Box::new(check_val_ctx(then_expr, expected, env, in_op)?),
             else_expr: Box::new(check_val_ctx(else_expr, expected, env, in_op)?),
+        }),
+        parse::Expr::If {
+            cond,
+            then_branch,
+            else_branch,
+            ..
+        } => Ok(ScalarExpr::If {
+            ty: expected,
+            cond: check_bool(cond, env, expr_pos(cond))?,
+            then_expr: Box::new(check_expr_block(then_branch, expected, env, in_op)?),
+            else_expr: Box::new(check_expr_block(else_branch, expected, env, in_op)?),
         }),
         parse::Expr::Call {
             name,
@@ -711,6 +755,69 @@ pub(crate) fn check_val_ctx(
     }
 }
 
+fn check_expr_block(
+    block: &parse::ExprBlock,
+    expected: ValueType,
+    env: &mut ExprEnv<'_>,
+    in_op: bool,
+) -> Result<ScalarExpr, Refusal> {
+    if block.binds.is_empty() {
+        return check_val_ctx(&block.tail, expected, env, in_op);
+    }
+    let mut child_binds = env.match_binds.cloned().unwrap_or_default();
+    let mut next_id = env.next_match_bind;
+    let mut checked_binds = Vec::with_capacity(block.binds.len());
+    for bind in &block.binds {
+        let (bty, bval) = {
+            let mut child_env = ExprEnv {
+                funcs: env.funcs,
+                generic_funcs: env.generic_funcs,
+                enums: env.enums,
+                records: env.records,
+                generic_records: env.generic_records,
+                spaces: env.spaces,
+                vars: env.vars,
+                arrays: env.arrays,
+                modules: env.modules,
+                current_module: env.current_module,
+                match_binds: Some(&child_binds),
+                next_match_bind: next_id,
+                allow_lib_public: env.allow_lib_public,
+                tables: env.tables,
+            };
+            ensure_fresh_name(&bind.name, bind.name_at, &child_env, env.allow_lib_public)?;
+            let bty = child_env.resolve_type(&bind.ty)?;
+            let bval = check_val(&bind.value, bty, &mut child_env)?;
+            (bty, bval)
+        };
+        let bind_id = MatchBindId::from_index(next_id);
+        child_binds.insert(bind.name.clone(), (bind_id, bty));
+        checked_binds.push((bind_id, bty, bval));
+        next_id += 1;
+    }
+    let mut child_env = ExprEnv {
+        funcs: env.funcs,
+        generic_funcs: env.generic_funcs,
+        enums: env.enums,
+        records: env.records,
+        generic_records: env.generic_records,
+        spaces: env.spaces,
+        vars: env.vars,
+        arrays: env.arrays,
+        modules: env.modules,
+        current_module: env.current_module,
+        match_binds: Some(&child_binds),
+        next_match_bind: next_id,
+        allow_lib_public: env.allow_lib_public,
+        tables: env.tables,
+    };
+    let tail = check_val_ctx(&block.tail, expected, &mut child_env, in_op)?;
+    Ok(ScalarExpr::Block {
+        binds: checked_binds,
+        tail: Box::new(tail),
+    })
+}
+
 struct RecordLitBody<'a> {
     record_id: RecordId,
     base: Option<&'a parse::Expr>,
@@ -809,6 +916,7 @@ pub(crate) fn check_bool(
     at: Position,
 ) -> Result<BoolExpr, Refusal> {
     match expr {
+        parse::Expr::Bool(b, _) => Ok(BoolExpr::Literal(*b)),
         parse::Expr::Compare {
             rel,
             left,
@@ -817,6 +925,11 @@ pub(crate) fn check_bool(
         } => {
             let (ty, cl, cr) = check_pair(left, right, env)?;
             match ty {
+                ValueType::Bool => {
+                    if !matches!(rel, Relation::Equal | Relation::NotEqual) {
+                        return Err(Refusal::BoolOrderedCompare { at: *cmp_at });
+                    }
+                }
                 ValueType::Enum(id) => {
                     if !matches!(rel, Relation::Equal | Relation::NotEqual) {
                         return Err(Refusal::EnumOrderedCompare {
@@ -860,6 +973,13 @@ pub(crate) fn check_bool(
             Box::new(check_bool(left, env, expr_pos(left))?),
             Box::new(check_bool(right, env, expr_pos(right))?),
         )),
-        _ => Err(Refusal::ExpectedBool { at }),
+        other => match infer_value_type(other, env)? {
+            Some(ValueType::Bool) => Ok(BoolExpr::Value(Box::new(check_val(
+                other,
+                ValueType::Bool,
+                env,
+            )?))),
+            _ => Err(Refusal::ExpectedBool { at }),
+        },
     }
 }

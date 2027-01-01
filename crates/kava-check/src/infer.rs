@@ -1,11 +1,11 @@
 use kava_parse as parse;
-use kava_vocab::{IntegerType, ScalarType};
+use kava_vocab::{Id, IntegerType, ScalarType};
 
 use crate::affine::infer_binary_type;
 use crate::builtins::infer_builtin_call;
-use crate::env::{is_print_builtin, ExprBuiltin, ExprEnv, StmtBuiltin};
+use crate::env::{ensure_fresh_name, is_print_builtin, ExprBuiltin, ExprEnv, StmtBuiltin};
 use crate::generics::resolve_generic_call;
-use crate::ir::ValueType;
+use crate::ir::{MatchBindId, ValueType};
 use crate::match_expr::infer_match_expr_type;
 use crate::methods::infer_method_call_type;
 use crate::refusal::Refusal;
@@ -14,16 +14,69 @@ use crate::resolve::{
     ResolvedVariantCall,
 };
 
+fn infer_expr_block_type(
+    block: &parse::ExprBlock,
+    env: &mut ExprEnv<'_>,
+) -> Result<Option<ValueType>, Refusal> {
+    if block.binds.is_empty() {
+        return infer_value_type(&block.tail, env);
+    }
+    let mut child_binds = env.match_binds.cloned().unwrap_or_default();
+    let mut next_id = env.next_match_bind;
+    for bind in &block.binds {
+        let bty = {
+            let mut child_env = ExprEnv {
+                funcs: env.funcs,
+                generic_funcs: env.generic_funcs,
+                enums: env.enums,
+                records: env.records,
+                generic_records: env.generic_records,
+                spaces: env.spaces,
+                vars: env.vars,
+                arrays: env.arrays,
+                modules: env.modules,
+                current_module: env.current_module,
+                match_binds: Some(&child_binds),
+                next_match_bind: next_id,
+                allow_lib_public: env.allow_lib_public,
+                tables: env.tables,
+            };
+            ensure_fresh_name(&bind.name, bind.name_at, &child_env, env.allow_lib_public)?;
+            child_env.resolve_type(&bind.ty)?
+        };
+        child_binds.insert(bind.name.clone(), (MatchBindId::from_index(next_id), bty));
+        next_id += 1;
+    }
+    let mut child_env = ExprEnv {
+        funcs: env.funcs,
+        generic_funcs: env.generic_funcs,
+        enums: env.enums,
+        records: env.records,
+        generic_records: env.generic_records,
+        spaces: env.spaces,
+        vars: env.vars,
+        arrays: env.arrays,
+        modules: env.modules,
+        current_module: env.current_module,
+        match_binds: Some(&child_binds),
+        next_match_bind: next_id,
+        allow_lib_public: env.allow_lib_public,
+        tables: env.tables,
+    };
+    infer_value_type(&block.tail, &mut child_env)
+}
+
 pub(crate) fn infer_value_type(
     expr: &parse::Expr,
     env: &mut ExprEnv<'_>,
 ) -> Result<Option<ValueType>, Refusal> {
     match expr {
         parse::Expr::Integer(_, _) => Ok(None),
-        parse::Expr::Compare { at, .. }
-        | parse::Expr::Not(_, at)
-        | parse::Expr::And { at, .. }
-        | parse::Expr::Or { at, .. } => Err(Refusal::ExpectedScalar { at: *at }),
+        parse::Expr::Bool(_, _)
+        | parse::Expr::Compare { .. }
+        | parse::Expr::Not(_, _)
+        | parse::Expr::And { .. }
+        | parse::Expr::Or { .. } => Ok(Some(ValueType::Bool)),
         parse::Expr::F64(_, _) => Ok(Some(ValueType::Scalar(ScalarType::F64))),
         parse::Expr::String(_, _) => Ok(Some(ValueType::String)),
         parse::Expr::Negate(inner, at) => {
@@ -54,6 +107,14 @@ pub(crate) fn infer_value_type(
         } => match infer_value_type(then_expr, env)? {
             Some(ty) => Ok(Some(ty)),
             None => infer_value_type(else_expr, env),
+        },
+        parse::Expr::If {
+            then_branch,
+            else_branch,
+            ..
+        } => match infer_expr_block_type(then_branch, env)? {
+            Some(ty) => Ok(Some(ty)),
+            None => infer_expr_block_type(else_branch, env),
         },
         parse::Expr::Call {
             name,

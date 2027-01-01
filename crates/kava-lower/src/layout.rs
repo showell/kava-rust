@@ -108,6 +108,7 @@ fn push_scalar_types(
 ) {
     match ty {
         ValueType::Scalar(s) => out.push(s),
+        ValueType::Bool => out.push(ScalarType::Int(IntegerType::U8)),
         ValueType::String => out.push(ScalarType::Int(IntegerType::U64)),
         ValueType::Record(id) => {
             let idx = id.index();
@@ -152,6 +153,7 @@ pub(crate) fn leaf_scalar_types(
 ) -> Vec<ScalarType> {
     match ty {
         ValueType::Scalar(s) => vec![s],
+        ValueType::Bool => vec![ScalarType::Int(IntegerType::U8)],
         ValueType::String => vec![ScalarType::Int(IntegerType::U64)],
         ValueType::Record(id) => layouts[id.index()].leaves.clone(),
         ValueType::Enum(id) => enum_layouts[id.index()].leaves.clone(),

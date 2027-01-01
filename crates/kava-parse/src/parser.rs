@@ -86,6 +86,13 @@ impl<'a> Parser<'a> {
                 Ok(TypeName::Scalar(ty))
             }
             Some(Token {
+                kind: Kind::BoolType,
+                ..
+            }) => {
+                self.pos += 1;
+                Ok(TypeName::Bool)
+            }
+            Some(Token {
                 kind: Kind::StringType,
                 ..
             }) => {

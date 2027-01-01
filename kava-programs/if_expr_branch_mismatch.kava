@@ -1,0 +1,2 @@
+const x: i64 = if (true) { 1 } else { "no" };
+print_line(x);

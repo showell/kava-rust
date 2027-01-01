@@ -31,6 +31,7 @@ pub(crate) fn value_scalar_counts(
     let mut out = [0usize; 6];
     match ty {
         ValueType::Scalar(s) => out[s.bucket_index()] = 1,
+        ValueType::Bool => out[ScalarType::Int(IntegerType::U8).bucket_index()] = 1,
         ValueType::String => out[ScalarType::Int(IntegerType::U64).bucket_index()] = 1,
         ValueType::Record(id) => out = *record_counts.get(id),
         ValueType::Enum(id) => out = *enum_counts.get(id),

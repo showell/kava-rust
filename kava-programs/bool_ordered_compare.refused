@@ -1,0 +1,1 @@
+kava: refused: bool only supports `==` and `!=` (line 1, column 11)

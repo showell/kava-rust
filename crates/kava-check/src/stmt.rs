@@ -127,6 +127,7 @@ fn require_range_int(val_ty: ValueType, at: Position) -> Result<IntegerType, Ref
     match val_ty {
         ValueType::Scalar(ScalarType::Int(t)) => Ok(t),
         ValueType::Scalar(ScalarType::F64) => Err(Refusal::RangeF64Bounds { at }),
+        ValueType::Bool => Err(Refusal::RangeBoolBounds { at }),
         ValueType::Enum(_) => Err(Refusal::RangeEnumBounds { at }),
         ValueType::String => Err(Refusal::RangeStringBounds { at }),
         ValueType::Record(_) => Err(Refusal::RangeRecordBounds { at }),
@@ -651,6 +652,12 @@ impl CheckCtx<'_> {
                     let (ty, cl, cr) = check_pair(left, right, &mut self.env())?;
                     let print_ty = match ty {
                         ValueType::Scalar(s) => PrintableType::Scalar(s),
+                        ValueType::Bool => {
+                            if !matches!(rel, Relation::Equal | Relation::NotEqual) {
+                                return Err(Refusal::BoolOrderedCompare { at: *at });
+                            }
+                            PrintableType::Bool
+                        }
                         ValueType::Enum(id) => {
                             let def = self.tables.enum_defs.get(id);
                             if def.has_payload() {
@@ -770,6 +777,7 @@ impl CheckCtx<'_> {
                     })?;
                     let print_ty = match ty {
                         ValueType::Scalar(s) => PrintableType::Scalar(s),
+                        ValueType::Bool => PrintableType::Bool,
                         ValueType::String => PrintableType::String,
                         ValueType::Enum(id) => {
                             let def = env.tables.enum_defs.get(id);

@@ -105,7 +105,7 @@ fn validate_type_in_generic(
     env: &ExprEnv<'_>,
 ) -> Result<(), Refusal> {
     match ty {
-        parse::TypeName::Scalar(_) | parse::TypeName::String => Ok(()),
+        parse::TypeName::Scalar(_) | parse::TypeName::Bool | parse::TypeName::String => Ok(()),
         parse::TypeName::Affine {
             space_module,
             space_name,
@@ -435,7 +435,7 @@ pub(crate) fn instantiate_generic_record(
 
 fn type_mentions_space_param(ty: &parse::TypeName, param_idx: &BTreeMap<&str, usize>) -> bool {
     match ty {
-        parse::TypeName::Scalar(_) | parse::TypeName::String => false,
+        parse::TypeName::Scalar(_) | parse::TypeName::Bool | parse::TypeName::String => false,
         parse::TypeName::Affine {
             space_module,
             space_name,
@@ -459,7 +459,7 @@ fn unify_param_type(
         return;
     };
     match param_ty {
-        parse::TypeName::Scalar(_) | parse::TypeName::String => {}
+        parse::TypeName::Scalar(_) | parse::TypeName::Bool | parse::TypeName::String => {}
         parse::TypeName::Affine {
             kind,
             space_module,
@@ -543,6 +543,19 @@ fn infer_array_elem_type(arg: &parse::Expr, env: &ExprEnv<'_>) -> Result<Option<
             return Ok(Some(ty));
         }
         return infer_array_elem_type(else_expr, env);
+    }
+    if let parse::Expr::If {
+        then_branch,
+        else_branch,
+        ..
+    } = arg
+    {
+        if then_branch.binds.is_empty() && else_branch.binds.is_empty() {
+            if let Some(ty) = infer_array_elem_type(&then_branch.tail, env)? {
+                return Ok(Some(ty));
+            }
+            return infer_array_elem_type(&else_branch.tail, env);
+        }
     }
     Ok(None)
 }

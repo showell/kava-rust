@@ -10,7 +10,7 @@ fn is_compound_eq(ty: ValueType, ctx: &LowerCtx<'_, '_>) -> bool {
     match ty {
         ValueType::Record(_) => true,
         ValueType::Enum(id) => ctx.tables.enums[id.index()].has_payload(),
-        ValueType::Scalar(_) | ValueType::String => false,
+        ValueType::Scalar(_) | ValueType::Bool | ValueType::String => false,
     }
 }
 
@@ -62,6 +62,12 @@ fn lower_value_eq_cond(
             left: lvals[0],
             right: rvals[0],
         },
+        ValueType::Bool => Cond::Compare {
+            rel,
+            ty: ScalarType::Int(IntegerType::U8),
+            left: lvals[0],
+            right: rvals[0],
+        },
         ValueType::String => Cond::StringEq {
             equal,
             left: lvals[0],
@@ -94,7 +100,7 @@ fn lower_value_eq_cond(
 
 fn type_contains_payload_enum(ty: ValueType, ctx: &LowerCtx<'_, '_>) -> bool {
     match ty {
-        ValueType::Scalar(_) | ValueType::String => false,
+        ValueType::Scalar(_) | ValueType::Bool | ValueType::String => false,
         ValueType::Enum(id) => ctx.tables.enums[id.index()].has_payload(),
         ValueType::Record(id) => ctx.tables.records[id.index()]
             .fields
@@ -284,6 +290,8 @@ fn ensure_eq_enum_helper(enum_id: EnumId, ctx: &mut LowerCtx<'_, '_>) -> FuncId 
         let mut helper_ctx = LowerCtx {
             tables: ctx.tables,
             strings: ctx.strings,
+            enum_tables: ctx.enum_tables,
+            bool_fmt_idx: ctx.bool_fmt_idx,
             eq_helpers: ctx.eq_helpers,
             frame: VarFrame::Local(&mut local_types),
             values: &mut values,
@@ -317,7 +325,7 @@ fn lower_value_eq_val(
     out: &mut Vec<Stmt>,
 ) -> ValueId {
     match ty {
-        ValueType::Scalar(_) | ValueType::String => {
+        ValueType::Scalar(_) | ValueType::Bool | ValueType::String => {
             let cond = lower_value_eq_cond(ty, equal, lvals, rvals, ctx, out);
             emit_cond_as_u8(cond, ctx, out)
         }
@@ -399,9 +407,19 @@ fn lower_compound_cond(
     lower_value_eq_cond(ty, equal, &lvals, &rvals, ctx, out)
 }
 
-fn lower_bool_val(cond: &BoolExpr, ctx: &mut LowerCtx<'_, '_>, out: &mut Vec<Stmt>) -> ValueId {
+pub(crate) fn lower_bool_val(
+    cond: &BoolExpr,
+    ctx: &mut LowerCtx<'_, '_>,
+    out: &mut Vec<Stmt>,
+) -> ValueId {
     let u8_ty = ScalarType::Int(IntegerType::U8);
     match cond {
+        BoolExpr::Literal(b) => {
+            let val = ctx.values.push(u8_ty);
+            out.push(Stmt::Def(val, Op::ConstBits(u64::from(*b))));
+            val
+        }
+        BoolExpr::Value(expr) => lower_val(expr, ctx, out),
         BoolExpr::Compare {
             rel,
             ty,
@@ -561,6 +579,34 @@ pub(crate) fn lower_cond(
     out: &mut Vec<Stmt>,
 ) -> Cond {
     match cond {
+        BoolExpr::Literal(b) => {
+            let u8_ty = ScalarType::Int(IntegerType::U8);
+            let lhs = ctx.values.push(u8_ty);
+            let rhs = ctx.values.push(u8_ty);
+            out.push(Stmt::Def(lhs, Op::ConstBits(u64::from(*b))));
+            out.push(Stmt::Def(rhs, Op::ConstBits(1)));
+            Cond::Compare {
+                rel: Relation::Equal,
+                ty: u8_ty,
+                left: lhs,
+                right: rhs,
+            }
+        }
+        BoolExpr::Value(expr) => {
+            let val = lower_val(expr, ctx, out);
+            emit_u8_nonzero_cond(val, ctx, out)
+        }
+        BoolExpr::Compare {
+            rel,
+            ty: ValueType::Bool,
+            left,
+            right,
+        } => Cond::Compare {
+            rel: *rel,
+            ty: ScalarType::Int(IntegerType::U8),
+            left: lower_val(left, ctx, out),
+            right: lower_val(right, ctx, out),
+        },
         BoolExpr::Compare {
             rel,
             ty: ValueType::Record(record_id),
@@ -620,6 +666,42 @@ pub(crate) fn lower_cond(
             }
         }
         BoolExpr::Not(inner) => match inner.as_ref() {
+            BoolExpr::Literal(b) => {
+                let u8_ty = ScalarType::Int(IntegerType::U8);
+                let lhs = ctx.values.push(u8_ty);
+                let rhs = ctx.values.push(u8_ty);
+                out.push(Stmt::Def(lhs, Op::ConstBits(u64::from(!*b))));
+                out.push(Stmt::Def(rhs, Op::ConstBits(1)));
+                Cond::Compare {
+                    rel: Relation::Equal,
+                    ty: u8_ty,
+                    left: lhs,
+                    right: rhs,
+                }
+            }
+            BoolExpr::Value(expr) => {
+                let u8_ty = ScalarType::Int(IntegerType::U8);
+                let val = lower_val(expr, ctx, out);
+                let zero = ctx.values.push(u8_ty);
+                out.push(Stmt::Def(zero, Op::ConstBits(0)));
+                Cond::Compare {
+                    rel: Relation::Equal,
+                    ty: u8_ty,
+                    left: val,
+                    right: zero,
+                }
+            }
+            BoolExpr::Compare {
+                rel,
+                ty: ValueType::Bool,
+                left,
+                right,
+            } => Cond::Compare {
+                rel: rel.invert(),
+                ty: ScalarType::Int(IntegerType::U8),
+                left: lower_val(left, ctx, out),
+                right: lower_val(right, ctx, out),
+            },
             BoolExpr::Compare {
                 rel,
                 ty: ValueType::Record(record_id),

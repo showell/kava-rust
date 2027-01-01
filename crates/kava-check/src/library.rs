@@ -28,7 +28,10 @@ fn mangle_private(name: &str) -> String {
 
 fn rewrite_expr_names(expr: &mut parse::Expr, private_names: &BTreeSet<String>) {
     match expr {
-        parse::Expr::Integer(_, _) | parse::Expr::F64(_, _) | parse::Expr::String(_, _) => {}
+        parse::Expr::Bool(_, _)
+        | parse::Expr::Integer(_, _)
+        | parse::Expr::F64(_, _)
+        | parse::Expr::String(_, _) => {}
         parse::Expr::Negate(inner, _) | parse::Expr::Not(inner, _) => {
             rewrite_expr_names(inner, private_names)
         }
@@ -53,6 +56,20 @@ fn rewrite_expr_names(expr: &mut parse::Expr, private_names: &BTreeSet<String>) 
             rewrite_expr_names(cond, private_names);
             rewrite_expr_names(then_expr, private_names);
             rewrite_expr_names(else_expr, private_names);
+        }
+        parse::Expr::If {
+            cond,
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            rewrite_expr_names(cond, private_names);
+            for branch in [then_branch, else_branch] {
+                for b in &mut branch.binds {
+                    rewrite_expr_names(&mut b.value, private_names);
+                }
+                rewrite_expr_names(&mut branch.tail, private_names);
+            }
         }
         parse::Expr::Call { name, args, .. } => {
             if private_names.contains(name) {
@@ -207,7 +224,10 @@ fn rewrite_stmt_names(stmt: &mut parse::Stmt, private_names: &BTreeSet<String>) 
 
 fn collect_expr_refs(expr: &parse::Expr, vars: &mut BTreeSet<String>, calls: &mut BTreeSet<String>) {
     match expr {
-        parse::Expr::Integer(_, _) | parse::Expr::F64(_, _) | parse::Expr::String(_, _) => {}
+        parse::Expr::Bool(_, _)
+        | parse::Expr::Integer(_, _)
+        | parse::Expr::F64(_, _)
+        | parse::Expr::String(_, _) => {}
         parse::Expr::Negate(inner, _) | parse::Expr::Not(inner, _) => {
             collect_expr_refs(inner, vars, calls)
         }
@@ -230,6 +250,20 @@ fn collect_expr_refs(expr: &parse::Expr, vars: &mut BTreeSet<String>, calls: &mu
             collect_expr_refs(cond, vars, calls);
             collect_expr_refs(then_expr, vars, calls);
             collect_expr_refs(else_expr, vars, calls);
+        }
+        parse::Expr::If {
+            cond,
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            collect_expr_refs(cond, vars, calls);
+            for branch in [then_branch, else_branch] {
+                for b in &branch.binds {
+                    collect_expr_refs(&b.value, vars, calls);
+                }
+                collect_expr_refs(&branch.tail, vars, calls);
+            }
         }
         parse::Expr::Call { name, args, .. } => {
             calls.insert(name.clone());

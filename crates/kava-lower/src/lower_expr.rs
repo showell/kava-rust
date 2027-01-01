@@ -1,7 +1,7 @@
 use kava_check::{ArgExpr, ArrayExpr, ScalarExpr, ToStringType};
 use kava_vocab::{F64Op, Id, IntegerType, ScalarType};
 
-use crate::cond::lower_cond;
+use crate::cond::{lower_bool_val, lower_cond};
 use crate::layout::{leaf_scalar_types, EnumLayout, RecordLayout};
 use crate::{
     emit_match_dispatch, ArrayRef, BoundsCheck, LowerArg, LowerCtx, Op, OverflowCheck, Stmt,
@@ -30,6 +30,7 @@ fn pure_var_field_range(
             ))
         }
         ScalarExpr::Literal { .. }
+        | ScalarExpr::Bool(_)
         | ScalarExpr::EnumVariant { .. }
         | ScalarExpr::StringLiteral(_)
         | ScalarExpr::Binary { .. }
@@ -41,6 +42,7 @@ fn pure_var_field_range(
         | ScalarExpr::RoundToU8 { .. }
         | ScalarExpr::Widen { .. }
         | ScalarExpr::If { .. }
+        | ScalarExpr::Block { .. }
         | ScalarExpr::Call { .. }
         | ScalarExpr::ArrayGet { .. }
         | ScalarExpr::ArrayLen { .. }
@@ -93,6 +95,7 @@ fn pure_array_field_range<'a>(
             ))
         }
         ScalarExpr::Literal { .. }
+        | ScalarExpr::Bool(_)
         | ScalarExpr::EnumVariant { .. }
         | ScalarExpr::StringLiteral(_)
         | ScalarExpr::Var { .. }
@@ -105,6 +108,7 @@ fn pure_array_field_range<'a>(
         | ScalarExpr::RoundToU8 { .. }
         | ScalarExpr::Widen { .. }
         | ScalarExpr::If { .. }
+        | ScalarExpr::Block { .. }
         | ScalarExpr::Call { .. }
         | ScalarExpr::ArrayLen { .. }
         | ScalarExpr::StringConcat { .. }
@@ -279,6 +283,7 @@ pub(crate) fn lower_expr(
             out.push(Stmt::Def(id, Op::ConstBits(*bits)));
             vec![id]
         }
+        ScalarExpr::Bool(b) => vec![lower_bool_val(b, ctx, out)],
         ScalarExpr::EnumVariant {
             enum_id,
             tag,
@@ -447,6 +452,7 @@ pub(crate) fn lower_expr(
             let v = lower_val(value, ctx, out);
             let fmt = match *ty {
                 ToStringType::Scalar(s) => ToStringFmt::Scalar(s),
+                ToStringType::Bool => ToStringFmt::Enum(ctx.bool_enum_table()),
                 ToStringType::Enum(id) => {
                     ToStringFmt::Enum(u32::try_from(id.index()).expect("enum id fits u32"))
                 }
@@ -574,6 +580,17 @@ pub(crate) fn lower_expr(
                     })
                     .collect()
             }
+        }
+        ScalarExpr::Block { binds, tail } => {
+            for (id, _, val_expr) in binds {
+                let vals = lower_expr(val_expr, ctx, out);
+                ctx.match_binds.insert(*id, vals);
+            }
+            let res = lower_expr(tail, ctx, out);
+            for (id, _, _) in binds {
+                ctx.match_binds.remove(id);
+            }
+            res
         }
         ScalarExpr::Call { func, ty, args } => {
             let lowered_args = lower_args(args, ctx, out);

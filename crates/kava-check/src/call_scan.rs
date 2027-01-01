@@ -30,6 +30,8 @@ fn collect_arg_callees(arg: &ArgExpr, out: &mut BTreeSet<FuncId>) {
 
 fn collect_bool_callees(cond: &BoolExpr, out: &mut BTreeSet<FuncId>) {
     match cond {
+        BoolExpr::Literal(_) => {}
+        BoolExpr::Value(e) => collect_scalar_callees(e, out),
         BoolExpr::Compare { left, right, .. } => {
             collect_scalar_callees(left, out);
             collect_scalar_callees(right, out);
@@ -49,6 +51,7 @@ fn collect_scalar_callees(expr: &ScalarExpr, out: &mut BTreeSet<FuncId>) {
         | ScalarExpr::Var { .. }
         | ScalarExpr::MatchBind { .. }
         | ScalarExpr::ArrayLen { .. } => {}
+        ScalarExpr::Bool(b) => collect_bool_callees(b, out),
         ScalarExpr::EnumVariant { payload, .. } => {
             for e in payload {
                 collect_scalar_callees(e, out);
@@ -88,6 +91,12 @@ fn collect_scalar_callees(expr: &ScalarExpr, out: &mut BTreeSet<FuncId>) {
             collect_bool_callees(cond, out);
             collect_scalar_callees(then_expr, out);
             collect_scalar_callees(else_expr, out);
+        }
+        ScalarExpr::Block { binds, tail } => {
+            for (_, _, e) in binds {
+                collect_scalar_callees(e, out);
+            }
+            collect_scalar_callees(tail, out);
         }
         ScalarExpr::Call { func, args, .. } => {
             out.insert(*func);

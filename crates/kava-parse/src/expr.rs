@@ -1,7 +1,9 @@
 use kava_lex::{Kind, Position, Punctuation, Token};
-use kava_vocab::{BinOp, Relation};
+use kava_vocab::{BinOp, Relation, MAX_STMT_NESTING};
 
-use crate::ast::{AffineKind, Expr, MatchExprArm, MatchPattern, Refusal, SpaceRef};
+use crate::ast::{
+    AffineKind, Expr, ExprBlock, ExprConstBind, MatchExprArm, MatchPattern, Refusal, SpaceRef,
+};
 use crate::parser::Parser;
 
 impl<'a> Parser<'a> {
@@ -37,6 +39,12 @@ impl<'a> Parser<'a> {
     fn parse_atom(&mut self) -> Result<Expr, Refusal> {
         match self.peek() {
             Some(tok) => match &tok.kind {
+                Kind::BoolLiteral(b) => {
+                    let b = *b;
+                    let at = tok.at;
+                    self.pos += 1;
+                    Ok(Expr::Bool(b, at))
+                }
                 Kind::Integer(n) => {
                     self.pos += 1;
                     Ok(Expr::Integer(*n, tok.at))
@@ -60,6 +68,7 @@ impl<'a> Parser<'a> {
                     Ok(expr)
                 }
                 Kind::Match => self.parse_match_expr(tok.at),
+                Kind::If => self.parse_if_expr(tok.at),
                 Kind::Name(name) => {
                     let name = name.clone();
                     let name_at = tok.at;
@@ -212,6 +221,94 @@ impl<'a> Parser<'a> {
             variant,
             variant_at,
             bindings,
+        })
+    }
+
+    fn parse_expr_block(&mut self) -> Result<ExprBlock, Refusal> {
+        let open_at = self.current_at();
+        self.expect_punct(Punctuation::OpenBrace, "`{`")?;
+        let mut binds = Vec::new();
+        while matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Const,
+                ..
+            })
+        ) {
+            self.pos += 1;
+            let (name, name_at) = self.expect_name("a name after `const`")?;
+            self.expect_punct(Punctuation::Colon, "`:`")?;
+            let ty = self.expect_type_name()?;
+            self.expect_punct(Punctuation::Equals, "`=`")?;
+            let value = self.parse_expr()?;
+            self.expect_punct(Punctuation::Semicolon, "`;`")?;
+            binds.push(ExprConstBind {
+                name,
+                name_at,
+                ty,
+                value,
+            });
+        }
+        if matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::CloseBrace),
+                ..
+            })
+        ) {
+            return Err(Refusal::EmptyBlock {
+                at: self.current_at(),
+            });
+        }
+        let tail = self.parse_expr()?;
+        self.expect_punct(Punctuation::CloseBrace, "`}`")?;
+        Ok(ExprBlock {
+            binds,
+            tail: Box::new(tail),
+            at: open_at,
+        })
+    }
+
+    fn parse_if_expr(&mut self, at: Position) -> Result<Expr, Refusal> {
+        const MAX_EXPR_NESTING: usize = 128;
+        if self.expr_depth >= MAX_EXPR_NESTING || self.stmt_depth >= MAX_STMT_NESTING {
+            return Err(Refusal::TooDeeplyNested { at });
+        }
+        self.expr_depth += 1;
+        self.stmt_depth += 1;
+        let res = self.parse_if_expr_inner(at);
+        self.stmt_depth -= 1;
+        self.expr_depth -= 1;
+        res
+    }
+
+    fn parse_if_expr_inner(&mut self, at: Position) -> Result<Expr, Refusal> {
+        self.pos += 1;
+        self.expect_punct(Punctuation::OpenParen, "`(`")?;
+        let cond = self.parse_expr()?;
+        self.expect_punct(Punctuation::CloseParen, "`)`")?;
+        let then_branch = self.parse_expr_block()?;
+        self.expect_kind(Kind::Else, "`else`")?;
+        let else_branch = if let Some(Token {
+            kind: Kind::If,
+            at: else_if_at,
+        }) = self.peek()
+        {
+            let else_if_at = *else_if_at;
+            let nested = self.parse_if_expr(else_if_at)?;
+            ExprBlock {
+                binds: Vec::new(),
+                tail: Box::new(nested),
+                at: else_if_at,
+            }
+        } else {
+            self.parse_expr_block()?
+        };
+        Ok(Expr::If {
+            cond: Box::new(cond),
+            then_branch,
+            else_branch,
+            at,
         })
     }
 

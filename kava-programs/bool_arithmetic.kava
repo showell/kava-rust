@@ -1,0 +1,2 @@
+const x: bool = true + false;
+print_line(x);

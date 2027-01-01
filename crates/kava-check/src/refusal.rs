@@ -86,7 +86,6 @@ pub enum Refusal {
     LiteralOutOfRange { ty: IntegerType, at: Position },
     TypeMismatch { expected: String, found: String, at: Position },
     ExpectedArray { name: String, at: Position },
-    ExpectedScalar { at: Position },
     ExpectedBool { at: Position },
     ArrayElemMismatch { expected: String, found: String, at: Position },
     F64Remainder { at: Position },
@@ -99,9 +98,12 @@ pub enum Refusal {
     NoConversion { from: String, to: String, at: Position },
     UnsignedNegation { ty: IntegerType, at: Position },
     RangeF64Bounds { at: Position },
+    RangeBoolBounds { at: Position },
     RangeEnumBounds { at: Position },
     RangeStringBounds { at: Position },
     RangeRecordBounds { at: Position },
+    BoolOrderedCompare { at: Position },
+    BoolArithmetic { at: Position },
     EnumOrderedCompare { enum_name: String, at: Position },
     EnumArithmetic { enum_name: String, at: Position },
     StringOrderedCompare { at: Position },
@@ -444,10 +446,6 @@ impl Refusal {
                 "kava: refused: `{name}` is not an array (line {}, column {})\n",
                 at.line, at.column
             ),
-            Refusal::ExpectedScalar { at } => format!(
-                "kava: refused: expected a numeric expression (line {}, column {})\n",
-                at.line, at.column
-            ),
             Refusal::ExpectedBool { at } => format!(
                 "kava: refused: expected a boolean condition (line {}, column {})\n",
                 at.line, at.column
@@ -498,6 +496,10 @@ impl Refusal {
                 "kava: refused: range bounds must be integers, not f64 (line {}, column {})\n",
                 at.line, at.column
             ),
+            Refusal::RangeBoolBounds { at } => format!(
+                "kava: refused: range bounds must be integers, not bool (line {}, column {})\n",
+                at.line, at.column
+            ),
             Refusal::RangeEnumBounds { at } => format!(
                 "kava: refused: range bounds must be integers, not an enum (line {}, column {})\n",
                 at.line, at.column
@@ -508,6 +510,14 @@ impl Refusal {
             ),
             Refusal::RangeRecordBounds { at } => format!(
                 "kava: refused: range bounds must be integers, not a record (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::BoolOrderedCompare { at } => format!(
+                "kava: refused: bool only supports `==` and `!=` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::BoolArithmetic { at } => format!(
+                "kava: refused: arithmetic is not defined for bool (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::EnumOrderedCompare { enum_name, at } => format!(

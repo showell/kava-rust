@@ -6,10 +6,10 @@ mod expr;
 mod parser;
 
 pub use ast::{
-    AffineKind, EnumDef, EnumVariantDef, Expr, FuncDef, ImportDecl, ImportItem, ImportKind,
-    MatchArm, MatchExprArm, MatchPattern, MethodDef, MethodsDef, Param, Program, RecordDef,
-    RecordFieldDef, Refusal, ReturnType, SpaceAxes, SpaceDef, SpaceRef, Stmt, TopItem, TypeName,
-    TypeSpec,
+    AffineKind, EnumDef, EnumVariantDef, Expr, ExprBlock, ExprConstBind, FuncDef, ImportDecl,
+    ImportItem, ImportKind, MatchArm, MatchExprArm, MatchPattern, MethodDef, MethodsDef, Param,
+    Program, RecordDef, RecordFieldDef, Refusal, ReturnType, SpaceAxes, SpaceDef, SpaceRef, Stmt,
+    TopItem, TypeName, TypeSpec,
 };
 use kava_lex::Tokens;
 

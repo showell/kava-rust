@@ -65,9 +65,10 @@ impl StringPool {
     }
 }
 
-fn lower_value_fmt(ty: PrintableType) -> ValueFmt {
+fn lower_value_fmt(ty: PrintableType, ctx: &mut LowerCtx<'_, '_>) -> ValueFmt {
     match ty {
         PrintableType::Scalar(s) => ValueFmt::Scalar(s),
+        PrintableType::Bool => ValueFmt::Enum(ctx.bool_enum_table()),
         PrintableType::Enum(id) => {
             ValueFmt::Enum(u32::try_from(id.index()).expect("enum id fits u32"))
         }
@@ -145,12 +146,27 @@ impl VarFrame<'_> {
 pub(crate) struct LowerCtx<'a, 'b> {
     pub(crate) tables: &'a LowerTables<'a>,
     pub(crate) strings: &'b mut StringPool,
+    pub(crate) enum_tables: &'b mut Vec<Vec<String>>,
+    pub(crate) bool_fmt_idx: &'b mut Option<u32>,
     pub(crate) eq_helpers: &'b mut EqHelpers,
     pub(crate) frame: VarFrame<'b>,
     pub(crate) values: &'b mut PrimaryMap<ValueId, ScalarType>,
     pub(crate) for_step: Option<(Var, IntegerType)>,
     pub(crate) local_array_clears: &'a [(ArrayGlobalId, ScalarType)],
     pub(crate) match_binds: BTreeMap<MatchBindId, Vec<ValueId>>,
+}
+
+impl LowerCtx<'_, '_> {
+    pub(crate) fn bool_enum_table(&mut self) -> u32 {
+        if let Some(idx) = *self.bool_fmt_idx {
+            return idx;
+        }
+        let idx = u32::try_from(self.enum_tables.len()).expect("enum table count fits u32");
+        self.enum_tables
+            .push(vec!["false".to_owned(), "true".to_owned()]);
+        *self.bool_fmt_idx = Some(idx);
+        idx
+    }
 }
 
 fn emit_for_step(idx_var: Var, ty: IntegerType, ctx: &mut LowerCtx<'_, '_>, out: &mut Vec<Stmt>) {
@@ -500,9 +516,10 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
             } => {
                 let l = lower_val(left, ctx, out);
                 let r = lower_val(right, ctx, out);
+                let fmt = lower_value_fmt(*ty, ctx);
                 out.push(Stmt::Expect {
                     rel: *rel,
-                    fmt: lower_value_fmt(*ty),
+                    fmt,
                     left: l,
                     right: r,
                     line: *line,
@@ -567,7 +584,7 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
                 });
             }
             CheckedStmt::Print { ty, value, newline } => {
-                let fmt = lower_value_fmt(*ty);
+                let fmt = lower_value_fmt(*ty, ctx);
                 let lowered_val = lower_val(value, ctx, out);
                 out.push(Stmt::Print {
                     fmt,
@@ -592,7 +609,7 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
 }
 
 pub fn run(program: &CheckedProgram) -> LowerProgram {
-    let enum_tables: Vec<Vec<String>> = program
+    let mut enum_tables: Vec<Vec<String>> = program
         .enums
         .iter()
         .map(|def| {
@@ -602,6 +619,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
                 .collect()
         })
         .collect();
+    let mut bool_fmt_idx: Option<u32> = None;
     let (layouts, enum_layouts) = build_layouts(&program.records, &program.enums);
 
     let mut global_types: Vec<ScalarType> = Vec::new();
@@ -710,6 +728,8 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
             let mut ctx = LowerCtx {
                 tables: &tables,
                 strings: &mut strings,
+                enum_tables: &mut enum_tables,
+                bool_fmt_idx: &mut bool_fmt_idx,
                 eq_helpers: &mut eq_helpers,
                 frame: VarFrame::Local(&mut local_types),
                 values: &mut values,
@@ -764,6 +784,8 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
         let mut ctx = LowerCtx {
             tables: &main_tables,
             strings: &mut strings,
+            enum_tables: &mut enum_tables,
+            bool_fmt_idx: &mut bool_fmt_idx,
             eq_helpers: &mut eq_helpers,
             frame: VarFrame::Global(&mut global_types),
             values: &mut main_values,

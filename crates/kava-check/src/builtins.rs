@@ -91,7 +91,7 @@ pub(crate) fn check_builtin_call(
                         at: expr_pos(&args[0]),
                     });
                 }
-                ValueType::Enum(_) | ValueType::Record(_) | ValueType::String => {
+                ValueType::Bool | ValueType::Enum(_) | ValueType::Record(_) | ValueType::String => {
                     return Err(Refusal::NoConversion {
                         from: env.type_name(arg_ty),
                         to: ScalarType::F64.as_str().to_owned(),
@@ -175,6 +175,7 @@ pub(crate) fn check_builtin_call(
             let from = match from_s {
                 ValueType::Scalar(ScalarType::Int(t)) if can_widen(t, to) => t,
                 ValueType::Scalar(ScalarType::Int(_) | ScalarType::F64)
+                | ValueType::Bool
                 | ValueType::Enum(_)
                 | ValueType::Record(_)
                 | ValueType::String => {
@@ -216,6 +217,7 @@ pub(crate) fn check_builtin_call(
                     });
                 }
                 ValueType::Scalar(s) => ToStringType::Scalar(s),
+                ValueType::Bool => ToStringType::Bool,
                 ValueType::Enum(id) => {
                     let def = env.tables.enum_defs.get(id);
                     if def.has_payload() {

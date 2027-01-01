@@ -89,7 +89,9 @@ mod tests {
         let err = run(&parse::run(&kava_lex::run(bad).unwrap()).unwrap()).unwrap_err();
         assert_eq!(
             err,
-            Refusal::ExpectedScalar {
+            Refusal::TypeMismatch {
+                expected: "i64".to_owned(),
+                found: "bool".to_owned(),
                 at: Position { line: 2, column: 18 }
             }
         );
