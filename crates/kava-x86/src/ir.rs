@@ -3,7 +3,9 @@ use std::collections::BTreeSet;
 use kava_lower::{
     ArrayGlobalId, ArrayRef, BoundsCheck, FuncId, GlobalId, OverflowCheck, ToStringFmt, ValueFmt,
 };
-use kava_vocab::{BinOp, F64Op, Id, IntegerType, PrimaryMap, Relation, Rounding, ScalarType};
+use kava_vocab::{
+    BinOp, F64Op, FailKind, Id, IntegerType, PrimaryMap, Relation, Rounding, ScalarType,
+};
 
 use crate::regs::{FrameLayout, FrameSlot, HoistReg};
 
@@ -536,6 +538,12 @@ pub(crate) enum Term {
     },
     Return(Option<FrameSlot>),
     ReturnMulti(Vec<FrameSlot>),
+    Fail {
+        kind: FailKind,
+        msg: FrameSlot,
+        line: usize,
+        column: usize,
+    },
     Exit,
 }
 
@@ -557,7 +565,7 @@ impl Term {
                 f(*lhs);
                 f(*rhs);
             }
-            Term::Return(Some(s)) => f(*s),
+            Term::Return(Some(s)) | Term::Fail { msg: s, .. } => f(*s),
             Term::ReturnMulti(slots) => {
                 for &s in slots {
                     f(s);
@@ -585,7 +593,7 @@ impl Term {
                 on_slot(lhs);
                 on_slot(rhs);
             }
-            Term::Return(Some(s)) => on_slot(s),
+            Term::Return(Some(s)) | Term::Fail { msg: s, .. } => on_slot(s),
             Term::ReturnMulti(slots) => {
                 for s in slots {
                     on_slot(s);

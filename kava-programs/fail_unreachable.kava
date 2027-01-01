@@ -1,0 +1,5 @@
+function dead(): i64 {
+  fail("boom");
+  return 0;
+}
+print_line(dead());

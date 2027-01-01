@@ -88,6 +88,7 @@ fn detect_for_range_bound(
             | Stmt::IfStmt { .. }
             | Stmt::While { .. }
             | Stmt::Expect { .. }
+            | Stmt::Fail { .. }
             | Stmt::StoreVar(_, _)
             | Stmt::Return(_)
             | Stmt::Break
@@ -186,6 +187,7 @@ fn detect_for_range_bound(
             | Stmt::IfStmt { .. }
             | Stmt::While { .. }
             | Stmt::Expect { .. }
+            | Stmt::Fail { .. }
             | Stmt::StoreVar(_, _)
             | Stmt::Return(_)
             | Stmt::Break
@@ -521,6 +523,7 @@ fn analyze_stmts(
             | Stmt::ArrayPop { .. }
             | Stmt::ArrayClear { .. }
             | Stmt::Expect { .. }
+            | Stmt::Fail { .. }
             | Stmt::Return(_)
             | Stmt::Break
             | Stmt::Continue

@@ -326,6 +326,11 @@ impl ValidateCtx<'_> {
                         self.check_val(*right, ty)?;
                     }
                 },
+                Stmt::Fail { msg, .. } => {
+                    if self.val_ty(*msg) != u64_ty {
+                        return Err(self.err());
+                    }
+                }
                 Stmt::StoreVar(var, val) => {
                     self.check_val(*val, self.var_ty(*var))?;
                 }

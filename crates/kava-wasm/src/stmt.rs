@@ -11,7 +11,7 @@ use kava_vocab::{
 use crate::arith::{compare_opcode, emit_binary, BinaryOp};
 use crate::io::{
     emit_draw_background, emit_draw_circle, emit_draw_fill, emit_draw_frame, emit_draw_line,
-    emit_draw_polygon, emit_draw_stroke, emit_expect, emit_print_value, ExpectArgs,
+    emit_draw_polygon, emit_draw_stroke, emit_expect, emit_fail, emit_print_value, ExpectArgs,
 };
 use crate::leb::{
     call, f64_const, global_get, global_set, i32_const, i32_store, i64_const, leb_u32, local_get,
@@ -857,6 +857,12 @@ fn emit_stmts_with(
                 },
                 ctx,
             ),
+            Stmt::Fail {
+                kind,
+                msg,
+                line,
+                column,
+            } => emit_fail(code, *kind, *msg, *line, *column, ctx),
             Stmt::StoreVar(Var::Global(g), v) => {
                 ctx.index_vars.retain(|_, var| *var != Var::Global(*g));
                 local_get(code, ctx.val_loc(*v));

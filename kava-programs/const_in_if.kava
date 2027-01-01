@@ -1,4 +1,14 @@
 const a: i64 = 1;
+const TEN: i64 = 10;
+const TWENTY: i64 = 20;
 if (a < 2) {
-  const b: i64 = a;
+  const b: i64 = a + TEN;
+  print_line(b);
+} else {
+  const b: i64 = a + TWENTY;
+  print_line(b);
+}
+if (a == 1) {
+  const b: i64 = TWENTY;
+  print_line(b);
 }

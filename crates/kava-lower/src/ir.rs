@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use kava_vocab::{BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType};
+use kava_vocab::{BinOp, F64Op, FailKind, Id, IntegerType, Relation, Rounding, ScalarType};
 
 use crate::{ArrayGlobalId, ArrayRef, FuncId, LoopFacts, ParamSlot, Var};
 
@@ -209,6 +209,12 @@ pub enum Stmt {
         line: usize,
         column: usize,
     },
+    Fail {
+        kind: FailKind,
+        msg: ValueId,
+        line: usize,
+        column: usize,
+    },
     StoreVar(Var, ValueId),
     Return(Vec<ValueId>),
     Break,
@@ -330,6 +336,7 @@ pub fn visit_stmts(stmts: &[Stmt], f: &mut impl FnMut(&Stmt)) {
             | Stmt::ArrayPop { .. }
             | Stmt::ArrayClear { .. }
             | Stmt::Expect { .. }
+            | Stmt::Fail { .. }
             | Stmt::StoreVar(_, _)
             | Stmt::Return(_)
             | Stmt::Break
@@ -372,6 +379,7 @@ pub(crate) fn collect_mutations(
         | Stmt::IfStmt { .. }
         | Stmt::While { .. }
         | Stmt::Expect { .. }
+        | Stmt::Fail { .. }
         | Stmt::Return(_)
         | Stmt::Break
         | Stmt::Continue

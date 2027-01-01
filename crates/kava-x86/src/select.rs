@@ -493,6 +493,21 @@ pub(crate) fn select_stmts(stmts: &[Stmt], ctx: &mut SelectCtx<'_>, scope: Selec
                     column: *column,
                 });
             }
+            Stmt::Fail {
+                kind,
+                msg,
+                line,
+                column,
+            } => {
+                ctx.b.set_term(Term::Fail {
+                    kind: *kind,
+                    msg: layout.value(*msg),
+                    line: *line,
+                    column: *column,
+                });
+                let dead = ctx.b.new_block(scope.fallthrough_term.clone());
+                ctx.b.switch_to(dead);
+            }
             Stmt::StoreVar(Var::Global(g), val) => {
                 ctx.index_vars.retain(|_, var| *var != Var::Global(*g));
                 ctx.b.push(Instr::StoreGlobal {

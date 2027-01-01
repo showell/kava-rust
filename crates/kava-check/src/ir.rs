@@ -182,6 +182,25 @@ impl ToStringType {
     }
 }
 
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Debug)]
+pub struct MatchBindId(u32);
+
+impl Id for MatchBindId {
+    fn from_index(index: usize) -> Self {
+        Self(u32::try_from(index).expect("match bind id fits in u32"))
+    }
+
+    fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
+pub struct MatchExprArm {
+    pub bindings: Vec<MatchBindId>,
+    pub value: ScalarExpr,
+}
+
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum ScalarExpr {
     Literal { ty: ScalarType, bits: u64 },
@@ -192,6 +211,7 @@ pub enum ScalarExpr {
     },
     StringLiteral(String),
     Var { var: Var, ty: ValueType },
+    MatchBind { id: MatchBindId, ty: ValueType },
     Binary {
         op: BinOp,
         ty: IntegerType,
@@ -262,6 +282,13 @@ pub enum ScalarExpr {
         field_index: usize,
         field_ty: ValueType,
     },
+    Match {
+        enum_id: EnumId,
+        ty: ValueType,
+        scrutinee: Box<ScalarExpr>,
+        /// Exhaustive arms indexed by variant tag `0..enums[enum_id].variants.len()`.
+        arms: Vec<MatchExprArm>,
+    },
 }
 
 impl ScalarExpr {
@@ -273,8 +300,10 @@ impl ScalarExpr {
             | ScalarExpr::StringConcat { .. }
             | ScalarExpr::ToString { .. } => ValueType::String,
             ScalarExpr::Var { ty, .. }
+            | ScalarExpr::MatchBind { ty, .. }
             | ScalarExpr::If { ty, .. }
-            | ScalarExpr::Call { ty, .. } => *ty,
+            | ScalarExpr::Call { ty, .. }
+            | ScalarExpr::Match { ty, .. } => *ty,
             ScalarExpr::Binary { ty, .. } | ScalarExpr::Widen { to: ty, .. } => {
                 ValueType::Scalar(ScalarType::Int(*ty))
             }
@@ -384,6 +413,17 @@ pub enum Stmt {
         ty: PrintableType,
         left: ScalarExpr,
         right: ScalarExpr,
+        line: usize,
+        column: usize,
+    },
+    Ensure {
+        cond: BoolExpr,
+        msg: ScalarExpr,
+        line: usize,
+        column: usize,
+    },
+    Fail {
+        msg: ScalarExpr,
         line: usize,
         column: usize,
     },

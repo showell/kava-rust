@@ -399,6 +399,18 @@ impl Scope<'_> {
                     self.check_val(*left, in_scope)?;
                     self.check_val(*right, in_scope)?;
                 }
+                Stmt::Fail { msg, .. } => {
+                    self.check_val(*msg, in_scope)?;
+                    let ty = self.value_types[msg.index()];
+                    if ty != kava_vocab::ScalarType::Int(kava_vocab::IntegerType::U64) {
+                        return Err(format!(
+                            "{}: Fail msg v{} has type {}, expected u64 string handle",
+                            self.ctx,
+                            msg.index(),
+                            ty.as_str()
+                        ));
+                    }
+                }
                 Stmt::StoreVar(var, val) => {
                     self.check_var(*var)?;
                     self.check_val(*val, in_scope)?;
@@ -515,6 +527,7 @@ fn mut_op_info(stmt: &Stmt) -> Option<(MutKind, ArrayRef, Option<BoundsCheck>)> 
         | Stmt::IfStmt { .. }
         | Stmt::While { .. }
         | Stmt::Expect { .. }
+        | Stmt::Fail { .. }
         | Stmt::StoreVar(_, _)
         | Stmt::Return(_)
         | Stmt::Break
@@ -709,6 +722,7 @@ fn check_lockstep_stmts(
             | Stmt::ArrayPop { .. }
             | Stmt::ArrayClear { .. }
             | Stmt::Expect { .. }
+        | Stmt::Fail { .. }
             | Stmt::StoreVar(_, _)
             | Stmt::Return(_)
             | Stmt::Break

@@ -1,0 +1,15 @@
+function checked_sqrt(x: f64): f64 {
+  ensure x >= 0.0 else "negative input: " + to_string(x);
+  return sqrt(x);
+}
+
+function positive_or_fail(x: i64): i64 {
+  if (x > 0) {
+    return x;
+  } else {
+    fail("expected positive, got " + to_string(x));
+  }
+}
+
+print_line(checked_sqrt(9.0));
+print_line(positive_or_fail(1));

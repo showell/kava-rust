@@ -5,7 +5,8 @@ use kava_parse as parse;
 use kava_vocab::{BinOp, F64Op, IntegerType, PrimaryMap, ScalarType};
 
 use crate::ir::{
-    ArrayRef, EnumDef, EnumId, FuncId, GlobalId, LocalId, RecordDef, RecordId, ValueType, Var,
+    ArrayRef, EnumDef, EnumId, FuncId, GlobalId, LocalId, MatchBindId, RecordDef, RecordId,
+    ValueType, Var,
 };
 use crate::refusal::Refusal;
 
@@ -105,9 +106,20 @@ pub(crate) struct ExprEnv<'a> {
     pub(crate) arrays: &'a BTreeMap<String, ArrayInfo>,
     pub(crate) modules: &'a BTreeMap<String, ModuleExports>,
     pub(crate) current_module: Option<&'a str>,
+    pub(crate) match_binds: Option<&'a BTreeMap<String, (MatchBindId, ValueType)>>,
+    pub(crate) next_match_bind: usize,
+    pub(crate) allow_lib_public: bool,
 }
 
 impl<'a> ExprEnv<'a> {
+    pub(crate) fn lookup_var_ty(&self, name: &str) -> Option<ValueType> {
+        if let Some(info) = self.vars.get(name) {
+            return Some(info.ty);
+        }
+        self.match_binds
+            .and_then(|binds| binds.get(name).map(|&(_, ty)| ty))
+    }
+
     pub(crate) fn lookup_module(
         &self,
         name: &str,
@@ -139,7 +151,7 @@ impl<'a> ExprEnv<'a> {
         let exports = match self.modules.get(module) {
             Some(exports) => exports,
             None => {
-                if self.vars.contains_key(module)
+                if self.lookup_var_ty(module).is_some()
                     || self.arrays.contains_key(module)
                     || self.enums.contains_key(module)
                     || self.records.contains_key(module)
@@ -318,7 +330,8 @@ pub(crate) fn expr_pos(expr: &parse::Expr) -> Position {
         | parse::Expr::Index { at, .. }
         | parse::Expr::Field { at, .. }
         | parse::Expr::VariantCall { enum_at: at, .. }
-        | parse::Expr::RecordLit { at, .. } => *at,
+        | parse::Expr::RecordLit { at, .. }
+        | parse::Expr::Match { at, .. } => *at,
     }
 }
 
@@ -369,6 +382,7 @@ pub(crate) enum StmtBuiltin {
     Circle,
     Polygon,
     Frame,
+    Fail,
 }
 
 impl StmtBuiltin {
@@ -381,6 +395,7 @@ impl StmtBuiltin {
             "circle" => Some(StmtBuiltin::Circle),
             "polygon" => Some(StmtBuiltin::Polygon),
             "show_frame" => Some(StmtBuiltin::Frame),
+            "fail" => Some(StmtBuiltin::Fail),
             _ => None,
         }
     }
@@ -403,7 +418,7 @@ pub(crate) fn ensure_fresh_name(
     env: ExprEnv<'_>,
     allow_lib_public: bool,
 ) -> Result<(), Refusal> {
-    if env.vars.contains_key(name)
+    if env.lookup_var_ty(name).is_some()
         || env.arrays.contains_key(name)
         || env.funcs.contains_key(name)
         || env.enums.contains_key(name)

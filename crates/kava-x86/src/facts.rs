@@ -173,7 +173,7 @@ pub(crate) fn successors(term: &Term) -> Vec<BlockId> {
             else_block,
             ..
         } => vec![*then_block, *else_block],
-        Term::Return(_) | Term::ReturnMulti(_) | Term::Exit => Vec::new(),
+        Term::Return(_) | Term::ReturnMulti(_) | Term::Fail { .. } | Term::Exit => Vec::new(),
     }
 }
 

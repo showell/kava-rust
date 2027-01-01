@@ -34,9 +34,9 @@ pub use kava_check::{
 use std::collections::BTreeMap;
 
 use kava_check::{
-    CheckedProgram, EnumDef, EnumId, PrintableType, RecordDef, Stmt as CheckedStmt,
+    CheckedProgram, EnumDef, EnumId, MatchBindId, PrintableType, RecordDef, Stmt as CheckedStmt,
 };
-use kava_vocab::{BinOp, Id, IntegerType, PrimaryMap, Relation, ScalarType};
+use kava_vocab::{BinOp, FailKind, Id, IntegerType, PrimaryMap, Relation, ScalarType};
 
 use crate::cond::lower_cond;
 use crate::layout::{build_layouts, leaf_scalar_types, EnumLayout, RecordLayout};
@@ -146,6 +146,7 @@ pub(crate) struct LowerCtx<'a, 'b> {
     pub(crate) values: &'b mut PrimaryMap<ValueId, ScalarType>,
     pub(crate) for_step: Option<(Var, IntegerType)>,
     pub(crate) local_array_clears: &'a [(ArrayGlobalId, ScalarType)],
+    pub(crate) match_binds: BTreeMap<MatchBindId, Vec<ValueId>>,
 }
 
 fn emit_for_step(idx_var: Var, ty: IntegerType, ctx: &mut LowerCtx<'_, '_>, out: &mut Vec<Stmt>) {
@@ -219,6 +220,35 @@ fn lower_match_tree(
             else_stmts,
         },
     ]
+}
+
+pub(crate) fn emit_match_dispatch(
+    scrut_tag: ValueId,
+    mut lowered_arms: Vec<Vec<Stmt>>,
+    values: &mut PrimaryMap<ValueId, ScalarType>,
+    out: &mut Vec<Stmt>,
+) {
+    let u8_ty = ScalarType::Int(IntegerType::U8);
+    if lowered_arms.len() > 8 {
+        out.extend(lower_match_tree(scrut_tag, 0, lowered_arms, values));
+    } else if let Some(mut cur_else) = lowered_arms.pop() {
+        for (tag, arm_body) in lowered_arms.into_iter().enumerate().rev() {
+            let tag_val = values.push(u8_ty);
+            let check_stmt = Stmt::Def(tag_val, Op::ConstBits(tag as u64));
+            let if_stmt = Stmt::IfStmt {
+                cond: Cond::Compare {
+                    rel: Relation::Equal,
+                    ty: u8_ty,
+                    left: scrut_tag,
+                    right: tag_val,
+                },
+                then_stmts: arm_body,
+                else_stmts: cur_else,
+            };
+            cur_else = vec![check_stmt, if_stmt];
+        }
+        out.extend(cur_else);
+    }
 }
 
 fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut Vec<Stmt>) {
@@ -437,7 +467,6 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
                 let scrut_vals = lower_expr(scrutinee, ctx, out);
                 let scrut_tag = scrut_vals[0];
                 let enum_layout = &ctx.tables.enum_layouts[enum_id.index()];
-                let u8_ty = ScalarType::Int(IntegerType::U8);
                 let mut lowered_arms: Vec<Vec<Stmt>> = Vec::with_capacity(arms.len());
                 for (tag, arm) in arms.iter().enumerate() {
                     let mut body = Vec::new();
@@ -453,26 +482,7 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
                     lower_stmts(&arm.body, ctx, &mut body);
                     lowered_arms.push(body);
                 }
-                if lowered_arms.len() > 8 {
-                    out.extend(lower_match_tree(scrut_tag, 0, lowered_arms, ctx.values));
-                } else if let Some(mut cur_else) = lowered_arms.pop() {
-                    for (tag, arm_body) in lowered_arms.into_iter().enumerate().rev() {
-                        let tag_val = ctx.values.push(u8_ty);
-                        let check_stmt = Stmt::Def(tag_val, Op::ConstBits(tag as u64));
-                        let if_stmt = Stmt::IfStmt {
-                            cond: Cond::Compare {
-                                rel: Relation::Equal,
-                                ty: u8_ty,
-                                left: scrut_tag,
-                                right: tag_val,
-                            },
-                            then_stmts: arm_body,
-                            else_stmts: cur_else,
-                        };
-                        cur_else = vec![check_stmt, if_stmt];
-                    }
-                    out.extend(cur_else);
-                }
+                emit_match_dispatch(scrut_tag, lowered_arms, ctx.values, out);
             }
             CheckedStmt::Expect {
                 rel,
@@ -489,6 +499,36 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
                     fmt: lower_value_fmt(*ty),
                     left: l,
                     right: r,
+                    line: *line,
+                    column: *column,
+                });
+            }
+            CheckedStmt::Ensure {
+                cond,
+                msg,
+                line,
+                column,
+            } => {
+                let lowered_cond = lower_cond(cond, ctx, out);
+                let mut fail_stmts = Vec::new();
+                let m = lower_val(msg, ctx, &mut fail_stmts);
+                fail_stmts.push(Stmt::Fail {
+                    kind: FailKind::Ensure,
+                    msg: m,
+                    line: *line,
+                    column: *column,
+                });
+                out.push(Stmt::IfStmt {
+                    cond: lowered_cond,
+                    then_stmts: Vec::new(),
+                    else_stmts: fail_stmts,
+                });
+            }
+            CheckedStmt::Fail { msg, line, column } => {
+                let m = lower_val(msg, ctx, out);
+                out.push(Stmt::Fail {
+                    kind: FailKind::Fail,
+                    msg: m,
                     line: *line,
                     column: *column,
                 });
@@ -692,12 +732,13 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
                 values: &mut values,
                 for_step: None,
                 local_array_clears: &func_local_clears,
+                match_binds: BTreeMap::new(),
             };
             lower_stmts(&func.body, &mut ctx, &mut body);
         }
         if func.ret_ty.is_none()
             && !func_local_clears.is_empty()
-            && !matches!(body.last(), Some(Stmt::Return(_)))
+            && !matches!(body.last(), Some(Stmt::Return(_) | Stmt::Fail { .. }))
         {
             for &(gid, sty) in &func_local_clears {
                 body.push(Stmt::ArrayClear {
@@ -745,6 +786,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
             values: &mut main_values,
             for_step: None,
             local_array_clears: &[],
+            match_binds: BTreeMap::new(),
         };
         lower_stmts(&program.stmts, &mut ctx, &mut stmts);
     }

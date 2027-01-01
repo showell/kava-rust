@@ -99,6 +99,7 @@ fn collect_escaping_handles_in_stmts(
                 ..
             }
             | Stmt::Expect { .. }
+            | Stmt::Fail { .. }
             | Stmt::Return(_)
             | Stmt::Break
             | Stmt::Continue
@@ -164,6 +165,7 @@ fn analyze_global_arrays(
             | Stmt::ArrayPop { .. }
             | Stmt::ArrayClear { .. }
             | Stmt::Expect { .. }
+            | Stmt::Fail { .. }
             | Stmt::StoreVar(_, _)
             | Stmt::Return(_)
             | Stmt::Break
@@ -265,6 +267,7 @@ fn collect_mutations(stmts: &[Stmt], out: &mut Mutations) {
         | Stmt::IfStmt { .. }
         | Stmt::While { .. }
         | Stmt::Expect { .. }
+        | Stmt::Fail { .. }
         | Stmt::Return(_)
         | Stmt::Break
         | Stmt::Continue
@@ -659,6 +662,17 @@ impl BlockSimplifier<'_> {
                     line,
                     column,
                 }),
+                Stmt::Fail {
+                    kind,
+                    msg,
+                    line,
+                    column,
+                } => out.push(Stmt::Fail {
+                    kind,
+                    msg: resolve(self.aliases, msg),
+                    line,
+                    column,
+                }),
                 Stmt::StoreVar(var, val) => {
                     let resolved = resolve(self.aliases, val);
                     var_vals.insert(var, resolved);
@@ -785,6 +799,7 @@ fn drop_write_only_sets(stmts: &mut Vec<Stmt>, readable: &BTreeSet<ArrayGlobalId
         | Stmt::ArrayPop { .. }
         | Stmt::ArrayClear { .. }
         | Stmt::Expect { .. }
+        | Stmt::Fail { .. }
         | Stmt::StoreVar(_, _)
         | Stmt::Return(_)
         | Stmt::Break

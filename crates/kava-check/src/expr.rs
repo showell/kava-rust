@@ -7,9 +7,10 @@ use crate::env::{
     expr_pos, f64_op_of, is_print_builtin, ExprBuiltin, ExprEnv, FuncSig, ParamType, StmtBuiltin,
 };
 use crate::ir::{ArgExpr, ArrayExpr, BoolExpr, ScalarExpr, ValueType};
+use crate::match_expr::{check_match_expr, infer_match_expr_type, MatchExprSpec};
 use crate::refusal::Refusal;
 use crate::resolve::{
-    resolve_field, resolve_name, resolve_record, resolve_variant_call, ResolvedField,
+    resolve_field, resolve_name, resolve_record, resolve_variant_call, ResolvedField, ResolvedName,
     ResolvedVariantCall,
 };
 
@@ -26,7 +27,7 @@ pub(crate) fn infer_value_type(
         parse::Expr::F64(_, _) => Ok(Some(ValueType::Scalar(ScalarType::F64))),
         parse::Expr::String(_, _) => Ok(Some(ValueType::String)),
         parse::Expr::Negate(inner, _) => infer_value_type(inner, env),
-        parse::Expr::Name(name, at) => Ok(Some(resolve_name(name, *at, env)?.ty)),
+        parse::Expr::Name(name, at) => Ok(Some(resolve_name(name, *at, env)?.ty())),
         parse::Expr::Binary { left, right, .. } => match infer_value_type(left, env)? {
             Some(ty) => Ok(Some(ty)),
             None => infer_value_type(right, env),
@@ -122,6 +123,12 @@ pub(crate) fn infer_value_type(
             let record_id = resolve_record(module.as_ref(), name, *name_at, env)?;
             Ok(Some(ValueType::Record(record_id)))
         }
+        parse::Expr::Match {
+            scrutinee,
+            scrutinee_at,
+            arms,
+            ..
+        } => infer_match_expr_type(scrutinee, *scrutinee_at, arms, env),
     }
 }
 
@@ -230,7 +237,7 @@ pub(crate) fn check_val(
     check_val_ctx(expr, expected, env, false)
 }
 
-fn check_val_ctx(
+pub(crate) fn check_val_ctx(
     expr: &parse::Expr,
     expected: ValueType,
     env: ExprEnv<'_>,
@@ -339,18 +346,22 @@ fn check_val_ctx(
             }
         },
         parse::Expr::Name(name, at) => {
-            let info = resolve_name(name, *at, env)?;
-            if info.ty != expected {
+            let resolved = resolve_name(name, *at, env)?;
+            let ty = resolved.ty();
+            if ty != expected {
                 return Err(Refusal::TypeMismatch {
                     expected: env.type_name(expected),
-                    found: env.type_name(info.ty),
+                    found: env.type_name(ty),
                     at: *at,
                 });
             }
-            Ok(ScalarExpr::Var {
-                var: info.var,
-                ty: info.ty,
-            })
+            match resolved {
+                ResolvedName::Var(info) => Ok(ScalarExpr::Var {
+                    var: info.var,
+                    ty: info.ty,
+                }),
+                ResolvedName::MatchBind { id, ty } => Ok(ScalarExpr::MatchBind { id, ty }),
+            }
         }
         parse::Expr::Binary {
             op,
@@ -703,6 +714,22 @@ fn check_val_ctx(
                 })
             }
         }
+        parse::Expr::Match {
+            scrutinee,
+            scrutinee_at,
+            arms,
+            at,
+        } => check_match_expr(
+            MatchExprSpec {
+                scrutinee,
+                scrutinee_at: *scrutinee_at,
+                arms,
+                at: *at,
+            },
+            expected,
+            env,
+            in_op,
+        ),
     }
 }
 

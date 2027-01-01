@@ -216,6 +216,22 @@ impl CheckCtx<'_> {
                         check_val(&args[0], ValueType::Scalar(ScalarType::F64), self.env())?;
                     Ok(Stmt::Frame { ms })
                 }
+                StmtBuiltin::Fail => {
+                    if args.len() != 1 {
+                        return Err(Refusal::WrongArgumentCount {
+                            name: name.to_owned(),
+                            expected: 1,
+                            found: args.len(),
+                            at: name_at,
+                        });
+                    }
+                    let msg = check_val(&args[0], ValueType::String, self.env())?;
+                    Ok(Stmt::Fail {
+                        msg,
+                        line: name_at.line,
+                        column: name_at.column,
+                    })
+                }
             }
         } else if ExprBuiltin::from_name(name).is_some() {
             Err(Refusal::NonVoidAsStatement {

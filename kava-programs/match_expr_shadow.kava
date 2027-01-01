@@ -1,0 +1,8 @@
+enum Boxed { Val(i64), Empty }
+const x: i64 = 1;
+const b: Boxed = Boxed.Val(x);
+const y: i64 = match (b) {
+  Boxed.Val(x) => x,
+  Boxed.Empty => 0,
+};
+print_line(y);

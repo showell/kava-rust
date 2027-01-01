@@ -5,8 +5,8 @@ mod expr;
 mod parser;
 
 pub use ast::{
-    EnumDef, EnumVariantDef, Expr, FuncDef, ImportDecl, MatchArm, Param, Program, RecordDef,
-    RecordFieldDef, Refusal, ReturnType, Stmt, TopItem, TypeName, TypeSpec,
+    EnumDef, EnumVariantDef, Expr, FuncDef, ImportDecl, MatchArm, MatchExprArm, Param, Program,
+    RecordDef, RecordFieldDef, Refusal, ReturnType, Stmt, TopItem, TypeName, TypeSpec,
 };
 use kava_lex::Tokens;
 
@@ -53,10 +53,7 @@ mod tests {
             parse_src(b"const x: i64 = 1; print_line(x - -x);"),
             Err(Refusal::SubtractNegation { .. })
         ));
-        assert!(matches!(
-            parse_src(b"const x: i64 = 1; if (x < 2) { const y: i64 = 1; print_line(y); }"),
-            Err(Refusal::ConstInIf { .. })
-        ));
+        assert!(parse_src(b"const x: i64 = 1; if (x < 2) { const y: i64 = 1; print_line(y); }").is_ok());
         assert!(matches!(
             parse_src(b"const x: i64 = 1; while (x < 0) { let y: i64 = 1; print_line(y); }"),
             Err(Refusal::LetInBlock { .. })

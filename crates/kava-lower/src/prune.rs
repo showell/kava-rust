@@ -20,6 +20,7 @@ fn collect_calls_into(stmts: &[Stmt], out: &mut Vec<FuncId>) {
         | Stmt::IfStmt { .. }
         | Stmt::While { .. }
         | Stmt::Expect { .. }
+        | Stmt::Fail { .. }
         | Stmt::StoreVar(_, _)
         | Stmt::Return(_)
         | Stmt::Break
@@ -73,6 +74,7 @@ fn remap_func_ids(stmts: &mut [Stmt], remap: &PrimaryMap<FuncId, Option<FuncId>>
             | Stmt::ArrayPop { .. }
             | Stmt::ArrayClear { .. }
             | Stmt::Expect { .. }
+        | Stmt::Fail { .. }
             | Stmt::StoreVar(_, _)
             | Stmt::Return(_)
             | Stmt::Break
@@ -209,6 +211,7 @@ fn rewrite_and_drop_dead_globals(
         | Stmt::ArrayPop { .. }
         | Stmt::ArrayClear { .. }
         | Stmt::Expect { .. }
+        | Stmt::Fail { .. }
         | Stmt::StoreVar(Var::Local(_), _)
         | Stmt::Return(_)
         | Stmt::Break
@@ -329,6 +332,9 @@ fn collect_used_values(stmts: &[Stmt], used: &mut PrimaryMap<ValueId, bool>) {
             *used.get_mut(*left) = true;
             *used.get_mut(*right) = true;
         }
+        Stmt::Fail { msg, .. } => {
+            *used.get_mut(*msg) = true;
+        }
         Stmt::Return(vals) => {
             for &v in vals {
                 *used.get_mut(v) = true;
@@ -415,6 +421,7 @@ fn drop_dead_pure_defs(stmts: &mut Vec<Stmt>, used: &PrimaryMap<ValueId, bool>) 
         | Stmt::ArrayPop { .. }
         | Stmt::ArrayClear { .. }
         | Stmt::Expect { .. }
+        | Stmt::Fail { .. }
         | Stmt::StoreVar(_, _)
         | Stmt::Return(_)
         | Stmt::Break
@@ -449,6 +456,7 @@ fn collect_defined_values(stmts: &[Stmt], live: &mut PrimaryMap<ValueId, bool>) 
         | Stmt::IfStmt { .. }
         | Stmt::While { .. }
         | Stmt::Expect { .. }
+        | Stmt::Fail { .. }
         | Stmt::StoreVar(_, _)
         | Stmt::Return(_)
         | Stmt::Break
@@ -567,6 +575,7 @@ fn remap_value_ids(stmts: &mut [Stmt], remap: &PrimaryMap<ValueId, Option<ValueI
                 map_val(left, remap);
                 map_val(right, remap);
             }
+            Stmt::Fail { msg, .. } => map_val(msg, remap),
             Stmt::Return(vals) => {
                 for v in vals {
                     map_val(v, remap);

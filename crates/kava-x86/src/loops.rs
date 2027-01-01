@@ -169,6 +169,7 @@ fn patch_branch_else(b: &mut CfgBuilder, block: BlockId, mut branch: Term, after
         | Term::BranchArrayLenGeImm { .. }
         | Term::Return(_)
         | Term::ReturnMulti(_)
+        | Term::Fail { .. }
         | Term::Exit => {}
     }
     b.set_block_term(block, branch);

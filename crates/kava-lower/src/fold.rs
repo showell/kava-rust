@@ -61,6 +61,7 @@ fn rewrite_const_loads(stmts: &mut [Stmt], consts: &BTreeMap<GlobalId, ConstVal>
             | Stmt::ArrayPop { .. }
             | Stmt::ArrayClear { .. }
             | Stmt::Expect { .. }
+            | Stmt::Fail { .. }
             | Stmt::StoreVar(_, _)
             | Stmt::Return(_)
             | Stmt::Break
@@ -105,6 +106,7 @@ fn collect_func_read_globals(program: &LowerProgram) -> PrimaryMap<FuncId, BTree
             | Stmt::IfStmt { .. }
             | Stmt::While { .. }
             | Stmt::Expect { .. }
+            | Stmt::Fail { .. }
             | Stmt::StoreVar(_, _)
             | Stmt::Return(_)
             | Stmt::Break
@@ -217,6 +219,7 @@ pub(crate) fn fold_const_globals(program: &mut LowerProgram) -> bool {
                         | Stmt::IfStmt { .. }
                         | Stmt::While { .. }
                         | Stmt::Expect { .. }
+                        | Stmt::Fail { .. }
                         | Stmt::StoreVar(_, _)
                         | Stmt::Return(_)
                         | Stmt::Break
@@ -249,6 +252,7 @@ pub(crate) fn fold_const_globals(program: &mut LowerProgram) -> bool {
             | Stmt::ArrayPop { .. }
             | Stmt::ArrayClear { .. }
             | Stmt::Expect { .. }
+            | Stmt::Fail { .. }
             | Stmt::StoreVar(Var::Local(_), _)
             | Stmt::Return(_)
             | Stmt::Break
@@ -463,7 +467,10 @@ fn const_val_op(cv: ConstVal) -> Op {
 }
 
 fn is_block_terminator(stmt: &Stmt) -> bool {
-    matches!(stmt, Stmt::Return(_) | Stmt::Break | Stmt::Continue)
+    matches!(
+        stmt,
+        Stmt::Return(_) | Stmt::Fail { .. } | Stmt::Break | Stmt::Continue
+    )
 }
 
 fn fold_const_ops_block(
@@ -626,7 +633,7 @@ fn fold_const_ops_block(
                 changed |= fold_const_ops_block(body, &mut loop_defs, &mut loop_vars);
                 out.push(stmt);
             }
-            Stmt::Return(_) | Stmt::Break | Stmt::Continue => {
+            Stmt::Return(_) | Stmt::Fail { .. } | Stmt::Break | Stmt::Continue => {
                 terminated = true;
                 out.push(stmt);
             }

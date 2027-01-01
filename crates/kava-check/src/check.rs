@@ -53,7 +53,10 @@ fn bool_expr_calls_func(target: FuncId, cond: &BoolExpr) -> bool {
 
 fn scalar_expr_calls_func(target: FuncId, expr: &ScalarExpr) -> bool {
     match expr {
-        ScalarExpr::Literal { .. } | ScalarExpr::StringLiteral(_) | ScalarExpr::Var { .. }
+        ScalarExpr::Literal { .. }
+        | ScalarExpr::StringLiteral(_)
+        | ScalarExpr::Var { .. }
+        | ScalarExpr::MatchBind { .. }
         | ScalarExpr::ArrayLen { .. } => false,
         ScalarExpr::EnumVariant { payload, .. } => {
             payload.iter().any(|e| scalar_expr_calls_func(target, e))
@@ -93,6 +96,12 @@ fn scalar_expr_calls_func(target: FuncId, expr: &ScalarExpr) -> bool {
                 || updates
                     .iter()
                     .any(|(_, e)| scalar_expr_calls_func(target, e))
+        }
+        ScalarExpr::Match {
+            scrutinee, arms, ..
+        } => {
+            scalar_expr_calls_func(target, scrutinee)
+                || arms.iter().any(|a| scalar_expr_calls_func(target, &a.value))
         }
     }
 }
@@ -143,6 +152,10 @@ fn stmts_call_func(target: FuncId, stmts: &[Stmt]) -> bool {
         Stmt::Expect { left, right, .. } => {
             scalar_expr_calls_func(target, left) || scalar_expr_calls_func(target, right)
         }
+        Stmt::Ensure { cond, msg, .. } => {
+            bool_expr_calls_func(target, cond) || scalar_expr_calls_func(target, msg)
+        }
+        Stmt::Fail { msg, .. } => scalar_expr_calls_func(target, msg),
         Stmt::Return(expr) => expr
             .as_ref()
             .is_some_and(|e| scalar_expr_calls_func(target, e)),
@@ -280,6 +293,9 @@ pub(crate) fn check_unit(
                     arrays: &global_arrays,
                     modules: base.modules,
                     current_module: base.current_module,
+                    match_binds: None,
+                    next_match_bind: 0,
+                    allow_lib_public: is_lib,
                 };
                 ensure_fresh_name(&e.name, e.name_at, env, is_lib)?;
                 if e.variants.len() > 256 {
@@ -374,6 +390,9 @@ pub(crate) fn check_unit(
                     arrays: &global_arrays,
                     modules: base.modules,
                     current_module: base.current_module,
+                    match_binds: None,
+                    next_match_bind: 0,
+                    allow_lib_public: is_lib,
                 };
                 ensure_fresh_name(&r.name, r.name_at, resolve_env, is_lib)?;
                 let mut seen = BTreeSet::new();
@@ -476,6 +495,9 @@ pub(crate) fn check_unit(
                     arrays: &global_arrays,
                     modules: base.modules,
                     current_module: base.current_module,
+                    match_binds: None,
+                    next_match_bind: 0,
+                    allow_lib_public: is_lib,
                 };
                 ensure_fresh_name(&f.name, f.name_at, resolve_env, is_lib)?;
                 let ret_ty = match &f.ret_ty {
@@ -527,6 +549,9 @@ pub(crate) fn check_unit(
                         arrays: &func_arrays,
                         modules: base.modules,
                         current_module: base.current_module,
+                        match_binds: None,
+                        next_match_bind: 0,
+                        allow_lib_public: is_lib,
                     };
                     ensure_fresh_name(&p.name, p.at, param_env, is_lib)?;
                     match param_ty {

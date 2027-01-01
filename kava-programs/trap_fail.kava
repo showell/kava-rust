@@ -1,0 +1,3 @@
+const FORTY_TWO: i64 = 42;
+print_line("before_fail");
+fail("dynamic " + to_string(FORTY_TWO));

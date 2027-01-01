@@ -5,7 +5,7 @@ use kava_lower::{
     LowerProgram, Op, ParamSlot, Stmt, ToStringFmt, ValueFmt, ValueId, Var,
 };
 use kava_vocab::{
-    BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType, MAX_STMT_NESTING,
+    BinOp, F64Op, FailKind, Id, IntegerType, Relation, Rounding, ScalarType, MAX_STMT_NESTING,
 };
 
 use crate::codec::{
@@ -17,9 +17,9 @@ use crate::codec::{
     TAG_OP_TO_STRING, TAG_STMT_ARRAY_CLEAR, TAG_STMT_ARRAY_POP, TAG_STMT_ARRAY_PUSH,
     TAG_STMT_ARRAY_SET, TAG_STMT_BACKGROUND, TAG_STMT_BREAK, TAG_STMT_CALL_MULTI,
     TAG_STMT_CALL_VOID, TAG_STMT_CIRCLE, TAG_STMT_CONTINUE, TAG_STMT_DEF, TAG_STMT_EXPECT,
-    TAG_STMT_FILL, TAG_STMT_FRAME, TAG_STMT_IF_ELSE, TAG_STMT_IF_STMT, TAG_STMT_INIT_ARRAY,
-    TAG_STMT_LINE, TAG_STMT_POLYGON, TAG_STMT_PRINT, TAG_STMT_RETURN, TAG_STMT_STORE_VAR,
-    TAG_STMT_STROKE, TAG_STMT_WHILE, TAG_VAR_GLOBAL, TAG_VAR_LOCAL, VERSION,
+    TAG_STMT_FAIL, TAG_STMT_FILL, TAG_STMT_FRAME, TAG_STMT_IF_ELSE, TAG_STMT_IF_STMT,
+    TAG_STMT_INIT_ARRAY, TAG_STMT_LINE, TAG_STMT_POLYGON, TAG_STMT_PRINT, TAG_STMT_RETURN,
+    TAG_STMT_STORE_VAR, TAG_STMT_STROKE, TAG_STMT_WHILE, TAG_VAR_GLOBAL, TAG_VAR_LOCAL, VERSION,
 };
 use crate::validate::validate_program;
 
@@ -334,6 +334,12 @@ impl<'a> Reader<'a> {
                     column: self.u32()? as usize,
                     left: self.read_val(c)?,
                     right: self.read_val(c)?,
+                },
+                TAG_STMT_FAIL => Stmt::Fail {
+                    kind: self.read_tag(FailKind::from_tag)?,
+                    line: self.u32()? as usize,
+                    column: self.u32()? as usize,
+                    msg: self.read_val(c)?,
                 },
                 TAG_STMT_STORE_VAR => Stmt::StoreVar(self.read_var(c)?, self.read_val(c)?),
                 TAG_STMT_RETURN => {

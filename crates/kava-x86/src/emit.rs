@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use kava_lower::ValueFmt;
-use kava_vocab::{Id, IntegerType, PrimaryMap, ScalarType};
+use kava_vocab::{Id, IntegerType, PrimaryMap, ScalarType, FAILURE_STATUS};
 
 use crate::arith::{emit_branch_if_false, emit_load_rax, emit_load_rcx, CmpSpec};
 use crate::arrays;
@@ -334,6 +334,32 @@ pub(crate) fn emit_blocks(
                 buf.pop_r(Gpr::Rbp);
                 buf.emit_bytes(&[0x49, 0xff, 0xcf]); // dec r15
                 buf.emit_bytes(&[0xc3]); // ret
+            }
+            Term::Fail {
+                kind,
+                msg,
+                line,
+                column,
+            } => {
+                if st.rax_if_holds(*msg).is_none() {
+                    emit_load_rax(buf, *msg, alloc);
+                }
+                buf.push_r(Gpr::Rax);
+                let prefix = kind.prefix(*line, *column);
+                emit_write_literal(
+                    buf,
+                    2,
+                    prefix.as_bytes(),
+                    ctx.write_bytes,
+                    &mut ctx.data_blobs,
+                );
+                buf.pop_r(Gpr::Rax);
+                emit_print_rax(buf, ValueFmt::String, 2, true, ctx);
+                buf.emit_bytes(&[0xb8]);
+                buf.emit_u32(60);
+                buf.emit_bytes(&[0xbf]);
+                buf.emit_u32(u32::try_from(FAILURE_STATUS).expect("status fits u32"));
+                buf.emit_bytes(&[0x0f, 0x05]);
             }
             Term::Exit => {
                 buf.call(ctx.flush_stdout);

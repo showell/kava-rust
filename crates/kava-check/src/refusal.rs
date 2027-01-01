@@ -4,6 +4,7 @@ use kava_vocab::IntegerType;
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum ExitKind {
     Return,
+    Fail,
     Break,
     Continue,
     Branch,
@@ -13,6 +14,7 @@ impl ExitKind {
     fn phrase(self) -> &'static str {
         match self {
             ExitKind::Return => "after return",
+            ExitKind::Fail => "after fail",
             ExitKind::Break => "after break",
             ExitKind::Continue => "after continue",
             ExitKind::Branch => "after terminating branch",

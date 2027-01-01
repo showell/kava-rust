@@ -1,0 +1,4 @@
+const x: f64 = -2.5;
+print_line("before_ensure");
+ensure x >= 0.0 else "bad x=" + to_string(x);
+print_line("after_ensure");

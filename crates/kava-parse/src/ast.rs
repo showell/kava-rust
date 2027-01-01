@@ -102,6 +102,23 @@ pub enum Expr {
         fields: Vec<(String, Position, Expr)>,
         at: Position,
     },
+    Match {
+        scrutinee: Box<Expr>,
+        scrutinee_at: Position,
+        arms: Vec<MatchExprArm>,
+        at: Position,
+    },
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
+pub struct MatchExprArm {
+    pub module: Option<(String, Position)>,
+    pub enum_name: String,
+    pub enum_at: Position,
+    pub variant: String,
+    pub variant_at: Position,
+    pub bindings: Vec<(String, Position)>,
+    pub value: Expr,
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -238,6 +255,12 @@ pub enum Stmt {
         right: Expr,
         at: Position,
     },
+    Ensure {
+        cond: Expr,
+        cond_at: Position,
+        msg: Expr,
+        at: Position,
+    },
     Return {
         value: Option<Expr>,
         at: Position,
@@ -278,7 +301,6 @@ pub struct Program {
 pub enum Refusal {
     Expected { expected: &'static str, at: Position },
     EmptyBlock { at: Position },
-    ConstInIf { at: Position },
     LetInBlock { at: Position },
     LetInMatch { at: Position },
     DoubleNegation { at: Position },
@@ -304,10 +326,6 @@ impl Refusal {
             ),
             Refusal::EmptyBlock { at } => format!(
                 "kava: refused: empty block is not allowed (line {}, column {})\n",
-                at.line, at.column
-            ),
-            Refusal::ConstInIf { at } => format!(
-                "kava: refused: `const` is not allowed inside `if` (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::LetInBlock { at } => format!(

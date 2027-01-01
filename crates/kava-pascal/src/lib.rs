@@ -512,6 +512,22 @@ fn emit_stmts(
                 writeln!(out, "{inner}Diagnostic_end({FAILURE_STATUS});").expect("write");
                 writeln!(out, "{indent}end;").expect("write");
             }
+            Stmt::Fail {
+                kind,
+                msg,
+                line,
+                column,
+            } => {
+                writeln!(
+                    out,
+                    "{indent}Diagnostic_text({});",
+                    pascal_string(&kind.prefix(*line, *column))
+                )
+                .expect("write");
+                writeln!(out, "{indent}Diagnostic_string({});", temp_name(*msg)).expect("write");
+                writeln!(out, "{indent}Diagnostic_text(#10);").expect("write");
+                writeln!(out, "{indent}Diagnostic_end({FAILURE_STATUS});").expect("write");
+            }
             Stmt::Return(vals) => {
                 if vals.len() >= 2 {
                     for (i, v) in vals.iter().enumerate() {

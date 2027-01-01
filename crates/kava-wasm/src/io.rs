@@ -1,5 +1,5 @@
 use kava_lower::{ArrayRef, ValueFmt, ValueId};
-use kava_vocab::{expect_prefix, Relation, ScalarType, FAILURE_STATUS};
+use kava_vocab::{expect_prefix, FailKind, Relation, ScalarType, FAILURE_STATUS};
 
 use crate::arith::compare_opcode;
 use crate::leb::{call, i32_const, i64_const, local_get, VOID};
@@ -108,6 +108,32 @@ pub(crate) fn emit_expect(code: &mut Vec<u8>, args: ExpectArgs, ctx: &mut EmitCt
     call(code, FN_PROC_EXIT);
     code.push(0x00);
     code.push(0x0b);
+}
+
+pub(crate) fn emit_fail(
+    code: &mut Vec<u8>,
+    kind: FailKind,
+    msg: ValueId,
+    line: usize,
+    column: usize,
+    ctx: &mut EmitCtx<'_>,
+) {
+    let prefix = kind.prefix(line, column);
+    let (paddr, plen) = ctx.data.push(prefix.as_bytes());
+    i32_const(code, paddr);
+    i32_const(code, plen);
+    i32_const(code, 2);
+    call(code, FN_WRITE_BYTES);
+    local_get(code, ctx.val_loc(msg));
+    i32_const(code, 2);
+    i32_const(code, 1);
+    call(code, FN_PRINT_STR);
+    i32_const(
+        code,
+        u32::try_from(FAILURE_STATUS).expect("status fits u32"),
+    );
+    call(code, FN_PROC_EXIT);
+    code.push(0x00);
 }
 
 pub(crate) fn emit_draw_line(code: &mut Vec<u8>, coords: [ValueId; 4], ctx: &EmitCtx<'_>) {

@@ -42,6 +42,7 @@ fn is_straight_line_leaf(stmts: &[Stmt]) -> bool {
         | Stmt::IfElse { .. }
         | Stmt::IfStmt { .. }
         | Stmt::Expect { .. }
+        | Stmt::Fail { .. }
         | Stmt::StoreVar(_, _)
         | Stmt::Return(_)
         | Stmt::Break
@@ -80,6 +81,7 @@ pub(crate) fn stmt_nesting_depth(stmts: &[Stmt]) -> usize {
             | Stmt::ArrayPop { .. }
             | Stmt::ArrayClear { .. }
             | Stmt::Expect { .. }
+        | Stmt::Fail { .. }
             | Stmt::StoreVar(_, _)
             | Stmt::Return(_)
             | Stmt::Break
@@ -161,6 +163,7 @@ pub(crate) fn inlined_branch_return_depth(stmts: &[Stmt]) -> usize {
             | Stmt::ArrayPop { .. }
             | Stmt::ArrayClear { .. }
             | Stmt::Expect { .. }
+        | Stmt::Fail { .. }
             | Stmt::StoreVar(_, _)
             | Stmt::Break
             | Stmt::Continue
@@ -196,6 +199,7 @@ fn collect_calls(stmts: &[Stmt], out: &mut BTreeSet<FuncId>) {
         | Stmt::IfStmt { .. }
         | Stmt::While { .. }
         | Stmt::Expect { .. }
+        | Stmt::Fail { .. }
         | Stmt::StoreVar(_, _)
         | Stmt::Return(_)
         | Stmt::Break
@@ -215,7 +219,7 @@ fn collect_calls(stmts: &[Stmt], out: &mut BTreeSet<FuncId>) {
 fn always_returns_in_block(stmts: &[Stmt]) -> bool {
     for s in stmts {
         match s {
-            Stmt::Return(_) => return true,
+            Stmt::Return(_) | Stmt::Fail { .. } => return true,
             Stmt::IfStmt {
                 then_stmts,
                 else_stmts,
@@ -316,6 +320,7 @@ pub(crate) fn can_inline_branch_returns(stmts: &[Stmt], expected_ret_len: usize)
             | Stmt::ArrayPop { .. }
             | Stmt::ArrayClear { .. }
             | Stmt::Expect { .. }
+        | Stmt::Fail { .. }
             | Stmt::StoreVar(_, _)
             | Stmt::Break
             | Stmt::Continue
@@ -772,7 +777,8 @@ pub(crate) fn inline_small_funcs(program: &mut LowerProgram) {
             | Stmt::Fill { .. }
             | Stmt::Circle { .. }
             | Stmt::Polygon { .. }
-            | Stmt::Frame { .. } => {}
+            | Stmt::Frame { .. }
+            | Stmt::Fail { .. } => {}
         });
     };
     for func in &program.funcs {

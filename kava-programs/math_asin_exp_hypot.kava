@@ -1,0 +1,59 @@
+// Tests asin, exp, and hypot across normal, boundary, overflow/underflow, and special values.
+const EPS: f64 = 0.000000000001;
+const INF: f64 = 1.0 / 0.0;
+const NAN: f64 = 0.0 / 0.0;
+
+// asin
+expect asin(0.0) == 0.0;
+expect 1.0 / asin(-0.0) < 0.0;
+expect abs(asin(0.5) - PI / 6.0) < EPS;
+expect abs(asin(-0.5) + PI / 6.0) < EPS;
+expect abs(asin(0.8660254037844386) - PI / 3.0) < EPS;
+expect abs(asin(0.98) - 1.3704614844717768) < EPS;
+expect abs(asin(-0.98) + 1.3704614844717768) < EPS;
+expect abs(asin(1.0) - PI / 2.0) < EPS;
+expect abs(asin(-1.0) + PI / 2.0) < EPS;
+const asin_oob: f64 = asin(1.5);
+expect asin_oob != asin_oob;
+const asin_nan: f64 = asin(NAN);
+expect asin_nan != asin_nan;
+
+// exp
+expect exp(0.0) == 1.0;
+expect exp(-0.0) == 1.0;
+expect abs(exp(1.0) - 2.718281828459045) < EPS;
+expect abs(exp(-1.0) - 0.36787944117144233) < EPS;
+expect abs(exp(10.0) - 22026.465794806718) < 0.000000001;
+expect abs(exp(-10.0) - 0.000045399929762484854) < EPS;
+expect exp(709.0) > 100000000000000000000.0;
+expect exp(709.0) < INF;
+expect exp(710.0) == INF;
+expect exp(INF) == INF;
+expect exp(-INF) == 0.0;
+expect exp(-746.0) == 0.0;
+expect exp(-744.9) > 0.0;
+expect exp(-740.0) > 0.0;
+const exp_nan: f64 = exp(NAN);
+expect exp_nan != exp_nan;
+
+// hypot
+expect hypot(0.0, 0.0) == 0.0;
+expect hypot(-0.0, 0.0) == 0.0;
+expect hypot(3.0, 4.0) == 5.0;
+expect hypot(-3.0, -4.0) == 5.0;
+expect abs(hypot(1.0, 1.0) - sqrt(2.0)) < EPS;
+expect hypot(INF, NAN) == INF;
+expect hypot(NAN, -INF) == INF;
+const big_v: f64 = exp(709.0);
+const h_big: f64 = hypot(big_v, big_v);
+expect h_big > big_v;
+expect h_big < INF;
+const tiny_v: f64 = exp(-735.0);
+const h_tiny: f64 = hypot(tiny_v, tiny_v);
+expect h_tiny > tiny_v;
+const h_nan: f64 = hypot(1.0, NAN);
+expect h_nan != h_nan;
+
+print_line(asin(0.5));
+print_line(exp(1.0));
+print_line(hypot(3.0, 4.0));

@@ -1,7 +1,7 @@
 use kava_lex::{Kind, Position, Punctuation, Token};
 use kava_vocab::{BinOp, Relation};
 
-use crate::ast::{Expr, Refusal};
+use crate::ast::{Expr, MatchExprArm, Refusal};
 use crate::parser::Parser;
 
 impl<'a> Parser<'a> {
@@ -59,6 +59,7 @@ impl<'a> Parser<'a> {
                     self.expect_punct(Punctuation::CloseParen, "`)`")?;
                     Ok(expr)
                 }
+                Kind::Match => self.parse_match_expr(tok.at),
                 Kind::Name(name) => {
                     let name = name.clone();
                     let name_at = tok.at;
@@ -111,6 +112,127 @@ impl<'a> Parser<'a> {
                 at: self.end_at,
             }),
         }
+    }
+
+    pub(crate) fn parse_match_arm_head(
+        &mut self,
+    ) -> Result<
+        (
+            Option<(String, Position)>,
+            String,
+            Position,
+            String,
+            Position,
+            Vec<(String, Position)>,
+        ),
+        Refusal,
+    > {
+        let (first, first_at) = self.expect_name("an enum name")?;
+        self.expect_punct(Punctuation::Dot, "`.`")?;
+        let (second, second_at) = self.expect_name("a variant name")?;
+        let (module, enum_name, enum_at, variant, variant_at) = if matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::Dot),
+                ..
+            })
+        ) {
+            self.pos += 1;
+            let (vname, vat) = self.expect_name("a variant name")?;
+            (Some((first, first_at)), second, second_at, vname, vat)
+        } else {
+            (None, first, first_at, second, second_at)
+        };
+        let mut bindings = Vec::new();
+        if matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::OpenParen),
+                ..
+            })
+        ) {
+            self.pos += 1;
+            if matches!(
+                self.peek(),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::CloseParen),
+                    ..
+                })
+            ) {
+                return Err(Refusal::EmptyVariantPayload {
+                    at: self.current_at(),
+                });
+            }
+            loop {
+                bindings.push(self.expect_name("a binding name")?);
+                if matches!(
+                    self.peek(),
+                    Some(Token {
+                        kind: Kind::Punctuation(Punctuation::Comma),
+                        ..
+                    })
+                ) {
+                    self.pos += 1;
+                } else {
+                    break;
+                }
+            }
+            self.expect_punct(Punctuation::CloseParen, "`)`")?;
+        }
+        self.expect_punct(Punctuation::FatArrow, "`=>`")?;
+        Ok((module, enum_name, enum_at, variant, variant_at, bindings))
+    }
+
+    fn parse_match_expr(&mut self, at: Position) -> Result<Expr, Refusal> {
+        self.pos += 1;
+        self.expect_punct(Punctuation::OpenParen, "`(`")?;
+        let scrutinee_at = self.current_at();
+        let scrutinee = self.parse_expr()?;
+        self.expect_punct(Punctuation::CloseParen, "`)`")?;
+        self.expect_punct(Punctuation::OpenBrace, "`{`")?;
+        let mut arms = Vec::new();
+        while !matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::CloseBrace),
+                ..
+            }) | None
+        ) {
+            let (module, enum_name, enum_at, variant, variant_at, bindings) =
+                self.parse_match_arm_head()?;
+            let value = self.parse_expr()?;
+            arms.push(MatchExprArm {
+                module,
+                enum_name,
+                enum_at,
+                variant,
+                variant_at,
+                bindings,
+                value,
+            });
+            if matches!(
+                self.peek(),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::Comma),
+                    ..
+                })
+            ) {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+        let close_at = self.current_at();
+        self.expect_punct(Punctuation::CloseBrace, "`}`")?;
+        if arms.is_empty() {
+            return Err(Refusal::EmptyBlock { at: close_at });
+        }
+        Ok(Expr::Match {
+            scrutinee: Box::new(scrutinee),
+            scrutinee_at,
+            arms,
+            at,
+        })
     }
 
     fn parse_record_lit(

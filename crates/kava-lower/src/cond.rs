@@ -289,6 +289,7 @@ fn ensure_eq_enum_helper(enum_id: EnumId, ctx: &mut LowerCtx<'_, '_>) -> FuncId 
             values: &mut values,
             for_step: None,
             local_array_clears: &[],
+            match_binds: std::collections::BTreeMap::new(),
         };
         lower_payload_enum_eq_flat(enum_id, true, &lvals, &rvals, &mut helper_ctx, &mut body)
     };

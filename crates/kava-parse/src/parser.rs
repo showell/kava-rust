@@ -412,59 +412,8 @@ impl<'a> Parser<'a> {
                     at: self.end_at,
                 });
             }
-            let (first, first_at) = self.expect_name("an enum name")?;
-            self.expect_punct(Punctuation::Dot, "`.`")?;
-            let (second, second_at) = self.expect_name("a variant name")?;
-            let (module, enum_name, enum_at, variant, variant_at) = if matches!(
-                self.peek(),
-                Some(Token {
-                    kind: Kind::Punctuation(Punctuation::Dot),
-                    ..
-                })
-            ) {
-                self.pos += 1;
-                let (vname, vat) = self.expect_name("a variant name")?;
-                (Some((first, first_at)), second, second_at, vname, vat)
-            } else {
-                (None, first, first_at, second, second_at)
-            };
-            let mut bindings = Vec::new();
-            if matches!(
-                self.peek(),
-                Some(Token {
-                    kind: Kind::Punctuation(Punctuation::OpenParen),
-                    ..
-                })
-            ) {
-                self.pos += 1;
-                if matches!(
-                    self.peek(),
-                    Some(Token {
-                        kind: Kind::Punctuation(Punctuation::CloseParen),
-                        ..
-                    })
-                ) {
-                    return Err(Refusal::EmptyVariantPayload {
-                        at: self.current_at(),
-                    });
-                }
-                loop {
-                    bindings.push(self.expect_name("a binding name")?);
-                    if matches!(
-                        self.peek(),
-                        Some(Token {
-                            kind: Kind::Punctuation(Punctuation::Comma),
-                            ..
-                        })
-                    ) {
-                        self.pos += 1;
-                    } else {
-                        break;
-                    }
-                }
-                self.expect_punct(Punctuation::CloseParen, "`)`")?;
-            }
-            self.expect_punct(Punctuation::FatArrow, "`=>`")?;
+            let (module, enum_name, enum_at, variant, variant_at, bindings) =
+                self.parse_match_arm_head()?;
             let (body, _) = self.parse_block(StmtCtx::MatchArm)?;
             arms.push(MatchArm {
                 module,
@@ -563,10 +512,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_const_stmt(&mut self, ctx: StmtCtx, at: Position) -> Result<Stmt, Refusal> {
-        if ctx == StmtCtx::IfBody {
-            return Err(Refusal::ConstInIf { at });
-        }
+    fn parse_const_stmt(&mut self) -> Result<Stmt, Refusal> {
         self.pos += 1;
         let (name, name_at) = self.expect_name("a name after `const`")?;
         self.expect_punct(Punctuation::Colon, "`:`")?;
@@ -632,6 +578,21 @@ impl<'a> Parser<'a> {
             rel,
             left,
             right,
+            at,
+        })
+    }
+
+    fn parse_ensure_stmt(&mut self, at: Position) -> Result<Stmt, Refusal> {
+        self.pos += 1;
+        let cond_at = self.current_at();
+        let cond = self.parse_expr()?;
+        self.expect_kind(Kind::Else, "`else`")?;
+        let msg = self.parse_expr()?;
+        self.expect_punct(Punctuation::Semicolon, "`;`")?;
+        Ok(Stmt::Ensure {
+            cond,
+            cond_at,
+            msg,
             at,
         })
     }
@@ -874,9 +835,10 @@ impl<'a> Parser<'a> {
 
     fn parse_stmt(&mut self, ctx: StmtCtx) -> Result<Stmt, Refusal> {
         match self.peek() {
-            Some(tok) if tok.kind == Kind::Const => self.parse_const_stmt(ctx, tok.at),
+            Some(tok) if tok.kind == Kind::Const => self.parse_const_stmt(),
             Some(tok) if tok.kind == Kind::Let => self.parse_let_stmt(ctx, tok.at),
             Some(tok) if tok.kind == Kind::Expect => self.parse_expect_stmt(tok.at),
+            Some(tok) if tok.kind == Kind::Ensure => self.parse_ensure_stmt(tok.at),
             Some(tok) if tok.kind == Kind::Return => self.parse_return_stmt(tok.at),
             Some(tok) if tok.kind == Kind::Break => {
                 let at = tok.at;

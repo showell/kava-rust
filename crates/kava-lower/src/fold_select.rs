@@ -224,6 +224,7 @@ fn fold_select_block(stmts: &mut [Stmt], value_types: &mut Vec<ScalarType>) {
             | Stmt::ArrayPop { .. }
             | Stmt::ArrayClear { .. }
             | Stmt::Expect { .. }
+            | Stmt::Fail { .. }
             | Stmt::Return(_)
             | Stmt::Break
             | Stmt::Continue

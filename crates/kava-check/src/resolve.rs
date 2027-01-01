@@ -3,7 +3,7 @@ use kava_parse as parse;
 
 use crate::env::{ExprEnv, FuncSig, VarInfo};
 use crate::expr::infer_value_type;
-use crate::ir::{ArrayRef, EnumId, RecordId, ValueType};
+use crate::ir::{ArrayRef, EnumId, MatchBindId, RecordId, ValueType};
 use crate::refusal::Refusal;
 
 pub(crate) enum ResolvedField {
@@ -134,7 +134,7 @@ pub(crate) fn resolve_variant_call<'a>(
             at: variant_at,
         });
     }
-    if env.vars.contains_key(enum_name)
+    if env.lookup_var_ty(enum_name).is_some()
         || env.arrays.contains_key(enum_name)
         || env.records.contains_key(enum_name)
         || env.funcs.contains_key(enum_name)
@@ -150,9 +150,30 @@ pub(crate) fn resolve_variant_call<'a>(
     })
 }
 
-pub(crate) fn resolve_name(name: &str, at: Position, env: ExprEnv<'_>) -> Result<VarInfo, Refusal> {
+#[derive(Copy, Clone)]
+pub(crate) enum ResolvedName {
+    Var(VarInfo),
+    MatchBind { id: MatchBindId, ty: ValueType },
+}
+
+impl ResolvedName {
+    pub(crate) fn ty(self) -> ValueType {
+        match self {
+            ResolvedName::Var(info) => info.ty,
+            ResolvedName::MatchBind { ty, .. } => ty,
+        }
+    }
+}
+
+pub(crate) fn resolve_name(
+    name: &str,
+    at: Position,
+    env: ExprEnv<'_>,
+) -> Result<ResolvedName, Refusal> {
     if let Some(info) = env.vars.get(name).copied() {
-        Ok(info)
+        Ok(ResolvedName::Var(info))
+    } else if let Some(&(id, ty)) = env.match_binds.and_then(|b| b.get(name)) {
+        Ok(ResolvedName::MatchBind { id, ty })
     } else if env.arrays.contains_key(name) {
         Err(Refusal::ArrayWhereScalar {
             name: name.to_owned(),
@@ -243,8 +264,8 @@ pub(crate) fn resolve_field(
                 at: member_at,
             });
         }
-        if let Some(info) = env.vars.get(name).copied() {
-            return match info.ty {
+        if let Some(ty) = env.lookup_var_ty(name) {
+            return match ty {
                 ValueType::Record(record_id) => {
                     let (field_index, field_ty) = env.lookup_field(record_id, member, member_at)?;
                     Ok(ResolvedField::RecordField {

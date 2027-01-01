@@ -244,6 +244,17 @@ impl Remap<'_> {
                     line: *line,
                     column: *column,
                 }),
+                Stmt::Fail {
+                    kind,
+                    msg,
+                    line,
+                    column,
+                } => out.push(Stmt::Fail {
+                    kind: *kind,
+                    msg: self.val(*msg),
+                    line: *line,
+                    column: *column,
+                }),
                 Stmt::StoreVar(var, v) => out.push(Stmt::StoreVar(self.var(*var), self.val(*v))),
                 Stmt::Return(_) => {}
                 Stmt::Break => out.push(Stmt::Break),
@@ -365,6 +376,7 @@ impl Remap<'_> {
                 | Stmt::IfElse { .. }
                 | Stmt::While { .. }
                 | Stmt::Expect { .. }
+                | Stmt::Fail { .. }
                 | Stmt::StoreVar(_, _)
                 | Stmt::Break
                 | Stmt::Continue

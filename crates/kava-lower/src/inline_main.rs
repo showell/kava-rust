@@ -43,6 +43,7 @@ fn is_pure_const_builder(stmts: &[Stmt]) -> bool {
         | Stmt::ArrayPop { .. }
         | Stmt::ArrayClear { .. }
         | Stmt::Expect { .. }
+        | Stmt::Fail { .. }
         | Stmt::Break
         | Stmt::Continue
         | Stmt::CallVoid { .. }
@@ -175,6 +176,7 @@ pub(crate) fn inline_main_const_builders(program: &mut LowerProgram, can_inline_
             | Stmt::ArrayPop { .. }
             | Stmt::ArrayClear { .. }
             | Stmt::Expect { .. }
+        | Stmt::Fail { .. }
             | Stmt::StoreVar(_, _)
             | Stmt::Return(_)
             | Stmt::Break

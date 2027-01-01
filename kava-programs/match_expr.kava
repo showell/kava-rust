@@ -1,0 +1,43 @@
+record Pt { x: f64, y: f64 }
+enum Shape {
+  Empty,
+  Dot(Pt),
+  Pair(Pt, Pt),
+}
+enum Mode { A, B }
+
+function area_hint(s: Shape, m: Mode): f64 {
+  return match (s) {
+    Shape.Empty => 0.0,
+    Shape.Dot(p) => match (m) {
+      Mode.A => p.x + p.y,
+      Mode.B => p.x - p.y,
+    },
+    Shape.Pair(a, b) => (b.x - a.x) * (b.y - a.y),
+  };
+}
+
+function shift_shape(s: Shape, dx: f64): Pt {
+  return match (s) {
+    Shape.Empty => Pt { x: dx, y: 0.0 },
+    Shape.Dot(p) => Pt { ...p, x: p.x + dx },
+    Shape.Pair(a, b) => Pt { x: a.x + b.x + dx, y: a.y + b.y },
+  };
+}
+
+const p1: Pt = Pt { x: 3.0, y: 4.0 };
+const p2: Pt = Pt { x: 6.0, y: 9.0 };
+print_line(area_hint(Shape.Empty, Mode.A));
+print_line(area_hint(Shape.Dot(p1), Mode.A));
+print_line(area_hint(Shape.Dot(p1), Mode.B));
+print_line(area_hint(Shape.Pair(p1, p2), Mode.A));
+const sp: Pt = shift_shape(Shape.Dot(p1), 2.5);
+print_line(sp.x);
+print_line(sp.y);
+// Type inference directly from match-expression arm binding in print_line
+const s_in: Shape = Shape.Dot(p2);
+print_line(match (s_in) {
+  Shape.Empty => 0.0,
+  Shape.Dot(q) => q.y,
+  Shape.Pair(u, v) => u.x + v.x,
+});

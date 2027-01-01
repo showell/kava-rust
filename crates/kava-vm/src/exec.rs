@@ -470,6 +470,19 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                     )));
                 }
             }
+            Stmt::Fail {
+                kind,
+                msg,
+                line,
+                column,
+            } => {
+                let h = frame.values[msg.index()];
+                let text = string_at(&st.strings, h)?;
+                return Err(Stop::ExpectFailed(format!(
+                    "{}{text}\n",
+                    kind.prefix(*line, *column)
+                )));
+            }
             Stmt::StoreVar(Var::Global(id), val) => {
                 st.globals[id.index()] = frame.values[val.index()];
             }

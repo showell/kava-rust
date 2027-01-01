@@ -5,7 +5,9 @@ use kava_parse as parse;
 const MATH_SOURCE: &str = include_str!("math.kava");
 const PRIVATE_PREFIX: &str = "\0lib:";
 const PUBLIC_VARS: &[&str] = &["PI"];
-const PUBLIC_FUNCS: &[&str] = &["abs", "min", "max", "sin", "cos", "tan", "atan", "atan2", "acos"];
+const PUBLIC_FUNCS: &[&str] = &[
+    "abs", "min", "max", "sin", "cos", "tan", "atan", "atan2", "acos", "asin", "exp", "hypot",
+];
 
 pub(crate) fn is_public_name(name: &str) -> bool {
     PUBLIC_VARS.contains(&name) || PUBLIC_FUNCS.contains(&name)
@@ -84,6 +86,14 @@ fn rewrite_expr_names(expr: &mut parse::Expr, private_names: &BTreeSet<String>) 
             }
             for (_, _, val) in fields {
                 rewrite_expr_names(val, private_names);
+            }
+        }
+        parse::Expr::Match {
+            scrutinee, arms, ..
+        } => {
+            rewrite_expr_names(scrutinee, private_names);
+            for arm in arms {
+                rewrite_expr_names(&mut arm.value, private_names);
             }
         }
     }
@@ -169,6 +179,10 @@ fn rewrite_stmt_names(stmt: &mut parse::Stmt, private_names: &BTreeSet<String>) 
             rewrite_expr_names(left, private_names);
             rewrite_expr_names(right, private_names);
         }
+        parse::Stmt::Ensure { cond, msg, .. } => {
+            rewrite_expr_names(cond, private_names);
+            rewrite_expr_names(msg, private_names);
+        }
         parse::Stmt::Return { value, .. } => {
             if let Some(v) = value {
                 rewrite_expr_names(v, private_names);
@@ -247,6 +261,14 @@ fn collect_expr_refs(expr: &parse::Expr, vars: &mut BTreeSet<String>, calls: &mu
                 collect_expr_refs(val, vars, calls);
             }
         }
+        parse::Expr::Match {
+            scrutinee, arms, ..
+        } => {
+            collect_expr_refs(scrutinee, vars, calls);
+            for arm in arms {
+                collect_expr_refs(&arm.value, vars, calls);
+            }
+        }
     }
 }
 
@@ -321,6 +343,10 @@ fn collect_stmt_refs(stmt: &parse::Stmt, vars: &mut BTreeSet<String>, calls: &mu
         parse::Stmt::Expect { left, right, .. } => {
             collect_expr_refs(left, vars, calls);
             collect_expr_refs(right, vars, calls);
+        }
+        parse::Stmt::Ensure { cond, msg, .. } => {
+            collect_expr_refs(cond, vars, calls);
+            collect_expr_refs(msg, vars, calls);
         }
         parse::Stmt::Return { value, .. } => {
             if let Some(v) = value {

@@ -1,6 +1,6 @@
-// kava's math library: PI, abs, min, max, sin, cos, tan, atan, atan2 and acos,
-// compiled with each program that names them. A name starting with _ is the
-// library's own, invisible to programs.
+// kava's math library: PI, abs, min, max, sin, cos, tan, atan, atan2, acos,
+// asin, exp and hypot, compiled with each program that names them. A name
+// starting with _ is the library's own, invisible to programs.
 //
 // sin and cos are FreeBSD msun's (fdlibm's maintained descendant). Its
 // kernels, __kernel_sin and __kernel_cos (k_sin.c, k_cos.c), are msun's
@@ -536,4 +536,162 @@ function acos(x: f64): f64 {
     return PI + 2.0 * _PIO2_LO;
   }
   return (x - x) / (x - x);
+}
+
+// e_asin.c: asin(x) for |x| <= 1, reusing _acos_rational (pS/qS).
+const _ASIN_HI_CUT: f64 = 0.975;
+
+function _asin_high(x: f64, a: f64): f64 {
+  const z: f64 = (1.0 - a) * _HALF;
+  const s: f64 = sqrt(z);
+  const r: f64 = _acos_rational(z);
+  if (a > _ASIN_HI_CUT) {
+    return x > 0.0
+      ? _PIO2_HI - (2.0 * (s + s * r) - _PIO2_LO)
+      : -(_PIO2_HI - (2.0 * (s + s * r) - _PIO2_LO));
+  }
+  const w: f64 = s * _SPLIT;
+  const df: f64 = w - (w - s);
+  const c: f64 = (z - df * df) / (s + df);
+  const p: f64 = 2.0 * s * r - (_PIO2_LO - 2.0 * c);
+  const q: f64 = _PIO4 - 2.0 * df;
+  const t: f64 = _PIO4 - (p - q);
+  return x > 0.0 ? t : -t;
+}
+
+function asin(x: f64): f64 {
+  const a: f64 = abs(x);
+  if (a < 1.0) {
+    if (a < _HALF) {
+      if (a < _TINY) {
+        return x;
+      }
+      return x + x * _acos_rational(x * x);
+    }
+    return _asin_high(x, a);
+  }
+  if (a == 1.0) {
+    return x * _PIO2_HI + x * _PIO2_LO;
+  }
+  return (x - x) / (x - x);
+}
+
+// Overflow/underflow-safe sqrt(x*x + y*y). IEEE-754: inf beats NaN.
+function hypot(x: f64, y: f64): f64 {
+  const ax: f64 = abs(x);
+  const ay: f64 = abs(y);
+  if (ax == _INF or ay == _INF) {
+    return _INF;
+  }
+  if (x != x or y != y) {
+    return x + y;
+  }
+  const hi: f64 = ax >= ay ? ax : ay;
+  const lo: f64 = ax >= ay ? ay : ax;
+  if (hi == 0.0) {
+    return 0.0;
+  }
+  const r: f64 = lo / hi;
+  return hi * sqrt(1.0 + r * r);
+}
+
+// e_exp.c: range reduction x = k * ln(2) + r, degree-5 Remez rational, exact 2^k scaling.
+// 0x3FE62E42FEE00000, 0x3DEA39EF35793C76, 0x3FF71547652B82FE
+const _LN2_HI: f64 = 0.6931471803691238;
+const _LN2_LO: f64 = 0.00000000019082149292705877;
+const _INV_LN2: f64 = 1.4426950408889634;
+// 0x40862E42FEFA39EF (exp overflows above), 0xC0874910D52D3051 (exp underflows below)
+const _EXP_O_THRESH: f64 = 709.782712893384;
+const _EXP_U_THRESH: f64 = -745.1332191019411;
+// 0x3FC555555555553E, 0xBF66C16C16BEBD93, 0x3F11566AAF25DE2C, 0xBEBBD41C5D26BF1C, 0x3E66376972BEA4D0
+const _EXP_P1: f64 = 0.16666666666666602;
+const _EXP_P2: f64 = -0.0027777777777015593;
+const _EXP_P3: f64 = 0.00006613756321437934;
+const _EXP_P4: f64 = -0.0000016533902205465252;
+const _EXP_P5: f64 = 0.000000041381367970572385;
+// Exact IEEE-754 powers of two for lossless scaling across -1075..=1024.
+const _P2_512: f64 = 13407807929942597099574024998205846127479365820592393377723561443721764030073546976801874298166903427690031858186486050853753882811946569946433649006084096.0;
+const _P2_256: f64 = 115792089237316195423570985008687907853269984665640564039457584007913129639936.0;
+const _P2_128: f64 = 340282366920938463463374607431768211456.0;
+const _P2_64: f64 = 18446744073709551616.0;
+const _P2_32: f64 = 4294967296.0;
+const _P2_16: f64 = 65536.0;
+const _P2_8: f64 = 256.0;
+const _P2_4: f64 = 16.0;
+const _P2_2: f64 = 4.0;
+const _P2_M512: f64 = 1.0 / _P2_512;
+const _P2_M256: f64 = 1.0 / _P2_256;
+const _P2_M128: f64 = 1.0 / _P2_128;
+const _P2_M64: f64 = 1.0 / _P2_64;
+const _P2_M32: f64 = 1.0 / _P2_32;
+const _P2_M16: f64 = 1.0 / _P2_16;
+const _P2_M8: f64 = 1.0 / _P2_8;
+const _P2_M4: f64 = 1.0 / _P2_4;
+const _P2_M2: f64 = 1.0 / _P2_2;
+const _K512: i64 = 512;
+const _K256: i64 = 256;
+const _K128: i64 = 128;
+const _K64: i64 = 64;
+const _K32: i64 = 32;
+const _K16: i64 = 16;
+const _K8: i64 = 8;
+const _K4: i64 = 4;
+
+function _scale_pow2(val: f64, exp_in: i64): f64 {
+  let y: f64 = val;
+  let k: i64 = exp_in;
+  if (k >= 0) {
+    if (k >= _K512) { y = y * _P2_512; k = k - _K512; }
+    if (k >= _K512) { y = y * _P2_512; k = k - _K512; }
+    if (k >= _K256) { y = y * _P2_256; k = k - _K256; }
+    if (k >= _K128) { y = y * _P2_128; k = k - _K128; }
+    if (k >= _K64) { y = y * _P2_64; k = k - _K64; }
+    if (k >= _K32) { y = y * _P2_32; k = k - _K32; }
+    if (k >= _K16) { y = y * _P2_16; k = k - _K16; }
+    if (k >= _K8) { y = y * _P2_8; k = k - _K8; }
+    if (k >= _K4) { y = y * _P2_4; k = k - _K4; }
+    if (k >= 2) { y = y * _P2_2; k = k - 2; }
+    if (k >= 1) { y = y * 2.0; }
+    return y;
+  }
+  // Defer one 2^-512 factor until the end so all intermediate steps remain
+  // normal (exact) and subnormal outputs undergo at most one IEEE-754 rounding.
+  const defer_m512: i64 = k <= -_K512 ? 1 : 0;
+  if (defer_m512 == 1) { k = k + _K512; }
+  if (k <= -_K512) { y = y * _P2_M512; k = k + _K512; }
+  if (k <= -_K256) { y = y * _P2_M256; k = k + _K256; }
+  if (k <= -_K128) { y = y * _P2_M128; k = k + _K128; }
+  if (k <= -_K64) { y = y * _P2_M64; k = k + _K64; }
+  if (k <= -_K32) { y = y * _P2_M32; k = k + _K32; }
+  if (k <= -_K16) { y = y * _P2_M16; k = k + _K16; }
+  if (k <= -_K8) { y = y * _P2_M8; k = k + _K8; }
+  if (k <= -_K4) { y = y * _P2_M4; k = k + _K4; }
+  if (k <= -2) { y = y * _P2_M2; k = k + 2; }
+  if (k <= -1) { y = y * _HALF; }
+  if (defer_m512 == 1) { y = y * _P2_M512; }
+  return y;
+}
+
+function exp(x: f64): f64 {
+  if (x != x) {
+    return x;
+  }
+  if (x > _EXP_O_THRESH) {
+    return _INF;
+  }
+  if (x < _EXP_U_THRESH) {
+    return 0.0;
+  }
+  if (abs(x) < _TINY) {
+    return 1.0 + x;
+  }
+  const k: i64 = round_to_i64(x * _INV_LN2);
+  const fk: f64 = to_f64(k);
+  const hi: f64 = x - fk * _LN2_HI;
+  const lo: f64 = fk * _LN2_LO;
+  const r: f64 = hi - lo;
+  const t: f64 = r * r;
+  const c: f64 = r - t * (_EXP_P1 + t * (_EXP_P2 + t * (_EXP_P3 + t * (_EXP_P4 + t * _EXP_P5))));
+  const y: f64 = 1.0 - ((lo - (r * c) / (2.0 - c)) - hi);
+  return _scale_pow2(y, k);
 }

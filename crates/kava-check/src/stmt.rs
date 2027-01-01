@@ -17,7 +17,7 @@ use crate::refusal::{ExitKind, Refusal};
 
 pub(crate) fn always_returns(stmts: &[Stmt]) -> bool {
     stmts.iter().any(|stmt| match stmt {
-        Stmt::Return(_) => true,
+        Stmt::Return(_) | Stmt::Fail { .. } => true,
         Stmt::If {
             then_body,
             else_body,
@@ -38,6 +38,7 @@ pub(crate) fn always_returns(stmts: &[Stmt]) -> bool {
         | Stmt::Break
         | Stmt::Continue
         | Stmt::Expect { .. }
+        | Stmt::Ensure { .. }
         | Stmt::CallVoid { .. }
         | Stmt::Print { .. }
         | Stmt::Line { .. }
@@ -61,6 +62,7 @@ fn block_exit_kind(stmts: &[Stmt]) -> Option<ExitKind> {
     for stmt in stmts {
         let exit = match stmt {
             Stmt::Return(_) => Some(ExitKind::Return),
+            Stmt::Fail { .. } => Some(ExitKind::Fail),
             Stmt::Break => Some(ExitKind::Break),
             Stmt::Continue => Some(ExitKind::Continue),
             Stmt::If {
@@ -83,6 +85,7 @@ fn block_exit_kind(stmts: &[Stmt]) -> Option<ExitKind> {
             | Stmt::While { .. }
             | Stmt::ForRange { .. }
             | Stmt::Expect { .. }
+            | Stmt::Ensure { .. }
             | Stmt::CallVoid { .. }
             | Stmt::Print { .. }
             | Stmt::Line { .. }
@@ -149,6 +152,7 @@ pub(crate) fn stmt_pos(stmt: &parse::Stmt) -> Position {
         parse::Stmt::While { cond_at, .. } | parse::Stmt::If { cond_at, .. } => *cond_at,
         parse::Stmt::Match { at, .. }
         | parse::Stmt::Expect { at, .. }
+        | parse::Stmt::Ensure { at, .. }
         | parse::Stmt::Return { at, .. }
         | parse::Stmt::Break { at }
         | parse::Stmt::Continue { at } => *at,
@@ -193,6 +197,9 @@ impl CheckCtx<'_> {
             arrays: self.arrays,
             modules: self.modules,
             current_module: self.current_module,
+            match_binds: None,
+            next_match_bind: 0,
+            allow_lib_public: self.allow_lib_public,
         }
     }
 
@@ -682,6 +689,22 @@ impl CheckCtx<'_> {
                         ty: print_ty,
                         left: cl,
                         right: cr,
+                        line: at.line,
+                        column: at.column,
+                    });
+                }
+                parse::Stmt::Ensure {
+                    cond,
+                    cond_at,
+                    msg,
+                    at,
+                } => {
+                    let env = self.env();
+                    let checked_cond = check_bool(cond, env, *cond_at)?;
+                    let checked_msg = check_val(msg, ValueType::String, env)?;
+                    out.push(Stmt::Ensure {
+                        cond: checked_cond,
+                        msg: checked_msg,
                         line: at.line,
                         column: at.column,
                     });

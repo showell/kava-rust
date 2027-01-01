@@ -173,6 +173,7 @@ fn summarize_loop(cond_stmts: &[Stmt], body: &[Stmt]) -> Option<(Vec<LoopArrayUs
             pure_body = false;
         }
         Stmt::Expect { .. }
+        | Stmt::Fail { .. }
         | Stmt::Print { .. }
         | Stmt::Line { .. }
         | Stmt::Background { .. }
@@ -243,6 +244,7 @@ fn scan_guarded_arrays(
         | Stmt::IfStmt { .. }
         | Stmt::While { .. }
         | Stmt::Expect { .. }
+        | Stmt::Fail { .. }
         | Stmt::StoreVar(_, _)
         | Stmt::Return(_)
         | Stmt::Break
@@ -359,6 +361,7 @@ fn compute_may_shrink_arrays(program: &LowerProgram) -> Vec<bool> {
             | Stmt::IfStmt { .. }
             | Stmt::While { .. }
             | Stmt::Expect { .. }
+            | Stmt::Fail { .. }
             | Stmt::StoreVar(_, _)
             | Stmt::Return(_)
             | Stmt::Break
@@ -406,6 +409,7 @@ fn can_shrink_arrays(stmts: &[Stmt], may_shrink: &[bool]) -> bool {
         | Stmt::IfStmt { .. }
         | Stmt::While { .. }
         | Stmt::Expect { .. }
+        | Stmt::Fail { .. }
         | Stmt::StoreVar(_, _)
         | Stmt::Return(_)
         | Stmt::Break
@@ -437,6 +441,7 @@ fn invalidate_reinit_arrays(stmts: &[Stmt], state: &mut BoundsState) {
         | Stmt::IfStmt { .. }
         | Stmt::While { .. }
         | Stmt::Expect { .. }
+        | Stmt::Fail { .. }
         | Stmt::StoreVar(_, _)
         | Stmt::Return(_)
         | Stmt::Break
@@ -737,6 +742,7 @@ fn analyze_stmts(
             }
             Stmt::ArrayPush { .. }
             | Stmt::Expect { .. }
+            | Stmt::Fail { .. }
             | Stmt::Return(_)
             | Stmt::Break
             | Stmt::Continue

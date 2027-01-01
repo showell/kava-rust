@@ -577,8 +577,46 @@ impl Relation {
     }
 }
 
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum FailKind {
+    Ensure,
+    Fail,
+}
+
+impl FailKind {
+    pub fn tag(self) -> u8 {
+        match self {
+            FailKind::Ensure => 1,
+            FailKind::Fail => 2,
+        }
+    }
+
+    pub fn from_tag(tag: u8) -> Option<Self> {
+        match tag {
+            1 => Some(FailKind::Ensure),
+            2 => Some(FailKind::Fail),
+            _ => None,
+        }
+    }
+
+    pub fn prefix(self, line: usize, column: usize) -> String {
+        match self {
+            FailKind::Ensure => ensure_prefix(line, column),
+            FailKind::Fail => fail_prefix(line, column),
+        }
+    }
+}
+
 pub fn expect_prefix(line: usize, column: usize) -> String {
     format!("kava: expect failed (line {line}, column {column}): got ")
+}
+
+pub fn ensure_prefix(line: usize, column: usize) -> String {
+    format!("kava: ensure failed (line {line}, column {column}): ")
+}
+
+pub fn fail_prefix(line: usize, column: usize) -> String {
+    format!("kava: fail (line {line}, column {column}): ")
 }
 
 #[cfg(test)]
