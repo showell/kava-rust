@@ -1,6 +1,6 @@
 // Zero-dependency loader for kava_playground.wasm and Kava-compiled WASI modules.
 // Supports batch runs (console / batch K3D1) and live tick-by-tick simulations
-// driving exported `step(dt)` / `frame_count()` / `on_key(code, down)` callbacks.
+// driving exported `step(dt)` / `frame_count()` / optional `total_frames()` callbacks.
 // Works identically in browsers and Node.js.
 
 const encoder = new TextEncoder();
@@ -89,13 +89,13 @@ export async function instantiateKavaWasm(wasmBytes) {
   const boot = runCall(() => exports._start());
   const hasStep = typeof exports.step === "function";
   const hasFrameCount = typeof exports.frame_count === "function";
-  const hasOnKey = typeof exports.on_key === "function";
+  const hasTotalFrames = typeof exports.total_frames === "function";
 
   return {
     boot,
     hasStep,
     hasFrameCount,
-    hasOnKey,
+    hasTotalFrames,
     exports,
     kill() {
       dead = true;
@@ -107,6 +107,19 @@ export async function instantiateKavaWasm(wasmBytes) {
         throw new Error(`frame_count() exited ${res.status}: ${res.stderr.trim()}`);
       }
       return Number(res.value);
+    },
+    totalFrames() {
+      if (!hasTotalFrames) return null;
+      const res = runCall(() => exports.total_frames());
+      if (res.status !== 0) {
+        throw new Error(`total_frames() exited ${res.status}: ${res.stderr.trim()}`);
+      }
+      const n = Number(res.value);
+      if (!Number.isInteger(n) || n < 1) {
+        dead = true;
+        throw new Error(`total_frames() returned invalid count: ${n} (expected integer >= 1)`);
+      }
+      return n;
     },
     step(dt) {
       if (!hasStep) {
@@ -130,13 +143,6 @@ export async function instantiateKavaWasm(wasmBytes) {
         execMs: res.execMs,
         frameCount: afterCount,
       };
-    },
-    onKey(code, down) {
-      if (!hasOnKey) return;
-      const res = runCall(() => exports.on_key(BigInt(code), down ? 1n : 0n));
-      if (res.status !== 0) {
-        throw new Error(`on_key() trapped (exit ${res.status}): ${res.stderr.trim()}`);
-      }
     },
   };
 }

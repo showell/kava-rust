@@ -12,7 +12,9 @@ const RUST_ENV = {
 const RUSTUP = real("cargo:bin/rustup")
 
 const SHOWCASE = {
-  { name = "xmas_oven_live", path = "browser-playground/demos/xmas_oven_live.kava", title = "Xmas Oven Door (live 3D WebGL2 simulation)", live = true },
+  { name = "xmas_oven_live", path = "browser-playground/demos/xmas_oven_live.kava", title = "Xmas Oven Door (live 3D simulation)", live = true },
+  { name = "xmas_tree_unload_live", path = "browser-playground/demos/xmas_tree_unload_live.kava", title = "Xmas Tree Off Truck (live 3D simulation)", live = true },
+  { name = "quicksort_trace", path = "kava-programs/quicksort_trace.kava", title = "Quicksort (in-place partition trace)", live = false },
   { name = "prime_sieve", path = "kava-programs/prime_sieve.kava", title = "Prime sieve (Eratosthenes <= 200)", live = false },
   { name = "fibonacci_sequence", path = "kava-programs/fibonacci_sequence.kava", title = "Fibonacci bignum sequence F(0)..F(100)", live = false },
 }
@@ -39,7 +41,16 @@ for entry in SHOWCASE do
 end
 
 local mod_items = {}
-for mname in {"kava_mesh", "xmas_kitchen_mesh", "xmas_oven_physics", "xmas_stage", "xmas_math"} do
+for mname in {
+  "kava_mesh",
+  "xmas_robot_mesh",
+  "xmas_kitchen_mesh",
+  "xmas_truck_mesh",
+  "xmas_oven_physics",
+  "xmas_truck_physics",
+  "xmas_stage",
+  "xmas_math",
+} do
   local mp = "kava-programs/modules/" .. mname .. ".kava"
   push(mod_items, "  " .. json_write(mname) .. ": " .. json_write(read(mp)) .. ",")
 end

@@ -44,7 +44,7 @@
 <body>
 <div class="page">
   <h1>kava-rust playground</h1>
-  <p class="note">Compiles kava directly to standalone WebAssembly in your browser and runs live 3D <code>K3D1</code> simulations on WebGL2 (drag canvas to orbit) or console output.</p>
+  <p class="note">Compiles kava directly to WebAssembly in your browser. 3D animations run as live <code>step(dt)</code> simulations on WebGL2.</p>
   <div class="bar">
     <select id="programs"></select>
     <button id="run" disabled>Run</button>
@@ -59,25 +59,15 @@
     </div>
     <div class="col">
       <div class="pane" id="stage-pane" hidden>
-        <p class="label">3D WebGL2 Monitor (<code>K3D1</code> binary stream &mdash; drag to orbit)</p>
+        <p class="label">3D WebGL2 Stage (Space: play/pause, &larr;/&rarr;: step frame, drag canvas: rotate camera)</p>
         <div class="sim-bar" id="sim-controls" hidden>
-          <button id="sim-play" type="button">Pause</button>
-          <button id="sim-prev" type="button" title="Step back 1 frame">&lt;</button>
-          <button id="sim-next" type="button" title="Step forward 1 frame">&gt;</button>
-          <input id="sim-scrub" type="range" min="0" max="0" value="0">
-          <button id="sim-reset" type="button">Reset</button>
-          <span id="sim-frame">Frame 1</span>
-        </div>
-        <div class="sim-bar" id="view-controls">
-          <button id="orbit-reset" type="button">Reset View</button>
-          <button id="orbit-front" type="button">Front</button>
-          <label><input id="chk-outlines" type="checkbox" checked> Outlines</label>
-          <label><input id="chk-creases" type="checkbox" checked> Creases</label>
-          <select id="sel-shade">
-            <option value="0" selected>Soft Cel</option>
-            <option value="1">Smooth</option>
-            <option value="2">Flat</option>
-          </select>
+          <button id="sim-play" type="button" title="Play or pause (Space)">Pause</button>
+          <button id="sim-prev" type="button" title="Previous frame (Left Arrow)">&lt;</button>
+          <button id="sim-next" type="button" title="Next frame (Right Arrow)">&gt;</button>
+          <input id="sim-scrub" type="range" min="0" max="0" value="0" aria-label="Frame scrubber">
+          <button id="sim-reset" type="button" title="Reset to frame 1 (paused)">Reset</button>
+          <strong id="sim-frame">Frame 1</strong>
+          <button id="orbit-reset" type="button" title="Snap back to default camera angle">Reset View</button>
         </div>
         <canvas id="canvas" width="460" height="460"></canvas>
         <p class="metrics" id="stage-metrics"></p>

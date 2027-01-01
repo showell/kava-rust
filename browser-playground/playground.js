@@ -1,7 +1,9 @@
 // Unified compiled-Wasm WebGL2 (`K3D1`) + Console playground host.
 // Auto-detects:
 //   1. Live 3D Simulation (`K3D1` header + exported `step(dt)`): ticks via rAF,
-//      enforces 1 frame per step (belt & suspenders), caches frames for instant rewind.
+//      enforces 1 frame per step (belt & suspenders), caches frames for instant
+//      VCR stepping (Space = play/pause, ArrowLeft/ArrowRight = step frame),
+//      and pauses on the last frame when `total_frames()` is exported.
 //   2. Batch 3D Clip (`K3D1` header without `step`): decodes all frames for scrubbing.
 //   3. Console Program: displays UTF-8 stdout.
 
@@ -28,10 +30,6 @@ const simScrub = document.getElementById("sim-scrub");
 const simReset = document.getElementById("sim-reset");
 const simFrameLabel = document.getElementById("sim-frame");
 const orbitReset = document.getElementById("orbit-reset");
-const orbitFront = document.getElementById("orbit-front");
-const chkOutlines = document.getElementById("chk-outlines");
-const chkCreases = document.getElementById("chk-creases");
-const selShade = document.getElementById("sel-shade");
 const canvas = document.getElementById("canvas");
 const stageMetrics = document.getElementById("stage-metrics");
 const consolePane = document.getElementById("console");
@@ -63,6 +61,7 @@ const showSelectedModule = () => {
 };
 moduleSelect.addEventListener("change", showSelectedModule);
 showModules.addEventListener("click", () => {
+  showModules.blur();
   const cleaned = source.value.replace(/\/\/[^\n]*/g, "");
   const matches = [
     ...cleaned.matchAll(
@@ -90,13 +89,16 @@ function ensureGL() {
   return glRenderer;
 }
 
-// Active session state (live 3D sim or batch 3D clip)
+// Active session state (live 3D sim, batch 3D clip, or console)
 let activeMode = "none"; // "none" | "live" | "batch" | "console"
 let liveInst = null;
 let k3dState = null;
 let frameHistory = [];
 let frameBase = 0; // global frame index of frameHistory[0]
 let curPos = 0;    // index into frameHistory
+let maxFrames = null; // integer >= 1 when bounded, null if unbounded
+let liveFailed = false;
+let restartRun = null;
 let playing = false;
 let rafId = null;
 let lastRafTs = 0;
@@ -108,8 +110,23 @@ let lastDecodeMs = 0;
 let lastWasmKb = 0;
 let currentRunId = 0;
 
+function globalFrameNum() {
+  return frameBase + curPos + 1;
+}
+
+function isAtClipEnd() {
+  if (maxFrames !== null) {
+    return globalFrameNum() >= maxFrames;
+  }
+  if (activeMode === "batch") {
+    return frameHistory.length > 0 && curPos + 1 >= frameHistory.length;
+  }
+  return false;
+}
+
 function failLive(err) {
   stopLoop();
+  liveFailed = true;
   if (liveInst) liveInst.kill();
   const msg = String(err && err.message ? err.message : err);
   ending.textContent = `trapped: ${msg}`;
@@ -130,10 +147,12 @@ function resetSession() {
   stopLoop();
   activeMode = "none";
   liveInst = null;
+  liveFailed = false;
   k3dState = null;
   frameHistory = [];
   frameBase = 0;
   curPos = 0;
+  maxFrames = null;
   accumSec = 0;
   simControls.hidden = true;
   stageMetrics.textContent = "";
@@ -151,22 +170,20 @@ function drawCurrent() {
   ensureGL().renderFrame(frame, {
     orbitYaw,
     orbitPitch,
-    showOutlines: chkOutlines.checked,
-    showCreases: chkCreases.checked,
-    shadeMode: Number(selShade.value),
+    showOutlines: true,
+    showCreases: true,
+    shadeMode: 0,
   });
   simScrub.max = String(Math.max(0, frameHistory.length - 1));
   simScrub.value = String(curPos);
-  const globalIdx = frameBase + curPos + 1;
-  const totalShown = frameBase + frameHistory.length;
-  simFrameLabel.textContent =
-    activeMode === "live"
-      ? `Frame ${globalIdx} (cached ${frameHistory.length})`
-      : `Frame ${globalIdx} / ${totalShown}`;
+  const globalIdx = globalFrameNum();
+  const totalKnown = maxFrames !== null ? maxFrames : activeMode === "batch" ? frameHistory.length : null;
+  simFrameLabel.textContent = totalKnown !== null ? `Frame ${globalIdx} / ${totalKnown}` : `Frame ${globalIdx}`;
   stageMetrics.textContent =
     `${activeMode === "live" ? "live sim" : "batch 3D"} | step: ${lastStepMs.toFixed(1)} ms | ` +
     `decode: ${lastDecodeMs.toFixed(1)} ms | wasm: ${lastWasmKb} KB | ` +
-    `${frame.triCount} tris, ${frame.lineCount} creases, ${frame.puffs.length} puffs`;
+    `${frame.triCount} tris, ${frame.lineCount} creases` +
+    (frame.puffs.length > 0 ? `, ${frame.puffs.length} puffs` : "");
 }
 
 function pushCachedFrame(frame) {
@@ -198,17 +215,30 @@ function stepForwardOne() {
   if (curPos + 1 < frameHistory.length) {
     curPos += 1;
     drawCurrent();
+    if (isAtClipEnd()) stopLoop();
     return;
   }
   if (activeMode === "live" && liveInst) {
+    if (maxFrames !== null && frameBase + frameHistory.length >= maxFrames) {
+      stopLoop();
+      return;
+    }
     try {
       advanceLiveOneFrame();
       drawCurrent();
+      if (isAtClipEnd()) stopLoop();
     } catch (err) {
       failLive(err);
     }
-  } else if (activeMode === "batch" && frameHistory.length > 0) {
-    curPos = (curPos + 1) % frameHistory.length;
+  } else if (activeMode === "batch") {
+    stopLoop();
+  }
+}
+
+function stepBackwardOne() {
+  stopLoop();
+  if (curPos > 0) {
+    curPos -= 1;
     drawCurrent();
   }
 }
@@ -239,6 +269,22 @@ function rafLoop(ts) {
 
 function startPlaying() {
   if (playing) return;
+  if (liveFailed) {
+    if (restartRun) restartRun(true);
+    return;
+  }
+  if (isAtClipEnd()) {
+    if (frameBase === 0 && frameHistory.length > 0) {
+      curPos = 0;
+      drawCurrent();
+    } else if (restartRun) {
+      restartRun(true);
+      return;
+    } else {
+      return;
+    }
+  }
+  if (isAtClipEnd()) return;
   playing = true;
   simPlay.textContent = "Pause";
   lastRafTs = 0;
@@ -246,20 +292,23 @@ function startPlaying() {
   rafId = requestAnimationFrame(rafLoop);
 }
 
-simPlay.addEventListener("click", () => {
+function togglePlay() {
   if (playing) stopLoop();
   else startPlaying();
+}
+
+simPlay.addEventListener("click", () => {
+  simPlay.blur();
+  togglePlay();
 });
 
 simPrev.addEventListener("click", () => {
-  stopLoop();
-  if (curPos > 0) {
-    curPos -= 1;
-    drawCurrent();
-  }
+  simPrev.blur();
+  stepBackwardOne();
 });
 
 simNext.addEventListener("click", () => {
+  simNext.blur();
   stopLoop();
   stepForwardOne();
 });
@@ -269,10 +318,8 @@ simScrub.addEventListener("input", () => {
   curPos = Math.max(0, Math.min(frameHistory.length - 1, Number(simScrub.value)));
   drawCurrent();
 });
-
-chkOutlines.addEventListener("change", drawCurrent);
-chkCreases.addEventListener("change", drawCurrent);
-selShade.addEventListener("change", drawCurrent);
+simScrub.addEventListener("change", () => simScrub.blur());
+simScrub.addEventListener("pointerup", () => simScrub.blur());
 
 let dragging = false;
 let lastX = 0;
@@ -294,32 +341,31 @@ canvas.addEventListener("pointermove", (e) => {
 canvas.addEventListener("pointerup", () => { dragging = false; });
 canvas.addEventListener("pointercancel", () => { dragging = false; });
 orbitReset.addEventListener("click", () => {
+  orbitReset.blur();
   orbitYaw = 0;
   orbitPitch = 0;
   drawCurrent();
 });
-orbitFront.addEventListener("click", () => {
-  orbitYaw = 1.65;
-  orbitPitch = -0.10;
-  drawCurrent();
-});
 
+// Pure-JS VCR keyboard controls whenever focus is not inside the code editor or a dialog.
 window.addEventListener("keydown", (e) => {
-  if (activeMode !== "live" || !liveInst || !liveInst.hasOnKey) return;
-  if (document.activeElement === source) return;
-  try {
-    liveInst.onKey(e.keyCode || 0, true);
-  } catch (err) {
-    failLive(err);
-  }
-});
-window.addEventListener("keyup", (e) => {
-  if (activeMode !== "live" || !liveInst || !liveInst.hasOnKey) return;
-  if (document.activeElement === source) return;
-  try {
-    liveInst.onKey(e.keyCode || 0, false);
-  } catch (err) {
-    failLive(err);
+  if (activeMode !== "live" && activeMode !== "batch") return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (pascalDialog.open || modulesDialog.open) return;
+  const active = document.activeElement;
+  if (active === source || active === programs || active === simScrub) return;
+
+  if (e.code === "Space" || e.key === " ") {
+    if (active && active.tagName === "BUTTON") return;
+    e.preventDefault();
+    togglePlay();
+  } else if (e.key === "ArrowLeft") {
+    e.preventDefault();
+    stepBackwardOne();
+  } else if (e.key === "ArrowRight") {
+    e.preventDefault();
+    stopLoop();
+    stepForwardOne();
   }
 });
 
@@ -338,7 +384,7 @@ try {
     kava.setModule(name, modSrc);
   }
 
-  const go = async () => {
+  const go = async (autoPlay = true) => {
     const runId = ++currentRunId;
     resetSession();
     output.textContent = "";
@@ -372,24 +418,35 @@ try {
         lastDecodeMs = bootParsed.decodeMs;
 
         if (inst.hasStep) {
-          activeMode = "live";
+          const nextMaxFrames = inst.hasTotalFrames ? inst.totalFrames() : null;
           liveInst = inst;
+          maxFrames = nextMaxFrames;
           for (const f of bootParsed.frames) pushCachedFrame(f);
           if (frameHistory.length === 0) {
             advanceLiveOneFrame();
           }
+          activeMode = "live";
           curPos = frameHistory.length - 1;
           simControls.hidden = false;
           drawCurrent();
-          startPlaying();
+          if (autoPlay && !isAtClipEnd()) {
+            startPlaying();
+          } else {
+            stopLoop();
+          }
           ending.textContent = `compiled + booted live Wasm in ${compileAndBootMs.toFixed(0)} ms`;
         } else {
           activeMode = "batch";
           frameHistory = bootParsed.frames;
+          maxFrames = frameHistory.length;
           curPos = 0;
           simControls.hidden = frameHistory.length <= 1;
           drawCurrent();
-          if (frameHistory.length > 1) startPlaying();
+          if (autoPlay && frameHistory.length > 1) {
+            startPlaying();
+          } else {
+            stopLoop();
+          }
           ending.textContent = `compiled + ran batch 3D Wasm in ${compileAndBootMs.toFixed(0)} ms`;
         }
       } else {
@@ -400,13 +457,33 @@ try {
         ending.textContent = `compiled + ran Wasm (${lastWasmKb} KB) in ${compileAndBootMs.toFixed(0)} ms`;
       }
     } catch (err) {
+      if (runId !== currentRunId) return;
+      resetSession();
       output.textContent = String(err.message || err);
       showPanes(false, true);
       ending.textContent = "error";
     }
   };
+  restartRun = go;
+
+  const resetToFirstFramePaused = () => {
+    simReset.blur();
+    stopLoop();
+    if (
+      !liveFailed &&
+      (activeMode === "live" || activeMode === "batch") &&
+      frameBase === 0 &&
+      frameHistory.length > 0
+    ) {
+      curPos = 0;
+      drawCurrent();
+    } else {
+      go(false);
+    }
+  };
 
   const openPascal = () => {
+    showPascal.blur();
     const t0 = performance.now();
     const res = kava.compilePascal(source.value);
     const ms = Math.round(performance.now() - t0);
@@ -418,15 +495,19 @@ try {
   };
 
   const choose = () => {
+    programs.blur();
     source.value = PROGRAMS[Number(programs.value)].source;
     orbitYaw = 0;
     orbitPitch = 0;
-    go();
+    go(true);
   };
 
   programs.addEventListener("change", choose);
-  runBtn.addEventListener("click", go);
-  simReset.addEventListener("click", go);
+  runBtn.addEventListener("click", () => {
+    runBtn.blur();
+    go(true);
+  });
+  simReset.addEventListener("click", resetToFirstFramePaused);
   showPascal.addEventListener("click", openPascal);
   document.getElementById("close-pascal").addEventListener("click", () => pascalDialog.close());
   runBtn.disabled = false;

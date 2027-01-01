@@ -1,0 +1,238 @@
+// Live tick-by-tick 3D Tree Off Truck simulation (`K3D1` binary stream + WebGL2).
+// Reuses `xmas_truck_physics` (exact 2-bone IK, zero planted-foot slide, pivoted-rod
+// gravity drop) and emits a Roc-style `_HISTORY: _SimState[]` timeline.
+
+import xmas_math { smooth, lerp, clamp };
+import xmas_stage { World, lerp_pt2, lerp_pt3, lerp_vec3, fwd3, rgt3 };
+import xmas_truck_physics as tp;
+import kava_mesh as gl;
+import xmas_truck_mesh as tm;
+
+const _STEP_LIFT: f64 = 0.095;
+const _RAIL_ARC: f64 = 0.34;
+const _CAM_EYE: Point3<World> = Point3<World> { x: -5.10, y: 1.92, z: -4.85 };
+const _CAM_TARGET: Point3<World> = Point3<World> { x: -0.35, y: 0.92, z: -3.10 };
+const _BG_COL: gl.Color3 = gl.rgb(28, 44, 68);
+
+// Phase durations at 15 fps (~3.67s total -> 56 bounded frames, pauses on last frame)
+const _T_PULL_END: f64 = 1.05;
+const _T_BACK_END: f64 = 2.25;
+const _T_OPEN_END: f64 = 2.55;
+const _T_DROP_END: f64 = 3.35;
+const _T_TOTAL: f64 = 3.67;
+const _TOTAL_FRAMES: i64 = 56;
+
+// --- Solve shared Pull + Slide-Off + Pivoted-Rod Drop Physics once at boot ---
+const _NETTED_RADII: f64[] = [];
+tp.fill_netted_radii(_NETTED_RADII);
+const _PLAN: tp.UnloadPlan = tp.solve_unload_plan(_NETTED_RADII);
+
+const _DROP_THETAS: f64[] = [];
+tp.append_drop_thetas(
+  _PLAN.tree_pulled,
+  _PLAN.edge_pt,
+  _PLAN.edge_at,
+  _PLAN.re,
+  _PLAN.theta0,
+  _NETTED_RADII,
+  _DROP_THETAS
+);
+
+const _BODY1_REF: tp.BodyPose = tp.body_at(_PLAN.hips1_xz, 0.0, _PLAN.lean1, tp.HIP);
+const _BODY2_REF: tp.BodyPose = tp.body_at(_PLAN.hips2_xz, tp.TURN, _PLAN.lean2, _PLAN.hip2);
+
+const _BRACE_W: Point3<World> = tp.origin_to_world(_PLAN.brace);
+const _HANG_OFFSET: Vec3<World> =
+  Vec3<World> { x: 0.0, y: -0.92 * (tp.U + tp.F), z: 0.0 }
+    + fwd3<World>(tp.TURN) * 0.1;
+
+const _SLIDE_VEC2: Vec2<tp.TruckPlan> = Vec2<tp.TruckPlan> { x: 0.0, z: -_PLAN.slide_drawn };
+const _FOOT_L3: Point2<tp.TruckPlan> = _PLAN.foot_l1 + _SLIDE_VEC2;
+const _FOOT_R3: Point2<tp.TruckPlan> = _PLAN.foot_r2 + _SLIDE_VEC2;
+const _HIPS3_XZ: Point2<tp.TruckPlan> = _PLAN.hips2_xz + _SLIDE_VEC2;
+const _G1_W: Point3<World> = tp.origin_to_world(_PLAN.g1_p);
+const _G3_W: Point3<World> = tp.origin_to_world(_PLAN.tree_dragged.top_of(_PLAN.grip_st));
+const _G4_W: Point3<World> = _G3_W + Vec3<World> { x: 0.0, y: tp.OPEN_LIFT, z: 0.0 };
+
+const _HINT1_R: Vec3<World> = tp.origin_vec_to_world(
+  _PLAN.elbow1_r - lerp_pt3(_BODY1_REF.shoulder_r, _PLAN.g1_p, 0.5)
+);
+const _HINT2_R: Vec3<World> = tp.origin_vec_to_world(
+  _PLAN.elbow2_r - lerp_pt3(_BODY2_REF.shoulder_r, _PLAN.g2_p, 0.5)
+);
+const _HINT1_L: Vec3<World> = Vec3<World> { x: -0.5, y: 0.2, z: -1.0 };
+const _HINT2_L: Vec3<World> = -fwd3<World>(tp.TURN) - rgt3<World>(tp.TURN) * 0.35;
+
+record _SimState {
+  t: f64,
+  rig: tm.TruckRig,
+  tree: tp.TreePose,
+}
+
+function _initial_rig(): tm.TruckRig {
+  return tm.solve_truck_rig(
+    _PLAN.hips1_xz,
+    0.0,
+    _PLAN.lean1,
+    tp.HIP,
+    _PLAN.foot_l1,
+    0.0,
+    _PLAN.foot_r1,
+    0.0,
+    _BRACE_W,
+    _HINT1_L,
+    _G1_W,
+    _HINT1_R
+  );
+}
+
+const _HISTORY: _SimState[] = [_SimState {
+  t: 0.0,
+  rig: _initial_rig(),
+  tree: _PLAN.tree_start,
+}];
+
+function _sample_drop_theta(u: f64): f64 {
+  const last_idx: i64 = _DROP_THETAS.length - 1;
+  const fidx: f64 = clamp(u, 0.0, 1.0) * to_f64(last_idx);
+  let i0: i64 = truncate_to_i64(fidx);
+  if (i0 < 0) {
+    i0 = 0;
+  }
+  if (i0 > last_idx) {
+    i0 = last_idx;
+  }
+  const i1: i64 = i0 < last_idx ? i0 + 1 : last_idx;
+  const frac: f64 = fidx - to_f64(i0);
+  return lerp(_DROP_THETAS[i0], _DROP_THETAS[i1], frac);
+}
+
+function _state_at(t: f64): _SimState {
+  // Phase 1: Pull tree out of truck bed (right foot steps back while left stays planted)
+  if (t <= _T_PULL_END) {
+    const k: f64 = clamp(t / _T_PULL_END, 0.0, 1.0);
+    const u: f64 = smooth(k);
+    const tr: tp.TreePose = tp.TreePose {
+      center: lerp_pt3(_PLAN.tree_start.center, _PLAN.tree_pulled.center, u),
+      heading: 0.0,
+      pitch: lerp(_PLAN.tree_start.pitch, _PLAN.tree_pulled.pitch, u),
+    };
+    const h_xz: Point2<tp.TruckPlan> = lerp_pt2(_PLAN.hips1_xz, _PLAN.hips2_xz, u);
+    const heading: f64 = lerp(0.0, tp.TURN, u);
+    const lean: f64 = lerp(_PLAN.lean1, _PLAN.lean2, u);
+    const hip_y: f64 = lerp(tp.HIP, _PLAN.hip2, u);
+    const fr_xz: Point2<tp.TruckPlan> = lerp_pt2(_PLAN.foot_r1, _PLAN.foot_r2, u);
+    const lift_r: f64 = (k > 0.0 and k < 1.0) ? _STEP_LIFT * sin(PI * u) : 0.0;
+
+    const sh_l_approx: Point3<World> = tm.approx_left_shoulder(h_xz, hip_y, heading, lean);
+    const cur_hang_l: Point3<World> =
+      sh_l_approx
+        + Vec3<World> { x: 0.0, y: -0.92 * (tp.U + tp.F), z: 0.0 }
+        + fwd3<World>(heading) * 0.1;
+    const lh_target: Point3<World> =
+      lerp_pt3(_BRACE_W, cur_hang_l, u)
+        + Vec3<World> { x: -0.24 * sin(PI * u), y: _RAIL_ARC * sin(PI * u), z: 0.0 };
+    const rh_target: Point3<World> = tp.origin_to_world(tr.top_of(_PLAN.grip_st));
+
+    const rig: tm.TruckRig = tm.solve_truck_rig(
+      h_xz, heading, lean, hip_y,
+      _PLAN.foot_l1, 0.0,
+      fr_xz, lift_r,
+      lh_target, lerp_vec3(_HINT1_L, _HINT2_L, u),
+      rh_target, lerp_vec3(_HINT1_R, _HINT2_R, u)
+    );
+    ensure rig.hand_l.x <= -tp.BED_HALF_WIDTH - 0.01
+        or rig.hand_l.y >= tp.BED_WALL_TOP + 0.01
+        or rig.hand_l.z <= tp.TAILGATE_Z - 0.01
+      else "left hand clipped west truck bed wall";
+    return _SimState { t: t, rig: rig, tree: tr };
+  }
+
+  // Phase 2: Backing up with the tree ("front foot first" alternating steps)
+  if (t <= _T_BACK_END) {
+    const k: f64 = clamp((t - _T_PULL_END) / (_T_BACK_END - _T_PULL_END), 0.0, 1.0);
+    const u: f64 = smooth(k);
+    const first: f64 = smooth(min(1.0, k * 2.0));
+    const second: f64 = smooth(max(0.0, k * 2.0 - 1.0));
+    const fl_xz: Point2<tp.TruckPlan> = lerp_pt2(_PLAN.foot_l1, _FOOT_L3, first);
+    const fr_xz: Point2<tp.TruckPlan> = lerp_pt2(_PLAN.foot_r2, _FOOT_R3, second);
+    const lift_l: f64 = (k > 0.0 and k < 0.5) ? _STEP_LIFT * sin(PI * first) : 0.0;
+    const lift_r: f64 = (k > 0.5 and k < 1.0) ? _STEP_LIFT * sin(PI * second) : 0.0;
+
+    const tr: tp.TreePose = tp.TreePose {
+      center: lerp_pt3(_PLAN.tree_pulled.center, _PLAN.tree_dragged.center, u),
+      heading: 0.0,
+      pitch: _PLAN.tree_pulled.pitch,
+    };
+    const h_xz: Point2<tp.TruckPlan> = lerp_pt2(_PLAN.hips2_xz, _HIPS3_XZ, u);
+    const sh_l_cur: Point3<World> = tm.approx_left_shoulder(h_xz, _PLAN.hip2, tp.TURN, _PLAN.lean2);
+    const rh_target: Point3<World> = tp.origin_to_world(tr.top_of(_PLAN.grip_st));
+
+    const rig: tm.TruckRig = tm.solve_truck_rig(
+      h_xz, tp.TURN, _PLAN.lean2, _PLAN.hip2,
+      fl_xz, lift_l,
+      fr_xz, lift_r,
+      sh_l_cur + _HANG_OFFSET, _HINT2_L,
+      rh_target, _HINT2_R
+    );
+    return _SimState { t: t, rig: rig, tree: tr };
+  }
+
+  // Phase 3: Open hand cleanly off the netting (feet planted)
+  if (t <= _T_OPEN_END) {
+    const u: f64 = smooth(clamp((t - _T_BACK_END) / (_T_OPEN_END - _T_BACK_END), 0.0, 1.0));
+    const sh_l_cur: Point3<World> = tm.approx_left_shoulder(_HIPS3_XZ, _PLAN.hip2, tp.TURN, _PLAN.lean2);
+    const rig: tm.TruckRig = tm.solve_truck_rig(
+      _HIPS3_XZ, tp.TURN, _PLAN.lean2, _PLAN.hip2,
+      _FOOT_L3, 0.0,
+      _FOOT_R3, 0.0,
+      sh_l_cur + _HANG_OFFSET, _HINT2_L,
+      lerp_pt3(_G3_W, _G4_W, u), _HINT2_R
+    );
+    return _SimState { t: t, rig: rig, tree: _PLAN.tree_dragged };
+  }
+
+  // Phase 4: Pivoted-rod gravity drop over tailgate edge onto snow (+ settle hold)
+  const drop_u: f64 = clamp((t - _T_OPEN_END) / (_T_DROP_END - _T_OPEN_END), 0.0, 1.0);
+  const theta: f64 = _sample_drop_theta(drop_u);
+  const tr: tp.TreePose = _PLAN.tree_pulled.at_pitch(_PLAN.edge_pt, _PLAN.edge_at, _PLAN.re, theta);
+  const sh_l_cur: Point3<World> = tm.approx_left_shoulder(_HIPS3_XZ, _PLAN.hip2, tp.TURN, _PLAN.lean2);
+  const rig: tm.TruckRig = tm.solve_truck_rig(
+    _HIPS3_XZ, tp.TURN, _PLAN.lean2, _PLAN.hip2,
+    _FOOT_L3, 0.0,
+    _FOOT_R3, 0.0,
+    sh_l_cur + _HANG_OFFSET, _HINT2_L,
+    _G4_W, _HINT2_R
+  );
+  return _SimState { t: t, rig: rig, tree: tr };
+}
+
+function _render_frame(s: _SimState, delay_ms: f64): void {
+  gl.emit_camera(_CAM_EYE, _CAM_TARGET, 415.0, 200.0, 205.0);
+  gl.emit_bg(_BG_COL);
+  tm.emit_truck_and_yard();
+  tm.emit_netted_tree(s.tree);
+  tm.emit_truck_husband(s.rig);
+  gl.emit_frame_end(delay_ms);
+}
+
+export function step(dt: f64): void {
+  const prev: _SimState = _HISTORY[_HISTORY.length - 1];
+  const next_t: f64 = min(_T_TOTAL, prev.t + dt);
+  const next: _SimState = _state_at(next_t);
+  tm.verify_no_truck_foot_slide(prev.rig, next.rig);
+  _HISTORY.push(next);
+  _render_frame(next, dt * 1000.0);
+}
+
+export function frame_count(): i64 {
+  return _HISTORY.length;
+}
+
+export function total_frames(): i64 {
+  return _TOTAL_FRAMES;
+}
+
+// Boot: emit K3D1 stream header + initial frame 0
+gl.emit_header();
+_render_frame(_HISTORY[0], 66.7);

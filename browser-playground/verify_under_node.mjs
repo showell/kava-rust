@@ -69,6 +69,13 @@ for (const prog of PROGRAMS) {
     if (!inst.hasStep || !inst.hasFrameCount) {
       throw new Error(`${prog.name}: live demo must export step(dt) and frame_count()`);
     }
+    if (!inst.hasTotalFrames) {
+      throw new Error(`${prog.name}: bounded playground demo must export total_frames()`);
+    }
+    const totalFrames = inst.totalFrames();
+    if (totalFrames < 10) {
+      throw new Error(`${prog.name}: expected total_frames() >= 10, got ${totalFrames}`);
+    }
     if (!isK3D1(inst.boot.stdout)) {
       throw new Error(`${prog.name}: boot stdout missing K3D1 magic header`);
     }
@@ -82,7 +89,7 @@ for (const prog of PROGRAMS) {
     let maxPuffs = bootParsed.frames[0].puffs.length;
     let totalStepMs = 0;
     let totalDecodeMs = bootParsed.decodeMs;
-    const TICKS = 48;
+    const TICKS = totalFrames - 1;
     for (let k = 1; k <= TICKS; k++) {
       const tick = inst.step(1 / 15);
       assertEq(`${prog.name} tick ${k} frame_count`, String(tick.frameCount), String(k + 1));
@@ -104,15 +111,15 @@ for (const prog of PROGRAMS) {
       totalStepMs += tick.execMs;
       totalDecodeMs += decoded.decodeMs;
     }
-    if (maxPuffs < 10) {
+    if (prog.name === "xmas_oven_live" && maxPuffs < 10) {
       throw new Error(`${prog.name}: expected rich live steam puffs (>= 10), got ${maxPuffs}`);
     }
     // Also confirm Pascal backend compiles cleanly for live simulations.
     const pas = kava.compilePascal(prog.source);
     assertEq(`${prog.name} (pascal status)`, String(pas.status), "0");
     console.log(
-      `ok live 3D ${prog.name}: 1 boot + ${TICKS} ticks verified ` +
-        `(avg step=${(totalStepMs / TICKS).toFixed(2)} ms, avg decode=${(totalDecodeMs / (TICKS + 1)).toFixed(2)} ms, ` +
+      `ok live 3D ${prog.name}: 1 boot + ${TICKS} ticks (${totalFrames} frames) verified ` +
+        `(avg step=${(totalStepMs / TICKS).toFixed(2)} ms, avg decode=${(totalDecodeMs / totalFrames).toFixed(2)} ms, ` +
         `wasm=${(res.wasmBytes / 1024).toFixed(0)} KB, peak ${maxPuffs} puffs)`
     );
   } else {

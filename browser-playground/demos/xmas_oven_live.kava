@@ -36,6 +36,7 @@ const _HASH_TRICK_STRIDE: i64 = 37;
 const _HASH_TRICK_STEP: i64 = 5;
 
 const _CYCLE_LEN: f64 = 3.60;
+const _TOTAL_FRAMES: i64 = 55;
 
 // Keyframe poses shared across ticks
 const _STAND_BEND: BendPose = BendPose { hip_y: ov.HIP, lean: 0.0 };
@@ -204,10 +205,7 @@ function _rig_at(t: f64, angle: f64): km.OvenRig {
   return km.solve_oven_rig(_STANCE_X, _WIDE_Z, bend, _WIDE_Z, 0.0, _WIDE_Z, 0.0, hand, b.elbow_hint_wide(hand), 1, 0);
 }
 
-function _step_steam(prev: _SimState, next_angle: f64, dt: f64, wrapped: i64): _SimState {
-  if (wrapped == 1) {
-    _PUFFS.clear();
-  }
+function _step_steam(prev: _SimState, next_angle: f64, dt: f64): _SimState {
   const k_drag: f64 = exp(-_PUFF_DRAG * dt);
   for (const i: i64 of range(0, _PUFFS.length)) {
     const p: _SteamPuff = _PUFFS[i];
@@ -233,11 +231,11 @@ function _step_steam(prev: _SimState, next_angle: f64, dt: f64, wrapped: i64): _
     }
   }
 
-  let next_heat: f64 = wrapped == 1 ? 1.0 : prev.heat;
+  let next_heat: f64 = prev.heat;
   const open: f64 = sin(min(next_angle, PI * 0.5));
-  const swing: f64 = wrapped == 1 ? 0.0 : max(0.0, next_angle - prev.angle);
-  let puffs_acc: f64 = (wrapped == 1 ? 0.0 : prev.puffs_acc) + 40.0 * dt * open * next_heat;
-  let gush_acc: f64 = (wrapped == 1 ? 0.0 : prev.gush_acc) + 120.0 * max(0.0, swing - 0.6 * dt) * next_heat;
+  const swing: f64 = max(0.0, next_angle - prev.angle);
+  let puffs_acc: f64 = prev.puffs_acc + 40.0 * dt * open * next_heat;
+  let gush_acc: f64 = prev.gush_acc + 120.0 * max(0.0, swing - 0.6 * dt) * next_heat;
   const fwd_o: Vec3<World> = fwd3<World>(_OVEN.heading);
   const next_tick: i64 = prev.tick + 1;
 
@@ -313,11 +311,9 @@ function _render_frame(s: _SimState, delay_ms: f64): void {
 
 export function step(dt: f64): void {
   const prev: _SimState = _HISTORY[_HISTORY.length - 1];
-  const raw_t: f64 = prev.t + dt;
-  const wrapped: i64 = raw_t >= _CYCLE_LEN ? 1 : 0;
-  const next_t: f64 = wrapped == 1 ? (raw_t - _CYCLE_LEN) : raw_t;
+  const next_t: f64 = min(_CYCLE_LEN, prev.t + dt);
   const next_angle: f64 = _door_angle_at(next_t);
-  const stepped: _SimState = _step_steam(prev, next_angle, dt, wrapped);
+  const stepped: _SimState = _step_steam(prev, next_angle, dt);
   const next: _SimState = _SimState { ...stepped, t: next_t };
   _HISTORY.push(next);
   _render_frame(next, dt * 1000.0);
@@ -325,6 +321,10 @@ export function step(dt: f64): void {
 
 export function frame_count(): i64 {
   return _HISTORY.length;
+}
+
+export function total_frames(): i64 {
+  return _TOTAL_FRAMES;
 }
 
 // Boot: emit K3D1 stream header + initial frame 0
