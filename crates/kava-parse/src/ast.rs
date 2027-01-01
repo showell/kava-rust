@@ -227,6 +227,7 @@ pub struct Param {
 pub struct FuncDef {
     pub name: String,
     pub name_at: Position,
+    pub exported: Option<Position>,
     pub space_params: Vec<(String, Position)>,
     pub params: Vec<Param>,
     pub ret_ty: ReturnType,
@@ -441,6 +442,7 @@ pub enum Refusal {
     InvalidModuleName { name: String, at: Position },
     EmptyImportList { at: Position },
     EmptySpaceParams { at: Position },
+    ExportNotFunction { at: Position },
 }
 
 impl Refusal {
@@ -516,6 +518,10 @@ impl Refusal {
             ),
             Refusal::EmptySpaceParams { at } => format!(
                 "kava: refused: space parameter list `<>` must declare at least one space (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ExportNotFunction { at } => format!(
+                "kava: refused: `export` is only allowed before a top-level `function` declaration (line {}, column {})\n",
                 at.line, at.column
             ),
         }

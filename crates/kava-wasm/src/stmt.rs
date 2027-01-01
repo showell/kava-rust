@@ -21,8 +21,8 @@ use crate::leb::{
 use crate::routines::{
     emit_elem_load, emit_elem_store, emit_trap_call, i32_load, ARRAY_HEADERS_BASE,
     ARRAY_HEADER_BYTES, FN_ALLOC_BYTES, FN_ARRAY_CLEAR, FN_ARRAY_POP, FN_ARRAY_PUSH, FN_F64_TO_STR,
-    FN_INT_TO_STR, FN_STR_CONCAT, FN_STR_EQ, FN_USER_BASE, GLOBAL_DEPTH, GLOBAL_HEAP_USED,
-    GLOBAL_USER_BASE,
+    FN_FLUSH_STDOUT, FN_INT_TO_STR, FN_STR_CONCAT, FN_STR_EQ, FN_USER_BASE, GLOBAL_DEPTH,
+    GLOBAL_HEAP_USED, GLOBAL_USER_BASE,
 };
 
 pub(crate) struct DataPool {
@@ -115,6 +115,7 @@ pub(crate) struct EmitCtx<'a> {
     pub(crate) circle_prefix: (u32, u32),
     pub(crate) frame_prefix: (u32, u32),
     pub(crate) space: (u32, u32),
+    pub(crate) flush_on_return: bool,
 }
 
 impl EmitCtx<'_> {
@@ -903,6 +904,9 @@ fn emit_stmts_with(
                 i32_const(code, 1);
                 code.push(0x6b);
                 global_set(code, GLOBAL_DEPTH);
+                if ctx.flush_on_return {
+                    call(code, FN_FLUSH_STDOUT);
+                }
                 for v in vals {
                     local_get(code, ctx.val_loc(*v));
                 }

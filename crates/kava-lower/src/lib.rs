@@ -808,6 +808,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
         global_types,
         array_count,
         funcs,
+        exports: program.exports.clone(),
         main_value_types: main_values.iter().map(|(_, &ty)| ty).collect(),
         stmts,
     };

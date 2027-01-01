@@ -736,6 +736,7 @@ mod tests {
                     Stmt::Return(vec![v0]),
                 ],
             }],
+            exports: vec![],
             main_value_types: vec![u32_ty; 2],
             stmts: vec![
                 Stmt::Def(v0, Op::ConstBits(10_000_000)),
@@ -777,6 +778,7 @@ mod tests {
                     Stmt::Return(vec![v0]),
                 ],
             }],
+            exports: vec![],
             main_value_types: vec![u32_ty; 4],
             stmts: vec![
                 Stmt::InitArray {

@@ -69,6 +69,7 @@ fn bakes_const_rescaling_record_builder_to_zero_globals_and_zero_funcs() {
         global_types: vec![rig_vt],
         array_elem_types: vec![],
         funcs: vec![scale_rig],
+        exports: vec![],
         stmts: vec![
             CheckedStmt::Bind(
                 rig_global,
@@ -135,6 +136,7 @@ fn does_not_fold_trapping_or_nan_ops() {
         global_types: vec![],
         array_elem_types: vec![],
         funcs: vec![],
+        exports: vec![],
         stmts: vec![
             CheckedStmt::Print {
                 ty: PrintableType::Scalar(i64_ty),
@@ -218,6 +220,7 @@ fn does_not_fold_loop_mutated_var_to_initial_value() {
         global_types: vec![i64_vt],
         array_elem_types: vec![],
         funcs: vec![],
+        exports: vec![],
         stmts: vec![
             CheckedStmt::Bind(g0, ScalarExpr::Literal { ty: i64_ty, bits: 0 }),
             CheckedStmt::While {
@@ -303,6 +306,7 @@ fn splices_const_if_stmt_truncates_after_return_and_preserves_f64_boundaries() {
         global_types: vec![i64_vt],
         array_elem_types: vec![],
         funcs: vec![f],
+        exports: vec![],
         stmts: vec![
             CheckedStmt::Bind(g0, ScalarExpr::Literal { ty: i64_ty, bits: 0 }),
             // Loop forces `f` to stay live (not inlined into main prefix) so we inspect `f.body`.

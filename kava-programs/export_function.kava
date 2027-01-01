@@ -1,0 +1,26 @@
+// Top-level `export function` compiles across all 4 backends and exports on Wasm.
+record Sim {
+  t: f64,
+  n: i64,
+}
+
+const HISTORY: Sim[] = [Sim { t: 0.0, n: 0 }];
+
+export function step(dt: f64): void {
+  const prev: Sim = HISTORY[HISTORY.length - 1];
+  const next: Sim = Sim { t: prev.t + dt, n: prev.n + 1 };
+  HISTORY.push(next);
+  print_line(next.n);
+}
+
+export function frame_count(): i64 {
+  return HISTORY.length;
+}
+
+export function host_only(x: f64): f64 {
+  return x * 2.0;
+}
+
+step(0.5);
+step(0.5);
+print_line(frame_count());

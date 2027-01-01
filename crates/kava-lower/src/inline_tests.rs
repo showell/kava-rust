@@ -63,6 +63,7 @@ fn inlines_acyclic_helper_with_array_substitution() {
         global_types: vec![],
         array_count: 1,
         funcs: vec![f0, f1],
+        exports: vec![],
         main_value_types: vec![],
         stmts: vec![],
     };
@@ -120,6 +121,7 @@ fn skips_inlining_into_recursive_caller() {
         global_types: vec![i64_ty],
         array_count: 0,
         funcs: vec![leaf, rec],
+        exports: vec![],
         main_value_types: vec![],
         stmts: vec![],
     };
@@ -171,6 +173,7 @@ fn inlines_multi_return_with_duplicate_return_values_preserving_ssa() {
         global_types: vec![],
         array_count: 0,
         funcs: vec![dup, caller],
+        exports: vec![],
         main_value_types: vec![],
         stmts: vec![],
     };
@@ -236,6 +239,7 @@ fn inlines_acyclic_branch_returns_preserving_ssa() {
         global_types: vec![],
         array_count: 0,
         funcs: vec![clamp_pair, caller],
+        exports: vec![],
         main_value_types: vec![],
         stmts: vec![],
     };
@@ -352,6 +356,7 @@ fn inlines_void_early_return_and_multi_arm_branch_call_multi() {
         global_types: vec![],
         array_count: 0,
         funcs: vec![maybe_print, classify_shape, caller],
+        exports: vec![],
         main_value_types: vec![],
         stmts: vec![],
     };
@@ -439,6 +444,7 @@ fn skips_inlining_when_branch_guards_would_exceed_max_stmt_nesting() {
         global_types: vec![],
         array_count: 0,
         funcs: vec![callee, caller],
+        exports: vec![],
         main_value_types: vec![],
         stmts: vec![],
     };

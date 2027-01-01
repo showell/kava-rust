@@ -156,6 +156,7 @@ impl LocalLayout {
         enum_tables: &'a [Vec<String>],
         string_addrs: &'a [u32],
         strings: SharedStrings,
+        flush_on_return: bool,
     ) -> (EmitCtx<'a>, Vec<(u32, u8)>) {
         let ctx = EmitCtx {
             val_locals: self.val_locals,
@@ -178,6 +179,7 @@ impl LocalLayout {
             circle_prefix: strings.circle_prefix,
             frame_prefix: strings.frame_prefix,
             space: strings.space,
+            flush_on_return,
         };
         (ctx, self.groups)
     }
@@ -189,6 +191,7 @@ fn build_user_func(
     enum_tables: &[Vec<String>],
     string_addrs: &[u32],
     strings: SharedStrings,
+    is_exported: bool,
 ) -> Vec<u8> {
     let layout = LocalLayout::allocate(
         &func.params,
@@ -197,8 +200,14 @@ fn build_user_func(
         &func.value_types,
         &func.body,
     );
-    let (mut ctx, groups) =
-        layout.into_ctx(&func.value_types, data, enum_tables, string_addrs, strings);
+    let (mut ctx, groups) = layout.into_ctx(
+        &func.value_types,
+        data,
+        enum_tables,
+        string_addrs,
+        strings,
+        is_exported,
+    );
 
     let mut code = Vec::new();
     global_get(&mut code, GLOBAL_DEPTH);
@@ -222,6 +231,9 @@ fn build_user_func(
         i32_const(&mut code, 1);
         code.push(0x6b);
         global_set(&mut code, GLOBAL_DEPTH);
+        if is_exported {
+            call(&mut code, FN_FLUSH_STDOUT);
+        }
     }
 
     encode_func_body(&groups, &code)
@@ -240,6 +252,7 @@ fn build_start(
         &program.enum_tables,
         string_addrs,
         strings,
+        false,
     );
     let mut code = Vec::new();
     emit_stmts(&mut code, &program.stmts, &mut ctx);
@@ -414,13 +427,16 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     code.extend_from_slice(&build_flush_stdout());
     code.extend_from_slice(&build_write_bin_int(1));
     code.extend_from_slice(&build_write_bin_int(4));
-    for func in &program.funcs {
+    for (idx, func) in program.funcs.iter().enumerate() {
+        let cur_id = kava_lower::FuncId::from_index(idx);
+        let is_exported = program.exports.iter().any(|(_, fid)| *fid == cur_id);
         code.extend_from_slice(&build_user_func(
             func,
             &mut data_pool,
             &program.enum_tables,
             &string_addrs,
             strings,
+            is_exported,
         ));
     }
     code.extend_from_slice(&build_start(program, &mut data_pool, &string_addrs, strings));
@@ -475,12 +491,23 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
 
     let start_idx = FN_USER_BASE + u32::try_from(program.funcs.len()).expect("funcs fit u32");
     let mut exports = Vec::new();
-    leb_u32(&mut exports, 2);
+    leb_u32(
+        &mut exports,
+        2 + u32::try_from(program.exports.len()).expect("exports fit u32"),
+    );
     write_name(&mut exports, "memory");
     exports.extend_from_slice(&[0x02, 0]);
     write_name(&mut exports, "_start");
     exports.push(0x00);
     leb_u32(&mut exports, start_idx);
+    for (name, fid) in &program.exports {
+        write_name(&mut exports, name);
+        exports.push(0x00);
+        leb_u32(
+            &mut exports,
+            FN_USER_BASE + u32::try_from(fid.index()).expect("func id fits u32"),
+        );
+    }
     write_section(&mut out, SEC_EXPORT, &exports);
 
     write_section(&mut out, SEC_CODE, &code);

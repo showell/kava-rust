@@ -974,6 +974,7 @@ mod tests {
                 make_loop_fn(FuncId::from_index(0)),
                 make_loop_fn(FuncId::from_index(2)),
             ],
+            exports: vec![],
             main_value_types: vec![],
             stmts: vec![],
         };

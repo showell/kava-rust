@@ -71,6 +71,7 @@ mod tests {
                     Stmt::Return(vec![ValueId::from_index(0)]),
                 ],
             }],
+            exports: vec![],
             main_value_types: vec![ScalarType::Int(IntegerType::U64)],
             stmts: vec![Stmt::Def(ValueId::from_index(0), Op::ConstBits(42))],
         };
@@ -107,6 +108,7 @@ mod tests {
             global_types: vec![],
             array_count: 0,
             funcs: vec![],
+            exports: vec![],
             main_value_types: vec![],
             stmts: vec![Stmt::Return(vec![])],
         };
@@ -125,6 +127,7 @@ mod tests {
             global_types: vec![],
             array_count: 0,
             funcs: vec![],
+            exports: vec![],
             main_value_types: vec![ScalarType::F64],
             stmts: vec![
                 Stmt::Def(ValueId::from_index(0), Op::ConstBits(1.0f64.to_bits())),
@@ -166,6 +169,7 @@ mod tests {
                     Stmt::Return(vec![ValueId::from_index(0)]),
                 ],
             }],
+            exports: vec![],
             main_value_types: vec![ScalarType::Int(IntegerType::U8)],
             stmts: vec![Stmt::Def(
                 ValueId::from_index(0),
@@ -190,6 +194,7 @@ mod tests {
             global_types: vec![],
             array_count: 0,
             funcs: vec![],
+            exports: vec![],
             main_value_types: vec![ScalarType::Int(IntegerType::U8)],
             stmts: vec![Stmt::Def(ValueId::from_index(0), Op::ConstBits(300))],
         };
@@ -207,6 +212,7 @@ mod tests {
             global_types: vec![],
             array_count: 0,
             funcs: vec![],
+            exports: vec![],
             main_value_types: vec![ScalarType::Int(IntegerType::I32)],
             stmts: vec![Stmt::Def(
                 ValueId::from_index(0),
@@ -228,6 +234,7 @@ mod tests {
             global_types: vec![],
             array_count: 0,
             funcs: vec![],
+            exports: vec![],
             main_value_types: vec![],
             stmts: vec![],
         };
@@ -241,6 +248,7 @@ mod tests {
             global_types: vec![],
             array_count: 0,
             funcs: vec![],
+            exports: vec![],
             main_value_types: vec![],
             stmts: vec![],
         };
@@ -255,6 +263,7 @@ mod tests {
             global_types: vec![],
             array_count: 0,
             funcs: vec![],
+            exports: vec![],
             main_value_types: vec![ScalarType::Int(IntegerType::U64)],
             stmts: vec![Stmt::Def(ValueId::from_index(0), Op::ConstString(1))],
         };
@@ -269,6 +278,7 @@ mod tests {
             global_types: vec![],
             array_count: 0,
             funcs: vec![],
+            exports: vec![],
             main_value_types: vec![ScalarType::Int(IntegerType::U64)],
             stmts: vec![
                 Stmt::Def(ValueId::from_index(0), Op::ConstString(0)),
@@ -311,6 +321,7 @@ mod tests {
             global_types: vec![],
             array_count: 0,
             funcs: vec![],
+            exports: vec![],
             main_value_types: vec![],
             stmts: vec![Stmt::Break],
         };
@@ -328,6 +339,7 @@ mod tests {
             global_types: vec![],
             array_count: 0,
             funcs: vec![],
+            exports: vec![],
             main_value_types: vec![],
             stmts: vec![Stmt::Continue],
         };
@@ -345,6 +357,7 @@ mod tests {
             global_types: vec![],
             array_count: 0,
             funcs: vec![],
+            exports: vec![],
             main_value_types: vec![],
             stmts: vec![Stmt::ArrayPop {
                 array: kava_lower::ArrayRef::Global(kava_lower::ArrayGlobalId::from_index(0)),
@@ -372,6 +385,7 @@ mod tests {
                     Stmt::Return(vec![ValueId::from_index(0)]),
                 ],
             }],
+            exports: vec![],
             main_value_types: vec![ScalarType::F64],
             stmts: vec![Stmt::CallMulti {
                 dsts: vec![ValueId::from_index(0)],
@@ -394,6 +408,7 @@ mod tests {
             global_types: vec![],
             array_count: 2,
             funcs: vec![],
+            exports: vec![],
             main_value_types: vec![],
             stmts: vec![
                 Stmt::InitArray {
@@ -426,6 +441,7 @@ mod tests {
             global_types: vec![],
             array_count: 0,
             funcs: vec![],
+            exports: vec![],
             main_value_types: vec![ScalarType::F64],
             stmts: vec![
                 Stmt::Def(ValueId::from_index(0), Op::ConstBits(0)),
@@ -449,6 +465,7 @@ mod tests {
             global_types: vec![],
             array_count: 0,
             funcs: vec![],
+            exports: vec![],
             main_value_types: vec![ScalarType::Int(IntegerType::I64)],
             stmts: vec![
                 Stmt::Def(ValueId::from_index(0), Op::ConstBits(40)),
@@ -477,6 +494,7 @@ mod tests {
             global_types: vec![],
             array_count: 0,
             funcs: vec![],
+            exports: vec![],
             main_value_types: vec![ScalarType::Int(IntegerType::U8)],
             stmts: vec![
                 Stmt::Def(ValueId::from_index(0), Op::ConstBits(5)),
@@ -499,6 +517,7 @@ mod tests {
             global_types: vec![],
             array_count: 0,
             funcs: vec![],
+            exports: vec![],
             main_value_types: vec![ScalarType::Int(IntegerType::U64)],
             stmts: vec![
                 Stmt::Def(ValueId::from_index(0), Op::ConstBits(99)),
@@ -529,6 +548,7 @@ mod tests {
                 value_types: vec![],
                 body: vec![],
             }],
+            exports: vec![],
             main_value_types: vec![ScalarType::Int(IntegerType::I64)],
             stmts: vec![Stmt::Def(
                 ValueId::from_index(0),

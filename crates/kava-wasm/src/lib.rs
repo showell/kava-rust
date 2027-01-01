@@ -30,6 +30,7 @@ mod tests {
             global_types: vec![],
             array_count: 0,
             funcs: vec![],
+            exports: vec![],
             main_value_types: vec![],
             stmts: vec![],
         };
@@ -59,6 +60,7 @@ mod tests {
             global_types: vec![],
             array_count: 2,
             funcs: vec![],
+            exports: vec![],
             main_value_types: vec![i64_ty],
             stmts,
         };

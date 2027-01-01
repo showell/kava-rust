@@ -298,6 +298,7 @@ pub struct LowerProgram {
     pub global_types: Vec<ScalarType>,
     pub array_count: usize,
     pub funcs: Vec<LowerFunc>,
+    pub exports: Vec<(String, FuncId)>,
     pub main_value_types: Vec<ScalarType>,
     pub stmts: Vec<Stmt>,
 }

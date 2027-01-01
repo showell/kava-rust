@@ -533,5 +533,6 @@ pub struct CheckedProgram {
     pub global_types: Vec<ValueType>,
     pub array_elem_types: Vec<ValueType>,
     pub funcs: Vec<FuncDef>,
+    pub exports: Vec<(String, FuncId)>,
     pub stmts: Vec<Stmt>,
 }

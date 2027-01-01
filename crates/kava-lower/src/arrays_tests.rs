@@ -90,6 +90,7 @@ fn forwards_fixed_scratch_stores_and_drops_dead_writes() {
         global_types: vec![],
         array_count: 1,
         funcs: vec![f0],
+        exports: vec![],
         main_value_types: vec![f64_ty],
         stmts: vec![
             Stmt::Def(m0, Op::ConstBits(0)),

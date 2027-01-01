@@ -39,6 +39,7 @@ mod tests {
             global_types: vec![],
             array_count: 0,
             funcs: vec![],
+            exports: vec![],
             main_value_types: vec![ScalarType::Int(IntegerType::I64)],
             stmts: vec![
                 Stmt::Def(ValueId::from_index(0), Op::ConstBits(11)),

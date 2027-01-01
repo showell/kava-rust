@@ -463,6 +463,7 @@ mod tests {
             global_types: vec![],
             array_count: 1,
             funcs: vec![],
+            exports: vec![],
             main_value_types: vec![
                 ScalarType::F64,
                 ScalarType::Int(IntegerType::I64),

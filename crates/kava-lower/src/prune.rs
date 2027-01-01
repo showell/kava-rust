@@ -112,6 +112,9 @@ fn prune_dead_funcs(
     }
     let mut worklist = Vec::new();
     collect_calls_into(&program.stmts, &mut worklist);
+    for &(_, fid) in &program.exports {
+        worklist.push(fid);
+    }
     while let Some(fid) = worklist.pop() {
         if !*reachable.get(fid) {
             *reachable.get_mut(fid) = true;
@@ -155,6 +158,13 @@ fn prune_dead_funcs(
         remap_func_ids(&mut func.body, &remap);
     }
     remap_func_ids(&mut program.stmts, &remap);
+    for (_, fid) in &mut program.exports {
+        if let Some(new_id) = *remap.get(*fid) {
+            *fid = new_id;
+        } else {
+            unreachable!("exported function must remain live");
+        }
+    }
     program.funcs = new_funcs;
     *func_array_param_slots = new_slots;
 }
@@ -737,6 +747,7 @@ mod tests {
                     ],
                 },
             ],
+            exports: vec![],
             main_value_types: vec![i64_ty; 5],
             stmts: vec![
                 Stmt::Def(v0, Op::ConstBits(111)),

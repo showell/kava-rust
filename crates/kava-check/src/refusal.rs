@@ -43,6 +43,11 @@ pub enum Refusal {
     WrongSpaceArgCount { name: String, expected: usize, found: usize, at: Position },
     CannotInferSpace { name: String, space_param: String, at: Position },
     GenericInstantiationLimit { name: String, limit: usize, at: Position },
+    ExportInModule { at: Position },
+    ExportGenericFunc { name: String, at: Position },
+    ExportReservedName { name: String, at: Position },
+    ExportUnsupportedParam { name: String, found: String, at: Position },
+    ExportUnsupportedReturn { name: String, found: String, at: Position },
     ForeignMethods { record_name: String, at: Position },
     DuplicateMethod { record_name: String, method: String, at: Position },
     MethodCollidesWithField { record_name: String, name: String, at: Position },
@@ -246,6 +251,26 @@ impl Refusal {
             ),
             Refusal::ForeignMethods { record_name, at } => format!(
                 "kava: refused: cannot define `methods` for `{record_name}` outside its defining module (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ExportInModule { at } => format!(
+                "kava: refused: `export function` is only allowed in the main file (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ExportGenericFunc { name, at } => format!(
+                "kava: refused: exported function `{name}` cannot declare space parameters (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ExportReservedName { name, at } => format!(
+                "kava: refused: exported function name `{name}` is reserved (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ExportUnsupportedParam { name, found, at } => format!(
+                "kava: refused: exported function `{name}` parameters must have type `f64` or `i64`, got `{found}` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ExportUnsupportedReturn { name, found, at } => format!(
+                "kava: refused: exported function `{name}` return type must be `void`, `f64`, or `i64`, got `{found}` (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::DuplicateMethod {

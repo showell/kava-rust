@@ -281,6 +281,7 @@ mod tests {
             global_types: vec![],
             array_count: 0,
             funcs: vec![],
+            exports: vec![],
             main_value_types: vec![ScalarType::Int(IntegerType::U32); 9],
             stmts: vec![
                 Stmt::Def(v_s1, Op::LoadVar(s_var)),

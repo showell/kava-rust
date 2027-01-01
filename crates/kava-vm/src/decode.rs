@@ -576,6 +576,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
         global_types,
         array_count: arrays,
         funcs,
+        exports: Vec::new(),
         main_value_types,
         stmts,
     };

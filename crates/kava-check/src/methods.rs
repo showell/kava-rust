@@ -56,6 +56,7 @@ fn synth_method_func(
     parse::FuncDef {
         name: format!("{record_name}.{}", md.name),
         name_at: md.name_at,
+        exported: None,
         space_params: space_params.to_vec(),
         params,
         ret_ty: md.ret_ty.clone(),

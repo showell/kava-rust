@@ -12,6 +12,7 @@ fn empty_program(main_value_types: Vec<ScalarType>, stmts: Vec<Stmt>) -> LowerPr
         global_types: vec![],
         array_count: 0,
         funcs: vec![],
+        exports: vec![],
         main_value_types,
         stmts,
     }
@@ -165,6 +166,7 @@ fn rejects_broken_soa_lockstep_mutations() {
             body: vec![],
         }],
         main_value_types: vec![u64_ty, u64_ty],
+        exports: vec![],
         stmts: vec![
             Stmt::Def(v0, Op::ArrayHandle(ArrayRef::Global(g0))),
             Stmt::Def(v1, Op::ArrayHandle(ArrayRef::Global(g1))),

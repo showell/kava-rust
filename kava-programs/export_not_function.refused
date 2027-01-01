@@ -1,0 +1,1 @@
+kava: refused: `export` is only allowed before a top-level `function` declaration (line 1, column 1)

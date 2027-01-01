@@ -388,6 +388,7 @@ mod tests {
                 }],
             }],
             main_value_types: vec![],
+            exports: vec![],
             stmts: vec![],
         };
 

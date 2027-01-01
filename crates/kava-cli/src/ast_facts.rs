@@ -583,7 +583,13 @@ pub fn emit_program_json(path: &str, program: &Program, total_lines: usize) -> S
                     col.visit_method(ms, m);
                 }
             }
-            TopItem::Func(f) => col.visit_func(f),
+            TopItem::Func(f) => {
+                if f.exported.is_some() {
+                    has_top_exec = true;
+                    col.bare_refs.insert(f.name.clone());
+                }
+                col.visit_func(f);
+            }
             TopItem::Stmt(s) => match s {
                 Stmt::Const { name, .. }
                 | Stmt::ConstArray { name, .. }

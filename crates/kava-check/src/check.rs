@@ -69,6 +69,7 @@ pub(crate) struct SharedTables {
     pub(crate) checked_funcs: PrimaryMap<FuncId, Option<FuncDef>>,
     pub(crate) func_local_array_sites:
         PrimaryMap<FuncId, Option<(String, Option<String>, kava_lex::Position)>>,
+    pub(crate) exports: Vec<(String, FuncId)>,
     pub(crate) stmts: Vec<Stmt>,
 }
 
@@ -98,6 +99,7 @@ impl SharedTables {
             array_table: PrimaryMap::new(),
             checked_funcs: PrimaryMap::new(),
             func_local_array_sites: PrimaryMap::new(),
+            exports: Vec::new(),
             stmts: Vec::new(),
         }
     }
@@ -133,6 +135,7 @@ impl SharedTables {
             global_types: self.global_table.iter().map(|(_, &ty)| ty).collect(),
             array_elem_types: self.array_table.iter().map(|(_, &ty)| ty).collect(),
             funcs,
+            exports: self.exports,
             stmts: self.stmts,
         }
     }
@@ -706,6 +709,23 @@ pub(crate) fn check_unit(
                 tables.stmts.append(&mut one);
             }
             parse::TopItem::Func(f) => {
+                if let Some(export_at) = f.exported {
+                    if base.current_module.is_some() {
+                        return Err(Refusal::ExportInModule { at: export_at });
+                    }
+                    if !f.space_params.is_empty() {
+                        return Err(Refusal::ExportGenericFunc {
+                            name: f.name.clone(),
+                            at: f.name_at,
+                        });
+                    }
+                    if f.name == "_start" || f.name == "memory" {
+                        return Err(Refusal::ExportReservedName {
+                            name: f.name.clone(),
+                            at: f.name_at,
+                        });
+                    }
+                }
                 if func_names.contains_key(&f.name) || generic_func_names.contains_key(&f.name) {
                     return Err(Refusal::DuplicateFunction {
                         name: f.name.clone(),
@@ -801,7 +821,64 @@ pub(crate) fn check_unit(
                     }
                     (ret_ty, params)
                 };
+                if f.exported.is_some() {
+                    let resolve_env = ExprEnv {
+                        funcs: &func_names,
+                        generic_funcs: &generic_func_names,
+                        enums: &enum_names,
+                        records: &record_names,
+                        generic_records: &generic_record_names,
+                        spaces: &space_names,
+                        vars: &global_vars,
+                        arrays: &global_arrays,
+                        modules: base.modules,
+                        current_module: base.current_module,
+                        match_binds: None,
+                        next_match_bind: 0,
+                        allow_lib_public: is_lib,
+                        tables,
+                    };
+                    let is_export_scalar = |ty: ValueType| {
+                        matches!(
+                            ty,
+                            ValueType::Scalar(
+                                ScalarType::F64 | ScalarType::Int(IntegerType::I64)
+                            )
+                        )
+                    };
+                    for (p_ast, p_ty) in f.params.iter().zip(params.iter()) {
+                        match *p_ty {
+                            ParamType::Scalar(vt) if is_export_scalar(vt) => {}
+                            ParamType::Scalar(vt) => {
+                                return Err(Refusal::ExportUnsupportedParam {
+                                    name: f.name.clone(),
+                                    found: resolve_env.type_name(vt),
+                                    at: p_ast.at,
+                                });
+                            }
+                            ParamType::Array(et) => {
+                                return Err(Refusal::ExportUnsupportedParam {
+                                    name: f.name.clone(),
+                                    found: format!("{}[]", resolve_env.type_name(et)),
+                                    at: p_ast.at,
+                                });
+                            }
+                        }
+                    }
+                    if let Some(rt) = ret_ty {
+                        if !is_export_scalar(rt) {
+                            return Err(Refusal::ExportUnsupportedReturn {
+                                name: f.name.clone(),
+                                found: resolve_env.type_name(rt),
+                                at: f.name_at,
+                            });
+                        }
+                    }
+                }
                 let id = tables.reserve_func(f.name.clone());
+                if f.exported.is_some() {
+                    tables.exports.push((f.name.clone(), id));
+                }
                 func_names.insert(
                     f.name.clone(),
                     FuncSig {

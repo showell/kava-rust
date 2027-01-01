@@ -507,6 +507,13 @@ pub fn verify(program: &LowerProgram) -> Result<(), String> {
         let mut in_scope = vec![false; func.value_count()];
         scope.check_stmts(&func.body, &mut in_scope, 0)?;
     }
+    let valid_funcs: std::collections::BTreeSet<crate::FuncId> =
+        (0..program.funcs.len()).map(crate::FuncId::from_index).collect();
+    for (name, fid) in &program.exports {
+        if name.is_empty() || !valid_funcs.contains(fid) {
+            return Err(format!("export `{name}` references out-of-range {fid:?}"));
+        }
+    }
     let mut main_scope = Scope {
         ctx: "main",
         program,

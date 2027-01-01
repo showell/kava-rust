@@ -394,7 +394,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_func(&mut self) -> Result<FuncDef, Refusal> {
+    fn parse_func(&mut self, exported: Option<Position>) -> Result<FuncDef, Refusal> {
         self.expect_kind(Kind::Function, "`function`")?;
         let (name, name_at) = self.expect_name("a function name")?;
         let space_params = self.parse_space_params()?;
@@ -405,6 +405,7 @@ impl<'a> Parser<'a> {
         Ok(FuncDef {
             name,
             name_at,
+            exported,
             space_params,
             params,
             ret_ty,
@@ -936,8 +937,27 @@ pub(crate) fn run(tokens: &Tokens) -> Result<Program, Refusal> {
             items.push(TopItem::Methods(parser.parse_methods()?));
         } else if tok.kind == Kind::Space {
             items.push(TopItem::Space(parser.parse_space()?));
+        } else if matches!(&tok.kind, Kind::Name(s) if s == "export")
+            && matches!(
+                parser.tokens.get(parser.pos + 1).map(|t| &t.kind),
+                Some(
+                    Kind::Function
+                        | Kind::Const
+                        | Kind::Let
+                        | Kind::Record
+                        | Kind::Enum
+                        | Kind::Space
+                )
+            )
+        {
+            let export_at = tok.at;
+            parser.pos += 1;
+            if !matches!(parser.peek().map(|t| &t.kind), Some(Kind::Function)) {
+                return Err(Refusal::ExportNotFunction { at: export_at });
+            }
+            items.push(TopItem::Func(parser.parse_func(Some(export_at))?));
         } else if tok.kind == Kind::Function {
-            items.push(TopItem::Func(parser.parse_func()?));
+            items.push(TopItem::Func(parser.parse_func(None)?));
         } else {
             items.push(TopItem::Stmt(parser.parse_stmt(StmtCtx::TopLevel)?));
         }

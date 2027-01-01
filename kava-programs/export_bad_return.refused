@@ -1,0 +1,1 @@
+kava: refused: exported function `bad` return type must be `void`, `f64`, or `i64`, got `string` (line 1, column 17)

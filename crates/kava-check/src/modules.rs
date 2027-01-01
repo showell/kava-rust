@@ -482,11 +482,17 @@ pub(crate) fn run_with_loader(
 
     tables.verify_local_array_cycles()?;
 
-    let user_has_stmt = program
-        .items
-        .iter()
-        .any(|i| matches!(i, parse::TopItem::Stmt(_)));
-    if !user_has_stmt {
+    let user_has_entry = program.items.iter().any(|i| {
+        matches!(
+            i,
+            parse::TopItem::Stmt(_)
+                | parse::TopItem::Func(parse::FuncDef {
+                    exported: Some(_),
+                    ..
+                })
+        )
+    });
+    if !user_has_entry {
         return Err(Refusal::NothingRuns);
     }
 
