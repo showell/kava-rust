@@ -35,7 +35,12 @@ const showSelectedModule = () => {
 };
 moduleSelect.addEventListener("change", showSelectedModule);
 showModules.addEventListener("click", () => {
-  const matches = [...source.value.matchAll(/^\s*import\s+([A-Za-z_][A-Za-z0-9_]*)\s*;/gm)];
+  const cleaned = source.value.replace(/\/\/[^\n]*/g, "");
+  const matches = [
+    ...cleaned.matchAll(
+      /^\s*import\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s+as\s+[A-Za-z_][A-Za-z0-9_]*|\s*\{[^}]*\})?\s*;/gm
+    ),
+  ];
   for (let i = matches.length - 1; i >= 0; i--) {
     const name = matches[i][1];
     if (Object.prototype.hasOwnProperty.call(MODULES, name)) {

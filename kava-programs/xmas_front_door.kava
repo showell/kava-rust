@@ -1,53 +1,53 @@
 // Verification suite for xmas_card/v4 Front Door physics & closed-loop door tasks.
 // Uses shared `xmas_door_physics` module (`space Floor(x, z)`, `exp` air drag,
-// Coulomb hinge friction, `DoorPhase` state machine) and checks every reference
-// value plus per-frame continuity, arm-reach, and door-panel clearance contracts.
+// Coulomb hinge friction, `DoorPhase` state machine, and `DoorState` methods).
 
-import xmas_door_physics;
+import xmas_door_physics as dp;
+import xmas_door_physics { Floor, DoorState, WifeState, DoorPhase, StepResult };
 
 // --- Verify door_coast.mjs numerics against xmas_card/v4 JS reference ---
-const ref_w_open: f64 = xmas_door_physics.speed_to_coast(0.18, 1.35);
-const ref_coast_end: f64 = xmas_door_physics.coasts_to(0.18, ref_w_open);
-const ref_w_shut: f64 = xmas_door_physics.speed_to_shut(1.35);
+const ref_w_open: f64 = dp.speed_to_coast(0.18, 1.35);
+const ref_coast_end: f64 = dp.coasts_to(0.18, ref_w_open);
+const ref_w_shut: f64 = dp.speed_to_shut(1.35);
 ensure abs(ref_w_open - 2.328550) < 0.00001 else "speed_to_coast mismatch";
 ensure abs(ref_coast_end - 1.350000) < 0.00001 else "coasts_to mismatch";
 ensure abs(ref_w_shut - (-2.544204)) < 0.00001 else "speed_to_shut mismatch";
 
 // --- Run full closed-loop front-door cycle ---
-let door: xmas_door_physics.DoorState = xmas_door_physics.initial_door();
-let wife: xmas_door_physics.WifeState = xmas_door_physics.initial_wife();
-let phase: xmas_door_physics.DoorPhase = xmas_door_physics.DoorPhase.FlickOpen;
+let door: DoorState = dp.initial_door();
+let wife: WifeState = dp.initial_wife();
+let phase: DoorPhase = DoorPhase.FlickOpen;
 let total_frames: i64 = 0;
 let peak_angle: f64 = 0.0;
 let peak_tuck: f64 = 0.0;
 let peak_lean: f64 = 0.0;
-let min_z: f64 = xmas_door_physics.SPOT_AT_DOOR.z;
+let min_z: f64 = dp.SPOT_AT_DOOR.z;
 let min_panel_gap: f64 = 1000000.0;
 let reached_done: i64 = 0;
 
 for (const frame: i64 of range(0, 600)) {
-  if (xmas_door_physics.is_done(phase) == 1) {
+  if (dp.is_done(phase) == 1) {
     reached_done = 1;
     break;
   }
   const prev_angle: f64 = door.angle;
-  const prev_pos: Point2<xmas_door_physics.Floor> = wife.pos;
-  const res: xmas_door_physics.StepResult = xmas_door_physics.step_phase(door, wife, phase);
+  const prev_pos: Point2<Floor> = wife.pos;
+  const res: StepResult = dp.step_phase(door, wife, phase);
   door = res.door;
   wife = res.wife;
   phase = res.phase;
   total_frames = total_frames + 1;
 
   // Per-frame physical & geometric continuity contracts (tests/truck_arrival.test.mjs).
-  ensure abs(door.angle - prev_angle) <= 3.0 * xmas_door_physics.DT
+  ensure abs(door.angle - prev_angle) <= 3.0 * dp.DT
     else "door angular jump exceeded 3 rad/s limit";
-  ensure (wife.pos - prev_pos).length <= xmas_door_physics.STEP_TOP * xmas_door_physics.DT + 0.001
+  ensure (wife.pos - prev_pos).length <= dp.STEP_TOP * dp.DT + 0.001
     else "wife step jumped past top walking speed";
-  const gap: f64 = xmas_door_physics.from_panel(wife.pos, door.angle);
+  const gap: f64 = door.panel_gap(wife.pos);
   ensure gap > 0.25 else "wife clipped swinging door panel";
   if (wife.holding_knob == 1) {
-    const knob_dist: f64 = (xmas_door_physics.door_edge(door.angle) - wife.pos).length;
-    ensure knob_dist <= xmas_door_physics.ARM_REACH
+    const knob_dist: f64 = (door.edge() - wife.pos).length;
+    ensure knob_dist <= dp.ARM_REACH
       else "wife lost reach of door knob while holding it";
   }
 
@@ -60,14 +60,14 @@ for (const frame: i64 of range(0, 600)) {
 
 // Final post-cycle contracts.
 ensure reached_done == 1 else "door cycle did not finish within frame budget";
-ensure min_z < xmas_door_physics.DOOR_HINGE.z else "wife never stepped out through doorway";
+ensure min_z < dp.DOOR_HINGE.z else "wife never stepped out through doorway";
 ensure peak_lean >= 0.25 else "wife never leaned out to look around";
 ensure peak_tuck >= 0.9 else "wife never tucked arm through doorway";
 ensure door.angle == 0.0 and door.omega == 0.0 else "door failed to come to rest shut";
 ensure door.latched_count == 1 else "door did not latch cleanly once";
-ensure (wife.pos - xmas_door_physics.SPOT_AT_DOOR).length < 0.03
+ensure (wife.pos - dp.SPOT_AT_DOOR).length < 0.03
   else "wife did not return to her spot at the door";
-ensure peak_angle > 1.30 and peak_angle < xmas_door_physics.STOP_RADIANS
+ensure peak_angle > 1.30 and peak_angle < dp.STOP_RADIANS
   else "door never coasted to target open angle";
 
 print_line("w_open_mrad_s=" + to_string(round_to_i64(ref_w_open * 1000.0)));

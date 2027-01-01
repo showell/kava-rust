@@ -3,9 +3,10 @@
 //   props/{tree,tree_in_bed,truck_size}.mjs + world/limb.mjs
 //
 // Owns nominal truck-frame spaces (`Truck`, `TruckPlan(x, z)`) and `WorldPlan(x, z)`,
-// bridging cleanly into `xmas_stage.World` for 3D rendering and lot coordinates.
+// reusing space-polymorphic `fwd3<S>` and `rgt3<S>` from `xmas_stage`
+// and attaching static `methods` directly to `TreePose`, `ActorPose`, and `ParkPose`.
 
-import xmas_stage;
+import xmas_stage { World, fwd3, rgt3 };
 
 space Truck;
 space TruckPlan(x, z);
@@ -114,33 +115,35 @@ enum SupportKind {
   Ground,
 }
 
-// --- Frame bridge between space Truck/TruckPlan and xmas_stage.World/WorldPlan ---
-function truck_to_world(park: ParkPose, p: Point3<Truck>): Point3<xmas_stage.World> {
-  const c: f64 = cos(park.heading);
-  const s: f64 = sin(park.heading);
-  return Point3<xmas_stage.World> {
-    x: park.pos.x + p.x * c + p.z * s,
-    y: p.y,
-    z: park.pos.z - p.x * s + p.z * c,
-  };
+// --- Frame bridge between space Truck/TruckPlan and World/WorldPlan ---
+methods ParkPose {
+  function truck_to_world(self, p: Point3<Truck>): Point3<World> {
+    const c: f64 = cos(self.heading);
+    const s: f64 = sin(self.heading);
+    return Point3<World> {
+      x: self.pos.x + p.x * c + p.z * s,
+      y: p.y,
+      z: self.pos.z - p.x * s + p.z * c,
+    };
+  }
+
+  function world_to_truck_flat(self, p: Point2<WorldPlan>): Point2<TruckPlan> {
+    const c: f64 = cos(self.heading);
+    const s: f64 = sin(self.heading);
+    const d: Vec2<WorldPlan> = p - self.pos;
+    return Point2<TruckPlan> {
+      x: d.x * c - d.z * s,
+      z: d.x * s + d.z * c,
+    };
+  }
 }
 
-function origin_to_world(p: Point3<Truck>): Point3<xmas_stage.World> {
-  return Point3<xmas_stage.World> { x: p.x, y: p.y, z: p.z };
+function origin_to_world(p: Point3<Truck>): Point3<World> {
+  return Point3<World> { x: p.x, y: p.y, z: p.z };
 }
 
-function origin_vec_to_world(v: Vec3<Truck>): Vec3<xmas_stage.World> {
-  return Vec3<xmas_stage.World> { x: v.x, y: v.y, z: v.z };
-}
-
-function world_to_truck_flat(park: ParkPose, p: Point2<WorldPlan>): Point2<TruckPlan> {
-  const c: f64 = cos(park.heading);
-  const s: f64 = sin(park.heading);
-  const d: Vec2<WorldPlan> = p - park.pos;
-  return Point2<TruckPlan> {
-    x: d.x * c - d.z * s,
-    z: d.x * s + d.z * c,
-  };
+function origin_vec_to_world(v: Vec3<Truck>): Vec3<World> {
+  return Vec3<World> { x: v.x, y: v.y, z: v.z };
 }
 
 // --- Tree geometry & settling ---
@@ -157,18 +160,6 @@ function fill_netted_radii(out: f64[]): void {
   }
 }
 
-function tree_point_at(tr: TreePose, station: f64): Point3<Truck> {
-  const dx: f64 = sin(tr.heading);
-  const dz: f64 = cos(tr.heading);
-  const k: f64 = TREE_HALF - station;
-  const h: f64 = k * cos(tr.pitch);
-  return tr.center + Vec3<Truck> { x: dx * h, y: k * sin(tr.pitch), z: dz * h };
-}
-
-function tree_top_of(tr: TreePose, st: f64): Point3<Truck> {
-  return tree_point_at(tr, st) + Vec3<Truck> { x: 0.0, y: radius_of(st) + ON_TOP, z: 0.0 };
-}
-
 function support_height(kind: SupportKind, x: f64, z: f64): f64 {
   return match (kind) {
     SupportKind.Ground => 0.0,
@@ -179,22 +170,47 @@ function support_height(kind: SupportKind, x: f64, z: f64): f64 {
   };
 }
 
-function lowest_above(tr: TreePose, kind: SupportKind, radii: f64[]): f64 {
-  const dx: f64 = sin(tr.heading);
-  const dz: f64 = cos(tr.heading);
-  const cp: f64 = cos(tr.pitch);
-  const sp: f64 = sin(tr.pitch);
-  let least: f64 = 1000000.0;
-  for (const i: i64 of range(0, STATION_COUNT)) {
-    const k: f64 = TREE_HALF - to_f64(i) * STATION_STEP;
-    const h: f64 = k * cp;
-    const gap: f64 =
-      (tr.center.y + k * sp) - radii[i] * cp - support_height(kind, tr.center.x + dx * h, tr.center.z + dz * h);
-    if (gap < least) {
-      least = gap;
-    }
+methods TreePose {
+  function point_at(self, station: f64): Point3<Truck> {
+    const dx: f64 = sin(self.heading);
+    const dz: f64 = cos(self.heading);
+    const k: f64 = TREE_HALF - station;
+    const h: f64 = k * cos(self.pitch);
+    return self.center + Vec3<Truck> { x: dx * h, y: k * sin(self.pitch), z: dz * h };
   }
-  return least;
+
+  function top_of(self, st: f64): Point3<Truck> {
+    return self.point_at(st) + Vec3<Truck> { x: 0.0, y: radius_of(st) + ON_TOP, z: 0.0 };
+  }
+
+  function cg_inside(self): f64 {
+    return WHEEL_TO_TAILGATE + self.point_at(CG_FROM_BASE).z;
+  }
+
+  function lowest_above(self, kind: SupportKind, radii: f64[]): f64 {
+    const dx: f64 = sin(self.heading);
+    const dz: f64 = cos(self.heading);
+    const cp: f64 = cos(self.pitch);
+    const sp: f64 = sin(self.pitch);
+    let least: f64 = 1000000.0;
+    for (const i: i64 of range(0, STATION_COUNT)) {
+      const k: f64 = TREE_HALF - to_f64(i) * STATION_STEP;
+      const h: f64 = k * cp;
+      const gap: f64 =
+        (self.center.y + k * sp) - radii[i] * cp - support_height(kind, self.center.x + dx * h, self.center.z + dz * h);
+      if (gap < least) {
+        least = gap;
+      }
+    }
+    return least;
+  }
+
+  function at_pitch(self, edge: Point3<Truck>, edge_at: f64, re: f64, theta: f64): TreePose {
+    const u: Vec3<Truck> = Vec3<Truck> { x: 0.0, y: -sin(theta), z: -cos(theta) };
+    const n: Vec3<Truck> = Vec3<Truck> { x: 0.0, y: cos(theta), z: -sin(theta) };
+    const center: Point3<Truck> = edge + n * re + u * (TREE_HALF - edge_at);
+    return TreePose { ...self, center: center, pitch: theta };
+  }
 }
 
 function rest_on_bed(x: f64, z: f64, heading: f64, radii: f64[]): TreePose {
@@ -208,7 +224,7 @@ function rest_on_bed(x: f64, z: f64, heading: f64, radii: f64[]): TreePose {
       heading: heading,
       pitch: pitch,
     };
-    const y: f64 = -lowest_above(probe, SupportKind.Bed, radii);
+    const y: f64 = -probe.lowest_above(SupportKind.Bed, radii);
     const cg: f64 = y + (TREE_HALF - CG_FROM_BASE) * sin(pitch);
     if (cg < best_cg - 0.000000000001) {
       best_cg = cg;
@@ -223,29 +239,10 @@ function rest_on_bed(x: f64, z: f64, heading: f64, radii: f64[]): TreePose {
   };
 }
 
-function cg_inside(tr: TreePose): f64 {
-  return WHEEL_TO_TAILGATE + tree_point_at(tr, CG_FROM_BASE).z;
-}
-
-function tree_at_pitch(base_tr: TreePose, edge: Point3<Truck>, edge_at: f64, re: f64, theta: f64): TreePose {
-  const u: Vec3<Truck> = Vec3<Truck> { x: 0.0, y: -sin(theta), z: -cos(theta) };
-  const n: Vec3<Truck> = Vec3<Truck> { x: 0.0, y: cos(theta), z: -sin(theta) };
-  const center: Point3<Truck> = edge + n * re + u * (TREE_HALF - edge_at);
-  return TreePose { ...base_tr, center: center, pitch: theta };
-}
-
-// --- Lifting body & 2-bone IK in Truck space ---
-function forward3(a: f64): Vec3<Truck> {
-  return Vec3<Truck> { x: sin(a), y: 0.0, z: cos(a) };
-}
-
-function right3(a: f64): Vec3<Truck> {
-  return Vec3<Truck> { x: cos(a), y: 0.0, z: -sin(a) };
-}
-
+// --- Lifting body in Truck space (reusing generic fwd3<Truck>, rgt3<Truck>) ---
 function body_at(hips_xz: Point2<TruckPlan>, heading: f64, lean: f64, hip_y: f64): BodyPose {
-  const fwd: Vec3<Truck> = forward3(heading);
-  const rgt: Vec3<Truck> = right3(heading);
+  const fwd: Vec3<Truck> = fwd3<Truck>(heading);
+  const rgt: Vec3<Truck> = rgt3<Truck>(heading);
   const hips: Point3<Truck> = Point3<Truck> { x: hips_xz.x, y: hip_y, z: hips_xz.z };
   const neck: Point3<Truck> =
     hips + fwd * (T * sin(lean)) + Vec3<Truck> { x: 0.0, y: T * cos(lean), z: 0.0 };
@@ -271,54 +268,33 @@ function lean_for(d: f64, y: f64, q: f64, hip_y: f64): f64 {
   return max(0.0, atan2(d, e) - acos(k / rho));
 }
 
-function two_bone(
-  root: Point3<Truck>,
-  end: Point3<Truck>,
-  l1: f64,
-  l2: f64,
-  hint: Vec3<Truck>
-): Point3<Truck> {
-  const v: Vec3<Truck> = end - root;
-  const d: f64 = v.length;
-  ensure d <= l1 + l2 else "limb end past reach";
-  ensure d >= abs(l1 - l2) else "limb end inside inner reach";
-  const ds: f64 = max(d, 0.001);
-  const a: f64 = (ds * ds + l1 * l1 - l2 * l2) / (2.0 * ds);
-  const h: f64 = sqrt(max(0.0, l1 * l1 - a * a));
-  const n: Vec3<Truck> = v / ds;
-  const q: Vec3<Truck> = hint - n * dot(hint, n);
-  const ql: f64 = q.length;
-  const p: Vec3<Truck> = ql > 0.0 ? q / ql : q;
-  return root + n * a + p * h;
-}
+methods ActorPose {
+  function verify_bones(self): void {
+    ensure abs((self.elbow_l - self.body.shoulder_l).length - U) < 0.0001 else "left upper arm length drifted";
+    ensure abs((self.hand_l - self.elbow_l).length - F) < 0.0001 else "left forearm length drifted";
+    ensure abs((self.elbow_r - self.body.shoulder_r).length - U) < 0.0001 else "right upper arm length drifted";
+    ensure abs((self.hand_r - self.elbow_r).length - F) < 0.0001 else "right forearm length drifted";
+  }
 
-function verify_pose_bones(pose: ActorPose): void {
-  ensure abs((pose.elbow_l - pose.body.shoulder_l).length - U) < 0.0001 else "left upper arm length drifted";
-  ensure abs((pose.hand_l - pose.elbow_l).length - F) < 0.0001 else "left forearm length drifted";
-  ensure abs((pose.elbow_r - pose.body.shoulder_r).length - U) < 0.0001 else "right upper arm length drifted";
-  ensure abs((pose.hand_r - pose.elbow_r).length - F) < 0.0001 else "right forearm length drifted";
-}
-
-function move_pose(pose: ActorPose, by: Vec3<Truck>): ActorPose {
-  const by2: Vec2<TruckPlan> = Vec2<TruckPlan> { x: by.x, z: by.z };
-  return ActorPose {
-    heading: pose.heading,
-    lean: pose.lean,
-    foot_l: pose.foot_l + by2,
-    foot_r: pose.foot_r + by2,
-    body: BodyPose {
-      hips: pose.body.hips + by,
-      shoulder_l: pose.body.shoulder_l + by,
-      shoulder_r: pose.body.shoulder_r + by,
-      head: pose.body.head + by,
-      forward: pose.body.forward,
-      right: pose.body.right,
-    },
-    elbow_l: pose.elbow_l + by,
-    elbow_r: pose.elbow_r + by,
-    hand_l: pose.hand_l + by,
-    hand_r: pose.hand_r + by,
-  };
+  function moved_by(self, by: Vec3<Truck>): ActorPose {
+    const by2: Vec2<TruckPlan> = Vec2<TruckPlan> { x: by.x, z: by.z };
+    return ActorPose {
+      ...self,
+      foot_l: self.foot_l + by2,
+      foot_r: self.foot_r + by2,
+      body: BodyPose {
+        ...self.body,
+        hips: self.body.hips + by,
+        shoulder_l: self.body.shoulder_l + by,
+        shoulder_r: self.body.shoulder_r + by,
+        head: self.body.head + by,
+      },
+      elbow_l: self.elbow_l + by,
+      elbow_r: self.elbow_r + by,
+      hand_l: self.hand_l + by,
+      hand_r: self.hand_r + by,
+    };
+  }
 }
 
 // 1-DOF pivoted-rod Euler rollout + 30-step bisection for exact ground touchdown pitch.
@@ -339,7 +315,7 @@ function append_drop_thetas(
   let omega: f64 = 0.0;
   for (const step: i64 of range(0, 300)) {
     out.push(theta);
-    if (lowest_above(tree_at_pitch(base_tr, edge_pt, edge_at, re, theta), SupportKind.Ground, radii) <= 0.0) {
+    if (base_tr.at_pitch(edge_pt, edge_at, re, theta).lowest_above(SupportKind.Ground, radii) <= 0.0) {
       break;
     }
     omega = omega + ((G * d_cg * cos(theta)) / k2) * DT;
@@ -351,14 +327,14 @@ function append_drop_thetas(
   let hi: f64 = out[out.length - 1];
   for (const b_iter: i64 of range(0, 30)) {
     const mid: f64 = (lo + hi) * 0.5;
-    if (lowest_above(tree_at_pitch(base_tr, edge_pt, edge_at, re, mid), SupportKind.Ground, radii) > 0.0) {
+    if (base_tr.at_pitch(edge_pt, edge_at, re, mid).lowest_above(SupportKind.Ground, radii) > 0.0) {
       lo = mid;
     } else {
       hi = mid;
     }
   }
   out[out.length - 1] = lo;
-  const rest_gap: f64 = lowest_above(tree_at_pitch(base_tr, edge_pt, edge_at, re, lo), SupportKind.Ground, radii);
+  const rest_gap: f64 = base_tr.at_pitch(edge_pt, edge_at, re, lo).lowest_above(SupportKind.Ground, radii);
   ensure rest_gap >= 0.0 and rest_gap < 0.0001 else "bisection did not settle tree onto ground";
 }
 
@@ -400,7 +376,7 @@ function solve_unload_plan(radii: f64[]): UnloadPlan {
     heading,
     radii
   );
-  const pull_drawn: f64 = (cg_inside(tree_start) - EDGE_MARGIN) / dir_z;
+  const pull_drawn: f64 = (tree_start.cg_inside() - EDGE_MARGIN) / dir_z;
   const tree_pulled: TreePose = rest_on_bed(
     tree_start.center.x - dir_x * pull_drawn,
     tree_start.center.z - dir_z * pull_drawn,
@@ -413,12 +389,12 @@ function solve_unload_plan(radii: f64[]): UnloadPlan {
   let r_pass: f64 = 0.0;
   for (const i: i64 of range(0, 121)) {
     const st: f64 = to_f64(i) * 0.02;
-    const p: Point3<Truck> = tree_point_at(tree_pulled, st);
+    const p: Point3<Truck> = tree_pulled.point_at(st);
     if (p.z <= zc + 0.3 and p.z >= zc - STEP - 0.3) {
       r_pass = max(r_pass, radius_of(st));
     }
   }
-  const end_butt: Point3<Truck> = tree_point_at(tree_pulled, 0.0);
+  const end_butt: Point3<Truck> = tree_pulled.point_at(0.0);
   const axis_x_at_zc: f64 = end_butt.x + (zc - end_butt.z) * (dir_x / dir_z);
   const xc: f64 = axis_x_at_zc - (W + r_pass + TOLERANCE);
 
@@ -433,9 +409,9 @@ function solve_unload_plan(radii: f64[]): UnloadPlan {
 
   // 6-round sphere-line fixed point for right-hand grip on tree top.
   const s1_reach: Point3<Truck> = body_at(hips1_xz, 0.0, REACH_LEAN, HIP).shoulder_r;
-  const a0: Point3<Truck> = tree_point_at(tree_start, 0.0);
+  const a0: Point3<Truck> = tree_start.point_at(0.0);
   let grip_st: f64 = (a0.z - (zc + 0.8)) / dir_z;
-  let g1_p: Point3<Truck> = tree_top_of(tree_start, grip_st);
+  let g1_p: Point3<Truck> = tree_start.top_of(grip_st);
   for (const iter: i64 of range(0, 6)) {
     const o: Vec3<Truck> = Vec3<Truck> {
       x: a0.x - s1_reach.x,
@@ -448,16 +424,16 @@ function solve_unload_plan(radii: f64[]): UnloadPlan {
     const t: f64 = -b - sqrt(disc);
     const ez: f64 = a0.z + t * back3.z;
     grip_st = (a0.z - (ez - F * back3.z)) / dir_z;
-    g1_p = tree_top_of(tree_start, grip_st);
+    g1_p = tree_start.top_of(grip_st);
   }
 
-  const g2_p: Point3<Truck> = tree_top_of(tree_pulled, grip_st);
+  const g2_p: Point3<Truck> = tree_pulled.top_of(grip_st);
   const elbow1_r: Point3<Truck> = g1_p + back3 * F;
   const elbow2_r: Point3<Truck> = g2_p + back3 * F;
 
   const hip2: f64 = min(HIP, 0.99 * sqrt(LEG * LEG - (STEP * 0.5) * (STEP * 0.5)));
   const rel2: Vec3<Truck> = elbow2_r - Point3<Truck> { x: hips2_xz.x, y: hip2, z: hips2_xz.z };
-  const lean2: f64 = lean_for(dot(rel2, forward3(TURN)), elbow2_r.y, dot(rel2, right3(TURN)) - SH, hip2);
+  const lean2: f64 = lean_for(dot(rel2, fwd3<Truck>(TURN)), elbow2_r.y, dot(rel2, rgt3<Truck>(TURN)) - SH, hip2);
 
   const rel1: Vec3<Truck> = elbow1_r - Point3<Truck> { x: xc, y: HIP, z: zc };
   const lean1: f64 = lean_for(rel1.z, elbow1_r.y, rel1.x - SH, HIP);
@@ -469,7 +445,7 @@ function solve_unload_plan(radii: f64[]): UnloadPlan {
   };
 
   const edge_at: f64 = (1.0 - OFF_FRAC) * TREE_LENGTH;
-  const slide_drawn: f64 = (tree_point_at(tree_pulled, 0.0).z - TAILGATE_Z) - edge_at;
+  const slide_drawn: f64 = (tree_pulled.point_at(0.0).z - TAILGATE_Z) - edge_at;
   const tree_dragged: TreePose = TreePose {
     ...tree_pulled,
     center: tree_pulled.center + Vec3<Truck> { x: 0.0, y: 0.0, z: -slide_drawn },
@@ -477,7 +453,7 @@ function solve_unload_plan(radii: f64[]): UnloadPlan {
   const theta0: f64 = tree_dragged.pitch;
   const re: f64 = radius_of(edge_at) + CONTACT;
   const edge_pt: Point3<Truck> =
-    tree_point_at(tree_dragged, edge_at) + Vec3<Truck> { x: 0.0, y: -cos(theta0) * re, z: sin(theta0) * re };
+    tree_dragged.point_at(edge_at) + Vec3<Truck> { x: 0.0, y: -cos(theta0) * re, z: sin(theta0) * re };
   ensure abs(edge_pt.y - BED_FLOOR) <= 0.02 and abs(edge_pt.z - TAILGATE_Z) <= 0.05
     else "bundle underside at bed end is not on the tailgate edge";
 

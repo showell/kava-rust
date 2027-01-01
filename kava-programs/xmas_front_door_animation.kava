@@ -1,12 +1,15 @@
 // Animated 3D perspective showcase of xmas_card/v4 Front Door physics.
-// Reuses shared `xmas_math`, `xmas_stage`, and `xmas_door_physics` modules:
-//   - Eye-level 3/4 doorway perspective with exact horizon & craftsman upper-lite door
-//   - Smooth `walk_foot` stride blending (stance-foot locked both forward & backing)
-//   - Smooth `w.reach`-driven 3D `two_bone` elbow IK on the doorknob & tucked left elbow
+// Reuses `xmas_math`, `xmas_stage`, and `xmas_door_physics` with selective imports,
+// `<space S>` `Frame3<World>` + `two_bone`, and `Camera` / `DoorState` methods.
 
-import xmas_math;
-import xmas_stage;
-import xmas_door_physics;
+import xmas_math { clamp, smooth, lerp, frac01 };
+import xmas_stage {
+  World, Screen, Camera, Frame3, FootStep, RobotDims, RobotPalette,
+  unit3, lerp_pt3, lerp_vec3, fwd3, rgt3, two_bone, clamp_reach,
+  make_camera, walk_foot, torso_frame, head_frame, draw_disc,
+};
+import xmas_door_physics as dp;
+import xmas_door_physics { Floor, DoorState, WifeState, DoorPhase, StepResult };
 
 // Wife 3D robot dimensions (world/robot_body.mjs SIZE at actors/wife/size.mjs SCALE = 1.2)
 const WIFE_SCALE: f64 = 1.2;
@@ -20,7 +23,7 @@ const W_UPPER: f64 = 26.0 * WM;
 const W_FORE: f64 = 26.0 * WM;
 const W_FOOT_HALF: f64 = 7.0 * WM;
 
-const WIFE_DIMS: xmas_stage.RobotDims = xmas_stage.RobotDims {
+const WIFE_DIMS: RobotDims = RobotDims {
   torso_h: 46.0 * WM,
   torso_drop: 4.0 * WM,
   torso_hw: 16.0 * WM,
@@ -34,7 +37,7 @@ const WIFE_DIMS: xmas_stage.RobotDims = xmas_stage.RobotDims {
   ant_h: 0.14,
 };
 
-const WIFE_PAL: xmas_stage.RobotPalette = xmas_stage.RobotPalette {
+const WIFE_PAL: RobotPalette = RobotPalette {
   paint: "#a9d8c8",
   front_torso: "#a9d8c8",
   front_head: "#bce5d8",
@@ -44,201 +47,186 @@ const WIFE_PAL: xmas_stage.RobotPalette = xmas_stage.RobotPalette {
   trim: "#3d6b5c",
 };
 
-const CAM: xmas_stage.Camera = xmas_stage.make_camera(
-  Point3<xmas_stage.World> { x: 9.80, y: 1.50, z: 13.55 },
-  Point3<xmas_stage.World> { x: 11.25, y: 1.02, z: 16.15 },
+const CAM: Camera = make_camera(
+  Point3<World> { x: 9.80, y: 1.50, z: 13.55 },
+  Point3<World> { x: 11.25, y: 1.02, z: 16.15 },
   385.0,
   200.0,
   208.0
 );
 
-function door_knob_3d(angle: f64): Point3<xmas_stage.World> {
-  return Point3<xmas_stage.World> {
-    x: xmas_door_physics.DOOR_HINGE.x + cos(angle) * xmas_door_physics.KNOB_ALONG,
-    y: xmas_door_physics.KNOB_Y,
-    z: xmas_door_physics.DOOR_HINGE.z + sin(angle) * xmas_door_physics.KNOB_ALONG,
+function door_knob_3d(angle: f64): Point3<World> {
+  return Point3<World> {
+    x: dp.DOOR_HINGE.x + cos(angle) * dp.KNOB_ALONG,
+    y: dp.KNOB_Y,
+    z: dp.DOOR_HINGE.z + sin(angle) * dp.KNOB_ALONG,
   };
 }
 
 function draw_ground_and_hall(): void {
-  xmas_stage.draw_sky_and_snow(CAM, "#1b283b", "#dce7f2", "");
+  CAM.draw_sky_and_snow("#1b283b", "#dce7f2", "");
 
   // Warm interior hall wall & floor visible through open doorway
-  xmas_stage.draw_quad(
-    CAM,
-    Point3<xmas_stage.World> { x: 10.2, y: 0.0, z: 18.2 },
-    Point3<xmas_stage.World> { x: 12.6, y: 0.0, z: 18.2 },
-    Point3<xmas_stage.World> { x: 12.6, y: 2.35, z: 18.2 },
-    Point3<xmas_stage.World> { x: 10.2, y: 2.35, z: 18.2 },
+  CAM.draw_quad(
+    Point3<World> { x: 10.2, y: 0.0, z: 18.2 },
+    Point3<World> { x: 12.6, y: 0.0, z: 18.2 },
+    Point3<World> { x: 12.6, y: 2.35, z: 18.2 },
+    Point3<World> { x: 10.2, y: 2.35, z: 18.2 },
     "#eadbc4"
   );
-  xmas_stage.draw_quad(
-    CAM,
-    Point3<xmas_stage.World> { x: 10.2, y: 0.0, z: 16.0 },
-    Point3<xmas_stage.World> { x: 12.6, y: 0.0, z: 16.0 },
-    Point3<xmas_stage.World> { x: 12.6, y: 0.0, z: 18.2 },
-    Point3<xmas_stage.World> { x: 10.2, y: 0.0, z: 18.2 },
+  CAM.draw_quad(
+    Point3<World> { x: 10.2, y: 0.0, z: 16.0 },
+    Point3<World> { x: 12.6, y: 0.0, z: 16.0 },
+    Point3<World> { x: 12.6, y: 0.0, z: 18.2 },
+    Point3<World> { x: 10.2, y: 0.0, z: 18.2 },
     "#c9a476"
   );
 
   // Exterior concrete front step pad & threshold sill
-  xmas_stage.draw_quad(
-    CAM,
-    Point3<xmas_stage.World> { x: 10.50, y: 0.0, z: 15.25 },
-    Point3<xmas_stage.World> { x: 11.90, y: 0.0, z: 15.25 },
-    Point3<xmas_stage.World> { x: 11.90, y: 0.0, z: 16.00 },
-    Point3<xmas_stage.World> { x: 10.50, y: 0.0, z: 16.00 },
+  CAM.draw_quad(
+    Point3<World> { x: 10.50, y: 0.0, z: 15.25 },
+    Point3<World> { x: 11.90, y: 0.0, z: 15.25 },
+    Point3<World> { x: 11.90, y: 0.0, z: 16.00 },
+    Point3<World> { x: 10.50, y: 0.0, z: 16.00 },
     "#b8b3aa"
   );
-  xmas_stage.draw_seg(
-    CAM,
-    Point3<xmas_stage.World> { x: 10.70, y: 0.01, z: 16.00 },
-    Point3<xmas_stage.World> { x: 11.70, y: 0.01, z: 16.00 },
+  CAM.draw_seg(
+    Point3<World> { x: 10.70, y: 0.01, z: 16.00 },
+    Point3<World> { x: 11.70, y: 0.01, z: 16.00 },
     "#6b4f35",
     3.0
   );
 }
 
 function draw_front_wall_frame(): void {
-  const dh: f64 = xmas_door_physics.DOOR_HEIGHT;
-  xmas_stage.draw_quad(
-    CAM,
-    Point3<xmas_stage.World> { x: 9.40, y: 0.0, z: 16.0 },
-    Point3<xmas_stage.World> { x: 10.70, y: 0.0, z: 16.0 },
-    Point3<xmas_stage.World> { x: 10.70, y: 2.45, z: 16.0 },
-    Point3<xmas_stage.World> { x: 9.40, y: 2.45, z: 16.0 },
+  const dh: f64 = dp.DOOR_HEIGHT;
+  CAM.draw_quad(
+    Point3<World> { x: 9.40, y: 0.0, z: 16.0 },
+    Point3<World> { x: 10.70, y: 0.0, z: 16.0 },
+    Point3<World> { x: 10.70, y: 2.45, z: 16.0 },
+    Point3<World> { x: 9.40, y: 2.45, z: 16.0 },
     "#c4b7a3"
   );
-  xmas_stage.draw_quad(
-    CAM,
-    Point3<xmas_stage.World> { x: 11.70, y: 0.0, z: 16.0 },
-    Point3<xmas_stage.World> { x: 13.20, y: 0.0, z: 16.0 },
-    Point3<xmas_stage.World> { x: 13.20, y: 2.45, z: 16.0 },
-    Point3<xmas_stage.World> { x: 11.70, y: 2.45, z: 16.0 },
+  CAM.draw_quad(
+    Point3<World> { x: 11.70, y: 0.0, z: 16.0 },
+    Point3<World> { x: 13.20, y: 0.0, z: 16.0 },
+    Point3<World> { x: 13.20, y: 2.45, z: 16.0 },
+    Point3<World> { x: 11.70, y: 2.45, z: 16.0 },
     "#b5a793"
   );
-  xmas_stage.draw_quad(
-    CAM,
-    Point3<xmas_stage.World> { x: 10.70, y: dh, z: 16.0 },
-    Point3<xmas_stage.World> { x: 11.70, y: dh, z: 16.0 },
-    Point3<xmas_stage.World> { x: 11.70, y: 2.45, z: 16.0 },
-    Point3<xmas_stage.World> { x: 10.70, y: 2.45, z: 16.0 },
+  CAM.draw_quad(
+    Point3<World> { x: 10.70, y: dh, z: 16.0 },
+    Point3<World> { x: 11.70, y: dh, z: 16.0 },
+    Point3<World> { x: 11.70, y: 2.45, z: 16.0 },
+    Point3<World> { x: 10.70, y: 2.45, z: 16.0 },
     "#bdb09b"
   );
-  xmas_stage.draw_seg(CAM, Point3<xmas_stage.World> { x: 10.70, y: 0.0, z: 16.0 }, Point3<xmas_stage.World> { x: 10.70, y: dh, z: 16.0 }, "#f4f1ea", 4.5);
-  xmas_stage.draw_seg(CAM, Point3<xmas_stage.World> { x: 11.70, y: 0.0, z: 16.0 }, Point3<xmas_stage.World> { x: 11.70, y: dh, z: 16.0 }, "#f4f1ea", 4.5);
-  xmas_stage.draw_seg(CAM, Point3<xmas_stage.World> { x: 10.66, y: dh, z: 16.0 }, Point3<xmas_stage.World> { x: 11.74, y: dh, z: 16.0 }, "#f4f1ea", 4.5);
+  CAM.draw_seg(Point3<World> { x: 10.70, y: 0.0, z: 16.0 }, Point3<World> { x: 10.70, y: dh, z: 16.0 }, "#f4f1ea", 4.5);
+  CAM.draw_seg(Point3<World> { x: 11.70, y: 0.0, z: 16.0 }, Point3<World> { x: 11.70, y: dh, z: 16.0 }, "#f4f1ea", 4.5);
+  CAM.draw_seg(Point3<World> { x: 10.66, y: dh, z: 16.0 }, Point3<World> { x: 11.74, y: dh, z: 16.0 }, "#f4f1ea", 4.5);
 }
 
 // Craftsman front door with solid lower panel & open upper lite so her elbow stays clear.
-function draw_door_panel(d: xmas_door_physics.DoorState, just_latched: i64): void {
-  const hx: f64 = xmas_door_physics.DOOR_HINGE.x;
-  const hz: f64 = xmas_door_physics.DOOR_HINGE.z;
-  const dw: f64 = xmas_door_physics.DOOR_WIDTH;
-  const dh: f64 = xmas_door_physics.DOOR_HEIGHT;
+function draw_door_panel(d: DoorState, just_latched: i64): void {
+  const hx: f64 = dp.DOOR_HINGE.x;
+  const hz: f64 = dp.DOOR_HINGE.z;
+  const dw: f64 = dp.DOOR_WIDTH;
+  const dh: f64 = dp.DOOR_HEIGHT;
   const ux: f64 = cos(d.angle);
   const uz: f64 = sin(d.angle);
-  const p0: Point3<xmas_stage.World> = Point3<xmas_stage.World> { x: hx, y: 0.0, z: hz };
-  const p1: Point3<xmas_stage.World> = Point3<xmas_stage.World> { x: hx + ux * dw, y: 0.0, z: hz + uz * dw };
+  const p0: Point3<World> = Point3<World> { x: hx, y: 0.0, z: hz };
+  const p1: Point3<World> = Point3<World> { x: hx + ux * dw, y: 0.0, z: hz + uz * dw };
   const rail_y: f64 = 0.90;
   const s_in: f64 = 0.12;
   const s_out: f64 = 0.88;
   const top_rail: f64 = dh - 0.16;
 
-  xmas_stage.draw_quad(CAM, p0, p1, Point3<xmas_stage.World> { x: p1.x, y: rail_y, z: p1.z }, Point3<xmas_stage.World> { x: p0.x, y: rail_y, z: p0.z }, "#7c3422");
-  xmas_stage.draw_quad(
-    CAM,
-    Point3<xmas_stage.World> { x: hx, y: rail_y, z: hz },
-    Point3<xmas_stage.World> { x: hx + ux * s_in, y: rail_y, z: hz + uz * s_in },
-    Point3<xmas_stage.World> { x: hx + ux * s_in, y: dh, z: hz + uz * s_in },
-    Point3<xmas_stage.World> { x: hx, y: dh, z: hz },
+  CAM.draw_quad(p0, p1, Point3<World> { x: p1.x, y: rail_y, z: p1.z }, Point3<World> { x: p0.x, y: rail_y, z: p0.z }, "#7c3422");
+  CAM.draw_quad(
+    Point3<World> { x: hx, y: rail_y, z: hz },
+    Point3<World> { x: hx + ux * s_in, y: rail_y, z: hz + uz * s_in },
+    Point3<World> { x: hx + ux * s_in, y: dh, z: hz + uz * s_in },
+    Point3<World> { x: hx, y: dh, z: hz },
     "#8a3c28"
   );
-  xmas_stage.draw_quad(
-    CAM,
-    Point3<xmas_stage.World> { x: hx + ux * s_out, y: rail_y, z: hz + uz * s_out },
-    Point3<xmas_stage.World> { x: p1.x, y: rail_y, z: p1.z },
-    Point3<xmas_stage.World> { x: p1.x, y: dh, z: p1.z },
-    Point3<xmas_stage.World> { x: hx + ux * s_out, y: dh, z: hz + uz * s_out },
+  CAM.draw_quad(
+    Point3<World> { x: hx + ux * s_out, y: rail_y, z: hz + uz * s_out },
+    Point3<World> { x: p1.x, y: rail_y, z: p1.z },
+    Point3<World> { x: p1.x, y: dh, z: p1.z },
+    Point3<World> { x: hx + ux * s_out, y: dh, z: hz + uz * s_out },
     "#8a3c28"
   );
-  xmas_stage.draw_quad(
-    CAM,
-    Point3<xmas_stage.World> { x: hx, y: top_rail, z: hz },
-    Point3<xmas_stage.World> { x: p1.x, y: top_rail, z: p1.z },
-    Point3<xmas_stage.World> { x: p1.x, y: dh, z: p1.z },
-    Point3<xmas_stage.World> { x: hx, y: dh, z: hz },
+  CAM.draw_quad(
+    Point3<World> { x: hx, y: top_rail, z: hz },
+    Point3<World> { x: p1.x, y: top_rail, z: p1.z },
+    Point3<World> { x: p1.x, y: dh, z: p1.z },
+    Point3<World> { x: hx, y: dh, z: hz },
     "#8a3c28"
   );
-  xmas_stage.draw_seg(
-    CAM,
-    Point3<xmas_stage.World> { x: hx + ux * 0.5, y: rail_y, z: hz + uz * 0.5 },
-    Point3<xmas_stage.World> { x: hx + ux * 0.5, y: top_rail, z: hz + uz * 0.5 },
+  CAM.draw_seg(
+    Point3<World> { x: hx + ux * 0.5, y: rail_y, z: hz + uz * 0.5 },
+    Point3<World> { x: hx + ux * 0.5, y: top_rail, z: hz + uz * 0.5 },
     "#632819",
     1.5
   );
-  xmas_stage.draw_seg(
-    CAM,
-    Point3<xmas_stage.World> { x: hx + ux * s_in, y: 1.42, z: hz + uz * s_in },
-    Point3<xmas_stage.World> { x: hx + ux * s_out, y: 1.42, z: hz + uz * s_out },
+  CAM.draw_seg(
+    Point3<World> { x: hx + ux * s_in, y: 1.42, z: hz + uz * s_in },
+    Point3<World> { x: hx + ux * s_out, y: 1.42, z: hz + uz * s_out },
     "#632819",
     1.5
   );
 
-  const ks: Point2<xmas_stage.Screen> = xmas_stage.project(CAM, door_knob_3d(d.angle));
+  const ks: Point2<Screen> = CAM.project(door_knob_3d(d.angle));
   if (just_latched == 1) {
-    xmas_stage.draw_disc(ks, 7.5, "#6be088", "#1f7a38", 1.8);
+    draw_disc(ks, 7.5, "#6be088", "#1f7a38", 1.8);
   }
-  xmas_stage.draw_disc(ks, 3.8, "#f0c238", "#6e5100", 1.2);
+  draw_disc(ks, 3.8, "#f0c238", "#6e5100", 1.2);
 }
 
 function draw_wife_side(
-  hips: Point3<xmas_stage.World>,
-  t_fwd: Vec3<xmas_stage.World>,
-  t_up: Vec3<xmas_stage.World>,
-  rgt: Vec3<xmas_stage.World>,
-  fwd: Vec3<xmas_stage.World>,
+  torso: Frame3<World>,
+  fwd: Vec3<World>,
   side: f64,
-  hip_p: Point3<xmas_stage.World>,
-  knee_p: Point3<xmas_stage.World>,
-  foot_p: Point3<xmas_stage.World>,
-  sh_p: Point3<xmas_stage.World>,
-  el_p: Point3<xmas_stage.World>,
-  ha_p: Point3<xmas_stage.World>,
+  hip_p: Point3<World>,
+  knee_p: Point3<World>,
+  foot_p: Point3<World>,
+  sh_p: Point3<World>,
+  el_p: Point3<World>,
+  ha_p: Point3<World>,
   is_near: i64
 ): void {
   const col: string = is_near == 1 ? WIFE_PAL.paint : WIFE_PAL.dark;
   const trim: string = WIFE_PAL.trim;
-  xmas_stage.draw_seg(CAM, foot_p - fwd * W_FOOT_HALF, foot_p + fwd * W_FOOT_HALF, trim, max(4.5, xmas_stage.px_scale(CAM, foot_p, is_near == 1 ? 0.075 : 0.07)));
-  xmas_stage.draw_limb(CAM, hip_p, knee_p, is_near == 1 ? 0.050 : 0.048, col, trim, is_near);
-  xmas_stage.draw_limb(CAM, knee_p, foot_p, is_near == 1 ? 0.046 : 0.044, col, trim, is_near);
-  xmas_stage.draw_shoulder_socket(CAM, hips, t_fwd, t_up, rgt, WIFE_DIMS, side, sh_p, is_near == 1 ? 0.050 : 0.048, trim, is_near);
-  xmas_stage.draw_limb(CAM, sh_p, el_p, is_near == 1 ? 0.042 : 0.040, col, trim, 1);
-  xmas_stage.draw_limb(CAM, el_p, ha_p, is_near == 1 ? 0.038 : 0.036, col, trim, 1);
-  xmas_stage.draw_disc(xmas_stage.project(CAM, ha_p), max(2.8, xmas_stage.px_scale(CAM, ha_p, is_near == 1 ? 0.046 : 0.042)), trim, "#26473d", 0.9);
+  CAM.draw_seg(foot_p - fwd * W_FOOT_HALF, foot_p + fwd * W_FOOT_HALF, trim, max(4.5, CAM.px_scale(foot_p, is_near == 1 ? 0.075 : 0.07)));
+  CAM.draw_limb(hip_p, knee_p, is_near == 1 ? 0.050 : 0.048, col, trim, is_near);
+  CAM.draw_limb(knee_p, foot_p, is_near == 1 ? 0.046 : 0.044, col, trim, is_near);
+  CAM.draw_shoulder_socket(torso, WIFE_DIMS, side, sh_p, is_near == 1 ? 0.050 : 0.048, trim, is_near);
+  CAM.draw_limb(sh_p, el_p, is_near == 1 ? 0.042 : 0.040, col, trim, 1);
+  CAM.draw_limb(el_p, ha_p, is_near == 1 ? 0.038 : 0.036, col, trim, 1);
+  draw_disc(CAM.project(ha_p), max(2.8, CAM.px_scale(ha_p, is_near == 1 ? 0.046 : 0.042)), trim, "#26473d", 0.9);
 }
 
-function draw_wife_3d(d: xmas_door_physics.DoorState, w: xmas_door_physics.WifeState): void {
-  const fwd: Vec3<xmas_stage.World> = xmas_stage.fwd3(w.heading);
-  const rgt: Vec3<xmas_stage.World> = xmas_stage.rgt3(w.heading);
-  const up_w: Vec3<xmas_stage.World> = Vec3<xmas_stage.World> { x: 0.0, y: 1.0, z: 0.0 };
+function draw_wife_3d(d: DoorState, w: WifeState): void {
+  const fwd: Vec3<World> = fwd3<World>(w.heading);
+  const rgt: Vec3<World> = rgt3<World>(w.heading);
+  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
 
   // Smooth walking blend (zero threshold snap on start/stop, locked stance at full stride)
-  const walk_blend: f64 = xmas_math.smooth(xmas_math.clamp(abs(w.speed) / 0.22, 0.0, 1.0));
+  const walk_blend: f64 = smooth(clamp(abs(w.speed) / 0.22, 0.0, 1.0));
   const along: f64 = (w.odometer * 100.0) / WIFE_SCALE;
-  const wf_l: xmas_stage.FootStep = xmas_stage.walk_foot(along, W_STRIDE, 7.0, 0.0);
-  const wf_r: xmas_stage.FootStep = xmas_stage.walk_foot(along, W_STRIDE, 7.0, 0.5);
-  const fl_dx: f64 = xmas_math.lerp(-5.0, wf_l.dx, walk_blend);
+  const wf_l: FootStep = walk_foot(along, W_STRIDE, 7.0, 0.0);
+  const wf_r: FootStep = walk_foot(along, W_STRIDE, 7.0, 0.5);
+  const fl_dx: f64 = lerp(-5.0, wf_l.dx, walk_blend);
   const fl_lift: f64 = wf_l.lift * walk_blend;
-  const fr_dx: f64 = xmas_math.lerp(6.0, wf_r.dx, walk_blend);
+  const fr_dx: f64 = lerp(6.0, wf_r.dx, walk_blend);
   const fr_lift: f64 = wf_r.lift * walk_blend;
-  const c0: f64 = xmas_math.frac01(along / (2.0 * W_STRIDE));
+  const c0: f64 = frac01(along / (2.0 * W_STRIDE));
   const bob: f64 = -2.5 * abs(cos(c0 * 2.0 * PI)) * WM * walk_blend;
   const arm_swing: f64 = sin((along / (2.0 * W_STRIDE)) * 2.0 * PI) * walk_blend;
 
   // Smooth reach-lean & weight shift driven purely by `w.reach`
   const eff_lean: f64 = w.lean + 0.35 * w.reach + 0.05 * walk_blend;
-  const hip_f: f64 = xmas_math.lerp(-eff_lean * 20.0 * WM, 0.14, w.reach);
+  const hip_f: f64 = lerp(-eff_lean * 20.0 * WM, 0.14, w.reach);
   const leg_max: f64 = (W_THIGH + W_SHIN) * 0.982;
   const dl_f: f64 = abs(fl_dx * WM - hip_f);
   const dr_f: f64 = abs(fr_dx * WM - hip_f);
@@ -246,52 +234,54 @@ function draw_wife_3d(d: xmas_door_physics.DoorState, w: xmas_door_physics.WifeS
   const room_r: f64 = fr_lift * WM + sqrt(max(0.04, leg_max * leg_max - dr_f * dr_f - WM * WM));
   const hip_y: f64 = min(W_HIP_BASE + bob, min(room_l, room_r));
 
-  const origin: Point3<xmas_stage.World> = Point3<xmas_stage.World> { x: w.pos.x, y: 0.0, z: w.pos.z };
-  const hips: Point3<xmas_stage.World> = origin + fwd * hip_f + up_w * hip_y;
-  const t_up: Vec3<xmas_stage.World> = fwd * sin(eff_lean) + up_w * cos(eff_lean);
-  const t_fwd: Vec3<xmas_stage.World> = fwd * cos(eff_lean) - up_w * sin(eff_lean);
+  const origin: Point3<World> = Point3<World> { x: w.pos.x, y: 0.0, z: w.pos.z };
+  const hips: Point3<World> = origin + fwd * hip_f + up_w * hip_y;
+  const t_up: Vec3<World> = fwd * sin(eff_lean) + up_w * cos(eff_lean);
+  const t_fwd: Vec3<World> = fwd * cos(eff_lean) - up_w * sin(eff_lean);
   const head_tip: f64 = eff_lean * 0.55;
-  const h_up: Vec3<xmas_stage.World> = fwd * sin(head_tip) + up_w * cos(head_tip);
-  const h_fwd: Vec3<xmas_stage.World> = fwd * cos(head_tip) - up_w * sin(head_tip);
+  const h_up: Vec3<World> = fwd * sin(head_tip) + up_w * cos(head_tip);
+  const h_fwd: Vec3<World> = fwd * cos(head_tip) - up_w * sin(head_tip);
+  const torso: Frame3<World> = torso_frame(hips, t_fwd, t_up, rgt);
+  const neck: Point3<World> = hips + t_up * WIFE_DIMS.torso_h;
+  const head: Frame3<World> = head_frame(neck, h_fwd, h_up, rgt, WIFE_DIMS);
 
-  const sh_mid: Point3<xmas_stage.World> = hips + t_up * WIFE_DIMS.sh_up;
-  const sh_l: Point3<xmas_stage.World> = sh_mid - rgt * WIFE_DIMS.sh_side;
-  const sh_r: Point3<xmas_stage.World> = sh_mid + rgt * WIFE_DIMS.sh_side;
-  const neck: Point3<xmas_stage.World> = hips + t_up * WIFE_DIMS.torso_h;
+  const sh_mid: Point3<World> = hips + t_up * WIFE_DIMS.sh_up;
+  const sh_l: Point3<World> = sh_mid - rgt * WIFE_DIMS.sh_side;
+  const sh_r: Point3<World> = sh_mid + rgt * WIFE_DIMS.sh_side;
 
   // 3D Legs & 2-bone bent knees
-  const hip_l: Point3<xmas_stage.World> = hips - rgt * W_HIP_SPREAD;
-  const hip_r: Point3<xmas_stage.World> = hips + rgt * W_HIP_SPREAD;
-  const foot_l: Point3<xmas_stage.World> = origin + fwd * (fl_dx * WM) - rgt * (W_HIP_SPREAD + WM) + up_w * (fl_lift * WM);
-  const foot_r: Point3<xmas_stage.World> = origin + fwd * (fr_dx * WM) + rgt * (W_HIP_SPREAD + WM) + up_w * (fr_lift * WM);
-  const knee_l: Point3<xmas_stage.World> = xmas_stage.two_bone(hip_l, foot_l, W_THIGH, W_SHIN, fwd - rgt * 0.12);
-  const knee_r: Point3<xmas_stage.World> = xmas_stage.two_bone(hip_r, foot_r, W_THIGH, W_SHIN, fwd + rgt * 0.12);
+  const hip_l: Point3<World> = hips - rgt * W_HIP_SPREAD;
+  const hip_r: Point3<World> = hips + rgt * W_HIP_SPREAD;
+  const foot_l: Point3<World> = origin + fwd * (fl_dx * WM) - rgt * (W_HIP_SPREAD + WM) + up_w * (fl_lift * WM);
+  const foot_r: Point3<World> = origin + fwd * (fr_dx * WM) + rgt * (W_HIP_SPREAD + WM) + up_w * (fr_lift * WM);
+  const knee_l: Point3<World> = two_bone(hip_l, foot_l, W_THIGH, W_SHIN, fwd - rgt * 0.12);
+  const knee_r: Point3<World> = two_bone(hip_r, foot_r, W_THIGH, W_SHIN, fwd + rgt * 0.12);
 
   // Left arm: stride swing + TUCKED elbow clearing east jamb
-  const hang_l: Point3<xmas_stage.World> =
+  const hang_l: Point3<World> =
     sh_l + fwd * (arm_swing * 14.0 * WM) - up_w * (W_UPPER + W_FORE - 6.0 * WM) - rgt * (4.0 * WM);
-  const tucked_l: Point3<xmas_stage.World> = origin + fwd * (18.0 * WM) + up_w * (62.0 * WM) - rgt * (2.0 * WM);
-  const hand_l: Point3<xmas_stage.World> = xmas_stage.clamp_reach(sh_l, xmas_stage.lerp_pt3(hang_l, tucked_l, w.tuck), (W_UPPER + W_FORE) * 0.94);
-  const hint_l: Vec3<xmas_stage.World> = xmas_stage.lerp_vec3(
+  const tucked_l: Point3<World> = origin + fwd * (18.0 * WM) + up_w * (62.0 * WM) - rgt * (2.0 * WM);
+  const hand_l: Point3<World> = clamp_reach(sh_l, lerp_pt3(hang_l, tucked_l, w.tuck), (W_UPPER + W_FORE) * 0.94);
+  const hint_l: Vec3<World> = lerp_vec3(
     -fwd * 0.55 - up_w * 0.25 - rgt * 0.85,
     -fwd * 0.25 - up_w * 0.95 + rgt * 0.25,
     w.tuck
   );
-  const elbow_l: Point3<xmas_stage.World> = xmas_stage.two_bone(sh_l, hand_l, W_UPPER, W_FORE, hint_l);
+  const elbow_l: Point3<World> = two_bone(sh_l, hand_l, W_UPPER, W_FORE, hint_l);
 
   // Right arm: smooth extendible forearm & bent elbow onto the 3D doorknob
-  const hang_r: Point3<xmas_stage.World> =
+  const hang_r: Point3<World> =
     sh_r - fwd * (arm_swing * 14.0 * WM) - up_w * (W_UPPER + W_FORE - 6.0 * WM) + rgt * (4.0 * WM);
-  const knob3: Point3<xmas_stage.World> = door_knob_3d(d.angle);
-  const fore_r: f64 = xmas_math.lerp(W_FORE, min(W_FORE * 1.36, max(W_FORE, (knob3 - sh_r).length - W_UPPER * 0.72)), w.reach);
-  const reach_r: Point3<xmas_stage.World> = xmas_stage.clamp_reach(sh_r, knob3, (W_UPPER + fore_r) * 0.965);
-  const hand_r: Point3<xmas_stage.World> = xmas_stage.clamp_reach(sh_r, xmas_stage.lerp_pt3(hang_r, reach_r, w.reach), (W_UPPER + fore_r) * 0.965);
-  const hint_r: Vec3<xmas_stage.World> = xmas_stage.lerp_vec3(
+  const knob3: Point3<World> = door_knob_3d(d.angle);
+  const fore_r: f64 = lerp(W_FORE, min(W_FORE * 1.36, max(W_FORE, (knob3 - sh_r).length - W_UPPER * 0.72)), w.reach);
+  const reach_r: Point3<World> = clamp_reach(sh_r, knob3, (W_UPPER + fore_r) * 0.965);
+  const hand_r: Point3<World> = clamp_reach(sh_r, lerp_pt3(hang_r, reach_r, w.reach), (W_UPPER + fore_r) * 0.965);
+  const hint_r: Vec3<World> = lerp_vec3(
     -fwd * 0.55 - up_w * 0.25 + rgt * 0.85,
     -fwd * 0.35 - up_w * 0.80 + rgt * 0.95,
     w.reach
   );
-  const elbow_r: Point3<xmas_stage.World> = xmas_stage.two_bone(sh_r, hand_r, W_UPPER, fore_r, hint_r);
+  const elbow_r: Point3<World> = two_bone(sh_r, hand_r, W_UPPER, fore_r, hint_r);
 
   // Per-frame 3D bone-length, knob-contact & natural elbow-bend invariants
   ensure abs((elbow_l - sh_l).length - W_UPPER) < 0.001 else "wife left upper arm drifted";
@@ -299,55 +289,55 @@ function draw_wife_3d(d: xmas_door_physics.DoorState, w: xmas_door_physics.WifeS
   ensure abs((elbow_r - sh_r).length - W_UPPER) < 0.001 else "wife right upper arm drifted";
   ensure abs((hand_r - elbow_r).length - fore_r) < 0.001 else "wife right forearm drifted";
   if (w.reach >= 0.95) {
-    const cos_r: f64 = dot(xmas_stage.unit3(sh_r - elbow_r), xmas_stage.unit3(hand_r - elbow_r));
+    const cos_r: f64 = dot(unit3(sh_r - elbow_r), unit3(hand_r - elbow_r));
     ensure cos_r > -0.885 else "wife right arm straightened instead of bending at elbow";
     if (w.holding_knob == 1) {
       ensure (hand_r - knob3).length < 0.025 else "wife right hand fell short of 3D doorknob";
     }
   }
   if (w.tuck >= 0.9) {
-    const cos_l: f64 = dot(xmas_stage.unit3(sh_l - elbow_l), xmas_stage.unit3(hand_l - elbow_l));
+    const cos_l: f64 = dot(unit3(sh_l - elbow_l), unit3(hand_l - elbow_l));
     ensure cos_l > -0.58 else "wife left elbow did not tuck clearing doorway";
   }
 
-  const far_l: i64 = xmas_stage.depth(CAM, sh_l) > xmas_stage.depth(CAM, sh_r) ? 1 : 0;
+  const far_l: i64 = CAM.depth(sh_l) > CAM.depth(sh_r) ? 1 : 0;
   const near_l: i64 = far_l == 1 ? 0 : 1;
 
   // 1. Far side limbs
   if (far_l == 1) {
-    draw_wife_side(hips, t_fwd, t_up, rgt, fwd, -1.0, hip_l, knee_l, foot_l, sh_l, elbow_l, hand_l, 0);
+    draw_wife_side(torso, fwd, -1.0, hip_l, knee_l, foot_l, sh_l, elbow_l, hand_l, 0);
   } else {
-    draw_wife_side(hips, t_fwd, t_up, rgt, fwd, 1.0, hip_r, knee_r, foot_r, sh_r, elbow_r, hand_r, 0);
+    draw_wife_side(torso, fwd, 1.0, hip_r, knee_r, foot_r, sh_r, elbow_r, hand_r, 0);
   }
 
   // 2. Shared 3D Torso Box + Wife Apron & Red Heart
-  xmas_stage.draw_torso_box(CAM, WIFE_DIMS, WIFE_PAL, hips, t_fwd, t_up, rgt, near_l);
+  CAM.draw_torso_box(torso, WIFE_DIMS, WIFE_PAL, near_l);
   const th: f64 = WIFE_DIMS.torso_h + WIFE_DIMS.torso_drop;
-  if (xmas_stage.faces_cam(CAM, xmas_stage.torso_pt(hips, t_fwd, t_up, rgt, WIFE_DIMS, WIFE_DIMS.torso_hd, th * 0.5, 0.0), t_fwd) == 1) {
+  if (CAM.faces_cam(torso.at(WIFE_DIMS.torso_hd, th * 0.5 - WIFE_DIMS.torso_drop, 0.0), t_fwd) == 1) {
     const f: f64 = WIFE_DIMS.torso_hd + 0.008;
-    xmas_stage.draw_quad(
-      CAM,
-      xmas_stage.torso_pt(hips, t_fwd, t_up, rgt, WIFE_DIMS, f, 7.0 * WM, -11.0 * WM),
-      xmas_stage.torso_pt(hips, t_fwd, t_up, rgt, WIFE_DIMS, f, 7.0 * WM, 11.0 * WM),
-      xmas_stage.torso_pt(hips, t_fwd, t_up, rgt, WIFE_DIMS, f, th - 14.0 * WM, 11.0 * WM),
-      xmas_stage.torso_pt(hips, t_fwd, t_up, rgt, WIFE_DIMS, f, th - 14.0 * WM, -11.0 * WM),
+    const drop: f64 = WIFE_DIMS.torso_drop;
+    CAM.draw_quad(
+      torso.at(f, 7.0 * WM - drop, -11.0 * WM),
+      torso.at(f, 7.0 * WM - drop, 11.0 * WM),
+      torso.at(f, th - 14.0 * WM - drop, 11.0 * WM),
+      torso.at(f, th - 14.0 * WM - drop, -11.0 * WM),
       "#fffaf0"
     );
-    const hp: Point2<xmas_stage.Screen> = xmas_stage.project(CAM, xmas_stage.torso_pt(hips, t_fwd, t_up, rgt, WIFE_DIMS, f + 0.005, th - 25.0 * WM, 0.0));
+    const hp: Point2<Screen> = CAM.project(torso.at(f + 0.005, th - 25.0 * WM - drop, 0.0));
     fill("#d63a2f");
-    circle(hp.x, hp.y, max(2.5, xmas_stage.px_scale(CAM, hips, 0.042)));
+    circle(hp.x, hp.y, max(2.5, CAM.px_scale(hips, 0.042)));
   }
 
   // 3. Shared 3D Head Box + Wife Eyes & Glasses
-  xmas_stage.draw_head_box(CAM, WIFE_DIMS, WIFE_PAL, neck, h_fwd, h_up, rgt, 0.046, near_l);
-  if (xmas_stage.faces_cam(CAM, xmas_stage.head_pt(neck, h_fwd, h_up, rgt, WIFE_DIMS, WIFE_DIMS.head_hd, WIFE_DIMS.head_h * 0.55, 0.0), h_fwd) == 1) {
-    const el: Point3<xmas_stage.World> = xmas_stage.head_pt(neck, h_fwd, h_up, rgt, WIFE_DIMS, WIFE_DIMS.head_hd + 0.015, 15.0 * WM, -7.0 * WM);
-    const er: Point3<xmas_stage.World> = xmas_stage.head_pt(neck, h_fwd, h_up, rgt, WIFE_DIMS, WIFE_DIMS.head_hd + 0.015, 15.0 * WM, 7.0 * WM);
-    const r_eye: f64 = max(2.2, xmas_stage.px_scale(CAM, el, 0.048));
-    const pl: Point2<xmas_stage.Screen> = xmas_stage.project(CAM, el);
-    const pr: Point2<xmas_stage.Screen> = xmas_stage.project(CAM, er);
-    xmas_stage.draw_disc(pl, r_eye, "#ffffff", "#242424", 1.1);
-    xmas_stage.draw_disc(pr, r_eye, "#ffffff", "#242424", 1.1);
+  CAM.draw_head_box(head, neck, WIFE_DIMS, WIFE_PAL, 0.046, near_l);
+  if (CAM.faces_cam(head.at(WIFE_DIMS.head_hd, WIFE_DIMS.head_h * 0.55, 0.0), h_fwd) == 1) {
+    const el: Point3<World> = head.at(WIFE_DIMS.head_hd + 0.015, 15.0 * WM, -7.0 * WM);
+    const er: Point3<World> = head.at(WIFE_DIMS.head_hd + 0.015, 15.0 * WM, 7.0 * WM);
+    const r_eye: f64 = max(2.2, CAM.px_scale(el, 0.048));
+    const pl: Point2<Screen> = CAM.project(el);
+    const pr: Point2<Screen> = CAM.project(er);
+    draw_disc(pl, r_eye, "#ffffff", "#242424", 1.1);
+    draw_disc(pr, r_eye, "#ffffff", "#242424", 1.1);
     fill("#1c2430");
     circle(pl.x, pl.y, r_eye * 0.45);
     circle(pr.x, pr.y, r_eye * 0.45);
@@ -355,26 +345,26 @@ function draw_wife_3d(d: xmas_door_physics.DoorState, w: xmas_door_physics.WifeS
 
   // 4. Near side limbs
   if (far_l == 1) {
-    draw_wife_side(hips, t_fwd, t_up, rgt, fwd, 1.0, hip_r, knee_r, foot_r, sh_r, elbow_r, hand_r, 1);
+    draw_wife_side(torso, fwd, 1.0, hip_r, knee_r, foot_r, sh_r, elbow_r, hand_r, 1);
   } else {
-    draw_wife_side(hips, t_fwd, t_up, rgt, fwd, -1.0, hip_l, knee_l, foot_l, sh_l, elbow_l, hand_l, 1);
+    draw_wife_side(torso, fwd, -1.0, hip_l, knee_l, foot_l, sh_l, elbow_l, hand_l, 1);
   }
 }
 
-function render_scene(d: xmas_door_physics.DoorState, w: xmas_door_physics.WifeState, just_latched: i64, ms: f64): void {
+function render_scene(d: DoorState, w: WifeState, just_latched: i64, ms: f64): void {
   draw_ground_and_hall();
-  if (w.pos.z < xmas_door_physics.DOOR_HINGE.z) {
+  if (w.pos.z < dp.DOOR_HINGE.z) {
     draw_door_panel(d, just_latched);
     draw_front_wall_frame();
     draw_wife_3d(d, w);
   } else {
-    const door_mid: Point3<xmas_stage.World> = Point3<xmas_stage.World> {
-      x: xmas_door_physics.DOOR_HINGE.x + cos(d.angle) * 0.5,
+    const door_mid: Point3<World> = Point3<World> {
+      x: dp.DOOR_HINGE.x + cos(d.angle) * 0.5,
       y: 1.0,
-      z: xmas_door_physics.DOOR_HINGE.z + sin(d.angle) * 0.5,
+      z: dp.DOOR_HINGE.z + sin(d.angle) * 0.5,
     };
-    const wife_mid: Point3<xmas_stage.World> = Point3<xmas_stage.World> { x: w.pos.x, y: 1.0, z: w.pos.z };
-    if (xmas_stage.depth(CAM, door_mid) > xmas_stage.depth(CAM, wife_mid)) {
+    const wife_mid: Point3<World> = Point3<World> { x: w.pos.x, y: 1.0, z: w.pos.z };
+    if (CAM.depth(door_mid) > CAM.depth(wife_mid)) {
       draw_door_panel(d, just_latched);
       draw_wife_3d(d, w);
     } else {
@@ -387,35 +377,35 @@ function render_scene(d: xmas_door_physics.DoorState, w: xmas_door_physics.WifeS
 }
 
 // --- Run full 264-frame physics loop, verifying every frame and rendering keyframes ---
-let door: xmas_door_physics.DoorState = xmas_door_physics.initial_door();
-let wife: xmas_door_physics.WifeState = xmas_door_physics.initial_wife();
-let phase: xmas_door_physics.DoorPhase = xmas_door_physics.DoorPhase.FlickOpen;
+let door: DoorState = dp.initial_door();
+let wife: WifeState = dp.initial_wife();
+let phase: DoorPhase = DoorPhase.FlickOpen;
 let reached_done: i64 = 0;
-let min_z: f64 = xmas_door_physics.SPOT_AT_DOOR.z;
+let min_z: f64 = dp.SPOT_AT_DOOR.z;
 let peak_lean: f64 = 0.0;
 let peak_tuck: f64 = 0.0;
 
 render_scene(door, wife, 0, 140.0);
 
 for (const frame: i64 of range(0, 600)) {
-  if (xmas_door_physics.is_done(phase) == 1) {
+  if (dp.is_done(phase) == 1) {
     reached_done = 1;
     break;
   }
   const prev_angle: f64 = door.angle;
-  const prev_pos: Point2<xmas_door_physics.Floor> = wife.pos;
+  const prev_pos: Point2<Floor> = wife.pos;
   const prev_latched: i64 = door.latched_count;
-  const res: xmas_door_physics.StepResult = xmas_door_physics.step_phase(door, wife, phase);
+  const res: StepResult = dp.step_phase(door, wife, phase);
   door = res.door;
   wife = res.wife;
   phase = res.phase;
 
-  ensure abs(door.angle - prev_angle) <= 3.0 * xmas_door_physics.DT else "door angular jump exceeded 3 rad/s";
-  ensure (wife.pos - prev_pos).length <= xmas_door_physics.STEP_TOP * xmas_door_physics.DT + 0.001
+  ensure abs(door.angle - prev_angle) <= 3.0 * dp.DT else "door angular jump exceeded 3 rad/s";
+  ensure (wife.pos - prev_pos).length <= dp.STEP_TOP * dp.DT + 0.001
     else "wife step jumped past top speed";
-  ensure xmas_door_physics.from_panel(wife.pos, door.angle) > 0.25 else "wife clipped swinging door panel";
+  ensure door.panel_gap(wife.pos) > 0.25 else "wife clipped swinging door panel";
   if (wife.holding_knob == 1) {
-    ensure (xmas_door_physics.door_edge(door.angle) - wife.pos).length <= xmas_door_physics.ARM_REACH
+    ensure (door.edge() - wife.pos).length <= dp.ARM_REACH
       else "wife lost reach of knob";
   }
   min_z = min(min_z, wife.pos.z);
@@ -430,9 +420,9 @@ for (const frame: i64 of range(0, 600)) {
 }
 
 ensure reached_done == 1 else "door cycle did not finish";
-ensure min_z < xmas_door_physics.DOOR_HINGE.z else "wife never stepped out through doorway";
+ensure min_z < dp.DOOR_HINGE.z else "wife never stepped out through doorway";
 ensure peak_lean >= 0.25 else "wife never leaned out";
 ensure peak_tuck >= 0.9 else "wife never tucked arm through doorway";
-ensure (wife.pos - xmas_door_physics.SPOT_AT_DOOR).length < 0.03 else "wife did not return to her spot";
+ensure (wife.pos - dp.SPOT_AT_DOOR).length < 0.03 else "wife did not return to her spot";
 ensure door.angle == 0.0 and door.omega == 0.0 and door.latched_count == 1 else "door failed to latch shut";
 render_scene(door, wife, 0, 500.0);

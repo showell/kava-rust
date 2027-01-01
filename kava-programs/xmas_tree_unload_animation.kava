@@ -1,32 +1,34 @@
 // Animated 3D showcase of xmas_card/v4 Tree Off Truck physics.
-// Reuses shared `xmas_math`, `xmas_stage`, and `xmas_truck_physics` modules:
-//   - Pull + slide-off + pivoted-rod gravity drop solved in `Truck` space
-//   - Bridged cleanly into `xmas_stage.World` for un-mirrored 3D pinhole rendering
-//   - Real `footing.mjs` zero-slide stepping (`inTurn` + `bothStepping` + `STEP_LIFT`)
-//   - Shared 6-face 3D robot torso/head boxes, shoulder sockets, and per-frame 2-bone IK
+// Reuses `xmas_math`, `xmas_stage`, and `xmas_truck_physics` with selective imports,
+// space-polymorphic `lerp_pt2`/`two_bone`/`Frame3<World>`, and `Camera` / `TreePose` methods.
 
-import xmas_math;
-import xmas_stage;
-import xmas_truck_physics;
+import xmas_math { smooth, lerp };
+import xmas_stage {
+  World, Screen, Camera, Frame3, RobotDims, RobotPalette,
+  lerp_pt2, lerp_pt3, lerp_vec3, fwd3, rgt3, two_bone, clamp_reach,
+  make_camera, torso_frame, head_frame, draw_disc,
+};
+import xmas_truck_physics as tp;
+import xmas_truck_physics { TruckPlan, TreePose, BodyPose, UnloadPlan };
 
 const STEP_LIFT: f64 = 0.095;
 const RAIL_ARC: f64 = 0.34;
 
-const HUSBAND_DIMS: xmas_stage.RobotDims = xmas_stage.RobotDims {
-  torso_h: xmas_truck_physics.TORSO_H,
-  torso_drop: xmas_truck_physics.TORSO_BASE_DROP,
-  torso_hw: xmas_truck_physics.TORSO_HALF_W,
-  torso_hd: xmas_truck_physics.TORSO_HALF_D,
-  sh_up: xmas_truck_physics.T,
-  sh_side: xmas_truck_physics.SH,
-  neck_h: xmas_truck_physics.NECK_H,
-  head_h: xmas_truck_physics.HEAD_H,
-  head_hw: xmas_truck_physics.HEAD_HALF_W,
-  head_hd: xmas_truck_physics.HEAD_HALF_D,
+const HUSBAND_DIMS: RobotDims = RobotDims {
+  torso_h: tp.TORSO_H,
+  torso_drop: tp.TORSO_BASE_DROP,
+  torso_hw: tp.TORSO_HALF_W,
+  torso_hd: tp.TORSO_HALF_D,
+  sh_up: tp.T,
+  sh_side: tp.SH,
+  neck_h: tp.NECK_H,
+  head_h: tp.HEAD_H,
+  head_hw: tp.HEAD_HALF_W,
+  head_hd: tp.HEAD_HALF_D,
   ant_h: 0.16,
 };
 
-const HUSBAND_PAL: xmas_stage.RobotPalette = xmas_stage.RobotPalette {
+const HUSBAND_PAL: RobotPalette = RobotPalette {
   paint: "#9fb3c8",
   front_torso: "#afc3d8",
   front_head: "#cfdbe8",
@@ -36,9 +38,9 @@ const HUSBAND_PAL: xmas_stage.RobotPalette = xmas_stage.RobotPalette {
   trim: "#425569",
 };
 
-const CAM: xmas_stage.Camera = xmas_stage.make_camera(
-  Point3<xmas_stage.World> { x: -5.2, y: 1.82, z: -4.95 },
-  Point3<xmas_stage.World> { x: -0.35, y: 0.90, z: -3.20 },
+const CAM: Camera = make_camera(
+  Point3<World> { x: -5.2, y: 1.82, z: -4.95 },
+  Point3<World> { x: -0.35, y: 0.90, z: -3.20 },
   410.0,
   200.0,
   205.0
@@ -47,105 +49,97 @@ const CAM: xmas_stage.Camera = xmas_stage.make_camera(
 record FrameRig {
   heading: f64,
   lean: f64,
-  hips: Point3<xmas_stage.World>,
-  shoulder_l: Point3<xmas_stage.World>,
-  shoulder_r: Point3<xmas_stage.World>,
-  neck: Point3<xmas_stage.World>,
-  foot_l: Point2<xmas_truck_physics.TruckPlan>,
-  foot_r: Point2<xmas_truck_physics.TruckPlan>,
+  hips: Point3<World>,
+  shoulder_l: Point3<World>,
+  shoulder_r: Point3<World>,
+  neck: Point3<World>,
+  foot_l: Point2<TruckPlan>,
+  foot_r: Point2<TruckPlan>,
   lift_l: f64,
   lift_r: f64,
-  knee_l: Point3<xmas_stage.World>,
-  knee_r: Point3<xmas_stage.World>,
-  elbow_l: Point3<xmas_stage.World>,
-  elbow_r: Point3<xmas_stage.World>,
-  hand_l: Point3<xmas_stage.World>,
-  hand_r: Point3<xmas_stage.World>,
+  knee_l: Point3<World>,
+  knee_r: Point3<World>,
+  elbow_l: Point3<World>,
+  elbow_r: Point3<World>,
+  hand_l: Point3<World>,
+  hand_r: Point3<World>,
 }
 
-function lerp_plan(
-  a: Point2<xmas_truck_physics.TruckPlan>,
-  b: Point2<xmas_truck_physics.TruckPlan>,
-  k: f64
-): Point2<xmas_truck_physics.TruckPlan> {
-  return a + (b - a) * k;
+function torso_up3(heading: f64, lean: f64): Vec3<World> {
+  return fwd3<World>(heading) * sin(lean) + Vec3<World> { x: 0.0, y: cos(lean), z: 0.0 };
 }
 
-function torso_up3(heading: f64, lean: f64): Vec3<xmas_stage.World> {
-  return xmas_stage.fwd3(heading) * sin(lean) + Vec3<xmas_stage.World> { x: 0.0, y: cos(lean), z: 0.0 };
+function torso_fwd3(heading: f64, lean: f64): Vec3<World> {
+  return fwd3<World>(heading) * cos(lean) - Vec3<World> { x: 0.0, y: sin(lean), z: 0.0 };
 }
 
-function torso_fwd3(heading: f64, lean: f64): Vec3<xmas_stage.World> {
-  return xmas_stage.fwd3(heading) * cos(lean) - Vec3<xmas_stage.World> { x: 0.0, y: sin(lean), z: 0.0 };
-}
-
-function head_up3(heading: f64, lean: f64): Vec3<xmas_stage.World> {
+function head_up3(heading: f64, lean: f64): Vec3<World> {
   const tip: f64 = lean * 0.55 + 0.12;
-  return xmas_stage.fwd3(heading) * sin(tip) + Vec3<xmas_stage.World> { x: 0.0, y: cos(tip), z: 0.0 };
+  return fwd3<World>(heading) * sin(tip) + Vec3<World> { x: 0.0, y: cos(tip), z: 0.0 };
 }
 
-function head_fwd3(heading: f64, lean: f64): Vec3<xmas_stage.World> {
+function head_fwd3(heading: f64, lean: f64): Vec3<World> {
   const tip: f64 = lean * 0.55 + 0.12;
-  return xmas_stage.fwd3(heading) * cos(tip) - Vec3<xmas_stage.World> { x: 0.0, y: sin(tip), z: 0.0 };
+  return fwd3<World>(heading) * cos(tip) - Vec3<World> { x: 0.0, y: sin(tip), z: 0.0 };
 }
 
 function leg_room_hip(
-  hips_xz: Point2<xmas_truck_physics.TruckPlan>,
+  hips_xz: Point2<TruckPlan>,
   heading: f64,
   want_hip: f64,
-  foot_l: Point2<xmas_truck_physics.TruckPlan>,
+  foot_l: Point2<TruckPlan>,
   lift_l: f64,
-  foot_r: Point2<xmas_truck_physics.TruckPlan>,
+  foot_r: Point2<TruckPlan>,
   lift_r: f64
 ): f64 {
-  const rgt: Vec3<xmas_stage.World> = xmas_stage.rgt3(heading);
-  const hs: f64 = xmas_truck_physics.HIP_SPREAD;
+  const rgt: Vec3<World> = rgt3<World>(heading);
+  const hs: f64 = tp.HIP_SPREAD;
   const dl: f64 = hypot(foot_l.x - (hips_xz.x - rgt.x * hs), foot_l.z - (hips_xz.z - rgt.z * hs));
   const dr: f64 = hypot(foot_r.x - (hips_xz.x + rgt.x * hs), foot_r.z - (hips_xz.z + rgt.z * hs));
-  const reach: f64 = xmas_truck_physics.LEG * 0.985;
+  const reach: f64 = tp.LEG * 0.985;
   const max_l: f64 = lift_l + sqrt(max(0.04, reach * reach - dl * dl));
   const max_r: f64 = lift_r + sqrt(max(0.04, reach * reach - dr * dr));
   return min(want_hip, min(max_l, max_r));
 }
 
 function solve_frame_rig(
-  hips_xz: Point2<xmas_truck_physics.TruckPlan>,
+  hips_xz: Point2<TruckPlan>,
   heading: f64,
   lean: f64,
   want_hip: f64,
-  foot_l: Point2<xmas_truck_physics.TruckPlan>,
+  foot_l: Point2<TruckPlan>,
   lift_l: f64,
-  foot_r: Point2<xmas_truck_physics.TruckPlan>,
+  foot_r: Point2<TruckPlan>,
   lift_r: f64,
-  target_hand_l: Point3<xmas_stage.World>,
-  hint_l: Vec3<xmas_stage.World>,
-  target_hand_r: Point3<xmas_stage.World>,
-  hint_r: Vec3<xmas_stage.World>
+  target_hand_l: Point3<World>,
+  hint_l: Vec3<World>,
+  target_hand_r: Point3<World>,
+  hint_r: Vec3<World>
 ): FrameRig {
   const hip_y: f64 = leg_room_hip(hips_xz, heading, want_hip, foot_l, lift_l, foot_r, lift_r);
-  const fwd: Vec3<xmas_stage.World> = xmas_stage.fwd3(heading);
-  const rgt: Vec3<xmas_stage.World> = xmas_stage.rgt3(heading);
-  const t_up: Vec3<xmas_stage.World> = torso_up3(heading, lean);
-  const hips: Point3<xmas_stage.World> = Point3<xmas_stage.World> { x: hips_xz.x, y: hip_y, z: hips_xz.z };
-  const sh_mid: Point3<xmas_stage.World> = hips + t_up * xmas_truck_physics.T;
-  const sh_l: Point3<xmas_stage.World> = sh_mid - rgt * xmas_truck_physics.SH;
-  const sh_r: Point3<xmas_stage.World> = sh_mid + rgt * xmas_truck_physics.SH;
-  const neck: Point3<xmas_stage.World> = hips + t_up * xmas_truck_physics.TORSO_H;
+  const fwd: Vec3<World> = fwd3<World>(heading);
+  const rgt: Vec3<World> = rgt3<World>(heading);
+  const t_up: Vec3<World> = torso_up3(heading, lean);
+  const hips: Point3<World> = Point3<World> { x: hips_xz.x, y: hip_y, z: hips_xz.z };
+  const sh_mid: Point3<World> = hips + t_up * tp.T;
+  const sh_l: Point3<World> = sh_mid - rgt * tp.SH;
+  const sh_r: Point3<World> = sh_mid + rgt * tp.SH;
+  const neck: Point3<World> = hips + t_up * tp.TORSO_H;
 
-  const hip_l: Point3<xmas_stage.World> = hips - rgt * xmas_truck_physics.HIP_SPREAD;
-  const hip_r: Point3<xmas_stage.World> = hips + rgt * xmas_truck_physics.HIP_SPREAD;
-  const f3_l: Point3<xmas_stage.World> = Point3<xmas_stage.World> { x: foot_l.x, y: lift_l, z: foot_l.z };
-  const f3_r: Point3<xmas_stage.World> = Point3<xmas_stage.World> { x: foot_r.x, y: lift_r, z: foot_r.z };
-  const th: f64 = xmas_truck_physics.THIGH;
-  const sh: f64 = xmas_truck_physics.SHIN;
-  const u_len: f64 = xmas_truck_physics.U;
-  const f_len: f64 = xmas_truck_physics.F;
+  const hip_l: Point3<World> = hips - rgt * tp.HIP_SPREAD;
+  const hip_r: Point3<World> = hips + rgt * tp.HIP_SPREAD;
+  const f3_l: Point3<World> = Point3<World> { x: foot_l.x, y: lift_l, z: foot_l.z };
+  const f3_r: Point3<World> = Point3<World> { x: foot_r.x, y: lift_r, z: foot_r.z };
+  const th: f64 = tp.THIGH;
+  const sh: f64 = tp.SHIN;
+  const u_len: f64 = tp.U;
+  const f_len: f64 = tp.F;
 
-  const knee_l: Point3<xmas_stage.World> = xmas_stage.two_bone(hip_l, f3_l, th, sh, fwd - rgt * 0.12);
-  const knee_r: Point3<xmas_stage.World> = xmas_stage.two_bone(hip_r, f3_r, th, sh, fwd + rgt * 0.12);
-  const hand_l: Point3<xmas_stage.World> = xmas_stage.clamp_reach(sh_l, target_hand_l, (u_len + f_len) * 0.996);
-  const elbow_l: Point3<xmas_stage.World> = xmas_stage.two_bone(sh_l, hand_l, u_len, f_len, hint_l);
-  const elbow_r: Point3<xmas_stage.World> = xmas_stage.two_bone(sh_r, target_hand_r, u_len, f_len, hint_r);
+  const knee_l: Point3<World> = two_bone(hip_l, f3_l, th, sh, fwd - rgt * 0.12);
+  const knee_r: Point3<World> = two_bone(hip_r, f3_r, th, sh, fwd + rgt * 0.12);
+  const hand_l: Point3<World> = clamp_reach(sh_l, target_hand_l, (u_len + f_len) * 0.996);
+  const elbow_l: Point3<World> = two_bone(sh_l, hand_l, u_len, f_len, hint_l);
+  const elbow_r: Point3<World> = two_bone(sh_r, target_hand_r, u_len, f_len, hint_r);
 
   // Per-frame exact bone-length invariants on all 4 limbs
   ensure abs((elbow_l - sh_l).length - u_len) < 0.0002 else "left upper arm drifted";
@@ -190,11 +184,11 @@ function verify_no_foot_slide(prev: FrameRig, cur: FrameRig): void {
 
 // --- Solve shared Pull + Slide-Off + Pivoted-Rod Drop Physics ---
 const NETTED_RADII: f64[] = [];
-xmas_truck_physics.fill_netted_radii(NETTED_RADII);
-const plan: xmas_truck_physics.UnloadPlan = xmas_truck_physics.solve_unload_plan(NETTED_RADII);
+tp.fill_netted_radii(NETTED_RADII);
+const plan: UnloadPlan = tp.solve_unload_plan(NETTED_RADII);
 
 const drop_thetas: f64[] = [];
-xmas_truck_physics.append_drop_thetas(
+tp.append_drop_thetas(
   plan.tree_pulled,
   plan.edge_pt,
   plan.edge_at,
@@ -204,184 +198,181 @@ xmas_truck_physics.append_drop_thetas(
   drop_thetas
 );
 
-const body1_ref: xmas_truck_physics.BodyPose =
-  xmas_truck_physics.body_at(plan.hips1_xz, 0.0, plan.lean1, xmas_truck_physics.HIP);
-const body2_ref: xmas_truck_physics.BodyPose =
-  xmas_truck_physics.body_at(plan.hips2_xz, xmas_truck_physics.TURN, plan.lean2, plan.hip2);
+const body1_ref: BodyPose = tp.body_at(plan.hips1_xz, 0.0, plan.lean1, tp.HIP);
+const body2_ref: BodyPose = tp.body_at(plan.hips2_xz, tp.TURN, plan.lean2, plan.hip2);
 
-const brace_w: Point3<xmas_stage.World> = xmas_truck_physics.origin_to_world(plan.brace);
-const hang_offset: Vec3<xmas_stage.World> =
-  Vec3<xmas_stage.World> { x: 0.0, y: -0.92 * (xmas_truck_physics.U + xmas_truck_physics.F), z: 0.0 }
-    + xmas_stage.fwd3(xmas_truck_physics.TURN) * 0.1;
+const brace_w: Point3<World> = tp.origin_to_world(plan.brace);
+const hang_offset: Vec3<World> =
+  Vec3<World> { x: 0.0, y: -0.92 * (tp.U + tp.F), z: 0.0 }
+    + fwd3<World>(tp.TURN) * 0.1;
 
-const slide_vec2: Vec2<xmas_truck_physics.TruckPlan> = Vec2<xmas_truck_physics.TruckPlan> { x: 0.0, z: -plan.slide_drawn };
-const foot_l3: Point2<xmas_truck_physics.TruckPlan> = plan.foot_l1 + slide_vec2;
-const foot_r3: Point2<xmas_truck_physics.TruckPlan> = plan.foot_r2 + slide_vec2;
-const hips3_xz: Point2<xmas_truck_physics.TruckPlan> = plan.hips2_xz + slide_vec2;
-const g1_w: Point3<xmas_stage.World> = xmas_truck_physics.origin_to_world(plan.g1_p);
-const g3_w: Point3<xmas_stage.World> = xmas_truck_physics.origin_to_world(xmas_truck_physics.tree_top_of(plan.tree_dragged, plan.grip_st));
-const g4_w: Point3<xmas_stage.World> = g3_w + Vec3<xmas_stage.World> { x: 0.0, y: xmas_truck_physics.OPEN_LIFT, z: 0.0 };
-const edge_w: Point3<xmas_stage.World> = xmas_truck_physics.origin_to_world(plan.edge_pt);
+const slide_vec2: Vec2<TruckPlan> = Vec2<TruckPlan> { x: 0.0, z: -plan.slide_drawn };
+const foot_l3: Point2<TruckPlan> = plan.foot_l1 + slide_vec2;
+const foot_r3: Point2<TruckPlan> = plan.foot_r2 + slide_vec2;
+const hips3_xz: Point2<TruckPlan> = plan.hips2_xz + slide_vec2;
+const g1_w: Point3<World> = tp.origin_to_world(plan.g1_p);
+const g3_w: Point3<World> = tp.origin_to_world(plan.tree_dragged.top_of(plan.grip_st));
+const g4_w: Point3<World> = g3_w + Vec3<World> { x: 0.0, y: tp.OPEN_LIFT, z: 0.0 };
+const edge_w: Point3<World> = tp.origin_to_world(plan.edge_pt);
 
-const hint1_r: Vec3<xmas_stage.World> = xmas_truck_physics.origin_vec_to_world(
-  plan.elbow1_r - (body1_ref.shoulder_r + (plan.g1_p - body1_ref.shoulder_r) * 0.5)
+const hint1_r: Vec3<World> = tp.origin_vec_to_world(
+  plan.elbow1_r - lerp_pt3(body1_ref.shoulder_r, plan.g1_p, 0.5)
 );
-const hint2_r: Vec3<xmas_stage.World> = xmas_truck_physics.origin_vec_to_world(
-  plan.elbow2_r - (body2_ref.shoulder_r + (plan.g2_p - body2_ref.shoulder_r) * 0.5)
+const hint2_r: Vec3<World> = tp.origin_vec_to_world(
+  plan.elbow2_r - lerp_pt3(body2_ref.shoulder_r, plan.g2_p, 0.5)
 );
-const hint1_l: Vec3<xmas_stage.World> = Vec3<xmas_stage.World> { x: -0.5, y: 0.2, z: -1.0 };
-const hint2_l: Vec3<xmas_stage.World> =
-  -xmas_stage.fwd3(xmas_truck_physics.TURN) - xmas_stage.rgt3(xmas_truck_physics.TURN) * 0.35;
+const hint1_l: Vec3<World> = Vec3<World> { x: -0.5, y: 0.2, z: -1.0 };
+const hint2_l: Vec3<World> = -fwd3<World>(tp.TURN) - rgt3<World>(tp.TURN) * 0.35;
 
-// --- Truck, Tree & Husband 3D Renderers (using shared xmas_stage) ---
+// --- Truck, Tree & Husband 3D Renderers (using Camera & Frame3<World> methods) ---
 function draw_backdrop_and_truck(): void {
-  const bhw: f64 = xmas_truck_physics.BED_HALF_WIDTH;
-  const bf: f64 = xmas_truck_physics.BED_FLOOR;
-  const bwt: f64 = xmas_truck_physics.BED_WALL_TOP;
-  const tz: f64 = xmas_truck_physics.TAILGATE_Z;
-  const fz: f64 = -xmas_truck_physics.WHEEL_TO_BED_FRONT;
+  const bhw: f64 = tp.BED_HALF_WIDTH;
+  const bf: f64 = tp.BED_FLOOR;
+  const bwt: f64 = tp.BED_WALL_TOP;
+  const tz: f64 = tp.TAILGATE_Z;
+  const fz: f64 = -tp.WHEEL_TO_BED_FRONT;
 
-  xmas_stage.draw_sky_and_snow(CAM, "#162336", "#dde7f2", "#b4c5d9");
-  xmas_stage.draw_quad(
-    CAM,
-    Point3<xmas_stage.World> { x: -1.15, y: 0.0, z: -5.3 },
-    Point3<xmas_stage.World> { x: 0.85, y: 0.0, z: -5.3 },
-    Point3<xmas_stage.World> { x: 0.85, y: 0.0, z: -1.1 },
-    Point3<xmas_stage.World> { x: -1.15, y: 0.0, z: -1.1 },
+  CAM.draw_sky_and_snow("#162336", "#dde7f2", "#b4c5d9");
+  CAM.draw_quad(
+    Point3<World> { x: -1.15, y: 0.0, z: -5.3 },
+    Point3<World> { x: 0.85, y: 0.0, z: -5.3 },
+    Point3<World> { x: 0.85, y: 0.0, z: -1.1 },
+    Point3<World> { x: -1.15, y: 0.0, z: -1.1 },
     "#cddae9"
   );
   // Far bed side wall, bulkhead, floor deck & tailgate edge
-  xmas_stage.draw_quad(CAM, Point3<xmas_stage.World> { x: bhw, y: bf, z: tz }, Point3<xmas_stage.World> { x: bhw, y: bf, z: fz }, Point3<xmas_stage.World> { x: bhw, y: bwt, z: fz }, Point3<xmas_stage.World> { x: bhw, y: bwt, z: tz }, "#6b1c1c");
-  xmas_stage.draw_quad(CAM, Point3<xmas_stage.World> { x: -bhw, y: bf, z: fz }, Point3<xmas_stage.World> { x: bhw, y: bf, z: fz }, Point3<xmas_stage.World> { x: bhw, y: 1.92, z: fz }, Point3<xmas_stage.World> { x: -bhw, y: 1.92, z: fz }, "#8c2222");
-  xmas_stage.draw_quad(CAM, Point3<xmas_stage.World> { x: -bhw, y: bf, z: tz }, Point3<xmas_stage.World> { x: bhw, y: bf, z: tz }, Point3<xmas_stage.World> { x: bhw, y: bf, z: fz }, Point3<xmas_stage.World> { x: -bhw, y: bf, z: fz }, "#47515e");
-  xmas_stage.draw_seg(CAM, Point3<xmas_stage.World> { x: -bhw, y: bf, z: tz }, Point3<xmas_stage.World> { x: bhw, y: bf, z: tz }, "#202730", 2.5);
+  CAM.draw_quad(Point3<World> { x: bhw, y: bf, z: tz }, Point3<World> { x: bhw, y: bf, z: fz }, Point3<World> { x: bhw, y: bwt, z: fz }, Point3<World> { x: bhw, y: bwt, z: tz }, "#6b1c1c");
+  CAM.draw_quad(Point3<World> { x: -bhw, y: bf, z: fz }, Point3<World> { x: bhw, y: bf, z: fz }, Point3<World> { x: bhw, y: 1.92, z: fz }, Point3<World> { x: -bhw, y: 1.92, z: fz }, "#8c2222");
+  CAM.draw_quad(Point3<World> { x: -bhw, y: bf, z: tz }, Point3<World> { x: bhw, y: bf, z: tz }, Point3<World> { x: bhw, y: bf, z: fz }, Point3<World> { x: -bhw, y: bf, z: fz }, "#47515e");
+  CAM.draw_seg(Point3<World> { x: -bhw, y: bf, z: tz }, Point3<World> { x: bhw, y: bf, z: tz }, "#202730", 2.5);
 }
 
-function draw_tree(tr: xmas_truck_physics.TreePose, show_pivot: i64): void {
-  const n_up: Vec3<xmas_stage.World> = Vec3<xmas_stage.World> { x: 0.0, y: cos(tr.pitch), z: -sin(tr.pitch) };
-  const butt: Point3<xmas_stage.World> = xmas_truck_physics.origin_to_world(xmas_truck_physics.tree_point_at(tr, 0.0));
-  xmas_stage.draw_seg(CAM, butt, butt + Vec3<xmas_stage.World> { x: 0.0, y: sin(tr.pitch) * 0.16, z: cos(tr.pitch) * 0.16 }, "#6e4727", 7.0);
+function draw_tree(tr: TreePose, show_pivot: i64): void {
+  const n_up: Vec3<World> = Vec3<World> { x: 0.0, y: cos(tr.pitch), z: -sin(tr.pitch) };
+  const butt: Point3<World> = tp.origin_to_world(tr.point_at(0.0));
+  CAM.draw_seg(butt, butt + Vec3<World> { x: 0.0, y: sin(tr.pitch) * 0.16, z: cos(tr.pitch) * 0.16 }, "#6e4727", 7.0);
 
   const xs: f64[] = [];
   const ys: f64[] = [];
   for (const i: i64 of range(0, 9)) {
-    const st: f64 = (to_f64(i) / 8.0) * xmas_truck_physics.TREE_LENGTH;
-    const p: Point3<xmas_stage.World> = xmas_truck_physics.origin_to_world(xmas_truck_physics.tree_point_at(tr, st)) + n_up * xmas_truck_physics.radius_of(st);
-    const pt: Point2<xmas_stage.Screen> = xmas_stage.project(CAM, p);
+    const station: f64 = (to_f64(i) / 8.0) * tp.TREE_LENGTH;
+    const p: Point3<World> = tp.origin_to_world(tr.point_at(station)) + n_up * tp.radius_of(station);
+    const pt: Point2<Screen> = CAM.project(p);
     xs.push(pt.x);
     ys.push(pt.y);
   }
   const segs: i64 = 8;
   for (const j: i64 of range(0, 9)) {
-    const st: f64 = (to_f64(segs - j) / 8.0) * xmas_truck_physics.TREE_LENGTH;
-    const p: Point3<xmas_stage.World> = xmas_truck_physics.origin_to_world(xmas_truck_physics.tree_point_at(tr, st)) - n_up * xmas_truck_physics.radius_of(st);
-    const pt: Point2<xmas_stage.Screen> = xmas_stage.project(CAM, p);
+    const station: f64 = (to_f64(segs - j) / 8.0) * tp.TREE_LENGTH;
+    const p: Point3<World> = tp.origin_to_world(tr.point_at(station)) - n_up * tp.radius_of(station);
+    const pt: Point2<Screen> = CAM.project(p);
     xs.push(pt.x);
     ys.push(pt.y);
   }
   fill("#2c6e3b");
   polygon(xs, ys);
 
-  const cg_s: Point2<xmas_stage.Screen> = xmas_stage.project(CAM, xmas_truck_physics.origin_to_world(xmas_truck_physics.tree_point_at(tr, xmas_truck_physics.CG_FROM_BASE)));
-  xmas_stage.draw_disc(cg_s, 3.6, "#ffd24c", "#6b4c00", 1.3);
+  const cg_s: Point2<Screen> = CAM.project(tp.origin_to_world(tr.point_at(tp.CG_FROM_BASE)));
+  draw_disc(cg_s, 3.6, "#ffd24c", "#6b4c00", 1.3);
   if (show_pivot == 1) {
-    xmas_stage.draw_disc(xmas_stage.project(CAM, edge_w), 4.0, "#ff6b35", "#ffffff", 1.3);
+    draw_disc(CAM.project(edge_w), 4.0, "#ff6b35", "#ffffff", 1.3);
   }
 }
 
 function draw_near_truck_wall(): void {
-  const bhw: f64 = xmas_truck_physics.BED_HALF_WIDTH;
-  const bf: f64 = xmas_truck_physics.BED_FLOOR;
-  const bwt: f64 = xmas_truck_physics.BED_WALL_TOP;
-  const tz: f64 = xmas_truck_physics.TAILGATE_Z;
-  const fz: f64 = -xmas_truck_physics.WHEEL_TO_BED_FRONT;
+  const bhw: f64 = tp.BED_HALF_WIDTH;
+  const bf: f64 = tp.BED_FLOOR;
+  const bwt: f64 = tp.BED_WALL_TOP;
+  const tz: f64 = tp.TAILGATE_Z;
+  const fz: f64 = -tp.WHEEL_TO_BED_FRONT;
 
-  xmas_stage.draw_quad(CAM, Point3<xmas_stage.World> { x: -bhw, y: bf, z: fz }, Point3<xmas_stage.World> { x: -bhw, y: bf, z: -0.55 }, Point3<xmas_stage.World> { x: -bhw, y: 1.92, z: -0.55 }, Point3<xmas_stage.World> { x: -bhw, y: 1.92, z: fz }, "#a82626");
-  xmas_stage.draw_quad(CAM, Point3<xmas_stage.World> { x: -bhw, y: bf, z: tz }, Point3<xmas_stage.World> { x: -bhw, y: bf, z: fz }, Point3<xmas_stage.World> { x: -bhw, y: bwt, z: fz }, Point3<xmas_stage.World> { x: -bhw, y: bwt, z: tz }, "#b82e2e");
-  xmas_stage.draw_seg(CAM, Point3<xmas_stage.World> { x: -bhw, y: bwt, z: tz }, Point3<xmas_stage.World> { x: -bhw, y: bwt, z: fz }, "#571212", 2.4);
+  CAM.draw_quad(Point3<World> { x: -bhw, y: bf, z: fz }, Point3<World> { x: -bhw, y: bf, z: -0.55 }, Point3<World> { x: -bhw, y: 1.92, z: -0.55 }, Point3<World> { x: -bhw, y: 1.92, z: fz }, "#a82626");
+  CAM.draw_quad(Point3<World> { x: -bhw, y: bf, z: tz }, Point3<World> { x: -bhw, y: bf, z: fz }, Point3<World> { x: -bhw, y: bwt, z: fz }, Point3<World> { x: -bhw, y: bwt, z: tz }, "#b82e2e");
+  CAM.draw_seg(Point3<World> { x: -bhw, y: bwt, z: tz }, Point3<World> { x: -bhw, y: bwt, z: fz }, "#571212", 2.4);
 
-  const wpos: Point3<xmas_stage.World> = Point3<xmas_stage.World> { x: -bhw, y: 0.36, z: -1.65 };
-  const wr: f64 = xmas_stage.px_scale(CAM, wpos, 0.36);
-  const wc: Point2<xmas_stage.Screen> = xmas_stage.project(CAM, wpos);
-  xmas_stage.draw_disc(wc, wr, "#1e232a", "#5b6573", 2.0);
-  xmas_stage.draw_disc(wc, wr * 0.38, "#9aa6b5", "#2c333d", 1.5);
+  const wpos: Point3<World> = Point3<World> { x: -bhw, y: 0.36, z: -1.65 };
+  const wr: f64 = CAM.px_scale(wpos, 0.36);
+  const wc: Point2<Screen> = CAM.project(wpos);
+  draw_disc(wc, wr, "#1e232a", "#5b6573", 2.0);
+  draw_disc(wc, wr * 0.38, "#9aa6b5", "#2c333d", 1.5);
 }
 
-function draw_foot_and_shadow(foot: Point3<xmas_stage.World>, fwd: Vec3<xmas_stage.World>): void {
-  const fh: f64 = xmas_truck_physics.FOOT_HALF;
-  const g0: Point3<xmas_stage.World> = Point3<xmas_stage.World> { x: foot.x, y: 0.0, z: foot.z };
-  xmas_stage.draw_seg(CAM, g0 - fwd * fh, g0 + fwd * fh, "#9ab0c7", 5.5);
-  xmas_stage.draw_seg(CAM, foot - fwd * fh, foot + fwd * fh, HUSBAND_PAL.trim, max(5.0, xmas_stage.px_scale(CAM, foot, 0.075)));
+function draw_foot_and_shadow(foot: Point3<World>, fwd: Vec3<World>): void {
+  const fh: f64 = tp.FOOT_HALF;
+  const g0: Point3<World> = Point3<World> { x: foot.x, y: 0.0, z: foot.z };
+  CAM.draw_seg(g0 - fwd * fh, g0 + fwd * fh, "#9ab0c7", 5.5);
+  CAM.draw_seg(foot - fwd * fh, foot + fwd * fh, HUSBAND_PAL.trim, max(5.0, CAM.px_scale(foot, 0.075)));
 }
 
 function draw_husband_3d(r: FrameRig): void {
-  const fwd: Vec3<xmas_stage.World> = xmas_stage.fwd3(r.heading);
-  const rgt: Vec3<xmas_stage.World> = xmas_stage.rgt3(r.heading);
-  const t_up: Vec3<xmas_stage.World> = torso_up3(r.heading, r.lean);
-  const t_fwd: Vec3<xmas_stage.World> = torso_fwd3(r.heading, r.lean);
-  const h_up: Vec3<xmas_stage.World> = head_up3(r.heading, r.lean);
-  const h_fwd: Vec3<xmas_stage.World> = head_fwd3(r.heading, r.lean);
-  const hip_l: Point3<xmas_stage.World> = r.hips - rgt * xmas_truck_physics.HIP_SPREAD;
-  const hip_r: Point3<xmas_stage.World> = r.hips + rgt * xmas_truck_physics.HIP_SPREAD;
-  const f3_l: Point3<xmas_stage.World> = Point3<xmas_stage.World> { x: r.foot_l.x, y: r.lift_l, z: r.foot_l.z };
-  const f3_r: Point3<xmas_stage.World> = Point3<xmas_stage.World> { x: r.foot_r.x, y: r.lift_r, z: r.foot_r.z };
+  const fwd: Vec3<World> = fwd3<World>(r.heading);
+  const rgt: Vec3<World> = rgt3<World>(r.heading);
+  const t_up: Vec3<World> = torso_up3(r.heading, r.lean);
+  const t_fwd: Vec3<World> = torso_fwd3(r.heading, r.lean);
+  const h_up: Vec3<World> = head_up3(r.heading, r.lean);
+  const h_fwd: Vec3<World> = head_fwd3(r.heading, r.lean);
+  const torso: Frame3<World> = torso_frame(r.hips, t_fwd, t_up, rgt);
+  const head: Frame3<World> = head_frame(r.neck, h_fwd, h_up, rgt, HUSBAND_DIMS);
+  const hip_l: Point3<World> = r.hips - rgt * tp.HIP_SPREAD;
+  const hip_r: Point3<World> = r.hips + rgt * tp.HIP_SPREAD;
+  const f3_l: Point3<World> = Point3<World> { x: r.foot_l.x, y: r.lift_l, z: r.foot_l.z };
+  const f3_r: Point3<World> = Point3<World> { x: r.foot_r.x, y: r.lift_r, z: r.foot_r.z };
   const th: f64 = HUSBAND_DIMS.torso_h + HUSBAND_DIMS.torso_drop;
+  const drop: f64 = HUSBAND_DIMS.torso_drop;
 
   // 1. Far side limbs (right leg & right arm toward truck bed)
   draw_foot_and_shadow(f3_r, fwd);
-  xmas_stage.draw_limb(CAM, hip_r, r.knee_r, 0.056, HUSBAND_PAL.dark, HUSBAND_PAL.trim, 0);
-  xmas_stage.draw_limb(CAM, r.knee_r, f3_r, 0.050, HUSBAND_PAL.dark, HUSBAND_PAL.trim, 0);
-  xmas_stage.draw_shoulder_socket(CAM, r.hips, t_fwd, t_up, rgt, HUSBAND_DIMS, 1.0, r.shoulder_r, 0.056, HUSBAND_PAL.trim, 0);
-  xmas_stage.draw_limb(CAM, r.shoulder_r, r.elbow_r, 0.046, HUSBAND_PAL.dark, HUSBAND_PAL.trim, 0);
-  xmas_stage.draw_limb(CAM, r.elbow_r, r.hand_r, 0.042, HUSBAND_PAL.dark, HUSBAND_PAL.trim, 0);
-  xmas_stage.draw_disc(xmas_stage.project(CAM, r.hand_r), max(3.0, xmas_stage.px_scale(CAM, r.hand_r, 0.05)), "#ffd24c", HUSBAND_PAL.trim, 1.1);
+  CAM.draw_limb(hip_r, r.knee_r, 0.056, HUSBAND_PAL.dark, HUSBAND_PAL.trim, 0);
+  CAM.draw_limb(r.knee_r, f3_r, 0.050, HUSBAND_PAL.dark, HUSBAND_PAL.trim, 0);
+  CAM.draw_shoulder_socket(torso, HUSBAND_DIMS, 1.0, r.shoulder_r, 0.056, HUSBAND_PAL.trim, 0);
+  CAM.draw_limb(r.shoulder_r, r.elbow_r, 0.046, HUSBAND_PAL.dark, HUSBAND_PAL.trim, 0);
+  CAM.draw_limb(r.elbow_r, r.hand_r, 0.042, HUSBAND_PAL.dark, HUSBAND_PAL.trim, 0);
+  draw_disc(CAM.project(r.hand_r), max(3.0, CAM.px_scale(r.hand_r, 0.05)), "#ffd24c", HUSBAND_PAL.trim, 1.1);
 
   // 2. Shared 6-face 3D Torso Box + Chest/Back Panels
-  xmas_stage.draw_torso_box(CAM, HUSBAND_DIMS, HUSBAND_PAL, r.hips, t_fwd, t_up, rgt, 1);
-  if (xmas_stage.faces_cam(CAM, xmas_stage.torso_pt(r.hips, t_fwd, t_up, rgt, HUSBAND_DIMS, HUSBAND_DIMS.torso_hd, th * 0.6, 0.0), t_fwd) == 1) {
+  CAM.draw_torso_box(torso, HUSBAND_DIMS, HUSBAND_PAL, 1);
+  if (CAM.faces_cam(torso.at(HUSBAND_DIMS.torso_hd, th * 0.6 - drop, 0.0), t_fwd) == 1) {
     const f: f64 = HUSBAND_DIMS.torso_hd + 0.008;
-    xmas_stage.draw_quad(
-      CAM,
-      xmas_stage.torso_pt(r.hips, t_fwd, t_up, rgt, HUSBAND_DIMS, f, th - 0.28, -0.10),
-      xmas_stage.torso_pt(r.hips, t_fwd, t_up, rgt, HUSBAND_DIMS, f, th - 0.28, 0.10),
-      xmas_stage.torso_pt(r.hips, t_fwd, t_up, rgt, HUSBAND_DIMS, f, th - 0.10, 0.10),
-      xmas_stage.torso_pt(r.hips, t_fwd, t_up, rgt, HUSBAND_DIMS, f, th - 0.10, -0.10),
+    CAM.draw_quad(
+      torso.at(f, th - 0.28 - drop, -0.10),
+      torso.at(f, th - 0.28 - drop, 0.10),
+      torso.at(f, th - 0.10 - drop, 0.10),
+      torso.at(f, th - 0.10 - drop, -0.10),
       "#d9e4ee"
     );
   }
-  if (xmas_stage.faces_cam(CAM, xmas_stage.torso_pt(r.hips, t_fwd, t_up, rgt, HUSBAND_DIMS, -HUSBAND_DIMS.torso_hd, th * 0.55, 0.0), -t_fwd) == 1) {
+  if (CAM.faces_cam(torso.at(-HUSBAND_DIMS.torso_hd, th * 0.55 - drop, 0.0), -t_fwd) == 1) {
     const f: f64 = -HUSBAND_DIMS.torso_hd - 0.008;
-    xmas_stage.draw_quad(
-      CAM,
-      xmas_stage.torso_pt(r.hips, t_fwd, t_up, rgt, HUSBAND_DIMS, f, th - 0.34, -0.11),
-      xmas_stage.torso_pt(r.hips, t_fwd, t_up, rgt, HUSBAND_DIMS, f, th - 0.34, 0.11),
-      xmas_stage.torso_pt(r.hips, t_fwd, t_up, rgt, HUSBAND_DIMS, f, th - 0.10, 0.11),
-      xmas_stage.torso_pt(r.hips, t_fwd, t_up, rgt, HUSBAND_DIMS, f, th - 0.10, -0.11),
+    CAM.draw_quad(
+      torso.at(f, th - 0.34 - drop, -0.11),
+      torso.at(f, th - 0.34 - drop, 0.11),
+      torso.at(f, th - 0.10 - drop, 0.11),
+      torso.at(f, th - 0.10 - drop, -0.11),
       "#65788e"
     );
   }
 
   // 3. Shared 6-face 3D Head Box + Eyes
-  xmas_stage.draw_head_box(CAM, HUSBAND_DIMS, HUSBAND_PAL, r.neck, h_fwd, h_up, rgt, 0.055, 1);
-  if (xmas_stage.faces_cam(CAM, xmas_stage.head_pt(r.neck, h_fwd, h_up, rgt, HUSBAND_DIMS, HUSBAND_DIMS.head_hd, HUSBAND_DIMS.head_h * 0.55, 0.0), h_fwd) == 1) {
-    const el: Point3<xmas_stage.World> = xmas_stage.head_pt(r.neck, h_fwd, h_up, rgt, HUSBAND_DIMS, HUSBAND_DIMS.head_hd + 0.015, HUSBAND_DIMS.head_h * 0.58, -0.09);
-    const er: Point3<xmas_stage.World> = xmas_stage.head_pt(r.neck, h_fwd, h_up, rgt, HUSBAND_DIMS, HUSBAND_DIMS.head_hd + 0.015, HUSBAND_DIMS.head_h * 0.58, 0.09);
-    const er_px: f64 = max(2.2, xmas_stage.px_scale(CAM, el, 0.055));
-    xmas_stage.draw_disc(xmas_stage.project(CAM, el), er_px, "#ffffff", "#1c2430", 0.9);
-    xmas_stage.draw_disc(xmas_stage.project(CAM, er), er_px, "#ffffff", "#1c2430", 0.9);
+  CAM.draw_head_box(head, r.neck, HUSBAND_DIMS, HUSBAND_PAL, 0.055, 1);
+  if (CAM.faces_cam(head.at(HUSBAND_DIMS.head_hd, HUSBAND_DIMS.head_h * 0.55, 0.0), h_fwd) == 1) {
+    const el: Point3<World> = head.at(HUSBAND_DIMS.head_hd + 0.015, HUSBAND_DIMS.head_h * 0.58, -0.09);
+    const er: Point3<World> = head.at(HUSBAND_DIMS.head_hd + 0.015, HUSBAND_DIMS.head_h * 0.58, 0.09);
+    const er_px: f64 = max(2.2, CAM.px_scale(el, 0.055));
+    draw_disc(CAM.project(el), er_px, "#ffffff", "#1c2430", 0.9);
+    draw_disc(CAM.project(er), er_px, "#ffffff", "#1c2430", 0.9);
   }
 
   // 4. Near side limbs (left leg & left arm with flush shoulder socket)
   draw_foot_and_shadow(f3_l, fwd);
-  xmas_stage.draw_limb(CAM, hip_l, r.knee_l, 0.058, HUSBAND_PAL.paint, HUSBAND_PAL.trim, 1);
-  xmas_stage.draw_limb(CAM, r.knee_l, f3_l, 0.052, HUSBAND_PAL.paint, HUSBAND_PAL.trim, 1);
-  xmas_stage.draw_shoulder_socket(CAM, r.hips, t_fwd, t_up, rgt, HUSBAND_DIMS, -1.0, r.shoulder_l, 0.058, HUSBAND_PAL.trim, 1);
-  xmas_stage.draw_limb(CAM, r.shoulder_l, r.elbow_l, 0.048, HUSBAND_PAL.paint, HUSBAND_PAL.trim, 1);
-  xmas_stage.draw_limb(CAM, r.elbow_l, r.hand_l, 0.044, HUSBAND_PAL.paint, HUSBAND_PAL.trim, 1);
-  xmas_stage.draw_disc(xmas_stage.project(CAM, r.hand_l), max(3.2, xmas_stage.px_scale(CAM, r.hand_l, 0.052)), "#ffd24c", HUSBAND_PAL.trim, 1.1);
+  CAM.draw_limb(hip_l, r.knee_l, 0.058, HUSBAND_PAL.paint, HUSBAND_PAL.trim, 1);
+  CAM.draw_limb(r.knee_l, f3_l, 0.052, HUSBAND_PAL.paint, HUSBAND_PAL.trim, 1);
+  CAM.draw_shoulder_socket(torso, HUSBAND_DIMS, -1.0, r.shoulder_l, 0.058, HUSBAND_PAL.trim, 1);
+  CAM.draw_limb(r.shoulder_l, r.elbow_l, 0.048, HUSBAND_PAL.paint, HUSBAND_PAL.trim, 1);
+  CAM.draw_limb(r.elbow_l, r.hand_l, 0.044, HUSBAND_PAL.paint, HUSBAND_PAL.trim, 1);
+  draw_disc(CAM.project(r.hand_l), max(3.2, CAM.px_scale(r.hand_l, 0.052)), "#ffd24c", HUSBAND_PAL.trim, 1.1);
 }
 
-function render_frame(tr: xmas_truck_physics.TreePose, r: FrameRig, show_pivot: i64, ms: f64): void {
+function render_frame(tr: TreePose, r: FrameRig, show_pivot: i64, ms: f64): void {
   draw_backdrop_and_truck();
   draw_tree(tr, show_pivot);
   draw_near_truck_wall();
@@ -394,7 +385,7 @@ let prev_rig: FrameRig = solve_frame_rig(
   plan.hips1_xz,
   0.0,
   plan.lean1,
-  xmas_truck_physics.HIP,
+  tp.HIP,
   plan.foot_l1,
   0.0,
   plan.foot_r1,
@@ -408,32 +399,31 @@ render_frame(plan.tree_start, prev_rig, 0, 140.0);
 
 // Phase 1: Pull (pose1 -> pose2, 9 frames)
 for (const i: i64 of range(1, 10)) {
-  const u: f64 = xmas_math.smooth(to_f64(i) / 9.0);
-  const tr: xmas_truck_physics.TreePose = xmas_truck_physics.TreePose {
-    center: plan.tree_start.center + (plan.tree_pulled.center - plan.tree_start.center) * u,
+  const u: f64 = smooth(to_f64(i) / 9.0);
+  const tr: TreePose = TreePose {
+    center: lerp_pt3(plan.tree_start.center, plan.tree_pulled.center, u),
     heading: 0.0,
-    pitch: xmas_math.lerp(plan.tree_start.pitch, plan.tree_pulled.pitch, u),
+    pitch: lerp(plan.tree_start.pitch, plan.tree_pulled.pitch, u),
   };
-  const h_xz: Point2<xmas_truck_physics.TruckPlan> = lerp_plan(plan.hips1_xz, plan.hips2_xz, u);
-  const heading: f64 = xmas_math.lerp(0.0, xmas_truck_physics.TURN, u);
-  const lean: f64 = xmas_math.lerp(plan.lean1, plan.lean2, u);
-  const hip_y: f64 = xmas_math.lerp(xmas_truck_physics.HIP, plan.hip2, u);
-  const fr_xz: Point2<xmas_truck_physics.TruckPlan> = lerp_plan(plan.foot_r1, plan.foot_r2, u);
+  const h_xz: Point2<TruckPlan> = lerp_pt2(plan.hips1_xz, plan.hips2_xz, u);
+  const heading: f64 = lerp(0.0, tp.TURN, u);
+  const lean: f64 = lerp(plan.lean1, plan.lean2, u);
+  const hip_y: f64 = lerp(tp.HIP, plan.hip2, u);
+  const fr_xz: Point2<TruckPlan> = lerp_pt2(plan.foot_r1, plan.foot_r2, u);
   const lift_r: f64 = i == 9 ? 0.0 : STEP_LIFT * sin(PI * u);
 
-  const sh_l_approx: Point3<xmas_stage.World> =
-    Point3<xmas_stage.World> { x: h_xz.x, y: hip_y, z: h_xz.z }
-      + torso_up3(heading, lean) * xmas_truck_physics.T
-      - xmas_stage.rgt3(heading) * xmas_truck_physics.SH;
-  const cur_hang_l: Point3<xmas_stage.World> =
+  const sh_l_approx: Point3<World> =
+    Point3<World> { x: h_xz.x, y: hip_y, z: h_xz.z }
+      + torso_up3(heading, lean) * tp.T
+      - rgt3<World>(heading) * tp.SH;
+  const cur_hang_l: Point3<World> =
     sh_l_approx
-      + Vec3<xmas_stage.World> { x: 0.0, y: -0.92 * (xmas_truck_physics.U + xmas_truck_physics.F), z: 0.0 }
-      + xmas_stage.fwd3(heading) * 0.1;
-  const lh_target: Point3<xmas_stage.World> =
-    xmas_stage.lerp_pt3(brace_w, cur_hang_l, u)
-      + Vec3<xmas_stage.World> { x: -0.24 * sin(PI * u), y: RAIL_ARC * sin(PI * u), z: 0.0 };
-  const rh_target: Point3<xmas_stage.World> =
-    xmas_truck_physics.origin_to_world(xmas_truck_physics.tree_top_of(tr, plan.grip_st));
+      + Vec3<World> { x: 0.0, y: -0.92 * (tp.U + tp.F), z: 0.0 }
+      + fwd3<World>(heading) * 0.1;
+  const lh_target: Point3<World> =
+    lerp_pt3(brace_w, cur_hang_l, u)
+      + Vec3<World> { x: -0.24 * sin(PI * u), y: RAIL_ARC * sin(PI * u), z: 0.0 };
+  const rh_target: Point3<World> = tp.origin_to_world(tr.top_of(plan.grip_st));
 
   const cur_rig: FrameRig = solve_frame_rig(
     h_xz,
@@ -445,13 +435,13 @@ for (const i: i64 of range(1, 10)) {
     fr_xz,
     lift_r,
     lh_target,
-    xmas_stage.lerp_vec3(hint1_l, hint2_l, u),
+    lerp_vec3(hint1_l, hint2_l, u),
     rh_target,
-    xmas_stage.lerp_vec3(hint1_r, hint2_r, u)
+    lerp_vec3(hint1_r, hint2_r, u)
   );
-  ensure cur_rig.hand_l.x <= -xmas_truck_physics.BED_HALF_WIDTH - 0.01
-      or cur_rig.hand_l.y >= xmas_truck_physics.BED_WALL_TOP + 0.01
-      or cur_rig.hand_l.z <= xmas_truck_physics.TAILGATE_Z - 0.01
+  ensure cur_rig.hand_l.x <= -tp.BED_HALF_WIDTH - 0.01
+      or cur_rig.hand_l.y >= tp.BED_WALL_TOP + 0.01
+      or cur_rig.hand_l.z <= tp.TAILGATE_Z - 0.01
     else "left hand clipped west truck bed wall";
   verify_no_foot_slide(prev_rig, cur_rig);
   prev_rig = cur_rig;
@@ -461,30 +451,29 @@ for (const i: i64 of range(1, 10)) {
 // Phase 2: Backing up with the tree (pose2 -> pose3, 10 frames — "front foot first"!)
 for (const i: i64 of range(1, 11)) {
   const k: f64 = to_f64(i) / 10.0;
-  const u: f64 = xmas_math.smooth(k);
-  const first: f64 = xmas_math.smooth(min(1.0, k * 2.0));
-  const second: f64 = xmas_math.smooth(max(0.0, k * 2.0 - 1.0));
-  const fl_xz: Point2<xmas_truck_physics.TruckPlan> = lerp_plan(plan.foot_l1, foot_l3, first);
-  const fr_xz: Point2<xmas_truck_physics.TruckPlan> = lerp_plan(plan.foot_r2, foot_r3, second);
+  const u: f64 = smooth(k);
+  const first: f64 = smooth(min(1.0, k * 2.0));
+  const second: f64 = smooth(max(0.0, k * 2.0 - 1.0));
+  const fl_xz: Point2<TruckPlan> = lerp_pt2(plan.foot_l1, foot_l3, first);
+  const fr_xz: Point2<TruckPlan> = lerp_pt2(plan.foot_r2, foot_r3, second);
   const lift_l: f64 = (i < 5) ? STEP_LIFT * sin(PI * first) : 0.0;
   const lift_r: f64 = (i > 5 and i < 10) ? STEP_LIFT * sin(PI * second) : 0.0;
 
-  const tr: xmas_truck_physics.TreePose = xmas_truck_physics.TreePose {
-    center: plan.tree_pulled.center + (plan.tree_dragged.center - plan.tree_pulled.center) * u,
+  const tr: TreePose = TreePose {
+    center: lerp_pt3(plan.tree_pulled.center, plan.tree_dragged.center, u),
     heading: 0.0,
     pitch: plan.tree_pulled.pitch,
   };
-  const h_xz: Point2<xmas_truck_physics.TruckPlan> = lerp_plan(plan.hips2_xz, hips3_xz, u);
-  const sh_l_cur: Point3<xmas_stage.World> =
-    Point3<xmas_stage.World> { x: h_xz.x, y: plan.hip2, z: h_xz.z }
-      + torso_up3(xmas_truck_physics.TURN, plan.lean2) * xmas_truck_physics.T
-      - xmas_stage.rgt3(xmas_truck_physics.TURN) * xmas_truck_physics.SH;
-  const rh_target: Point3<xmas_stage.World> =
-    xmas_truck_physics.origin_to_world(xmas_truck_physics.tree_top_of(tr, plan.grip_st));
+  const h_xz: Point2<TruckPlan> = lerp_pt2(plan.hips2_xz, hips3_xz, u);
+  const sh_l_cur: Point3<World> =
+    Point3<World> { x: h_xz.x, y: plan.hip2, z: h_xz.z }
+      + torso_up3(tp.TURN, plan.lean2) * tp.T
+      - rgt3<World>(tp.TURN) * tp.SH;
+  const rh_target: Point3<World> = tp.origin_to_world(tr.top_of(plan.grip_st));
 
   const cur_rig: FrameRig = solve_frame_rig(
     h_xz,
-    xmas_truck_physics.TURN,
+    tp.TURN,
     plan.lean2,
     plan.hip2,
     fl_xz,
@@ -503,14 +492,14 @@ for (const i: i64 of range(1, 11)) {
 
 // Phase 3: Hand opens cleanly off the netting (pose3 -> pose4, 2 frames, feet planted)
 for (const i: i64 of range(1, 3)) {
-  const u: f64 = xmas_math.smooth(to_f64(i) / 2.0);
-  const sh_l_cur: Point3<xmas_stage.World> =
-    Point3<xmas_stage.World> { x: hips3_xz.x, y: plan.hip2, z: hips3_xz.z }
-      + torso_up3(xmas_truck_physics.TURN, plan.lean2) * xmas_truck_physics.T
-      - xmas_stage.rgt3(xmas_truck_physics.TURN) * xmas_truck_physics.SH;
+  const u: f64 = smooth(to_f64(i) / 2.0);
+  const sh_l_cur: Point3<World> =
+    Point3<World> { x: hips3_xz.x, y: plan.hip2, z: hips3_xz.z }
+      + torso_up3(tp.TURN, plan.lean2) * tp.T
+      - rgt3<World>(tp.TURN) * tp.SH;
   const cur_rig: FrameRig = solve_frame_rig(
     hips3_xz,
-    xmas_truck_physics.TURN,
+    tp.TURN,
     plan.lean2,
     plan.hip2,
     foot_l3,
@@ -519,7 +508,7 @@ for (const i: i64 of range(1, 3)) {
     0.0,
     sh_l_cur + hang_offset,
     hint2_l,
-    xmas_stage.lerp_pt3(g3_w, g4_w, u),
+    lerp_pt3(g3_w, g4_w, u),
     hint2_r
   );
   verify_no_foot_slide(prev_rig, cur_rig);
@@ -530,8 +519,7 @@ for (const i: i64 of range(1, 3)) {
 // Phase 4: Pivoted-rod gravity drop (holding 600ms on touchdown)
 for (const i: i64 of range(1, drop_thetas.length)) {
   if (i % 2 == 1 or i == drop_thetas.length - 1) {
-    const tr: xmas_truck_physics.TreePose =
-      xmas_truck_physics.tree_at_pitch(plan.tree_pulled, plan.edge_pt, plan.edge_at, plan.re, drop_thetas[i]);
+    const tr: TreePose = plan.tree_pulled.at_pitch(plan.edge_pt, plan.edge_at, plan.re, drop_thetas[i]);
     render_frame(tr, prev_rig, 1, i == drop_thetas.length - 1 ? 600.0 : 80.0);
   }
 }
