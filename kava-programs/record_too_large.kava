@@ -1,0 +1,8 @@
+record R4 { a: i64, b: i64, c: i64, d: i64 }
+record R16 { a: R4, b: R4, c: R4, d: R4 }
+record R64 { a: R16, b: R16, c: R16, d: R16 }
+record R256 { a: R64, b: R64, c: R64, d: R64 }
+record R257 { big: R256, extra: i64 }
+
+const x: i64 = 1;
+print_line(x);

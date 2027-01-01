@@ -21,7 +21,7 @@ use crate::methods::{check_methods_block, GenericMethodEntry, MethodEntry, Metho
 use crate::refusal::Refusal;
 use crate::stmt::{always_returns, CheckCtx, LetTracker};
 
-pub(crate) const MAX_AGGREGATE_LEAVES: usize = 64;
+pub(crate) const MAX_AGGREGATE_LEAVES: usize = 256;
 
 pub(crate) fn value_scalar_counts(
     ty: ValueType,

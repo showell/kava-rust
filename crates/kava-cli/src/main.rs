@@ -14,7 +14,7 @@ const UNDECODABLE_STATUS: i32 = 2;
 const USAGE_STATUS: i32 = 2;
 
 fn usage() -> ! {
-    let _ = io::stderr().write_all(b"usage: kava-rust tokens FILE | ast-facts FILE... | (vm|wasm|x86|pascal) FILE OUT | run-vm FILE\n");
+    let _ = io::stderr().write_all(b"usage: kava-rust tokens FILE | ast-facts FILE... | [--module-dir DIR] (vm|wasm|x86|pascal) FILE OUT | run-vm FILE\n");
     process::exit(USAGE_STATUS);
 }
 
@@ -34,7 +34,7 @@ fn read_bytes(path: &str) -> Vec<u8> {
     read_path_bytes(Path::new(path))
 }
 
-fn load_module_from(base_dir: &Path, name: &str) -> kava_check::ModuleLoad {
+fn load_module_from(base_dir: &Path, extra_dir: Option<&Path>, name: &str) -> kava_check::ModuleLoad {
     assert!(
         !name.contains('/') && !name.contains('\\') && !name.contains(".."),
         "invalid module name reached loader: {name}"
@@ -51,11 +51,19 @@ fn load_module_from(base_dir: &Path, name: &str) -> kava_check::ModuleLoad {
         },
         (true, false) => kava_check::ModuleLoad::Loaded(read_path_bytes(&direct_path)),
         (false, true) => kava_check::ModuleLoad::Loaded(read_path_bytes(&modules_path)),
-        (false, false) => kava_check::ModuleLoad::NotFound,
+        (false, false) => {
+            if let Some(dir) = extra_dir {
+                let extra_path = dir.join(&file_name);
+                if extra_path.is_file() {
+                    return kava_check::ModuleLoad::Loaded(read_path_bytes(&extra_path));
+                }
+            }
+            kava_check::ModuleLoad::NotFound
+        }
     }
 }
 
-fn compile_checked(path: &str) -> kava_check::CheckedProgram {
+fn compile_checked(path: &str, extra_module_dir: Option<&Path>) -> kava_check::CheckedProgram {
     let source = read_bytes(path);
     let tokens = kava_lex::run(&source).unwrap_or_else(|r| refuse(&r.text()));
     let program = kava_parse::run(&tokens).unwrap_or_else(|r| refuse(&r.text()));
@@ -63,8 +71,10 @@ fn compile_checked(path: &str) -> kava_check::CheckedProgram {
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    kava_check::run_with_loader(&program, &mut |name| load_module_from(base_dir, name))
-        .unwrap_or_else(|r| refuse(&r.text()))
+    kava_check::run_with_loader(&program, &mut |name| {
+        load_module_from(base_dir, extra_module_dir, name)
+    })
+    .unwrap_or_else(|r| refuse(&r.text()))
 }
 
 fn write_output(path: &str, bytes: &[u8], executable: bool) {
@@ -89,8 +99,13 @@ fn write_output(path: &str, bytes: &[u8], executable: bool) {
 
 fn main() {
     let args: Vec<String> = env::args().collect();
-    match args.as_slice() {
-        [_, cmd, paths @ ..] if cmd == "ast-facts" && !paths.is_empty() => {
+    let (extra_module_dir, rest): (Option<&Path>, &[String]) = match args.as_slice() {
+        [_, flag, dir, tail @ ..] if flag == "--module-dir" => (Some(Path::new(dir.as_str())), tail),
+        [_, tail @ ..] => (None, tail),
+        [] => usage(),
+    };
+    match rest {
+        [cmd, paths @ ..] if cmd == "ast-facts" && !paths.is_empty() && extra_module_dir.is_none() => {
             let mut payload = String::from("[");
             for (i, path) in paths.iter().enumerate() {
                 if i > 0 {
@@ -111,7 +126,7 @@ fn main() {
                 process::exit(USAGE_STATUS);
             }
         }
-        [_, cmd, path] if cmd == "tokens" => {
+        [cmd, path] if cmd == "tokens" && extra_module_dir.is_none() => {
             let source = read_bytes(path);
             match kava_lex::run(&source) {
                 Err(refusal) => refuse(&refusal.text()),
@@ -125,31 +140,31 @@ fn main() {
                 }
             }
         }
-        [_, cmd, path, out_path] if cmd == "vm" => {
-            let checked = compile_checked(path);
+        [cmd, path, out_path] if cmd == "vm" => {
+            let checked = compile_checked(path, extra_module_dir);
             let lowered = kava_lower::run(&checked);
             let bytes = kava_vm::emit(&lowered);
             write_output(out_path, &bytes, false);
         }
-        [_, cmd, path, out_path] if cmd == "wasm" => {
-            let checked = compile_checked(path);
+        [cmd, path, out_path] if cmd == "wasm" => {
+            let checked = compile_checked(path, extra_module_dir);
             let lowered = kava_lower::run(&checked);
             let bytes = kava_wasm::emit(&lowered);
             write_output(out_path, &bytes, false);
         }
-        [_, cmd, path, out_path] if cmd == "x86" => {
-            let checked = compile_checked(path);
+        [cmd, path, out_path] if cmd == "x86" => {
+            let checked = compile_checked(path, extra_module_dir);
             let lowered = kava_lower::run(&checked);
             let bytes = kava_x86::emit(&lowered);
             write_output(out_path, &bytes, true);
         }
-        [_, cmd, path, out_path] if cmd == "pascal" => {
-            let checked = compile_checked(path);
+        [cmd, path, out_path] if cmd == "pascal" => {
+            let checked = compile_checked(path, extra_module_dir);
             let lowered = kava_lower::run(&checked);
             let text = kava_pascal::emit(&lowered);
             write_output(out_path, text.as_bytes(), false);
         }
-        [_, cmd, path] if cmd == "run-vm" => {
+        [cmd, path] if cmd == "run-vm" && extra_module_dir.is_none() => {
             let bytes = read_bytes(path);
             let stdout = io::stdout();
             let mut out = stdout.lock();
