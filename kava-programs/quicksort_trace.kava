@@ -1,0 +1,61 @@
+// In-place Quicksort (Lomuto partition) with readable partition trace and sorted check.
+
+const DATA: i64[] = [42, 17, 93, 8, 55, 29, 71, 14, 63, 36];
+
+function print_array(xs: i64[]): void {
+  print("[");
+  for (const i of range(0, xs.length)) {
+    if (i > 0) {
+      print(", ");
+    }
+    print(xs[i]);
+  }
+  print_line("]");
+}
+
+function swap(xs: i64[], a: i64, b: i64): void {
+  const tmp: i64 = xs[a];
+  xs[a] = xs[b];
+  xs[b] = tmp;
+}
+
+function partition(xs: i64[], lo: i64, hi: i64): i64 {
+  const pivot: i64 = xs[hi];
+  let store: i64 = lo;
+  for (const i of range(lo, hi)) {
+    if (xs[i] <= pivot) {
+      swap(xs, store, i);
+      store = store + 1;
+    }
+  }
+  swap(xs, store, hi);
+  print("  pivot ");
+  print(pivot);
+  print(" -> ");
+  print_array(xs);
+  return store;
+}
+
+function quicksort(xs: i64[], lo: i64, hi: i64): void {
+  if (lo >= hi) {
+    return;
+  }
+  const p: i64 = partition(xs, lo, hi);
+  quicksort(xs, lo, p - 1);
+  quicksort(xs, p + 1, hi);
+}
+
+print("Unsorted: ");
+print_array(DATA);
+
+quicksort(DATA, 0, DATA.length - 1);
+
+print("Sorted:   ");
+print_array(DATA);
+
+for (const i of range(1, DATA.length)) {
+  expect DATA[i - 1] <= DATA[i];
+}
+print("Verified ");
+print(DATA.length);
+print_line(" items in ascending order.");

@@ -670,7 +670,14 @@ pub fn emit_program_json(path: &str, program: &Program, total_lines: usize) -> S
             TopItem::Space(s) => write_decl(&mut out, &mut first_decl, "space", &s.name, None, s.name_at.line),
             TopItem::Enum(e) => write_decl(&mut out, &mut first_decl, "enum", &e.name, None, e.name_at.line),
             TopItem::Record(r) => write_decl(&mut out, &mut first_decl, "record", &r.name, None, r.name_at.line),
-            TopItem::Func(f) => write_decl(&mut out, &mut first_decl, "func", &f.name, None, f.name_at.line),
+            TopItem::Func(f) => write_decl(
+                &mut out,
+                &mut first_decl,
+                if f.exported.is_some() { "export_func" } else { "func" },
+                &f.name,
+                None,
+                f.name_at.line,
+            ),
             TopItem::Methods(ms) => {
                 for m in &ms.methods {
                     write_decl(
@@ -783,5 +790,12 @@ mod tests {
         let prog = kava_parse::run(&tokens).expect("parse");
         let json = emit_program_json("dir\\\"a\"\n.kava", &prog, 1);
         assert!(json.starts_with("{\"path\":\"dir\\\\\\\"a\\\"\\n.kava\""), "{json}");
+    }
+
+    #[test]
+    fn exported_function_emits_export_func_kind() {
+        let json = facts_of("export function step(dt: f64): void { print_line(dt); }\n");
+        assert!(json.contains("\"kind\":\"export_func\",\"name\":\"step\""), "{json}");
+        assert!(json.contains("\"has_top_exec\":true"), "{json}");
     }
 }

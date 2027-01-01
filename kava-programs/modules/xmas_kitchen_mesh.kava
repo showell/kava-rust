@@ -1,5 +1,5 @@
-// Shared 3D Kitchen, hollow 5-walled Oven, and Husband Robot mesh builders
-// emitting binary `K3D1` geometry via `kava_mesh.kava`.
+// Shared 3D Kitchen, hollow 5-walled Oven, and Husband Robot rig adapter
+// emitting binary `K3D1` geometry via `kava_mesh` and `xmas_robot_mesh`.
 
 import xmas_stage {
   World, Frame3, RobotDims,
@@ -7,7 +7,7 @@ import xmas_stage {
 };
 import xmas_oven_physics as ov;
 import kava_mesh as gl;
-import kava_mesh { Color3 };
+import xmas_robot_mesh as rm;
 
 const _HM: f64 = 1.65 / 100.0;
 const _THIGH: f64 = 27.0 * _HM;
@@ -33,25 +33,17 @@ const _HUSBAND_DIMS: RobotDims = RobotDims {
   ant_h: 0.16,
 };
 
-const _WALL_COL: Color3 = gl.rgb(240, 229, 210);
-const _FLOOR_COL: Color3 = gl.rgb(220, 206, 184);
-const _GRID_COL: Color3 = gl.rgb(190, 174, 150);
-const _SHADOW_COL: Color3 = gl.rgb(174, 158, 136);
-const _INK_SOFT: Color3 = gl.rgb(72, 78, 86);
-const _INK_WOOD: Color3 = gl.rgb(104, 74, 46);
-const _INK_ROBOT: Color3 = gl.rgb(44, 58, 74);
+const _WALL_COL: gl.Color3 = gl.rgb(240, 229, 210);
+const _FLOOR_COL: gl.Color3 = gl.rgb(220, 206, 184);
+const _GRID_COL: gl.Color3 = gl.rgb(190, 174, 150);
+const _INK_SOFT: gl.Color3 = gl.rgb(72, 78, 86);
+const _INK_WOOD: gl.Color3 = gl.rgb(104, 74, 46);
 
-const _OVEN_WHITE: Color3 = gl.rgb(244, 244, 239);
-const _OVEN_DOOR: Color3 = gl.rgb(235, 235, 228);
-const _CAVITY_WARM: Color3 = gl.rgb(68, 42, 30);
-const _CAVITY_DEEP: Color3 = gl.rgb(46, 28, 20);
-const _COOKTOP_COL: Color3 = gl.rgb(46, 48, 52);
-
-const _ROBOT_MAIN: Color3 = gl.rgb(168, 190, 212);
-const _ROBOT_HEAD: Color3 = gl.rgb(196, 212, 228);
-const _ROBOT_TRIM: Color3 = gl.rgb(66, 85, 105);
-const _MITT_COL: Color3 = gl.rgb(212, 66, 48);
-const _HAND_COL: Color3 = gl.rgb(248, 204, 72);
+const _OVEN_WHITE: gl.Color3 = gl.rgb(244, 244, 239);
+const _OVEN_DOOR: gl.Color3 = gl.rgb(235, 235, 228);
+const _CAVITY_WARM: gl.Color3 = gl.rgb(68, 42, 30);
+const _CAVITY_DEEP: gl.Color3 = gl.rgb(46, 28, 20);
+const _COOKTOP_COL: gl.Color3 = gl.rgb(46, 48, 52);
 
 record OvenRig {
   hips_x: f64,
@@ -302,95 +294,26 @@ function emit_husband(r: OvenRig): void {
   const neck_top: Point3<World> = b.hips + b.t_up * _HUSBAND_DIMS.torso_h;
   const head: Frame3<World> = head_frame(neck_top, h_fwd, h_up, b.rgt, _HUSBAND_DIMS);
 
-  const hip_l: Point3<World> = b.hips - b.rgt * HIP_SPREAD;
-  const hip_r: Point3<World> = b.hips + b.rgt * HIP_SPREAD;
-  const f3_l: Point3<World> = Point3<World> { x: r.hips_x - (HIP_SPREAD + 0.015), y: r.lift_l, z: r.foot_l_z };
-  const f3_r: Point3<World> = Point3<World> { x: r.hips_x + (HIP_SPREAD + 0.015), y: r.lift_r, z: r.foot_r_z };
-
-  // Torso with crisp creases + chest control panel & amber LED
-  gl.emit_box(
-    torso, _HUSBAND_DIMS.torso_hd, -_HUSBAND_DIMS.torso_drop, _HUSBAND_DIMS.torso_h, _HUSBAND_DIMS.torso_hw,
-    _ROBOT_MAIN, _ROBOT_MAIN, _ROBOT_HEAD, _ROBOT_MAIN, _INK_ROBOT, 1
-  );
-  const pf: f64 = _HUSBAND_DIMS.torso_hd + 0.005;
-  const pw: f64 = _HUSBAND_DIMS.torso_hw * 0.56;
-  const p00: Point3<World> = torso.at(pf, _HUSBAND_DIMS.torso_h * 0.30, -pw);
-  const p10: Point3<World> = torso.at(pf, _HUSBAND_DIMS.torso_h * 0.30, pw);
-  const p11: Point3<World> = torso.at(pf, _HUSBAND_DIMS.torso_h * 0.72, pw);
-  const p01: Point3<World> = torso.at(pf, _HUSBAND_DIMS.torso_h * 0.72, -pw);
-  gl.emit_quad(p00, p10, p11, p01, torso.fwd, gl.rgb(214, 224, 236), _OPAQUE, 0);
-  gl.emit_line(p00, p10, _INK_ROBOT);
-  gl.emit_line(p10, p11, _INK_ROBOT);
-  gl.emit_line(p11, p01, _INK_ROBOT);
-  gl.emit_line(p01, p00, _INK_ROBOT);
-  gl.emit_sphere(torso.at(pf + 0.006, _HUSBAND_DIMS.torso_h * 0.54, 0.0), 0.022, 4, 8, gl.rgb(248, 198, 56), _OPAQUE, 1);
-
-  // Neck, head with creases, expressive face, antenna
-  gl.emit_tube(neck_top, neck_top + head.up * (_HUSBAND_DIMS.neck_h + 0.02), 0.044, _TUBE_SIDES, _ROBOT_TRIM, 1);
-  gl.emit_box(
-    head, _HUSBAND_DIMS.head_hd, 0.0, _HUSBAND_DIMS.head_h, _HUSBAND_DIMS.head_hw,
-    _ROBOT_HEAD, _ROBOT_MAIN, _ROBOT_HEAD, _ROBOT_MAIN, _INK_ROBOT, 1
-  );
-  const ef: f64 = _HUSBAND_DIMS.head_hd + 0.005;
-  const eye_y: f64 = _HUSBAND_DIMS.head_h * 0.58;
-  const eye_s: f64 = _HUSBAND_DIMS.head_hw * 0.42;
-  gl.emit_sphere(head.at(ef, eye_y, -eye_s), 0.028, 4, 8, gl.rgb(32, 42, 54), _OPAQUE, 0);
-  gl.emit_sphere(head.at(ef, eye_y, eye_s), 0.028, 4, 8, gl.rgb(32, 42, 54), _OPAQUE, 0);
-  gl.emit_sphere(head.at(ef + 0.014, eye_y + 0.009, -eye_s - 0.007), 0.010, 3, 6, gl.rgb(255, 255, 255), _OPAQUE, 0);
-  gl.emit_sphere(head.at(ef + 0.014, eye_y + 0.009, eye_s - 0.007), 0.010, 3, 6, gl.rgb(255, 255, 255), _OPAQUE, 0);
-  const mouth_y: f64 = _HUSBAND_DIMS.head_h * 0.24;
-  if (r.startled == 1) {
-    gl.emit_sphere(head.at(ef, mouth_y, 0.0), 0.032, 4, 8, gl.rgb(42, 30, 34), _OPAQUE, 0);
-  } else {
-    gl.emit_quad(
-      head.at(ef, mouth_y - 0.009, -0.045),
-      head.at(ef, mouth_y - 0.009, 0.045),
-      head.at(ef, mouth_y + 0.009, 0.045),
-      head.at(ef, mouth_y + 0.009, -0.045),
-      head.fwd, _INK_ROBOT, _OPAQUE, 0
-    );
-  }
-
-  const ant0: Point3<World> = head.at(-0.02, _HUSBAND_DIMS.head_h, 0.0);
-  const ant1: Point3<World> = head.at(-0.035, _HUSBAND_DIMS.head_h + _HUSBAND_DIMS.ant_h, 0.0);
-  gl.emit_tube(ant0, ant1, 0.010, _TUBE_SIDES, _ROBOT_TRIM, 1);
-  gl.emit_sphere(ant1, 0.025, _SPH_STACKS, _SPH_SLICES, gl.rgb(245, 198, 52), _OPAQUE, 1);
-  if (r.startled == 1) {
-    const sp: Point3<World> = head.at(0.0, _HUSBAND_DIMS.head_h + _HUSBAND_DIMS.ant_h + 0.09, -0.04);
-    gl.emit_sphere(sp, 0.034, _SPH_STACKS, _SPH_SLICES, gl.rgb(255, 92, 60), _OPAQUE, 1);
-  }
-
-  // Right leg & arm
-  const g_r: Point3<World> = Point3<World> { x: f3_r.x, y: 0.004, z: f3_r.z };
-  gl.emit_quad(
-    g_r - b.fwd * _FOOT_HALF - b.rgt * 0.042,
-    g_r + b.fwd * _FOOT_HALF - b.rgt * 0.042,
-    g_r + b.fwd * _FOOT_HALF + b.rgt * 0.042,
-    g_r - b.fwd * _FOOT_HALF + b.rgt * 0.042,
-    up_w, _SHADOW_COL, _OPAQUE, 0
-  );
-  gl.emit_tube(f3_r - b.fwd * _FOOT_HALF, f3_r + b.fwd * _FOOT_HALF, 0.036, _TUBE_SIDES, _ROBOT_TRIM, 1);
-  gl.emit_limb(hip_r, r.knee_r, 0.052, _ROBOT_MAIN);
-  gl.emit_limb(r.knee_r, f3_r, 0.046, _ROBOT_MAIN);
-  gl.emit_tube(torso.at(0.0, _HUSBAND_DIMS.sh_up, _HUSBAND_DIMS.torso_hw), b.shoulder_r, 0.050, _TUBE_SIDES, _ROBOT_TRIM, 1);
-  gl.emit_limb(b.shoulder_r, r.elbow_r, 0.042, _ROBOT_MAIN);
-  gl.emit_limb(r.elbow_r, r.hand_r, 0.038, _ROBOT_MAIN);
-  gl.emit_sphere(r.hand_r, r.mitt == 1 ? 0.068 : 0.048, _SPH_STACKS, _SPH_SLICES, r.mitt == 1 ? _MITT_COL : _HAND_COL, _OPAQUE, 1);
-
-  // Left leg & arm
-  const g_l: Point3<World> = Point3<World> { x: f3_l.x, y: 0.004, z: f3_l.z };
-  gl.emit_quad(
-    g_l - b.fwd * _FOOT_HALF - b.rgt * 0.042,
-    g_l + b.fwd * _FOOT_HALF - b.rgt * 0.042,
-    g_l + b.fwd * _FOOT_HALF + b.rgt * 0.042,
-    g_l - b.fwd * _FOOT_HALF + b.rgt * 0.042,
-    up_w, _SHADOW_COL, _OPAQUE, 0
-  );
-  gl.emit_tube(f3_l - b.fwd * _FOOT_HALF, f3_l + b.fwd * _FOOT_HALF, 0.036, _TUBE_SIDES, _ROBOT_TRIM, 1);
-  gl.emit_limb(hip_l, r.knee_l, 0.052, _ROBOT_MAIN);
-  gl.emit_limb(r.knee_l, f3_l, 0.046, _ROBOT_MAIN);
-  gl.emit_tube(torso.at(0.0, _HUSBAND_DIMS.sh_up, -_HUSBAND_DIMS.torso_hw), b.shoulder_l, 0.050, _TUBE_SIDES, _ROBOT_TRIM, 1);
-  gl.emit_limb(b.shoulder_l, r.elbow_l, 0.042, _ROBOT_MAIN);
-  gl.emit_limb(r.elbow_l, r.hand_l, 0.038, _ROBOT_MAIN);
-  gl.emit_sphere(r.hand_l, r.mitt == 1 ? 0.064 : 0.048, _SPH_STACKS, _SPH_SLICES, r.mitt == 1 ? _MITT_COL : _HAND_COL, _OPAQUE, 1);
+  const body: rm.RobotBody3D = rm.RobotBody3D {
+    torso: torso,
+    head: head,
+    neck_top: neck_top,
+    fwd: b.fwd,
+    rgt: b.rgt,
+  };
+  const limbs: rm.RobotLimbs3D = rm.RobotLimbs3D {
+    hip_l: b.hips - b.rgt * HIP_SPREAD,
+    hip_r: b.hips + b.rgt * HIP_SPREAD,
+    knee_l: r.knee_l,
+    knee_r: r.knee_r,
+    foot_l: Point3<World> { x: r.hips_x - (HIP_SPREAD + 0.015), y: r.lift_l, z: r.foot_l_z },
+    foot_r: Point3<World> { x: r.hips_x + (HIP_SPREAD + 0.015), y: r.lift_r, z: r.foot_r_z },
+    shoulder_l: b.shoulder_l,
+    shoulder_r: b.shoulder_r,
+    elbow_l: r.elbow_l,
+    elbow_r: r.elbow_r,
+    hand_l: r.hand_l,
+    hand_r: r.hand_r,
+  };
+  rm.emit_robot(body, limbs, _HUSBAND_DIMS, rm.HUSBAND_KITCHEN_STYLE, _FOOT_HALF, r.mitt, r.startled);
 }

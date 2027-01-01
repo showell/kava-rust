@@ -1,0 +1,196 @@
+// Shared 3D Robot mesh emitter (`K3D1`) reused across xmas_card scenes
+// (Oven Door, Tree Off Truck, Front Door, and full story composition).
+
+import xmas_stage { World, Frame3, RobotDims };
+import kava_mesh as gl;
+
+const _OPAQUE: u8 = 255;
+const _TUBE_SIDES: i64 = 10;
+const _SPH_STACKS: i64 = 5;
+const _SPH_SLICES: i64 = 10;
+
+record RobotBody3D {
+  torso: Frame3<World>,
+  head: Frame3<World>,
+  neck_top: Point3<World>,
+  fwd: Vec3<World>,
+  rgt: Vec3<World>,
+}
+
+record RobotLimbs3D {
+  hip_l: Point3<World>,
+  hip_r: Point3<World>,
+  knee_l: Point3<World>,
+  knee_r: Point3<World>,
+  foot_l: Point3<World>,
+  foot_r: Point3<World>,
+  shoulder_l: Point3<World>,
+  shoulder_r: Point3<World>,
+  elbow_l: Point3<World>,
+  elbow_r: Point3<World>,
+  hand_l: Point3<World>,
+  hand_r: Point3<World>,
+}
+
+record RobotStyle3D {
+  main_col: gl.Color3,
+  head_col: gl.Color3,
+  panel_col: gl.Color3,
+  trim_col: gl.Color3,
+  ink_col: gl.Color3,
+  hand_col: gl.Color3,
+  mitt_col: gl.Color3,
+  shadow_col: gl.Color3,
+}
+
+const HUSBAND_KITCHEN_STYLE: RobotStyle3D = RobotStyle3D {
+  main_col: gl.rgb(168, 190, 212),
+  head_col: gl.rgb(196, 212, 228),
+  panel_col: gl.rgb(214, 224, 236),
+  trim_col: gl.rgb(66, 85, 105),
+  ink_col: gl.rgb(44, 58, 74),
+  hand_col: gl.rgb(248, 204, 72),
+  mitt_col: gl.rgb(212, 66, 48),
+  shadow_col: gl.rgb(174, 158, 136),
+};
+
+const HUSBAND_SNOW_STYLE: RobotStyle3D = RobotStyle3D {
+  main_col: gl.rgb(168, 190, 212),
+  head_col: gl.rgb(198, 214, 230),
+  panel_col: gl.rgb(218, 228, 240),
+  trim_col: gl.rgb(66, 85, 105),
+  ink_col: gl.rgb(40, 54, 70),
+  hand_col: gl.rgb(248, 204, 72),
+  mitt_col: gl.rgb(212, 66, 48),
+  shadow_col: gl.rgb(154, 174, 196),
+};
+
+function _emit_foot_and_shadow(
+  foot: Point3<World>,
+  fwd: Vec3<World>,
+  rgt: Vec3<World>,
+  foot_half: f64,
+  trim_col: gl.Color3,
+  shadow_col: gl.Color3
+): void {
+  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
+  const g: Point3<World> = Point3<World> { x: foot.x, y: 0.004, z: foot.z };
+  gl.emit_quad(
+    g - fwd * foot_half - rgt * 0.042,
+    g + fwd * foot_half - rgt * 0.042,
+    g + fwd * foot_half + rgt * 0.042,
+    g - fwd * foot_half + rgt * 0.042,
+    up_w, shadow_col, _OPAQUE, 0
+  );
+  gl.emit_tube(foot - fwd * foot_half, foot + fwd * foot_half, 0.036, _TUBE_SIDES, trim_col, 1);
+}
+
+function emit_robot(
+  body: RobotBody3D,
+  limbs: RobotLimbs3D,
+  dims: RobotDims,
+  style: RobotStyle3D,
+  foot_half: f64,
+  mitt: i64,
+  startled: i64
+): void {
+  const torso: Frame3<World> = body.torso;
+  const head: Frame3<World> = body.head;
+
+  // Torso with crisp creases + chest control panel & amber LED
+  gl.emit_box(
+    torso, dims.torso_hd, -dims.torso_drop, dims.torso_h, dims.torso_hw,
+    style.main_col, style.main_col, style.head_col, style.main_col, style.ink_col, 1
+  );
+  const pf: f64 = dims.torso_hd + 0.005;
+  const pw: f64 = dims.torso_hw * 0.56;
+  const p00: Point3<World> = torso.at(pf, dims.torso_h * 0.30, -pw);
+  const p10: Point3<World> = torso.at(pf, dims.torso_h * 0.30, pw);
+  const p11: Point3<World> = torso.at(pf, dims.torso_h * 0.72, pw);
+  const p01: Point3<World> = torso.at(pf, dims.torso_h * 0.72, -pw);
+  gl.emit_quad(p00, p10, p11, p01, torso.fwd, style.panel_col, _OPAQUE, 0);
+  gl.emit_line(p00, p10, style.ink_col);
+  gl.emit_line(p10, p11, style.ink_col);
+  gl.emit_line(p11, p01, style.ink_col);
+  gl.emit_line(p01, p00, style.ink_col);
+  gl.emit_sphere(torso.at(pf + 0.006, dims.torso_h * 0.54, 0.0), 0.022, 4, 8, gl.rgb(248, 198, 56), _OPAQUE, 1);
+
+  // Back access hatch for 3D orbit readability from behind
+  const bf: f64 = -(dims.torso_hd + 0.005);
+  const bw: f64 = dims.torso_hw * 0.52;
+  const b00: Point3<World> = torso.at(bf, dims.torso_h * 0.22, -bw);
+  const b10: Point3<World> = torso.at(bf, dims.torso_h * 0.22, bw);
+  const b11: Point3<World> = torso.at(bf, dims.torso_h * 0.76, bw);
+  const b01: Point3<World> = torso.at(bf, dims.torso_h * 0.76, -bw);
+  gl.emit_quad(b00, b01, b11, b10, -torso.fwd, style.trim_col, _OPAQUE, 0);
+
+  // Neck, head with creases, expressive eyes/mouth, antenna
+  gl.emit_tube(body.neck_top, body.neck_top + head.up * (dims.neck_h + 0.02), 0.044, _TUBE_SIDES, style.trim_col, 1);
+  gl.emit_box(
+    head, dims.head_hd, 0.0, dims.head_h, dims.head_hw,
+    style.head_col, style.main_col, style.head_col, style.main_col, style.ink_col, 1
+  );
+  const ef: f64 = dims.head_hd + 0.005;
+  const eye_y: f64 = dims.head_h * 0.58;
+  const eye_s: f64 = dims.head_hw * 0.42;
+  gl.emit_sphere(head.at(ef, eye_y, -eye_s), 0.028, 4, 8, gl.rgb(32, 42, 54), _OPAQUE, 0);
+  gl.emit_sphere(head.at(ef, eye_y, eye_s), 0.028, 4, 8, gl.rgb(32, 42, 54), _OPAQUE, 0);
+  gl.emit_sphere(head.at(ef + 0.014, eye_y + 0.009, -eye_s - 0.007), 0.010, 3, 6, gl.rgb(255, 255, 255), _OPAQUE, 0);
+  gl.emit_sphere(head.at(ef + 0.014, eye_y + 0.009, eye_s - 0.007), 0.010, 3, 6, gl.rgb(255, 255, 255), _OPAQUE, 0);
+
+  const mouth_y: f64 = dims.head_h * 0.24;
+  if (startled == 1) {
+    gl.emit_sphere(head.at(ef, mouth_y, 0.0), 0.032, 4, 8, gl.rgb(42, 30, 34), _OPAQUE, 0);
+  } else {
+    gl.emit_quad(
+      head.at(ef, mouth_y - 0.009, -0.045),
+      head.at(ef, mouth_y - 0.009, 0.045),
+      head.at(ef, mouth_y + 0.009, 0.045),
+      head.at(ef, mouth_y + 0.009, -0.045),
+      head.fwd, style.ink_col, _OPAQUE, 0
+    );
+  }
+
+  const ant0: Point3<World> = head.at(-0.02, dims.head_h, 0.0);
+  const ant1: Point3<World> = head.at(-0.035, dims.head_h + dims.ant_h, 0.0);
+  gl.emit_tube(ant0, ant1, 0.010, _TUBE_SIDES, style.trim_col, 1);
+  gl.emit_sphere(ant1, 0.025, _SPH_STACKS, _SPH_SLICES, gl.rgb(245, 198, 52), _OPAQUE, 1);
+  if (startled == 1) {
+    const sp: Point3<World> = head.at(0.0, dims.head_h + dims.ant_h + 0.09, -0.04);
+    gl.emit_sphere(sp, 0.034, _SPH_STACKS, _SPH_SLICES, gl.rgb(255, 92, 60), _OPAQUE, 1);
+  }
+
+  // Right leg & arm
+  _emit_foot_and_shadow(limbs.foot_r, body.fwd, body.rgt, foot_half, style.trim_col, style.shadow_col);
+  gl.emit_limb(limbs.hip_r, limbs.knee_r, 0.052, style.main_col);
+  gl.emit_limb(limbs.knee_r, limbs.foot_r, 0.046, style.main_col);
+  gl.emit_tube(torso.at(0.0, dims.sh_up, dims.torso_hw), limbs.shoulder_r, 0.050, _TUBE_SIDES, style.trim_col, 1);
+  gl.emit_limb(limbs.shoulder_r, limbs.elbow_r, 0.042, style.main_col);
+  gl.emit_limb(limbs.elbow_r, limbs.hand_r, 0.038, style.main_col);
+  gl.emit_sphere(
+    limbs.hand_r,
+    mitt == 1 ? 0.068 : 0.048,
+    _SPH_STACKS,
+    _SPH_SLICES,
+    mitt == 1 ? style.mitt_col : style.hand_col,
+    _OPAQUE,
+    1
+  );
+
+  // Left leg & arm
+  _emit_foot_and_shadow(limbs.foot_l, body.fwd, body.rgt, foot_half, style.trim_col, style.shadow_col);
+  gl.emit_limb(limbs.hip_l, limbs.knee_l, 0.052, style.main_col);
+  gl.emit_limb(limbs.knee_l, limbs.foot_l, 0.046, style.main_col);
+  gl.emit_tube(torso.at(0.0, dims.sh_up, -dims.torso_hw), limbs.shoulder_l, 0.050, _TUBE_SIDES, style.trim_col, 1);
+  gl.emit_limb(limbs.shoulder_l, limbs.elbow_l, 0.042, style.main_col);
+  gl.emit_limb(limbs.elbow_l, limbs.hand_l, 0.038, style.main_col);
+  gl.emit_sphere(
+    limbs.hand_l,
+    mitt == 1 ? 0.064 : 0.048,
+    _SPH_STACKS,
+    _SPH_SLICES,
+    mitt == 1 ? style.mitt_col : style.hand_col,
+    _OPAQUE,
+    1
+  );
+}

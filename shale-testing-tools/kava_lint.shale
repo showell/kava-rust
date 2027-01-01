@@ -105,6 +105,7 @@ function collect_paths()
       local stem = strip_suffix(p, ".kava")
       if not exists(stem .. ".refused") then push(ps, p) end
     end
+    for p in glob("browser-playground/demos/xmas_*.kava") do push(ps, p) end
     sort(ps)
     return ps
   end
@@ -117,6 +118,9 @@ function collect_paths()
     if not exists(stem .. ".refused") then
       push(ps, p)
     end
+  end
+  for p in glob("browser-playground/demos/*.kava") do
+    push(ps, p)
   end
   sort(ps)
   if #ps == 0 then fail("kava_lint: no non-refused .kava files found") end

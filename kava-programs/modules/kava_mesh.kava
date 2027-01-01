@@ -302,6 +302,68 @@ function emit_sphere(
   }
 }
 
+// Smooth-normal open tapered frustum band from `a` (radius `r_a`) to `b` (radius `r_b`).
+// Omits end caps so stacked multi-segment shapes (e.g., netted pine tree) stay free of
+// internal cap seams or protruding inverted-hull rings.
+function emit_frustum_band(
+  a: Point3<World>,
+  b: Point3<World>,
+  r_a: f64,
+  r_b: f64,
+  sides: i64,
+  base_col: Color3,
+  outlined: i64
+): void {
+  const diff: Vec3<World> = b - a;
+  if (diff.length < 0.0001) {
+    return;
+  }
+  const len: f64 = diff.length;
+  const axis: Vec3<World> = diff / len;
+  const u: Vec3<World> = _perp_u(axis);
+  const v: Vec3<World> = cross(axis, u);
+  const slope: f64 = (r_a - r_b) / len;
+  const nf: f64 = to_f64(sides);
+
+  for (const i: i64 of range(0, sides)) {
+    const t0: f64 = (_TWO_PI * to_f64(i)) / nf;
+    const t1: f64 = (_TWO_PI * to_f64(i + 1)) / nf;
+    const rad0: Vec3<World> = u * cos(t0) + v * sin(t0);
+    const rad1: Vec3<World> = u * cos(t1) + v * sin(t1);
+    const n0: Vec3<World> = unit3(rad0 + axis * slope);
+    const n1: Vec3<World> = unit3(rad1 + axis * slope);
+    const a0: Point3<World> = a + rad0 * r_a;
+    const a1: Point3<World> = a + rad1 * r_a;
+    const b0: Point3<World> = b + rad0 * r_b;
+    const b1: Point3<World> = b + rad1 * r_b;
+    _emit_smooth_quad(a0, n0, a1, n1, b1, n1, b0, n0, base_col, _OPAQUE, outlined);
+  }
+}
+
+// Flat un-outlined circular end cap centered at `center` facing `normal`.
+function emit_cap(
+  center: Point3<World>,
+  normal: Vec3<World>,
+  radius: f64,
+  sides: i64,
+  base_col: Color3
+): void {
+  if (radius <= 0.001) {
+    return;
+  }
+  const axis: Vec3<World> = unit3(normal);
+  const u: Vec3<World> = _perp_u(axis);
+  const v: Vec3<World> = cross(axis, u);
+  const nf: f64 = to_f64(sides);
+  for (const i: i64 of range(0, sides)) {
+    const t0: f64 = (_TWO_PI * to_f64(i)) / nf;
+    const t1: f64 = (_TWO_PI * to_f64(i + 1)) / nf;
+    const p0: Point3<World> = center + (u * cos(t0) + v * sin(t0)) * radius;
+    const p1: Point3<World> = center + (u * cos(t1) + v * sin(t1)) * radius;
+    _emit_tri(center, p0, p1, axis, base_col, _OPAQUE, 0);
+  }
+}
+
 // True 3D robot limb capsule: smooth outlined tube + spherical end caps.
 function emit_limb(
   a: Point3<World>,

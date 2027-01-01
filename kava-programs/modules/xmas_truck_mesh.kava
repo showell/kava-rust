@@ -1,0 +1,407 @@
+// Shared 3D Pickup Truck, Snowy Driveway, Tapered Netted Pine Tree, and
+// Husband lifting-rig solver/renderer (`K3D1` binary stream + WebGL2).
+
+import xmas_stage {
+  World, Frame3, RobotDims,
+  fwd3, rgt3, two_bone, clamp_reach, torso_frame, head_frame,
+};
+import xmas_truck_physics as tp;
+import kava_mesh as gl;
+import xmas_robot_mesh as rm;
+
+const _OPAQUE: u8 = 255;
+const _WHEEL_SIDES: i64 = 14;
+const _TREE_SIDES: i64 = 12;
+const _TREE_SEGS: i64 = 8;
+
+const _SNOW_COL: gl.Color3 = gl.rgb(228, 236, 245);
+const _DRIVEWAY_COL: gl.Color3 = gl.rgb(202, 214, 228);
+const _TRUCK_RED: gl.Color3 = gl.rgb(184, 44, 44);
+const _TRUCK_DARK: gl.Color3 = gl.rgb(132, 30, 30);
+const _TRUCK_TOP: gl.Color3 = gl.rgb(198, 56, 56);
+const _TRUCK_INK: gl.Color3 = gl.rgb(74, 18, 18);
+const _BED_DECK: gl.Color3 = gl.rgb(76, 84, 96);
+const _GLASS_COL: gl.Color3 = gl.rgb(126, 156, 184);
+const _CHROME_COL: gl.Color3 = gl.rgb(186, 196, 208);
+const _TIRE_COL: gl.Color3 = gl.rgb(34, 38, 44);
+const _HUB_COL: gl.Color3 = gl.rgb(168, 178, 190);
+const _TREE_GREEN: gl.Color3 = gl.rgb(44, 112, 58);
+const _TREE_TWINE: gl.Color3 = gl.rgb(188, 172, 134);
+const _TRUNK_COL: gl.Color3 = gl.rgb(112, 74, 42);
+const _SHADOW_COL: gl.Color3 = gl.rgb(164, 180, 198);
+
+const _TRUCK_HUSBAND_DIMS: RobotDims = RobotDims {
+  torso_h: tp.TORSO_H,
+  torso_drop: tp.TORSO_BASE_DROP,
+  torso_hw: tp.TORSO_HALF_W,
+  torso_hd: tp.TORSO_HALF_D,
+  sh_up: tp.T,
+  sh_side: tp.SH,
+  neck_h: tp.NECK_H,
+  head_h: tp.HEAD_H,
+  head_hw: tp.HEAD_HALF_W,
+  head_hd: tp.HEAD_HALF_D,
+  ant_h: 0.16,
+};
+
+record TruckRig {
+  heading: f64,
+  lean: f64,
+  hips: Point3<World>,
+  shoulder_l: Point3<World>,
+  shoulder_r: Point3<World>,
+  neck: Point3<World>,
+  foot_l: Point2<tp.TruckPlan>,
+  foot_r: Point2<tp.TruckPlan>,
+  lift_l: f64,
+  lift_r: f64,
+  knee_l: Point3<World>,
+  knee_r: Point3<World>,
+  elbow_l: Point3<World>,
+  elbow_r: Point3<World>,
+  hand_l: Point3<World>,
+  hand_r: Point3<World>,
+}
+
+function _torso_up(heading: f64, lean: f64): Vec3<World> {
+  return fwd3<World>(heading) * sin(lean) + Vec3<World> { x: 0.0, y: cos(lean), z: 0.0 };
+}
+
+function _torso_fwd(heading: f64, lean: f64): Vec3<World> {
+  return fwd3<World>(heading) * cos(lean) - Vec3<World> { x: 0.0, y: sin(lean), z: 0.0 };
+}
+
+function _head_up(heading: f64, lean: f64): Vec3<World> {
+  const tip: f64 = lean * 0.55 + 0.12;
+  return fwd3<World>(heading) * sin(tip) + Vec3<World> { x: 0.0, y: cos(tip), z: 0.0 };
+}
+
+function _head_fwd(heading: f64, lean: f64): Vec3<World> {
+  const tip: f64 = lean * 0.55 + 0.12;
+  return fwd3<World>(heading) * cos(tip) - Vec3<World> { x: 0.0, y: sin(tip), z: 0.0 };
+}
+
+function _leg_room_hip(
+  hips_xz: Point2<tp.TruckPlan>,
+  heading: f64,
+  want_hip: f64,
+  foot_l: Point2<tp.TruckPlan>,
+  lift_l: f64,
+  foot_r: Point2<tp.TruckPlan>,
+  lift_r: f64
+): f64 {
+  const rgt: Vec3<World> = rgt3<World>(heading);
+  const hs: f64 = tp.HIP_SPREAD;
+  const dl: f64 = hypot(foot_l.x - (hips_xz.x - rgt.x * hs), foot_l.z - (hips_xz.z - rgt.z * hs));
+  const dr: f64 = hypot(foot_r.x - (hips_xz.x + rgt.x * hs), foot_r.z - (hips_xz.z + rgt.z * hs));
+  const reach: f64 = tp.LEG * 0.985;
+  const max_l: f64 = lift_l + sqrt(max(0.04, reach * reach - dl * dl));
+  const max_r: f64 = lift_r + sqrt(max(0.04, reach * reach - dr * dr));
+  return min(want_hip, min(max_l, max_r));
+}
+
+function approx_left_shoulder(hips_xz: Point2<tp.TruckPlan>, hip_y: f64, heading: f64, lean: f64): Point3<World> {
+  return Point3<World> { x: hips_xz.x, y: hip_y, z: hips_xz.z }
+    + _torso_up(heading, lean) * tp.T
+    - rgt3<World>(heading) * tp.SH;
+}
+
+function solve_truck_rig(
+  hips_xz: Point2<tp.TruckPlan>,
+  heading: f64,
+  lean: f64,
+  want_hip: f64,
+  foot_l: Point2<tp.TruckPlan>,
+  lift_l: f64,
+  foot_r: Point2<tp.TruckPlan>,
+  lift_r: f64,
+  target_hand_l: Point3<World>,
+  hint_l: Vec3<World>,
+  target_hand_r: Point3<World>,
+  hint_r: Vec3<World>
+): TruckRig {
+  const hip_y: f64 = _leg_room_hip(hips_xz, heading, want_hip, foot_l, lift_l, foot_r, lift_r);
+  const fwd: Vec3<World> = fwd3<World>(heading);
+  const rgt: Vec3<World> = rgt3<World>(heading);
+  const t_up: Vec3<World> = _torso_up(heading, lean);
+  const hips: Point3<World> = Point3<World> { x: hips_xz.x, y: hip_y, z: hips_xz.z };
+  const sh_mid: Point3<World> = hips + t_up * tp.T;
+  const sh_l: Point3<World> = sh_mid - rgt * tp.SH;
+  const sh_r: Point3<World> = sh_mid + rgt * tp.SH;
+  const neck: Point3<World> = hips + t_up * tp.TORSO_H;
+
+  const hip_l: Point3<World> = hips - rgt * tp.HIP_SPREAD;
+  const hip_r: Point3<World> = hips + rgt * tp.HIP_SPREAD;
+  const f3_l: Point3<World> = Point3<World> { x: foot_l.x, y: lift_l, z: foot_l.z };
+  const f3_r: Point3<World> = Point3<World> { x: foot_r.x, y: lift_r, z: foot_r.z };
+
+  const knee_l: Point3<World> = two_bone(hip_l, f3_l, tp.THIGH, tp.SHIN, fwd - rgt * 0.12);
+  const knee_r: Point3<World> = two_bone(hip_r, f3_r, tp.THIGH, tp.SHIN, fwd + rgt * 0.12);
+  const hand_l: Point3<World> = clamp_reach(sh_l, target_hand_l, (tp.U + tp.F) * 0.996);
+  const elbow_l: Point3<World> = two_bone(sh_l, hand_l, tp.U, tp.F, hint_l);
+  const elbow_r: Point3<World> = two_bone(sh_r, target_hand_r, tp.U, tp.F, hint_r);
+
+  ensure abs((elbow_l - sh_l).length - tp.U) < 0.0002 else "left upper arm drifted";
+  ensure abs((hand_l - elbow_l).length - tp.F) < 0.0002 else "left forearm drifted";
+  ensure abs((elbow_r - sh_r).length - tp.U) < 0.0002 else "right upper arm drifted";
+  ensure abs((target_hand_r - elbow_r).length - tp.F) < 0.0002 else "right forearm drifted";
+  ensure abs((knee_l - hip_l).length - tp.THIGH) < 0.0002 else "left thigh drifted";
+  ensure abs((f3_l - knee_l).length - tp.SHIN) < 0.0002 else "left shin drifted";
+  ensure abs((knee_r - hip_r).length - tp.THIGH) < 0.0002 else "right thigh drifted";
+  ensure abs((f3_r - knee_r).length - tp.SHIN) < 0.0002 else "right shin drifted";
+
+  return TruckRig {
+    heading: heading,
+    lean: lean,
+    hips: hips,
+    shoulder_l: sh_l,
+    shoulder_r: sh_r,
+    neck: neck,
+    foot_l: foot_l,
+    foot_r: foot_r,
+    lift_l: lift_l,
+    lift_r: lift_r,
+    knee_l: knee_l,
+    knee_r: knee_r,
+    elbow_l: elbow_l,
+    elbow_r: elbow_r,
+    hand_l: hand_l,
+    hand_r: target_hand_r,
+  };
+}
+
+function verify_no_truck_foot_slide(prev: TruckRig, cur: TruckRig): void {
+  if (prev.lift_l == 0.0 and cur.lift_l == 0.0) {
+    ensure (cur.foot_l - prev.foot_l).length < 0.0001 else "left foot slid while planted on snow";
+  }
+  if (prev.lift_r == 0.0 and cur.lift_r == 0.0) {
+    ensure (cur.foot_r - prev.foot_r).length < 0.0001 else "right foot slid while planted on snow";
+  }
+  ensure cur.lift_l == 0.0 or cur.lift_r == 0.0 else "both feet left the ground at once";
+}
+
+function _emit_wheel(x_center: f64, z_center: f64, side_sign: f64): void {
+  const half_w: f64 = 0.13;
+  const a: Point3<World> = Point3<World> { x: x_center - half_w, y: 0.36, z: z_center };
+  const b: Point3<World> = Point3<World> { x: x_center + half_w, y: 0.36, z: z_center };
+  gl.emit_tube(a, b, 0.36, _WHEEL_SIDES, _TIRE_COL, 1);
+  const outer_x: f64 = x_center + side_sign * (half_w + 0.008);
+  const inner_x: f64 = x_center + side_sign * (half_w - 0.02);
+  gl.emit_tube(
+    Point3<World> { x: inner_x, y: 0.36, z: z_center },
+    Point3<World> { x: outer_x, y: 0.36, z: z_center },
+    0.16, _WHEEL_SIDES, _HUB_COL, 0
+  );
+}
+
+function emit_truck_and_yard(): void {
+  const n_up: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
+  const bhw: f64 = tp.BED_HALF_WIDTH;
+  const bf: f64 = tp.BED_FLOOR;
+  const bwt: f64 = tp.BED_WALL_TOP;
+  const tz: f64 = tp.TAILGATE_Z;
+  const fz: f64 = -tp.WHEEL_TO_BED_FRONT;
+  const wall_t: f64 = 0.08;
+  const bed_mid_z: f64 = (tz + fz) * 0.5;
+  const bed_hd: f64 = (fz - tz) * 0.5;
+
+  // Snowy yard & cleared driveway apron
+  gl.emit_quad(
+    Point3<World> { x: -8.0, y: 0.0, z: -9.0 },
+    Point3<World> { x: 8.0, y: 0.0, z: -9.0 },
+    Point3<World> { x: 8.0, y: 0.0, z: 6.0 },
+    Point3<World> { x: -8.0, y: 0.0, z: 6.0 },
+    n_up, _SNOW_COL, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: -2.2, y: 0.003, z: -6.8 },
+    Point3<World> { x: 1.8, y: 0.003, z: -6.8 },
+    Point3<World> { x: 1.8, y: 0.003, z: 2.8 },
+    Point3<World> { x: -2.2, y: 0.003, z: 2.8 },
+    n_up, _DRIVEWAY_COL, _OPAQUE, 0
+  );
+
+  // Soft ground shadow under truck chassis
+  gl.emit_quad(
+    Point3<World> { x: -bhw - 0.10, y: 0.005, z: tz - 0.12 },
+    Point3<World> { x: bhw + 0.10, y: 0.005, z: tz - 0.12 },
+    Point3<World> { x: bhw + 0.10, y: 0.005, z: 1.65 },
+    Point3<World> { x: -bhw - 0.10, y: 0.005, z: 1.65 },
+    n_up, _SHADOW_COL, _OPAQUE, 0
+  );
+
+  const truck_fr: Frame3<World> = Frame3<World> {
+    origin: Point3<World> { x: 0.0, y: 0.0, z: bed_mid_z },
+    fwd: fwd3<World>(0.0),
+    up: n_up,
+    right: rgt3<World>(0.0),
+  };
+
+  // Hollow 3-walled 3D pickup bed (underbody + deck + left/right side walls)
+  gl.emit_box(
+    truck_fr, bed_hd, 0.44, bf, bhw,
+    _TRUCK_RED, _TRUCK_RED, _BED_DECK, _TRUCK_DARK, _TRUCK_INK, 1
+  );
+  const west_wall: Frame3<World> = Frame3<World> {
+    origin: Point3<World> { x: -(bhw - wall_t * 0.5), y: 0.0, z: bed_mid_z },
+    fwd: truck_fr.fwd,
+    up: n_up,
+    right: truck_fr.right,
+  };
+  gl.emit_box(
+    west_wall, bed_hd, bf, bwt, wall_t * 0.5,
+    _TRUCK_RED, _TRUCK_RED, _TRUCK_TOP, _TRUCK_DARK, _TRUCK_INK, 1
+  );
+  const east_wall: Frame3<World> = Frame3<World> {
+    origin: Point3<World> { x: bhw - wall_t * 0.5, y: 0.0, z: bed_mid_z },
+    fwd: truck_fr.fwd,
+    up: n_up,
+    right: truck_fr.right,
+  };
+  gl.emit_box(
+    east_wall, bed_hd, bf, bwt, wall_t * 0.5,
+    _TRUCK_RED, _TRUCK_RED, _TRUCK_TOP, _TRUCK_DARK, _TRUCK_INK, 1
+  );
+
+  // Rear chrome bumper below the open tailgate edge
+  const bumper_fr: Frame3<World> = Frame3<World> {
+    origin: Point3<World> { x: 0.0, y: 0.0, z: tz - 0.05 },
+    fwd: truck_fr.fwd,
+    up: n_up,
+    right: truck_fr.right,
+  };
+  gl.emit_box(
+    bumper_fr, 0.06, 0.36, 0.50, bhw + 0.04,
+    _CHROME_COL, _CHROME_COL, _CHROME_COL, _BED_DECK, _TIRE_COL, 1
+  );
+
+  // Pickup cab (in front of bed bulkhead at z = fz = -1.12)
+  const cab_z0: f64 = fz;
+  const cab_z1: f64 = 0.42;
+  const cab_fr: Frame3<World> = Frame3<World> {
+    origin: Point3<World> { x: 0.0, y: 0.0, z: (cab_z0 + cab_z1) * 0.5 },
+    fwd: truck_fr.fwd,
+    up: n_up,
+    right: truck_fr.right,
+  };
+  const cab_hd: f64 = (cab_z1 - cab_z0) * 0.5;
+  gl.emit_box(
+    cab_fr, cab_hd, 0.44, bwt, bhw,
+    _TRUCK_RED, _TRUCK_RED, _TRUCK_TOP, _TRUCK_DARK, _TRUCK_INK, 1
+  );
+  gl.emit_box(
+    cab_fr, cab_hd * 0.92, bwt, 1.92, bhw * 0.94,
+    _TRUCK_RED, _TRUCK_RED, _TRUCK_TOP, _TRUCK_DARK, _TRUCK_INK, 1
+  );
+
+  // Rear cab window & side cab windows (flush with upper cab walls)
+  const upper_z0: f64 = (cab_z0 + cab_z1) * 0.5 - cab_hd * 0.92;
+  const win_w: f64 = bhw * 0.68;
+  gl.emit_quad(
+    Point3<World> { x: -win_w, y: 1.32, z: upper_z0 - 0.004 },
+    Point3<World> { x: win_w, y: 1.32, z: upper_z0 - 0.004 },
+    Point3<World> { x: win_w, y: 1.78, z: upper_z0 - 0.004 },
+    Point3<World> { x: -win_w, y: 1.78, z: upper_z0 - 0.004 },
+    Vec3<World> { x: 0.0, y: 0.0, z: -1.0 }, _GLASS_COL, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: -(bhw * 0.94 + 0.005), y: 1.32, z: cab_z0 + 0.14 },
+    Point3<World> { x: -(bhw * 0.94 + 0.005), y: 1.32, z: cab_z1 - 0.18 },
+    Point3<World> { x: -(bhw * 0.94 + 0.005), y: 1.78, z: cab_z1 - 0.18 },
+    Point3<World> { x: -(bhw * 0.94 + 0.005), y: 1.78, z: cab_z0 + 0.14 },
+    Vec3<World> { x: -1.0, y: 0.0, z: 0.0 }, _GLASS_COL, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: bhw * 0.94 + 0.005, y: 1.32, z: cab_z1 - 0.18 },
+    Point3<World> { x: bhw * 0.94 + 0.005, y: 1.32, z: cab_z0 + 0.14 },
+    Point3<World> { x: bhw * 0.94 + 0.005, y: 1.78, z: cab_z0 + 0.14 },
+    Point3<World> { x: bhw * 0.94 + 0.005, y: 1.78, z: cab_z1 - 0.18 },
+    Vec3<World> { x: 1.0, y: 0.0, z: 0.0 }, _GLASS_COL, _OPAQUE, 0
+  );
+
+  // Hood & front grille/bumper
+  const hood_fr: Frame3<World> = Frame3<World> {
+    origin: Point3<World> { x: 0.0, y: 0.0, z: 1.02 },
+    fwd: truck_fr.fwd,
+    up: n_up,
+    right: truck_fr.right,
+  };
+  gl.emit_box(
+    hood_fr, 0.60, 0.44, 1.18, bhw * 0.96,
+    _TRUCK_RED, _TRUCK_RED, _TRUCK_TOP, _TRUCK_DARK, _TRUCK_INK, 1
+  );
+
+  // 4 real 3D wheels with hubcaps
+  _emit_wheel(-(bhw - 0.04), -1.90, -1.0);
+  _emit_wheel(bhw - 0.04, -1.90, 1.0);
+  _emit_wheel(-(bhw - 0.04), 0.96, -1.0);
+  _emit_wheel(bhw - 0.04, 0.96, 1.0);
+}
+
+function emit_netted_tree(tr: tp.TreePose): void {
+  // Wooden trunk butt kept inside [0, 0.14] of the bundle span so it never clips the cab bulkhead.
+  const butt: Point3<World> = tp.origin_to_world(tr.point_at(0.0));
+  const foliage_start: f64 = 0.12;
+  const trunk_in: Point3<World> = tp.origin_to_world(tr.point_at(foliage_start + 0.04));
+  gl.emit_tube(butt, trunk_in, 0.055, 10, _TRUNK_COL, 1);
+
+  // Tapered multi-segment 3D netted pine tree matching exact physics `radius_of(station)`.
+  // Uses open frustum bands + two un-outlined end caps so zero internal caps poke through.
+  const span: f64 = tp.TREE_LENGTH - foliage_start;
+  const p_start: Point3<World> = tp.origin_to_world(tr.point_at(foliage_start));
+  const p_end: Point3<World> = tp.origin_to_world(tr.point_at(tp.TREE_LENGTH));
+  const axis_fwd: Vec3<World> = p_end - p_start;
+  gl.emit_cap(p_start, -axis_fwd, max(0.018, tp.radius_of(foliage_start)), _TREE_SIDES, _TREE_GREEN);
+  gl.emit_cap(p_end, axis_fwd, max(0.012, tp.radius_of(tp.TREE_LENGTH)), _TREE_SIDES, _TREE_GREEN);
+
+  for (const i: i64 of range(0, _TREE_SEGS)) {
+    const s0: f64 = foliage_start + (to_f64(i) / to_f64(_TREE_SEGS)) * span;
+    const s1: f64 = foliage_start + (to_f64(i + 1) / to_f64(_TREE_SEGS)) * span;
+    const p0: Point3<World> = tp.origin_to_world(tr.point_at(s0));
+    const p1: Point3<World> = tp.origin_to_world(tr.point_at(s1));
+    const r0: f64 = max(0.018, tp.radius_of(s0));
+    const r1: f64 = max(0.012, tp.radius_of(s1));
+    gl.emit_frustum_band(p0, p1, r0, r1, _TREE_SIDES, _TREE_GREEN, 1);
+
+    // Subtle netting twine collar every other segment so rotation reads crisply
+    if (i == 2 or i == 4 or i == 6) {
+      const band_a: Point3<World> = tp.origin_to_world(tr.point_at(s0 - 0.012));
+      const band_b: Point3<World> = tp.origin_to_world(tr.point_at(s0 + 0.012));
+      gl.emit_tube(band_a, band_b, r0 + 0.006, _TREE_SIDES, _TREE_TWINE, 0);
+    }
+  }
+}
+
+function emit_truck_husband(r: TruckRig): void {
+  const fwd: Vec3<World> = fwd3<World>(r.heading);
+  const rgt: Vec3<World> = rgt3<World>(r.heading);
+  const t_up: Vec3<World> = _torso_up(r.heading, r.lean);
+  const t_fwd: Vec3<World> = _torso_fwd(r.heading, r.lean);
+  const h_up: Vec3<World> = _head_up(r.heading, r.lean);
+  const h_fwd: Vec3<World> = _head_fwd(r.heading, r.lean);
+  const torso: Frame3<World> = torso_frame(r.hips, t_fwd, t_up, rgt);
+  const head: Frame3<World> = head_frame(r.neck, h_fwd, h_up, rgt, _TRUCK_HUSBAND_DIMS);
+
+  const body: rm.RobotBody3D = rm.RobotBody3D {
+    torso: torso,
+    head: head,
+    neck_top: r.neck,
+    fwd: fwd,
+    rgt: rgt,
+  };
+  const limbs: rm.RobotLimbs3D = rm.RobotLimbs3D {
+    hip_l: r.hips - rgt * tp.HIP_SPREAD,
+    hip_r: r.hips + rgt * tp.HIP_SPREAD,
+    knee_l: r.knee_l,
+    knee_r: r.knee_r,
+    foot_l: Point3<World> { x: r.foot_l.x, y: r.lift_l, z: r.foot_l.z },
+    foot_r: Point3<World> { x: r.foot_r.x, y: r.lift_r, z: r.foot_r.z },
+    shoulder_l: r.shoulder_l,
+    shoulder_r: r.shoulder_r,
+    elbow_l: r.elbow_l,
+    elbow_r: r.elbow_r,
+    hand_l: r.hand_l,
+    hand_r: r.hand_r,
+  };
+  rm.emit_robot(body, limbs, _TRUCK_HUSBAND_DIMS, rm.HUSBAND_SNOW_STYLE, tp.FOOT_HALF, 0, 0);
+}
