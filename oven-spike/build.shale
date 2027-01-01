@@ -1,7 +1,7 @@
 -- budget: steps=20000000 arena_bytes=268435456 programs=50
--- oven-spike/build.shale: compiles all three Oven Door Wasm variants
--- (Thin WebGL2 3D mesh, Kava Z-buffer 2x2 SSAA, 2D Vector Canvas),
--- assembles target/oven-spike-site/, and verifies all three under Node.js.
+-- oven-spike/build.shale: compiles the cel-shaded WebGL2 3D mesh Wasm and
+-- 2D Vector Canvas baseline Wasm, assembles target/oven-spike-site/, and
+-- verifies both under Node.js.
 
 const SITE = "target/oven-spike-site"
 const RUST_ENV = {
@@ -22,17 +22,14 @@ mkdir(work .. "/modules")
 for m in {"xmas_math", "xmas_stage", "xmas_oven_physics"} do
   copy("kava-programs/modules/" .. m .. ".kava", work .. "/modules/" .. m .. ".kava")
 end
-for m in {"xmas_zbuf", "xmas_oven_zbuf_scene", "xmas_mesh"} do
-  copy("oven-spike/modules/" .. m .. ".kava", work .. "/modules/" .. m .. ".kava")
-end
+copy("oven-spike/modules/xmas_mesh.kava", work .. "/modules/xmas_mesh.kava")
 copy("kava-programs/xmas_oven_door_animation.kava", work .. "/oven_vector.kava")
-copy("oven-spike/oven_zbuf_2x.kava", work .. "/oven_zbuf_2x.kava")
 copy("oven-spike/oven_webgl.kava", work .. "/oven_webgl.kava")
 
 if exists(SITE) then remove_tree(SITE) end
 mkdir(SITE)
 
-for name in {"oven_webgl", "oven_zbuf_2x", "oven_vector"} do
+for name in {"oven_webgl", "oven_vector"} do
   local out_p = SITE .. "/" .. name .. ".wasm"
   local c = must(run(
     {bin, "wasm", real(work .. "/" .. name .. ".kava"), real(out_p)},
@@ -50,7 +47,6 @@ const SOURCE_LIST = {
   { label = "xmas_mesh.kava", path = "oven-spike/modules/xmas_mesh.kava" },
   { label = "oven_webgl.kava", path = "oven-spike/oven_webgl.kava" },
   { label = "webgl_renderer.mjs", path = "oven-spike/webgl_renderer.mjs" },
-  { label = "xmas_zbuf.kava", path = "oven-spike/modules/xmas_zbuf.kava" },
   { label = "xmas_oven_physics.kava", path = "kava-programs/modules/xmas_oven_physics.kava" },
   { label = "xmas_oven_door_animation.kava", path = "kava-programs/xmas_oven_door_animation.kava" },
 }
@@ -62,7 +58,7 @@ create(SITE .. "/sources.js", "export const SOURCES = [\n" .. join(items, "\n") 
 
 const verify = must(run(
   {"node", real("oven-spike/verify_under_node.mjs"), real(SITE)},
-  {timeout_ms = 60000, whole = 65536, want = "oven-spike: verify 3 Wasm variants under Node.js"}
+  {timeout_ms = 60000, whole = 65536, want = "oven-spike: verify WebGL2 + Vector Wasm variants under Node.js"}
 ))
 print(trim(verify.out))
 remove_tree(work)

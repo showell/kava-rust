@@ -1,4 +1,4 @@
-// Synchronized 3-way compiled-Wasm runner: Thin WebGL2 vs Kava 2x2 SSAA Z-Buffer vs 2D Vector Canvas.
+// Synchronized 2-way compiled-Wasm runner: Cel-Shaded Thin WebGL2 vs 2D Vector Canvas.
 import { parseOutput, renderCommands } from "./canvas_protocol.mjs";
 import { parseMeshFrames, createWebGLRenderer } from "./webgl_renderer.mjs";
 import { SOURCES } from "./sources.js";
@@ -72,55 +72,11 @@ async function runWasm(url) {
   };
 }
 
-export function parsePixelFrames(text) {
-  const t0 = performance.now();
-  const frames = [];
-  const lines = text.split("\n");
-  let i = 0;
-  while (i < lines.length) {
-    const line = lines[i++];
-    if (!line.startsWith("pixels ")) continue;
-    const parts = line.split(" ");
-    const w = Number(parts[1]);
-    const h = Number(parts[2]);
-    const buf = new Uint8ClampedArray(w * h * 4);
-    let px = 0;
-    while (i < lines.length) {
-      const rl = lines[i++];
-      if (rl === "pixels_end") break;
-      const sp = rl.indexOf(" ");
-      if (sp <= 0) continue;
-      const rgb = Number(rl.slice(0, sp));
-      const count = Number(rl.slice(sp + 1));
-      const r = (rgb >> 16) & 255;
-      const g = (rgb >> 8) & 255;
-      const b = rgb & 255;
-      let end = px + count;
-      if (end > w * h) end = w * h;
-      while (px < end) {
-        const o = px * 4;
-        buf[o] = r;
-        buf[o + 1] = g;
-        buf[o + 2] = b;
-        buf[o + 3] = 255;
-        px++;
-      }
-    }
-    let durationMs = 85;
-    if (i < lines.length && lines[i].startsWith("frame ")) {
-      durationMs = Math.max(16, Math.min(5000, Number(lines[i].slice(6)) || 85));
-      i++;
-    }
-    frames.push({ w, h, rgba: buf, durationMs });
-  }
-  return { frames, decodeMs: performance.now() - t0 };
-}
-
 function fmtMetrics(runRes, frameCount, decodeMs, extra) {
   const perFrame = (runRes.execMs / Math.max(1, frameCount)).toFixed(1);
   const wasmKb = (runRes.wasmBytes / 1024).toFixed(0);
   const outKb = (runRes.outBytes / 1024).toFixed(0);
-  return `wasm: ${runRes.execMs.toFixed(0)} ms (${perFrame} ms/f) | decode: ${decodeMs.toFixed(0)} ms | out: ${outKb} KB | bin: ${wasmKb} KB${extra}`;
+  return `wasm: ${runRes.execMs.toFixed(0)} ms (${perFrame} ms/f) | decode: ${decodeMs.toFixed(0)} ms | bin: ${wasmKb} KB | text: ${outKb} KB${extra}`;
 }
 
 // Source browser tabs
@@ -143,39 +99,38 @@ const playBtn = document.getElementById("play-btn");
 const prevBtn = document.getElementById("prev-btn");
 const nextBtn = document.getElementById("next-btn");
 const resetOrbitBtn = document.getElementById("reset-orbit-btn");
+const frontOrbitBtn = document.getElementById("front-orbit-btn");
 const scrubber = document.getElementById("scrubber");
 const frameLabel = document.getElementById("frame-label");
+const chkOutlines = document.getElementById("chk-outlines");
+const chkCreases = document.getElementById("chk-creases");
+const selShade = document.getElementById("sel-shade");
 
 const glCanvas = document.getElementById("cv-gl");
-const ctxZ2 = document.getElementById("cv-z2").getContext("2d");
 const ctxVec = document.getElementById("cv-vec").getContext("2d");
 
 async function boot() {
   const glRenderer = createWebGLRenderer(glCanvas);
-  const [glRun, z2Run, vecRun] = await Promise.all([
+  const [glRun, vecRun] = await Promise.all([
     runWasm("./oven_webgl.wasm"),
-    runWasm("./oven_zbuf_2x.wasm"),
     runWasm("./oven_vector.wasm"),
   ]);
 
   const glParsed = parseMeshFrames(glRun.text);
-  const z2Parsed = parsePixelFrames(z2Run.text);
   const tVec0 = performance.now();
   const vecParsed = parseOutput(vecRun.text);
   const vecDecodeMs = performance.now() - tVec0;
 
-  const nFrames = Math.min(glParsed.frames.length, z2Parsed.frames.length, vecParsed.frames.length);
+  const nFrames = Math.min(glParsed.frames.length, vecParsed.frames.length);
   scrubber.max = String(Math.max(0, nFrames - 1));
 
   const tris = glParsed.frames[0]?.triCount ?? 0;
+  const lns = glParsed.frames[0]?.lineCount ?? 0;
   document.getElementById("metrics-gl").textContent = fmtMetrics(
-    glRun, glParsed.frames.length, glParsed.decodeMs, ` | ${tris} tris/f`
+    glRun, glParsed.frames.length, glParsed.decodeMs, ` | ${tris} tris, ${lns} lines/f`
   );
-  document.getElementById("metrics-z2").textContent = fmtMetrics(z2Run, z2Parsed.frames.length, z2Parsed.decodeMs, "");
   document.getElementById("metrics-vec").textContent = fmtMetrics(vecRun, vecParsed.frames.length, vecDecodeMs, "");
-  statusEl.textContent = `Ready (${nFrames} synchronized frames — drag WebGL canvas to orbit)`;
-
-  const imgZ2 = z2Parsed.frames.map((f) => new ImageData(f.rgba, f.w, f.h));
+  statusEl.textContent = `Ready (${nFrames} synchronized frames)`;
 
   let cur = 0;
   let playing = true;
@@ -184,19 +139,27 @@ async function boot() {
   let orbitPitch = 0;
 
   function drawGL() {
-    glRenderer.renderFrame(glParsed.frames[cur], orbitYaw, orbitPitch);
+    glRenderer.renderFrame(glParsed.frames[cur], {
+      orbitYaw,
+      orbitPitch,
+      showOutlines: chkOutlines.checked,
+      showCreases: chkCreases.checked,
+      shadeMode: Number(selShade.value),
+    });
   }
 
   function drawFrame(idx) {
     cur = ((idx % nFrames) + nFrames) % nFrames;
     drawGL();
-    ctxZ2.putImageData(imgZ2[cur], 0, 0);
     renderCommands(ctxVec, 400, 400, vecParsed.frames[cur].commands);
     scrubber.value = String(cur);
     frameLabel.textContent = `Frame ${cur + 1} / ${nFrames}`;
   }
 
-  // Interactive drag-to-orbit on WebGL2 canvas
+  chkOutlines.addEventListener("change", drawGL);
+  chkCreases.addEventListener("change", drawGL);
+  selShade.addEventListener("change", drawGL);
+
   let dragging = false;
   let lastX = 0;
   let lastY = 0;
@@ -219,6 +182,11 @@ async function boot() {
   resetOrbitBtn.addEventListener("click", () => {
     orbitYaw = 0;
     orbitPitch = 0;
+    drawGL();
+  });
+  frontOrbitBtn.addEventListener("click", () => {
+    orbitYaw = 1.65;
+    orbitPitch = -0.10;
     drawGL();
   });
 

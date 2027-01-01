@@ -1,18 +1,34 @@
 // Thin WebGL2 hardware Z-buffer + 4x MSAA host for Kava World-space 3D meshes.
-// Matches `xmas_stage.kava` Camera projection pixel-for-pixel, with optional drag-to-orbit.
+// Supports:
+//  - Inverted-hull silhouette outlines along smooth vertex normals (perspective-scaled)
+//  - Soft cel (toon) / smooth hemisphere / flat shading in fragment shader
+//  - Depth-biased 3D box crease lines (gl.LINES)
+//  - Fresnel-faded translucent 3D steam puffs
+//  - Exact match to `xmas_stage.kava` Camera projection + drag-to-orbit inspection
 
-const VS_SRC = `#version 300 es
+const MAIN_VS = `#version 300 es
 precision highp float;
 layout(location = 0) in vec3 a_pos;
-layout(location = 1) in vec4 a_col;
+layout(location = 1) in vec3 a_norm;
+layout(location = 2) in vec4 a_col;
 uniform vec3 u_eye;
 uniform vec3 u_right;
 uniform vec3 u_up;
 uniform vec3 u_fwd;
 uniform vec3 u_proj; // (focal, cx, cy) on 400x400 logical canvas
+uniform float u_extrude; // >0 for inverted-hull outline pass
+uniform float u_z_bias;  // negative pulls slightly closer (for crease lines)
+out vec3 v_world;
+out vec3 v_norm;
 out vec4 v_col;
 void main() {
-  vec3 d = a_pos - u_eye;
+  vec3 pos = a_pos;
+  vec3 d0 = pos - u_eye;
+  float z0 = max(0.2, dot(d0, u_fwd));
+  if (u_extrude > 0.0) {
+    pos += normalize(a_norm) * (u_extrude * z0);
+  }
+  vec3 d = pos - u_eye;
   float rx = dot(d, u_right);
   float uy = dot(d, u_up);
   float z  = dot(d, u_fwd);
@@ -23,18 +39,98 @@ void main() {
   float far  = 40.0;
   float clip_x = (rx * focal + z * (cx - 200.0)) / 200.0;
   float clip_y = (uy * focal + z * (200.0 - cy)) / 200.0;
-  float clip_z = (z * (far + near) - 2.0 * near * far) / (far - near);
+  float clip_z = (z * (far + near) - 2.0 * near * far) / (far - near) + u_z_bias * z;
   gl_Position = vec4(clip_x, clip_y, clip_z, z);
+  v_world = pos;
+  v_norm = a_norm;
   v_col = a_col;
 }`;
 
-const FS_SRC = `#version 300 es
+const MAIN_FS = `#version 300 es
 precision highp float;
+in vec3 v_world;
+in vec3 v_norm;
 in vec4 v_col;
+uniform vec3 u_eye;
+uniform int u_mode; // 0=soft cel, 1=smooth lit, 2=flat, 3=ink outline, 4=fresnel steam, 5=crease line
+uniform vec3 u_ink_col;
 out vec4 out_col;
 void main() {
-  out_col = v_col;
+  if (u_mode == 3) {
+    out_col = vec4(u_ink_col, 1.0);
+    return;
+  }
+  if (u_mode == 5 || u_mode == 2) {
+    out_col = v_col;
+    return;
+  }
+  vec3 n = normalize(v_norm);
+  vec3 v = normalize(u_eye - v_world);
+  if (u_mode == 4) {
+    // Soft Fresnel-faded billowing steam puff
+    float ndv = abs(dot(n, v));
+    float alpha = v_col.a * pow(ndv, 1.35);
+    out_col = vec4(v_col.rgb, alpha);
+    return;
+  }
+  vec3 key_dir = normalize(vec3(-0.46, 0.78, -0.42));
+  float ndl = dot(n, key_dir);
+  float hemi = 0.5 + 0.5 * n.y;
+  vec3 warm = vec3(1.03, 1.01, 0.97);
+  vec3 cool = vec3(0.88, 0.92, 0.98);
+  if (u_mode == 0) {
+    // Soft storybook 3-band cel shading + subtle warm/cool tint
+    float band = 0.68
+      + 0.18 * smoothstep(-0.12, 0.04, ndl)
+      + 0.16 * smoothstep(0.42, 0.58, ndl);
+    vec3 tint = mix(cool, warm, smoothstep(-0.1, 0.4, ndl));
+    float rim = 0.04 * pow(1.0 - max(0.0, abs(dot(n, v))), 2.5) * max(0.0, ndl + 0.3);
+    out_col = vec4(clamp(v_col.rgb * band * tint + vec3(rim), 0.0, 1.0), v_col.a);
+  } else {
+    // Smooth hemisphere + Lambertian lighting
+    float lit = 0.58 + 0.34 * max(0.0, ndl) + 0.10 * hemi;
+    vec3 tint = mix(cool, warm, max(0.0, ndl));
+    out_col = vec4(clamp(v_col.rgb * lit * tint, 0.0, 1.0), v_col.a);
+  }
 }`;
+
+function cross3(a, b) {
+  return [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+}
+
+function dot3(a, b) {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+function norm3(v) {
+  const l = Math.hypot(v[0], v[1], v[2]) || 1;
+  return [v[0] / l, v[1] / l, v[2] / l];
+}
+
+// Push a triangle with canonical outward CCW screen winding relative to its outward normal
+// (remember: our camera clip space has +z into screen, so outward CCW has dot(cross(p1-p0,p2-p0), N) < 0).
+function pushCanonTri(arr, p0, n0, p1, n1, p2, n2, r, g, b, a) {
+  const e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+  const e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
+  const avgN = [n0[0] + n1[0] + n2[0], n0[1] + n1[1] + n2[1], n0[2] + n1[2] + n2[2]];
+  if (dot3(cross3(e1, e2), avgN) > 0) {
+    arr.push(
+      p0[0], p0[1], p0[2], n0[0], n0[1], n0[2], r, g, b, a,
+      p2[0], p2[1], p2[2], n2[0], n2[1], n2[2], r, g, b, a,
+      p1[0], p1[1], p1[2], n1[0], n1[1], n1[2], r, g, b, a
+    );
+  } else {
+    arr.push(
+      p0[0], p0[1], p0[2], n0[0], n0[1], n0[2], r, g, b, a,
+      p1[0], p1[1], p1[2], n1[0], n1[1], n1[2], r, g, b, a,
+      p2[0], p2[1], p2[2], n2[0], n2[1], n2[2], r, g, b, a
+    );
+  }
+}
 
 export function parseMeshFrames(text) {
   const t0 = performance.now();
@@ -43,11 +139,9 @@ export function parseMeshFrames(text) {
   let cam = { eye: [-2.65, 1.65, -2.55], target: [-0.18, 0.92, -0.42], focal: 355, cx: 200, cy: 212 };
   let bg = [243 / 255, 234 / 255, 219 / 255];
   let opaque = [];
+  let outlined = [];
   let trans = [];
-
-  function pushVert(arr, x, y, z, r, g, b, a) {
-    arr.push(x, y, z, r, g, b, a);
-  }
+  let creases = [];
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -66,55 +160,77 @@ export function parseMeshFrames(text) {
       };
     } else if (tag === "bg" && ps.length === 3) {
       bg = [Number(ps[0]) / 255, Number(ps[1]) / 255, Number(ps[2]) / 255];
-    } else if (tag === "t" && ps.length === 13) {
-      const aByte = Number(ps[12]);
+    } else if (tag === "l" && ps.length === 9) {
+      const r = Number(ps[6]) / 255, g = Number(ps[7]) / 255, b = Number(ps[8]) / 255;
+      creases.push(
+        Number(ps[0]), Number(ps[1]), Number(ps[2]), 0, 1, 0, r, g, b, 1,
+        Number(ps[3]), Number(ps[4]), Number(ps[5]), 0, 1, 0, r, g, b, 1
+      );
+    } else if (tag === "t" && ps.length === 17) {
+      const p0 = [Number(ps[0]), Number(ps[1]), Number(ps[2])];
+      const p1 = [Number(ps[3]), Number(ps[4]), Number(ps[5])];
+      const p2 = [Number(ps[6]), Number(ps[7]), Number(ps[8])];
+      const n = [Number(ps[9]), Number(ps[10]), Number(ps[11])];
+      const r = Number(ps[12]) / 255, g = Number(ps[13]) / 255, b = Number(ps[14]) / 255;
+      const aByte = Number(ps[15]), outFlag = Number(ps[16]);
       const arr = aByte < 255 ? trans : opaque;
-      const r = Number(ps[9]) / 255, g = Number(ps[10]) / 255, b = Number(ps[11]) / 255, a = aByte / 255;
-      pushVert(arr, Number(ps[0]), Number(ps[1]), Number(ps[2]), r, g, b, a);
-      pushVert(arr, Number(ps[3]), Number(ps[4]), Number(ps[5]), r, g, b, a);
-      pushVert(arr, Number(ps[6]), Number(ps[7]), Number(ps[8]), r, g, b, a);
-    } else if (tag === "q" && ps.length === 16) {
-      const aByte = Number(ps[15]);
+      pushCanonTri(arr, p0, n, p1, n, p2, n, r, g, b, aByte / 255);
+      if (outFlag === 1 && aByte === 255) {
+        pushCanonTri(outlined, p0, n, p1, n, p2, n, r, g, b, 1);
+      }
+    } else if (tag === "q" && ps.length === 20) {
+      const p0 = [Number(ps[0]), Number(ps[1]), Number(ps[2])];
+      const p1 = [Number(ps[3]), Number(ps[4]), Number(ps[5])];
+      const p2 = [Number(ps[6]), Number(ps[7]), Number(ps[8])];
+      const p3 = [Number(ps[9]), Number(ps[10]), Number(ps[11])];
+      const n = [Number(ps[12]), Number(ps[13]), Number(ps[14])];
+      const r = Number(ps[15]) / 255, g = Number(ps[16]) / 255, b = Number(ps[17]) / 255;
+      const aByte = Number(ps[18]), outFlag = Number(ps[19]);
       const arr = aByte < 255 ? trans : opaque;
-      const x0 = Number(ps[0]), y0 = Number(ps[1]), z0 = Number(ps[2]);
-      const x1 = Number(ps[3]), y1 = Number(ps[4]), z1 = Number(ps[5]);
-      const x2 = Number(ps[6]), y2 = Number(ps[7]), z2 = Number(ps[8]);
-      const x3 = Number(ps[9]), y3 = Number(ps[10]), z3 = Number(ps[11]);
-      const r = Number(ps[12]) / 255, g = Number(ps[13]) / 255, b = Number(ps[14]) / 255, a = aByte / 255;
-      pushVert(arr, x0, y0, z0, r, g, b, a);
-      pushVert(arr, x1, y1, z1, r, g, b, a);
-      pushVert(arr, x2, y2, z2, r, g, b, a);
-      pushVert(arr, x0, y0, z0, r, g, b, a);
-      pushVert(arr, x2, y2, z2, r, g, b, a);
-      pushVert(arr, x3, y3, z3, r, g, b, a);
+      pushCanonTri(arr, p0, n, p1, n, p2, n, r, g, b, aByte / 255);
+      pushCanonTri(arr, p0, n, p2, n, p3, n, r, g, b, aByte / 255);
+      if (outFlag === 1 && aByte === 255) {
+        pushCanonTri(outlined, p0, n, p1, n, p2, n, r, g, b, 1);
+        pushCanonTri(outlined, p0, n, p2, n, p3, n, r, g, b, 1);
+      }
+    } else if (tag === "qs" && ps.length === 29) {
+      const p0 = [Number(ps[0]), Number(ps[1]), Number(ps[2])];
+      const n0 = [Number(ps[3]), Number(ps[4]), Number(ps[5])];
+      const p1 = [Number(ps[6]), Number(ps[7]), Number(ps[8])];
+      const n1 = [Number(ps[9]), Number(ps[10]), Number(ps[11])];
+      const p2 = [Number(ps[12]), Number(ps[13]), Number(ps[14])];
+      const n2 = [Number(ps[15]), Number(ps[16]), Number(ps[17])];
+      const p3 = [Number(ps[18]), Number(ps[19]), Number(ps[20])];
+      const n3 = [Number(ps[21]), Number(ps[22]), Number(ps[23])];
+      const r = Number(ps[24]) / 255, g = Number(ps[25]) / 255, b = Number(ps[26]) / 255;
+      const aByte = Number(ps[27]), outFlag = Number(ps[28]);
+      const arr = aByte < 255 ? trans : opaque;
+      pushCanonTri(arr, p0, n0, p1, n1, p2, n2, r, g, b, aByte / 255);
+      pushCanonTri(arr, p0, n0, p2, n2, p3, n3, r, g, b, aByte / 255);
+      if (outFlag === 1 && aByte === 255) {
+        pushCanonTri(outlined, p0, n0, p1, n1, p2, n2, r, g, b, 1);
+        pushCanonTri(outlined, p0, n0, p2, n2, p3, n3, r, g, b, 1);
+      }
     } else if (tag === "frame" && ps.length === 1) {
       const durationMs = Math.max(16, Math.min(5000, Number(ps[0]) || 85));
       frames.push({
         cam,
         bg,
         opaque: new Float32Array(opaque),
+        outlined: new Float32Array(outlined),
         trans: new Float32Array(trans),
-        triCount: (opaque.length + trans.length) / 21,
+        creases: new Float32Array(creases),
+        triCount: (opaque.length + trans.length) / 30,
+        lineCount: creases.length / 20,
         durationMs,
       });
       opaque = [];
+      outlined = [];
       trans = [];
+      creases = [];
     }
   }
   return { frames, decodeMs: performance.now() - t0 };
-}
-
-function norm3(v) {
-  const l = Math.hypot(v[0], v[1], v[2]) || 1;
-  return [v[0] / l, v[1] / l, v[2] / l];
-}
-
-function cross3(a, b) {
-  return [
-    a[1] * b[2] - a[2] * b[1],
-    a[2] * b[0] - a[0] * b[2],
-    a[0] * b[1] - a[1] * b[0],
-  ];
 }
 
 export function createWebGLRenderer(canvas) {
@@ -132,8 +248,8 @@ export function createWebGLRenderer(canvas) {
   }
 
   const prog = gl.createProgram();
-  gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS_SRC));
-  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS_SRC));
+  gl.attachShader(prog, compile(gl.VERTEX_SHADER, MAIN_VS));
+  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, MAIN_FS));
   gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
     throw new Error(gl.getProgramInfoLog(prog) || "program link failed");
@@ -144,22 +260,37 @@ export function createWebGLRenderer(canvas) {
   const uUp = gl.getUniformLocation(prog, "u_up");
   const uFwd = gl.getUniformLocation(prog, "u_fwd");
   const uProj = gl.getUniformLocation(prog, "u_proj");
+  const uExtrude = gl.getUniformLocation(prog, "u_extrude");
+  const uZBias = gl.getUniformLocation(prog, "u_z_bias");
+  const uMode = gl.getUniformLocation(prog, "u_mode");
+  const uInkCol = gl.getUniformLocation(prog, "u_ink_col");
 
   const vao = gl.createVertexArray();
   const vbo = gl.createBuffer();
   gl.bindVertexArray(vao);
   gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  const STRIDE = 10 * 4;
   gl.enableVertexAttribArray(0);
-  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 7 * 4, 0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, STRIDE, 0);
   gl.enableVertexAttribArray(1);
-  gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 7 * 4, 3 * 4);
+  gl.vertexAttribPointer(1, 3, gl.FLOAT, false, STRIDE, 3 * 4);
+  gl.enableVertexAttribArray(2);
+  gl.vertexAttribPointer(2, 4, gl.FLOAT, false, STRIDE, 6 * 4);
 
   gl.enable(gl.DEPTH_TEST);
   gl.depthFunc(gl.LESS);
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
-  function renderFrame(frame, orbitYaw = 0, orbitPitch = 0) {
-    const { cam, bg, opaque, trans } = frame;
+  function renderFrame(frame, opts = {}) {
+    const {
+      orbitYaw = 0,
+      orbitPitch = 0,
+      showOutlines = true,
+      showCreases = true,
+      shadeMode = 0, // 0=soft cel, 1=smooth, 2=flat
+    } = opts;
+    const { cam, bg, opaque, outlined, trans, creases } = frame;
+
     const dx = cam.eye[0] - cam.target[0];
     const dy = cam.eye[1] - cam.target[1];
     const dz = cam.eye[2] - cam.target[2];
@@ -184,25 +315,57 @@ export function createWebGLRenderer(canvas) {
 
     gl.useProgram(prog);
     gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
     gl.uniform3fv(uEye, eye);
     gl.uniform3fv(uRight, right);
     gl.uniform3fv(uUp, up);
     gl.uniform3fv(uFwd, fwd);
     gl.uniform3f(uProj, cam.focal, cam.cx, cam.cy);
+    gl.uniform3f(uInkCol, 0.16, 0.21, 0.28);
 
-    // 1. Opaque pass (writes depth)
+    // 1. Opaque shaded pass
     gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
     gl.depthMask(true);
-    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.uniform1f(uExtrude, 0.0);
+    gl.uniform1f(uZBias, 0.0);
+    gl.uniform1i(uMode, shadeMode);
     gl.bufferData(gl.ARRAY_BUFFER, opaque, gl.STREAM_DRAW);
-    gl.drawArrays(gl.TRIANGLES, 0, opaque.length / 7);
+    gl.drawArrays(gl.TRIANGLES, 0, opaque.length / 10);
 
-    // 2. Translucent pass (reads depth, does not write depth)
+    // 2. Inverted-hull silhouette outlines (back faces extruded outward along smooth vertex normals)
+    if (showOutlines && outlined.length > 0) {
+      gl.enable(gl.CULL_FACE);
+      gl.cullFace(gl.FRONT);
+      gl.uniform1f(uExtrude, 0.0028);
+      gl.uniform1f(uZBias, 0.0);
+      gl.uniform1i(uMode, 3);
+      gl.bufferData(gl.ARRAY_BUFFER, outlined, gl.STREAM_DRAW);
+      gl.drawArrays(gl.TRIANGLES, 0, outlined.length / 10);
+      gl.disable(gl.CULL_FACE);
+    }
+
+    // 3. Sharp 3D box crease edges (slight depth bias toward camera prevents z-fighting)
+    if (showCreases && creases.length > 0) {
+      gl.uniform1f(uExtrude, 0.0);
+      gl.uniform1f(uZBias, -0.0018);
+      gl.uniform1i(uMode, 5);
+      gl.bufferData(gl.ARRAY_BUFFER, creases, gl.STREAM_DRAW);
+      gl.drawArrays(gl.LINES, 0, creases.length / 10);
+    }
+
+    // 4. Translucent Fresnel-faded steam puffs (reads depth, does not write depth)
     if (trans.length > 0) {
       gl.enable(gl.BLEND);
       gl.depthMask(false);
+      gl.enable(gl.CULL_FACE);
+      gl.cullFace(gl.BACK);
+      gl.uniform1f(uExtrude, 0.0);
+      gl.uniform1f(uZBias, 0.0);
+      gl.uniform1i(uMode, 4);
       gl.bufferData(gl.ARRAY_BUFFER, trans, gl.STREAM_DRAW);
-      gl.drawArrays(gl.TRIANGLES, 0, trans.length / 7);
+      gl.drawArrays(gl.TRIANGLES, 0, trans.length / 10);
+      gl.disable(gl.CULL_FACE);
       gl.depthMask(true);
       gl.disable(gl.BLEND);
     }

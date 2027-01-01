@@ -1,14 +1,11 @@
-// Pure-Kava 3D mesh emitter for the thin WebGL2 triangle+Z-buffer host.
-// Emits World-space 3D triangles/quads with Lambertian shading; the ~80-line
-// WebGL2 host supplies hardware Z-buffering, hardware near-plane clipping,
-// and hardware 4x MSAA at native Retina resolution.
+// Pure-Kava 3D mesh emitter for the Thin WebGL2 host.
+// Emits World-space 3D geometry with outward normals (flat or smooth), base RGBA,
+// silhouette-outline flag, and crisp 3D box crease edges — leaving GPU lighting,
+// cel-shading, inverted-hull outlines, hardware Z-buffering, and 4x MSAA to WebGL2.
 
 import xmas_stage { World, Frame3, unit3 };
 
 const _TWO_PI: f64 = 2.0 * PI;
-const _LIGHT_DIR: Vec3<World> = Vec3<World> { x: -0.45, y: 0.78, z: -0.43 };
-const _AMB: f64 = 0.62;
-const _DIFF: f64 = 0.38;
 const _OPAQUE: i64 = 255;
 
 record Color3 {
@@ -21,27 +18,6 @@ function rgb(r: i64, g: i64, b: i64): Color3 {
   return Color3 { r: r, g: g, b: b };
 }
 
-function _clamp_byte(v: f64): i64 {
-  const n: i64 = round_to_i64(v);
-  if (n < 0) {
-    return 0;
-  }
-  if (n > _OPAQUE) {
-    return _OPAQUE;
-  }
-  return n;
-}
-
-function _shade(base: Color3, normal: Vec3<World>): Color3 {
-  const ndl: f64 = max(0.0, dot(unit3(normal), _LIGHT_DIR));
-  const k: f64 = _AMB + _DIFF * ndl;
-  return Color3 {
-    r: _clamp_byte(to_f64(base.r) * k),
-    g: _clamp_byte(to_f64(base.g) * k),
-    b: _clamp_byte(to_f64(base.b) * k),
-  };
-}
-
 function _print_pt(p: Point3<World>): void {
   print(p.x);
   print(" ");
@@ -50,14 +26,20 @@ function _print_pt(p: Point3<World>): void {
   print(p.z);
 }
 
-function _print_rgba(c: Color3, alpha: i64): void {
+function _print_vec(v: Vec3<World>): void {
+  print(v.x);
+  print(" ");
+  print(v.y);
+  print(" ");
+  print(v.z);
+}
+
+function _print_rgb(c: Color3): void {
   print(c.r);
   print(" ");
   print(c.g);
   print(" ");
   print(c.b);
-  print(" ");
-  print_line(alpha);
 }
 
 function emit_camera(eye: Point3<World>, target: Point3<World>, focal: f64, cx: f64, cy: f64): void {
@@ -82,7 +64,26 @@ function emit_bg(c: Color3): void {
   print_line(c.b);
 }
 
-function emit_tri(a: Point3<World>, b: Point3<World>, c: Point3<World>, col: Color3, alpha: i64): void {
+function emit_line(a: Point3<World>, b: Point3<World>, col: Color3): void {
+  print("l ");
+  _print_pt(a);
+  print(" ");
+  _print_pt(b);
+  print(" ");
+  _print_rgb(col);
+  print_line("");
+}
+
+function emit_tri(
+  a: Point3<World>,
+  b: Point3<World>,
+  c: Point3<World>,
+  normal: Vec3<World>,
+  col: Color3,
+  alpha: i64,
+  outline: i64
+): void {
+  const n: Vec3<World> = unit3(normal);
   print("t ");
   _print_pt(a);
   print(" ");
@@ -90,7 +91,13 @@ function emit_tri(a: Point3<World>, b: Point3<World>, c: Point3<World>, col: Col
   print(" ");
   _print_pt(c);
   print(" ");
-  _print_rgba(col, alpha);
+  _print_vec(n);
+  print(" ");
+  _print_rgb(col);
+  print(" ");
+  print(alpha);
+  print(" ");
+  print_line(outline);
 }
 
 function emit_quad(
@@ -98,9 +105,12 @@ function emit_quad(
   b: Point3<World>,
   c: Point3<World>,
   d: Point3<World>,
+  normal: Vec3<World>,
   col: Color3,
-  alpha: i64
+  alpha: i64,
+  outline: i64
 ): void {
+  const n: Vec3<World> = unit3(normal);
   print("q ");
   _print_pt(a);
   print(" ");
@@ -110,9 +120,55 @@ function emit_quad(
   print(" ");
   _print_pt(d);
   print(" ");
-  _print_rgba(col, alpha);
+  _print_vec(n);
+  print(" ");
+  _print_rgb(col);
+  print(" ");
+  print(alpha);
+  print(" ");
+  print_line(outline);
 }
 
+// Smooth-normal quad (4 per-vertex normals for seamless curved lighting & inverted-hull outlines).
+function emit_smooth_quad(
+  a: Point3<World>,
+  na: Vec3<World>,
+  b: Point3<World>,
+  nb: Vec3<World>,
+  c: Point3<World>,
+  nc: Vec3<World>,
+  d: Point3<World>,
+  nd: Vec3<World>,
+  col: Color3,
+  alpha: i64,
+  outline: i64
+): void {
+  print("qs ");
+  _print_pt(a);
+  print(" ");
+  _print_vec(na);
+  print(" ");
+  _print_pt(b);
+  print(" ");
+  _print_vec(nb);
+  print(" ");
+  _print_pt(c);
+  print(" ");
+  _print_vec(nc);
+  print(" ");
+  _print_pt(d);
+  print(" ");
+  _print_vec(nd);
+  print(" ");
+  _print_rgb(col);
+  print(" ");
+  print(alpha);
+  print(" ");
+  print_line(outline);
+}
+
+// Oriented 3D box over [-hd, hd] x [u0, u1] x [-hw, hw] with exact face normals
+// and optional crisp 12-edge dark creases.
 function emit_box(
   fr: Frame3<World>,
   hd: f64,
@@ -120,10 +176,11 @@ function emit_box(
   u1: f64,
   hw: f64,
   front_col: Color3,
-  left_col: Color3,
-  right_col: Color3,
+  side_col: Color3,
   top_col: Color3,
-  dark_col: Color3
+  back_col: Color3,
+  crease_col: Color3,
+  creased: i64
 ): void {
   const c000: Point3<World> = fr.at(-hd, u0, -hw);
   const c100: Point3<World> = fr.at(hd, u0, -hw);
@@ -133,16 +190,30 @@ function emit_box(
   const c101: Point3<World> = fr.at(hd, u0, hw);
   const c111: Point3<World> = fr.at(hd, u1, hw);
   const c011: Point3<World> = fr.at(-hd, u1, hw);
-  // Bottom, back, left (-right), right (+right), top (+up), front (+fwd)
-  emit_quad(c000, c100, c101, c001, dark_col, _OPAQUE);
-  emit_quad(c000, c010, c011, c001, dark_col, _OPAQUE);
-  emit_quad(c000, c100, c110, c010, left_col, _OPAQUE);
-  emit_quad(c001, c101, c111, c011, right_col, _OPAQUE);
-  emit_quad(c010, c110, c111, c011, top_col, _OPAQUE);
-  emit_quad(c100, c110, c111, c101, front_col, _OPAQUE);
+
+  emit_quad(c000, c100, c101, c001, -fr.up, back_col, _OPAQUE, 0);
+  emit_quad(c000, c010, c011, c001, -fr.fwd, back_col, _OPAQUE, 0);
+  emit_quad(c000, c100, c110, c010, -fr.right, side_col, _OPAQUE, 0);
+  emit_quad(c001, c101, c111, c011, fr.right, side_col, _OPAQUE, 0);
+  emit_quad(c010, c110, c111, c011, fr.up, top_col, _OPAQUE, 0);
+  emit_quad(c100, c110, c111, c101, fr.fwd, front_col, _OPAQUE, 0);
+
+  if (creased == 1) {
+    emit_line(c000, c100, crease_col);
+    emit_line(c100, c110, crease_col);
+    emit_line(c110, c010, crease_col);
+    emit_line(c010, c000, crease_col);
+    emit_line(c001, c101, crease_col);
+    emit_line(c101, c111, crease_col);
+    emit_line(c111, c011, crease_col);
+    emit_line(c011, c001, crease_col);
+    emit_line(c000, c001, crease_col);
+    emit_line(c100, c101, crease_col);
+    emit_line(c110, c111, crease_col);
+    emit_line(c010, c011, crease_col);
+  }
 }
 
-// Build an orthonormal perpendicular pair (u, v) for any unit axis.
 function _perp_u(axis: Vec3<World>): Vec3<World> {
   const ref_v: Vec3<World> = abs(axis.y) < 0.9
     ? Vec3<World> { x: 0.0, y: 1.0, z: 0.0 }
@@ -150,13 +221,14 @@ function _perp_u(axis: Vec3<World>): Vec3<World> {
   return unit3(cross(ref_v, axis));
 }
 
-// True 3D Lambertian-shaded cylinder/tube with end caps (for robot limbs, feet, handle, rails).
+// Smooth-normal 3D cylinder/tube with end caps & inverted-hull silhouette outline support.
 function emit_tube(
   a: Point3<World>,
   b: Point3<World>,
   radius: f64,
   sides: i64,
-  base_col: Color3
+  base_col: Color3,
+  outlined: i64
 ): void {
   const diff: Vec3<World> = b - a;
   if (diff.length < 0.0001) {
@@ -166,79 +238,72 @@ function emit_tube(
   const u: Vec3<World> = _perp_u(axis);
   const v: Vec3<World> = cross(axis, u);
   const nf: f64 = to_f64(sides);
-  const cap_a_col: Color3 = _shade(base_col, -axis);
-  const cap_b_col: Color3 = _shade(base_col, axis);
 
   for (const i: i64 of range(0, sides)) {
     const t0: f64 = (_TWO_PI * to_f64(i)) / nf;
     const t1: f64 = (_TWO_PI * to_f64(i + 1)) / nf;
-    const tm: f64 = 0.5 * (t0 + t1);
     const n0: Vec3<World> = u * cos(t0) + v * sin(t0);
     const n1: Vec3<World> = u * cos(t1) + v * sin(t1);
-    const nm: Vec3<World> = u * cos(tm) + v * sin(tm);
     const a0: Point3<World> = a + n0 * radius;
     const a1: Point3<World> = a + n1 * radius;
     const b0: Point3<World> = b + n0 * radius;
     const b1: Point3<World> = b + n1 * radius;
-    emit_quad(a0, a1, b1, b0, _shade(base_col, nm), _OPAQUE);
-    emit_tri(a, a1, a0, cap_a_col, _OPAQUE);
-    emit_tri(b, b0, b1, cap_b_col, _OPAQUE);
+    emit_smooth_quad(a0, n0, a1, n1, b1, n1, b0, n0, base_col, _OPAQUE, outlined);
+    emit_tri(a, a1, a0, -axis, base_col, _OPAQUE, outlined);
+    emit_tri(b, b0, b1, axis, base_col, _OPAQUE, outlined);
   }
 }
 
-// True 3D Lambertian-shaded UV-sphere (supports translucent alpha < 255 for steam puffs).
+// Smooth-normal 3D UV-sphere (watertight continuous normals for clean inverted-hull outlines
+// and Fresnel-faded translucent steam when alpha < 255).
 function emit_sphere(
   center: Point3<World>,
   radius: f64,
   stacks: i64,
   slices: i64,
   base_col: Color3,
-  alpha: i64
+  alpha: i64,
+  outlined: i64
 ): void {
   const st_f: f64 = to_f64(stacks);
   const sl_f: f64 = to_f64(slices);
   for (const j: i64 of range(0, stacks)) {
     const phi0: f64 = (PI * to_f64(j)) / st_f - PI * 0.5;
     const phi1: f64 = (PI * to_f64(j + 1)) / st_f - PI * 0.5;
-    const phim: f64 = 0.5 * (phi0 + phi1);
     const cp0: f64 = cos(phi0);
     const sp0: f64 = sin(phi0);
     const cp1: f64 = cos(phi1);
     const sp1: f64 = sin(phi1);
-    const cpm: f64 = cos(phim);
-    const spm: f64 = sin(phim);
     for (const i: i64 of range(0, slices)) {
       const th0: f64 = (_TWO_PI * to_f64(i)) / sl_f;
       const th1: f64 = (_TWO_PI * to_f64(i + 1)) / sl_f;
-      const thm: f64 = 0.5 * (th0 + th1);
       const n00: Vec3<World> = Vec3<World> { x: cp0 * cos(th0), y: sp0, z: cp0 * sin(th0) };
       const n01: Vec3<World> = Vec3<World> { x: cp0 * cos(th1), y: sp0, z: cp0 * sin(th1) };
       const n11: Vec3<World> = Vec3<World> { x: cp1 * cos(th1), y: sp1, z: cp1 * sin(th1) };
       const n10: Vec3<World> = Vec3<World> { x: cp1 * cos(th0), y: sp1, z: cp1 * sin(th0) };
-      const nm: Vec3<World> = Vec3<World> { x: cpm * cos(thm), y: spm, z: cpm * sin(thm) };
-      const col: Color3 = alpha < _OPAQUE ? base_col : _shade(base_col, nm);
-      emit_quad(
-        center + n00 * radius,
-        center + n01 * radius,
-        center + n11 * radius,
-        center + n10 * radius,
-        col,
-        alpha
+      emit_smooth_quad(
+        center + n00 * radius, n00,
+        center + n01 * radius, n01,
+        center + n11 * radius, n11,
+        center + n10 * radius, n10,
+        base_col,
+        alpha,
+        outlined
       );
     }
   }
 }
 
-// 3D capsule: tube + smooth joint spheres at both ends (zero elbow/knee gaps from any angle).
+// True 3D robot limb capsule: smooth outlined tube + spherical end caps.
 function emit_limb(
   a: Point3<World>,
   b: Point3<World>,
   radius: f64,
   base_col: Color3
 ): void {
-  const sides: i64 = 8;
-  const st: i64 = 3;
-  emit_tube(a, b, radius, sides, base_col);
-  emit_sphere(a, radius * 1.02, st, sides, base_col, _OPAQUE);
-  emit_sphere(b, radius * 1.02, st, sides, base_col, _OPAQUE);
+  const sides: i64 = 10;
+  const st: i64 = 4;
+  emit_tube(a, b, radius, sides, base_col, 1);
+  emit_sphere(a, radius * 1.01, st, sides, base_col, _OPAQUE, 1);
+  emit_sphere(b, radius * 1.01, st, sides, base_col, _OPAQUE, 1);
 }

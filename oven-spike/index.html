@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Kava Oven Door Spike: Vector vs Software Z-Buffer vs Thin WebGL2 (Wasm)</title>
+<title>Kava Oven Door Spike: Cel-Shaded WebGL2 vs 2D Vector Canvas</title>
 <style>
   :root {
     --bg: #11161f;
@@ -18,51 +18,63 @@
   * { box-sizing: border-box; }
   body {
     margin: 0;
-    padding: 18px 20px 36px;
+    padding: 14px 18px 28px;
     background: var(--bg);
     color: var(--text);
-    font: 14px/1.45 system-ui, -apple-system, sans-serif;
+    font: 13.5px/1.45 system-ui, -apple-system, sans-serif;
   }
-  h1 { margin: 0 0 6px; font-size: 20px; font-weight: 650; }
-  .sub { margin: 0 0 14px; color: var(--muted); max-width: 1280px; }
+  h1 { margin: 0 0 4px; font-size: 18px; font-weight: 650; }
+  .sub { margin: 0 0 10px; color: var(--muted); max-width: 1120px; }
   .controls {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 10px;
-    padding: 10px 14px;
-    margin-bottom: 16px;
+    padding: 8px 12px;
+    margin-bottom: 12px;
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 10px;
-    max-width: 1300px;
+    max-width: 1060px;
   }
-  button {
+  button, select {
     background: #243146;
     color: var(--text);
     border: 1px solid #394b6b;
     border-radius: 6px;
-    padding: 6px 12px;
+    padding: 5px 10px;
     font: inherit;
     cursor: pointer;
   }
-  button:hover { background: #2e3e59; }
+  button:hover, select:hover { background: #2e3e59; }
   button.primary { background: #2563eb; border-color: #3b82f6; }
   button.primary:hover { background: #1d4ed8; }
-  input[type="range"] { width: 220px; accent-color: var(--accent); }
-  .frame-label { font-variant-numeric: tabular-nums; min-width: 110px; color: var(--accent); font-weight: 600; }
-  .status { color: var(--muted); margin-left: auto; font-size: 13px; }
+  label.chk {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: #d6e2f5;
+    cursor: pointer;
+    user-select: none;
+  }
+  input[type="range"] { width: 170px; accent-color: var(--accent); }
+  .frame-label { font-variant-numeric: tabular-nums; min-width: 96px; color: var(--accent); font-weight: 600; }
+  .status { color: var(--muted); margin-left: auto; font-size: 12.5px; }
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(408px, 424px));
-    gap: 16px;
-    margin-bottom: 22px;
+    grid-template-columns: repeat(2, minmax(460px, 516px));
+    gap: 14px;
+    margin-bottom: 18px;
+    max-width: 1060px;
+  }
+  @media (max-width: 960px) {
+    .grid { grid-template-columns: 1fr; }
   }
   .card {
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 10px;
-    padding: 12px;
+    padding: 10px 12px 12px;
   }
   .card.hero { border-color: #3b82f6; box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.35); }
   .card h2 { margin: 0 0 4px; font-size: 15px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -76,20 +88,27 @@
   }
   .tag.good { background: #13382c; color: var(--good); }
   .tag.warn { background: #3b2d12; color: var(--warn); }
-  .desc { margin: 0 0 8px; color: var(--muted); font-size: 12.5px; min-height: 36px; }
+  .toggles {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin: 4px 0 8px;
+    font-size: 12.5px;
+  }
   .metrics {
-    font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+    font: 11.5px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace;
     color: #c7d6ec;
     background: #121926;
     border: 1px solid #263247;
     border-radius: 6px;
-    padding: 6px 8px;
-    margin-bottom: 10px;
+    padding: 5px 8px;
+    margin-bottom: 8px;
   }
   canvas {
     display: block;
-    width: 400px;
-    height: 400px;
+    width: 480px;
+    height: 480px;
     border-radius: 6px;
     border: 1px solid var(--border);
     background: #0d1117;
@@ -97,7 +116,7 @@
   #cv-gl { cursor: grab; }
   #cv-gl:active { cursor: grabbing; }
   .sources {
-    max-width: 1300px;
+    max-width: 1060px;
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 10px;
@@ -107,27 +126,26 @@
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
-    padding: 10px 12px;
+    padding: 8px 12px;
     border-bottom: 1px solid var(--border);
     background: #151c29;
   }
   .tabs button.active { background: #2563eb; border-color: #3b82f6; }
   pre {
     margin: 0;
-    padding: 14px;
+    padding: 12px;
     overflow: auto;
-    max-height: 480px;
-    font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+    max-height: 440px;
+    font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
     color: #dbe6f7;
     background: #0f1520;
   }
 </style>
 </head>
 <body>
-  <h1>Kava Oven Door Spike: Vector Canvas vs Software Z-Buffer vs Thin WebGL2 (Compiled Wasm)</h1>
+  <h1>Kava Oven Door Look Spike: Cel-Shaded WebGL2 vs 2D Vector Canvas</h1>
   <p class="sub">
-    Same Kava physics (<code>xmas_oven_physics.kava</code>) and camera, compiled ahead-of-time to WASI Wasm with zero compiler changes.
-    Compare 2D Vector Canvas (left), pure-Kava 2&times;2 SSAA software Z-buffer (middle), and the <strong>Thin WebGL2 Host</strong> (right: 100% Kava 3D meshes + hardware Z-buffer + hardware 4&times; MSAA at Retina resolution — <strong>drag to orbit</strong>!).
+    Testing cel-shading, inverted-hull silhouette outlines, crisp 3D box creases, robot face detail, and Fresnel steam on the Thin WebGL2 host before locking the binary mesh protocol. <strong>Drag the left canvas to orbit</strong> around the hollow oven &amp; robot's front!
   </p>
 
   <div class="controls">
@@ -136,28 +154,32 @@
     <button id="next-btn">Next &rarr;</button>
     <input id="scrubber" type="range" min="0" max="33" value="0">
     <span id="frame-label" class="frame-label">Frame 1 / 34</span>
-    <button id="reset-orbit-btn">Reset WebGL Orbit</button>
-    <span id="status" class="status">Loading compiled Wasm modules&hellip;</span>
+    <button id="reset-orbit-btn">Reset Orbit</button>
+    <button id="front-orbit-btn">Orbit to Face</button>
+    <span id="status" class="status">Loading compiled Wasm&hellip;</span>
   </div>
 
   <div class="grid">
     <section class="card hero">
-      <h2>1. Thin WebGL2 Host <span class="tag good">4&times; MSAA, Retina, drag to orbit</span></h2>
-      <p class="desc">100% Kava World-space 3D meshes (hollow 5-walled oven, 3D shaded limbs/turkey/steam) rendered by an ~80-line WebGL2 hardware Z-buffer host.</p>
+      <h2>1. Thin WebGL2 Host <span class="tag good">4&times; MSAA, Retina 960&sup2;, drag to orbit</span></h2>
+      <div class="toggles">
+        <label class="chk"><input id="chk-outlines" type="checkbox" checked> Silhouette Outlines</label>
+        <label class="chk"><input id="chk-creases" type="checkbox" checked> Box Creases</label>
+        <select id="sel-shade">
+          <option value="0" selected>Soft Cel (Toon)</option>
+          <option value="1">Smooth Lit</option>
+          <option value="2">Flat Unlit</option>
+        </select>
+      </div>
       <div id="metrics-gl" class="metrics">Running oven_webgl.wasm&hellip;</div>
-      <canvas id="cv-gl" width="800" height="800"></canvas>
+      <canvas id="cv-gl" width="960" height="960"></canvas>
     </section>
 
     <section class="card">
-      <h2>2. Kava Z-Buffer 2&times;2 SSAA <span class="tag">software pixels, exact Z</span></h2>
-      <p class="desc">Pure-Kava scanline Z-buffer rasterized at 800&times;800 and 2&times;2 box-filtered down to 400&times;400 inside Wasm. Exact depth, CPU-bound at HD.</p>
-      <div id="metrics-z2" class="metrics">Running oven_zbuf_2x.wasm&hellip;</div>
-      <canvas id="cv-z2" width="400" height="400"></canvas>
-    </section>
-
-    <section class="card">
-      <h2>3. Vector 2D Canvas <span class="tag warn">unclipped shelf bug</span></h2>
-      <p class="desc">Browser 2D Canvas renders flat projected polygons &amp; lines. Fast and sharp, but needs portal clipping + coverOrder to keep pan inside oven.</p>
+      <h2>2. Vector 2D Canvas Baseline <span class="tag warn">unclipped shelf bug</span></h2>
+      <div class="toggles" style="color: var(--muted);">
+        Browser 2D Canvas reference (same physics &amp; camera; pan pokes outside oven sidewall).
+      </div>
       <div id="metrics-vec" class="metrics">Running oven_vector.wasm&hellip;</div>
       <canvas id="cv-vec" width="400" height="400"></canvas>
     </section>
