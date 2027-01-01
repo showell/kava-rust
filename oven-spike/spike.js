@@ -109,6 +109,17 @@ const selShade = document.getElementById("sel-shade");
 const glCanvas = document.getElementById("cv-gl");
 const ctxVec = document.getElementById("cv-vec").getContext("2d");
 
+function syncCanvasDpr() {
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  const w = Math.round(480 * dpr);
+  const h = Math.round(480 * dpr);
+  if (glCanvas.width !== w || glCanvas.height !== h) {
+    glCanvas.width = w;
+    glCanvas.height = h;
+  }
+}
+syncCanvasDpr();
+
 async function boot() {
   const glRenderer = createWebGLRenderer(glCanvas);
   const [glRun, vecRun] = await Promise.all([
