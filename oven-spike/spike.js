@@ -1,0 +1,235 @@
+// Synchronized 3-way compiled-Wasm runner for the Oven Door pixel vs vector spike.
+import { parseOutput, renderCommands } from "./canvas_protocol.mjs";
+import { SOURCES } from "./sources.js";
+
+const decoder = new TextDecoder("utf-8");
+
+class WasiExit extends Error {
+  constructor(code) {
+    super(`WASI exit ${code}`);
+    this.code = code;
+  }
+}
+
+async function runWasm(url) {
+  const resp = await fetch(url);
+  if (!resp.ok) throw new Error(`fetch ${url} failed: ${resp.status}`);
+  const bytes = await resp.arrayBuffer();
+  const stdoutChunks = [];
+  const stderrChunks = [];
+  let memory = null;
+
+  const imports = {
+    wasi_snapshot_preview1: {
+      fd_write(fd, iovsPtr, iovsLen, nwrittenPtr) {
+        if (fd !== 1 && fd !== 2) return 8;
+        const target = fd === 1 ? stdoutChunks : stderrChunks;
+        const view = new DataView(memory.buffer);
+        const mem = new Uint8Array(memory.buffer);
+        let written = 0;
+        for (let i = 0; i < iovsLen; i++) {
+          const ptr = view.getUint32(iovsPtr + i * 8, true);
+          const len = view.getUint32(iovsPtr + i * 8 + 4, true);
+          target.push(mem.slice(ptr, ptr + len));
+          written += len;
+        }
+        view.setUint32(nwrittenPtr, written, true);
+        return 0;
+      },
+      proc_exit(code) {
+        throw new WasiExit(code);
+      },
+    },
+  };
+
+  const t0 = performance.now();
+  const { instance } = await WebAssembly.instantiate(bytes, imports);
+  memory = instance.exports.memory;
+  let status = 0;
+  try {
+    instance.exports._start();
+  } catch (err) {
+    if (err instanceof WasiExit) status = err.code;
+    else throw err;
+  }
+  const execMs = performance.now() - t0;
+
+  let total = 0;
+  for (const c of stdoutChunks) total += c.length;
+  const merged = new Uint8Array(total);
+  let off = 0;
+  for (const c of stdoutChunks) {
+    merged.set(c, off);
+    off += c.length;
+  }
+  return {
+    status,
+    wasmBytes: bytes.byteLength,
+    outBytes: total,
+    execMs,
+    text: decoder.decode(merged),
+  };
+}
+
+// Parse lossless RLE pixel frames emitted by `xmas_zbuf.emit_pixels_rle` + `show_frame`.
+export function parsePixelFrames(text) {
+  const t0 = performance.now();
+  const frames = [];
+  const lines = text.split("\n");
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i++];
+    if (!line.startsWith("pixels ")) continue;
+    const parts = line.split(" ");
+    const w = Number(parts[1]);
+    const h = Number(parts[2]);
+    const buf = new Uint8ClampedArray(w * h * 4);
+    let px = 0;
+    while (i < lines.length) {
+      const rl = lines[i++];
+      if (rl === "pixels_end") break;
+      const sp = rl.indexOf(" ");
+      if (sp <= 0) continue;
+      const rgb = Number(rl.slice(0, sp));
+      const count = Number(rl.slice(sp + 1));
+      const r = (rgb >> 16) & 255;
+      const g = (rgb >> 8) & 255;
+      const b = rgb & 255;
+      let end = px + count;
+      if (end > w * h) end = w * h;
+      while (px < end) {
+        const o = px * 4;
+        buf[o] = r;
+        buf[o + 1] = g;
+        buf[o + 2] = b;
+        buf[o + 3] = 255;
+        px++;
+      }
+    }
+    let durationMs = 85;
+    if (i < lines.length && lines[i].startsWith("frame ")) {
+      durationMs = Math.max(16, Math.min(5000, Number(lines[i].slice(6)) || 85));
+      i++;
+    }
+    frames.push({ w, h, rgba: buf, durationMs });
+  }
+  const decodeMs = performance.now() - t0;
+  return { frames, decodeMs };
+}
+
+function fmtMetrics(runRes, frameCount, decodeMs, extra) {
+  const perFrame = (runRes.execMs / Math.max(1, frameCount)).toFixed(1);
+  const wasmKb = (runRes.wasmBytes / 1024).toFixed(0);
+  const outKb = (runRes.outBytes / 1024).toFixed(0);
+  return `wasm: ${runRes.execMs.toFixed(0)} ms total (${perFrame} ms/frame) | decode: ${decodeMs.toFixed(0)} ms | out: ${outKb} KB | bin: ${wasmKb} KB${extra}`;
+}
+
+// Source browser tabs
+const tabsEl = document.getElementById("source-tabs");
+const codeEl = document.getElementById("source-code");
+let activeTab = 0;
+function showSource(idx) {
+  activeTab = idx;
+  codeEl.textContent = SOURCES[idx].source;
+  [...tabsEl.children].forEach((b, k) => b.classList.toggle("active", k === idx));
+}
+SOURCES.forEach((s, idx) => {
+  const b = document.createElement("button");
+  b.textContent = s.label;
+  b.addEventListener("click", () => showSource(idx));
+  tabsEl.appendChild(b);
+});
+if (SOURCES.length > 0) showSource(0);
+
+// Run all 3 Wasm modules and drive synchronized playback
+const statusEl = document.getElementById("status");
+const playBtn = document.getElementById("play-btn");
+const prevBtn = document.getElementById("prev-btn");
+const nextBtn = document.getElementById("next-btn");
+const scrubber = document.getElementById("scrubber");
+const frameLabel = document.getElementById("frame-label");
+
+const ctxVec = document.getElementById("cv-vec").getContext("2d");
+const ctxZ1 = document.getElementById("cv-z1").getContext("2d");
+const ctxZ2 = document.getElementById("cv-z2").getContext("2d");
+
+async function boot() {
+  const [vecRun, z1Run, z2Run] = await Promise.all([
+    runWasm("./oven_vector.wasm"),
+    runWasm("./oven_zbuf_1x.wasm"),
+    runWasm("./oven_zbuf_2x.wasm"),
+  ]);
+
+  const tVec0 = performance.now();
+  const vecParsed = parseOutput(vecRun.text);
+  const vecDecodeMs = performance.now() - tVec0;
+
+  const z1Parsed = parsePixelFrames(z1Run.text);
+  const z2Parsed = parsePixelFrames(z2Run.text);
+
+  const nFrames = Math.min(vecParsed.frames.length, z1Parsed.frames.length, z2Parsed.frames.length);
+  scrubber.max = String(Math.max(0, nFrames - 1));
+
+  document.getElementById("metrics-vec").textContent = fmtMetrics(vecRun, vecParsed.frames.length, vecDecodeMs, "");
+  document.getElementById("metrics-z1").textContent = fmtMetrics(z1Run, z1Parsed.frames.length, z1Parsed.decodeMs, "");
+  document.getElementById("metrics-z2").textContent = fmtMetrics(z2Run, z2Parsed.frames.length, z2Parsed.decodeMs, "");
+  statusEl.textContent = `Ready (${nFrames} synchronized frames)`;
+
+  const imgZ1 = z1Parsed.frames.map((f) => new ImageData(f.rgba, f.w, f.h));
+  const imgZ2 = z2Parsed.frames.map((f) => new ImageData(f.rgba, f.w, f.h));
+
+  let cur = 0;
+  let playing = true;
+  let timer = null;
+
+  function drawFrame(idx) {
+    cur = ((idx % nFrames) + nFrames) % nFrames;
+    renderCommands(ctxVec, 400, 400, vecParsed.frames[cur].commands);
+    ctxZ1.putImageData(imgZ1[cur], 0, 0);
+    ctxZ2.putImageData(imgZ2[cur], 0, 0);
+    scrubber.value = String(cur);
+    frameLabel.textContent = `Frame ${cur + 1} / ${nFrames}`;
+  }
+
+  function schedule() {
+    if (!playing) return;
+    const ms = vecParsed.frames[cur]?.durationMs ?? 90;
+    timer = setTimeout(() => {
+      drawFrame(cur + 1);
+      schedule();
+    }, ms);
+  }
+
+  playBtn.addEventListener("click", () => {
+    playing = !playing;
+    playBtn.textContent = playing ? "Pause" : "Play";
+    if (timer) clearTimeout(timer);
+    if (playing) schedule();
+  });
+  prevBtn.addEventListener("click", () => {
+    playing = false;
+    playBtn.textContent = "Play";
+    if (timer) clearTimeout(timer);
+    drawFrame(cur - 1);
+  });
+  nextBtn.addEventListener("click", () => {
+    playing = false;
+    playBtn.textContent = "Play";
+    if (timer) clearTimeout(timer);
+    drawFrame(cur + 1);
+  });
+  scrubber.addEventListener("input", () => {
+    playing = false;
+    playBtn.textContent = "Play";
+    if (timer) clearTimeout(timer);
+    drawFrame(Number(scrubber.value));
+  });
+
+  drawFrame(0);
+  schedule();
+}
+
+boot().catch((err) => {
+  statusEl.textContent = `Error: ${err.message}`;
+  console.error(err);
+});

@@ -1,0 +1,11 @@
+// 2x2 SSAA (800x800 -> 400x400 box-filtered) Kava software Z-buffer oven door animation spike.
+import xmas_oven_zbuf_scene { run_oven_zbuf };
+
+const W: i64 = 400;
+const H: i64 = 400;
+const SS: i64 = 2;
+const FB: i64[] = [];
+const ZBUF: f64[] = [];
+const OUT_FB: i64[] = [];
+
+run_oven_zbuf(W, H, SS, FB, ZBUF, OUT_FB);

@@ -1,0 +1,68 @@
+-- budget: steps=20000000 arena_bytes=268435456 programs=50
+-- oven-spike/build.shale: compiles all three Oven Door Wasm variants
+-- (vector canvas, Kava Z-buffer 1x, Kava Z-buffer 2x2 SSAA), assembles
+-- target/oven-spike-site/, and verifies all three under Node.js.
+
+const SITE = "target/oven-spike-site"
+const RUST_ENV = {
+  CARGO_HOME = real("cargo:"),
+  RUSTUP_HOME = real("rustup:"),
+}
+const RUSTUP = real("cargo:bin/rustup")
+
+const build = must(run(
+  {RUSTUP, "run", "stable", "cargo", "build", "--offline", "-p", "kava-cli"},
+  {timeout_ms = 120000, tail = 40, env = RUST_ENV}
+))
+print("ok cargo build -p kava-cli (" .. build.ms .. " ms)")
+const bin = real("target/debug/kava-rust")
+
+const work = fresh_dir("scratch:", "oven-spike-build")
+mkdir(work .. "/modules")
+for m in {"xmas_math", "xmas_stage", "xmas_oven_physics"} do
+  copy("kava-programs/modules/" .. m .. ".kava", work .. "/modules/" .. m .. ".kava")
+end
+for m in {"xmas_zbuf", "xmas_oven_zbuf_scene"} do
+  copy("oven-spike/modules/" .. m .. ".kava", work .. "/modules/" .. m .. ".kava")
+end
+copy("kava-programs/xmas_oven_door_animation.kava", work .. "/oven_vector.kava")
+copy("oven-spike/oven_zbuf_1x.kava", work .. "/oven_zbuf_1x.kava")
+copy("oven-spike/oven_zbuf_2x.kava", work .. "/oven_zbuf_2x.kava")
+
+if exists(SITE) then remove_tree(SITE) end
+mkdir(SITE)
+
+for name in {"oven_vector", "oven_zbuf_1x", "oven_zbuf_2x"} do
+  local out_p = SITE .. "/" .. name .. ".wasm"
+  local c = must(run(
+    {bin, "wasm", real(work .. "/" .. name .. ".kava"), real(out_p)},
+    {timeout_ms = 30000, tail = 40, want = "oven-spike: compile " .. name .. ".kava to standalone Wasm"}
+  ))
+  print("ok compiled " .. name .. ".wasm (" .. c.ms .. " ms, " .. #read(out_p) .. " bytes)")
+end
+
+copy("oven-spike/index.html", SITE .. "/index.html")
+copy("oven-spike/spike.js", SITE .. "/spike.js")
+copy("browser-playground/canvas_protocol.mjs", SITE .. "/canvas_protocol.mjs")
+
+const SOURCE_LIST = {
+  { label = "xmas_zbuf.kava", path = "oven-spike/modules/xmas_zbuf.kava" },
+  { label = "xmas_oven_zbuf_scene.kava", path = "oven-spike/modules/xmas_oven_zbuf_scene.kava" },
+  { label = "oven_zbuf_1x.kava", path = "oven-spike/oven_zbuf_1x.kava" },
+  { label = "oven_zbuf_2x.kava", path = "oven-spike/oven_zbuf_2x.kava" },
+  { label = "xmas_oven_physics.kava", path = "kava-programs/modules/xmas_oven_physics.kava" },
+  { label = "xmas_oven_door_animation.kava", path = "kava-programs/xmas_oven_door_animation.kava" },
+}
+local items = {}
+for s in SOURCE_LIST do
+  push(items, "  { label: " .. json_write(s.label) .. ", source: " .. json_write(read(s.path)) .. " },")
+end
+create(SITE .. "/sources.js", "export const SOURCES = [\n" .. join(items, "\n") .. "\n];\n")
+
+const verify = must(run(
+  {"node", real("oven-spike/verify_under_node.mjs"), real(SITE)},
+  {timeout_ms = 60000, whole = 65536, want = "oven-spike: verify 3 Wasm variants under Node.js"}
+))
+print(trim(verify.out))
+remove_tree(work)
+print("ok assembled " .. SITE .. "/")
