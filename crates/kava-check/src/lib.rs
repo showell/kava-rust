@@ -112,6 +112,19 @@ mod tests {
     }
 
     #[test]
+    fn refuses_local_array_when_recursive_in_initializer_or_branch() {
+        let check = |src: &[u8]| run(&parse::run(&kava_lex::run(src).unwrap()).unwrap());
+        assert!(matches!(
+            check(b"function f(n: i64): i64 {\n  const xs: i64[] = [n > 0 ? f(n - 1) : 0];\n  return xs[0];\n}\n"),
+            Err(Refusal::LocalArrayInRecursiveFunc { .. })
+        ));
+        assert!(matches!(
+            check(b"function g(n: i64): i64 {\n  const xs: i64[] = [1];\n  if (n > 0) {\n    if (g(n - 1) > 0) { return xs[0]; }\n  }\n  return xs[0];\n}\n"),
+            Err(Refusal::LocalArrayInRecursiveFunc { .. })
+        ));
+    }
+
+    #[test]
     fn refuses_bare_literal_in_to_f64_and_builtin_position_mismatches() {
         let check = |src: &[u8]| run(&parse::run(&kava_lex::run(src).unwrap()).unwrap());
         assert!(matches!(

@@ -4,14 +4,8 @@ uses kava_runtime;
 
 var
   g0: Int64;
-  g1: Int64;
-  g2: Int64;
-  g3: Int64;
-  g4: Int64;
-  g5: Int64;
 procedure f0(a0: Int64; a1: Int64); forward;
-procedure f1(l0: Int64); forward;
-procedure f2(l0: Int64; a0: Int64); forward;
+procedure f1(l0: Int64; a0: Int64); forward;
 
 procedure f0(a0: Int64; a1: Int64);
 var
@@ -178,42 +172,7 @@ begin
   Leave_call;
 end;
 
-procedure f1(l0: Int64);
-var
-  l1: Int64;
-  t0: Int64;
-  t1: Int64;
-  t2: Int64;
-  t3: Int64;
-  t4: Int64;
-  t5: Int64;
-  t6: Int64;
-  t7: Int64;
-  t8: Int64;
-begin
-  Enter_call(1000, 'kava: call stack too deep'#10, 1);
-  t0 := Int64($00000000000F4240);
-  l1 := t0;
-  while True do begin
-    t1 := l1;
-    t2 := Int64($0000000000000001);
-    if not (Greater_unsigned(t1, t2)) then Break;
-    t3 := l0;
-    t4 := l1;
-    if Less_unsigned(t3, t4) then begin
-      t5 := Int64($0000000000000000);
-      Print_unsigned(t5);
-    end else begin
-    end;
-    t6 := l1;
-    t7 := Int64($000000000000000A);
-    t8 := Divide_unsigned(t6, t7, 'kava: division by zero'#10, 1);
-    l1 := t8;
-  end;
-  Leave_call;
-end;
-
-procedure f2(l0: Int64; a0: Int64);
+procedure f1(l0: Int64; a0: Int64);
 var
   l1: Int64;
   l2: Int64;
@@ -383,44 +342,34 @@ begin
   Size_string_table(2);
   Set_string_lit(0, 'F(');
   Set_string_lit(1, ') = ');
-  t0 := Int64($0000000000989680);
-  g0 := t0;
-  t1 := Int64($00000000000F4240);
-  g1 := t1;
-  t2 := Int64($000000000000000A);
-  g2 := t2;
-  t3 := Int64($0000000000000000);
-  g3 := t3;
-  t4 := Int64($0000000000000064);
-  g4 := t4;
   t5 := Int64($0000000000000000);
   Make_array(0, 4, [t5], 'kava: out of memory'#10, 1);
   t6 := Int64($0000000000000001);
   Make_array(1, 4, [t6], 'kava: out of memory'#10, 1);
   t7 := Int64($0000000000000000);
-  g5 := t7;
+  g0 := t7;
   t8 := Int64($0000000000000000);
   t9 := Int64($0000000000000000);
-  f2(t8, t9);
+  f1(t8, t9);
   t10 := Int64($0000000000000001);
   t11 := Int64($0000000000000001);
-  f2(t10, t11);
+  f1(t10, t11);
   t12 := Int64($0000000000000002);
-  g5 := t12;
+  g0 := t12;
   while True do begin
-    t13 := g5;
+    t13 := g0;
     t14 := Int64($0000000000000064);
     if not (Less_equal_signed(t13, t14)) then Break;
     t15 := Int64($0000000000000000);
     t16 := Int64($0000000000000001);
     f0(t15, t16);
-    t17 := g5;
+    t17 := g0;
     t18 := Int64($0000000000000000);
-    f2(t17, t18);
-    t19 := g5;
+    f1(t17, t18);
+    t19 := g0;
     t20 := Int64($0000000000000001);
     t21 := Add_i64(t19, t20, 'kava: i64 overflow'#10, 1);
-    g5 := t21;
+    g0 := t21;
     t23 := Int64($0000000000000064);
     if Greater_signed(t21, t23) then begin
       Break;
@@ -429,12 +378,12 @@ begin
     t24 := Int64($0000000000000001);
     t25 := Int64($0000000000000000);
     f0(t24, t25);
-    t26 := g5;
+    t26 := g0;
     t27 := Int64($0000000000000001);
-    f2(t26, t27);
-    t28 := g5;
+    f1(t26, t27);
+    t28 := g0;
     t29 := Int64($0000000000000001);
     t30 := Add_i64(t28, t29, 'kava: i64 overflow'#10, 1);
-    g5 := t30;
+    g0 := t30;
   end;
 end.

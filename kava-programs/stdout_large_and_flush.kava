@@ -1,0 +1,25 @@
+// Exercises buffered Wasm stdout across exact 8192-byte fill at pos == 0 and
+// pos > 0, single > 8 KiB direct-write bypass, multi-flush loops, and exit flush.
+const CHUNK: string = "0123456789abcdef";
+const ZERO: i64 = 0;
+const DOUBLINGS: i64 = 9;
+const LINES: i64 = 140;
+const WANT_BIG: i64 = 8192;
+const WANT_HUGE: i64 = 8208;
+let big: string = CHUNK;
+for (const _i of range(ZERO, DOUBLINGS)) {
+    big = big + big;
+}
+expect big.length == WANT_BIG;
+const HUGE: string = big + CHUNK;
+expect HUGE.length == WANT_HUGE;
+print(big);
+print_line("after_exact_pos0");
+print(big);
+print_line("after_exact_pos_nz");
+print_line(HUGE);
+const LINE: string = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+for (const _j of range(ZERO, LINES)) {
+    print_line(LINE);
+}
+print_line("end");

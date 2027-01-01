@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use kava_vocab::{BinOp, Id, IntegerType, Relation, ScalarType};
+use kava_vocab::{BinOp, Id, IntegerType, PrimaryMap, Relation, ScalarType};
 
-use crate::{visit_stmts, Cond, GlobalId, LowerProgram, Op, OverflowCheck, Stmt, ValueId, Var};
+use crate::{visit_stmts, Cond, FuncId, GlobalId, LowerProgram, Op, OverflowCheck, Stmt, ValueId, Var};
 
 fn collect_written_globals(stmts: &[Stmt], out: &mut BTreeMap<GlobalId, usize>) {
     visit_stmts(stmts, &mut |stmt| {
@@ -74,10 +74,75 @@ fn rewrite_const_loads(stmts: &mut [Stmt], consts: &BTreeMap<GlobalId, ConstGlob
     }
 }
 
+fn collect_func_read_globals(program: &LowerProgram) -> PrimaryMap<FuncId, BTreeSet<GlobalId>> {
+    let mut reads: PrimaryMap<FuncId, BTreeSet<GlobalId>> = PrimaryMap::new();
+    let mut callees: PrimaryMap<FuncId, BTreeSet<FuncId>> = PrimaryMap::new();
+    for func in &program.funcs {
+        let mut r = BTreeSet::new();
+        let mut c = BTreeSet::new();
+        visit_stmts(&func.body, &mut |stmt| match stmt {
+            Stmt::Def(_, Op::LoadVar(Var::Global(g))) => {
+                r.insert(*g);
+            }
+            Stmt::Def(_, Op::Call { func: callee, .. })
+            | Stmt::CallVoid { func: callee, .. }
+            | Stmt::CallMulti { func: callee, .. } => {
+                c.insert(*callee);
+            }
+            Stmt::Def(_, _)
+            | Stmt::InitArray { .. }
+            | Stmt::ArraySet { .. }
+            | Stmt::ArrayPush { .. }
+            | Stmt::ArrayPop { .. }
+            | Stmt::ArrayClear { .. }
+            | Stmt::IfElse { .. }
+            | Stmt::IfStmt { .. }
+            | Stmt::While { .. }
+            | Stmt::Expect { .. }
+            | Stmt::StoreVar(_, _)
+            | Stmt::Return(_)
+            | Stmt::Break
+            | Stmt::Continue
+            | Stmt::Print { .. }
+            | Stmt::Line { .. }
+            | Stmt::Background { .. }
+            | Stmt::Stroke { .. }
+            | Stmt::Fill { .. }
+            | Stmt::Circle { .. }
+            | Stmt::Polygon { .. }
+            | Stmt::Frame { .. } => {}
+        });
+        let fid = reads.push(r);
+        let cid = callees.push(c);
+        debug_assert_eq!(fid, cid);
+    }
+    loop {
+        let mut changed = false;
+        for (fid, cs) in callees.iter() {
+            let mut extra = Vec::new();
+            for &callee in cs {
+                for &g in reads.get(callee) {
+                    if !reads.get(fid).contains(&g) {
+                        extra.push(g);
+                    }
+                }
+            }
+            if !extra.is_empty() {
+                reads.get_mut(fid).extend(extra);
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    reads
+}
+
 /// Folds top-level globals initialized once from a `ConstBits` or `ConstString`
-/// literal in straight-line `main` code before any call/branch/loop/array-init
-/// and never rewritten, replacing `LoadVar(Global(g))` with the constant op for
-/// all downstream backends.
+/// literal in straight-line `main` code before any read of that global (or any
+/// control flow) and never rewritten, replacing `LoadVar(Global(g))` with the
+/// constant op for all downstream backends.
 pub(crate) fn fold_const_globals(program: &mut LowerProgram) {
     let mut write_counts: BTreeMap<GlobalId, usize> = BTreeMap::new();
     collect_written_globals(&program.stmts, &mut write_counts);
@@ -92,6 +157,8 @@ pub(crate) fn fold_const_globals(program: &mut LowerProgram) {
         }
     }
 
+    let func_reads = collect_func_read_globals(program);
+    let mut seen_reads: BTreeSet<GlobalId> = BTreeSet::new();
     let mut defs: BTreeMap<ValueId, ConstGlobal> = BTreeMap::new();
     let mut consts: BTreeMap<GlobalId, ConstGlobal> = BTreeMap::new();
     for stmt in &program.stmts {
@@ -102,25 +169,31 @@ pub(crate) fn fold_const_globals(program: &mut LowerProgram) {
             Stmt::Def(v, Op::ConstString(idx)) => {
                 defs.insert(*v, ConstGlobal::String(*idx));
             }
-            Stmt::Def(_, Op::Call { .. })
-            | Stmt::InitArray { .. }
-            | Stmt::ArrayPush { .. }
-            | Stmt::ArrayPop { .. }
-            | Stmt::ArrayClear { .. }
-            | Stmt::IfElse { .. }
-            | Stmt::IfStmt { .. }
-            | Stmt::While { .. }
-            | Stmt::CallVoid { .. }
-            | Stmt::CallMulti { .. } => break,
+            Stmt::Def(v, Op::LoadVar(Var::Global(g))) => {
+                seen_reads.insert(*g);
+                if let Some(&val) = consts.get(g) {
+                    defs.insert(*v, val);
+                }
+            }
+            Stmt::Def(_, Op::Call { func, .. })
+            | Stmt::CallVoid { func, .. }
+            | Stmt::CallMulti { func, .. } => {
+                seen_reads.extend(func_reads.get(*func));
+            }
+            Stmt::IfElse { .. } | Stmt::IfStmt { .. } | Stmt::While { .. } => break,
             Stmt::StoreVar(Var::Global(g), v) => {
-                if !banned.contains(g) {
+                if !banned.contains(g) && !seen_reads.contains(g) {
                     if let Some(&val) = defs.get(v) {
                         consts.insert(*g, val);
                     }
                 }
             }
             Stmt::Def(_, _)
+            | Stmt::InitArray { .. }
             | Stmt::ArraySet { .. }
+            | Stmt::ArrayPush { .. }
+            | Stmt::ArrayPop { .. }
+            | Stmt::ArrayClear { .. }
             | Stmt::Expect { .. }
             | Stmt::StoreVar(Var::Local(_), _)
             | Stmt::Return(_)
@@ -430,6 +503,63 @@ mod tests {
             Stmt::Def(v0, Op::ConstBits(10_000_000))
         );
         assert_eq!(prog.stmts[2], Stmt::Def(v1, Op::ConstBits(10_000_000)));
+    }
+
+    #[test]
+    fn folds_const_after_init_array_and_unrelated_call_but_not_read_before_write() {
+        let g_read_early = GlobalId::from_index(0);
+        let g_after_init = GlobalId::from_index(1);
+        let v0 = ValueId::from_index(0);
+        let v1 = ValueId::from_index(1);
+        let v2 = ValueId::from_index(2);
+        let v3 = ValueId::from_index(3);
+        let u32_ty = ScalarType::Int(IntegerType::U32);
+        let f_reader = FuncId::from_index(0);
+        let mut prog = LowerProgram {
+            enum_tables: vec![],
+            strings: vec![],
+            global_types: vec![u32_ty, u32_ty],
+            array_count: 1,
+            funcs: vec![crate::LowerFunc {
+                params: vec![],
+                local_types: vec![],
+                array_param_count: 0,
+                ret_tys: vec![u32_ty],
+                value_types: vec![u32_ty],
+                body: vec![
+                    Stmt::Def(v0, Op::LoadVar(Var::Global(g_read_early))),
+                    Stmt::Return(vec![v0]),
+                ],
+            }],
+            main_value_types: vec![u32_ty; 4],
+            stmts: vec![
+                Stmt::InitArray {
+                    id: crate::ArrayGlobalId::from_index(0),
+                    elem_ty: u32_ty,
+                    elements: vec![],
+                },
+                Stmt::Def(
+                    v0,
+                    Op::Call {
+                        func: f_reader,
+                        args: vec![],
+                    },
+                ),
+                Stmt::Def(v1, Op::ConstBits(7)),
+                Stmt::StoreVar(Var::Global(g_read_early), v1),
+                Stmt::Def(v2, Op::ConstBits(42)),
+                Stmt::StoreVar(Var::Global(g_after_init), v2),
+                Stmt::Def(v3, Op::LoadVar(Var::Global(g_after_init))),
+            ],
+        };
+        fold_const_globals(&mut prog);
+        // `g_read_early` was read by `f_reader` before its StoreVar -> must NOT fold!
+        assert_eq!(
+            prog.funcs[0].body[0],
+            Stmt::Def(v0, Op::LoadVar(Var::Global(g_read_early)))
+        );
+        // `g_after_init` was never read before its StoreVar -> MUST fold despite earlier InitArray & Call!
+        assert_eq!(prog.stmts[6], Stmt::Def(v3, Op::ConstBits(42)));
     }
 
     #[test]

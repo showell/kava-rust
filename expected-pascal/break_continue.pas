@@ -17,51 +17,11 @@ var
   g11: Int64;
   g12: Int64;
   g13: Int64;
-  g14: Int64;
-  g15: Int64;
-  g16: Int64;
-  g17: Int64;
-function f0(l0: Int64): Int64; forward;
-function f1(a0: Int64; a1: Int64): Int64; forward;
-function f2(a0: Int64; a1: Int64; l0: Int64): Int64; forward;
-function f3(a0: Int64; l0: Int64): Int64; forward;
+function f0(a0: Int64; a1: Int64): Int64; forward;
+function f1(a0: Int64; a1: Int64; l0: Int64): Int64; forward;
+function f2(a0: Int64; l0: Int64): Int64; forward;
 
-function f0(l0: Int64): Int64;
-var
-  t0: Int64;
-  t1: Int64;
-  t2: Int64;
-  t3: Int64;
-  t4: Int64;
-  t5: Int64;
-  t6: Int64;
-begin
-  Enter_call(1000, 'kava: call stack too deep'#10, 1);
-  t0 := l0;
-  t1 := Int64($0000000000000002);
-  if Equal_integer(t0, t1) then begin
-    t2 := Int64($0000000000000000);
-    Leave_call;
-    Result := t2;
-    Exit;
-  end else begin
-  end;
-  t3 := l0;
-  t4 := g2;
-  if Equal_integer(t3, t4) then begin
-    t5 := Int64($0000000000000001);
-    Leave_call;
-    Result := t5;
-    Exit;
-  end else begin
-  end;
-  t6 := Int64($0000000000000002);
-  Leave_call;
-  Result := t6;
-  Exit;
-end;
-
-function f1(a0: Int64; a1: Int64): Int64;
+function f0(a0: Int64; a1: Int64): Int64;
 var
   l0: Int64;
   l1: Int64;
@@ -117,7 +77,7 @@ begin
       t24 := Int64($0000000000000000);
       l5 := t24;
     end else begin
-      t26 := g2;
+      t26 := Int64($0000000000000004);
       if Equal_integer(t6, t26) then begin
         t27 := Int64($0000000000000001);
         l5 := t27;
@@ -158,7 +118,7 @@ begin
   Exit;
 end;
 
-function f2(a0: Int64; a1: Int64; l0: Int64): Int64;
+function f1(a0: Int64; a1: Int64; l0: Int64): Int64;
 var
   l1: Int64;
   l2: Int64;
@@ -213,7 +173,7 @@ begin
   Exit;
 end;
 
-function f3(a0: Int64; l0: Int64): Int64;
+function f2(a0: Int64; l0: Int64): Int64;
 var
   l1: Int64;
   l2: Int64;
@@ -241,7 +201,7 @@ begin
   l1 := t0;
   t1 := Int64($0000000000000000);
   l2 := t1;
-  t2 := g2;
+  t2 := Int64($0000000000000004);
   l4 := t2;
   while True do begin
     t3 := l2;
@@ -440,25 +400,18 @@ begin
   t9 := Int64($0000000000000032);
   Make_array(0, 8, [t0, t2, t4, t6, t8], 'kava: out of memory'#10, 1);
   Make_array(1, 8, [t1, t3, t5, t7, t9], 'kava: out of memory'#10, 1);
-  t10 := Int64($000000000000000A);
-  g0 := t10;
-  t11 := Int64($0000000000000003);
-  g1 := t11;
-  t12 := Int64($0000000000000004);
-  g2 := t12;
-  t13 := Int64($0000000000000007);
-  g3 := t13;
   t14 := Int64($0000000000000000);
-  g4 := t14;
+  g0 := t14;
   t15 := Int64($0000000000000000);
-  g5 := t15;
+  g1 := t15;
   while True do begin
-    t16 := g4;
-    if not (Less_signed(t16, t10)) then Break;
-    t18 := g4;
+    t16 := g0;
+    t17 := Int64($000000000000000A);
+    if not (Less_signed(t16, t17)) then Break;
+    t18 := g0;
     t19 := Int64($0000000000000001);
     t20 := Add_i64(t18, t19, 'kava: i64 overflow'#10, 1);
-    g4 := t20;
+    g0 := t20;
     t22 := Int64($0000000000000002);
     t23 := Remainder_signed(t20, t22, 'kava: division by zero'#10, 1);
     t24 := Int64($0000000000000000);
@@ -466,32 +419,35 @@ begin
       Continue;
     end else begin
     end;
-    if Greater_signed(t20, t13) then begin
+    t26 := Int64($0000000000000007);
+    if Greater_signed(t20, t26) then begin
       Break;
     end else begin
     end;
-    t27 := g5;
+    t27 := g1;
     t29 := Add_i64(t27, t20, 'kava: i64 overflow'#10, 1);
-    g5 := t29;
+    g1 := t29;
   end;
-  t30 := g5;
+  t30 := g1;
   Print_signed_newline(t30);
   t31 := Int64($0000000000000000);
-  g6 := t31;
+  g2 := t31;
   t32 := Int64($0000000000000000);
-  g7 := t32;
-  g14 := t10;
+  g3 := t32;
+  t33 := Int64($000000000000000A);
+  g10 := t33;
   while True do begin
-    t34 := g7;
-    if not (Less_signed(t34, t10)) then Break;
-    t36 := g7;
+    t34 := g3;
+    if not (Less_signed(t34, t33)) then Break;
+    t36 := g3;
     t37 := Int64($0000000000000002);
     if Equal_integer(t36, t37) then begin
       t38 := Int64($0000000000000001);
       t44 := t38;
     end else begin
-      t39 := g7;
-      if Equal_integer(t39, t12) then begin
+      t39 := g3;
+      t40 := Int64($0000000000000004);
+      if Equal_integer(t39, t40) then begin
         t41 := Int64($0000000000000001);
         t43 := t41;
       end else begin
@@ -502,128 +458,136 @@ begin
     end;
     t45 := Int64($0000000000000000);
     if Not_equal_integer(t44, t45) then begin
-      t46 := g7;
+      t46 := g3;
       t47 := Int64($0000000000000001);
       t48 := Add_i64(t46, t47, 'kava: i64 overflow'#10, 1);
-      g7 := t48;
+      g3 := t48;
       Continue;
     end else begin
     end;
-    t49 := g7;
-    if Equal_integer(t49, t13) then begin
+    t49 := g3;
+    t50 := Int64($0000000000000007);
+    if Equal_integer(t49, t50) then begin
       Break;
     end else begin
     end;
-    t51 := g6;
-    t52 := g7;
+    t51 := g2;
+    t52 := g3;
     t53 := Add_i64(t51, t52, 'kava: i64 overflow'#10, 1);
-    g6 := t53;
-    t54 := g7;
+    g2 := t53;
+    t54 := g3;
     t55 := Int64($0000000000000001);
     t56 := Add_i64(t54, t55, 'kava: i64 overflow'#10, 1);
-    g7 := t56;
+    g3 := t56;
   end;
-  t57 := g6;
+  t57 := g2;
   Print_signed_newline(t57);
   t58 := Int64($0000000000000000);
-  g8 := t58;
+  g4 := t58;
   t59 := Int64($0000000000000000);
-  g9 := t59;
-  g15 := t12;
+  g5 := t59;
+  t60 := Int64($0000000000000004);
+  g11 := t60;
   while True do begin
-    t61 := g9;
-    if not (Less_signed(t61, t12)) then Break;
-    t63 := g9;
+    t61 := g5;
+    if not (Less_signed(t61, t60)) then Break;
+    t63 := g5;
     t64 := Int64($0000000000000001);
     if Equal_integer(t63, t64) then begin
-      t65 := g9;
+      t65 := g5;
       t66 := Int64($0000000000000001);
       t67 := Add_i64(t65, t66, 'kava: i64 overflow'#10, 1);
-      g9 := t67;
+      g5 := t67;
       Continue;
     end else begin
     end;
     t68 := Int64($0000000000000000);
-    g10 := t68;
-    g16 := t12;
+    g6 := t68;
+    t69 := Int64($0000000000000004);
+    g12 := t69;
     while True do begin
-      t70 := g10;
-      if not (Less_signed(t70, t12)) then Break;
-      t72 := g10;
+      t70 := g6;
+      if not (Less_signed(t70, t69)) then Break;
+      t72 := g6;
       t73 := Int64($0000000000000001);
       if Equal_integer(t72, t73) then begin
-        t74 := g10;
+        t74 := g6;
         t75 := Int64($0000000000000001);
         t76 := Add_i64(t74, t75, 'kava: i64 overflow'#10, 1);
-        g10 := t76;
+        g6 := t76;
         Continue;
       end else begin
       end;
-      t77 := g10;
-      if Equal_integer(t77, t11) then begin
+      t77 := g6;
+      t78 := Int64($0000000000000003);
+      if Equal_integer(t77, t78) then begin
         Break;
       end else begin
       end;
-      t79 := g8;
-      t80 := g9;
-      t82 := Multiply_i64(t80, t10, 'kava: i64 overflow'#10, 1);
+      t79 := g4;
+      t80 := g5;
+      t81 := Int64($000000000000000A);
+      t82 := Multiply_i64(t80, t81, 'kava: i64 overflow'#10, 1);
       t83 := Add_i64(t79, t82, 'kava: i64 overflow'#10, 1);
-      t84 := g10;
+      t84 := g6;
       t85 := Add_i64(t83, t84, 'kava: i64 overflow'#10, 1);
-      g8 := t85;
-      t86 := g10;
+      g4 := t85;
+      t86 := g6;
       t87 := Int64($0000000000000001);
       t88 := Add_i64(t86, t87, 'kava: i64 overflow'#10, 1);
-      g10 := t88;
+      g6 := t88;
     end;
-    t89 := g9;
+    t89 := g5;
     t90 := Int64($0000000000000001);
     t91 := Add_i64(t89, t90, 'kava: i64 overflow'#10, 1);
-    g9 := t91;
+    g5 := t91;
   end;
-  t92 := g8;
+  t92 := g4;
   Print_signed_newline(t92);
   t93 := Int64($0000000000000000);
-  g11 := t93;
+  g7 := t93;
   t94 := Int64($0000000000000000);
-  g12 := t94;
+  g8 := t94;
   t95 := Int64($0000000000000000);
-  g13 := t95;
-  g17 := t11;
+  g9 := t95;
+  t96 := Int64($0000000000000003);
+  g13 := t96;
   while True do begin
-    t97 := g13;
-    if not (Less_signed(t97, t11)) then Break;
+    t97 := g9;
+    if not (Less_signed(t97, t96)) then Break;
     t99 := Int64($0000000000000000);
-    g12 := t99;
+    g8 := t99;
     while True do begin
-      t100 := g12;
-      if not (Less_signed(t100, t12)) then Break;
-      t102 := g12;
+      t100 := g8;
+      t101 := Int64($0000000000000004);
+      if not (Less_signed(t100, t101)) then Break;
+      t102 := g8;
       t103 := Int64($0000000000000001);
       t104 := Add_i64(t102, t103, 'kava: i64 overflow'#10, 1);
-      g12 := t104;
+      g8 := t104;
       t106 := Int64($0000000000000002);
       if Equal_integer(t104, t106) then begin
         Continue;
       end else begin
       end;
-      t107 := g11;
-      t108 := g13;
-      t110 := Multiply_i64(t108, t10, 'kava: i64 overflow'#10, 1);
+      t107 := g7;
+      t108 := g9;
+      t109 := Int64($000000000000000A);
+      t110 := Multiply_i64(t108, t109, 'kava: i64 overflow'#10, 1);
       t111 := Add_i64(t107, t110, 'kava: i64 overflow'#10, 1);
       t113 := Add_i64(t111, t104, 'kava: i64 overflow'#10, 1);
-      g11 := t113;
+      g7 := t113;
     end;
-    t114 := g13;
+    t114 := g9;
     t115 := Int64($0000000000000001);
     t116 := Add_i64(t114, t115, 'kava: i64 overflow'#10, 1);
-    g13 := t116;
+    g9 := t116;
   end;
-  t117 := g11;
+  t117 := g7;
   Print_signed_newline(t117);
   t118 := Int64($0000000000000000);
   t119 := Int64($0000000000000001);
-  t120 := f1(t118, t119);
+  t120 := f0(t118, t119);
   Print_signed_newline(t120);
   t121 := Int64($0000000000000001);
   t122 := Int64($0000000000000002);
@@ -643,12 +607,12 @@ begin
   t133 := Int64($0000000000000002);
   t134 := Int64($0000000000000003);
   t135 := Int64($0000000000000063);
-  t136 := f2(t133, t134, t135);
+  t136 := f1(t133, t134, t135);
   Print_signed_newline(t136);
   t137 := Int64($0000000000000002);
   t138 := Int64($0000000000000004);
   t139 := Int64($0000000000000063);
-  t140 := f2(t137, t138, t139);
+  t140 := f1(t137, t138, t139);
   Print_signed_newline(t140);
   t141 := Int64($0000000000000005);
   t142 := Int64($0000000000000006);
@@ -661,15 +625,15 @@ begin
   Make_array(6, 8, [t145, t146, t147], 'kava: out of memory'#10, 1);
   t148 := Int64($0000000000000005);
   t149 := Int64($0000000000000063);
-  t150 := f3(t148, t149);
+  t150 := f2(t148, t149);
   Print_signed_newline(t150);
   t151 := Int64($0000000000000006);
   t152 := Int64($0000000000000063);
-  t153 := f3(t151, t152);
+  t153 := f2(t151, t152);
   Print_signed_newline(t153);
   while True do begin
-    t154 := g0;
-    t155 := g0;
+    t154 := Int64($000000000000000A);
+    t155 := Int64($000000000000000A);
     if not (Equal_integer(t154, t155)) then Break;
     Break;
   end;

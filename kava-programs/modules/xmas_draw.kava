@@ -23,24 +23,14 @@ function paint_quad(
   p3: xmas_vec.Vec3,
   fill_col: string,
   edge_col: string,
-  edge_w: f64,
-  poly_x: f64[],
-  poly_y: f64[]
+  edge_w: f64
 ): void {
   const q0: xmas_vec.Vec2 = xmas_cam.project(cam, p0);
   const q1: xmas_vec.Vec2 = xmas_cam.project(cam, p1);
   const q2: xmas_vec.Vec2 = xmas_cam.project(cam, p2);
   const q3: xmas_vec.Vec2 = xmas_cam.project(cam, p3);
-  poly_x.clear();
-  poly_y.clear();
-  poly_x.push(q0.x);
-  poly_y.push(q0.y);
-  poly_x.push(q1.x);
-  poly_y.push(q1.y);
-  poly_x.push(q2.x);
-  poly_y.push(q2.y);
-  poly_x.push(q3.x);
-  poly_y.push(q3.y);
+  const poly_x: f64[] = [q0.x, q1.x, q2.x, q3.x];
+  const poly_y: f64[] = [q0.y, q1.y, q2.y, q3.y];
   fill(fill_col);
   polygon(poly_x, poly_y);
   if (edge_w > 0.0) {
@@ -58,21 +48,13 @@ function paint_tri(
   p1: xmas_vec.Vec3,
   p2: xmas_vec.Vec3,
   fill_col: string,
-  edge_col: string,
-  poly_x: f64[],
-  poly_y: f64[]
+  edge_col: string
 ): void {
   const q0: xmas_vec.Vec2 = xmas_cam.project(cam, p0);
   const q1: xmas_vec.Vec2 = xmas_cam.project(cam, p1);
   const q2: xmas_vec.Vec2 = xmas_cam.project(cam, p2);
-  poly_x.clear();
-  poly_y.clear();
-  poly_x.push(q0.x);
-  poly_y.push(q0.y);
-  poly_x.push(q1.x);
-  poly_y.push(q1.y);
-  poly_x.push(q2.x);
-  poly_y.push(q2.y);
+  const poly_x: f64[] = [q0.x, q1.x, q2.x];
+  const poly_y: f64[] = [q0.y, q1.y, q2.y];
   fill(fill_col);
   polygon(poly_x, poly_y);
   if (edge_col != "") {
@@ -107,9 +89,7 @@ function paint_box(
   color: xmas_vec.Rgb,
   ribbon: string,
   edge_col: string,
-  edge_w: f64,
-  poly_x: f64[],
-  poly_y: f64[]
+  edge_w: f64
 ): void {
   const c: f64 = cos(heading);
   const s: f64 = sin(heading);
@@ -141,7 +121,7 @@ function paint_box(
 
   // +Y top face
   if (xmas_vec.dot(uy, to_eye) > hy) {
-    paint_quad(cam, p010, p110, p111, p011, xmas_vec.lit_color(color, uy, light_dir), edge_col, edge_w, poly_x, poly_y);
+    paint_quad(cam, p010, p110, p111, p011, xmas_vec.lit_color(color, uy, light_dir), edge_col, edge_w);
     if (ribbon != "") {
       paint_quad(
         cam,
@@ -149,7 +129,7 @@ function paint_box(
         _box_corner(center, ux, uz, rw, top_y, -hz),
         _box_corner(center, ux, uz, rw, top_y, hz),
         _box_corner(center, ux, uz, -rw, top_y, hz),
-        ribbon, "", 0.0, poly_x, poly_y
+        ribbon, "", 0.0
       );
       paint_quad(
         cam,
@@ -157,13 +137,13 @@ function paint_box(
         _box_corner(center, ux, uz, hx, top_y, -rw),
         _box_corner(center, ux, uz, hx, top_y, rw),
         _box_corner(center, ux, uz, -hx, top_y, rw),
-        ribbon, "", 0.0, poly_x, poly_y
+        ribbon, "", 0.0
       );
     }
   }
   // +X face
   if (xmas_vec.dot(ux, to_eye) > hx) {
-    paint_quad(cam, p100, p101, p111, p110, xmas_vec.lit_color(color, ux, light_dir), edge_col, edge_w, poly_x, poly_y);
+    paint_quad(cam, p100, p101, p111, p110, xmas_vec.lit_color(color, ux, light_dir), edge_col, edge_w);
     if (ribbon != "") {
       paint_quad(
         cam,
@@ -171,13 +151,13 @@ function paint_box(
         _box_corner(center, ux, uz, sx_pos, -hy, rw),
         _box_corner(center, ux, uz, sx_pos, hy, rw),
         _box_corner(center, ux, uz, sx_pos, hy, -rw),
-        ribbon, "", 0.0, poly_x, poly_y
+        ribbon, "", 0.0
       );
     }
   }
   // -X face
   if (xmas_vec.dot(nx, to_eye) > hx) {
-    paint_quad(cam, p001, p000, p010, p011, xmas_vec.lit_color(color, nx, light_dir), edge_col, edge_w, poly_x, poly_y);
+    paint_quad(cam, p001, p000, p010, p011, xmas_vec.lit_color(color, nx, light_dir), edge_col, edge_w);
     if (ribbon != "") {
       paint_quad(
         cam,
@@ -185,13 +165,13 @@ function paint_box(
         _box_corner(center, ux, uz, sx_neg, -hy, -rw),
         _box_corner(center, ux, uz, sx_neg, hy, -rw),
         _box_corner(center, ux, uz, sx_neg, hy, rw),
-        ribbon, "", 0.0, poly_x, poly_y
+        ribbon, "", 0.0
       );
     }
   }
   // +Z face
   if (xmas_vec.dot(uz, to_eye) > hz) {
-    paint_quad(cam, p001, p101, p111, p011, xmas_vec.lit_color(color, uz, light_dir), edge_col, edge_w, poly_x, poly_y);
+    paint_quad(cam, p001, p101, p111, p011, xmas_vec.lit_color(color, uz, light_dir), edge_col, edge_w);
     if (ribbon != "") {
       paint_quad(
         cam,
@@ -199,13 +179,13 @@ function paint_box(
         _box_corner(center, ux, uz, rw, -hy, sz_pos),
         _box_corner(center, ux, uz, rw, hy, sz_pos),
         _box_corner(center, ux, uz, -rw, hy, sz_pos),
-        ribbon, "", 0.0, poly_x, poly_y
+        ribbon, "", 0.0
       );
     }
   }
   // -Z face
   if (xmas_vec.dot(nz, to_eye) > hz) {
-    paint_quad(cam, p100, p000, p010, p110, xmas_vec.lit_color(color, nz, light_dir), edge_col, edge_w, poly_x, poly_y);
+    paint_quad(cam, p100, p000, p010, p110, xmas_vec.lit_color(color, nz, light_dir), edge_col, edge_w);
     if (ribbon != "") {
       paint_quad(
         cam,
@@ -213,7 +193,7 @@ function paint_box(
         _box_corner(center, ux, uz, -rw, -hy, sz_neg),
         _box_corner(center, ux, uz, -rw, hy, sz_neg),
         _box_corner(center, ux, uz, rw, hy, sz_neg),
-        ribbon, "", 0.0, poly_x, poly_y
+        ribbon, "", 0.0
       );
     }
   }
@@ -247,15 +227,13 @@ function paint_shadow_disc(
   rx: f64,
   rz: f64,
   heading: f64,
-  color: string,
-  poly_x: f64[],
-  poly_y: f64[]
+  color: string
 ): void {
   const c: f64 = cos(heading);
   const s: f64 = sin(heading);
   const step: f64 = 2.0 * PI / to_f64(_RING_STEPS);
-  poly_x.clear();
-  poly_y.clear();
+  const poly_x: f64[] = [];
+  const poly_y: f64[] = [];
   for (const i of range(0, _RING_STEPS)) {
     const a: f64 = to_f64(i) * step;
     const lx: f64 = rx * cos(a);
@@ -283,13 +261,13 @@ function add_circle_rim(pts: xmas_vec.Vec2[], cx: f64, cy: f64, r: f64): void {
 
 function paint_convex_blob(
   pts: xmas_vec.Vec2[],
-  hull: xmas_vec.Vec2[],
   fill_col: string,
   edge_col: string,
-  lw: f64,
-  poly_x: f64[],
-  poly_y: f64[]
+  lw: f64
 ): void {
+  const hull: xmas_vec.Vec2[] = [];
+  const poly_x: f64[] = [];
+  const poly_y: f64[] = [];
   if (pts.length < _MIN_HULL_PTS) {
     return;
   }
@@ -309,7 +287,6 @@ function paint_convex_blob(
     pts[j] = key;
   }
   // Andrew's monotone chain convex hull
-  hull.clear();
   for (const i of range(0, pts.length)) {
     const p: xmas_vec.Vec2 = pts[i];
     while (hull.length >= 2) {
@@ -341,8 +318,6 @@ function paint_convex_blob(
   if (hull.length < _MIN_HULL_PTS) {
     return;
   }
-  poly_x.clear();
-  poly_y.clear();
   for (const i of range(0, hull.length)) {
     poly_x.push(hull[i].x);
     poly_y.push(hull[i].y);
@@ -362,19 +337,17 @@ function paint_star(
   cam: xmas_cam.Camera,
   center: xmas_vec.Vec3,
   outer_r: f64,
-  pulse: f64,
-  poly_x: f64[],
-  poly_y: f64[]
+  pulse: f64
 ): void {
   const c2: xmas_vec.Vec2 = xmas_cam.project(cam, center);
   const r_px: f64 = xmas_cam.px_size(cam, center, outer_r);
   const inner_px: f64 = r_px * _STAR_INNER;
+  const poly_x: f64[] = [];
+  const poly_y: f64[] = [];
 
   fill("rgba(253,224,71,0.26)");
   circle(c2.x, c2.y, r_px * (_STAR_HALO + pulse));
 
-  poly_x.clear();
-  poly_y.clear();
   for (const i of range(0, _STAR_VERTS)) {
     const angle: f64 = -PI * _HALF + to_f64(i) * (PI / _STAR_POINTS);
     const rad: f64 = (i % 2 == 0) ? r_px : inner_px;

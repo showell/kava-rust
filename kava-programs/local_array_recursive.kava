@@ -1,0 +1,8 @@
+function bad_rec(n: i64): i64 {
+  const scratch: i64[] = [n];
+  if (n <= 0) {
+    return scratch[0];
+  }
+  return scratch[0] + bad_rec(n - 1);
+}
+print_line(bad_rec(3));

@@ -3,28 +3,8 @@ program kava_program;
 uses kava_runtime;
 
 function f0(a0: Int64): Int64; forward;
-function f1(a0: Int64): Int64; forward;
 
 function f0(a0: Int64): Int64;
-var
-  t0: Int64;
-  t1: Int64;
-  t2: Int64;
-  t3: Int64;
-begin
-  Enter_call(1000, 'kava: call stack too deep'#10, 1);
-  t0 := Int64($0000000000000007);
-  Push(a0, 8, t0, 'kava: out of memory'#10, 1);
-  t1 := Int64($0000000000000000);
-  t2 := Int64($0000000000000063);
-  Assign_index(a0, t1, t2, 'kava: index out of bounds'#10, 1);
-  t3 := Int64($0000000000000001);
-  Leave_call;
-  Result := t3;
-  Exit;
-end;
-
-function f1(a0: Int64): Int64;
 var
   l0: Int64;
   l1: Int64;
@@ -63,7 +43,6 @@ begin
     t6 := l0;
     t7 := Int64($0000000000000000);
     if Equal_integer(t6, t7) then begin
-      t8 := a0;
       t17 := Int64($0000000000000007);
       Push(a0, 8, t17, 'kava: out of memory'#10, 1);
       t18 := Int64($0000000000000000);
@@ -99,6 +78,6 @@ begin
   t0 := Int64($0000000000000005);
   Make_array(0, 8, [t0], 'kava: out of memory'#10, 1);
   t1 := Int64($0000000000000000);
-  t2 := f1(t1);
+  t2 := f0(t1);
   Print_signed_newline(t2);
 end.

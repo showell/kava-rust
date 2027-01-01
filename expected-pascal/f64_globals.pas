@@ -2,8 +2,6 @@ program kava_program;
 {$mode objfpc}{$H+}{$Q-}{$R-}
 uses kava_runtime;
 
-var
-  g0: Int64;
 procedure f0(); forward;
 
 procedure f0();
@@ -28,7 +26,5 @@ var
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
-  t0 := Int64($3FE0000000000000);
-  g0 := t0;
   f0();
 end.

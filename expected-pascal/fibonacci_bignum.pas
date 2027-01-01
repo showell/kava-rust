@@ -2,15 +2,9 @@ program kava_program;
 {$mode objfpc}{$H+}{$Q-}{$R-}
 uses kava_runtime;
 
-var
-  g0: Int64;
-  g1: Int64;
-  g2: Int64;
-  g3: Int64;
 procedure f0(a0: Int64; a1: Int64); forward;
 procedure f1(a0: Int64; a1: Int64; l0: Int64); forward;
-procedure f2(l0: Int64); forward;
-procedure f3(a0: Int64); forward;
+procedure f2(a0: Int64); forward;
 
 procedure f0(a0: Int64; a1: Int64);
 var
@@ -332,8 +326,6 @@ begin
     t3 := Add_i64(t1, t2, 'kava: i64 overflow'#10, 1);
     t4 := l0;
     if not (Less_signed(t3, t4)) then Break;
-    t5 := a0;
-    t6 := a1;
     t16 := Int64($0000000000000000);
     l2 := t16;
     t17 := Int64($0000000000000000);
@@ -429,8 +421,6 @@ begin
       Push(a0, 4, t65, 'kava: out of memory'#10, 1);
     end else begin
     end;
-    t7 := a1;
-    t8 := a0;
     t66 := Int64($0000000000000000);
     l9 := t66;
     t67 := Int64($0000000000000000);
@@ -542,42 +532,7 @@ begin
   Leave_call;
 end;
 
-procedure f2(l0: Int64);
-var
-  l1: Int64;
-  t0: Int64;
-  t1: Int64;
-  t2: Int64;
-  t3: Int64;
-  t4: Int64;
-  t5: Int64;
-  t6: Int64;
-  t7: Int64;
-  t8: Int64;
-begin
-  Enter_call(1000, 'kava: call stack too deep'#10, 1);
-  t0 := Int64($00000000000F4240);
-  l1 := t0;
-  while True do begin
-    t1 := l1;
-    t2 := Int64($0000000000000001);
-    if not (Greater_unsigned(t1, t2)) then Break;
-    t3 := l0;
-    t4 := l1;
-    if Less_unsigned(t3, t4) then begin
-      t5 := Int64($0000000000000000);
-      Print_unsigned(t5);
-    end else begin
-    end;
-    t6 := l1;
-    t7 := Int64($000000000000000A);
-    t8 := Divide_unsigned(t6, t7, 'kava: division by zero'#10, 1);
-    l1 := t8;
-  end;
-  Leave_call;
-end;
-
-procedure f3(a0: Int64);
+procedure f2(a0: Int64);
 var
   l0: Int64;
   l1: Int64;
@@ -720,14 +675,6 @@ var
 begin
   Size_array_table(4, 67108864);
   Size_f64_limbs(200);
-  t0 := Int64($0000000000989680);
-  g0 := t0;
-  t1 := Int64($00000000000F4240);
-  g1 := t1;
-  t2 := Int64($000000000000000A);
-  g2 := t2;
-  t3 := Int64($0000000000000000);
-  g3 := t3;
   t4 := Int64($0000000000000000);
   Make_array(0, 4, [t4], 'kava: out of memory'#10, 1);
   t5 := Int64($0000000000000001);
@@ -737,15 +684,15 @@ begin
   t8 := Int64($00000000000003E7);
   f1(t6, t7, t8);
   t9 := Int64($0000000000000000);
-  f3(t9);
+  f2(t9);
   t10 := Int64($0000000000000000);
   t11 := Int64($000000000000002A);
   t12 := Int64($0000000000000005);
   Make_array(2, 4, [t10, t11, t12], 'kava: out of memory'#10, 1);
   t13 := Int64($0000000000000002);
-  f3(t13);
+  f2(t13);
   t14 := Int64($0000000000000007);
   Make_array(3, 4, [t14], 'kava: out of memory'#10, 1);
   t15 := Int64($0000000000000003);
-  f3(t15);
+  f2(t15);
 end.

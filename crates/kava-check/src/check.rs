@@ -8,13 +8,163 @@ use crate::env::{
     VarInfo,
 };
 use crate::ir::{
-    ArrayGlobalId, ArrayParamId, ArrayRef, CheckedProgram, EnumDef, EnumId, EnumVariant, FuncDef,
-    FuncId, GlobalId, LocalId, ParamSlot, RecordDef, RecordField, RecordId, Stmt, ValueType, Var,
+    ArgExpr, ArrayExpr, ArrayGlobalId, ArrayParamId, ArrayRef, BoolExpr, CheckedProgram, EnumDef,
+    EnumId, EnumVariant, FuncDef, FuncId, GlobalId, LocalId, ParamSlot, RecordDef, RecordField,
+    RecordId, ScalarExpr, Stmt, ValueType, Var,
 };
 use crate::refusal::Refusal;
 use crate::stmt::{always_returns, CheckCtx, LetTracker};
 
 const MAX_AGGREGATE_LEAVES: usize = 64;
+
+fn array_expr_calls_func(target: FuncId, expr: &ArrayExpr) -> bool {
+    match expr {
+        ArrayExpr::Ref(_) => false,
+        ArrayExpr::If {
+            cond,
+            then_arr,
+            else_arr,
+        } => {
+            bool_expr_calls_func(target, cond)
+                || array_expr_calls_func(target, then_arr)
+                || array_expr_calls_func(target, else_arr)
+        }
+    }
+}
+
+fn arg_expr_calls_func(target: FuncId, arg: &ArgExpr) -> bool {
+    match arg {
+        ArgExpr::Scalar(e) => scalar_expr_calls_func(target, e),
+        ArgExpr::Array(a) => array_expr_calls_func(target, a),
+    }
+}
+
+fn bool_expr_calls_func(target: FuncId, cond: &BoolExpr) -> bool {
+    match cond {
+        BoolExpr::Compare { left, right, .. } => {
+            scalar_expr_calls_func(target, left) || scalar_expr_calls_func(target, right)
+        }
+        BoolExpr::Not(inner) => bool_expr_calls_func(target, inner),
+        BoolExpr::And(l, r) | BoolExpr::Or(l, r) => {
+            bool_expr_calls_func(target, l) || bool_expr_calls_func(target, r)
+        }
+    }
+}
+
+fn scalar_expr_calls_func(target: FuncId, expr: &ScalarExpr) -> bool {
+    match expr {
+        ScalarExpr::Literal { .. } | ScalarExpr::StringLiteral(_) | ScalarExpr::Var { .. }
+        | ScalarExpr::ArrayLen { .. } => false,
+        ScalarExpr::EnumVariant { payload, .. } => {
+            payload.iter().any(|e| scalar_expr_calls_func(target, e))
+        }
+        ScalarExpr::Binary { left, right, .. }
+        | ScalarExpr::F64Binary { left, right, .. }
+        | ScalarExpr::StringConcat { left, right } => {
+            scalar_expr_calls_func(target, left) || scalar_expr_calls_func(target, right)
+        }
+        ScalarExpr::F64Negate(e)
+        | ScalarExpr::Sqrt(e)
+        | ScalarExpr::ToF64 { value: e, .. }
+        | ScalarExpr::RoundToI64 { value: e, .. }
+        | ScalarExpr::Widen { value: e, .. }
+        | ScalarExpr::ArrayGet { index: e, .. }
+        | ScalarExpr::StringLen(e)
+        | ScalarExpr::ToString { value: e, .. }
+        | ScalarExpr::FieldGet { base: e, .. } => scalar_expr_calls_func(target, e),
+        ScalarExpr::If {
+            cond,
+            then_expr,
+            else_expr,
+            ..
+        } => {
+            bool_expr_calls_func(target, cond)
+                || scalar_expr_calls_func(target, then_expr)
+                || scalar_expr_calls_func(target, else_expr)
+        }
+        ScalarExpr::Call { func, args, .. } => {
+            *func == target || args.iter().any(|a| arg_expr_calls_func(target, a))
+        }
+        ScalarExpr::RecordLit { fields, .. } => {
+            fields.iter().any(|(_, e)| scalar_expr_calls_func(target, e))
+        }
+        ScalarExpr::RecordUpdate { base, updates, .. } => {
+            scalar_expr_calls_func(target, base)
+                || updates
+                    .iter()
+                    .any(|(_, e)| scalar_expr_calls_func(target, e))
+        }
+    }
+}
+
+fn stmts_call_func(target: FuncId, stmts: &[Stmt]) -> bool {
+    stmts.iter().any(|stmt| match stmt {
+        Stmt::Bind(_, e)
+        | Stmt::Assign(_, e)
+        | Stmt::ArrayPush { value: e, .. }
+        | Stmt::Print { value: e, .. }
+        | Stmt::Background { color: e }
+        | Stmt::Fill { color: e }
+        | Stmt::Frame { ms: e } => scalar_expr_calls_func(target, e),
+        Stmt::InitArray { elements, .. } => {
+            elements.iter().any(|e| scalar_expr_calls_func(target, e))
+        }
+        Stmt::ArraySet { index, value, .. } => {
+            scalar_expr_calls_func(target, index) || scalar_expr_calls_func(target, value)
+        }
+        Stmt::ArrayPop { .. }
+        | Stmt::ArrayClear { .. }
+        | Stmt::Break
+        | Stmt::Continue
+        | Stmt::Polygon { .. } => false,
+        Stmt::While { cond, body } => {
+            bool_expr_calls_func(target, cond) || stmts_call_func(target, body)
+        }
+        Stmt::ForRange { lo, hi, body, .. } => {
+            scalar_expr_calls_func(target, lo)
+                || scalar_expr_calls_func(target, hi)
+                || stmts_call_func(target, body)
+        }
+        Stmt::If {
+            cond,
+            then_body,
+            else_body,
+        } => {
+            bool_expr_calls_func(target, cond)
+                || stmts_call_func(target, then_body)
+                || stmts_call_func(target, else_body)
+        }
+        Stmt::Match {
+            scrutinee, arms, ..
+        } => {
+            scalar_expr_calls_func(target, scrutinee)
+                || arms.iter().any(|a| stmts_call_func(target, &a.body))
+        }
+        Stmt::Expect { left, right, .. } => {
+            scalar_expr_calls_func(target, left) || scalar_expr_calls_func(target, right)
+        }
+        Stmt::Return(expr) => expr
+            .as_ref()
+            .is_some_and(|e| scalar_expr_calls_func(target, e)),
+        Stmt::CallVoid { func, args } => {
+            *func == target || args.iter().any(|a| arg_expr_calls_func(target, a))
+        }
+        Stmt::Line { x1, y1, x2, y2 } => {
+            scalar_expr_calls_func(target, x1)
+                || scalar_expr_calls_func(target, y1)
+                || scalar_expr_calls_func(target, x2)
+                || scalar_expr_calls_func(target, y2)
+        }
+        Stmt::Stroke { color, width } => {
+            scalar_expr_calls_func(target, color) || scalar_expr_calls_func(target, width)
+        }
+        Stmt::Circle { cx, cy, r } => {
+            scalar_expr_calls_func(target, cx)
+                || scalar_expr_calls_func(target, cy)
+                || scalar_expr_calls_func(target, r)
+        }
+    })
+}
 
 fn value_scalar_counts(
     ty: ValueType,
@@ -298,6 +448,8 @@ pub(crate) fn check_unit(
                     in_func: None,
                     in_loop: false,
                     at_top_level: true,
+                    at_func_root: false,
+                    func_local_arrays: None,
                     allow_lib_public: is_lib,
                     tracker: &mut global_tracker,
                 };
@@ -403,6 +555,8 @@ pub(crate) fn check_unit(
                     }
                 }
                 let mut func_tracker = LetTracker::new();
+                let mut func_local_arrays: Vec<(ArrayGlobalId, ValueType, kava_lex::Position)> =
+                    Vec::new();
                 let mut ctx = CheckCtx {
                     funcs: &func_names,
                     enums: &enum_names,
@@ -420,6 +574,8 @@ pub(crate) fn check_unit(
                     in_func: Some(ret_ty),
                     in_loop: false,
                     at_top_level: false,
+                    at_func_root: true,
+                    func_local_arrays: Some(&mut func_local_arrays),
                     allow_lib_public: is_lib,
                     tracker: &mut func_tracker,
                 };
@@ -430,11 +586,21 @@ pub(crate) fn check_unit(
                         at: f.end_at,
                     });
                 }
+                if !func_local_arrays.is_empty() && stmts_call_func(id, &body) {
+                    return Err(Refusal::LocalArrayInRecursiveFunc {
+                        name: f.name.clone(),
+                        at: func_local_arrays[0].2,
+                    });
+                }
                 func_tracker.verify()?;
                 tables.checked_funcs.push(FuncDef {
                     params: param_slots,
                     local_types: locals.iter().map(|(_, &ty)| ty).collect(),
                     array_param_types: array_params_map.iter().map(|(_, &ty)| ty).collect(),
+                    local_arrays: func_local_arrays
+                        .into_iter()
+                        .map(|(aid, ty, _)| (aid, ty))
+                        .collect(),
                     ret_ty,
                     body,
                 });

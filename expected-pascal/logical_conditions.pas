@@ -12,9 +12,6 @@ var
   g6: Int64;
   g7: Int64;
   g8: Int64;
-  g9: Int64;
-  g10: Int64;
-  g11: Int64;
 procedure f0(l0: Int64); forward;
 function f1(l0: Int64): Int64; forward;
 function f2(a0: Int64; l0: Int64): Int64; forward;
@@ -298,21 +295,18 @@ begin
   Size_array_table(2, 67108864);
   Size_f64_limbs(200);
   Make_array(0, 8, [], 'kava: out of memory'#10, 1);
-  t0 := Int64($0000000000000001);
-  g0 := t0;
-  t1 := Int64($0000000000000002);
-  g1 := t1;
-  t2 := Int64($0000000000000003);
-  g2 := t2;
+  t3 := Int64($0000000000000001);
   t4 := Int64($0000000000000001);
-  if Equal_integer(t0, t4) then begin
+  if Equal_integer(t3, t4) then begin
     t5 := Int64($0000000000000001);
     t15 := t5;
   end else begin
+    t6 := Int64($0000000000000002);
     t7 := Int64($0000000000000000);
-    if Equal_integer(t1, t7) then begin
+    if Equal_integer(t6, t7) then begin
+      t8 := Int64($0000000000000003);
       t9 := Int64($0000000000000000);
-      if Equal_integer(t2, t9) then begin
+      if Equal_integer(t8, t9) then begin
         t10 := Int64($0000000000000001);
         t12 := t10;
       end else begin
@@ -332,10 +326,10 @@ begin
     f0(t17);
   end else begin
   end;
-  t18 := g0;
+  t18 := Int64($0000000000000001);
   t19 := Int64($0000000000000002);
   if Not_equal_integer(t18, t19) then begin
-    t20 := g1;
+    t20 := Int64($0000000000000002);
     t21 := Int64($0000000000000002);
     if Equal_integer(t20, t21) then begin
       t22 := Int64($0000000000000001);
@@ -355,13 +349,13 @@ begin
     f0(t28);
   end else begin
   end;
-  t29 := g0;
+  t29 := Int64($0000000000000001);
   t30 := Int64($0000000000000002);
   if Equal_integer(t29, t30) then begin
     t31 := Int64($0000000000000001);
     t37 := t31;
   end else begin
-    t32 := g1;
+    t32 := Int64($0000000000000002);
     t33 := Int64($0000000000000003);
     if Equal_integer(t32, t33) then begin
       t34 := Int64($0000000000000001);
@@ -379,9 +373,9 @@ begin
   end else begin
   end;
   t40 := Int64($0000000000000000);
-  g3 := t40;
+  g0 := t40;
   t41 := Int64($000000000000000A);
-  g4 := t41;
+  g1 := t41;
   t43 := Int64($0000000000000000);
   if Not_equal_integer(t40, t43) then begin
     t46 := Divide_signed(t41, t40, Int64($8000000000000000), 'kava: i64 overflow'#10, 1, 'kava: division by zero'#10, 1);
@@ -406,14 +400,14 @@ begin
     t55 := Int64($00000000000000C9);
     f0(t55);
   end;
-  t56 := g3;
+  t56 := g0;
   t57 := Int64($0000000000000000);
   if Equal_integer(t56, t57) then begin
     t58 := Int64($0000000000000001);
     t66 := t58;
   end else begin
-    t59 := g4;
-    t60 := g3;
+    t59 := g1;
+    t60 := g0;
     t61 := Divide_signed(t59, t60, Int64($8000000000000000), 'kava: i64 overflow'#10, 1, 'kava: division by zero'#10, 1);
     t62 := Int64($0000000000000001);
     if Greater_signed(t61, t62) then begin
@@ -431,11 +425,11 @@ begin
     f0(t68);
   end else begin
   end;
-  t69 := g3;
+  t69 := g0;
   t70 := Int64($0000000000000000);
   if Not_equal_integer(t69, t70) then begin
-    t71 := g4;
-    t72 := g3;
+    t71 := g1;
+    t72 := g0;
     t73 := Divide_signed(t71, t72, Int64($8000000000000000), 'kava: i64 overflow'#10, 1, 'kava: division by zero'#10, 1);
     t74 := Int64($0000000000000001);
     if Greater_signed(t73, t74) then begin
@@ -458,16 +452,16 @@ begin
     t82 := Int64($00000000000000CB);
     t83 := t82;
   end;
-  g5 := t83;
+  g2 := t83;
   Print_signed_newline(t83);
-  t85 := g3;
+  t85 := g0;
   t86 := Int64($0000000000000000);
   if Equal_integer(t85, t86) then begin
     t87 := Int64($0000000000000001);
     t95 := t87;
   end else begin
-    t88 := g4;
-    t89 := g3;
+    t88 := g1;
+    t89 := g0;
     t90 := Divide_signed(t88, t89, Int64($8000000000000000), 'kava: i64 overflow'#10, 1, 'kava: division by zero'#10, 1);
     t91 := Int64($0000000000000001);
     if Greater_signed(t90, t91) then begin
@@ -487,11 +481,11 @@ begin
     t98 := Int64($00000000000003E7);
     t99 := t98;
   end;
-  g6 := t99;
+  g3 := t99;
   Print_signed_newline(t99);
   t101 := Int64($0000000000000001);
-  g7 := t101;
-  t102 := g3;
+  g4 := t101;
+  t102 := g0;
   t103 := Int64($0000000000000001);
   if Equal_integer(t102, t103) then begin
     t105 := f1(t101);
@@ -514,13 +508,13 @@ begin
     f0(t113);
   end else begin
   end;
-  t114 := g7;
+  t114 := g4;
   t115 := Int64($0000000000000001);
   if Equal_integer(t114, t115) then begin
     t116 := Int64($0000000000000001);
     t123 := t116;
   end else begin
-    t117 := g1;
+    t117 := Int64($0000000000000002);
     t118 := f1(t117);
     t119 := Int64($0000000000000002);
     if Equal_integer(t118, t119) then begin
@@ -538,10 +532,10 @@ begin
     f0(t125);
   end else begin
   end;
-  t126 := g7;
+  t126 := g4;
   t127 := Int64($0000000000000001);
   if Equal_integer(t126, t127) then begin
-    t128 := g2;
+    t128 := Int64($0000000000000003);
     t129 := f1(t128);
     t130 := Int64($0000000000000003);
     if Equal_integer(t129, t130) then begin
@@ -562,13 +556,13 @@ begin
     f0(t137);
   end else begin
   end;
-  t138 := g3;
+  t138 := g0;
   t139 := Int64($0000000000000001);
   if Equal_integer(t138, t139) then begin
     t140 := Int64($0000000000000001);
     t147 := t140;
   end else begin
-    t141 := g4;
+    t141 := g1;
     t142 := f1(t141);
     t143 := Int64($000000000000000A);
     if Equal_integer(t142, t143) then begin
@@ -602,20 +596,20 @@ begin
   t160 := Int64($000000000000002A);
   Make_array(1, 8, [t155, t156, t157, t158, t159, t160], 'kava: out of memory'#10, 1);
   t161 := Int64($0000000000000010);
-  g8 := t161;
+  g5 := t161;
   t162 := Int64($000000000000005A);
-  g9 := t162;
+  g6 := t162;
   t163 := Int64($0000000000000001);
   t165 := f2(t163, t161);
   Print_signed_newline(t165);
   t166 := Int64($0000000000000001);
-  t167 := g9;
+  t167 := g6;
   t168 := f2(t166, t167);
   Print_signed_newline(t168);
   t169 := Int64($0000000000000000);
-  g10 := t169;
+  g7 := t169;
   t172 := Divide_f64(t169, t169);
-  g11 := t172;
+  g8 := t172;
   t174 := Int64($3FF0000000000000);
   if Less_f64(t172, t174) then begin
     t175 := Int64($0000000000000001);
@@ -630,8 +624,8 @@ begin
     f0(t179);
   end else begin
   end;
-  t180 := g11;
-  t181 := g11;
+  t180 := g8;
+  t181 := g8;
   if Equal_f64(t180, t181) then begin
     t182 := Int64($0000000000000001);
     t184 := t182;
@@ -645,8 +639,8 @@ begin
     f0(t186);
   end else begin
   end;
-  t187 := g11;
-  t188 := g11;
+  t187 := g8;
+  t188 := g8;
   if Not_equal_f64(t187, t188) then begin
     t189 := Int64($0000000000000001);
     t191 := t189;

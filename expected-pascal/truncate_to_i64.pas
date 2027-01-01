@@ -3,14 +3,6 @@ program kava_program;
 uses kava_runtime;
 
 var
-  g0: Int64;
-  g1: Int64;
-  g2: Int64;
-  g3: Int64;
-  g4: Int64;
-  g5: Int64;
-  g6: Int64;
-var
   t0: Int64;
   t1: Int64;
   t2: Int64;
@@ -35,20 +27,6 @@ var
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
-  t0 := Int64($400599999999999A);
-  g0 := t0;
-  t1 := Int64($C00599999999999A);
-  g1 := t1;
-  t2 := Int64($3FE0000000000000);
-  g2 := t2;
-  t3 := Int64($BFE0000000000000);
-  g3 := t3;
-  t4 := Int64($8000000000000000);
-  g4 := t4;
-  t5 := Int64($43DFFFFFFFFFFFFF);
-  g5 := t5;
-  t6 := Int64($C3E0000000000000);
-  g6 := t6;
   t7 := Int64($400599999999999A);
   t8 := Truncate_to_i64(t7, 'kava: no i64 for nan, an infinity or a value past i64'#10, 1);
   Print_signed_newline(t8);

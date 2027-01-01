@@ -4,7 +4,6 @@ uses kava_runtime;
 
 var
   g0: Int64;
-  g1: Int64;
 var
   t0: Int64;
   t1: Int64;
@@ -15,12 +14,10 @@ var
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
-  t0 := Int64($0000000000000000);
-  g0 := t0;
   t1 := Int64($0000000000000000);
   t2 := Int64($0000000000000001);
   t3 := Int64($FFFFFFFFFFFFFFFF);
-  g1 := t3;
+  g0 := t3;
   t5 := Int64($0000000000000000);
   if not (Greater_signed(t3, t5)) then begin
     Diagnostic_text('kava: expect failed (line 3, column 1): got ');

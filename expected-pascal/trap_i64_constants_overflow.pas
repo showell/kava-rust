@@ -3,8 +3,6 @@ program kava_program;
 uses kava_runtime;
 
 var
-  g0: Int64;
-var
   t0: Int64;
   t1: Int64;
   t2: Int64;
@@ -12,8 +10,6 @@ var
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
-  t0 := Int64($7FFFFFFFFFFFFFFF);
-  g0 := t0;
   t1 := Int64($7FFFFFFFFFFFFFFF);
   t2 := Int64($0000000000000001);
   t3 := Add_i64(t1, t2, 'kava: i64 overflow'#10, 1);

@@ -5,8 +5,6 @@ uses kava_runtime;
 var
   g0: Int64;
   g1: Int64;
-  g2: Int64;
-  g3: Int64;
 var
   t0: Int64;
   t1: Int64;
@@ -27,20 +25,16 @@ var
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
-  t0 := Int64($7FFFFFFFFFFFFFFF);
-  g0 := t0;
   t1 := Int64($0000000000000000);
   t2 := Int64($7FFFFFFFFFFFFFFF);
   t3 := Int64($8000000000000001);
   t4 := Int64($0000000000000001);
   t5 := Int64($8000000000000000);
-  g1 := t5;
-  t6 := Int64($0000000000000000);
-  g2 := t6;
+  g0 := t5;
   t7 := Int64($0000000000000000);
   t8 := Int64($0000000000000001);
   t9 := Int64($FFFFFFFFFFFFFFFF);
-  g3 := t9;
+  g1 := t9;
   t12 := Remainder_signed(t5, t9, 'kava: division by zero'#10, 1);
   Print_signed_newline(t12);
   t15 := Divide_signed(t5, t9, Int64($8000000000000000), 'kava: i64 overflow'#10, 1, 'kava: division by zero'#10, 1);

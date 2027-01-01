@@ -7,8 +7,6 @@ var
   g1: Int64;
   g2: Int64;
   g3: Int64;
-  g4: Int64;
-  g5: Int64;
 var
   t0: Int64;
   t1: Int64;
@@ -35,40 +33,37 @@ var
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
-  t0 := Int64($0000000000000003);
-  g0 := t0;
   t1 := Int64($0000000000000000);
-  g1 := t1;
+  g0 := t1;
   t2 := Int64($0000000000000000);
-  g2 := t2;
-  t3 := Int64($0000000000000003);
-  g4 := t3;
+  g1 := t2;
   while True do begin
-    t4 := g2;
-    if not (Less_signed(t4, t3)) then Break;
+    t4 := g1;
+    t5 := Int64($0000000000000003);
+    if not (Less_signed(t4, t5)) then Break;
     t6 := Int64($0000000000000000);
-    g3 := t6;
-    t7 := g2;
-    g5 := t7;
+    g2 := t6;
+    t7 := g1;
+    g3 := t7;
     while True do begin
-      t8 := g3;
+      t8 := g2;
       if not (Less_signed(t8, t7)) then Break;
-      t10 := g2;
+      t10 := g1;
       t11 := Int64($0000000000000003);
       t12 := Multiply_i64(t10, t11, 'kava: i64 overflow'#10, 1);
-      t13 := g3;
+      t13 := g2;
       t14 := Add_i64(t12, t13, 'kava: i64 overflow'#10, 1);
-      g1 := t14;
-      t15 := g3;
+      g0 := t14;
+      t15 := g2;
       t16 := Int64($0000000000000001);
       t17 := Add_i64(t15, t16, 'kava: i64 overflow'#10, 1);
-      g3 := t17;
+      g2 := t17;
     end;
-    t18 := g2;
+    t18 := g1;
     t19 := Int64($0000000000000001);
     t20 := Add_i64(t18, t19, 'kava: i64 overflow'#10, 1);
-    g2 := t20;
+    g1 := t20;
   end;
-  t21 := g1;
+  t21 := g0;
   Print_signed_newline(t21);
 end.

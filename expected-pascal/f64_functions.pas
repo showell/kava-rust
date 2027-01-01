@@ -2,10 +2,6 @@ program kava_program;
 {$mode objfpc}{$H+}{$Q-}{$R-}
 uses kava_runtime;
 
-var
-  g0: Int64;
-  g1: Int64;
-  g2: Int64;
 function f0(l0: Int64; l1: Int64; l2: Int64): Int64; forward;
 function f1(l0: Int64; l1: Int64): Int64; forward;
 procedure f2(l0: Int64; l1: Int64); forward;
@@ -106,12 +102,6 @@ var
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
-  t0 := Int64($0000000000000003);
-  g0 := t0;
-  t1 := Int64($3FE0000000000000);
-  g1 := t1;
-  t2 := Int64($000000000000000A);
-  g2 := t2;
   t3 := Int64($0000000000000003);
   t4 := Int64($3FE0000000000000);
   t5 := Int64($000000000000000A);

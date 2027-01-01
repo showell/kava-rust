@@ -2,8 +2,6 @@ program kava_program;
 {$mode objfpc}{$H+}{$Q-}{$R-}
 uses kava_runtime;
 
-var
-  g0: Int64;
 function f0(a0: Int64): Int64; forward;
 
 function f0(a0: Int64): Int64;
@@ -40,10 +38,9 @@ begin
   t2 := Int64($0000000000000003);
   t3 := Int64($0000000000000004);
   Make_array(1, 8, [t2, t3], 'kava: out of memory'#10, 1);
-  t4 := Int64($0000000000000002);
-  g0 := t4;
+  t5 := Int64($0000000000000002);
   t6 := Int64($0000000000000001);
-  if Equal_integer(t4, t6) then begin
+  if Equal_integer(t5, t6) then begin
     t7 := Int64($0000000000000000);
     t9 := t7;
   end else begin

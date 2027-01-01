@@ -82,9 +82,7 @@ function _frac(v: f64): f64 {
 function paint_shell(
   cam: xmas_cam.Camera,
   light_dir: xmas_vec.Vec3,
-  phase: f64,
-  poly_x: f64[],
-  poly_y: f64[]
+  phase: f64
 ): void {
   background("#0f172a");
 
@@ -100,9 +98,7 @@ function paint_shell(
     xmas_vec.v3(-2.65, 0.0, 2.75),
     xmas_vec.lit_color(floor_rgb, xmas_vec.v3(0.0, 1.0, 0.0), light_dir),
     "#785336",
-    0.8,
-    poly_x,
-    poly_y
+    0.8
   );
 
   // Back wall & left wall
@@ -114,9 +110,7 @@ function paint_shell(
     xmas_vec.v3(-2.65, 2.88, 2.75),
     xmas_vec.lit_color(wall_rgb, xmas_vec.v3(0.0, 0.0, -1.0), light_dir),
     "#9a8a6e",
-    0.8,
-    poly_x,
-    poly_y
+    0.8
   );
   xmas_draw.paint_quad(
     cam,
@@ -126,9 +120,7 @@ function paint_shell(
     xmas_vec.v3(-2.65, 2.88, -1.45),
     xmas_vec.lit_color(wall_rgb, xmas_vec.v3(1.0, 0.0, 0.0), light_dir),
     "#9a8a6e",
-    0.8,
-    poly_x,
-    poly_y
+    0.8
   );
 
   // Cozy brick fireplace flush against the left wall
@@ -140,9 +132,7 @@ function paint_shell(
     xmas_vec.v3(-2.62, 1.32, -0.35),
     "#9a3412",
     "#5c220c",
-    1.2,
-    poly_x,
-    poly_y
+    1.2
   );
   // Mantel shelf
   xmas_draw.paint_quad(
@@ -153,9 +143,7 @@ function paint_shell(
     xmas_vec.v3(-2.60, 1.44, -0.45),
     "#6b3e26",
     "#3f2214",
-    1.2,
-    poly_x,
-    poly_y
+    1.2
   );
   // Firebox recess
   xmas_draw.paint_quad(
@@ -166,9 +154,7 @@ function paint_shell(
     xmas_vec.v3(-2.60, 0.78, -0.14),
     "#1e1410",
     "#451a03",
-    1.0,
-    poly_x,
-    poly_y
+    1.0
   );
   // Animated flickering flames inside firebox
   const sway: f64 = sin(phase * 2.0 * PI * _FLAME_FREQ) * _FLAME_AMP;
@@ -179,9 +165,7 @@ function paint_shell(
     xmas_vec.v3(-2.58, 0.09, 0.38),
     xmas_vec.v3(-2.58, _FLAME_TOP_Y + lift, _FLAME_CENTER_Z + sway),
     "#f97316",
-    "",
-    poly_x,
-    poly_y
+    ""
   );
   xmas_draw.paint_tri(
     cam,
@@ -189,9 +173,7 @@ function paint_shell(
     xmas_vec.v3(-2.57, 0.10, 0.31),
     xmas_vec.v3(-2.57, _FLAME_INNER_Y - lift * _HALF, _FLAME_CENTER_Z - sway * _HALF),
     "#facc15",
-    "",
-    poly_x,
-    poly_y
+    ""
   );
   // Two stockings with fluffy white cuffs hanging from the mantel
   xmas_draw.paint_quad(
@@ -202,9 +184,7 @@ function paint_shell(
     xmas_vec.v3(-2.58, 1.24, -0.26),
     "#dc2626",
     "#7f1d1d",
-    0.9,
-    poly_x,
-    poly_y
+    0.9
   );
   xmas_draw.paint_quad(
     cam,
@@ -214,9 +194,7 @@ function paint_shell(
     xmas_vec.v3(-2.57, 1.31, -0.28),
     "#f8fafc",
     "#cbd5e1",
-    0.8,
-    poly_x,
-    poly_y
+    0.8
   );
   xmas_draw.paint_quad(
     cam,
@@ -226,9 +204,7 @@ function paint_shell(
     xmas_vec.v3(-2.58, 1.24, 0.48),
     "#15803d",
     "#14532d",
-    0.9,
-    poly_x,
-    poly_y
+    0.9
   );
   xmas_draw.paint_quad(
     cam,
@@ -238,9 +214,7 @@ function paint_shell(
     xmas_vec.v3(-2.57, 1.31, 0.46),
     "#f8fafc",
     "#cbd5e1",
-    0.8,
-    poly_x,
-    poly_y
+    0.8
   );
 
   // Winter window looking out to a snowy night sky + moon
@@ -252,9 +226,7 @@ function paint_shell(
     xmas_vec.v3(0.05, 2.35, 2.73),
     "#172554",
     "#fffaf0",
-    3.4,
-    poly_x,
-    poly_y
+    3.4
   );
   // Snowbank outside window
   xmas_draw.paint_quad(
@@ -265,9 +237,7 @@ function paint_shell(
     xmas_vec.v3(0.08, 1.44, 2.72),
     "#e2e8f0",
     "",
-    0.0,
-    poly_x,
-    poly_y
+    0.0
   );
   // Glowing moon
   const moon_p: xmas_vec.Vec2 = xmas_cam.project(cam, xmas_vec.v3(1.28, 2.04, 2.72));
@@ -304,9 +274,7 @@ function paint_shell(
     xmas_vec.v3(-1.55, 0.008, 1.55),
     "#8b1e3f",
     "#d4af37",
-    2.0,
-    poly_x,
-    poly_y
+    2.0
   );
   xmas_draw.paint_quad(
     cam,
@@ -316,9 +284,7 @@ function paint_shell(
     xmas_vec.v3(-1.35, 0.011, 1.37),
     "#a4243b",
     "#f4d58d",
-    1.0,
-    poly_x,
-    poly_y
+    1.0
   );
 }
 
@@ -472,9 +438,7 @@ function append_props(cam: xmas_cam.Camera, phase: f64, items: RoomItem[]): void
 function draw_item(
   cam: xmas_cam.Camera,
   light_dir: xmas_vec.Vec3,
-  item: RoomItem,
-  poly_x: f64[],
-  poly_y: f64[]
+  item: RoomItem
 ): void {
   match (item.prim) {
     RoomPrim.LitBlock(b) => {
@@ -487,9 +451,7 @@ function draw_item(
         b.color,
         b.ribbon,
         "#1f2937",
-        0.9,
-        poly_x,
-        poly_y
+        0.9
       );
     }
     RoomPrim.TreeFacet(p0, p1, apex, normal, base_rgb) => {
@@ -499,9 +461,7 @@ function draw_item(
         p1,
         apex,
         xmas_vec.lit_color(base_rgb, normal, light_dir),
-        "#1b4332",
-        poly_x,
-        poly_y
+        "#1b4332"
       );
     }
     RoomPrim.Ornament(pos, radius, color, highlight) => {
@@ -513,7 +473,7 @@ function draw_item(
       circle(p.x - r_px * _SPEC_OFF, p.y - r_px * _SPEC_OFF, r_px * _SPEC_SCALE);
     }
     RoomPrim.TreeStar(pos, radius, pulse) => {
-      xmas_draw.paint_star(cam, pos, radius, pulse, poly_x, poly_y);
+      xmas_draw.paint_star(cam, pos, radius, pulse);
     }
   }
 }

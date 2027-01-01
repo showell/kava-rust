@@ -6,10 +6,6 @@ var
   g0: Int64;
   g1: Int64;
   g2: Int64;
-  g3: Int64;
-  g4: Int64;
-  g5: Int64;
-  g6: Int64;
 var
   t0: Int64;
   t1: Int64;
@@ -57,14 +53,6 @@ begin
   t1 := Int64($0000000000000000);
   t2 := Divide_f64(t0, t1);
   g0 := t2;
-  t3 := Int64($3FF0000000000000);
-  g1 := t3;
-  t4 := Int64($4000000000000000);
-  g2 := t4;
-  t5 := Int64($0000000000000001);
-  g3 := t5;
-  t6 := Int64($0000000000000000);
-  g4 := t6;
   t8 := Int64($3FF0000000000000);
   if Less_f64(t2, t8) then begin
     t9 := Int64($0000000000000001);
@@ -86,7 +74,7 @@ begin
     t17 := Int64($4000000000000000);
     t18 := t17;
   end;
-  g5 := t18;
+  g1 := t18;
   Print_f64_newline(t18);
   t21 := Int64($3FF0000000000000);
   if Greater_equal_f64(t2, t21) then begin
@@ -114,7 +102,7 @@ begin
     t33 := Int64($0000000000000000);
     t34 := t33;
   end;
-  g6 := t34;
+  g2 := t34;
   Print_signed_newline(t34);
   if not (Not_equal_f64(t2, t2)) then begin
     Diagnostic_text('kava: expect failed (line 22, column 1): got ');

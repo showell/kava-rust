@@ -1,0 +1,41 @@
+record Pt {
+  x: i64,
+  y: i64,
+}
+
+function append_double(out: Pt[], p: Pt): void {
+  out.push(Pt { x: p.x * 2, y: p.y * 2 });
+}
+
+function sum_with_locals(n: i64): i64 {
+  const pts: Pt[] = [Pt { x: 1, y: 2 }];
+  if (n <= 0) {
+    return pts[0].x + pts[0].y;
+  }
+  for (const i of range(1, n + 1)) {
+    append_double(pts, Pt { x: i, y: i + 1 });
+  }
+  let acc: i64 = 0;
+  for (const i of range(0, pts.length)) {
+    acc = acc + pts[i].x + pts[i].y;
+  }
+  return acc;
+}
+
+// Early return BEFORE declaring a local array must cleanly no-op ArrayClear.
+function early_before_decl(flag: i64): i64 {
+  if (flag == 0) {
+    return 99;
+  }
+  const xs: i64[] = [flag, flag * 2];
+  return xs[0] + xs[1];
+}
+
+// Also verify calling a function with local arrays from a top-level const initializer.
+const INIT_SUM: i64 = sum_with_locals(0);
+print_line(INIT_SUM);
+print_line(sum_with_locals(3));
+print_line(sum_with_locals(2));
+print_line(early_before_decl(0));
+print_line(early_before_decl(5));
+print_line(early_before_decl(0));

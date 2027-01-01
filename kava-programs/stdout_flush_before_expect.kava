@@ -1,0 +1,5 @@
+// Buffered stdout must be flushed before stderr expect-failure output on exit.
+print_line("before expect");
+const ONE: i64 = 1;
+const ZERO: i64 = 0;
+expect ONE == ZERO;

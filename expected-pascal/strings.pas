@@ -21,11 +21,6 @@ var
   g15: Int64;
   g16: Int64;
   g17: Int64;
-  g18: Int64;
-  g19: Int64;
-  g20: Int64;
-  g21: Int64;
-  g22: Int64;
 function f0(l0: Int64; l1: Int64; l2: Int64): Int64; forward;
 procedure f1(a0: Int64); forward;
 
@@ -298,16 +293,6 @@ begin
   Set_string_lit(33, 'Color.Red');
   Set_string_lit(34, 'Color.Green');
   Set_string_lit(35, 'Color.Blue');
-  t0 := Int64($0000000000000000);
-  g0 := t0;
-  t1 := Int64($0000000000000001);
-  g1 := t1;
-  t2 := Int64($0000000000000002);
-  g2 := t2;
-  t3 := Int64($0000000000000003);
-  g3 := t3;
-  t4 := Int64($0000000000000004);
-  g4 := t4;
   t5 := Int64($0000000000000000);
   Print_string(t5);
   t6 := Int64($0000000000000005);
@@ -336,7 +321,7 @@ begin
   t16 := To_string_signed(t15, 'kava: out of memory'#10, 1);
   Print_string_newline(t16);
   t17 := Int64($0000000000000000);
-  g5 := t17;
+  g0 := t17;
   t19 := Int64($0000000000000000);
   if not (Equal_string(t17, t19)) then begin
     Diagnostic_text('kava: expect failed (line 34, column 1): got ');
@@ -379,7 +364,7 @@ begin
   t27 := Int64($0000000000000008);
   t28 := Int64($0000000000000009);
   t29 := f0(t26, t27, t28);
-  g5 := t29;
+  g0 := t29;
   t31 := Int64($0000000000000009);
   if not (Equal_string(t29, t31)) then begin
     Diagnostic_text('kava: expect failed (line 39, column 1): got ');
@@ -426,7 +411,7 @@ begin
   t51 := Concat_string(t49, t50, 'kava: out of memory'#10, 1);
   t52 := Int64($0000000000000006);
   t53 := Concat_string(t51, t52, 'kava: out of memory'#10, 1);
-  g6 := t53;
+  g1 := t53;
   t55 := Int64($000000000000000C);
   if not (Equal_string(t53, t55)) then begin
     Diagnostic_text('kava: expect failed (line 52, column 1): got ');
@@ -494,17 +479,17 @@ begin
   end;
   Print_string_newline(t53);
   t74 := Int64($0000000000000001);
-  g7 := t74;
+  g2 := t74;
   while True do begin
-    t75 := g7;
+    t75 := g2;
     t76 := Int64($000000000000000D);
     if not (Not_equal_string(t75, t76)) then Break;
-    t77 := g7;
+    t77 := g2;
     t78 := Int64($000000000000000E);
     t79 := Concat_string(t77, t78, 'kava: out of memory'#10, 1);
-    g7 := t79;
+    g2 := t79;
   end;
-  t80 := g7;
+  t80 := g2;
   t81 := String_length(t80);
   t82 := Int64($0000000000000004);
   if not (Equal_integer(t81, t82)) then begin
@@ -515,33 +500,33 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t83 := g7;
+  t83 := g2;
   Print_string_newline(t83);
   t84 := Int64($FFFFFFFFFFFFFFD6);
-  g8 := t84;
+  g3 := t84;
   t85 := Int64($8000000000000000);
-  g9 := t85;
+  g4 := t85;
   t86 := Int64($FFFFFFFFFFFFFFFF);
-  g10 := t86;
+  g5 := t86;
   t87 := Int64($00000000000000FF);
-  g11 := t87;
+  g6 := t87;
   t88 := Int64($FFFFFFFFFFFFFF85);
-  g12 := t88;
+  g7 := t88;
   t89 := Int64($00000000000001C8);
-  g13 := t89;
+  g8 := t89;
   t90 := Int64($0000000000000000);
-  g14 := t90;
+  g9 := t90;
   t91 := Int64($8000000000000000);
-  g15 := t91;
+  g10 := t91;
   t92 := Int64($3FF0000000000000);
-  g16 := t92;
+  g11 := t92;
   t95 := Divide_f64(t92, t90);
-  g17 := t95;
+  g12 := t95;
   t97 := Negate_f64(t92);
   t99 := Divide_f64(t97, t90);
-  g18 := t99;
+  g13 := t99;
   t102 := Divide_f64(t90, t90);
-  g19 := t102;
+  g14 := t102;
   t104 := To_string_signed(t84, 'kava: out of memory'#10, 1);
   t105 := Int64($000000000000000F);
   if not (Equal_string(t104, t105)) then begin
@@ -653,9 +638,9 @@ begin
     Diagnostic_end(1);
   end;
   t136 := Int64($0000000000000001);
-  g20 := t136;
+  g15 := t136;
   t138 := (Int64($0000000000000021) + t136);
-  g21 := t138;
+  g16 := t138;
   t140 := Int64($000000000000001A);
   if not (Equal_string(t138, t140)) then begin
     Diagnostic_text('kava: expect failed (line 95, column 1): got ');
@@ -685,7 +670,7 @@ begin
   t154 := Concat_string(t151, t153, 'kava: out of memory'#10, 1);
   Print_string_newline(t154);
   t155 := Int64($0000000000000078);
-  g22 := t155;
+  g17 := t155;
   t156 := Int64($000000000000001C);
   t157 := Int64($000000000000001D);
   Make_array(0, 8, [t156, t157], 'kava: out of memory'#10, 1);

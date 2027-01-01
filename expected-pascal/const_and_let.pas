@@ -6,7 +6,6 @@ var
   g0: Int64;
   g1: Int64;
   g2: Int64;
-  g3: Int64;
 function f0(l0: Int64; l1: Int64): Int64; forward;
 
 function f0(l0: Int64; l1: Int64): Int64;
@@ -106,27 +105,25 @@ var
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
-  t0 := Int64($000000000000000A);
-  g0 := t0;
   t1 := Int64($00000000000004D2);
   t2 := Int64($0000000000000038);
   t3 := f0(t1, t2);
-  g1 := t3;
+  g0 := t3;
   Print_signed_newline(t3);
   t5 := Int64($0000000000000003);
-  g2 := t5;
+  g1 := t5;
   while True do begin
-    t6 := g2;
+    t6 := g1;
     t7 := Int64($0000000000000000);
     if not (Greater_signed(t6, t7)) then Break;
-    t8 := g2;
+    t8 := g1;
     t9 := Int64($000000000000000A);
     t10 := Multiply_i64(t8, t9, 'kava: i64 overflow'#10, 1);
-    g3 := t10;
+    g2 := t10;
     Print_signed_newline(t10);
-    t12 := g2;
+    t12 := g1;
     t13 := Int64($0000000000000001);
     t14 := Subtract_i64(t12, t13, 'kava: i64 overflow'#10, 1);
-    g2 := t14;
+    g1 := t14;
   end;
 end.

@@ -1,0 +1,5 @@
+// Buffered stdout must be flushed before stderr trap output on exit.
+print_line("before trap");
+const ZERO: i64 = 0;
+const ONE: i64 = 1;
+print_line(ONE / ZERO);

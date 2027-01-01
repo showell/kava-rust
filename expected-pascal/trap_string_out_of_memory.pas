@@ -5,8 +5,6 @@ uses kava_runtime;
 var
   g0: Int64;
   g1: Int64;
-  g2: Int64;
-  g3: Int64;
 var
   t0: Int64;
   t1: Int64;
@@ -29,15 +27,12 @@ begin
   Set_string_lit(0, 'a');
   t0 := Int64($0000000000000000);
   g0 := t0;
-  t1 := Int64($000000000000001E);
-  g1 := t1;
   t2 := Int64($0000000000000000);
-  g2 := t2;
-  t3 := Int64($000000000000001E);
-  g3 := t3;
+  g1 := t2;
   while True do begin
-    t4 := g2;
-    if not (Less_signed(t4, t3)) then Break;
+    t4 := g1;
+    t5 := Int64($000000000000001E);
+    if not (Less_signed(t4, t5)) then Break;
     t6 := g0;
     t7 := String_length(t6);
     Print_signed_newline(t7);
@@ -45,9 +40,9 @@ begin
     t9 := g0;
     t10 := Concat_string(t8, t9, 'kava: out of memory'#10, 1);
     g0 := t10;
-    t11 := g2;
+    t11 := g1;
     t12 := Int64($0000000000000001);
     t13 := Add_i64(t11, t12, 'kava: i64 overflow'#10, 1);
-    g2 := t13;
+    g1 := t13;
   end;
 end.

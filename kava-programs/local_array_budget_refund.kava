@@ -1,0 +1,18 @@
+// Verify local arrays refund HEAP_BUDGET on function return so cumulative
+// allocations across many calls (80 MiB > 64 MiB) succeed without OOM.
+const CHUNK_LEN: i64 = 200000;
+const ROUNDS: i64 = 50;
+
+function churn(seed: i64): i64 {
+  const buf: i64[] = [];
+  for (const i of range(0, CHUNK_LEN)) {
+    buf.push(i + seed);
+  }
+  return buf[CHUNK_LEN - 1];
+}
+
+let total: i64 = 0;
+for (const r of range(0, ROUNDS)) {
+  total = total + churn(r);
+}
+print_line(total);

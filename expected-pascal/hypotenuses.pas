@@ -5,8 +5,6 @@ uses kava_runtime;
 var
   g0: Int64;
   g1: Int64;
-  g2: Int64;
-  g3: Int64;
 var
   t0: Int64;
   t1: Int64;
@@ -27,26 +25,23 @@ var
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
-  t0 := Int64($0000000000000006);
-  g0 := t0;
   t1 := Int64($0000000000000001);
-  g1 := t1;
-  t2 := Int64($0000000000000006);
-  g3 := t2;
+  g0 := t1;
   while True do begin
-    t3 := g1;
-    if not (Less_unsigned(t3, t2)) then Break;
-    t5 := g1;
+    t3 := g0;
+    t4 := Int64($0000000000000006);
+    if not (Less_unsigned(t3, t4)) then Break;
+    t5 := g0;
     t6 := To_f64_unsigned(t5);
-    g2 := t6;
+    g1 := t6;
     t9 := Multiply_f64(t6, t6);
     t10 := Int64($3FF0000000000000);
     t11 := Add_f64(t9, t10);
     t12 := Sqrt_f64(t11);
     Print_f64_newline(t12);
-    t13 := g1;
+    t13 := g0;
     t14 := Int64($0000000000000001);
     t15 := Add_narrow(t13, t14, Int64($0000000000000000), Int64($00000000000000FF), 'kava: u8 overflow'#10, 1);
-    g1 := t15;
+    g0 := t15;
   end;
 end.

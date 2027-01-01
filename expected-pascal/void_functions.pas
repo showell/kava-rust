@@ -7,9 +7,6 @@ var
   g1: Int64;
   g2: Int64;
   g3: Int64;
-  g4: Int64;
-  g5: Int64;
-  g6: Int64;
 procedure f0(l0: Int64); forward;
 procedure f1(l0: Int64); forward;
 procedure f2(); forward;
@@ -212,25 +209,21 @@ begin
   t1 := Int64($0000000000000005);
   f1(t1);
   f2();
-  t2 := Int64($0000000000000000);
-  g0 := t2;
-  t3 := Int64($0000000000000001);
-  g1 := t3;
+  t4 := Int64($0000000000000000);
+  t5 := Int64($0000000000000001);
   t6 := Int64($FFFFFFFFFFFFFFFF);
-  g2 := t6;
+  g0 := t6;
   f3(t6);
   t8 := Int64($0000000000000001);
   t9 := Int64($0000000000000003);
   f5(t8, t9);
   t10 := Int64($0000000000000000);
-  g3 := t10;
-  t11 := Int64($0000000000000003);
-  g4 := t11;
+  g1 := t10;
   while True do begin
-    t12 := g3;
-    t13 := g4;
+    t12 := g1;
+    t13 := Int64($0000000000000003);
     if not (Less_unsigned(t12, t13)) then Break;
-    t14 := g3;
+    t14 := g1;
     t15 := Int64($0000000000000001);
     if Equal_integer(t14, t15) then begin
       t16 := Int64($00000000EE6B27FF);
@@ -238,28 +231,28 @@ begin
     end else begin
       f2();
     end;
-    t17 := g3;
+    t17 := g1;
     t18 := Int64($0000000000000001);
     t19 := Add_narrow(t17, t18, Int64($0000000000000000), Int64($00000000000000FF), 'kava: u8 overflow'#10, 1);
-    g3 := t19;
+    g1 := t19;
   end;
   t20 := Int64($0000000000000000);
-  g5 := t20;
+  g2 := t20;
   t21 := Int64($00000000000007D0);
-  g6 := t21;
+  g3 := t21;
   while True do begin
-    t22 := g5;
-    t23 := g6;
+    t22 := g2;
+    t23 := g3;
     if not (Less_unsigned(t22, t23)) then Break;
-    t24 := g5;
+    t24 := g2;
     t25 := Int64($0000000000000002);
     t26 := Remainder_unsigned(t24, t25, 'kava: division by zero'#10, 1);
     f6(t26);
-    t27 := g5;
+    t27 := g2;
     t28 := Int64($0000000000000001);
     t29 := Add_u64(t27, t28, 'kava: u64 overflow'#10, 1);
-    g5 := t29;
+    g2 := t29;
   end;
-  t30 := g5;
+  t30 := g2;
   Print_unsigned_newline(t30);
 end.

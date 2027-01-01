@@ -7,7 +7,6 @@ var
   g1: Int64;
   g2: Int64;
   g3: Int64;
-  g4: Int64;
 function f0(a0: Int64): Int64; forward;
 procedure f1(a0: Int64); forward;
 
@@ -175,22 +174,21 @@ begin
   t10 := Int64($0000000000000001);
   t11 := Index(Int64($0000000000000000), t10, 'kava: index out of bounds'#10, 1);
   Print_f64_newline(t11);
-  t12 := Int64($0000000000000006);
-  g0 := t12;
   t13 := Int64($0000000000000000);
-  g1 := t13;
+  g0 := t13;
   while True do begin
-    t14 := g1;
-    if not (Less_signed(t14, t12)) then Break;
-    t16 := g1;
+    t14 := g0;
+    t15 := Int64($0000000000000006);
+    if not (Less_signed(t14, t15)) then Break;
+    t16 := g0;
     t17 := Index(Int64($0000000000000000), t16, 'kava: index out of bounds'#10, 1);
     t18 := Int64($4000000000000000);
     t19 := Multiply_f64(t17, t18);
     Push(Int64($0000000000000000), 8, t19, 'kava: out of memory'#10, 1);
-    t20 := g1;
+    t20 := g0;
     t21 := Int64($0000000000000001);
     t22 := Add_i64(t20, t21, 'kava: i64 overflow'#10, 1);
-    g1 := t22;
+    g0 := t22;
   end;
   t23 := Length(Int64($0000000000000000));
   Print_signed_newline(t23);
@@ -203,7 +201,7 @@ begin
   t28 := Int64($4059000000000000);
   Make_array(1, 8, [t28], 'kava: out of memory'#10, 1);
   t29 := Int64($0000000000000001);
-  g2 := t29;
+  g1 := t29;
   t31 := Int64($0000000000000001);
   if Equal_integer(t29, t31) then begin
     t32 := Int64($0000000000000001);
@@ -214,7 +212,7 @@ begin
   end;
   t35 := f0(t34);
   Print_f64_newline(t35);
-  t36 := g2;
+  t36 := g1;
   t37 := Int64($0000000000000000);
   if Equal_integer(t36, t37) then begin
     t38 := Int64($0000000000000001);
@@ -226,22 +224,22 @@ begin
   t41 := f0(t40);
   Print_f64_newline(t41);
   t42 := Int64($0000000000000000);
-  g3 := t42;
-  t43 := g0;
-  g4 := t43;
+  g2 := t42;
+  t43 := Int64($0000000000000006);
+  g3 := t43;
   while True do begin
-    t44 := g3;
+    t44 := g2;
     if not (Less_signed(t44, t43)) then Break;
-    t46 := g3;
-    t47 := g3;
+    t46 := g2;
+    t47 := g2;
     t48 := Index(Int64($0000000000000000), t47, 'kava: index out of bounds'#10, 1);
     t49 := Int64($3FF0000000000000);
     t50 := Add_f64(t48, t49);
     Assign_index(Int64($0000000000000000), t46, t50, 'kava: index out of bounds'#10, 1);
-    t51 := g3;
+    t51 := g2;
     t52 := Int64($0000000000000001);
     t53 := Add_i64(t51, t52, 'kava: i64 overflow'#10, 1);
-    g3 := t53;
+    g2 := t53;
   end;
   t54 := Int64($0000000000000005);
   t55 := Index(Int64($0000000000000000), t54, 'kava: index out of bounds'#10, 1);

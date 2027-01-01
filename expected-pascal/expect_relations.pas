@@ -4,11 +4,6 @@ uses kava_runtime;
 
 var
   g0: Int64;
-  g1: Int64;
-  g2: Int64;
-  g3: Int64;
-  g4: Int64;
-  g5: Int64;
 var
   t0: Int64;
   t1: Int64;
@@ -59,10 +54,6 @@ var
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
-  t0 := Int64($0000000000000003);
-  g0 := t0;
-  t1 := Int64($0000000000000007);
-  g1 := t1;
   t2 := Int64($0000000000000003);
   t3 := Int64($0000000000000007);
   if not (Less_signed(t2, t3)) then begin
@@ -123,12 +114,10 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t14 := Int64($0000000000000000);
-  g2 := t14;
   t15 := Int64($0000000000000000);
   t16 := Int64($0000000000000003);
   t17 := Int64($FFFFFFFFFFFFFFFD);
-  g3 := t17;
+  g0 := t17;
   t19 := Int64($0000000000000003);
   if not (Less_signed(t17, t19)) then begin
     Diagnostic_text('kava: expect failed (line 12, column 1): got ');
@@ -173,10 +162,6 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t28 := Int64($FFFFFFFFFFFFFFFF);
-  g4 := t28;
-  t29 := Int64($0000000000000001);
-  g5 := t29;
   t30 := Int64($0000000000000001);
   t31 := Int64($FFFFFFFFFFFFFFFF);
   if not (Less_unsigned(t30, t31)) then begin

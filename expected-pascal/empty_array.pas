@@ -4,7 +4,6 @@ uses kava_runtime;
 
 var
   g0: Int64;
-  g1: Int64;
 var
   t0: Int64;
   t1: Int64;
@@ -31,8 +30,6 @@ var
 begin
   Size_array_table(2, 67108864);
   Size_f64_limbs(200);
-  t0 := Int64($0000000000000064);
-  g0 := t0;
   Make_array(0, 4, [], 'kava: out of memory'#10, 1);
   Make_array(1, 8, [], 'kava: out of memory'#10, 1);
   t1 := Length(Int64($0000000000000000));
@@ -40,17 +37,17 @@ begin
   t2 := Length(Int64($0000000000000001));
   Print_signed_newline(t2);
   t3 := Int64($0000000000000000);
-  g1 := t3;
+  g0 := t3;
   while True do begin
-    t4 := g1;
+    t4 := g0;
     t5 := Int64($0000000000000064);
     if not (Less_unsigned(t4, t5)) then Break;
-    t6 := g1;
+    t6 := g0;
     Push(Int64($0000000000000000), 4, t6, 'kava: out of memory'#10, 1);
-    t7 := g1;
+    t7 := g0;
     t8 := Int64($0000000000000001);
     t9 := Add_narrow(t7, t8, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
-    g1 := t9;
+    g0 := t9;
   end;
   t10 := Length(Int64($0000000000000000));
   Print_signed_newline(t10);

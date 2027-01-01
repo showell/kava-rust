@@ -53,6 +53,10 @@ impl<K: Id, V> PrimaryMap<K, V> {
             .enumerate()
             .map(|(i, v)| (K::from_index(i), v))
     }
+
+    pub fn into_vec(self) -> Vec<V> {
+        self.items
+    }
 }
 
 impl<K: Id, V> Default for PrimaryMap<K, V> {

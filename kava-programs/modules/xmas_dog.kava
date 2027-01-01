@@ -26,7 +26,7 @@ record _Leg3 {
   p2: xmas_vec.Vec3,
 }
 
-enum DogPart {
+enum _DogPart {
   Leg(_Leg3, string),
   Tail(xmas_vec.Vec3, xmas_vec.Vec3, xmas_vec.Vec3, xmas_vec.Vec3),
   Body(xmas_vec.Vec3, xmas_vec.Vec3, xmas_vec.Vec3, xmas_vec.Vec3),
@@ -34,9 +34,9 @@ enum DogPart {
   Ear(xmas_vec.Vec3, xmas_vec.Vec3, xmas_vec.Vec3),
 }
 
-record DrawPart {
+record _DrawPart {
   depth: f64,
-  part: DogPart,
+  part: _DogPart,
 }
 
 const _HALF: f64 = 0.5;
@@ -160,13 +160,13 @@ function _make_leg(
   };
 }
 
-function _sort_parts(items: DrawPart[]): void {
+function _sort_parts(items: _DrawPart[]): void {
   let j: i64 = 0;
   for (const i of range(1, items.length)) {
-    const key: DrawPart = items[i];
+    const key: _DrawPart = items[i];
     j = i;
     while (j > 0) {
-      const prev: DrawPart = items[j - 1];
+      const prev: _DrawPart = items[j - 1];
       if (prev.depth >= key.depth) {
         break;
       }
@@ -181,15 +181,9 @@ function actor_depth(cam: xmas_cam.Camera, actor: DogActor): f64 {
   return xmas_cam.depth(cam, xmas_vec.v3(actor.x, 0.34, actor.z));
 }
 
-function paint_dog(
-  cam: xmas_cam.Camera,
-  actor: DogActor,
-  poly_x: f64[],
-  poly_y: f64[],
-  pts: xmas_vec.Vec2[],
-  hull: xmas_vec.Vec2[],
-  parts: DrawPart[]
-): void {
+function paint_dog(cam: xmas_cam.Camera, actor: DogActor): void {
+  const pts: xmas_vec.Vec2[] = [];
+  const parts: _DrawPart[] = [];
   xmas_draw.paint_shadow_disc(
     cam,
     actor.x,
@@ -197,9 +191,7 @@ function paint_dog(
     0.16,
     0.30,
     actor.heading,
-    "rgba(15,23,42,0.22)",
-    poly_x,
-    poly_y
+    "rgba(15,23,42,0.22)"
   );
 
   const bob: f64 = _BOB_AMP * abs(sin(actor.trot_phase * 2.0 * PI));
@@ -240,14 +232,13 @@ function paint_dog(
   const hl_d: f64 = xmas_cam.depth(cam, hl.p0);
   const hr_d: f64 = xmas_cam.depth(cam, hr.p0);
 
-  parts.clear();
-  parts.push(DrawPart { depth: fl_d, part: DogPart.Leg(fl, fl_d > mid_d ? _COL_FAR : _COL_FUR) });
-  parts.push(DrawPart { depth: fr_d, part: DogPart.Leg(fr, fr_d > mid_d ? _COL_FAR : _COL_FUR) });
-  parts.push(DrawPart { depth: hl_d, part: DogPart.Leg(hl, hl_d > mid_d ? _COL_FAR : _COL_FUR) });
-  parts.push(DrawPart { depth: hr_d, part: DogPart.Leg(hr, hr_d > mid_d ? _COL_FAR : _COL_FUR) });
-  parts.push(DrawPart { depth: xmas_cam.depth(cam, t1), part: DogPart.Tail(t0, t1, t2, t3) });
-  parts.push(DrawPart { depth: mid_d, part: DogPart.Body(hip, mid, chest, withers) });
-  parts.push(DrawPart { depth: xmas_cam.depth(cam, skull), part: DogPart.Head(skull, muzzle, nose, eye_l, eye_r) });
+  parts.push(_DrawPart { depth: fl_d, part: _DogPart.Leg(fl, fl_d > mid_d ? _COL_FAR : _COL_FUR) });
+  parts.push(_DrawPart { depth: fr_d, part: _DogPart.Leg(fr, fr_d > mid_d ? _COL_FAR : _COL_FUR) });
+  parts.push(_DrawPart { depth: hl_d, part: _DogPart.Leg(hl, hl_d > mid_d ? _COL_FAR : _COL_FUR) });
+  parts.push(_DrawPart { depth: hr_d, part: _DogPart.Leg(hr, hr_d > mid_d ? _COL_FAR : _COL_FUR) });
+  parts.push(_DrawPart { depth: xmas_cam.depth(cam, t1), part: _DogPart.Tail(t0, t1, t2, t3) });
+  parts.push(_DrawPart { depth: mid_d, part: _DogPart.Body(hip, mid, chest, withers) });
+  parts.push(_DrawPart { depth: xmas_cam.depth(cam, skull), part: _DogPart.Head(skull, muzzle, nose, eye_l, eye_r) });
   const ear_l_c: xmas_vec.Vec3 = xmas_vec.v3(
     (ear_l0.x + ear_l1.x + ear_l2.x) * _THIRD,
     (ear_l0.y + ear_l1.y + ear_l2.y) * _THIRD,
@@ -258,24 +249,24 @@ function paint_dog(
     (ear_r0.y + ear_r1.y + ear_r2.y) * _THIRD,
     (ear_r0.z + ear_r1.z + ear_r2.z) * _THIRD
   );
-  parts.push(DrawPart { depth: xmas_cam.depth(cam, ear_l_c), part: DogPart.Ear(ear_l0, ear_l1, ear_l2) });
-  parts.push(DrawPart { depth: xmas_cam.depth(cam, ear_r_c), part: DogPart.Ear(ear_r0, ear_r1, ear_r2) });
+  parts.push(_DrawPart { depth: xmas_cam.depth(cam, ear_l_c), part: _DogPart.Ear(ear_l0, ear_l1, ear_l2) });
+  parts.push(_DrawPart { depth: xmas_cam.depth(cam, ear_r_c), part: _DogPart.Ear(ear_r0, ear_r1, ear_r2) });
 
   const lw: f64 = max(_MIN_LW, xmas_cam.px_size(cam, mid, _OUTLINE_M));
   _sort_parts(parts);
   for (const i of range(0, parts.length)) {
-    const item: DrawPart = parts[i];
+    const item: _DrawPart = parts[i];
     match (item.part) {
-      DogPart.Leg(leg, col) => {
+      _DogPart.Leg(leg, col) => {
         xmas_draw.paint_capsule(cam, leg.p0, leg.p1, _LEG_UPPER_R, col, _COL_LINE, lw);
         xmas_draw.paint_capsule(cam, leg.p1, leg.p2, _LEG_LOWER_R, col, _COL_LINE, lw);
       }
-      DogPart.Tail(a, b, c, d) => {
+      _DogPart.Tail(a, b, c, d) => {
         xmas_draw.paint_capsule(cam, a, b, _TAIL_R, _COL_FUR, _COL_LINE, lw);
         xmas_draw.paint_capsule(cam, b, c, _TAIL_R * _TAIL_TAPER_1, _COL_FUR, _COL_LINE, lw);
         xmas_draw.paint_capsule(cam, c, d, _TAIL_R * _TAIL_TAPER_2, _COL_FUR, _COL_LINE, lw);
       }
-      DogPart.Body(bh, bm, bc, bw) => {
+      _DogPart.Body(bh, bm, bc, bw) => {
         pts.clear();
         const ph: xmas_vec.Vec2 = xmas_cam.project(cam, bh);
         const pm: xmas_vec.Vec2 = xmas_cam.project(cam, bm);
@@ -285,19 +276,19 @@ function paint_dog(
         xmas_draw.add_circle_rim(pts, pm.x, pm.y, xmas_cam.px_size(cam, bm, _MID_R));
         xmas_draw.add_circle_rim(pts, pc.x, pc.y, xmas_cam.px_size(cam, bc, _CHEST_R));
         xmas_draw.add_circle_rim(pts, pw.x, pw.y, xmas_cam.px_size(cam, bw, _WITHERS_R));
-        xmas_draw.paint_convex_blob(pts, hull, _COL_FUR, _COL_LINE, lw, poly_x, poly_y);
+        xmas_draw.paint_convex_blob(pts, _COL_FUR, _COL_LINE, lw);
         if (xmas_cam.depth(cam, bc) < xmas_cam.depth(cam, bm)) {
           fill(_COL_CHEST);
           circle(pc.x, pc.y, xmas_cam.px_size(cam, bc, _CHEST_R * _CHEST_PATCH));
         }
       }
-      DogPart.Head(hs, hm, hn, el, er) => {
+      _DogPart.Head(hs, hm, hn, el, er) => {
         pts.clear();
         const ps: xmas_vec.Vec2 = xmas_cam.project(cam, hs);
         const pmz: xmas_vec.Vec2 = xmas_cam.project(cam, hm);
         xmas_draw.add_circle_rim(pts, ps.x, ps.y, xmas_cam.px_size(cam, hs, _SKULL_R));
         xmas_draw.add_circle_rim(pts, pmz.x, pmz.y, xmas_cam.px_size(cam, hm, _MUZZLE_R));
-        xmas_draw.paint_convex_blob(pts, hull, _COL_FUR, _COL_LINE, lw, poly_x, poly_y);
+        xmas_draw.paint_convex_blob(pts, _COL_FUR, _COL_LINE, lw);
         const pn: xmas_vec.Vec2 = xmas_cam.project(cam, hn);
         fill(_COL_NOSE);
         circle(pn.x, pn.y, max(2.0, xmas_cam.px_size(cam, hn, _NOSE_R)));
@@ -314,8 +305,8 @@ function paint_dog(
           }
         }
       }
-      DogPart.Ear(e0, e1, e2) => {
-        xmas_draw.paint_tri(cam, e0, e1, e2, _COL_EAR, _COL_LINE, poly_x, poly_y);
+      _DogPart.Ear(e0, e1, e2) => {
+        xmas_draw.paint_tri(cam, e0, e1, e2, _COL_EAR, _COL_LINE);
       }
     }
   }

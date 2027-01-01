@@ -9,6 +9,7 @@ mod inline_remap;
 mod ir;
 mod layout;
 mod lower_expr;
+mod prune;
 mod range;
 mod verify;
 
@@ -139,6 +140,7 @@ pub(crate) struct LowerCtx<'a, 'b> {
     pub(crate) frame: VarFrame<'b>,
     pub(crate) values: &'b mut PrimaryMap<ValueId, ScalarType>,
     pub(crate) for_step: Option<(Var, IntegerType)>,
+    pub(crate) local_array_clears: &'a [(ArrayGlobalId, ScalarType)],
 }
 
 fn emit_for_step(idx_var: Var, ty: IntegerType, ctx: &mut LowerCtx<'_, '_>, out: &mut Vec<Stmt>) {
@@ -244,15 +246,35 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
                         col.push(val);
                     }
                 }
-                for ((slot, sty), col_elems) in slots.into_iter().zip(leaf_tys).zip(columns) {
-                    let ArrayRef::Global(gid) = slot else {
-                        unreachable!("InitArray only targets global arrays");
-                    };
-                    out.push(Stmt::InitArray {
-                        id: gid,
-                        elem_ty: sty,
-                        elements: col_elems,
-                    });
+                if matches!(ctx.frame, VarFrame::Local(_)) {
+                    for (&slot, &sty) in slots.iter().zip(&leaf_tys) {
+                        out.push(Stmt::ArrayClear {
+                            array: slot,
+                            elem_ty: sty,
+                        });
+                    }
+                    for elem_i in 0..elements.len() {
+                        for ((&slot, &sty), col) in
+                            slots.iter().zip(&leaf_tys).zip(&columns)
+                        {
+                            out.push(Stmt::ArrayPush {
+                                array: slot,
+                                elem_ty: sty,
+                                value: col[elem_i],
+                            });
+                        }
+                    }
+                } else {
+                    for ((slot, sty), col_elems) in slots.into_iter().zip(leaf_tys).zip(columns) {
+                        let ArrayRef::Global(gid) = slot else {
+                            unreachable!("InitArray only targets global arrays");
+                        };
+                        out.push(Stmt::InitArray {
+                            id: gid,
+                            elem_ty: sty,
+                            elements: col_elems,
+                        });
+                    }
                 }
             }
             CheckedStmt::ArraySet {
@@ -471,6 +493,12 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
                     Some(e) => lower_expr(e, ctx, out),
                     None => Vec::new(),
                 };
+                for &(gid, sty) in ctx.local_array_clears {
+                    out.push(Stmt::ArrayClear {
+                        array: ArrayRef::Global(gid),
+                        elem_ty: sty,
+                    });
+                }
                 out.push(Stmt::Return(vals));
             }
             CheckedStmt::Break => out.push(Stmt::Break),
@@ -583,6 +611,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
     let mut funcs = Vec::with_capacity(program.funcs.len());
     let mut func_array_param_slots: Vec<Vec<Vec<ArrayParamId>>> =
         Vec::with_capacity(program.funcs.len());
+    let mut all_func_local_inits: Vec<(ArrayGlobalId, ScalarType)> = Vec::new();
     for func in &program.funcs {
         let mut local_types: Vec<ScalarType> = Vec::new();
         let mut local_slots: Vec<Vec<LocalId>> = Vec::with_capacity(func.local_types.len());
@@ -637,6 +666,16 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
             array_global_slots: &array_global_slots,
             array_param_slots: &array_param_slots,
         };
+        let mut func_local_clears: Vec<(ArrayGlobalId, ScalarType)> = Vec::new();
+        for &(aid, elem_ty) in &func.local_arrays {
+            let slots = &array_global_slots[aid.index()];
+            let leaf_tys = leaf_scalar_types(elem_ty, &layouts, &enum_layouts);
+            assert_eq!(slots.len(), leaf_tys.len());
+            for (&gid, sty) in slots.iter().zip(leaf_tys) {
+                func_local_clears.push((gid, sty));
+            }
+        }
+        all_func_local_inits.extend_from_slice(&func_local_clears);
         let mut values: PrimaryMap<ValueId, ScalarType> = PrimaryMap::new();
         let mut body = Vec::new();
         {
@@ -647,8 +686,20 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
                 frame: VarFrame::Local(&mut local_types),
                 values: &mut values,
                 for_step: None,
+                local_array_clears: &func_local_clears,
             };
             lower_stmts(&func.body, &mut ctx, &mut body);
+        }
+        if func.ret_ty.is_none()
+            && !func_local_clears.is_empty()
+            && !matches!(body.last(), Some(Stmt::Return(_)))
+        {
+            for &(gid, sty) in &func_local_clears {
+                body.push(Stmt::ArrayClear {
+                    array: ArrayRef::Global(gid),
+                    elem_ty: sty,
+                });
+            }
         }
         funcs.push(LowerFunc {
             params,
@@ -673,6 +724,13 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
     };
     let mut main_values: PrimaryMap<ValueId, ScalarType> = PrimaryMap::new();
     let mut stmts = Vec::new();
+    for &(gid, sty) in &all_func_local_inits {
+        stmts.push(Stmt::InitArray {
+            id: gid,
+            elem_ty: sty,
+            elements: Vec::new(),
+        });
+    }
     {
         let mut ctx = LowerCtx {
             tables: &main_tables,
@@ -681,10 +739,12 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
             frame: VarFrame::Global(&mut global_types),
             values: &mut main_values,
             for_step: None,
+            local_array_clears: &[],
         };
         lower_stmts(&program.stmts, &mut ctx, &mut stmts);
     }
     funcs.extend(eq_helpers.funcs);
+    func_array_param_slots.resize_with(funcs.len(), Vec::new);
 
     let mut lowered = LowerProgram {
         enum_tables,
@@ -697,6 +757,7 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
     };
     fold::fold_const_globals(&mut lowered);
     inline::inline_small_funcs(&mut lowered);
+    prune::prune_dead(&mut lowered, &mut func_array_param_slots);
     arrays::optimize_fixed_arrays(&mut lowered);
     facts::analyze_program(&mut lowered);
     range::prove_ranges(&mut lowered);

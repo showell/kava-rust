@@ -48,33 +48,6 @@ const DOG_RX: f64 = 0.44;
 const DOG_RZ: f64 = 0.28;
 const DOG_PHASE_OFF: f64 = 1.1;
 
-// Reusable scratch buffers passed into pure library modules
-const poly_x: f64[] = [];
-const poly_y: f64[] = [];
-const hull_pts: xmas_vec.Vec2[] = [];
-const hull_buf: xmas_vec.Vec2[] = [];
-const room_items: xmas_room.RoomItem[] = [];
-const robot_parts: xmas_robot.DrawPart[] = [];
-const dog_parts: xmas_dog.DrawPart[] = [];
-const order: SceneEntry[] = [];
-
-function sort_scene_back_to_front(items: SceneEntry[]): void {
-  let j: i64 = 0;
-  for (const i of range(1, items.length)) {
-    const key: SceneEntry = items[i];
-    j = i;
-    while (j > 0) {
-      const prev: SceneEntry = items[j - 1];
-      if (prev.depth >= key.depth) {
-        break;
-      }
-      items[j] = prev;
-      j = j - 1;
-    }
-    items[j] = key;
-  }
-}
-
 const cam: xmas_cam.Camera = xmas_cam.make(
   xmas_vec.v3(2.35, 1.88, -4.45),
   xmas_vec.v3(-0.05, 1.02, 0.58),
@@ -100,24 +73,42 @@ const coral_style: xmas_robot.RobotStyle = xmas_robot.RobotStyle {
   accent: "#38bdf8",
 };
 
-for (const frame_i of range(0, ANIM_FRAMES)) {
+function sort_scene_back_to_front(items: SceneEntry[]): void {
+  let j: i64 = 0;
+  for (const i of range(1, items.length)) {
+    const key: SceneEntry = items[i];
+    j = i;
+    while (j > 0) {
+      const prev: SceneEntry = items[j - 1];
+      if (prev.depth >= key.depth) {
+        break;
+      }
+      items[j] = prev;
+      j = j - 1;
+    }
+    items[j] = key;
+  }
+}
+
+function render_frame(frame_i: i64): void {
+  const room_items: xmas_room.RoomItem[] = [];
+  const order: SceneEntry[] = [];
   const phase: f64 = to_f64(frame_i) / to_f64(ANIM_FRAMES);
   const theta: f64 = phase * 2.0 * PI;
 
   // 1. Room shell: floor, walls, animated fireplace flames, drifting snow outside window, rug
-  xmas_room.paint_shell(cam, light_dir, phase, poly_x, poly_y);
+  xmas_room.paint_shell(cam, light_dir, phase);
 
   // 2. Actor 1 (Blue Robot): strolling along a smooth oval loop across the holiday rug
   const r_x: f64 = WALKER_CX + WALKER_RX * cos(theta);
   const r_z: f64 = WALKER_CZ + WALKER_RZ * sin(theta);
   const r_vx: f64 = -WALKER_RX * sin(theta);
   const r_vz: f64 = WALKER_RZ * cos(theta);
-  const r_heading: f64 = atan2(r_vx, r_vz);
   const r_walk: f64 = phase * WALK_CYCLES;
   const walker: xmas_robot.RobotActor = xmas_robot.RobotActor {
     x: r_x,
     z: r_z,
-    heading: r_heading,
+    heading: atan2(r_vx, r_vz),
     bend: -WALKER_BEND * sin(r_walk * 2.0 * PI),
     pose: xmas_robot.RobotPoseKind.Walk(r_walk),
     led_on: (frame_i % BLINK_MOD) < BLINK_ON ? 1 : 0,
@@ -125,11 +116,10 @@ for (const frame_i of range(0, ANIM_FRAMES)) {
   };
 
   // 3. Actor 2 (Coral Robot): greeting warmly near the side table and tree
-  const w_heading: f64 = WAVER_BASE_YAW + WAVER_YAW_AMP * sin(theta);
   const waver: xmas_robot.RobotActor = xmas_robot.RobotActor {
     x: WAVER_X,
     z: WAVER_Z,
-    heading: w_heading,
+    heading: WAVER_BASE_YAW + WAVER_YAW_AMP * sin(theta),
     bend: WAVER_BEND * sin(theta * WAVE_CYCLES),
     pose: xmas_robot.RobotPoseKind.Wave(phase * WAVE_CYCLES),
     led_on: ((frame_i + 2) % BLINK_MOD) < BLINK_ON ? 1 : 0,
@@ -153,46 +143,35 @@ for (const frame_i of range(0, ANIM_FRAMES)) {
   };
 
   // 5. Depth-sort all room props and all three actors together (back to front)
-  room_items.clear();
   xmas_room.append_props(cam, phase, room_items);
-
-  order.clear();
   for (const i of range(0, room_items.length)) {
-    order.push(SceneEntry {
-      depth: room_items[i].depth,
-      slot: DrawSlot.RoomProp(i),
-    });
+    order.push(SceneEntry { depth: room_items[i].depth, slot: DrawSlot.RoomProp(i) });
   }
-  order.push(SceneEntry {
-    depth: xmas_robot.actor_depth(cam, walker),
-    slot: DrawSlot.WalkerRobot,
-  });
-  order.push(SceneEntry {
-    depth: xmas_robot.actor_depth(cam, waver),
-    slot: DrawSlot.WaverRobot,
-  });
-  order.push(SceneEntry {
-    depth: xmas_dog.actor_depth(cam, dog),
-    slot: DrawSlot.TrottingDog,
-  });
+  order.push(SceneEntry { depth: xmas_robot.actor_depth(cam, walker), slot: DrawSlot.WalkerRobot });
+  order.push(SceneEntry { depth: xmas_robot.actor_depth(cam, waver), slot: DrawSlot.WaverRobot });
+  order.push(SceneEntry { depth: xmas_dog.actor_depth(cam, dog), slot: DrawSlot.TrottingDog });
   sort_scene_back_to_front(order);
 
   for (const i of range(0, order.length)) {
     match (order[i].slot) {
       DrawSlot.RoomProp(idx) => {
-        xmas_room.draw_item(cam, light_dir, room_items[idx], poly_x, poly_y);
+        xmas_room.draw_item(cam, light_dir, room_items[idx]);
       }
       DrawSlot.WalkerRobot => {
-        xmas_robot.paint_robot(cam, light_dir, walker, poly_x, poly_y, robot_parts);
+        xmas_robot.paint_robot(cam, light_dir, walker);
       }
       DrawSlot.WaverRobot => {
-        xmas_robot.paint_robot(cam, light_dir, waver, poly_x, poly_y, robot_parts);
+        xmas_robot.paint_robot(cam, light_dir, waver);
       }
       DrawSlot.TrottingDog => {
-        xmas_dog.paint_dog(cam, dog, poly_x, poly_y, hull_pts, hull_buf, dog_parts);
+        xmas_dog.paint_dog(cam, dog);
       }
     }
   }
 
   show_frame(FRAME_MS);
+}
+
+for (const frame_i of range(0, ANIM_FRAMES)) {
+  render_frame(frame_i);
 }

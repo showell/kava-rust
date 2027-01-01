@@ -3,8 +3,6 @@ program kava_program;
 uses kava_runtime;
 
 var
-  g0: Int64;
-var
   t0: Int64;
   t1: Int64;
   t2: Int64;
@@ -21,8 +19,7 @@ begin
   t3 := Int64($4010000000000000);
   Make_array(0, 8, [t0, t2], 'kava: out of memory'#10, 1);
   Make_array(1, 8, [t1, t3], 'kava: out of memory'#10, 1);
-  t4 := Int64($0000000000000002);
-  g0 := t4;
-  t6 := Index(Int64($0000000000000001), t4, 'kava: index out of bounds'#10, 1);
+  t5 := Int64($0000000000000002);
+  t6 := Index(Int64($0000000000000001), t5, 'kava: index out of bounds'#10, 1);
   Print_f64_newline(t6);
 end.

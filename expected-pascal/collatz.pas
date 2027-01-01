@@ -4,7 +4,6 @@ uses kava_runtime;
 
 var
   g0: Int64;
-  g1: Int64;
 function f0(l0: Int64): Int64; forward;
 
 function f0(l0: Int64): Int64;
@@ -86,20 +85,18 @@ var
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
-  t0 := Int64($000000000000000C);
-  g0 := t0;
   t1 := Int64($0000000000000001);
-  g1 := t1;
+  g0 := t1;
   while True do begin
-    t2 := g1;
+    t2 := g0;
     t3 := Int64($000000000000000C);
     if not (Less_equal_signed(t2, t3)) then Break;
-    t4 := g1;
+    t4 := g0;
     t5 := f0(t4);
     Print_signed_newline(t5);
-    t6 := g1;
+    t6 := g0;
     t7 := Int64($0000000000000001);
     t8 := Add_i64(t6, t7, 'kava: i64 overflow'#10, 1);
-    g1 := t8;
+    g0 := t8;
   end;
 end.

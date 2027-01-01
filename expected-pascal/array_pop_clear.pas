@@ -7,9 +7,6 @@ var
   g1: Int64;
   g2: Int64;
   g3: Int64;
-  g4: Int64;
-  g5: Int64;
-  g6: Int64;
 procedure f0(a0: Int64; a1: Int64); forward;
 procedure f1(a0: Int64; a1: Int64); forward;
 
@@ -165,33 +162,30 @@ begin
   t34 := Int64($0000000000000000);
   t35 := Index(Int64($0000000000000002), t34, 'kava: index out of bounds'#10, 1);
   Print_f64_newline(t35);
-  t36 := Int64($00000000000000C8);
-  g0 := t36;
-  t37 := Int64($0000000000000040);
-  g1 := t37;
   t38 := Int64($0000000000000000);
-  g2 := t38;
+  g0 := t38;
   t39 := Int64($0000000000000000);
-  g3 := t39;
-  g5 := t36;
+  g1 := t39;
   while True do begin
-    t41 := g3;
-    if not (Less_signed(t41, t36)) then Break;
+    t41 := g1;
+    t42 := Int64($00000000000000C8);
+    if not (Less_signed(t41, t42)) then Break;
     Clear(Int64($0000000000000003), 8);
     t43 := Int64($0000000000000000);
-    g4 := t43;
-    g6 := t37;
+    g2 := t43;
+    t44 := Int64($0000000000000040);
+    g3 := t44;
     while True do begin
-      t45 := g4;
-      if not (Less_signed(t45, t37)) then Break;
-      t47 := g3;
-      t48 := g4;
+      t45 := g2;
+      if not (Less_signed(t45, t44)) then Break;
+      t47 := g1;
+      t48 := g2;
       t49 := Add_i64(t47, t48, 'kava: i64 overflow'#10, 1);
       Push(Int64($0000000000000003), 8, t49, 'kava: out of memory'#10, 1);
-      t50 := g4;
+      t50 := g2;
       t51 := Int64($0000000000000001);
       t52 := Add_i64(t50, t51, 'kava: i64 overflow'#10, 1);
-      g4 := t52;
+      g2 := t52;
     end;
     while True do begin
       t53 := Length(Int64($0000000000000003));
@@ -199,20 +193,20 @@ begin
       if not (Greater_signed(t53, t54)) then Break;
       Pop(Int64($0000000000000003), 8, 'kava: index out of bounds'#10, 1);
     end;
-    t55 := g2;
+    t55 := g0;
     t56 := Length(Int64($0000000000000003));
     t57 := Int64($0000000000000001);
     t58 := Subtract_i64(t56, t57, 'kava: i64 overflow'#10, 1);
     t59 := Index(Int64($0000000000000003), t58, 'kava: index out of bounds'#10, 1);
     t60 := Add_i64(t55, t59, 'kava: i64 overflow'#10, 1);
-    g2 := t60;
-    t61 := g3;
+    g0 := t60;
+    t61 := g1;
     t62 := Int64($0000000000000001);
     t63 := Add_i64(t61, t62, 'kava: i64 overflow'#10, 1);
-    g3 := t63;
+    g1 := t63;
   end;
   t64 := Length(Int64($0000000000000003));
   Print_signed_newline(t64);
-  t65 := g2;
+  t65 := g0;
   Print_signed_newline(t65);
 end.

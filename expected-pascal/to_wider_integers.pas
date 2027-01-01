@@ -4,10 +4,6 @@ uses kava_runtime;
 
 var
   g0: Int64;
-  g1: Int64;
-  g2: Int64;
-  g3: Int64;
-  g4: Int64;
 var
   t0: Int64;
   t1: Int64;
@@ -28,14 +24,6 @@ var
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
-  t0 := Int64($00000000000000FF);
-  g0 := t0;
-  t1 := Int64($00000000FFFFFFFF);
-  g1 := t1;
-  t2 := Int64($000000007FFFFFFF);
-  g2 := t2;
-  t3 := Int64($FFFFFFFF80000000);
-  g3 := t3;
   t4 := Int64($00000000000000FF);
   Print_unsigned_newline(t4);
   t5 := Int64($00000000000000FF);
@@ -55,6 +43,6 @@ begin
   t12 := Int64($00000000FFFFFFFF);
   t13 := Int64($FFFFFFFF80000000);
   t14 := Int64($000000007FFFFFFF);
-  g4 := t14;
+  g0 := t14;
   Print_signed_newline(t14);
 end.

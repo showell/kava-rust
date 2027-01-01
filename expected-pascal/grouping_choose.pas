@@ -5,8 +5,6 @@ uses kava_runtime;
 var
   g0: Int64;
   g1: Int64;
-  g2: Int64;
-  g3: Int64;
 var
   t0: Int64;
   t1: Int64;
@@ -38,10 +36,6 @@ var
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
-  t0 := Int64($0000000000000007);
-  g0 := t0;
-  t1 := Int64($0000000000000003);
-  g1 := t1;
   t2 := Int64($0000000000000007);
   t3 := Int64($0000000000000007);
   t4 := Int64($0000000000000003);
@@ -73,9 +67,9 @@ begin
   end;
   Print_signed_newline(t15);
   t16 := Int64($3FE0000000000000);
-  g2 := t16;
+  g0 := t16;
   t17 := Int64($4000000000000000);
-  g3 := t17;
+  g1 := t17;
   if Greater_f64(t16, t17) then begin
     t23 := t16;
   end else begin

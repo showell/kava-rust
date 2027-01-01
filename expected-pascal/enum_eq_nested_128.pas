@@ -2,16 +2,6 @@ program kava_program;
 {$mode objfpc}{$H+}{$Q-}{$R-}
 uses kava_runtime;
 
-var
-  g0: Int64;
-  g1: Int64;
-  g2: Int64;
-  g3: Int64;
-  g4: Int64;
-  g5: Int64;
-  g6: Int64;
-  g7: Int64;
-  g8: Int64;
 function f0(l0: Int64; l1: Int64; l2: Int64; l3: Int64): Int64; forward;
 function f1(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64): Int64; forward;
 
@@ -3202,24 +3192,6 @@ begin
   Size_string_table(2);
   Set_string_lit(0, 'eq');
   Set_string_lit(1, 'ne');
-  t0 := Int64($000000000000007F);
-  t1 := Int64($000000000000007F);
-  t2 := Int64($0000000000000007);
-  g0 := t0;
-  g1 := t1;
-  g2 := t2;
-  t3 := Int64($000000000000007F);
-  t4 := Int64($000000000000007F);
-  t5 := Int64($0000000000000007);
-  g3 := t3;
-  g4 := t4;
-  g5 := t5;
-  t6 := Int64($000000000000007F);
-  t7 := Int64($000000000000007E);
-  t8 := Int64($0000000000000007);
-  g6 := t6;
-  g7 := t7;
-  g8 := t8;
   t9 := Int64($000000000000007F);
   t10 := Int64($000000000000007F);
   t11 := Int64($0000000000000007);

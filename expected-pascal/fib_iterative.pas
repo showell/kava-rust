@@ -7,7 +7,6 @@ var
   g1: Int64;
   g2: Int64;
   g3: Int64;
-  g4: Int64;
 var
   t0: Int64;
   t1: Int64;
@@ -36,8 +35,6 @@ begin
   g2 := t2;
   t3 := Int64($0000000000000000);
   g3 := t3;
-  t4 := Int64($0000000000000010);
-  g4 := t4;
   while True do begin
     t5 := g3;
     t6 := Int64($0000000000000010);

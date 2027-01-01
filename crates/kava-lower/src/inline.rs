@@ -8,7 +8,9 @@ use crate::{
     ArrayRef, FuncId, LocalId, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, ValueId, Var,
 };
 
+const TINY_CALLEE_STMTS: usize = 16;
 const SMALL_CALLEE_STMTS: usize = 40;
+const MAX_SMALL_TOTAL_STMTS: usize = 600;
 const SMALL_LEAF_STMTS: usize = 85;
 const MAX_SINGLE_USE_STMTS: usize = 160;
 const MAX_LOOP_CALLEE_STMTS: usize = 300;
@@ -21,7 +23,15 @@ fn is_straight_line_leaf(stmts: &[Stmt]) -> bool {
         Stmt::While { .. }
         | Stmt::Def(_, Op::Call { .. })
         | Stmt::CallVoid { .. }
-        | Stmt::CallMulti { .. } => ok = false,
+        | Stmt::CallMulti { .. }
+        | Stmt::Print { .. }
+        | Stmt::Line { .. }
+        | Stmt::Background { .. }
+        | Stmt::Stroke { .. }
+        | Stmt::Fill { .. }
+        | Stmt::Circle { .. }
+        | Stmt::Polygon { .. }
+        | Stmt::Frame { .. } => ok = false,
         Stmt::Def(_, _)
         | Stmt::InitArray { .. }
         | Stmt::ArraySet { .. }
@@ -34,15 +44,7 @@ fn is_straight_line_leaf(stmts: &[Stmt]) -> bool {
         | Stmt::StoreVar(_, _)
         | Stmt::Return(_)
         | Stmt::Break
-        | Stmt::Continue
-        | Stmt::Print { .. }
-        | Stmt::Line { .. }
-        | Stmt::Background { .. }
-        | Stmt::Stroke { .. }
-        | Stmt::Fill { .. }
-        | Stmt::Circle { .. }
-        | Stmt::Polygon { .. }
-        | Stmt::Frame { .. } => {}
+        | Stmt::Continue => {}
     });
     ok
 }
@@ -389,10 +391,18 @@ fn try_inline_call(
     let callee = &caller.funcs[callee_id.index()];
     let callee_size = stmt_count(&callee.body);
     let call_count = caller.call_counts[callee_id.index()].max(1);
-    let within_budget = if callee_size <= SMALL_CALLEE_STMTS
+    let within_budget = if callee_size <= TINY_CALLEE_STMTS
+        || (callee_size <= SMALL_CALLEE_STMTS
+            && (caller.loop_depth > 0
+                || callee_size.saturating_mul(call_count) <= MAX_SMALL_TOTAL_STMTS))
         || (callee_size <= SMALL_LEAF_STMTS
             && is_straight_line_leaf(&callee.body)
-            && callee_size.saturating_mul(call_count) <= MAX_LOOP_TOTAL_STMTS)
+            && callee_size.saturating_mul(call_count)
+                <= if caller.loop_depth > 0 {
+                    MAX_LOOP_TOTAL_STMTS
+                } else {
+                    MAX_SMALL_TOTAL_STMTS
+                })
     {
         true
     } else if caller.loop_depth > 0 {

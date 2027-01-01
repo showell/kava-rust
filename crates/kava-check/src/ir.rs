@@ -309,6 +309,7 @@ pub struct FuncDef {
     pub params: Vec<ParamSlot>,
     pub local_types: Vec<ValueType>,
     pub array_param_types: Vec<ValueType>,
+    pub local_arrays: Vec<(ArrayGlobalId, ValueType)>,
     pub ret_ty: Option<ValueType>,
     pub body: Vec<Stmt>,
 }

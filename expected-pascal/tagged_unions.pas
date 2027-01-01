@@ -192,44 +192,6 @@ var
   g186: Int64;
   g187: Int64;
   g188: Int64;
-  g189: Int64;
-  g190: Int64;
-  g191: Int64;
-  g192: Int64;
-  g193: Int64;
-  g194: Int64;
-  g195: Int64;
-  g196: Int64;
-  g197: Int64;
-  g198: Int64;
-  g199: Int64;
-  g200: Int64;
-  g201: Int64;
-  g202: Int64;
-  g203: Int64;
-  g204: Int64;
-  g205: Int64;
-  g206: Int64;
-  g207: Int64;
-  g208: Int64;
-  g209: Int64;
-  g210: Int64;
-  g211: Int64;
-  g212: Int64;
-  g213: Int64;
-  g214: Int64;
-  g215: Int64;
-  g216: Int64;
-  g217: Int64;
-  g218: Int64;
-  g219: Int64;
-  g220: Int64;
-  g221: Int64;
-  g222: Int64;
-  g223: Int64;
-  g224: Int64;
-  g225: Int64;
-  g226: Int64;
 function f0(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64): Int64; forward;
 procedure f1(l0: Int64; l1: Int64; l2: Int64; l3: Int64; l4: Int64; l5: Int64; l6: Int64; l7: Int64; var r0: Int64; var r1: Int64; var r2: Int64; var r3: Int64; var r4: Int64; var r5: Int64; var r6: Int64); forward;
 function f2(a0: Int64; a1: Int64; a2: Int64; a3: Int64; a4: Int64; a5: Int64; a6: Int64): Int64; forward;
@@ -2554,86 +2516,10 @@ begin
   Set_string_lit(20, 'two');
   Set_string_lit(21, 'stop');
   Set_string_lit(22, 'xyz');
-  t0 := Int64($3FF0000000000000);
-  t1 := Int64($4000000000000000);
-  g0 := t0;
-  g1 := t1;
-  t2 := Int64($4010000000000000);
-  t3 := Int64($4018000000000000);
-  g2 := t2;
-  g3 := t3;
-  t4 := Int64($0000000000000000);
-  t5 := Int64($0000000000000000);
-  t6 := Int64($0000000000000000);
-  t7 := Int64($0000000000000000);
-  t8 := Int64($0000000000000000);
-  t9 := Int64($0000000000000000);
-  t10 := Int64($0000000000000000);
-  g4 := t4;
-  g5 := t5;
-  g6 := t6;
-  g7 := t7;
-  g8 := t8;
-  g9 := t9;
-  g10 := t10;
-  t11 := Int64($0000000000000001);
-  t12 := Int64($4008000000000000);
-  t13 := Int64($0000000000000000);
-  t14 := Int64($0000000000000000);
-  t15 := Int64($0000000000000000);
-  t16 := Int64($0000000000000000);
-  t17 := Int64($0000000000000000);
-  g11 := t11;
-  g12 := t13;
-  g13 := t14;
-  g14 := t12;
-  g15 := t15;
-  g16 := t16;
-  g17 := t17;
-  t18 := Int64($0000000000000002);
-  t19 := Int64($3FF0000000000000);
-  t20 := Int64($4000000000000000);
-  t21 := Int64($4010000000000000);
-  t22 := Int64($4018000000000000);
-  t23 := Int64($0000000000000000);
-  t24 := Int64($0000000000000000);
-  g18 := t18;
-  g19 := t23;
-  g20 := t24;
-  g21 := t19;
-  g22 := t20;
-  g23 := t21;
-  g24 := t22;
-  t25 := Int64($0000000000000003);
-  t26 := Int64($0000000000000007);
   t27 := Int64($0000000000000002);
   t28 := Int64($0000000000000003);
   t29 := Concat_string(t27, t28, 'kava: out of memory'#10, 1);
-  t30 := Int64($0000000000000000);
-  t31 := Int64($0000000000000000);
-  t32 := Int64($0000000000000000);
-  t33 := Int64($0000000000000000);
-  g25 := t25;
-  g26 := t26;
-  g27 := t29;
-  g28 := t30;
-  g29 := t31;
-  g30 := t32;
-  g31 := t33;
-  t34 := Int64($0000000000000004);
-  t35 := Int64($0000000000000004);
-  t36 := Int64($0000000000000000);
-  t37 := Int64($0000000000000000);
-  t38 := Int64($0000000000000000);
-  t39 := Int64($0000000000000000);
-  t40 := Int64($0000000000000000);
-  g32 := t34;
-  g33 := t35;
-  g34 := t36;
-  g35 := t37;
-  g36 := t38;
-  g37 := t39;
-  g38 := t40;
+  g0 := t29;
   t41 := Int64($0000000000000000);
   t42 := Int64($0000000000000000);
   t43 := Int64($0000000000000000);
@@ -2655,15 +2541,15 @@ begin
   t57 := Int64($0000000000000002);
   t58 := Int64($0000000000000000);
   t59 := Int64($0000000000000000);
-  t60 := g21;
-  t61 := g22;
-  t62 := g23;
-  t63 := g24;
+  t60 := Int64($3FF0000000000000);
+  t61 := Int64($4000000000000000);
+  t62 := Int64($4010000000000000);
+  t63 := Int64($4018000000000000);
   t64 := f0(t57, t58, t59, t60, t61, t62, t63);
   Print_f64_newline(t64);
   t65 := Int64($0000000000000003);
   t66 := Int64($0000000000000007);
-  t67 := g27;
+  t67 := g0;
   t68 := Int64($0000000000000000);
   t69 := Int64($0000000000000000);
   t70 := Int64($0000000000000000);
@@ -2694,10 +2580,10 @@ begin
   t93 := Int64($0000000000000000);
   t94 := Int64($0000000000000000);
   t95 := Int64($0000000000000000);
-  g138 := t95;
+  g100 := t95;
   if Equal_integer(t81, t88) then begin
     t96 := Int64($0000000000000001);
-    g138 := t96;
+    g100 := t96;
     t97 := Int64($0000000000000001);
     if Equal_integer(t81, t97) then begin
       if Equal_f64(t84, t89) then begin
@@ -2707,7 +2593,7 @@ begin
         t99 := Int64($0000000000000000);
         t100 := t99;
       end;
-      g138 := t100;
+      g100 := t100;
     end else begin
     end;
     t101 := Int64($0000000000000002);
@@ -2719,7 +2605,7 @@ begin
         t103 := Int64($0000000000000000);
         t104 := t103;
       end;
-      g140 := t104;
+      g102 := t104;
       t106 := Int64($0000000000000000);
       if Not_equal_integer(t104, t106) then begin
         if Equal_f64(t85, t92) then begin
@@ -2729,11 +2615,11 @@ begin
           t108 := Int64($0000000000000000);
           t109 := t108;
         end;
-        g140 := t109;
+        g102 := t109;
       end else begin
       end;
-      t110 := g140;
-      g139 := t110;
+      t110 := g102;
+      g101 := t110;
       t112 := Int64($0000000000000000);
       if Not_equal_integer(t110, t112) then begin
         if Equal_f64(t86, t93) then begin
@@ -2743,7 +2629,7 @@ begin
           t114 := Int64($0000000000000000);
           t115 := t114;
         end;
-        g141 := t115;
+        g103 := t115;
         t117 := Int64($0000000000000000);
         if Not_equal_integer(t115, t117) then begin
           if Equal_f64(t87, t94) then begin
@@ -2753,15 +2639,15 @@ begin
             t119 := Int64($0000000000000000);
             t120 := t119;
           end;
-          g141 := t120;
+          g103 := t120;
         end else begin
         end;
-        t121 := g141;
-        g139 := t121;
+        t121 := g103;
+        g101 := t121;
       end else begin
       end;
-      t122 := g139;
-      g138 := t122;
+      t122 := g101;
+      g100 := t122;
     end else begin
     end;
     t123 := Int64($0000000000000003);
@@ -2773,7 +2659,7 @@ begin
         t125 := Int64($0000000000000000);
         t126 := t125;
       end;
-      g142 := t126;
+      g104 := t126;
       t128 := Int64($0000000000000000);
       if Not_equal_integer(t126, t128) then begin
         if Equal_string(t83, t91) then begin
@@ -2783,11 +2669,11 @@ begin
           t130 := Int64($0000000000000000);
           t131 := t130;
         end;
-        g142 := t131;
+        g104 := t131;
       end else begin
       end;
-      t132 := g142;
-      g138 := t132;
+      t132 := g104;
+      g100 := t132;
     end else begin
     end;
     t133 := Int64($0000000000000004);
@@ -2799,28 +2685,28 @@ begin
         t135 := Int64($0000000000000000);
         t136 := t135;
       end;
-      g138 := t136;
+      g100 := t136;
     end else begin
     end;
   end else begin
   end;
-  t137 := g138;
+  t137 := g100;
   t138 := Int64($0000000000000000);
   if Not_equal_integer(t137, t138) then begin
     t139 := Int64($0000000000000002);
     t140 := Int64($0000000000000000);
     t141 := Int64($0000000000000000);
-    t142 := g21;
-    t143 := g22;
-    t144 := g23;
-    t145 := g24;
-    g143 := t139;
-    g144 := t140;
-    g145 := t141;
-    g146 := t142;
-    g147 := t143;
-    g148 := t144;
-    g149 := t145;
+    t142 := Int64($3FF0000000000000);
+    t143 := Int64($4000000000000000);
+    t144 := Int64($4010000000000000);
+    t145 := Int64($4018000000000000);
+    g105 := t139;
+    g106 := t140;
+    g107 := t141;
+    g108 := t142;
+    g109 := t143;
+    g110 := t144;
+    g111 := t145;
   end else begin
     t146 := Int64($0000000000000000);
     t147 := Int64($0000000000000000);
@@ -2829,30 +2715,30 @@ begin
     t150 := Int64($0000000000000000);
     t151 := Int64($0000000000000000);
     t152 := Int64($0000000000000000);
-    g143 := t146;
-    g144 := t147;
-    g145 := t148;
-    g146 := t149;
-    g147 := t150;
-    g148 := t151;
-    g149 := t152;
+    g105 := t146;
+    g106 := t147;
+    g107 := t148;
+    g108 := t149;
+    g109 := t150;
+    g110 := t151;
+    g111 := t152;
   end;
-  t153 := g143;
-  t154 := g144;
-  t155 := g145;
-  t156 := g146;
-  t157 := g147;
-  t158 := g148;
-  t159 := g149;
+  t153 := g105;
+  t154 := g106;
+  t155 := g107;
+  t156 := g108;
+  t157 := g109;
+  t158 := g110;
+  t159 := g111;
   t160 := Int64($4000000000000000);
   f1(t153, t154, t155, t156, t157, t158, t159, t160, t161, t162, t163, t164, t165, t166, t167);
-  g39 := t161;
-  g40 := t162;
-  g41 := t163;
-  g42 := t164;
-  g43 := t165;
-  g44 := t166;
-  g45 := t167;
+  g1 := t161;
+  g2 := t162;
+  g3 := t163;
+  g4 := t164;
+  g5 := t165;
+  g6 := t166;
+  g7 := t167;
   t175 := f0(t161, t162, t163, t164, t165, t166, t167);
   Print_f64_newline(t175);
   t176 := Int64($0000000000000000);
@@ -2870,10 +2756,10 @@ begin
   t188 := Int64($0000000000000000);
   t189 := Int64($0000000000000000);
   t190 := Int64($0000000000000000);
-  g150 := t190;
+  g112 := t190;
   if Equal_integer(t176, t183) then begin
     t191 := Int64($0000000000000001);
-    g150 := t191;
+    g112 := t191;
     t192 := Int64($0000000000000001);
     if Equal_integer(t176, t192) then begin
       if Equal_f64(t179, t186) then begin
@@ -2883,7 +2769,7 @@ begin
         t194 := Int64($0000000000000000);
         t195 := t194;
       end;
-      g150 := t195;
+      g112 := t195;
     end else begin
     end;
     t196 := Int64($0000000000000002);
@@ -2895,7 +2781,7 @@ begin
         t198 := Int64($0000000000000000);
         t199 := t198;
       end;
-      g152 := t199;
+      g114 := t199;
       t201 := Int64($0000000000000000);
       if Not_equal_integer(t199, t201) then begin
         if Equal_f64(t180, t187) then begin
@@ -2905,11 +2791,11 @@ begin
           t203 := Int64($0000000000000000);
           t204 := t203;
         end;
-        g152 := t204;
+        g114 := t204;
       end else begin
       end;
-      t205 := g152;
-      g151 := t205;
+      t205 := g114;
+      g113 := t205;
       t207 := Int64($0000000000000000);
       if Not_equal_integer(t205, t207) then begin
         if Equal_f64(t181, t188) then begin
@@ -2919,7 +2805,7 @@ begin
           t209 := Int64($0000000000000000);
           t210 := t209;
         end;
-        g153 := t210;
+        g115 := t210;
         t212 := Int64($0000000000000000);
         if Not_equal_integer(t210, t212) then begin
           if Equal_f64(t182, t189) then begin
@@ -2929,15 +2815,15 @@ begin
             t214 := Int64($0000000000000000);
             t215 := t214;
           end;
-          g153 := t215;
+          g115 := t215;
         end else begin
         end;
-        t216 := g153;
-        g151 := t216;
+        t216 := g115;
+        g113 := t216;
       end else begin
       end;
-      t217 := g151;
-      g150 := t217;
+      t217 := g113;
+      g112 := t217;
     end else begin
     end;
     t218 := Int64($0000000000000003);
@@ -2949,7 +2835,7 @@ begin
         t220 := Int64($0000000000000000);
         t221 := t220;
       end;
-      g154 := t221;
+      g116 := t221;
       t223 := Int64($0000000000000000);
       if Not_equal_integer(t221, t223) then begin
         if Equal_string(t178, t185) then begin
@@ -2959,11 +2845,11 @@ begin
           t225 := Int64($0000000000000000);
           t226 := t225;
         end;
-        g154 := t226;
+        g116 := t226;
       end else begin
       end;
-      t227 := g154;
-      g150 := t227;
+      t227 := g116;
+      g112 := t227;
     end else begin
     end;
     t228 := Int64($0000000000000004);
@@ -2975,12 +2861,12 @@ begin
         t230 := Int64($0000000000000000);
         t231 := t230;
       end;
-      g150 := t231;
+      g112 := t231;
     end else begin
     end;
   end else begin
   end;
-  t232 := g150;
+  t232 := g112;
   t233 := Int64($0000000000000000);
   if Not_equal_integer(t232, t233) then begin
     t234 := Int64($0000000000000000);
@@ -2998,10 +2884,10 @@ begin
     t246 := Int64($0000000000000000);
     t247 := Int64($0000000000000000);
     t248 := Int64($0000000000000001);
-    g155 := t248;
+    g117 := t248;
     if Equal_integer(t234, t241) then begin
       t249 := Int64($0000000000000000);
-      g155 := t249;
+      g117 := t249;
       t250 := Int64($0000000000000001);
       if Equal_integer(t234, t250) then begin
         if Not_equal_f64(t237, t244) then begin
@@ -3011,7 +2897,7 @@ begin
           t252 := Int64($0000000000000000);
           t253 := t252;
         end;
-        g155 := t253;
+        g117 := t253;
       end else begin
       end;
       t254 := Int64($0000000000000002);
@@ -3023,7 +2909,7 @@ begin
           t256 := Int64($0000000000000000);
           t257 := t256;
         end;
-        g157 := t257;
+        g119 := t257;
         t259 := Int64($0000000000000001);
         if Not_equal_integer(t257, t259) then begin
           if Not_equal_f64(t238, t245) then begin
@@ -3033,11 +2919,11 @@ begin
             t261 := Int64($0000000000000000);
             t262 := t261;
           end;
-          g157 := t262;
+          g119 := t262;
         end else begin
         end;
-        t263 := g157;
-        g156 := t263;
+        t263 := g119;
+        g118 := t263;
         t265 := Int64($0000000000000001);
         if Not_equal_integer(t263, t265) then begin
           if Not_equal_f64(t239, t246) then begin
@@ -3047,7 +2933,7 @@ begin
             t267 := Int64($0000000000000000);
             t268 := t267;
           end;
-          g158 := t268;
+          g120 := t268;
           t270 := Int64($0000000000000001);
           if Not_equal_integer(t268, t270) then begin
             if Not_equal_f64(t240, t247) then begin
@@ -3057,15 +2943,15 @@ begin
               t272 := Int64($0000000000000000);
               t273 := t272;
             end;
-            g158 := t273;
+            g120 := t273;
           end else begin
           end;
-          t274 := g158;
-          g156 := t274;
+          t274 := g120;
+          g118 := t274;
         end else begin
         end;
-        t275 := g156;
-        g155 := t275;
+        t275 := g118;
+        g117 := t275;
       end else begin
       end;
       t276 := Int64($0000000000000003);
@@ -3077,7 +2963,7 @@ begin
           t278 := Int64($0000000000000000);
           t279 := t278;
         end;
-        g159 := t279;
+        g121 := t279;
         t281 := Int64($0000000000000001);
         if Not_equal_integer(t279, t281) then begin
           if Not_equal_string(t236, t243) then begin
@@ -3087,11 +2973,11 @@ begin
             t283 := Int64($0000000000000000);
             t284 := t283;
           end;
-          g159 := t284;
+          g121 := t284;
         end else begin
         end;
-        t285 := g159;
-        g155 := t285;
+        t285 := g121;
+        g117 := t285;
       end else begin
       end;
       t286 := Int64($0000000000000004);
@@ -3103,12 +2989,12 @@ begin
           t288 := Int64($0000000000000000);
           t289 := t288;
         end;
-        g155 := t289;
+        g117 := t289;
       end else begin
       end;
     end else begin
     end;
-    t290 := g155;
+    t290 := g117;
     t292 := t290;
   end else begin
     t291 := Int64($0000000000000000);
@@ -3122,7 +3008,7 @@ begin
   end;
   t295 := Int64($0000000000000003);
   t296 := Int64($0000000000000007);
-  t297 := g27;
+  t297 := g0;
   t298 := Int64($0000000000000000);
   t299 := Int64($0000000000000000);
   t300 := Int64($0000000000000000);
@@ -3135,10 +3021,10 @@ begin
   t307 := Int64($0000000000000000);
   t308 := Int64($0000000000000000);
   t309 := Int64($0000000000000000);
-  g161 := t309;
+  g123 := t309;
   if Equal_integer(t295, t302) then begin
     t310 := Int64($0000000000000001);
-    g161 := t310;
+    g123 := t310;
     t311 := Int64($0000000000000001);
     if Equal_integer(t295, t311) then begin
       if Equal_f64(t298, t305) then begin
@@ -3148,7 +3034,7 @@ begin
         t313 := Int64($0000000000000000);
         t314 := t313;
       end;
-      g161 := t314;
+      g123 := t314;
     end else begin
     end;
     t315 := Int64($0000000000000002);
@@ -3160,7 +3046,7 @@ begin
         t317 := Int64($0000000000000000);
         t318 := t317;
       end;
-      g163 := t318;
+      g125 := t318;
       t320 := Int64($0000000000000000);
       if Not_equal_integer(t318, t320) then begin
         if Equal_f64(t299, t306) then begin
@@ -3170,11 +3056,11 @@ begin
           t322 := Int64($0000000000000000);
           t323 := t322;
         end;
-        g163 := t323;
+        g125 := t323;
       end else begin
       end;
-      t324 := g163;
-      g162 := t324;
+      t324 := g125;
+      g124 := t324;
       t326 := Int64($0000000000000000);
       if Not_equal_integer(t324, t326) then begin
         if Equal_f64(t300, t307) then begin
@@ -3184,7 +3070,7 @@ begin
           t328 := Int64($0000000000000000);
           t329 := t328;
         end;
-        g164 := t329;
+        g126 := t329;
         t331 := Int64($0000000000000000);
         if Not_equal_integer(t329, t331) then begin
           if Equal_f64(t301, t308) then begin
@@ -3194,15 +3080,15 @@ begin
             t333 := Int64($0000000000000000);
             t334 := t333;
           end;
-          g164 := t334;
+          g126 := t334;
         end else begin
         end;
-        t335 := g164;
-        g162 := t335;
+        t335 := g126;
+        g124 := t335;
       end else begin
       end;
-      t336 := g162;
-      g161 := t336;
+      t336 := g124;
+      g123 := t336;
     end else begin
     end;
     t337 := Int64($0000000000000003);
@@ -3214,7 +3100,7 @@ begin
         t339 := Int64($0000000000000000);
         t340 := t339;
       end;
-      g165 := t340;
+      g127 := t340;
       t342 := Int64($0000000000000000);
       if Not_equal_integer(t340, t342) then begin
         if Equal_string(t297, t304) then begin
@@ -3224,11 +3110,11 @@ begin
           t344 := Int64($0000000000000000);
           t345 := t344;
         end;
-        g165 := t345;
+        g127 := t345;
       end else begin
       end;
-      t346 := g165;
-      g161 := t346;
+      t346 := g127;
+      g123 := t346;
     end else begin
     end;
     t347 := Int64($0000000000000004);
@@ -3240,18 +3126,18 @@ begin
         t349 := Int64($0000000000000000);
         t350 := t349;
       end;
-      g161 := t350;
+      g123 := t350;
     end else begin
     end;
   end else begin
   end;
-  t351 := g161;
-  g160 := t351;
+  t351 := g123;
+  g122 := t351;
   t353 := Int64($0000000000000000);
   if Not_equal_integer(t351, t353) then begin
     t354 := Int64($0000000000000003);
     t355 := Int64($0000000000000007);
-    t356 := g27;
+    t356 := g0;
     t357 := Int64($0000000000000000);
     t358 := Int64($0000000000000000);
     t359 := Int64($0000000000000000);
@@ -3264,10 +3150,10 @@ begin
     t366 := Int64($0000000000000000);
     t367 := Int64($0000000000000000);
     t368 := Int64($0000000000000001);
-    g166 := t368;
+    g128 := t368;
     if Equal_integer(t354, t361) then begin
       t369 := Int64($0000000000000000);
-      g166 := t369;
+      g128 := t369;
       t370 := Int64($0000000000000001);
       if Equal_integer(t354, t370) then begin
         if Not_equal_f64(t357, t364) then begin
@@ -3277,7 +3163,7 @@ begin
           t372 := Int64($0000000000000000);
           t373 := t372;
         end;
-        g166 := t373;
+        g128 := t373;
       end else begin
       end;
       t374 := Int64($0000000000000002);
@@ -3289,7 +3175,7 @@ begin
           t376 := Int64($0000000000000000);
           t377 := t376;
         end;
-        g168 := t377;
+        g130 := t377;
         t379 := Int64($0000000000000001);
         if Not_equal_integer(t377, t379) then begin
           if Not_equal_f64(t358, t365) then begin
@@ -3299,11 +3185,11 @@ begin
             t381 := Int64($0000000000000000);
             t382 := t381;
           end;
-          g168 := t382;
+          g130 := t382;
         end else begin
         end;
-        t383 := g168;
-        g167 := t383;
+        t383 := g130;
+        g129 := t383;
         t385 := Int64($0000000000000001);
         if Not_equal_integer(t383, t385) then begin
           if Not_equal_f64(t359, t366) then begin
@@ -3313,7 +3199,7 @@ begin
             t387 := Int64($0000000000000000);
             t388 := t387;
           end;
-          g169 := t388;
+          g131 := t388;
           t390 := Int64($0000000000000001);
           if Not_equal_integer(t388, t390) then begin
             if Not_equal_f64(t360, t367) then begin
@@ -3323,15 +3209,15 @@ begin
               t392 := Int64($0000000000000000);
               t393 := t392;
             end;
-            g169 := t393;
+            g131 := t393;
           end else begin
           end;
-          t394 := g169;
-          g167 := t394;
+          t394 := g131;
+          g129 := t394;
         end else begin
         end;
-        t395 := g167;
-        g166 := t395;
+        t395 := g129;
+        g128 := t395;
       end else begin
       end;
       t396 := Int64($0000000000000003);
@@ -3343,7 +3229,7 @@ begin
           t398 := Int64($0000000000000000);
           t399 := t398;
         end;
-        g170 := t399;
+        g132 := t399;
         t401 := Int64($0000000000000001);
         if Not_equal_integer(t399, t401) then begin
           if Not_equal_string(t356, t363) then begin
@@ -3353,11 +3239,11 @@ begin
             t403 := Int64($0000000000000000);
             t404 := t403;
           end;
-          g170 := t404;
+          g132 := t404;
         end else begin
         end;
-        t405 := g170;
-        g166 := t405;
+        t405 := g132;
+        g128 := t405;
       end else begin
       end;
       t406 := Int64($0000000000000004);
@@ -3369,21 +3255,21 @@ begin
           t408 := Int64($0000000000000000);
           t409 := t408;
         end;
-        g166 := t409;
+        g128 := t409;
       end else begin
       end;
     end else begin
     end;
-    t410 := g166;
-    g160 := t410;
+    t410 := g128;
+    g122 := t410;
   end else begin
   end;
-  t411 := g160;
+  t411 := g122;
   t412 := Int64($0000000000000000);
   if Not_equal_integer(t411, t412) then begin
     t413 := Int64($0000000000000003);
     t414 := Int64($0000000000000007);
-    t415 := g27;
+    t415 := g0;
     t416 := Int64($0000000000000000);
     t417 := Int64($0000000000000000);
     t418 := Int64($0000000000000000);
@@ -3396,10 +3282,10 @@ begin
     t425 := Int64($0000000000000000);
     t426 := Int64($0000000000000000);
     t427 := Int64($0000000000000001);
-    g171 := t427;
+    g133 := t427;
     if Equal_integer(t413, t420) then begin
       t428 := Int64($0000000000000000);
-      g171 := t428;
+      g133 := t428;
       t429 := Int64($0000000000000001);
       if Equal_integer(t413, t429) then begin
         if Not_equal_f64(t416, t423) then begin
@@ -3409,7 +3295,7 @@ begin
           t431 := Int64($0000000000000000);
           t432 := t431;
         end;
-        g171 := t432;
+        g133 := t432;
       end else begin
       end;
       t433 := Int64($0000000000000002);
@@ -3421,7 +3307,7 @@ begin
           t435 := Int64($0000000000000000);
           t436 := t435;
         end;
-        g173 := t436;
+        g135 := t436;
         t438 := Int64($0000000000000001);
         if Not_equal_integer(t436, t438) then begin
           if Not_equal_f64(t417, t424) then begin
@@ -3431,11 +3317,11 @@ begin
             t440 := Int64($0000000000000000);
             t441 := t440;
           end;
-          g173 := t441;
+          g135 := t441;
         end else begin
         end;
-        t442 := g173;
-        g172 := t442;
+        t442 := g135;
+        g134 := t442;
         t444 := Int64($0000000000000001);
         if Not_equal_integer(t442, t444) then begin
           if Not_equal_f64(t418, t425) then begin
@@ -3445,7 +3331,7 @@ begin
             t446 := Int64($0000000000000000);
             t447 := t446;
           end;
-          g174 := t447;
+          g136 := t447;
           t449 := Int64($0000000000000001);
           if Not_equal_integer(t447, t449) then begin
             if Not_equal_f64(t419, t426) then begin
@@ -3455,15 +3341,15 @@ begin
               t451 := Int64($0000000000000000);
               t452 := t451;
             end;
-            g174 := t452;
+            g136 := t452;
           end else begin
           end;
-          t453 := g174;
-          g172 := t453;
+          t453 := g136;
+          g134 := t453;
         end else begin
         end;
-        t454 := g172;
-        g171 := t454;
+        t454 := g134;
+        g133 := t454;
       end else begin
       end;
       t455 := Int64($0000000000000003);
@@ -3475,7 +3361,7 @@ begin
           t457 := Int64($0000000000000000);
           t458 := t457;
         end;
-        g175 := t458;
+        g137 := t458;
         t460 := Int64($0000000000000001);
         if Not_equal_integer(t458, t460) then begin
           if Not_equal_string(t415, t422) then begin
@@ -3485,11 +3371,11 @@ begin
             t462 := Int64($0000000000000000);
             t463 := t462;
           end;
-          g175 := t463;
+          g137 := t463;
         end else begin
         end;
-        t464 := g175;
-        g171 := t464;
+        t464 := g137;
+        g133 := t464;
       end else begin
       end;
       t465 := Int64($0000000000000004);
@@ -3501,16 +3387,16 @@ begin
           t467 := Int64($0000000000000000);
           t468 := t467;
         end;
-        g171 := t468;
+        g133 := t468;
       end else begin
       end;
     end else begin
     end;
-    t469 := g171;
-    g160 := t469;
+    t469 := g133;
+    g122 := t469;
   end else begin
   end;
-  t470 := g160;
+  t470 := g122;
   t471 := Int64($0000000000000000);
   if Not_equal_integer(t470, t471) then begin
     t472 := Int64($0000000000000008);
@@ -3532,10 +3418,10 @@ begin
   t485 := Int64($0000000000000000);
   t486 := Int64($0000000000000000);
   t487 := Int64($0000000000000001);
-  g176 := t487;
+  g138 := t487;
   if Equal_integer(t473, t480) then begin
     t488 := Int64($0000000000000000);
-    g176 := t488;
+    g138 := t488;
     t489 := Int64($0000000000000001);
     if Equal_integer(t473, t489) then begin
       if Not_equal_f64(t476, t483) then begin
@@ -3545,7 +3431,7 @@ begin
         t491 := Int64($0000000000000000);
         t492 := t491;
       end;
-      g176 := t492;
+      g138 := t492;
     end else begin
     end;
     t493 := Int64($0000000000000002);
@@ -3557,7 +3443,7 @@ begin
         t495 := Int64($0000000000000000);
         t496 := t495;
       end;
-      g178 := t496;
+      g140 := t496;
       t498 := Int64($0000000000000001);
       if Not_equal_integer(t496, t498) then begin
         if Not_equal_f64(t477, t484) then begin
@@ -3567,11 +3453,11 @@ begin
           t500 := Int64($0000000000000000);
           t501 := t500;
         end;
-        g178 := t501;
+        g140 := t501;
       end else begin
       end;
-      t502 := g178;
-      g177 := t502;
+      t502 := g140;
+      g139 := t502;
       t504 := Int64($0000000000000001);
       if Not_equal_integer(t502, t504) then begin
         if Not_equal_f64(t478, t485) then begin
@@ -3581,7 +3467,7 @@ begin
           t506 := Int64($0000000000000000);
           t507 := t506;
         end;
-        g179 := t507;
+        g141 := t507;
         t509 := Int64($0000000000000001);
         if Not_equal_integer(t507, t509) then begin
           if Not_equal_f64(t479, t486) then begin
@@ -3591,15 +3477,15 @@ begin
             t511 := Int64($0000000000000000);
             t512 := t511;
           end;
-          g179 := t512;
+          g141 := t512;
         end else begin
         end;
-        t513 := g179;
-        g177 := t513;
+        t513 := g141;
+        g139 := t513;
       end else begin
       end;
-      t514 := g177;
-      g176 := t514;
+      t514 := g139;
+      g138 := t514;
     end else begin
     end;
     t515 := Int64($0000000000000003);
@@ -3611,7 +3497,7 @@ begin
         t517 := Int64($0000000000000000);
         t518 := t517;
       end;
-      g180 := t518;
+      g142 := t518;
       t520 := Int64($0000000000000001);
       if Not_equal_integer(t518, t520) then begin
         if Not_equal_string(t475, t482) then begin
@@ -3621,11 +3507,11 @@ begin
           t522 := Int64($0000000000000000);
           t523 := t522;
         end;
-        g180 := t523;
+        g142 := t523;
       end else begin
       end;
-      t524 := g180;
-      g176 := t524;
+      t524 := g142;
+      g138 := t524;
     end else begin
     end;
     t525 := Int64($0000000000000004);
@@ -3637,12 +3523,12 @@ begin
         t527 := Int64($0000000000000000);
         t528 := t527;
       end;
-      g176 := t528;
+      g138 := t528;
     end else begin
     end;
   end else begin
   end;
-  t529 := g176;
+  t529 := g138;
   t530 := Int64($0000000000000000);
   if Not_equal_integer(t529, t530) then begin
     t531 := Int64($0000000000000004);
@@ -3662,10 +3548,10 @@ begin
     t545 := Int64($0000000000000000);
     t546 := Int64($0000000000000000);
     t547 := Int64($0000000000000000);
-    g181 := t547;
+    g143 := t547;
     if Equal_integer(t531, t538) then begin
       t548 := Int64($0000000000000001);
-      g181 := t548;
+      g143 := t548;
       t549 := Int64($0000000000000001);
       if Equal_integer(t531, t549) then begin
         if Equal_f64(t534, t543) then begin
@@ -3675,7 +3561,7 @@ begin
           t551 := Int64($0000000000000000);
           t552 := t551;
         end;
-        g181 := t552;
+        g143 := t552;
       end else begin
       end;
       t553 := Int64($0000000000000002);
@@ -3687,7 +3573,7 @@ begin
           t555 := Int64($0000000000000000);
           t556 := t555;
         end;
-        g183 := t556;
+        g145 := t556;
         t558 := Int64($0000000000000000);
         if Not_equal_integer(t556, t558) then begin
           if Equal_f64(t535, t544) then begin
@@ -3697,11 +3583,11 @@ begin
             t560 := Int64($0000000000000000);
             t561 := t560;
           end;
-          g183 := t561;
+          g145 := t561;
         end else begin
         end;
-        t562 := g183;
-        g182 := t562;
+        t562 := g145;
+        g144 := t562;
         t564 := Int64($0000000000000000);
         if Not_equal_integer(t562, t564) then begin
           if Equal_f64(t536, t545) then begin
@@ -3711,7 +3597,7 @@ begin
             t566 := Int64($0000000000000000);
             t567 := t566;
           end;
-          g184 := t567;
+          g146 := t567;
           t569 := Int64($0000000000000000);
           if Not_equal_integer(t567, t569) then begin
             if Equal_f64(t537, t546) then begin
@@ -3721,15 +3607,15 @@ begin
               t571 := Int64($0000000000000000);
               t572 := t571;
             end;
-            g184 := t572;
+            g146 := t572;
           end else begin
           end;
-          t573 := g184;
-          g182 := t573;
+          t573 := g146;
+          g144 := t573;
         end else begin
         end;
-        t574 := g182;
-        g181 := t574;
+        t574 := g144;
+        g143 := t574;
       end else begin
       end;
       t575 := Int64($0000000000000003);
@@ -3741,7 +3627,7 @@ begin
           t577 := Int64($0000000000000000);
           t578 := t577;
         end;
-        g185 := t578;
+        g147 := t578;
         t580 := Int64($0000000000000000);
         if Not_equal_integer(t578, t580) then begin
           if Equal_string(t533, t542) then begin
@@ -3751,11 +3637,11 @@ begin
             t582 := Int64($0000000000000000);
             t583 := t582;
           end;
-          g185 := t583;
+          g147 := t583;
         end else begin
         end;
-        t584 := g185;
-        g181 := t584;
+        t584 := g147;
+        g143 := t584;
       end else begin
       end;
       t585 := Int64($0000000000000004);
@@ -3767,12 +3653,12 @@ begin
           t587 := Int64($0000000000000000);
           t588 := t587;
         end;
-        g181 := t588;
+        g143 := t588;
       end else begin
       end;
     end else begin
     end;
-    t589 := g181;
+    t589 := g143;
     t591 := t589;
   end else begin
     t590 := Int64($0000000000000000);
@@ -3787,25 +3673,25 @@ begin
   t594 := Int64($0000000000000000);
   t595 := Int64($0000000000000000);
   t596 := Divide_f64(t594, t595);
-  g46 := t596;
+  g8 := t596;
   t597 := Int64($0000000000000001);
   t599 := Int64($0000000000000000);
   t600 := Int64($0000000000000000);
   t601 := Int64($0000000000000000);
   t602 := Int64($0000000000000000);
   t603 := Int64($0000000000000000);
-  g47 := t597;
-  g48 := t599;
-  g49 := t600;
-  g50 := t596;
-  g51 := t601;
-  g52 := t602;
-  g53 := t603;
+  g9 := t597;
+  g10 := t599;
+  g11 := t600;
+  g12 := t596;
+  g13 := t601;
+  g14 := t602;
+  g15 := t603;
   t618 := Int64($0000000000000001);
-  g186 := t618;
+  g148 := t618;
   if Equal_integer(t597, t597) then begin
     t619 := Int64($0000000000000000);
-    g186 := t619;
+    g148 := t619;
     t620 := Int64($0000000000000001);
     if Equal_integer(t597, t620) then begin
       if Not_equal_f64(t596, t596) then begin
@@ -3815,7 +3701,7 @@ begin
         t622 := Int64($0000000000000000);
         t623 := t622;
       end;
-      g186 := t623;
+      g148 := t623;
     end else begin
     end;
     t624 := Int64($0000000000000002);
@@ -3827,7 +3713,7 @@ begin
         t626 := Int64($0000000000000000);
         t627 := t626;
       end;
-      g188 := t627;
+      g150 := t627;
       t629 := Int64($0000000000000001);
       if Not_equal_integer(t627, t629) then begin
         if Not_equal_f64(t601, t601) then begin
@@ -3837,11 +3723,11 @@ begin
           t631 := Int64($0000000000000000);
           t632 := t631;
         end;
-        g188 := t632;
+        g150 := t632;
       end else begin
       end;
-      t633 := g188;
-      g187 := t633;
+      t633 := g150;
+      g149 := t633;
       t635 := Int64($0000000000000001);
       if Not_equal_integer(t633, t635) then begin
         if Not_equal_f64(t602, t602) then begin
@@ -3851,7 +3737,7 @@ begin
           t637 := Int64($0000000000000000);
           t638 := t637;
         end;
-        g189 := t638;
+        g151 := t638;
         t640 := Int64($0000000000000001);
         if Not_equal_integer(t638, t640) then begin
           if Not_equal_f64(t603, t603) then begin
@@ -3861,15 +3747,15 @@ begin
             t642 := Int64($0000000000000000);
             t643 := t642;
           end;
-          g189 := t643;
+          g151 := t643;
         end else begin
         end;
-        t644 := g189;
-        g187 := t644;
+        t644 := g151;
+        g149 := t644;
       end else begin
       end;
-      t645 := g187;
-      g186 := t645;
+      t645 := g149;
+      g148 := t645;
     end else begin
     end;
     t646 := Int64($0000000000000003);
@@ -3881,7 +3767,7 @@ begin
         t648 := Int64($0000000000000000);
         t649 := t648;
       end;
-      g190 := t649;
+      g152 := t649;
       t651 := Int64($0000000000000001);
       if Not_equal_integer(t649, t651) then begin
         if Not_equal_string(t600, t600) then begin
@@ -3891,11 +3777,11 @@ begin
           t653 := Int64($0000000000000000);
           t654 := t653;
         end;
-        g190 := t654;
+        g152 := t654;
       end else begin
       end;
-      t655 := g190;
-      g186 := t655;
+      t655 := g152;
+      g148 := t655;
     end else begin
     end;
     t656 := Int64($0000000000000004);
@@ -3907,19 +3793,19 @@ begin
         t658 := Int64($0000000000000000);
         t659 := t658;
       end;
-      g186 := t659;
+      g148 := t659;
     end else begin
     end;
   end else begin
   end;
-  t660 := g186;
+  t660 := g148;
   t661 := Int64($0000000000000000);
   if Not_equal_integer(t660, t661) then begin
     t676 := Int64($0000000000000001);
-    g191 := t676;
+    g153 := t676;
     if Equal_integer(t597, t597) then begin
       t677 := Int64($0000000000000000);
-      g191 := t677;
+      g153 := t677;
       t678 := Int64($0000000000000001);
       if Equal_integer(t597, t678) then begin
         if Not_equal_f64(t596, t596) then begin
@@ -3929,7 +3815,7 @@ begin
           t680 := Int64($0000000000000000);
           t681 := t680;
         end;
-        g191 := t681;
+        g153 := t681;
       end else begin
       end;
       t682 := Int64($0000000000000002);
@@ -3941,7 +3827,7 @@ begin
           t684 := Int64($0000000000000000);
           t685 := t684;
         end;
-        g193 := t685;
+        g155 := t685;
         t687 := Int64($0000000000000001);
         if Not_equal_integer(t685, t687) then begin
           if Not_equal_f64(t601, t601) then begin
@@ -3951,11 +3837,11 @@ begin
             t689 := Int64($0000000000000000);
             t690 := t689;
           end;
-          g193 := t690;
+          g155 := t690;
         end else begin
         end;
-        t691 := g193;
-        g192 := t691;
+        t691 := g155;
+        g154 := t691;
         t693 := Int64($0000000000000001);
         if Not_equal_integer(t691, t693) then begin
           if Not_equal_f64(t602, t602) then begin
@@ -3965,7 +3851,7 @@ begin
             t695 := Int64($0000000000000000);
             t696 := t695;
           end;
-          g194 := t696;
+          g156 := t696;
           t698 := Int64($0000000000000001);
           if Not_equal_integer(t696, t698) then begin
             if Not_equal_f64(t603, t603) then begin
@@ -3975,15 +3861,15 @@ begin
               t700 := Int64($0000000000000000);
               t701 := t700;
             end;
-            g194 := t701;
+            g156 := t701;
           end else begin
           end;
-          t702 := g194;
-          g192 := t702;
+          t702 := g156;
+          g154 := t702;
         end else begin
         end;
-        t703 := g192;
-        g191 := t703;
+        t703 := g154;
+        g153 := t703;
       end else begin
       end;
       t704 := Int64($0000000000000003);
@@ -3995,7 +3881,7 @@ begin
           t706 := Int64($0000000000000000);
           t707 := t706;
         end;
-        g195 := t707;
+        g157 := t707;
         t709 := Int64($0000000000000001);
         if Not_equal_integer(t707, t709) then begin
           if Not_equal_string(t600, t600) then begin
@@ -4005,11 +3891,11 @@ begin
             t711 := Int64($0000000000000000);
             t712 := t711;
           end;
-          g195 := t712;
+          g157 := t712;
         end else begin
         end;
-        t713 := g195;
-        g191 := t713;
+        t713 := g157;
+        g153 := t713;
       end else begin
       end;
       t714 := Int64($0000000000000004);
@@ -4021,12 +3907,12 @@ begin
           t716 := Int64($0000000000000000);
           t717 := t716;
         end;
-        g191 := t717;
+        g153 := t717;
       end else begin
       end;
     end else begin
     end;
-    t718 := g191;
+    t718 := g153;
     t720 := t718;
   end else begin
     t719 := Int64($0000000000000000);
@@ -4042,18 +3928,18 @@ begin
   t724 := Int64($0000000000000002);
   t725 := Int64($0000000000000000);
   t726 := Int64($0000000000000000);
-  t727 := g21;
-  t728 := g22;
-  t729 := g23;
-  t730 := g24;
-  g54 := t723;
-  g55 := t724;
-  g56 := t725;
-  g57 := t726;
-  g58 := t727;
-  g59 := t728;
-  g60 := t729;
-  g61 := t730;
+  t727 := Int64($3FF0000000000000);
+  t728 := Int64($4000000000000000);
+  t729 := Int64($4010000000000000);
+  t730 := Int64($4018000000000000);
+  g16 := t723;
+  g17 := t724;
+  g18 := t725;
+  g19 := t726;
+  g20 := t727;
+  g21 := t728;
+  g22 := t729;
+  g23 := t730;
   t731 := Int64($000000000000000A);
   t732 := Int64($0000000000000002);
   t733 := Int64($3FF0000000000000);
@@ -4062,14 +3948,14 @@ begin
   t736 := Int64($4018000000000000);
   t737 := Int64($0000000000000000);
   t738 := Int64($0000000000000000);
-  g62 := t731;
-  g63 := t732;
-  g64 := t737;
-  g65 := t738;
-  g66 := t733;
-  g67 := t734;
-  g68 := t735;
-  g69 := t736;
+  g24 := t731;
+  g25 := t732;
+  g26 := t737;
+  g27 := t738;
+  g28 := t733;
+  g29 := t734;
+  g30 := t735;
+  g31 := t736;
   t747 := Int64($0000000000000004);
   t748 := Int64($0000000000000004);
   t749 := Int64($0000000000000000);
@@ -4077,14 +3963,14 @@ begin
   t751 := Int64($0000000000000000);
   t752 := Int64($0000000000000000);
   t753 := Int64($0000000000000000);
-  g70 := t723;
-  g71 := t747;
-  g72 := t748;
-  g73 := t749;
-  g74 := t750;
-  g75 := t751;
-  g76 := t752;
-  g77 := t753;
+  g32 := t723;
+  g33 := t747;
+  g34 := t748;
+  g35 := t749;
+  g36 := t750;
+  g37 := t751;
+  g38 := t752;
+  g39 := t753;
   if Equal_integer(t723, t731) then begin
     t770 := Int64($0000000000000001);
     t772 := t770;
@@ -4092,14 +3978,14 @@ begin
     t771 := Int64($0000000000000000);
     t772 := t771;
   end;
-  g196 := t772;
+  g158 := t772;
   t774 := Int64($0000000000000000);
   if Not_equal_integer(t772, t774) then begin
     t775 := Int64($0000000000000000);
-    g197 := t775;
+    g159 := t775;
     if Equal_integer(t724, t732) then begin
       t776 := Int64($0000000000000001);
-      g197 := t776;
+      g159 := t776;
       t777 := Int64($0000000000000001);
       if Equal_integer(t724, t777) then begin
         if Equal_f64(t727, t733) then begin
@@ -4109,7 +3995,7 @@ begin
           t779 := Int64($0000000000000000);
           t780 := t779;
         end;
-        g197 := t780;
+        g159 := t780;
       end else begin
       end;
       t781 := Int64($0000000000000002);
@@ -4121,7 +4007,7 @@ begin
           t783 := Int64($0000000000000000);
           t784 := t783;
         end;
-        g199 := t784;
+        g161 := t784;
         t786 := Int64($0000000000000000);
         if Not_equal_integer(t784, t786) then begin
           if Equal_f64(t728, t734) then begin
@@ -4131,11 +4017,11 @@ begin
             t788 := Int64($0000000000000000);
             t789 := t788;
           end;
-          g199 := t789;
+          g161 := t789;
         end else begin
         end;
-        t790 := g199;
-        g198 := t790;
+        t790 := g161;
+        g160 := t790;
         t792 := Int64($0000000000000000);
         if Not_equal_integer(t790, t792) then begin
           if Equal_f64(t729, t735) then begin
@@ -4145,7 +4031,7 @@ begin
             t794 := Int64($0000000000000000);
             t795 := t794;
           end;
-          g200 := t795;
+          g162 := t795;
           t797 := Int64($0000000000000000);
           if Not_equal_integer(t795, t797) then begin
             if Equal_f64(t730, t736) then begin
@@ -4155,15 +4041,15 @@ begin
               t799 := Int64($0000000000000000);
               t800 := t799;
             end;
-            g200 := t800;
+            g162 := t800;
           end else begin
           end;
-          t801 := g200;
-          g198 := t801;
+          t801 := g162;
+          g160 := t801;
         end else begin
         end;
-        t802 := g198;
-        g197 := t802;
+        t802 := g160;
+        g159 := t802;
       end else begin
       end;
       t803 := Int64($0000000000000003);
@@ -4175,7 +4061,7 @@ begin
           t805 := Int64($0000000000000000);
           t806 := t805;
         end;
-        g201 := t806;
+        g163 := t806;
         t808 := Int64($0000000000000000);
         if Not_equal_integer(t806, t808) then begin
           if Equal_string(t726, t738) then begin
@@ -4185,11 +4071,11 @@ begin
             t810 := Int64($0000000000000000);
             t811 := t810;
           end;
-          g201 := t811;
+          g163 := t811;
         end else begin
         end;
-        t812 := g201;
-        g197 := t812;
+        t812 := g163;
+        g159 := t812;
       end else begin
       end;
       t813 := Int64($0000000000000004);
@@ -4201,16 +4087,16 @@ begin
           t815 := Int64($0000000000000000);
           t816 := t815;
         end;
-        g197 := t816;
+        g159 := t816;
       end else begin
       end;
     end else begin
     end;
-    t817 := g197;
-    g196 := t817;
+    t817 := g159;
+    g158 := t817;
   end else begin
   end;
-  t818 := g196;
+  t818 := g158;
   t819 := Int64($0000000000000000);
   if Not_equal_integer(t818, t819) then begin
     if Not_equal_integer(t723, t723) then begin
@@ -4220,14 +4106,14 @@ begin
       t837 := Int64($0000000000000000);
       t838 := t837;
     end;
-    g202 := t838;
+    g164 := t838;
     t840 := Int64($0000000000000001);
     if Not_equal_integer(t838, t840) then begin
       t841 := Int64($0000000000000001);
-      g203 := t841;
+      g165 := t841;
       if Equal_integer(t724, t747) then begin
         t842 := Int64($0000000000000000);
-        g203 := t842;
+        g165 := t842;
         t843 := Int64($0000000000000001);
         if Equal_integer(t724, t843) then begin
           if Not_equal_f64(t727, t750) then begin
@@ -4237,7 +4123,7 @@ begin
             t845 := Int64($0000000000000000);
             t846 := t845;
           end;
-          g203 := t846;
+          g165 := t846;
         end else begin
         end;
         t847 := Int64($0000000000000002);
@@ -4249,7 +4135,7 @@ begin
             t849 := Int64($0000000000000000);
             t850 := t849;
           end;
-          g205 := t850;
+          g167 := t850;
           t852 := Int64($0000000000000001);
           if Not_equal_integer(t850, t852) then begin
             if Not_equal_f64(t728, t751) then begin
@@ -4259,11 +4145,11 @@ begin
               t854 := Int64($0000000000000000);
               t855 := t854;
             end;
-            g205 := t855;
+            g167 := t855;
           end else begin
           end;
-          t856 := g205;
-          g204 := t856;
+          t856 := g167;
+          g166 := t856;
           t858 := Int64($0000000000000001);
           if Not_equal_integer(t856, t858) then begin
             if Not_equal_f64(t729, t752) then begin
@@ -4273,7 +4159,7 @@ begin
               t860 := Int64($0000000000000000);
               t861 := t860;
             end;
-            g206 := t861;
+            g168 := t861;
             t863 := Int64($0000000000000001);
             if Not_equal_integer(t861, t863) then begin
               if Not_equal_f64(t730, t753) then begin
@@ -4283,15 +4169,15 @@ begin
                 t865 := Int64($0000000000000000);
                 t866 := t865;
               end;
-              g206 := t866;
+              g168 := t866;
             end else begin
             end;
-            t867 := g206;
-            g204 := t867;
+            t867 := g168;
+            g166 := t867;
           end else begin
           end;
-          t868 := g204;
-          g203 := t868;
+          t868 := g166;
+          g165 := t868;
         end else begin
         end;
         t869 := Int64($0000000000000003);
@@ -4303,7 +4189,7 @@ begin
             t871 := Int64($0000000000000000);
             t872 := t871;
           end;
-          g207 := t872;
+          g169 := t872;
           t874 := Int64($0000000000000001);
           if Not_equal_integer(t872, t874) then begin
             if Not_equal_string(t726, t749) then begin
@@ -4313,11 +4199,11 @@ begin
               t876 := Int64($0000000000000000);
               t877 := t876;
             end;
-            g207 := t877;
+            g169 := t877;
           end else begin
           end;
-          t878 := g207;
-          g203 := t878;
+          t878 := g169;
+          g165 := t878;
         end else begin
         end;
         t879 := Int64($0000000000000004);
@@ -4329,16 +4215,16 @@ begin
             t881 := Int64($0000000000000000);
             t882 := t881;
           end;
-          g203 := t882;
+          g165 := t882;
         end else begin
         end;
       end else begin
       end;
-      t883 := g203;
-      g202 := t883;
+      t883 := g165;
+      g164 := t883;
     end else begin
     end;
-    t884 := g202;
+    t884 := g164;
     t886 := t884;
   end else begin
     t885 := Int64($0000000000000000);
@@ -4358,26 +4244,26 @@ begin
   t902 := Int64($0000000000000000);
   t903 := Int64($0000000000000000);
   t904 := Int64($0000000000000000);
-  g78 := t889;
-  g79 := t724;
-  g80 := t898;
-  g81 := t725;
-  g82 := t726;
-  g83 := t899;
-  g84 := t900;
-  g85 := t723;
-  g86 := t727;
-  g87 := t728;
-  g88 := t729;
-  g89 := t730;
-  g90 := t901;
-  g91 := t902;
-  g92 := t903;
-  g93 := t904;
+  g40 := t889;
+  g41 := t724;
+  g42 := t898;
+  g43 := t725;
+  g44 := t726;
+  g45 := t899;
+  g46 := t900;
+  g47 := t723;
+  g48 := t727;
+  g49 := t728;
+  g50 := t729;
+  g51 := t730;
+  g52 := t901;
+  g53 := t902;
+  g54 := t903;
+  g55 := t904;
   t905 := Int64($0000000000000002);
   t906 := Int64($0000000000000003);
   t907 := Int64($0000000000000007);
-  t908 := g27;
+  t908 := g0;
   t909 := Int64($0000000000000000);
   t910 := Int64($0000000000000000);
   t911 := Int64($0000000000000000);
@@ -4390,22 +4276,22 @@ begin
   t918 := Int64($0000000000000000);
   t919 := Int64($0000000000000000);
   t920 := Int64($0000000000000000);
-  g94 := t905;
-  g95 := t906;
-  g96 := t913;
-  g97 := t907;
-  g98 := t908;
-  g99 := t914;
-  g100 := t915;
-  g101 := t920;
-  g102 := t909;
-  g103 := t910;
-  g104 := t911;
-  g105 := t912;
-  g106 := t916;
-  g107 := t917;
-  g108 := t918;
-  g109 := t919;
+  g56 := t905;
+  g57 := t906;
+  g58 := t913;
+  g59 := t907;
+  g60 := t908;
+  g61 := t914;
+  g62 := t915;
+  g63 := t920;
+  g64 := t909;
+  g65 := t910;
+  g66 := t911;
+  g67 := t912;
+  g68 := t916;
+  g69 := t917;
+  g70 := t918;
+  g71 := t919;
   t937 := Int64($0000000000000001);
   t946 := Int64($0000000000000000);
   t947 := Int64($0000000000000000);
@@ -4415,41 +4301,41 @@ begin
   t951 := Int64($0000000000000000);
   t952 := Int64($0000000000000000);
   t953 := f3(t889, t724, t898, t725, t726, t899, t900, t723, t727, t728, t729, t730, t901, t902, t903, t904, t937, t732, t946, t737, t738, t947, t948, t731, t733, t734, t735, t736, t949, t950, t951, t952);
-  g208 := t953;
+  g170 := t953;
   t955 := Int64($0000000000000000);
   if Not_equal_integer(t953, t955) then begin
-    t956 := g78;
-    t957 := g79;
-    t958 := g80;
-    t959 := g81;
-    t960 := g82;
-    t961 := g83;
-    t962 := g84;
-    t963 := g85;
-    t964 := g86;
-    t965 := g87;
-    t966 := g88;
-    t967 := g89;
-    t968 := g90;
-    t969 := g91;
-    t970 := g92;
-    t971 := g93;
-    t972 := g94;
-    t973 := g95;
-    t974 := g96;
-    t975 := g97;
-    t976 := g98;
-    t977 := g99;
-    t978 := g100;
-    t979 := g101;
-    t980 := g102;
-    t981 := g103;
-    t982 := g104;
-    t983 := g105;
-    t984 := g106;
-    t985 := g107;
-    t986 := g108;
-    t987 := g109;
+    t956 := g40;
+    t957 := g41;
+    t958 := g42;
+    t959 := g43;
+    t960 := g44;
+    t961 := g45;
+    t962 := g46;
+    t963 := g47;
+    t964 := g48;
+    t965 := g49;
+    t966 := g50;
+    t967 := g51;
+    t968 := g52;
+    t969 := g53;
+    t970 := g54;
+    t971 := g55;
+    t972 := g56;
+    t973 := g57;
+    t974 := g58;
+    t975 := g59;
+    t976 := g60;
+    t977 := g61;
+    t978 := g62;
+    t979 := g63;
+    t980 := g64;
+    t981 := g65;
+    t982 := g66;
+    t983 := g67;
+    t984 := g68;
+    t985 := g69;
+    t986 := g70;
+    t987 := g71;
     t988 := f3(t956, t957, t958, t959, t960, t961, t962, t963, t964, t965, t966, t967, t968, t969, t970, t971, t972, t973, t974, t975, t976, t977, t978, t979, t980, t981, t982, t983, t984, t985, t986, t987);
     t989 := Int64($0000000000000000);
     if Equal_integer(t988, t989) then begin
@@ -4459,28 +4345,28 @@ begin
       t991 := Int64($0000000000000000);
       t992 := t991;
     end;
-    g208 := t992;
+    g170 := t992;
   end else begin
   end;
-  t993 := g208;
+  t993 := g170;
   t994 := Int64($0000000000000000);
   if Not_equal_integer(t993, t994) then begin
-    t995 := g94;
-    t996 := g95;
-    t997 := g96;
-    t998 := g97;
-    t999 := g98;
-    t1000 := g99;
-    t1001 := g100;
-    t1002 := g101;
-    t1003 := g102;
-    t1004 := g103;
-    t1005 := g104;
-    t1006 := g105;
-    t1007 := g106;
-    t1008 := g107;
-    t1009 := g108;
-    t1010 := g109;
+    t995 := g56;
+    t996 := g57;
+    t997 := g58;
+    t998 := g59;
+    t999 := g60;
+    t1000 := g61;
+    t1001 := g62;
+    t1002 := g63;
+    t1003 := g64;
+    t1004 := g65;
+    t1005 := g66;
+    t1006 := g67;
+    t1007 := g68;
+    t1008 := g69;
+    t1009 := g70;
+    t1010 := g71;
     t1011 := Int64($0000000000000002);
     t1012 := Int64($0000000000000003);
     t1013 := Int64($0000000000000007);
@@ -4498,32 +4384,32 @@ begin
     t1025 := Int64($0000000000000000);
     t1026 := Int64($0000000000000000);
     t1027 := f3(t995, t996, t997, t998, t999, t1000, t1001, t1002, t1003, t1004, t1005, t1006, t1007, t1008, t1009, t1010, t1011, t1012, t1019, t1013, t1014, t1020, t1021, t1026, t1015, t1016, t1017, t1018, t1022, t1023, t1024, t1025);
-    g208 := t1027;
+    g170 := t1027;
   end else begin
   end;
-  t1028 := g208;
+  t1028 := g170;
   t1029 := Int64($0000000000000000);
   if Not_equal_integer(t1028, t1029) then begin
     t1030 := Int64($000000000000000F);
     Print_string_newline(t1030);
   end else begin
   end;
-  t1031 := g78;
-  t1032 := g79;
-  t1033 := g80;
-  t1034 := g81;
-  t1035 := g82;
-  t1036 := g83;
-  t1037 := g84;
-  t1038 := g85;
-  t1039 := g86;
-  t1040 := g87;
-  t1041 := g88;
-  t1042 := g89;
-  t1043 := g90;
-  t1044 := g91;
-  t1045 := g92;
-  t1046 := g93;
+  t1031 := g40;
+  t1032 := g41;
+  t1033 := g42;
+  t1034 := g43;
+  t1035 := g44;
+  t1036 := g45;
+  t1037 := g46;
+  t1038 := g47;
+  t1039 := g48;
+  t1040 := g49;
+  t1041 := g50;
+  t1042 := g51;
+  t1043 := g52;
+  t1044 := g53;
+  t1045 := g54;
+  t1046 := g55;
   t1075 := Int64($0000000000000000);
   if Equal_integer(t1031, t1075) then begin
     t1047 := Int64($0000000000000010);
@@ -4531,40 +4417,40 @@ begin
   end else begin
     t1074 := Int64($0000000000000001);
     if Equal_integer(t1031, t1074) then begin
-      g110 := t1038;
-      g111 := t1032;
-      g112 := t1034;
-      g113 := t1035;
-      g114 := t1039;
-      g115 := t1040;
-      g116 := t1041;
-      g117 := t1042;
+      g72 := t1038;
+      g73 := t1032;
+      g74 := t1034;
+      g75 := t1035;
+      g76 := t1039;
+      g77 := t1040;
+      g78 := t1041;
+      g79 := t1042;
       Print_signed_newline(t1038);
       t1056 := f0(t1032, t1034, t1035, t1039, t1040, t1041, t1042);
       Print_f64_newline(t1056);
     end else begin
-      g118 := t1032;
-      g119 := t1034;
-      g120 := t1035;
-      g121 := t1039;
-      g122 := t1040;
-      g123 := t1041;
-      g124 := t1042;
-      g125 := t1033;
-      g126 := t1036;
-      g127 := t1037;
-      g128 := t1043;
-      g129 := t1044;
-      g130 := t1045;
-      g131 := t1046;
+      g80 := t1032;
+      g81 := t1034;
+      g82 := t1035;
+      g83 := t1039;
+      g84 := t1040;
+      g85 := t1041;
+      g86 := t1042;
+      g87 := t1033;
+      g88 := t1036;
+      g89 := t1037;
+      g90 := t1043;
+      g91 := t1044;
+      g92 := t1045;
+      g93 := t1046;
       t1064 := f0(t1032, t1034, t1035, t1039, t1040, t1041, t1042);
-      t1065 := g125;
-      t1066 := g126;
-      t1067 := g127;
-      t1068 := g128;
-      t1069 := g129;
-      t1070 := g130;
-      t1071 := g131;
+      t1065 := g87;
+      t1066 := g88;
+      t1067 := g89;
+      t1068 := g90;
+      t1069 := g91;
+      t1070 := g92;
+      t1071 := g93;
       t1072 := f0(t1065, t1066, t1067, t1068, t1069, t1070, t1071);
       t1073 := Add_f64(t1064, t1072);
       Print_f64_newline(t1073);
@@ -4573,19 +4459,19 @@ begin
   t1076 := Int64($0000000000000000);
   t1077 := Int64($000000000000002A);
   t1078 := Int64($0000000000000011);
-  g132 := t1076;
-  g133 := t1078;
-  g134 := t1077;
+  g94 := t1076;
+  g95 := t1078;
+  g96 := t1077;
   t1082 := Int64($0000000000000000);
   t1083 := Int64($000000000000002A);
   t1084 := Int64($0000000000000012);
   t1085 := Int64($0000000000000013);
   t1086 := Concat_string(t1084, t1085, 'kava: out of memory'#10, 1);
   t1087 := Int64($0000000000000000);
-  g209 := t1087;
+  g171 := t1087;
   if Equal_integer(t1076, t1082) then begin
     t1088 := Int64($0000000000000001);
-    g209 := t1088;
+    g171 := t1088;
     t1089 := Int64($0000000000000000);
     if Equal_integer(t1076, t1089) then begin
       if Equal_integer(t1077, t1083) then begin
@@ -4595,7 +4481,7 @@ begin
         t1091 := Int64($0000000000000000);
         t1092 := t1091;
       end;
-      g210 := t1092;
+      g172 := t1092;
       t1094 := Int64($0000000000000000);
       if Not_equal_integer(t1092, t1094) then begin
         if Equal_string(t1078, t1086) then begin
@@ -4605,26 +4491,26 @@ begin
           t1096 := Int64($0000000000000000);
           t1097 := t1096;
         end;
-        g210 := t1097;
+        g172 := t1097;
       end else begin
       end;
-      t1098 := g210;
-      g209 := t1098;
+      t1098 := g172;
+      g171 := t1098;
     end else begin
     end;
   end else begin
   end;
-  t1099 := g209;
+  t1099 := g171;
   t1100 := Int64($0000000000000000);
   if Not_equal_integer(t1099, t1100) then begin
     t1104 := Int64($0000000000000000);
     t1105 := Int64($000000000000002A);
     t1106 := Int64($0000000000000014);
     t1107 := Int64($0000000000000001);
-    g211 := t1107;
+    g173 := t1107;
     if Equal_integer(t1076, t1104) then begin
       t1108 := Int64($0000000000000000);
-      g211 := t1108;
+      g173 := t1108;
       t1109 := Int64($0000000000000000);
       if Equal_integer(t1076, t1109) then begin
         if Not_equal_integer(t1077, t1105) then begin
@@ -4634,7 +4520,7 @@ begin
           t1111 := Int64($0000000000000000);
           t1112 := t1111;
         end;
-        g212 := t1112;
+        g174 := t1112;
         t1114 := Int64($0000000000000001);
         if Not_equal_integer(t1112, t1114) then begin
           if Not_equal_string(t1078, t1106) then begin
@@ -4644,16 +4530,16 @@ begin
             t1116 := Int64($0000000000000000);
             t1117 := t1116;
           end;
-          g212 := t1117;
+          g174 := t1117;
         end else begin
         end;
-        t1118 := g212;
-        g211 := t1118;
+        t1118 := g174;
+        g173 := t1118;
       end else begin
       end;
     end else begin
     end;
-    t1119 := g211;
+    t1119 := g173;
     t1121 := t1119;
   end else begin
     t1120 := Int64($0000000000000000);
@@ -4661,8 +4547,8 @@ begin
   end;
   t1122 := Int64($0000000000000000);
   if Not_equal_integer(t1121, t1122) then begin
-    g135 := t1077;
-    g136 := t1078;
+    g97 := t1077;
+    g98 := t1078;
     Print_signed_newline(t1077);
     Print_string_newline(t1078);
   end else begin
@@ -4776,7 +4662,7 @@ begin
   Make_array(12, 8, [t1184], 'kava: out of memory'#10, 1);
   Make_array(13, 8, [t1185], 'kava: out of memory'#10, 1);
   t1186 := Int64($0000000000000001);
-  g137 := t1186;
+  g99 := t1186;
   t1188 := Int64($0000000000000001);
   if Equal_integer(t1186, t1188) then begin
     t1189 := Int64($0000000000000000);
@@ -4786,13 +4672,13 @@ begin
     t1193 := Int64($0000000000000004);
     t1194 := Int64($0000000000000005);
     t1195 := Int64($0000000000000006);
-    g213 := t1189;
-    g214 := t1190;
-    g215 := t1191;
-    g216 := t1192;
-    g217 := t1193;
-    g218 := t1194;
-    g219 := t1195;
+    g175 := t1189;
+    g176 := t1190;
+    g177 := t1191;
+    g178 := t1192;
+    g179 := t1193;
+    g180 := t1194;
+    g181 := t1195;
   end else begin
     t1196 := Int64($0000000000000007);
     t1197 := Int64($0000000000000008);
@@ -4801,24 +4687,24 @@ begin
     t1200 := Int64($000000000000000B);
     t1201 := Int64($000000000000000C);
     t1202 := Int64($000000000000000D);
-    g213 := t1196;
-    g214 := t1197;
-    g215 := t1198;
-    g216 := t1199;
-    g217 := t1200;
-    g218 := t1201;
-    g219 := t1202;
+    g175 := t1196;
+    g176 := t1197;
+    g177 := t1198;
+    g178 := t1199;
+    g179 := t1200;
+    g180 := t1201;
+    g181 := t1202;
   end;
-  t1203 := g213;
-  t1204 := g214;
-  t1205 := g215;
-  t1206 := g216;
-  t1207 := g217;
-  t1208 := g218;
-  t1209 := g219;
+  t1203 := g175;
+  t1204 := g176;
+  t1205 := g177;
+  t1206 := g178;
+  t1207 := g179;
+  t1208 := g180;
+  t1209 := g181;
   t1210 := f2(t1203, t1204, t1205, t1206, t1207, t1208, t1209);
   Print_f64_newline(t1210);
-  t1211 := g137;
+  t1211 := g99;
   t1212 := Int64($0000000000000000);
   if Equal_integer(t1211, t1212) then begin
     t1213 := Int64($0000000000000000);
@@ -4828,13 +4714,13 @@ begin
     t1217 := Int64($0000000000000004);
     t1218 := Int64($0000000000000005);
     t1219 := Int64($0000000000000006);
-    g220 := t1213;
-    g221 := t1214;
-    g222 := t1215;
-    g223 := t1216;
-    g224 := t1217;
-    g225 := t1218;
-    g226 := t1219;
+    g182 := t1213;
+    g183 := t1214;
+    g184 := t1215;
+    g185 := t1216;
+    g186 := t1217;
+    g187 := t1218;
+    g188 := t1219;
   end else begin
     t1220 := Int64($0000000000000007);
     t1221 := Int64($0000000000000008);
@@ -4843,21 +4729,21 @@ begin
     t1224 := Int64($000000000000000B);
     t1225 := Int64($000000000000000C);
     t1226 := Int64($000000000000000D);
-    g220 := t1220;
-    g221 := t1221;
-    g222 := t1222;
-    g223 := t1223;
-    g224 := t1224;
-    g225 := t1225;
-    g226 := t1226;
+    g182 := t1220;
+    g183 := t1221;
+    g184 := t1222;
+    g185 := t1223;
+    g186 := t1224;
+    g187 := t1225;
+    g188 := t1226;
   end;
-  t1227 := g220;
-  t1228 := g221;
-  t1229 := g222;
-  t1230 := g223;
-  t1231 := g224;
-  t1232 := g225;
-  t1233 := g226;
+  t1227 := g182;
+  t1228 := g183;
+  t1229 := g184;
+  t1230 := g185;
+  t1231 := g186;
+  t1232 := g187;
+  t1233 := g188;
   t1234 := f2(t1227, t1228, t1229, t1230, t1231, t1232, t1233);
   Print_f64_newline(t1234);
   Clear(Int64($0000000000000000), 1);

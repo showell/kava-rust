@@ -13,6 +13,7 @@ fn lowers_void_return_and_statement_call() {
             params: vec![],
             local_types: vec![],
             array_param_types: vec![],
+            local_arrays: vec![],
             ret_ty: None,
             body: vec![CheckedStmt::Return(None)],
         }],
@@ -32,6 +33,7 @@ fn preserves_scalar_types_on_locals_values_and_globals() {
         params: vec![ParamSlot::Scalar(LocalId::from_index(0))],
         local_types: vec![ValueType::Scalar(ScalarType::F64)],
         array_param_types: vec![],
+        local_arrays: vec![],
         ret_ty: Some(ValueType::Scalar(ScalarType::F64)),
         body: vec![CheckedStmt::Return(Some(ScalarExpr::F64Binary {
             op: kava_vocab::F64Op::Add,
@@ -51,7 +53,40 @@ fn preserves_scalar_types_on_locals_values_and_globals() {
         global_types: vec![ValueType::Scalar(ScalarType::Int(IntegerType::I64))],
         array_elem_types: vec![],
         funcs: vec![f],
-        stmts: vec![],
+        stmts: vec![
+            CheckedStmt::Bind(
+                Var::Global(GlobalId::from_index(0)),
+                ScalarExpr::Literal {
+                    ty: ScalarType::Int(IntegerType::I64),
+                    bits: 1,
+                },
+            ),
+            CheckedStmt::Assign(
+                Var::Global(GlobalId::from_index(0)),
+                ScalarExpr::Literal {
+                    ty: ScalarType::Int(IntegerType::I64),
+                    bits: 2,
+                },
+            ),
+            CheckedStmt::Print {
+                value: ScalarExpr::Var {
+                    var: Var::Global(GlobalId::from_index(0)),
+                    ty: ValueType::Scalar(ScalarType::Int(IntegerType::I64)),
+                },
+                newline: true,
+            },
+            CheckedStmt::Print {
+                value: ScalarExpr::Call {
+                    func: FuncId::from_index(0),
+                    ty: ValueType::Scalar(ScalarType::F64),
+                    args: vec![ArgExpr::Scalar(ScalarExpr::Literal {
+                        ty: ScalarType::F64,
+                        bits: 2.0f64.to_bits(),
+                    })],
+                },
+                newline: true,
+            },
+        ],
     };
     let lowered = run(&checked);
     assert_eq!(lowered.global_types, vec![ScalarType::Int(IntegerType::I64)]);
@@ -78,6 +113,7 @@ fn proves_range_loop_bounds_and_step_overflow_in_lower() {
         ],
         local_types: vec![i64_vt; 3],
         array_param_types: vec![u32_vt, u32_vt],
+        local_arrays: vec![],
         ret_ty: None,
         body: vec![
             // Loop 1: for i in 0..a.length { a[i] = b[i]; }
@@ -147,9 +183,27 @@ fn proves_range_loop_bounds_and_step_overflow_in_lower() {
         enums: vec![],
         records: vec![],
         global_types: vec![],
-        array_elem_types: vec![],
+        array_elem_types: vec![u32_vt, u32_vt],
         funcs: vec![func],
-        stmts: vec![],
+        stmts: vec![
+            CheckedStmt::InitArray {
+                id: ArrayGlobalId::from_index(0),
+                elem_ty: u32_vt,
+                elements: vec![],
+            },
+            CheckedStmt::InitArray {
+                id: ArrayGlobalId::from_index(1),
+                elem_ty: u32_vt,
+                elements: vec![],
+            },
+            CheckedStmt::CallVoid {
+                func: FuncId::from_index(0),
+                args: vec![
+                    ArgExpr::Array(ArrayExpr::Ref(ArrayRef::Global(ArrayGlobalId::from_index(0)))),
+                    ArgExpr::Array(ArrayExpr::Ref(ArrayRef::Global(ArrayGlobalId::from_index(1)))),
+                ],
+            },
+        ],
     };
     let lowered = run(&checked);
     let whiles: Vec<&Stmt> = lowered.funcs[0]
@@ -235,6 +289,7 @@ fn proves_bounds_after_const_global_folding_and_inlining() {
         ],
         local_types: vec![i64_vt],
         array_param_types: vec![u32_vt],
+        local_arrays: vec![],
         ret_ty: Some(u32_vt),
         body: vec![CheckedStmt::Return(Some(ScalarExpr::ArrayGet {
             array: arr_param,
@@ -254,6 +309,7 @@ fn proves_bounds_after_const_global_folding_and_inlining() {
         params: vec![ParamSlot::Array(ArrayParamId::from_index(0))],
         local_types: vec![i64_vt],
         array_param_types: vec![u32_vt],
+        local_arrays: vec![],
         ret_ty: None,
         body: vec![CheckedStmt::ForRange {
             index: loop_i,
@@ -289,16 +345,31 @@ fn proves_bounds_after_const_global_folding_and_inlining() {
         enums: vec![],
         records: vec![],
         global_types: vec![i64_vt],
-        array_elem_types: vec![],
+        array_elem_types: vec![u32_vt],
         funcs: vec![helper, caller],
-        stmts: vec![CheckedStmt::Bind(
-            start_global,
-            ScalarExpr::Literal { ty: i64_ty, bits: 0 },
-        )],
+        stmts: vec![
+            CheckedStmt::Bind(
+                start_global,
+                ScalarExpr::Literal { ty: i64_ty, bits: 0 },
+            ),
+            CheckedStmt::InitArray {
+                id: ArrayGlobalId::from_index(0),
+                elem_ty: u32_vt,
+                elements: vec![],
+            },
+            CheckedStmt::CallVoid {
+                func: FuncId::from_index(1),
+                args: vec![ArgExpr::Array(ArrayExpr::Ref(ArrayRef::Global(
+                    ArrayGlobalId::from_index(0),
+                )))],
+            },
+        ],
     };
 
     let lowered = run(&checked);
-    let while_stmt = lowered.funcs[1]
+    // `helper` was inlined into `caller` and pruned, so `caller` is now `funcs[0]`.
+    assert_eq!(lowered.funcs.len(), 1);
+    let while_stmt = lowered.funcs[0]
         .body
         .iter()
         .find(|s| matches!(s, Stmt::While { .. }))
@@ -350,6 +421,7 @@ fn lowers_record_arrays_via_soa_with_field_projection_and_if_expr() {
         ],
         local_types: vec![i64_vt],
         array_param_types: vec![vec2_vt],
+        local_arrays: vec![],
         ret_ty: Some(f64_vt),
         body: vec![CheckedStmt::Return(Some(ScalarExpr::FieldGet {
             base: Box::new(ScalarExpr::ArrayGet {
@@ -511,6 +583,25 @@ fn lowers_payload_enum_with_slot_sharing_and_soa_array() {
                         bits: 42,
                     }],
                 }],
+            },
+            CheckedStmt::Assign(
+                Var::Global(GlobalId::from_index(0)),
+                ScalarExpr::ArrayGet {
+                    array: ArrayRef::Global(ArrayGlobalId::from_index(0)),
+                    elem_ty: enum_vt,
+                    index: Box::new(ScalarExpr::Literal {
+                        ty: ScalarType::Int(IntegerType::I64),
+                        bits: 0,
+                    }),
+                },
+            ),
+            CheckedStmt::ArrayPush {
+                array: ArrayRef::Global(ArrayGlobalId::from_index(0)),
+                elem_ty: enum_vt,
+                value: ScalarExpr::Var {
+                    var: Var::Global(GlobalId::from_index(0)),
+                    ty: enum_vt,
+                },
             },
         ],
     };

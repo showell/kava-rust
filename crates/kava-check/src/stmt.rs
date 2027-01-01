@@ -172,6 +172,8 @@ pub(crate) struct CheckCtx<'a> {
     pub(crate) in_func: Option<Option<ValueType>>,
     pub(crate) in_loop: bool,
     pub(crate) at_top_level: bool,
+    pub(crate) at_func_root: bool,
+    pub(crate) func_local_arrays: Option<&'a mut Vec<(ArrayGlobalId, ValueType, Position)>>,
     pub(crate) allow_lib_public: bool,
     pub(crate) tracker: &'a mut LetTracker,
 }
@@ -251,6 +253,8 @@ impl CheckCtx<'_> {
             in_func: self.in_func,
             in_loop: self.in_loop || in_loop,
             at_top_level: false,
+            at_func_root: false,
+            func_local_arrays: None,
             allow_lib_public: self.allow_lib_public,
             tracker: self.tracker,
         };
@@ -628,7 +632,7 @@ impl CheckCtx<'_> {
                     elem_ty,
                     elements,
                 } => {
-                    if !self.at_top_level {
+                    if !self.at_top_level && !self.at_func_root {
                         return Err(Refusal::ArrayOutsideTopLevel { at: *name_at });
                     }
                     self.ensure_fresh(name, *name_at)?;
@@ -638,6 +642,9 @@ impl CheckCtx<'_> {
                         checked_elems.push(check_val(e, ty, self.env())?);
                     }
                     let id = self.array_table.push(ty);
+                    if let Some(local_arrays) = self.func_local_arrays.as_deref_mut() {
+                        local_arrays.push((id, ty, *name_at));
+                    }
                     self.arrays.insert(
                         name.clone(),
                         ArrayInfo {

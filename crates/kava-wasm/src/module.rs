@@ -8,15 +8,15 @@ use kava_vocab::{
 
 use crate::f64_print::{build_f64_to_str, build_format_f64, build_print_f64};
 use crate::leb::{
-    encode_func_body, f64_const, global_get, global_set, i32_const, i64_const, leb_u32, write_name,
-    write_section, SEC_CODE, SEC_DATA, SEC_EXPORT, SEC_FUNCTION, SEC_GLOBAL, SEC_IMPORT,
-    SEC_MEMORY, SEC_TYPE, VAL_F64, VAL_I32, VAL_I64, VOID, WASM_MAGIC,
+    call, encode_func_body, f64_const, global_get, global_set, i32_const, i64_const, leb_u32,
+    write_name, write_section, SEC_CODE, SEC_DATA, SEC_EXPORT, SEC_FUNCTION, SEC_GLOBAL,
+    SEC_IMPORT, SEC_MEMORY, SEC_TYPE, VAL_F64, VAL_I32, VAL_I64, VOID, WASM_MAGIC,
 };
 use crate::routines::{
-    build_alloc_bytes, build_array_clear, build_array_pop, build_array_push, build_print_fn,
-    build_print_str, build_trap_fn, build_write_bytes, emit_trap_call, fn_trap, trap_msg_addr,
-    ARRAY_HEADERS_BASE, ARRAY_HEADER_BYTES, F64_STATIC_LITERALS, FN_TRAP_BASE, FN_USER_BASE,
-    GLOBAL_DEPTH, GLOBAL_USER_BASE,
+    build_alloc_bytes, build_array_clear, build_array_pop, build_array_push, build_flush_stdout,
+    build_print_fn, build_print_str, build_trap_fn, build_write_bytes, emit_trap_call, fn_trap,
+    trap_msg_addr, ARRAY_HEADERS_BASE, ARRAY_HEADER_BYTES, F64_STATIC_LITERALS, FN_FLUSH_STDOUT,
+    FN_TRAP_BASE, FN_USER_BASE, GLOBAL_DEPTH, GLOBAL_USER_BASE,
 };
 use crate::stmt::{alloc_hoist_slots, emit_stmts, DataPool, EmitCtx};
 use crate::string_routines::{
@@ -242,6 +242,7 @@ fn build_start(
     );
     let mut code = Vec::new();
     emit_stmts(&mut code, &program.stmts, &mut ctx);
+    call(&mut code, FN_FLUSH_STDOUT);
     encode_func_body(&groups, &code)
 }
 
@@ -349,7 +350,7 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     imports.extend_from_slice(&[0x00, 1]);
     write_section(&mut out, SEC_IMPORT, &imports);
 
-    let defined_count = Trap::ALL.len() + 16 + program.funcs.len() + 1;
+    let defined_count = Trap::ALL.len() + 17 + program.funcs.len() + 1;
     let mut funcs = Vec::new();
     leb_u32(
         &mut funcs,
@@ -374,6 +375,7 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     funcs.push(3); // array_pop
     funcs.push(13); // array_clear
     funcs.push(13); // draw_polygon
+    funcs.push(2); // flush_stdout
     for &tidx in &user_type_indices {
         leb_u32(&mut funcs, tidx);
     }
@@ -406,6 +408,7 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     code.extend_from_slice(&build_array_pop());
     code.extend_from_slice(&build_array_clear());
     code.extend_from_slice(&build_draw_polygon());
+    code.extend_from_slice(&build_flush_stdout());
     for func in &program.funcs {
         code.extend_from_slice(&build_user_func(
             func,
@@ -430,14 +433,22 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
         &mut globals,
         GLOBAL_USER_BASE + u32::try_from(program.global_count()).expect("globals fit u32"),
     );
+    // Global 0: call depth (i32)
     globals.push(VAL_I32);
     globals.push(0x01);
     i32_const(&mut globals, 0);
     globals.push(0x0b);
+    // Global 1: heap bump pointer (i32)
     globals.push(VAL_I32);
     globals.push(0x01);
     i32_const(&mut globals, heap_start);
     globals.push(0x0b);
+    // Global 2: logical heap bytes used (i32)
+    globals.push(VAL_I32);
+    globals.push(0x01);
+    i32_const(&mut globals, 0);
+    globals.push(0x0b);
+    // Global 3: buffered stdout cursor (i32)
     globals.push(VAL_I32);
     globals.push(0x01);
     i32_const(&mut globals, 0);

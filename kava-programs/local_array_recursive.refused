@@ -1,0 +1,1 @@
+kava: refused: recursive function `bad_rec` cannot declare local arrays; pass an array parameter instead (line 2, column 9)

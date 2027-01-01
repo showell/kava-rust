@@ -13,8 +13,6 @@ var
   g7: Int64;
   g8: Int64;
   g9: Int64;
-  g10: Int64;
-  g11: Int64;
 function f0(l0: Int64): Int64; forward;
 function f1(a0: Int64; a1: Int64): Int64; forward;
 procedure f2(a0: Int64; a1: Int64; l0: Int64); forward;
@@ -319,57 +317,55 @@ begin
   t11 := Int64($0000000000000001);
   t12 := f1(t10, t11);
   Print_f64_newline(t12);
-  t13 := Int64($0000000000000000);
-  g0 := t13;
-  t14 := Int64($0000000000000001);
-  g1 := t14;
-  if Equal_integer(t13, t13) then begin
+  t15 := Int64($0000000000000000);
+  t16 := Int64($0000000000000000);
+  if Equal_integer(t15, t16) then begin
     t17 := Int64($0000000000000000);
     t18 := Int64($0000000000000001);
-    g6 := t17;
-    g7 := t18;
+    g4 := t17;
+    g5 := t18;
   end else begin
     t19 := Int64($0000000000000002);
     t20 := Int64($0000000000000003);
-    g6 := t19;
-    g7 := t20;
+    g4 := t19;
+    g5 := t20;
   end;
-  t21 := g6;
-  t22 := g7;
+  t21 := g4;
+  t22 := g5;
   t23 := f1(t21, t22);
   Print_f64_newline(t23);
-  t24 := g0;
-  t25 := g1;
+  t24 := Int64($0000000000000000);
+  t25 := Int64($0000000000000001);
   if Equal_integer(t24, t25) then begin
     t26 := Int64($0000000000000000);
     t27 := Int64($0000000000000001);
-    g8 := t26;
-    g9 := t27;
+    g6 := t26;
+    g7 := t27;
   end else begin
     t28 := Int64($0000000000000002);
     t29 := Int64($0000000000000003);
-    g8 := t28;
-    g9 := t29;
+    g6 := t28;
+    g7 := t29;
   end;
-  t30 := g8;
-  t31 := g9;
+  t30 := g6;
+  t31 := g7;
   t32 := f1(t30, t31);
   Print_f64_newline(t32);
-  t33 := g0;
-  t34 := g1;
+  t33 := Int64($0000000000000000);
+  t34 := Int64($0000000000000001);
   if Equal_integer(t33, t34) then begin
     t35 := Int64($0000000000000000);
     t36 := Int64($0000000000000001);
-    g10 := t35;
-    g11 := t36;
+    g8 := t35;
+    g9 := t36;
   end else begin
     t37 := Int64($0000000000000002);
     t38 := Int64($0000000000000003);
-    g10 := t37;
-    g11 := t38;
+    g8 := t37;
+    g9 := t38;
   end;
-  t39 := g10;
-  t40 := g11;
+  t39 := g8;
+  t40 := g9;
   t41 := Int64($0000000000000002);
   t42 := f3(t39, t40, t41);
   Print_f64_newline(t42);
@@ -463,10 +459,10 @@ begin
   t100 := Index(Int64($0000000000000007), t99, 'kava: index out of bounds'#10, 1);
   t101 := Int64($0000000000000002);
   t102 := Concat_string(t100, t101, 'kava: out of memory'#10, 1);
-  g2 := t96;
-  g3 := t98;
-  g4 := t93;
-  g5 := t102;
+  g0 := t96;
+  g1 := t98;
+  g2 := t93;
+  g3 := t102;
   t103 := Int64($0000000000000000);
   Assign_index(Int64($0000000000000004), t103, t96, 'kava: index out of bounds'#10, 1);
   Assign_index(Int64($0000000000000005), t103, t98, 'kava: index out of bounds'#10, 1);

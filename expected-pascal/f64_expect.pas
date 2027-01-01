@@ -4,7 +4,6 @@ uses kava_runtime;
 
 var
   g0: Int64;
-  g1: Int64;
 var
   t0: Int64;
   t1: Int64;
@@ -32,8 +31,6 @@ begin
   t0 := Int64($4000000000000000);
   t1 := Sqrt_f64(t0);
   g0 := t1;
-  t2 := Int64($3FE0000000000000);
-  g1 := t2;
   t5 := Multiply_f64(t1, t1);
   t6 := Int64($4000000000000000);
   if not (Not_equal_f64(t5, t6)) then begin

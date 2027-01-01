@@ -6,7 +6,6 @@ var
   g0: Int64;
   g1: Int64;
   g2: Int64;
-  g3: Int64;
 function f0(a0: Int64; l0: Int64): Int64; forward;
 procedure f1(a0: Int64; l0: Int64); forward;
 
@@ -83,7 +82,6 @@ begin
     t3 := l2;
     if not (Less_signed(t3, t2)) then Break;
     t5 := l1;
-    t6 := a0;
     t7 := l2;
     t8 := Int64($0000000000000001);
     t9 := Subtract_i64(t7, t8, 'kava: i64 overflow'#10, 1);
@@ -140,33 +138,31 @@ begin
   t3 := Int64($0000000000000009);
   t4 := Int64($0000000000000010);
   Make_array(0, 8, [t0, t1, t2, t3, t4], 'kava: out of memory'#10, 1);
-  t5 := Int64($0000000000000004);
-  g0 := t5;
   t6 := Int64($0000000000000001);
-  g1 := t6;
+  g0 := t6;
   t7 := Length(Int64($0000000000000000));
-  g3 := t7;
+  g2 := t7;
   while True do begin
-    t8 := g1;
-    t9 := g3;
+    t8 := g0;
+    t9 := g2;
     if not (Less_signed(t8, t9)) then Break;
     t10 := Int64($0000000000000000);
-    t11 := g1;
+    t11 := g0;
     t12 := Int64($0000000000000001);
     t13 := Subtract_i64(t11, t12, 'kava: i64 overflow'#10, 1);
     t14 := f0(t10, t13);
-    g2 := t14;
+    g1 := t14;
     Print_signed_newline(t14);
-    t17 := g0;
+    t17 := Int64($0000000000000004);
     if Greater_signed(t14, t17) then begin
       t18 := Int64($0000000000000000);
-      t19 := g1;
+      t19 := g0;
       f1(t18, t19);
     end else begin
     end;
-    t20 := g1;
+    t20 := g0;
     t21 := Int64($0000000000000001);
     t22 := Add_i64(t20, t21, 'kava: i64 overflow'#10, 1);
-    g1 := t22;
+    g0 := t22;
   end;
 end.

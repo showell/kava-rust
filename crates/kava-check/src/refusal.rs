@@ -102,6 +102,7 @@ pub enum Refusal {
     BreakOutsideLoop { at: Position },
     ContinueOutsideLoop { at: Position },
     ArrayOutsideTopLevel { at: Position },
+    LocalArrayInRecursiveFunc { name: String, at: Position },
     DuplicateImport { module: String, at: Position },
     ModuleNotFound { module: String, at: Position },
     AmbiguousModule { module: String, direct: String, modules_dir: String, at: Position },
@@ -448,7 +449,11 @@ impl Refusal {
                 at.line, at.column
             ),
             Refusal::ArrayOutsideTopLevel { at } => format!(
-                "kava: refused: arrays can only be declared at top level (line {}, column {})\n",
+                "kava: refused: arrays can only be declared at top level or directly inside a function body (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::LocalArrayInRecursiveFunc { name, at } => format!(
+                "kava: refused: recursive function `{name}` cannot declare local arrays; pass an array parameter instead (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::DuplicateImport { module, at } => format!(

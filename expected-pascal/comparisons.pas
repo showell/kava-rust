@@ -39,11 +39,6 @@ var
   g33: Int64;
   g34: Int64;
   g35: Int64;
-  g36: Int64;
-  g37: Int64;
-  g38: Int64;
-  g39: Int64;
-  g40: Int64;
 function f0(l0: Int64): Int64; forward;
 function f1(l0: Int64): Int64; forward;
 function f2(l0: Int64): Int64; forward;
@@ -940,22 +935,12 @@ begin
   g0 := t0;
   t1 := Int64($0000000000000000);
   g1 := t1;
-  t2 := Int64($0000000000000003);
-  g2 := t2;
-  t3 := Int64($0000000000000007);
-  g3 := t3;
-  t4 := Int64($0000000000000003);
-  g4 := t4;
-  t5 := Int64($7FFFFFFFFFFFFFFF);
-  g5 := t5;
-  t6 := Int64($0000000000000000);
-  g6 := t6;
   t7 := Int64($0000000000000000);
   t8 := Int64($7FFFFFFFFFFFFFFF);
   t9 := Int64($8000000000000001);
   t10 := Int64($0000000000000001);
   t11 := Int64($8000000000000000);
-  g7 := t11;
+  g2 := t11;
   t12 := Int64($0000000000000003);
   t13 := Int64($0000000000000007);
   if not (Less_signed(t12, t13)) then begin
@@ -1243,19 +1228,19 @@ begin
     g0 := t118;
   end;
   t119 := Int64($0000000000000003);
-  g8 := t119;
+  g3 := t119;
   t120 := Int64($0000000000000007);
-  g9 := t120;
+  g4 := t120;
   t121 := Int64($0000000000000003);
-  g10 := t121;
+  g5 := t121;
   t122 := Int64($000000007FFFFFFF);
-  g11 := t122;
+  g6 := t122;
   t123 := Int64($0000000000000000);
-  g12 := t123;
+  g7 := t123;
   t126 := Int64($FFFFFFFF80000001);
   t127 := Int64($0000000000000001);
   t128 := Int64($FFFFFFFF80000000);
-  g13 := t128;
+  g8 := t128;
   if not (Less_signed(t119, t120)) then begin
     Diagnostic_text('kava: expect failed (line 83, column 1): got ');
     Diagnostic_signed(t119);
@@ -1496,15 +1481,15 @@ begin
     g0 := t235;
   end;
   t236 := Int64($0000000000000003);
-  g14 := t236;
+  g9 := t236;
   t237 := Int64($0000000000000007);
-  g15 := t237;
+  g10 := t237;
   t238 := Int64($0000000000000003);
-  g16 := t238;
+  g11 := t238;
   t239 := Int64($FFFFFFFFFFFFFFFF);
-  g17 := t239;
+  g12 := t239;
   t240 := Int64($0000000000000000);
-  g18 := t240;
+  g13 := t240;
   if not (Less_unsigned(t236, t237)) then begin
     Diagnostic_text('kava: expect failed (line 151, column 1): got ');
     Diagnostic_unsigned(t236);
@@ -1753,15 +1738,15 @@ begin
     g0 := t349;
   end;
   t350 := Int64($0000000000000003);
-  g19 := t350;
+  g14 := t350;
   t351 := Int64($0000000000000007);
-  g20 := t351;
+  g15 := t351;
   t352 := Int64($0000000000000003);
-  g21 := t352;
+  g16 := t352;
   t353 := Int64($00000000FFFFFFFF);
-  g22 := t353;
+  g17 := t353;
   t354 := Int64($0000000000000000);
-  g23 := t354;
+  g18 := t354;
   if not (Less_unsigned(t350, t351)) then begin
     Diagnostic_text('kava: expect failed (line 220, column 1): got ');
     Diagnostic_unsigned(t350);
@@ -2010,15 +1995,15 @@ begin
     g0 := t463;
   end;
   t464 := Int64($0000000000000003);
-  g24 := t464;
+  g19 := t464;
   t465 := Int64($0000000000000007);
-  g25 := t465;
+  g20 := t465;
   t466 := Int64($0000000000000003);
-  g26 := t466;
+  g21 := t466;
   t467 := Int64($00000000000000FF);
-  g27 := t467;
+  g22 := t467;
   t468 := Int64($0000000000000000);
-  g28 := t468;
+  g23 := t468;
   if not (Less_unsigned(t464, t465)) then begin
     Diagnostic_text('kava: expect failed (line 289, column 1): got ');
     Diagnostic_unsigned(t464);
@@ -2267,15 +2252,15 @@ begin
     g0 := t577;
   end;
   t578 := Int64($0000000000000003);
-  g29 := t578;
+  g24 := t578;
   t579 := Int64($0000000000000007);
-  g30 := t579;
+  g25 := t579;
   t580 := Int64($0000000000000000);
-  g31 := t580;
+  g26 := t580;
   if Less_signed(t578, t579) then begin
     t584 := Int64($0000000000000001);
     t585 := Int64($0000000000000001);
-    g31 := t585;
+    g26 := t585;
   end else begin
   end;
   if Less_signed(t579, t578) then begin
@@ -2284,10 +2269,10 @@ begin
     t590 := Add_i64(t588, t589, 'kava: i64 overflow'#10, 1);
     g0 := t590;
   end else begin
-    t591 := g31;
+    t591 := g26;
     t592 := Int64($0000000000000001);
     t593 := Add_i64(t591, t592, 'kava: i64 overflow'#10, 1);
-    g31 := t593;
+    g26 := t593;
   end;
   if Equal_integer(t578, t579) then begin
     t596 := g0;
@@ -2302,10 +2287,10 @@ begin
       g0 := t603;
     end else begin
       if Less_signed(t578, t579) then begin
-        t606 := g31;
+        t606 := g26;
         t607 := Int64($0000000000000001);
         t608 := Add_i64(t606, t607, 'kava: i64 overflow'#10, 1);
-        g31 := t608;
+        g26 := t608;
       end else begin
         t609 := g0;
         t610 := Int64($0000000000000001);
@@ -2317,10 +2302,10 @@ begin
   if Not_equal_integer(t578, t579) then begin
     t615 := Int64($0000000000000002);
     if Greater_equal_signed(t578, t615) then begin
-      t616 := g31;
+      t616 := g26;
       t617 := Int64($0000000000000001);
       t618 := Add_i64(t616, t617, 'kava: i64 overflow'#10, 1);
-      g31 := t618;
+      g26 := t618;
     end else begin
     end;
   end else begin
@@ -2335,13 +2320,13 @@ begin
   end;
   t624 := Int64($0000000000000002);
   if Less_signed(t624, t578) then begin
-    t626 := g31;
+    t626 := g26;
     t627 := Int64($0000000000000001);
     t628 := Add_i64(t626, t627, 'kava: i64 overflow'#10, 1);
-    g31 := t628;
+    g26 := t628;
   end else begin
   end;
-  t629 := g31;
+  t629 := g26;
   t630 := Int64($0000000000000005);
   if not (Equal_integer(t629, t630)) then begin
     Diagnostic_text('kava: expect failed (line 384, column 1): got ');
@@ -2352,22 +2337,22 @@ begin
     Diagnostic_end(1);
   end;
   t631 := Int64($0000000000000000);
-  g32 := t631;
+  g27 := t631;
   t632 := Int64($0000000000000003);
-  g33 := t632;
+  g28 := t632;
   t633 := Int64($0000000000000004);
-  g34 := t633;
+  g29 := t633;
   t634 := Int64($0000000000000005);
-  g35 := t634;
+  g30 := t634;
   while True do begin
-    t635 := g32;
+    t635 := g27;
     if not (Less_signed(t635, t632)) then Break;
-    t637 := g32;
+    t637 := g27;
     t638 := Int64($0000000000000001);
     t639 := Add_i64(t637, t638, 'kava: i64 overflow'#10, 1);
-    g32 := t639;
+    g27 := t639;
   end;
-  t640 := g32;
+  t640 := g27;
   t641 := Int64($0000000000000003);
   if not (Equal_integer(t640, t641)) then begin
     Diagnostic_text('kava: expect failed (line 394, column 1): got ');
@@ -2378,14 +2363,14 @@ begin
     Diagnostic_end(1);
   end;
   while True do begin
-    t642 := g32;
+    t642 := g27;
     if not (Less_equal_signed(t642, t634)) then Break;
-    t644 := g32;
+    t644 := g27;
     t645 := Int64($0000000000000001);
     t646 := Add_i64(t644, t645, 'kava: i64 overflow'#10, 1);
-    g32 := t646;
+    g27 := t646;
   end;
-  t647 := g32;
+  t647 := g27;
   t648 := Int64($0000000000000006);
   if not (Equal_integer(t647, t648)) then begin
     Diagnostic_text('kava: expect failed (line 398, column 1): got ');
@@ -2396,15 +2381,15 @@ begin
     Diagnostic_end(1);
   end;
   while True do begin
-    t649 := g32;
+    t649 := g27;
     t650 := Int64($0000000000000002);
     if not (Greater_signed(t649, t650)) then Break;
-    t651 := g32;
+    t651 := g27;
     t652 := Int64($0000000000000001);
     t653 := Subtract_i64(t651, t652, 'kava: i64 overflow'#10, 1);
-    g32 := t653;
+    g27 := t653;
   end;
-  t654 := g32;
+  t654 := g27;
   t655 := Int64($0000000000000002);
   if not (Equal_integer(t654, t655)) then begin
     Diagnostic_text('kava: expect failed (line 402, column 1): got ');
@@ -2415,15 +2400,15 @@ begin
     Diagnostic_end(1);
   end;
   while True do begin
-    t656 := g32;
+    t656 := g27;
     t657 := Int64($0000000000000001);
     if not (Greater_equal_signed(t656, t657)) then Break;
-    t658 := g32;
+    t658 := g27;
     t659 := Int64($0000000000000001);
     t660 := Subtract_i64(t658, t659, 'kava: i64 overflow'#10, 1);
-    g32 := t660;
+    g27 := t660;
   end;
-  t661 := g32;
+  t661 := g27;
   t662 := Int64($0000000000000000);
   if not (Equal_integer(t661, t662)) then begin
     Diagnostic_text('kava: expect failed (line 406, column 1): got ');
@@ -2434,14 +2419,14 @@ begin
     Diagnostic_end(1);
   end;
   while True do begin
-    t663 := g32;
+    t663 := g27;
     if not (Not_equal_integer(t663, t633)) then Break;
-    t665 := g32;
+    t665 := g27;
     t666 := Int64($0000000000000001);
     t667 := Add_i64(t665, t666, 'kava: i64 overflow'#10, 1);
-    g32 := t667;
+    g27 := t667;
   end;
-  t668 := g32;
+  t668 := g27;
   t669 := Int64($0000000000000004);
   if not (Equal_integer(t668, t669)) then begin
     Diagnostic_text('kava: expect failed (line 410, column 1): got ');
@@ -2452,14 +2437,14 @@ begin
     Diagnostic_end(1);
   end;
   while True do begin
-    t670 := g32;
+    t670 := g27;
     if not (Equal_integer(t670, t633)) then Break;
-    t672 := g32;
+    t672 := g27;
     t673 := Int64($0000000000000001);
     t674 := Add_i64(t672, t673, 'kava: i64 overflow'#10, 1);
-    g32 := t674;
+    g27 := t674;
   end;
-  t675 := g32;
+  t675 := g27;
   t676 := Int64($0000000000000005);
   if not (Equal_integer(t675, t676)) then begin
     Diagnostic_text('kava: expect failed (line 414, column 1): got ');
@@ -2470,18 +2455,18 @@ begin
     Diagnostic_end(1);
   end;
   t677 := Int64($0000000000000000);
-  g36 := t677;
+  g31 := t677;
   t678 := Int64($0000000000000003);
-  g37 := t678;
+  g32 := t678;
   while True do begin
-    t679 := g36;
+    t679 := g31;
     if not (Less_unsigned(t679, t678)) then Break;
-    t681 := g36;
+    t681 := g31;
     t682 := Int64($0000000000000001);
     t683 := Add_narrow(t681, t682, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
-    g36 := t683;
+    g31 := t683;
   end;
-  t684 := g36;
+  t684 := g31;
   t685 := Int64($0000000000000003);
   if not (Equal_integer(t684, t685)) then begin
     Diagnostic_text('kava: expect failed (line 420, column 1): got ');
@@ -2492,31 +2477,31 @@ begin
     Diagnostic_end(1);
   end;
   t686 := Int64($0000000000000000);
-  g38 := t686;
+  g33 := t686;
   t687 := Int64($000000000000000A);
-  g39 := t687;
+  g34 := t687;
   t688 := Int64($0000000000000000);
-  g40 := t688;
+  g35 := t688;
   while True do begin
-    t689 := g38;
+    t689 := g33;
     if not (Less_signed(t689, t687)) then Break;
-    t691 := g38;
+    t691 := g33;
     t692 := Int64($0000000000000002);
     t693 := Remainder_signed(t691, t692, 'kava: division by zero'#10, 1);
     t694 := Int64($0000000000000000);
     if Equal_integer(t693, t694) then begin
-      t695 := g40;
+      t695 := g35;
       t696 := Int64($0000000000000001);
       t697 := Add_i64(t695, t696, 'kava: i64 overflow'#10, 1);
-      g40 := t697;
+      g35 := t697;
     end else begin
     end;
-    t698 := g38;
+    t698 := g33;
     t699 := Int64($0000000000000001);
     t700 := Add_i64(t698, t699, 'kava: i64 overflow'#10, 1);
-    g38 := t700;
+    g33 := t700;
   end;
-  t701 := g40;
+  t701 := g35;
   t702 := Int64($0000000000000005);
   if not (Equal_integer(t701, t702)) then begin
     Diagnostic_text('kava: expect failed (line 430, column 1): got ');

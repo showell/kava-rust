@@ -3,11 +3,6 @@ program kava_program;
 uses kava_runtime;
 
 var
-  g0: Int64;
-  g1: Int64;
-  g2: Int64;
-  g3: Int64;
-var
   t0: Int64;
   t1: Int64;
   t2: Int64;
@@ -30,14 +25,6 @@ var
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
-  t0 := Int64($3FB999999999999A);
-  g0 := t0;
-  t1 := Int64($3FC999999999999A);
-  g1 := t1;
-  t2 := Int64($401C000000000000);
-  g2 := t2;
-  t3 := Int64($4008000000000000);
-  g3 := t3;
   t4 := Int64($3FB999999999999A);
   t5 := Int64($3FC999999999999A);
   t6 := Add_f64(t4, t5);

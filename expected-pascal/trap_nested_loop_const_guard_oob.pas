@@ -2,9 +2,6 @@ program kava_program;
 {$mode objfpc}{$H+}{$Q-}{$R-}
 uses kava_runtime;
 
-var
-  g0: Int64;
-  g1: Int64;
 function f0(): Int64; forward;
 
 function f0(): Int64;
@@ -44,7 +41,7 @@ begin
   l0 := t0;
   t1 := Int64($0000000000000000);
   l1 := t1;
-  t2 := g0;
+  t2 := Int64($0000000000000002);
   l3 := t2;
   while True do begin
     t3 := l1;
@@ -56,7 +53,7 @@ begin
     l0 := t8;
     t9 := Int64($0000000000000000);
     l2 := t9;
-    t10 := g1;
+    t10 := Int64($000000000000000A);
     l4 := t10;
     while True do begin
       t11 := l2;
@@ -96,10 +93,6 @@ begin
   t1 := Int64($0000000000000014);
   t2 := Int64($000000000000001E);
   Make_array(0, 8, [t0, t1, t2], 'kava: out of memory'#10, 1);
-  t3 := Int64($0000000000000002);
-  g0 := t3;
-  t4 := Int64($000000000000000A);
-  g1 := t4;
   t5 := f0();
   Print_signed_newline(t5);
 end.

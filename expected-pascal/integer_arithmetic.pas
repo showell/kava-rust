@@ -11,26 +11,6 @@ var
   g5: Int64;
   g6: Int64;
   g7: Int64;
-  g8: Int64;
-  g9: Int64;
-  g10: Int64;
-  g11: Int64;
-  g12: Int64;
-  g13: Int64;
-  g14: Int64;
-  g15: Int64;
-  g16: Int64;
-  g17: Int64;
-  g18: Int64;
-  g19: Int64;
-  g20: Int64;
-  g21: Int64;
-  g22: Int64;
-  g23: Int64;
-  g24: Int64;
-  g25: Int64;
-  g26: Int64;
-  g27: Int64;
 var
   t0: Int64;
   t1: Int64;
@@ -279,22 +259,14 @@ var
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
-  t0 := Int64($0000000000000007);
-  g0 := t0;
-  t1 := Int64($0000000000000003);
-  g1 := t1;
-  t2 := Int64($0000000000000000);
-  g2 := t2;
-  t3 := Int64($0000000000000004);
-  g3 := t3;
   t4 := Int64($0000000000000000);
   t5 := Int64($0000000000000001);
   t6 := Int64($FFFFFFFFFFFFFFFF);
-  g4 := t6;
+  g0 := t6;
   t7 := Int64($0000000000000000);
   t8 := Int64($0000000000000004);
   t9 := Int64($FFFFFFFFFFFFFFFC);
-  g5 := t9;
+  g1 := t9;
   t10 := Int64($0000000000000007);
   t11 := Int64($0000000000000003);
   t12 := Int64($000000000000000A);
@@ -372,7 +344,7 @@ begin
   t36 := Int64($0000000000000003);
   t37 := Int64($0000000000000007);
   t38 := Int64($FFFFFFFFFFFFFFFC);
-  g6 := t38;
+  g2 := t38;
   if not (Equal_integer(t38, t9)) then begin
     Diagnostic_text('kava: expect failed (line 17, column 1): got ');
     Diagnostic_signed(t38);
@@ -401,14 +373,12 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t49 := Int64($7FFFFFFFFFFFFFFF);
-  g7 := t49;
   t50 := Int64($0000000000000000);
   t51 := Int64($7FFFFFFFFFFFFFFF);
   t52 := Int64($8000000000000001);
   t53 := Int64($0000000000000001);
   t54 := Int64($8000000000000000);
-  g8 := t54;
+  g3 := t54;
   t56 := Int64($7FFFFFFFFFFFFFFF);
   t57 := Int64($FFFFFFFFFFFFFFFF);
   if not (Equal_integer(t57, t6)) then begin
@@ -441,22 +411,14 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t67 := Int64($0000000000000007);
-  g9 := t67;
-  t68 := Int64($0000000000000003);
-  g10 := t68;
-  t69 := Int64($0000000000000000);
-  g11 := t69;
-  t70 := Int64($0000000000000004);
-  g12 := t70;
   t71 := Int64($0000000000000000);
   t72 := Int64($0000000000000001);
   t73 := Int64($FFFFFFFFFFFFFFFF);
-  g13 := t73;
+  g4 := t73;
   t74 := Int64($0000000000000000);
   t75 := Int64($0000000000000004);
   t76 := Int64($FFFFFFFFFFFFFFFC);
-  g14 := t76;
+  g5 := t76;
   t77 := Int64($0000000000000007);
   t78 := Int64($0000000000000003);
   t79 := Int64($000000000000000A);
@@ -534,7 +496,7 @@ begin
   t103 := Int64($0000000000000003);
   t104 := Int64($0000000000000007);
   t105 := Int64($FFFFFFFFFFFFFFFC);
-  g15 := t105;
+  g6 := t105;
   if not (Equal_integer(t105, t76)) then begin
     Diagnostic_text('kava: expect failed (line 39, column 1): got ');
     Diagnostic_signed(t105);
@@ -563,14 +525,12 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t116 := Int64($000000007FFFFFFF);
-  g16 := t116;
   t117 := Int64($0000000000000000);
   t118 := Int64($000000007FFFFFFF);
   t119 := Int64($FFFFFFFF80000001);
   t120 := Int64($0000000000000001);
   t121 := Int64($FFFFFFFF80000000);
-  g17 := t121;
+  g7 := t121;
   t123 := Int64($000000007FFFFFFF);
   t124 := Int64($FFFFFFFFFFFFFFFF);
   if not (Equal_integer(t124, t73)) then begin
@@ -603,10 +563,6 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t134 := Int64($0000000000000007);
-  g18 := t134;
-  t135 := Int64($0000000000000003);
-  g19 := t135;
   t136 := Int64($0000000000000007);
   t137 := Int64($0000000000000003);
   t138 := Int64($000000000000000A);
@@ -681,8 +637,6 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t162 := Int64($FFFFFFFFFFFFFFFF);
-  g20 := t162;
   t163 := Int64($FFFFFFFFFFFFFFFF);
   t164 := Int64($0000000000000007);
   t165 := Divide_unsigned(t163, t164, 'kava: division by zero'#10, 1);
@@ -719,10 +673,6 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t175 := Int64($0000000000000007);
-  g21 := t175;
-  t176 := Int64($0000000000000003);
-  g22 := t176;
   t177 := Int64($0000000000000007);
   t178 := Int64($0000000000000003);
   t179 := Int64($000000000000000A);
@@ -797,8 +747,6 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t203 := Int64($00000000FFFFFFFF);
-  g23 := t203;
   t204 := Int64($00000000FFFFFFFF);
   t205 := Int64($0000000000000007);
   t206 := Divide_unsigned(t204, t205, 'kava: division by zero'#10, 1);
@@ -835,12 +783,6 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t216 := Int64($00000000000000C8);
-  g24 := t216;
-  t217 := Int64($0000000000000037);
-  g25 := t217;
-  t218 := Int64($0000000000000004);
-  g26 := t218;
   t219 := Int64($00000000000000C8);
   t220 := Int64($0000000000000037);
   t221 := Int64($00000000000000FF);
@@ -901,8 +843,6 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t239 := Int64($00000000000000FF);
-  g27 := t239;
   t240 := Int64($00000000000000FF);
   t241 := Int64($0000000000000001);
   t242 := Int64($00000000000000FE);

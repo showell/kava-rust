@@ -1,1 +1,1 @@
-kava: refused: arrays can only be declared at top level (line 7, column 11)
+kava: refused: arrays can only be declared at top level or directly inside a function body (line 7, column 11)

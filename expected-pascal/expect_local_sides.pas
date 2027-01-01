@@ -2,9 +2,6 @@ program kava_program;
 {$mode objfpc}{$H+}{$Q-}{$R-}
 uses kava_runtime;
 
-var
-  g0: Int64;
-  g1: Int64;
 function f0(l0: Int64; l1: Int64): Int64; forward;
 
 function f0(l0: Int64; l1: Int64): Int64;
@@ -111,18 +108,18 @@ begin
   t1 := Int64($0000000000000005);
   t2 := f0(t0, t1);
   Print_signed_newline(t2);
-  t3 := Int64($0000000000000028);
-  g0 := t3;
-  t4 := Int64($0000000000000002);
-  g1 := t4;
-  if not (Greater_signed(t3, t4)) then begin
+  t5 := Int64($0000000000000028);
+  t6 := Int64($0000000000000002);
+  if not (Greater_signed(t5, t6)) then begin
     Diagnostic_text('kava: expect failed (line 16, column 1): got ');
-    Diagnostic_signed(t3);
+    Diagnostic_signed(t5);
     Diagnostic_text(', expected > ');
-    Diagnostic_signed(t4);
+    Diagnostic_signed(t6);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t7 := Int64($0000000000000028);
+  t8 := Int64($0000000000000002);
   t9 := Int64($000000000000002A);
   Print_signed_newline(t9);
 end.

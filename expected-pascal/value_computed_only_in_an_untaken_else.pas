@@ -2,8 +2,6 @@ program kava_program;
 {$mode objfpc}{$H+}{$Q-}{$R-}
 uses kava_runtime;
 
-var
-  g0: Int64;
 function f0(l0: Int64): Int64; forward;
 
 function f0(l0: Int64): Int64;
@@ -37,12 +35,12 @@ begin
     t5 := Int64($0000000000000001);
     l2 := t5;
   end else begin
-    t7 := g0;
+    t7 := Int64($0000000000000003);
     t8 := Multiply_i64(t1, t7, 'kava: i64 overflow'#10, 1);
     l2 := t8;
   end;
   t9 := l2;
-  t11 := g0;
+  t11 := Int64($0000000000000003);
   t12 := Multiply_i64(t1, t11, 'kava: i64 overflow'#10, 1);
   t13 := Add_i64(t9, t12, 'kava: i64 overflow'#10, 1);
   Leave_call;
@@ -62,8 +60,6 @@ begin
   Size_f64_limbs(200);
   t0 := Int64($0000000000000005);
   Make_array(0, 8, [t0], 'kava: out of memory'#10, 1);
-  t1 := Int64($0000000000000003);
-  g0 := t1;
   t2 := Int64($0000000000000001);
   t3 := f0(t2);
   Print_signed_newline(t3);
