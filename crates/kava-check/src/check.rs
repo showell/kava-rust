@@ -17,6 +17,7 @@ use crate::ir::{
     FuncId, GlobalId, LocalId, ParamSlot, RecordDef, RecordField, RecordId, SpaceId, Stmt,
     ValueType, Var,
 };
+use crate::methods::{check_methods_block, GenericMethodEntry, MethodEntry, MethodsBlockScope};
 use crate::refusal::Refusal;
 use crate::stmt::{always_returns, CheckCtx, LetTracker};
 
@@ -60,6 +61,8 @@ pub(crate) struct SharedTables {
     pub(crate) instantiating_records: BTreeSet<(GenericRecordId, Vec<SpaceId>)>,
     pub(crate) generic_funcs: PrimaryMap<GenericFuncId, GenericFuncDef>,
     pub(crate) func_insts: BTreeMap<(GenericFuncId, Vec<SpaceId>), FuncSig>,
+    pub(crate) record_methods: BTreeMap<RecordId, BTreeMap<String, MethodEntry>>,
+    pub(crate) generic_record_methods: BTreeMap<GenericRecordId, BTreeMap<String, GenericMethodEntry>>,
     pub(crate) func_table: PrimaryMap<FuncId, String>,
     pub(crate) global_table: PrimaryMap<GlobalId, ValueType>,
     pub(crate) array_table: PrimaryMap<ArrayGlobalId, ValueType>,
@@ -88,6 +91,8 @@ impl SharedTables {
             instantiating_records: BTreeSet::new(),
             generic_funcs: PrimaryMap::new(),
             func_insts: BTreeMap::new(),
+            record_methods: BTreeMap::new(),
+            generic_record_methods: BTreeMap::new(),
             func_table: PrimaryMap::new(),
             global_table: PrimaryMap::new(),
             array_table: PrimaryMap::new(),
@@ -542,6 +547,30 @@ pub(crate) fn check_unit(
                 debug_assert_eq!(id, count_id);
                 debug_assert_eq!(id, mod_id);
                 record_names.insert(r.name.clone(), id);
+            }
+            parse::TopItem::Methods(m) => {
+                let global_consts: BTreeMap<String, VarInfo> = global_vars
+                    .iter()
+                    .filter(|(_, info)| info.mutability == Mutability::Const)
+                    .map(|(k, v)| (k.clone(), *v))
+                    .collect();
+                check_methods_block(
+                    m,
+                    MethodsBlockScope {
+                        funcs: &func_names,
+                        generic_funcs: &generic_func_names,
+                        enums: &enum_names,
+                        records: &record_names,
+                        generic_records: &generic_record_names,
+                        spaces: &space_names,
+                        global_consts,
+                        global_arrays: global_arrays.clone(),
+                        modules: base.modules,
+                        current_module: base.current_module,
+                        allow_lib_public: is_lib,
+                    },
+                    tables,
+                )?;
             }
             parse::TopItem::Space(s) => {
                 if space_names.contains_key(&s.name) {

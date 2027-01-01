@@ -506,6 +506,17 @@ impl<'a> Parser<'a> {
                         continue;
                     }
                     other => {
+                        if has_call_paren {
+                            let args = self.parse_args()?;
+                            expr = Expr::MethodCall {
+                                receiver: Box::new(other),
+                                method: member,
+                                method_at: member_at,
+                                args,
+                                at,
+                            };
+                            continue;
+                        }
                         expr = other;
                     }
                 }

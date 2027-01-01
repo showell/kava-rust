@@ -14,6 +14,7 @@ use crate::ir::{
     ArrayGlobalId, ArrayRef, EnumId, LocalId, MatchArm, PrintableType, RecordId, SpaceId, Stmt,
     ValueType, Var,
 };
+use crate::methods::check_method_call_void;
 use crate::refusal::{ExitKind, Refusal};
 
 pub(crate) fn always_returns(stmts: &[Stmt]) -> bool {
@@ -156,10 +157,8 @@ pub(crate) fn stmt_pos(stmt: &parse::Stmt) -> Position {
             module: Some((_, mod_at)),
             ..
         } => *mod_at,
-        parse::Stmt::StoreIndex { array_at, .. }
-        | parse::Stmt::Push { array_at, .. }
-        | parse::Stmt::Pop { array_at, .. }
-        | parse::Stmt::Clear { array_at, .. } => *array_at,
+        parse::Stmt::MethodCallStmt { at, .. } => *at,
+        parse::Stmt::StoreIndex { array_at, .. } => *array_at,
         parse::Stmt::While { cond_at, .. } | parse::Stmt::If { cond_at, .. } => *cond_at,
         parse::Stmt::Match { at, .. }
         | parse::Stmt::Expect { at, .. }
@@ -534,61 +533,6 @@ impl CheckCtx<'_> {
                         value: val,
                     });
                 }
-                parse::Stmt::Push {
-                    array,
-                    array_at,
-                    value,
-                    at: _,
-                } => {
-                    let mut env = self.env();
-                    let info = env.lookup_array(array, *array_at)?;
-                    if info.readonly {
-                        return Err(Refusal::MutateReadonlyArray {
-                            name: array.clone(),
-                            at: *array_at,
-                        });
-                    }
-                    let val = check_val(value, info.elem_ty, &mut env)?;
-                    out.push(Stmt::ArrayPush {
-                        array: info.reference,
-                        elem_ty: info.elem_ty,
-                        value: val,
-                    });
-                }
-                parse::Stmt::Pop {
-                    array,
-                    array_at,
-                    at: _,
-                } => {
-                    let info = self.env().lookup_array(array, *array_at)?;
-                    if info.readonly {
-                        return Err(Refusal::MutateReadonlyArray {
-                            name: array.clone(),
-                            at: *array_at,
-                        });
-                    }
-                    out.push(Stmt::ArrayPop {
-                        array: info.reference,
-                        elem_ty: info.elem_ty,
-                    });
-                }
-                parse::Stmt::Clear {
-                    array,
-                    array_at,
-                    at: _,
-                } => {
-                    let info = self.env().lookup_array(array, *array_at)?;
-                    if info.readonly {
-                        return Err(Refusal::MutateReadonlyArray {
-                            name: array.clone(),
-                            at: *array_at,
-                        });
-                    }
-                    out.push(Stmt::ArrayClear {
-                        array: info.reference,
-                        elem_ty: info.elem_ty,
-                    });
-                }
                 parse::Stmt::While {
                     cond,
                     cond_at,
@@ -768,6 +712,21 @@ impl CheckCtx<'_> {
                     args,
                 } => {
                     out.push(self.check_bare_call_stmt(name, *name_at, space_args, args)?);
+                }
+                parse::Stmt::MethodCallStmt {
+                    receiver,
+                    method,
+                    method_at,
+                    args,
+                    ..
+                } => {
+                    out.push(check_method_call_void(
+                        receiver,
+                        method,
+                        *method_at,
+                        args,
+                        &mut self.env(),
+                    )?);
                 }
                 parse::Stmt::Print { value, newline } => {
                     let mut env = self.env();

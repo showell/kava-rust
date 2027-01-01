@@ -1,0 +1,11 @@
+record Box {
+  w: f64,
+}
+
+methods Box {
+  function w(self): f64 {
+    return self.w;
+  }
+}
+
+print_line(1);

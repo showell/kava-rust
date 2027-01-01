@@ -170,6 +170,7 @@ fn validate_pure_module(module: &str, program: &parse::Program) -> Result<(), Re
         match item {
             parse::TopItem::Enum(_)
             | parse::TopItem::Record(_)
+            | parse::TopItem::Methods(_)
             | parse::TopItem::Space(_)
             | parse::TopItem::Func(_) => {}
             parse::TopItem::Stmt(parse::Stmt::Const { .. } | parse::Stmt::ConstArray { .. }) => {}

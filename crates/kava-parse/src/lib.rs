@@ -7,8 +7,8 @@ mod parser;
 
 pub use ast::{
     AffineKind, EnumDef, EnumVariantDef, Expr, FuncDef, ImportDecl, ImportItem, ImportKind,
-    MatchArm, MatchExprArm, Param, Program, RecordDef, RecordFieldDef, Refusal, ReturnType,
-    SpaceAxes, SpaceDef, SpaceRef, Stmt, TopItem, TypeName, TypeSpec,
+    MatchArm, MatchExprArm, MethodDef, MethodsDef, Param, Program, RecordDef, RecordFieldDef,
+    Refusal, ReturnType, SpaceAxes, SpaceDef, SpaceRef, Stmt, TopItem, TypeName, TypeSpec,
 };
 use kava_lex::Tokens;
 
@@ -29,9 +29,11 @@ mod tests {
             .iter()
             .filter_map(|i| match i {
                 TopItem::Func(f) => Some(f),
-                TopItem::Enum(_) | TopItem::Record(_) | TopItem::Space(_) | TopItem::Stmt(_) => {
-                    None
-                }
+                TopItem::Enum(_)
+                | TopItem::Record(_)
+                | TopItem::Methods(_)
+                | TopItem::Space(_)
+                | TopItem::Stmt(_) => None,
             })
             .collect();
         let stmts_count = program
@@ -249,6 +251,37 @@ log_pt<World>(p);
         assert!(matches!(
             run(&kava_lex::run(b"function bad<>(): void {}").unwrap()),
             Err(Refusal::EmptySpaceParams { .. })
+        ));
+    }
+
+    #[test]
+    fn parses_methods_blocks_and_chained_calls() {
+        let src = b"\
+space World;
+record Frame3<space S> { origin: Point3<S>, fwd: Vec3<S> }
+methods Frame3<space S> {
+  function at(self, d: f64): Point3<S> { return self.origin + self.fwd * d; }
+  function shift(self, d: f64): Frame3<S> { return Frame3<S> { ...self, origin: self.at(d) }; }
+  function show(self): void { print_line(self.origin.x); }
+}
+const methods: i64 = 7;
+const f: Frame3<World> = Frame3<World> { origin: Point3<World> { x: 0.0, y: 0.0, z: 0.0 }, fwd: Vec3<World> { x: 1.0, y: 0.0, z: 0.0 } };
+const p: Point3<World> = f.shift(2.0).at(3.0);
+f.shift(1.0).show();
+print_line(methods);
+";
+        let program = run(&kava_lex::run(src).unwrap()).unwrap();
+        assert!(matches!(
+            &program.items[2],
+            TopItem::Methods(m) if m.record_name == "Frame3" && m.space_params.len() == 1 && m.methods.len() == 3
+        ));
+        assert!(matches!(
+            run(&kava_lex::run(b"methods Foo {}").unwrap()),
+            Err(Refusal::EmptyBlock { .. })
+        ));
+        assert!(matches!(
+            run(&kava_lex::run(b"methods Foo { function bad(x: f64): f64 { return x; } }").unwrap()),
+            Err(Refusal::Expected { expected: "`self`", .. })
         ));
     }
 }

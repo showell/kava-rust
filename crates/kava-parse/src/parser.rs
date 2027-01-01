@@ -9,7 +9,7 @@ use crate::ast::{
 };
 
 #[derive(Copy, Clone, Eq, PartialEq)]
-enum StmtCtx {
+pub(crate) enum StmtCtx {
     TopLevel,
     FuncBody,
     LoopBody,
@@ -157,7 +157,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn expect_type_spec(&mut self) -> Result<TypeSpec, Refusal> {
+    pub(crate) fn expect_type_spec(&mut self) -> Result<TypeSpec, Refusal> {
         let ty = self.expect_type_name()?;
         if matches!(
             self.peek(),
@@ -201,7 +201,7 @@ impl<'a> Parser<'a> {
         Ok(elements)
     }
 
-    fn expect_return_type(&mut self) -> Result<ReturnType, Refusal> {
+    pub(crate) fn expect_return_type(&mut self) -> Result<ReturnType, Refusal> {
         if matches!(self.peek(), Some(Token { kind: Kind::Void, .. })) {
             self.pos += 1;
             Ok(ReturnType::Void)
@@ -230,7 +230,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_block(&mut self, ctx: StmtCtx) -> Result<(Vec<Stmt>, Position), Refusal> {
+    pub(crate) fn parse_block(&mut self, ctx: StmtCtx) -> Result<(Vec<Stmt>, Position), Refusal> {
         let open_at = self.current_at();
         self.expect_punct(Punctuation::OpenBrace, "`{`")?;
         let counted = ctx != StmtCtx::FuncBody;
@@ -589,6 +589,21 @@ impl<'a> Parser<'a> {
                 ..
             }) => {
                 let args = self.parse_args()?;
+                if matches!(
+                    self.peek(),
+                    Some(Token {
+                        kind: Kind::Punctuation(Punctuation::Dot),
+                        ..
+                    })
+                ) {
+                    let initial = Expr::Call {
+                        name,
+                        name_at,
+                        space_args: Vec::new(),
+                        args,
+                    };
+                    return self.parse_chained_method_call_stmt(initial);
+                }
                 self.expect_punct(Punctuation::Semicolon, "`;`")?;
                 Ok(Stmt::CallStmt {
                     module: None,
@@ -613,23 +628,14 @@ impl<'a> Parser<'a> {
                         ..
                     })
                 ) {
-                    while matches!(
-                        self.peek(),
-                        Some(Token {
-                            kind: Kind::Punctuation(Punctuation::Dot),
-                            ..
-                        })
-                    ) {
-                        self.pos += 1;
-                        let _ = self.expect_name("a field name")?;
-                    }
-                    if let Some(Token {
-                        kind: Kind::Punctuation(Punctuation::Equals),
-                        at: eq_at,
-                    }) = self.peek()
-                    {
-                        return Err(Refusal::ImmutableRecordField { at: *eq_at });
-                    }
+                    let receiver = Expr::Index {
+                        module: None,
+                        array: name,
+                        array_at: name_at,
+                        index: Box::new(index),
+                        at,
+                    };
+                    return self.parse_chained_method_call_stmt(receiver);
                 }
                 self.expect_punct(Punctuation::Equals, "`=`")?;
                 let value = self.parse_expr()?;
@@ -663,15 +669,32 @@ impl<'a> Parser<'a> {
                 );
                 let is_space_call =
                     !is_call && self.peek_space_args_before(Punctuation::OpenParen);
-                if (is_call || is_space_call)
-                    && (is_mod || (method != "push" && method != "pop" && method != "clear"))
-                {
+                if is_call || is_space_call {
                     let space_args = if is_space_call {
                         self.parse_space_args()?
                     } else {
                         Vec::new()
                     };
                     let args = self.parse_args()?;
+                    if matches!(
+                        self.peek(),
+                        Some(Token {
+                            kind: Kind::Punctuation(Punctuation::Dot),
+                            ..
+                        })
+                    ) {
+                        let initial = Expr::VariantCall {
+                            module: None,
+                            enum_name: name,
+                            enum_at: name_at,
+                            variant: method,
+                            variant_at: method_at,
+                            space_args,
+                            args,
+                            at,
+                        };
+                        return self.parse_chained_method_call_stmt(initial);
+                    }
                     self.expect_punct(Punctuation::Semicolon, "`;`")?;
                     Ok(Stmt::CallStmt {
                         module: Some((name, name_at)),
@@ -680,34 +703,37 @@ impl<'a> Parser<'a> {
                         space_args,
                         args,
                     })
-                } else if method == "push" && is_call {
-                    self.expect_punct(Punctuation::OpenParen, "`(`")?;
-                    let value = self.parse_expr()?;
-                    self.expect_punct(Punctuation::CloseParen, "`)`")?;
-                    self.expect_punct(Punctuation::Semicolon, "`;`")?;
-                    Ok(Stmt::Push {
-                        array: name,
-                        array_at: name_at,
-                        value,
-                        at,
+                } else if let Some(Token {
+                    kind: Kind::Punctuation(Punctuation::OpenBracket),
+                    at: bracket_at,
+                }) = self.peek()
+                {
+                    let bracket_at = *bracket_at;
+                    self.pos += 1;
+                    let index = self.parse_expr()?;
+                    self.expect_punct(Punctuation::CloseBracket, "`]`")?;
+                    let initial = Expr::Index {
+                        module: Some((name, name_at)),
+                        array: method,
+                        array_at: method_at,
+                        index: Box::new(index),
+                        at: bracket_at,
+                    };
+                    self.parse_chained_method_call_stmt(initial)
+                } else if matches!(
+                    self.peek(),
+                    Some(Token {
+                        kind: Kind::Punctuation(Punctuation::Dot),
+                        ..
                     })
-                } else if (method == "pop" || method == "clear") && is_call {
-                    self.expect_punct(Punctuation::OpenParen, "`(`")?;
-                    self.expect_punct(Punctuation::CloseParen, "`)`")?;
-                    self.expect_punct(Punctuation::Semicolon, "`;`")?;
-                    if method == "pop" {
-                        Ok(Stmt::Pop {
-                            array: name,
-                            array_at: name_at,
-                            at,
-                        })
-                    } else {
-                        Ok(Stmt::Clear {
-                            array: name,
-                            array_at: name_at,
-                            at,
-                        })
-                    }
+                ) {
+                    let initial = Expr::Field {
+                        base: Box::new(Expr::Name(name, name_at)),
+                        member: method,
+                        member_at: method_at,
+                        at,
+                    };
+                    self.parse_chained_method_call_stmt(initial)
                 } else if is_mod {
                     Err(Refusal::Expected {
                         expected: "`(`",
@@ -715,16 +741,6 @@ impl<'a> Parser<'a> {
                     })
                 } else {
                     let after_method_at = self.current_at();
-                    while matches!(
-                        self.peek(),
-                        Some(Token {
-                            kind: Kind::Punctuation(Punctuation::Dot),
-                            ..
-                        })
-                    ) {
-                        self.pos += 1;
-                        let _ = self.expect_name("a field name")?;
-                    }
                     if let Some(Token {
                         kind: Kind::Punctuation(Punctuation::Equals),
                         at: eq_at,
@@ -748,6 +764,21 @@ impl<'a> Parser<'a> {
                 if self.peek_space_args_before(Punctuation::OpenParen) {
                     let space_args = self.parse_space_args()?;
                     let args = self.parse_args()?;
+                    if matches!(
+                        self.peek(),
+                        Some(Token {
+                            kind: Kind::Punctuation(Punctuation::Dot),
+                            ..
+                        })
+                    ) {
+                        let initial = Expr::Call {
+                            name,
+                            name_at,
+                            space_args,
+                            args,
+                        };
+                        return self.parse_chained_method_call_stmt(initial);
+                    }
                     self.expect_punct(Punctuation::Semicolon, "`;`")?;
                     return Ok(Stmt::CallStmt {
                         module: None,
@@ -766,6 +797,73 @@ impl<'a> Parser<'a> {
                     value,
                 })
             }
+        }
+    }
+
+    fn parse_chained_method_call_stmt(&mut self, mut receiver: Expr) -> Result<Stmt, Refusal> {
+        loop {
+            let dot_at = self.current_at();
+            self.expect_punct(Punctuation::Dot, "`.`")?;
+            let (member, member_at) = self.expect_name("a member name")?;
+            if matches!(
+                self.peek(),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::OpenParen),
+                    ..
+                })
+            ) {
+                let args = self.parse_args()?;
+                if matches!(
+                    self.peek(),
+                    Some(Token {
+                        kind: Kind::Punctuation(Punctuation::Dot),
+                        ..
+                    })
+                ) {
+                    receiver = Expr::MethodCall {
+                        receiver: Box::new(receiver),
+                        method: member,
+                        method_at: member_at,
+                        args,
+                        at: dot_at,
+                    };
+                    continue;
+                }
+                self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                return Ok(Stmt::MethodCallStmt {
+                    receiver,
+                    method: member,
+                    method_at: member_at,
+                    args,
+                    at: dot_at,
+                });
+            }
+            if matches!(
+                self.peek(),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::Dot),
+                    ..
+                })
+            ) {
+                receiver = Expr::Field {
+                    base: Box::new(receiver),
+                    member,
+                    member_at,
+                    at: dot_at,
+                };
+                continue;
+            }
+            if let Some(Token {
+                kind: Kind::Punctuation(Punctuation::Equals),
+                at: eq_at,
+            }) = self.peek()
+            {
+                return Err(Refusal::ImmutableRecordField { at: *eq_at });
+            }
+            return Err(Refusal::Expected {
+                expected: "`(`",
+                at: self.current_at(),
+            });
         }
     }
 
@@ -834,6 +932,8 @@ pub(crate) fn run(tokens: &Tokens) -> Result<Program, Refusal> {
             items.push(TopItem::Enum(parser.parse_enum()?));
         } else if tok.kind == Kind::Record {
             items.push(TopItem::Record(parser.parse_record()?));
+        } else if parser.is_methods_decl() {
+            items.push(TopItem::Methods(parser.parse_methods()?));
         } else if tok.kind == Kind::Space {
             items.push(TopItem::Space(parser.parse_space()?));
         } else if tok.kind == Kind::Function {

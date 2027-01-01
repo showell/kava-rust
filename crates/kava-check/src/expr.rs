@@ -11,13 +11,14 @@ use crate::generics::resolve_generic_call;
 pub(crate) use crate::infer::infer_value_type;
 use crate::ir::{ArgExpr, ArrayExpr, BoolExpr, RecordId, ScalarExpr, ValueType};
 use crate::match_expr::{check_match_expr, MatchExprSpec};
+use crate::methods::check_method_call_expr;
 use crate::refusal::Refusal;
 use crate::resolve::{
     resolve_field, resolve_name, resolve_record, resolve_variant_call, ResolvedField, ResolvedName,
     ResolvedVariantCall,
 };
 
-fn check_array_expr(
+pub(crate) fn check_array_expr(
     expr: &parse::Expr,
     expected_elem: ValueType,
     env: &mut ExprEnv<'_>,
@@ -582,6 +583,15 @@ pub(crate) fn check_val_ctx(
                     args: checked_args,
                 })
             }
+            ResolvedVariantCall::RecordMethod { receiver } => {
+                if !space_args.is_empty() {
+                    return Err(Refusal::NotGeneric {
+                        name: format!("{enum_name}.{variant}"),
+                        at: *variant_at,
+                    });
+                }
+                check_method_call_expr(&receiver, variant, *variant_at, args, expected, env)
+            }
             ResolvedVariantCall::EnumVariant(enum_id) => {
                 if !space_args.is_empty() {
                     return Err(Refusal::NotGeneric {
@@ -630,6 +640,13 @@ pub(crate) fn check_val_ctx(
                 })
             }
         },
+        parse::Expr::MethodCall {
+            receiver,
+            method,
+            method_at,
+            args,
+            ..
+        } => check_method_call_expr(receiver, method, *method_at, args, expected, env),
         parse::Expr::RecordLit {
             module,
             name,

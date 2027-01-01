@@ -562,6 +562,7 @@ pub(crate) fn expr_pos(expr: &parse::Expr) -> Position {
         | parse::Expr::Field { at, .. }
         | parse::Expr::VariantCall { enum_at: at, .. }
         | parse::Expr::RecordLit { at, .. }
+        | parse::Expr::MethodCall { at, .. }
         | parse::Expr::AffineLit { at, .. }
         | parse::Expr::Match { at, .. } => *at,
     }

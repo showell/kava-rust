@@ -90,6 +90,12 @@ fn rewrite_expr_names(expr: &mut parse::Expr, private_names: &BTreeSet<String>) 
                 rewrite_expr_names(val, private_names);
             }
         }
+        parse::Expr::MethodCall { receiver, args, .. } => {
+            rewrite_expr_names(receiver, private_names);
+            for a in args {
+                rewrite_expr_names(a, private_names);
+            }
+        }
         parse::Expr::Match {
             scrutinee, arms, ..
         } => {
@@ -111,17 +117,6 @@ fn rewrite_stmt_names(stmt: &mut parse::Stmt, private_names: &BTreeSet<String>) 
                 *name = mangle_private(name);
             }
             rewrite_expr_names(value, private_names);
-        }
-        parse::Stmt::Push { array, value, .. } => {
-            if private_names.contains(array) {
-                *array = mangle_private(array);
-            }
-            rewrite_expr_names(value, private_names);
-        }
-        parse::Stmt::Pop { array, .. } | parse::Stmt::Clear { array, .. } => {
-            if private_names.contains(array) {
-                *array = mangle_private(array);
-            }
         }
         parse::Stmt::ConstArray { elements, .. } => {
             for e in elements {
@@ -201,6 +196,12 @@ fn rewrite_stmt_names(stmt: &mut parse::Stmt, private_names: &BTreeSet<String>) 
                 rewrite_expr_names(a, private_names);
             }
         }
+        parse::Stmt::MethodCallStmt { receiver, args, .. } => {
+            rewrite_expr_names(receiver, private_names);
+            for a in args {
+                rewrite_expr_names(a, private_names);
+            }
+        }
     }
 }
 
@@ -264,6 +265,12 @@ fn collect_expr_refs(expr: &parse::Expr, vars: &mut BTreeSet<String>, calls: &mu
                 collect_expr_refs(val, vars, calls);
             }
         }
+        parse::Expr::MethodCall { receiver, args, .. } => {
+            collect_expr_refs(receiver, vars, calls);
+            for a in args {
+                collect_expr_refs(a, vars, calls);
+            }
+        }
         parse::Expr::Match {
             scrutinee, arms, ..
         } => {
@@ -283,13 +290,6 @@ fn collect_stmt_refs(stmt: &parse::Stmt, vars: &mut BTreeSet<String>, calls: &mu
         parse::Stmt::Assign { name, value, .. } => {
             vars.insert(name.clone());
             collect_expr_refs(value, vars, calls);
-        }
-        parse::Stmt::Push { array, value, .. } => {
-            vars.insert(array.clone());
-            collect_expr_refs(value, vars, calls);
-        }
-        parse::Stmt::Pop { array, .. } | parse::Stmt::Clear { array, .. } => {
-            vars.insert(array.clone());
         }
         parse::Stmt::ConstArray { elements, .. } => {
             for e in elements {
@@ -367,6 +367,12 @@ fn collect_stmt_refs(stmt: &parse::Stmt, vars: &mut BTreeSet<String>, calls: &mu
                 collect_expr_refs(a, vars, calls);
             }
         }
+        parse::Stmt::MethodCallStmt { receiver, args, .. } => {
+            collect_expr_refs(receiver, vars, calls);
+            for a in args {
+                collect_expr_refs(a, vars, calls);
+            }
+        }
     }
 }
 
@@ -387,6 +393,13 @@ pub(crate) fn collect_used_math(programs: &[&parse::Program]) -> Option<parse::P
                 parse::TopItem::Func(f) => {
                     for s in &f.body {
                         collect_stmt_refs(s, &mut user_vars, &mut user_calls);
+                    }
+                }
+                parse::TopItem::Methods(m) => {
+                    for md in &m.methods {
+                        for s in &md.body {
+                            collect_stmt_refs(s, &mut user_vars, &mut user_calls);
+                        }
                     }
                 }
             }
@@ -413,6 +426,7 @@ pub(crate) fn collect_used_math(programs: &[&parse::Program]) -> Option<parse::P
             }
             parse::TopItem::Enum(_)
             | parse::TopItem::Record(_)
+            | parse::TopItem::Methods(_)
             | parse::TopItem::Space(_)
             | parse::TopItem::Stmt(_)
             | parse::TopItem::Func(_) => {}
@@ -420,7 +434,10 @@ pub(crate) fn collect_used_math(programs: &[&parse::Program]) -> Option<parse::P
     }
     for item in &mut lib.items {
         match item {
-            parse::TopItem::Enum(_) | parse::TopItem::Record(_) | parse::TopItem::Space(_) => {}
+            parse::TopItem::Enum(_)
+            | parse::TopItem::Record(_)
+            | parse::TopItem::Methods(_)
+            | parse::TopItem::Space(_) => {}
             parse::TopItem::Stmt(s) => {
                 if let parse::Stmt::Const { name, .. } = s {
                     if private_names.contains(name) {
@@ -452,6 +469,7 @@ pub(crate) fn collect_used_math(programs: &[&parse::Program]) -> Option<parse::P
             }
             parse::TopItem::Enum(_)
             | parse::TopItem::Record(_)
+            | parse::TopItem::Methods(_)
             | parse::TopItem::Space(_)
             | parse::TopItem::Stmt(_) => {}
         }

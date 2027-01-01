@@ -35,6 +35,9 @@ pub(crate) enum ResolvedVariantCall {
         func_name: String,
         gen_id: GenericFuncId,
     },
+    RecordMethod {
+        receiver: parse::Expr,
+    },
 }
 
 pub(crate) fn resolve_record(
@@ -128,25 +131,56 @@ pub(crate) fn resolve_variant_call(
     env: &ExprEnv<'_>,
 ) -> Result<ResolvedVariantCall, Refusal> {
     if let Some((mod_name, mod_at)) = module {
-        let exports = env.lookup_module(mod_name, *mod_at)?;
-        exports.check_access(enum_name, enum_at)?;
-        if let Some(&enum_id) = exports.enums.get(enum_name) {
-            return Ok(ResolvedVariantCall::EnumVariant(enum_id));
+        if let Some(exports) = env.modules.get(mod_name) {
+            exports.check_access(enum_name, enum_at)?;
+            if let Some(&enum_id) = exports.enums.get(enum_name) {
+                return Ok(ResolvedVariantCall::EnumVariant(enum_id));
+            }
+            if let Some(info) = exports.vars.get(enum_name) {
+                if matches!(info.ty, ValueType::Record(_)) {
+                    return Ok(ResolvedVariantCall::RecordMethod {
+                        receiver: parse::Expr::Field {
+                            base: Box::new(parse::Expr::Name(mod_name.clone(), *mod_at)),
+                            member: enum_name.to_owned(),
+                            member_at: enum_at,
+                            at: enum_at,
+                        },
+                    });
+                }
+                return Err(Refusal::MethodOnNonRecord {
+                    ty: env.type_name(info.ty),
+                    method: variant.to_owned(),
+                    at: variant_at,
+                });
+            }
+            if exports.records.contains_key(enum_name)
+                || exports.generic_records.contains_key(enum_name)
+                || exports.spaces.contains_key(enum_name)
+                || exports.funcs.contains_key(enum_name)
+                || exports.generic_funcs.contains_key(enum_name)
+                || exports.arrays.contains_key(enum_name)
+            {
+                return Err(Refusal::NotAnEnum {
+                    name: format!("{mod_name}.{enum_name}"),
+                    at: enum_at,
+                });
+            }
+            return Err(exports.unknown_member(enum_name, enum_at));
         }
-        if exports.records.contains_key(enum_name)
-            || exports.generic_records.contains_key(enum_name)
-            || exports.spaces.contains_key(enum_name)
-            || exports.funcs.contains_key(enum_name)
-            || exports.generic_funcs.contains_key(enum_name)
-            || exports.vars.contains_key(enum_name)
-            || exports.arrays.contains_key(enum_name)
-        {
-            return Err(Refusal::NotAnEnum {
-                name: format!("{mod_name}.{enum_name}"),
-                at: enum_at,
+        if env.lookup_var_ty(mod_name).is_some() || env.arrays.contains_key(mod_name) {
+            return Ok(ResolvedVariantCall::RecordMethod {
+                receiver: parse::Expr::Field {
+                    base: Box::new(parse::Expr::Name(mod_name.clone(), *mod_at)),
+                    member: enum_name.to_owned(),
+                    member_at: enum_at,
+                    at: enum_at,
+                },
             });
         }
-        return Err(exports.unknown_member(enum_name, enum_at));
+        return Err(Refusal::UnknownModule {
+            name: mod_name.clone(),
+            at: *mod_at,
+        });
     }
     if let Some(exports) = env.modules.get(enum_name) {
         exports.check_access(variant, variant_at)?;
@@ -180,6 +214,11 @@ pub(crate) fn resolve_variant_call(
     }
     if let Some(&enum_id) = env.enums.get(enum_name) {
         return Ok(ResolvedVariantCall::EnumVariant(enum_id));
+    }
+    if matches!(env.lookup_var_ty(enum_name), Some(ValueType::Record(_))) {
+        return Ok(ResolvedVariantCall::RecordMethod {
+            receiver: parse::Expr::Name(enum_name.to_owned(), enum_at),
+        });
     }
     if env.arrays.contains_key(enum_name) && matches!(variant, "push" | "pop" | "clear") {
         return Err(Refusal::ArrayMethodAsValue {

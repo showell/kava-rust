@@ -1,0 +1,60 @@
+import affine_geom { World, Truck };
+
+record Frame3<space S> {
+  origin: Point3<S>,
+  fwd: Vec3<S>,
+  up: Vec3<S>,
+}
+
+methods Frame3<space S> {
+  function at(self, f: f64, u: f64): Point3<S> {
+    return self.origin + self.fwd * f + self.up * u;
+  }
+
+  function shift(self, f: f64, u: f64): Frame3<S> {
+    return Frame3<S> { ...self, origin: self.at(f, u) };
+  }
+
+  function print_x10(self): void {
+    print_line(round_to_i64(self.origin.x * 10.0));
+  }
+}
+
+record ScaleBox {
+  factor: f64,
+}
+
+methods ScaleBox {
+  function _unit(self): f64 {
+    return self.factor * cos(0.0);
+  }
+
+  function apply(self, v: f64): f64 {
+    return self._unit() * v;
+  }
+
+  function report(self, v: f64): void {
+    print_line(round_to_i64(self.apply(v) * 10.0));
+  }
+}
+
+const methods: i64 = 7;
+const box: ScaleBox = ScaleBox { factor: 2.5 };
+const wf: Frame3<World> = Frame3<World> {
+  origin: Point3<World> { x: 1.0, y: 0.0, z: 0.0 },
+  fwd: Vec3<World> { x: 1.0, y: 0.0, z: 0.0 },
+  up: Vec3<World> { x: 0.0, y: 1.0, z: 0.0 },
+};
+const tf: Frame3<Truck> = Frame3<Truck> {
+  origin: Point3<Truck> { x: -1.5, y: 2.0, z: 0.0 },
+  fwd: Vec3<Truck> { x: 0.0, y: 1.0, z: 0.0 },
+  up: Vec3<Truck> { x: 1.0, y: 0.0, z: 0.0 },
+};
+
+const wp: Point3<World> = wf.shift(2.0, 1.0).at(1.5, 0.5);
+const tp: Point3<Truck> = tf.at(3.0, 2.0);
+wf.shift(3.0, 0.0).print_x10();
+box.report(4.0);
+print_line(round_to_i64(wp.x * 10.0));
+print_line(round_to_i64(tp.x * 10.0));
+print_line(methods);

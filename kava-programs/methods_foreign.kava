@@ -1,0 +1,9 @@
+import xmas_stage { Camera };
+
+methods Camera {
+  function bogus(self): f64 {
+    return self.w;
+  }
+}
+
+print_line(1);

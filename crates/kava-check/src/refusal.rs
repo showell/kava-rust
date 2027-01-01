@@ -43,6 +43,12 @@ pub enum Refusal {
     WrongSpaceArgCount { name: String, expected: usize, found: usize, at: Position },
     CannotInferSpace { name: String, space_param: String, at: Position },
     GenericInstantiationLimit { name: String, limit: usize, at: Position },
+    ForeignMethods { record_name: String, at: Position },
+    DuplicateMethod { record_name: String, method: String, at: Position },
+    MethodCollidesWithField { record_name: String, name: String, at: Position },
+    UnknownMethod { record_name: String, method: String, at: Position },
+    PrivateMethod { record_name: String, method: String, module: String, at: Position },
+    MethodOnNonRecord { ty: String, method: String, at: Position },
     AffineDimMismatch { left: String, right: String, at: Position },
     PointNegation { ty: String, at: Position },
     AffineInvalidOp { msg: String, at: Position },
@@ -236,6 +242,47 @@ impl Refusal {
             ),
             Refusal::GenericInstantiationLimit { name, limit, at } => format!(
                 "kava: refused: space-polymorphic instantiation depth/count for `{name}` exceeds limit of {limit} (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ForeignMethods { record_name, at } => format!(
+                "kava: refused: cannot define `methods` for `{record_name}` outside its defining module (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::DuplicateMethod {
+                record_name,
+                method,
+                at,
+            } => format!(
+                "kava: refused: method `{method}` is already defined on `{record_name}` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::MethodCollidesWithField {
+                record_name,
+                name,
+                at,
+            } => format!(
+                "kava: refused: method `{name}` collides with field `{name}` on `{record_name}` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::UnknownMethod {
+                record_name,
+                method,
+                at,
+            } => format!(
+                "kava: refused: record `{record_name}` has no method `{method}` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::PrivateMethod {
+                record_name,
+                method,
+                module,
+                at,
+            } => format!(
+                "kava: refused: method `{record_name}.{method}` is private to module `{module}` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::MethodOnNonRecord { ty, method, at } => format!(
+                "kava: refused: cannot call method `.{method}(...)` on non-record type `{ty}` (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::AffineDimMismatch { left, right, at } => format!(
@@ -586,7 +633,7 @@ impl Refusal {
                 at.line, at.column
             ),
             Refusal::DisallowedInModule { at } => format!(
-                "kava: refused: imported modules may only contain `import`, `space`, `enum`, `record`, `const`, and `function` definitions (line {}, column {})\n",
+                "kava: refused: imported modules may only contain `import`, `space`, `enum`, `record`, `methods`, `const`, and `function` definitions (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::MutateReadonlyArray { name, at } => format!(

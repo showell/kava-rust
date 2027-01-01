@@ -6,6 +6,7 @@ use crate::env::{expr_pos, ExprBuiltin, StmtBuiltin};
 use crate::expr::{check_args, check_val};
 use crate::generics::resolve_generic_call;
 use crate::ir::{ArrayRef, Stmt, ValueType};
+use crate::methods::check_method_call_void;
 use crate::refusal::Refusal;
 use crate::stmt::CheckCtx;
 
@@ -22,6 +23,78 @@ impl CheckCtx<'_> {
         let exports = match self.modules.get(mod_name) {
             Some(exports) => exports,
             None => {
+                if matches!(self.env().lookup_var_ty(mod_name), Some(ValueType::Record(_))) {
+                    if !space_args.is_empty() {
+                        return Err(Refusal::NotGeneric {
+                            name: format!("{mod_name}.{name}"),
+                            at: name_at,
+                        });
+                    }
+                    let receiver = parse::Expr::Name(mod_name.to_owned(), mod_at);
+                    return check_method_call_void(&receiver, name, name_at, args, &mut self.env());
+                }
+                if matches!(name, "push" | "pop" | "clear") {
+                    if !space_args.is_empty() {
+                        return Err(Refusal::NotGeneric {
+                            name: format!("{mod_name}.{name}"),
+                            at: name_at,
+                        });
+                    }
+                    let mut env = self.env();
+                    let info = env.lookup_array(mod_name, mod_at)?;
+                    if info.readonly {
+                        return Err(Refusal::MutateReadonlyArray {
+                            name: mod_name.to_owned(),
+                            at: mod_at,
+                        });
+                    }
+                    return match name {
+                        "push" => {
+                            if args.len() != 1 {
+                                return Err(Refusal::WrongArgumentCount {
+                                    name: format!("{mod_name}.push"),
+                                    expected: 1,
+                                    found: args.len(),
+                                    at: name_at,
+                                });
+                            }
+                            let val = check_val(&args[0], info.elem_ty, &mut env)?;
+                            Ok(Stmt::ArrayPush {
+                                array: info.reference,
+                                elem_ty: info.elem_ty,
+                                value: val,
+                            })
+                        }
+                        "pop" => {
+                            if !args.is_empty() {
+                                return Err(Refusal::WrongArgumentCount {
+                                    name: format!("{mod_name}.pop"),
+                                    expected: 0,
+                                    found: args.len(),
+                                    at: name_at,
+                                });
+                            }
+                            Ok(Stmt::ArrayPop {
+                                array: info.reference,
+                                elem_ty: info.elem_ty,
+                            })
+                        }
+                        _ => {
+                            if !args.is_empty() {
+                                return Err(Refusal::WrongArgumentCount {
+                                    name: format!("{mod_name}.clear"),
+                                    expected: 0,
+                                    found: args.len(),
+                                    at: name_at,
+                                });
+                            }
+                            Ok(Stmt::ArrayClear {
+                                array: info.reference,
+                                elem_ty: info.elem_ty,
+                            })
+                        }
+                    };
+                }
                 if self.arrays.contains_key(mod_name)
                     || self.vars.contains_key(mod_name)
                     || self.enums.contains_key(mod_name)

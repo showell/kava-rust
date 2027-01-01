@@ -1,10 +1,10 @@
 use kava_lex::{Kind, Position, Punctuation, Token};
 
 use crate::ast::{
-    EnumDef, EnumVariantDef, ImportDecl, ImportItem, ImportKind, RecordDef, RecordFieldDef,
-    Refusal, SpaceAxes, SpaceDef, SpaceRef,
+    EnumDef, EnumVariantDef, ImportDecl, ImportItem, ImportKind, MethodDef, MethodsDef, Param,
+    RecordDef, RecordFieldDef, Refusal, SpaceAxes, SpaceDef, SpaceRef,
 };
-use crate::parser::Parser;
+use crate::parser::{Parser, StmtCtx};
 
 impl<'a> Parser<'a> {
     pub(crate) fn parse_enum(&mut self) -> Result<EnumDef, Refusal> {
@@ -318,6 +318,116 @@ impl<'a> Parser<'a> {
             name_at,
             space_params,
             fields,
+        })
+    }
+
+    pub(crate) fn is_methods_decl(&self) -> bool {
+        let rest = &self.tokens[self.pos..];
+        let is_methods = matches!(rest.first(), Some(Token { kind: Kind::Name(s), .. }) if s == "methods");
+        let is_target = matches!(rest.get(1), Some(Token { kind: Kind::Name(_), .. }));
+        let is_head = matches!(
+            rest.get(2),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::OpenBrace | Punctuation::Less),
+                ..
+            })
+        );
+        is_methods && is_target && is_head
+    }
+
+    fn parse_method_params(&mut self) -> Result<(Position, Vec<Param>), Refusal> {
+        self.expect_punct(Punctuation::OpenParen, "`(`")?;
+        let (self_name, self_at) = self.expect_name("`self`")?;
+        if self_name != "self" {
+            return Err(Refusal::Expected {
+                expected: "`self`",
+                at: self_at,
+            });
+        }
+        let mut params = Vec::new();
+        if matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::Comma),
+                ..
+            })
+        ) {
+            self.pos += 1;
+            while !matches!(
+                self.peek(),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::CloseParen),
+                    ..
+                })
+            ) {
+                let (name, at) = self.expect_name("a parameter name")?;
+                self.expect_punct(Punctuation::Colon, "`:`")?;
+                let ty = self.expect_type_spec()?;
+                params.push(Param { name, at, ty });
+                if matches!(
+                    self.peek(),
+                    Some(Token {
+                        kind: Kind::Punctuation(Punctuation::Comma),
+                        ..
+                    })
+                ) {
+                    self.pos += 1;
+                } else {
+                    break;
+                }
+            }
+        }
+        self.expect_punct(Punctuation::CloseParen, "`)`")?;
+        Ok((self_at, params))
+    }
+
+    pub(crate) fn parse_methods(&mut self) -> Result<MethodsDef, Refusal> {
+        let (kw, kw_at) = self.expect_name("`methods`")?;
+        debug_assert_eq!(kw, "methods");
+        let _ = kw_at;
+        let (record_name, record_at) = self.expect_name("a record name")?;
+        let space_params = self.parse_space_params()?;
+        self.expect_punct(Punctuation::OpenBrace, "`{`")?;
+        let mut methods = Vec::new();
+        while !matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::CloseBrace),
+                ..
+            })
+        ) {
+            if self.peek().is_none() {
+                return Err(Refusal::Expected {
+                    expected: "`}`",
+                    at: self.end_at,
+                });
+            }
+            self.expect_kind(Kind::Function, "`function`")?;
+            let (name, name_at) = self.expect_name("a method name")?;
+            let (self_at, params) = self.parse_method_params()?;
+            self.expect_punct(Punctuation::Colon, "`:`")?;
+            let ret_ty = self.expect_return_type()?;
+            let (body, end_at) = self.parse_block(StmtCtx::FuncBody)?;
+            methods.push(MethodDef {
+                name,
+                name_at,
+                self_at,
+                params,
+                ret_ty,
+                body,
+                end_at,
+            });
+        }
+        let close_at = self.current_at();
+        self.expect_punct(Punctuation::CloseBrace, "`}`")?;
+        if methods.is_empty() {
+            return Err(Refusal::EmptyBlock { at: close_at });
+        }
+        Ok(MethodsDef {
+            record_name,
+            record_at,
+            space_params,
+            methods,
         })
     }
 

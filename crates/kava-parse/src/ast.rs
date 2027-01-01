@@ -181,6 +181,13 @@ pub enum Expr {
         fields: Vec<(String, Position, Expr)>,
         at: Position,
     },
+    MethodCall {
+        receiver: Box<Expr>,
+        method: String,
+        method_at: Position,
+        args: Vec<Expr>,
+        at: Position,
+    },
     AffineLit {
         kind: AffineKind,
         space_module: Option<(String, Position)>,
@@ -257,6 +264,25 @@ pub struct RecordDef {
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
+pub struct MethodDef {
+    pub name: String,
+    pub name_at: Position,
+    pub self_at: Position,
+    pub params: Vec<Param>,
+    pub ret_ty: ReturnType,
+    pub body: Vec<Stmt>,
+    pub end_at: Position,
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
+pub struct MethodsDef {
+    pub record_name: String,
+    pub record_at: Position,
+    pub space_params: Vec<(String, Position)>,
+    pub methods: Vec<MethodDef>,
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
 pub enum SpaceAxes {
     Two([(String, Position); 2]),
     Three([(String, Position); 3]),
@@ -310,22 +336,6 @@ pub enum Stmt {
         array_at: Position,
         index: Expr,
         value: Expr,
-        at: Position,
-    },
-    Push {
-        array: String,
-        array_at: Position,
-        value: Expr,
-        at: Position,
-    },
-    Pop {
-        array: String,
-        array_at: Position,
-        at: Position,
-    },
-    Clear {
-        array: String,
-        array_at: Position,
         at: Position,
     },
     While {
@@ -382,6 +392,13 @@ pub enum Stmt {
         space_args: Vec<SpaceRef>,
         args: Vec<Expr>,
     },
+    MethodCallStmt {
+        receiver: Expr,
+        method: String,
+        method_at: Position,
+        args: Vec<Expr>,
+        at: Position,
+    },
     Print {
         value: Expr,
         newline: bool,
@@ -392,6 +409,7 @@ pub enum Stmt {
 pub enum TopItem {
     Enum(EnumDef),
     Record(RecordDef),
+    Methods(MethodsDef),
     Space(SpaceDef),
     Func(FuncDef),
     Stmt(Stmt),

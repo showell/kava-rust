@@ -7,6 +7,7 @@ use crate::env::{is_print_builtin, ExprBuiltin, ExprEnv, StmtBuiltin};
 use crate::generics::resolve_generic_call;
 use crate::ir::ValueType;
 use crate::match_expr::infer_match_expr_type;
+use crate::methods::infer_method_call_type;
 use crate::refusal::Refusal;
 use crate::resolve::{
     resolve_field, resolve_name, resolve_record, resolve_variant_call, ResolvedField,
@@ -181,7 +182,29 @@ pub(crate) fn infer_value_type(
                     at: *variant_at,
                 })
             }
+            ResolvedVariantCall::RecordMethod { receiver } => {
+                if !space_args.is_empty() {
+                    return Err(Refusal::NotGeneric {
+                        name: format!("{enum_name}.{variant}"),
+                        at: *variant_at,
+                    });
+                }
+                Ok(Some(infer_method_call_type(
+                    &receiver,
+                    variant,
+                    *variant_at,
+                    env,
+                )?))
+            }
         },
+        parse::Expr::MethodCall {
+            receiver,
+            method,
+            method_at,
+            ..
+        } => Ok(Some(infer_method_call_type(
+            receiver, method, *method_at, env,
+        )?)),
         parse::Expr::RecordLit {
             module,
             name,
