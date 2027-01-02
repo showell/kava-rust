@@ -101,13 +101,17 @@ function step_camera_act2(
   const b5: _AngBounds = if (husband.walker.pos.z > 19.2) { _include_sphere(b4, dog_c, 0.55, ref_yaw) } else { b4 };
   const b6: _AngBounds = if (cat.walker.pos.x > 12.25) { _include_sphere(b5, cat_c, 0.45, ref_yaw) } else { b5 };
 
-  const wife_c: Point3<World> = Point3<World> { x: wife.walker.pos.x, y: 0.95, z: wife.walker.pos.z };
-  const b_wife: _AngBounds = if (wife.walker.pos.z < 18.0) { _include_sphere(b6, wife_c, 0.75, ref_yaw) } else { b6 };
-  const b_job: _AngBounds = _include_sphere(_include_sphere(b6, plan.STAND_PT, 0.50, ref_yaw), plan.ORNAMENT_BOX_PT, 0.45, ref_yaw);
   const fit: Framing = match (next_shot) {
-    ShotGoal.Act2WideWithWife => _solve_framing(b_wife, ref_yaw, 75.0),
+    ShotGoal.Act2WideWithWife => {
+      const wife_c: Point3<World> = Point3<World> { x: wife.walker.pos.x, y: 0.95, z: wife.walker.pos.z };
+      const b_wife: _AngBounds = if (wife.walker.pos.z < 18.0) { _include_sphere(b6, wife_c, 0.75, ref_yaw) } else { b6 };
+      _solve_framing(b_wife, ref_yaw, 75.0)
+    }
     ShotGoal.Act2TightAction => _solve_framing(b6, ref_yaw, 54.0),
-    _ => _solve_framing(b_job, ref_yaw, 54.0),
+    _ => {
+      const b_job: _AngBounds = _include_sphere(_include_sphere(b6, plan.STAND_PT, 0.50, ref_yaw), plan.ORNAMENT_BOX_PT, 0.45, ref_yaw);
+      _solve_framing(b_job, ref_yaw, 54.0)
+    }
   };
   return step_tripod(cam, fit, 1.1, next_shot, _INDOOR_SPEC, dt);
 }

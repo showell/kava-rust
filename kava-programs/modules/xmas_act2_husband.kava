@@ -16,6 +16,18 @@ const _H_GAIT: Gait = Gait { max_speed: 1.25, accel: 2.6, decel: 3.0, yaw_rate: 
 const _BOW_LOW_HIP: f64 = 0.74;
 const _BOW_LOW_LEAN: f64 = 0.72;
 
+// 7-point `wayIn` polyline (`entering_house_marks.mjs:40`), length precomputed at compile time
+const _WAY_IN: Point3<World>[] = [
+  mk.HUSBAND_START_PT,
+  Point3<World> { x: 11.50, y: 0.0, z: 17.20 },
+  Point3<World> { x: 12.20, y: 0.0, z: 17.22 },
+  Point3<World> { x: 13.00, y: 0.0, z: 17.50 },
+  Point3<World> { x: 13.50, y: 0.0, z: 19.00 },
+  Point3<World> { x: 15.40, y: 0.0, z: 22.60 },
+  Point3<World> { x: 16.35, y: 0.0, z: 24.15 },
+];
+const _WAY_IN_LEN: f64 = polyline_len(_WAY_IN);
+
 function _pull_curve(u: f64, v0: f64, v_low: f64, v_yank: f64, v_end: f64): f64 {
   return if (u <= mk.PULL_DOWN_END) {
     lerp(v0, v_low, ease_seg(u, 0.0, mk.PULL_DOWN_END))
@@ -49,19 +61,8 @@ function _step_drag_in(
   s_dist: f64,
   dt: f64
 ): HusbandState {
-  // 7-point `wayIn` polyline (`entering_house_marks.mjs:40`)
-  const way_in: Point3<World>[] = [
-    mk.HUSBAND_START_PT,
-    Point3<World> { x: 11.50, y: 0.0, z: 17.20 },
-    Point3<World> { x: 12.20, y: 0.0, z: 17.22 },
-    Point3<World> { x: 13.00, y: 0.0, z: 17.50 },
-    Point3<World> { x: 13.50, y: 0.0, z: 19.00 },
-    Point3<World> { x: 15.40, y: 0.0, z: 22.60 },
-    Point3<World> { x: 16.35, y: 0.0, z: 24.15 },
-  ];
-  const way_len: f64 = polyline_len(way_in);
   const butt: Point3<World> = plan.tree_butt_pt(tree);
-  if (hypot(butt.x - plan.STAND_PT.x, butt.z - plan.STAND_PT.z) < mk.TREE_STOP_STAND_DIST or s_dist >= way_len) {
+  if (hypot(butt.x - plan.STAND_PT.x, butt.z - plan.STAND_PT.z) < mk.TREE_STOP_STAND_DIST or s_dist >= _WAY_IN_LEN) {
     return HusbandState {
       ...h,
       walker: Walker { ...h.walker, speed: 0.0, yaw_rate: 0.0 },
@@ -69,9 +70,9 @@ function _step_drag_in(
       goal: HusbandGoal.Act2SetDown(0.0),
     };
   }
-  const next_s: f64 = min(way_len, s_dist + _DRAG_SPEED * dt);
-  const cur_p: Point3<World> = sample_polyline(way_in, next_s);
-  const want_h: f64 = polyline_heading(way_in, next_s, 0.35, h.walker.heading);
+  const next_s: f64 = min(_WAY_IN_LEN, s_dist + _DRAG_SPEED * dt);
+  const cur_p: Point3<World> = sample_polyline(_WAY_IN, next_s);
+  const want_h: f64 = polyline_heading(_WAY_IN, next_s, 0.35, h.walker.heading);
   const nh: f64 = approach_angle(h.walker.heading, want_h, 2.6 * dt);
   const gaze_pt: Point3<World> = if (next_s > 6.2 and next_s < 7.6) { dog_pt } else { plan.STAND_PT };
   return HusbandState {

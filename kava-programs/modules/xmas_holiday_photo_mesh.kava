@@ -101,7 +101,7 @@ function _emit_palm(root_u: f64, root_v: f64, tall: f64, lean: f64): void {
     const tv: f64 = top_v + sin(ang) * flen - 0.18 * flen;
     const mu: f64 = top_u + cos(ang) * (flen * 0.55);
     const mv: f64 = top_v + sin(ang) * (flen * 0.55) + 2.2;
-    const fcol: gl.Color3 = (j - (j / 2) * 2) == 0 ? _FROND_DARK : _FROND_LIGHT;
+    const fcol: gl.Color3 = j % 2 == 0 ? _FROND_DARK : _FROND_LIGHT;
     const fl: f64 = 3.0 + to_f64(j) * 0.04;
     gl.emit_tri(_pt(top_u, top_v, fl), _pt(mu, mv + 2.0, fl), _pt(tu, tv, fl), _N_EAST, fcol, _OPAQUE);
     gl.emit_tri(_pt(top_u, top_v, fl), _pt(tu, tv, fl), _pt(mu, mv - 2.0, fl), _N_EAST, fcol, _OPAQUE);

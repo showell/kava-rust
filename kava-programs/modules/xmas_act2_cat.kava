@@ -16,6 +16,17 @@ const _RUN_SPEED: f64 = 6.0;
 const _GATHER_SECS: f64 = 0.16;
 const _JUMP_VY: f64 = 3.5;
 
+// 6-point `CAT_WAY` polyline (`entering_house_marks.mjs:58`), length precomputed at compile time
+const _CAT_WAY: Point3<World>[] = [
+  mk.CAT_START_PT,
+  Point3<World> { x: 12.20, y: 0.0, z: 17.30 },
+  Point3<World> { x: 12.65, y: 0.0, z: 18.00 },
+  Point3<World> { x: 12.65, y: 0.0, z: 22.241 },
+  Point3<World> { x: 13.15, y: 0.0, z: 23.091 },
+  plan.CHAIR_BEFORE_PT,
+];
+const _CAT_WAY_LEN: f64 = polyline_len(_CAT_WAY);
+
 function initial_cat_act2(): CatState {
   return CatState {
     walker: Walker { pos: mk.CAT_START_PT, heading: PI, speed: 0.0, yaw_rate: 0.0, odometer: 0.0 },
@@ -28,24 +39,14 @@ function initial_cat_act2(): CatState {
 }
 
 function _step_run_to_chair(c: CatState, nf: FaceState, s_dist: f64, dt: f64): CatState {
-  // 6-point `CAT_WAY` polyline (`entering_house_marks.mjs:58`)
-  const cat_way: Point3<World>[] = [
-    mk.CAT_START_PT,
-    Point3<World> { x: 12.20, y: 0.0, z: 17.30 },
-    Point3<World> { x: 12.65, y: 0.0, z: 18.00 },
-    Point3<World> { x: 12.65, y: 0.0, z: 22.241 },
-    Point3<World> { x: 13.15, y: 0.0, z: 23.091 },
-    plan.CHAIR_BEFORE_PT,
-  ];
-  const way_len: f64 = polyline_len(cat_way);
-  const rem_d: f64 = max(0.0, way_len - s_dist);
+  const rem_d: f64 = max(0.0, _CAT_WAY_LEN - s_dist);
   const sp: f64 = approach(c.walker.speed, min(_RUN_SPEED, sqrt(24.0 * rem_d)), 12.0 * dt);
-  const next_s: f64 = min(way_len, s_dist + max(sp, 0.4) * dt);
-  const cur_p: Point3<World> = sample_polyline(cat_way, next_s);
+  const next_s: f64 = min(_CAT_WAY_LEN, s_dist + max(sp, 0.4) * dt);
+  const cur_p: Point3<World> = sample_polyline(_CAT_WAY, next_s);
   const fallback_h: f64 = atan2(plan.CHAIR_SEAT_PT.x - cur_p.x, plan.CHAIR_SEAT_PT.z - cur_p.z);
-  const want_h: f64 = polyline_heading(cat_way, next_s, 0.30, fallback_h);
+  const want_h: f64 = polyline_heading(_CAT_WAY, next_s, 0.30, fallback_h);
   const nh: f64 = approach_angle(c.walker.heading, want_h, 10.0 * dt);
-  const arrived: bool = next_s >= way_len - 0.01;
+  const arrived: bool = next_s >= _CAT_WAY_LEN - 0.01;
   return CatState {
     ...c,
     walker: c.walker.place(cur_p, nh, arrived ? 0.0 : sp, sp * dt),

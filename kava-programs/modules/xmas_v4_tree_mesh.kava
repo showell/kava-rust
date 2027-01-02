@@ -111,7 +111,7 @@ function emit_tree_world(tr: TreeState): void {
     const p1: Point3<World> = butt + to_tip * (len * f1);
     const r0: f64 = max(0.016, _tree_tier_r(f0, _tree_spread_at(tr.form, f0)));
     const r1: f64 = max(0.012, _tree_tier_r(f1, _tree_spread_at(tr.form, f1)));
-    const col: gl.Color3 = (i - (i / 2) * 2) == 0 ? _TREE_EVEN : _TREE_ODD;
+    const col: gl.Color3 = i % 2 == 0 ? _TREE_EVEN : _TREE_ODD;
     gl.emit_frustum_band(p0, p1, r0, r1, spokes, col, 1);
 
     if (netted) {

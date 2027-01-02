@@ -60,42 +60,61 @@ record RobotPose {
   fore_a: f64,
 }
 
+// Compile-time unit-scaled robot builders (`v4/draw/robot/dims.mjs`: art units × `0.01 * scale`).
+function _scale_robot_dims(
+  scale: f64,
+  torso_h: f64,
+  torso_drop: f64,
+  torso_hw: f64,
+  torso_hd: f64,
+  sh_up: f64,
+  sh_side: f64,
+  neck_h: f64,
+  head_h: f64,
+  head_hw: f64,
+  head_hd: f64,
+  ant_h: f64
+): RobotDims {
+  ensure scale > 0.0 else "robot scale must be positive";
+  const u: f64 = 0.01 * scale;
+  return RobotDims {
+    torso_h: torso_h * u, torso_drop: torso_drop * u, torso_hw: torso_hw * u, torso_hd: torso_hd * u,
+    sh_up: sh_up * u, sh_side: sh_side * u, neck_h: neck_h * u,
+    head_h: head_h * u, head_hw: head_hw * u, head_hd: head_hd * u, ant_h: ant_h * u,
+  };
+}
+
+const _HUSBAND_SCALE: f64 = 1.365;
+const _WIFE_SCALE: f64 = 1.20;
+
 const _HUSBAND_LOOK: _RobotLook = _RobotLook {
   role: _RobotRole.Husband,
-  dims: RobotDims {
-    torso_h: 0.464, torso_drop: 0.055, torso_hw: 0.218, torso_hd: 0.137,
-    sh_up: 0.355, sh_side: 0.246, neck_h: 0.068,
-    head_h: 0.246, head_hw: 0.143, head_hd: 0.116, ant_h: 0.164,
-  },
+  dims: _scale_robot_dims(_HUSBAND_SCALE, 34.0, 4.0, 16.0, 10.0, 26.0, 18.0, 5.0, 18.0, 10.5, 8.5, 12.0),
   paint: gl.rgb(159, 179, 200),
   trim: gl.rgb(79, 99, 120),
   dark: gl.rgb(122, 141, 163),
-  thigh: 0.56,
-  shin: 0.56,
-  upper_a: 0.48,
-  leg_r: 0.064,
-  arm_r: 0.052,
-  eye_r: 0.082,
-  eye_spread: 0.088,
+  thigh: 41.0 * 0.01 * _HUSBAND_SCALE,
+  shin: 41.0 * 0.01 * _HUSBAND_SCALE,
+  upper_a: 35.16 * 0.01 * _HUSBAND_SCALE,
+  leg_r: 4.69 * 0.01 * _HUSBAND_SCALE,
+  arm_r: 3.81 * 0.01 * _HUSBAND_SCALE,
+  eye_r: 6.0 * 0.01 * _HUSBAND_SCALE,
+  eye_spread: 6.45 * 0.01 * _HUSBAND_SCALE,
 };
 
 const _WIFE_LOOK: _RobotLook = _RobotLook {
   role: _RobotRole.Wife,
-  dims: RobotDims {
-    torso_h: 0.552, torso_drop: 0.048, torso_hw: 0.192, torso_hd: 0.120,
-    sh_up: 0.456, sh_side: 0.216, neck_h: 0.060,
-    head_h: 0.312, head_hw: 0.180, head_hd: 0.144, ant_h: 0.144,
-  },
+  dims: _scale_robot_dims(_WIFE_SCALE, 46.0, 4.0, 16.0, 10.0, 38.0, 18.0, 5.0, 26.0, 15.0, 12.0, 12.0),
   paint: gl.rgb(169, 216, 200),
   trim: gl.rgb(74, 122, 106),
   dark: gl.rgb(134, 181, 165),
-  thigh: 0.324,
-  shin: 0.324,
-  upper_a: 0.312,
-  leg_r: 0.056,
-  arm_r: 0.046,
-  eye_r: 0.072,
-  eye_spread: 0.098,
+  thigh: 27.0 * 0.01 * _WIFE_SCALE,
+  shin: 27.0 * 0.01 * _WIFE_SCALE,
+  upper_a: 26.0 * 0.01 * _WIFE_SCALE,
+  leg_r: 4.67 * 0.01 * _WIFE_SCALE,
+  arm_r: 3.83 * 0.01 * _WIFE_SCALE,
+  eye_r: 6.0 * 0.01 * _WIFE_SCALE,
+  eye_spread: 8.17 * 0.01 * _WIFE_SCALE,
 };
 
 function _emit_wire_ring(head: Frame3<World>, f: f64, cy: f64, cs: f64, r: f64, col: gl.Color3): void {

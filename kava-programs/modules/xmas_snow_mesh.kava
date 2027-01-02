@@ -55,8 +55,8 @@ function _emit_snow_volume(v: _SnowVolume, time: f64): void {
     const rx: f64 = frac01(fk * 0.6180339 + 0.13);
     const rz: f64 = frac01(fk * 0.3819660 + 0.27);
     const ry0: f64 = frac01(fk * 0.7548776 + 0.41);
-    const m5: i64 = k - (k / _FIVE) * _FIVE;
-    const m3: i64 = k - (k / _THREE) * _THREE;
+    const m5: i64 = k % _FIVE;
+    const m3: i64 = k % _THREE;
     const fall_sp: f64 = v.sp_base + to_f64(m5) * v.sp_step;
     const y: f64 = v.y0 + frac01(ry0 - (time * fall_sp) / v.dy) * v.dy;
     const x: f64 = v.x0 + rx * v.dx + v.sway * sin(time * 0.9 + fk);

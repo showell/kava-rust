@@ -83,8 +83,8 @@ function hinged_pt(origin: Point3<World>, h_base: f64, h_part: f64, spine_f: f64
   return local_pt(hinge, h_part, f - spine_f, u, s);
 }
 
-// Pure recursive polyline arc-length & distance-parameterized sampling (zero manual `_S1.._S6`!)
-function _poly_len_from(pts: Point3<World>[], idx: i64, acc: f64): f64 {
+// Pure recursive polyline arc-length & distance-parameterized sampling over `readonly` tables
+function _poly_len_from(pts: readonly Point3<World>[], idx: i64, acc: f64): f64 {
   if (idx + 1 >= pts.length) {
     return acc;
   }
@@ -92,11 +92,11 @@ function _poly_len_from(pts: Point3<World>[], idx: i64, acc: f64): f64 {
   return _poly_len_from(pts, idx + 1, acc + seg);
 }
 
-function polyline_len(pts: Point3<World>[]): f64 {
+function polyline_len(pts: readonly Point3<World>[]): f64 {
   return _poly_len_from(pts, 0, 0.0);
 }
 
-function _poly_sample_from(pts: Point3<World>[], idx: i64, rem: f64): Point3<World> {
+function _poly_sample_from(pts: readonly Point3<World>[], idx: i64, rem: f64): Point3<World> {
   if (idx + 1 >= pts.length) {
     return pts[pts.length - 1];
   }
@@ -107,11 +107,11 @@ function _poly_sample_from(pts: Point3<World>[], idx: i64, rem: f64): Point3<Wor
   return _poly_sample_from(pts, idx + 1, rem - seg);
 }
 
-function sample_polyline(pts: Point3<World>[], dist: f64): Point3<World> {
+function sample_polyline(pts: readonly Point3<World>[], dist: f64): Point3<World> {
   return _poly_sample_from(pts, 0, max(0.0, dist));
 }
 
-function polyline_heading(pts: Point3<World>[], dist: f64, lookahead: f64, fallback: f64): f64 {
+function polyline_heading(pts: readonly Point3<World>[], dist: f64, lookahead: f64, fallback: f64): f64 {
   const cur: Point3<World> = sample_polyline(pts, dist);
   const ahead: Point3<World> = sample_polyline(pts, dist + lookahead);
   return heading_toward(cur, ahead, fallback);

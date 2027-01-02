@@ -29,47 +29,32 @@ const _TABLE_TOP: gl.Color3 = gl.rgb(110, 74, 44);
 const _TABLE_LEG: gl.Color3 = gl.rgb(90, 58, 34);
 
 // Exact 12 ornament colors (`v4/props/ornament.mjs:15`, including story-critical pink & orange!)
-function _ornament_col(idx: i64): gl.Color3 {
-  return if (idx == 0 or idx == 5) {
-    gl.rgb(192, 57, 43)
-  } else if (idx == 1 or idx == 7) {
-    gl.rgb(212, 172, 13)
-  } else if (idx == 2 or idx == 8) {
-    gl.rgb(46, 134, 193)
-  } else if (idx == 3) {
-    gl.rgb(244, 166, 198)
-  } else if (idx == 4 or idx == 10) {
-    gl.rgb(39, 174, 96)
-  } else if (idx == 6) {
-    gl.rgb(142, 68, 173)
-  } else if (idx == 9) {
-    gl.rgb(230, 126, 34)
-  } else {
-    gl.rgb(189, 195, 199)
-  };
-}
+const ORNAMENT_COLORS: gl.Color3[] = [
+  gl.rgb(192, 57, 43),
+  gl.rgb(212, 172, 13),
+  gl.rgb(46, 134, 193),
+  gl.rgb(244, 166, 198),
+  gl.rgb(39, 174, 96),
+  gl.rgb(192, 57, 43),
+  gl.rgb(142, 68, 173),
+  gl.rgb(212, 172, 13),
+  gl.rgb(46, 134, 193),
+  gl.rgb(230, 126, 34),
+  gl.rgb(39, 174, 96),
+  gl.rgb(189, 195, 199),
+];
 
 // 8 muted book-spine colors (`v4/furniture/bookshelf.mjs:12`)
-function _book_col(idx: i64): gl.Color3 {
-  const m: i64 = idx - (idx / _EIGHT) * _EIGHT;
-  return if (m == 0) {
-    gl.rgb(163, 59, 47)
-  } else if (m == 1) {
-    gl.rgb(47, 93, 138)
-  } else if (m == 2) {
-    gl.rgb(217, 180, 74)
-  } else if (m == 3) {
-    gl.rgb(63, 122, 74)
-  } else if (m == 4) {
-    gl.rgb(107, 63, 122)
-  } else if (m == 5) {
-    gl.rgb(201, 111, 46)
-  } else if (m == 6) {
-    gl.rgb(46, 46, 46)
-  } else {
-    gl.rgb(138, 143, 153)
-  };
-}
+const _BOOK_COLS: gl.Color3[] = [
+  gl.rgb(163, 59, 47),
+  gl.rgb(47, 93, 138),
+  gl.rgb(217, 180, 74),
+  gl.rgb(63, 122, 74),
+  gl.rgb(107, 63, 122),
+  gl.rgb(201, 111, 46),
+  gl.rgb(46, 46, 46),
+  gl.rgb(138, 143, 153),
+];
 
 function _emit_oval_pad(cx: f64, cz: f64, y: f64, rx: f64, rz: f64, col: gl.Color3): void {
   const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
@@ -136,7 +121,7 @@ function _emit_bookshelf(): void {
       const bz0: f64 = 22.27 + to_f64(b) * 0.070;
       const hash: f64 = abs(sin(to_f64(row * five + b) * 3.7 + 1.1));
       const bh: f64 = 0.20 + hash * 0.085;
-      const bcol: gl.Color3 = _book_col(row * five + b);
+      const bcol: gl.Color3 = _BOOK_COLS[(row * five + b) % _EIGHT];
       emit_box_bounds(17.735, 17.774, y0, y0 + bh, bz0, bz0 + 0.062, bcol, bcol, bcol, 0);
     }
   }
@@ -149,7 +134,7 @@ function _emit_ornament_box(): void {
     for (const c: i64 of range(0, 4)) {
       const bx: f64 = 15.83 + to_f64(c) * 0.112;
       const bz: f64 = 20.795 + to_f64(r) * 0.105;
-      gl.emit_sphere(Point3<World> { x: bx, y: 0.215, z: bz }, 0.045, 3, 6, _ornament_col(r * _FOUR + c), _OPAQUE, 0);
+      gl.emit_sphere(Point3<World> { x: bx, y: 0.215, z: bz }, 0.045, 3, 6, ORNAMENT_COLORS[r * _FOUR + c], _OPAQUE, 0);
     }
   }
   // 5-pointed gold star lying atop the ornaments (`v4/furniture/ornament_box.mjs:40`)
@@ -157,8 +142,8 @@ function _emit_ornament_box(): void {
   for (const i: i64 of range(0, 10)) {
     const a0: f64 = (to_f64(i) * PI) / 5.0 - PI * 0.5;
     const a1: f64 = (to_f64(i + 1) * PI) / 5.0 - PI * 0.5;
-    const r0: f64 = (i - (i / 2) * 2) == 0 ? 0.088 : 0.036;
-    const r1: f64 = ((i + 1) - ((i + 1) / 2) * 2) == 0 ? 0.088 : 0.036;
+    const r0: f64 = i % 2 == 0 ? 0.088 : 0.036;
+    const r1: f64 = (i + 1) % 2 == 0 ? 0.088 : 0.036;
     const p0: Point3<World> = Point3<World> { x: sc.x + cos(a0) * r0, y: sc.y, z: sc.z + sin(a0) * r0 };
     const p1: Point3<World> = Point3<World> { x: sc.x + cos(a1) * r1, y: sc.y, z: sc.z + sin(a1) * r1 };
     gl.emit_tri(sc, p1, p0, up_w, _STAR_GOLD, _OPAQUE);
