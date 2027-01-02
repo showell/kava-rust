@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
+use kava_lex::Position;
 use kava_parse as parse;
 use kava_vocab::{IntegerType, PrimaryMap, ScalarType};
 
@@ -18,6 +19,74 @@ use crate::scope::{LocalScope, ModuleExports, ModuleId, UnitScope, UnitScopeAcce
 use crate::stmt::{always_returns, CheckCtx, CheckMode, LetTracker};
 
 pub(crate) const MAX_AGGREGATE_LEAVES: usize = 256;
+
+pub(crate) struct DiagSink {
+    errors: Vec<Refusal>,
+    max_errors: usize,
+    module_context: Option<String>,
+}
+
+impl DiagSink {
+    pub(crate) fn new(max_errors: usize) -> Self {
+        Self {
+            errors: Vec::new(),
+            max_errors: max_errors.max(1),
+            module_context: None,
+        }
+    }
+
+    pub(crate) fn is_full(&self) -> bool {
+        self.errors.len() >= self.max_errors
+    }
+
+    pub(crate) fn has_errors(&self) -> bool {
+        !self.errors.is_empty()
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.errors.len()
+    }
+
+    pub(crate) fn set_module(&mut self, module: Option<String>) {
+        self.module_context = module;
+    }
+
+    pub(crate) fn push(&mut self, err: Refusal) {
+        if self.is_full() {
+            return;
+        }
+        let wrapped = match (&self.module_context, err) {
+            (_, err @ Refusal::InModule { .. }) => err,
+            (Some(m), other) => Refusal::in_module(m, other.text()),
+            (None, other) => other,
+        };
+        self.errors.push(wrapped);
+    }
+
+    pub(crate) fn push_raw(&mut self, err: Refusal) {
+        if self.is_full() {
+            return;
+        }
+        self.errors.push(err);
+    }
+
+    pub(crate) fn remap_since(
+        &mut self,
+        start: usize,
+        def_module: Option<&str>,
+        caller_module: Option<&str>,
+        inst_at: Position,
+    ) {
+        for err in &mut self.errors[start..] {
+            let taken = std::mem::replace(err, Refusal::EmptyProgram);
+            *err = crate::generics::remap_inst_error(taken, def_module, caller_module, inst_at);
+        }
+    }
+
+    pub(crate) fn into_errors(self) -> Vec<Refusal> {
+        self.errors
+    }
+}
 
 pub(crate) fn value_scalar_counts(
     ty: ValueType,
@@ -68,14 +137,15 @@ pub(crate) struct SharedTables {
     pub(crate) array_table: PrimaryMap<ArrayGlobalId, ValueType>,
     pub(crate) checked_funcs: PrimaryMap<FuncId, Option<FuncDef>>,
     pub(crate) func_local_array_sites:
-        PrimaryMap<FuncId, Option<(String, Option<String>, kava_lex::Position)>>,
+        PrimaryMap<FuncId, Option<(String, Option<String>, Position)>>,
     pub(crate) exports: Vec<(String, FuncId)>,
     pub(crate) stmts: Vec<Stmt>,
     pub(crate) module_consts: Vec<ModuleConstOrigin>,
+    pub(crate) diags: DiagSink,
 }
 
 impl SharedTables {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(max_errors: usize) -> Self {
         Self {
             enum_defs: PrimaryMap::new(),
             enum_counts: PrimaryMap::new(),
@@ -105,6 +175,7 @@ impl SharedTables {
             exports: Vec::new(),
             stmts: Vec::new(),
             module_consts: Vec::new(),
+            diags: DiagSink::new(max_errors),
         }
     }
 
@@ -128,8 +199,12 @@ impl SharedTables {
         *self.checked_funcs.get_mut(id) = Some(def);
     }
 
-    pub(crate) fn verify_local_array_cycles(&self) -> Result<(), Refusal> {
-        check_local_array_cycles(&self.checked_funcs, &self.func_local_array_sites)
+    pub(crate) fn verify_local_array_cycles(&mut self) {
+        check_local_array_cycles(
+            &self.checked_funcs,
+            &self.func_local_array_sites,
+            &mut self.diags,
+        );
     }
 
     pub(crate) fn into_program(self) -> CheckedProgram {
@@ -161,7 +236,8 @@ pub(crate) struct FuncBodySpec<'a> {
 pub(crate) fn check_func_body(
     spec: FuncBodySpec<'_>,
     tables: &mut SharedTables,
-) -> Result<FuncDef, Refusal> {
+) -> Option<FuncDef> {
+    let errs_before = tables.diags.len();
     let mut locals: PrimaryMap<LocalId, ValueType> = PrimaryMap::new();
     let mut array_params_map: PrimaryMap<ArrayParamId, ValueType> = PrimaryMap::new();
     let mut local_scope = LocalScope::default();
@@ -170,9 +246,13 @@ pub(crate) fn check_func_body(
     }
     let mut param_slots = Vec::with_capacity(spec.ast.params.len());
     for (p, &param_ty) in spec.ast.params.iter().zip(spec.params) {
-        {
+        let fresh = {
             let param_env = ExprEnv::new(spec.unit, &local_scope, false, tables);
-            param_env.ensure_fresh(&p.name, p.at)?;
+            param_env.ensure_fresh(&p.name, p.at)
+        };
+        if let Err(err) = fresh {
+            tables.diags.push(err);
+            return None;
         }
         match param_ty {
             ParamType::Scalar(ty) => {
@@ -206,22 +286,28 @@ pub(crate) fn check_func_body(
         }
     }
     let mut func_tracker = LetTracker::new();
-    let mut func_local_arrays: Vec<(ArrayGlobalId, ValueType, kava_lex::Position)> = Vec::new();
-    let mut ctx = CheckCtx {
-        unit: UnitScopeAccess::ReadOnly(spec.unit),
-        locals: &mut local_scope,
-        tables,
-        local_frame: Some(&mut locals),
-        func_local_arrays: Some(&mut func_local_arrays),
-        mode: CheckMode::for_func(spec.ret_ty),
-        tracker: &mut func_tracker,
+    let mut func_local_arrays: Vec<(ArrayGlobalId, ValueType, Position)> = Vec::new();
+    let body = {
+        let mut ctx = CheckCtx {
+            unit: UnitScopeAccess::ReadOnly(spec.unit),
+            locals: &mut local_scope,
+            tables,
+            local_frame: Some(&mut locals),
+            func_local_arrays: Some(&mut func_local_arrays),
+            mode: CheckMode::for_func(spec.ret_ty),
+            tracker: &mut func_tracker,
+        };
+        ctx.check_stmts(&spec.ast.body)
     };
-    let body = ctx.check_stmts(&spec.ast.body)?;
+    if tables.diags.len() > errs_before {
+        return None;
+    }
     if spec.ret_ty.is_some() && !always_returns(&body) {
-        return Err(Refusal::MissingReturn {
+        tables.diags.push(Refusal::MissingReturn {
             name: spec.ast.name.clone(),
             at: spec.ast.end_at,
         });
+        return None;
     }
     if !func_local_arrays.is_empty() {
         *tables.func_local_array_sites.get_mut(spec.func_id) = Some((
@@ -230,8 +316,11 @@ pub(crate) fn check_func_body(
             func_local_arrays[0].2,
         ));
     }
-    func_tracker.verify()?;
-    Ok(FuncDef {
+    func_tracker.verify_into(&mut tables.diags);
+    if tables.diags.len() > errs_before {
+        return None;
+    }
+    Some(FuncDef {
         params: param_slots,
         local_types: locals.into_vec(),
         array_param_types: array_params_map.into_vec(),
@@ -270,19 +359,34 @@ pub(crate) fn check_unit(
     items: &[parse::TopItem],
     tables: &mut SharedTables,
     base: UnitScope,
-) -> Result<UnitScope, Refusal> {
+) -> UnitScope {
+    let errs_before = tables.diags.len();
     let mut checker = UnitChecker::new(base);
     for item in items {
-        match item {
-            parse::TopItem::Enum(e) => checker.check_enum(e, tables)?,
-            parse::TopItem::Record(r) => checker.check_record(r, tables)?,
-            parse::TopItem::Methods(m) => checker.check_methods(m, tables)?,
-            parse::TopItem::Space(s) => checker.check_space(s, tables)?,
-            parse::TopItem::Stmt(stmt) => checker.check_top_stmt(stmt, tables)?,
-            parse::TopItem::Func(f) => checker.check_func(f, tables)?,
+        if tables.diags.is_full() {
+            break;
+        }
+        let res = match item {
+            parse::TopItem::Enum(e) => checker.check_enum(e, tables),
+            parse::TopItem::Record(r) => checker.check_record(r, tables),
+            parse::TopItem::Methods(m) => {
+                checker.check_methods(m, tables);
+                Ok(())
+            }
+            parse::TopItem::Space(s) => checker.check_space(s, tables),
+            parse::TopItem::Stmt(stmt) => {
+                checker.check_top_stmt(stmt, tables);
+                Ok(())
+            }
+            parse::TopItem::Func(f) => checker.check_func(f, tables),
+        };
+        if let Err(err) = res {
+            tables.diags.push(err);
         }
     }
-    checker.global_tracker.verify()?;
+    if tables.diags.len() == errs_before {
+        checker.global_tracker.verify_into(&mut tables.diags);
+    }
 
-    Ok(Rc::unwrap_or_clone(checker.scope))
+    Rc::unwrap_or_clone(checker.scope)
 }

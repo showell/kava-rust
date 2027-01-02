@@ -33,15 +33,32 @@ pub use ir::{
 pub use modules::ModuleLoad;
 pub use refusal::{ExitKind, Refusal};
 
+pub const DEFAULT_MAX_ERRORS: usize = 20;
+
 pub fn run(program: &kava_parse::Program) -> Result<CheckedProgram, Refusal> {
-    modules::run_with_loader(program, &mut |_| ModuleLoad::NotFound)
+    run_with_loader(program, &mut |_| ModuleLoad::NotFound)
 }
 
 pub fn run_with_loader(
     program: &kava_parse::Program,
     load: &mut dyn FnMut(&str) -> ModuleLoad,
 ) -> Result<CheckedProgram, Refusal> {
-    modules::run_with_loader(program, load)
+    modules::run_with_loader_collecting(program, load, 1).map_err(|mut errs| errs.remove(0))
+}
+
+pub fn run_collecting(
+    program: &kava_parse::Program,
+    max_errors: usize,
+) -> Result<CheckedProgram, Vec<Refusal>> {
+    modules::run_with_loader_collecting(program, &mut |_| ModuleLoad::NotFound, max_errors)
+}
+
+pub fn run_with_loader_collecting(
+    program: &kava_parse::Program,
+    load: &mut dyn FnMut(&str) -> ModuleLoad,
+    max_errors: usize,
+) -> Result<CheckedProgram, Vec<Refusal>> {
+    modules::run_with_loader_collecting(program, load, max_errors)
 }
 
 #[cfg(test)]
@@ -714,5 +731,83 @@ match (k) {
             run(&prog_bad),
             Err(Refusal::RecordTooLarge { name, leaves: 257, limit: 256, .. }) if name == "R257"
         ));
+    }
+
+    #[test]
+    fn collects_multiple_independent_errors_without_cascades() {
+        let check_many = |src: &[u8], cap: usize| {
+            let prog = parse::run(&kava_lex::run(src).unwrap()).unwrap();
+            run_collecting(&prog, cap)
+        };
+
+        // 1. Multiple broken functions + typed-binding recovery without UnknownName or MissingReturn cascades.
+        let src = b"\
+function f(x: i64): i64 {
+  const a: i64 = \"bad\";
+  const b: i64 = a + 1;
+  return b + \"also_bad\";
+}
+function g(y: f64): f64 {
+  return 42;
+}
+print_line(f(1));
+print_line(g(1.0));
+";
+        let errs = check_many(src, DEFAULT_MAX_ERRORS).unwrap_err();
+        assert_eq!(errs.len(), 3, "got: {errs:?}");
+        assert!(matches!(errs[0], Refusal::TypeMismatch { .. }));
+        assert!(matches!(errs[1], Refusal::TypeMismatch { .. }));
+        assert!(matches!(errs[2], Refusal::IntegerLiteralWhereF64 { .. }));
+
+        // 2. Respects max_errors cap (cap=1 matches run() identically).
+        let capped = check_many(src, 2).unwrap_err();
+        assert_eq!(capped.len(), 2);
+        let one = check_many(src, 1).unwrap_err();
+        assert_eq!(one.len(), 1);
+        assert_eq!(one[0], errs[0]);
+
+        // 3. Per-method recovery inside a methods block.
+        let meth_src = b"\
+record Box { w: f64 }
+methods Box {
+  function bad1(self): f64 { return 1; }
+  function bad2(self): i64 { return self.w; }
+}
+const b: Box = Box { w: 1.0 };
+print_line(b.bad1());
+print_line(b.bad2());
+";
+        let merrs = check_many(meth_src, DEFAULT_MAX_ERRORS).unwrap_err();
+        assert_eq!(merrs.len(), 2, "got: {merrs:?}");
+        assert!(matches!(merrs[0], Refusal::IntegerLiteralWhereF64 { .. }));
+        assert!(matches!(merrs[1], Refusal::TypeMismatch { .. }));
+
+        // 4. Multi-module recovery: error in imported module still exports valid symbols to main.
+        let mod_src = b"\
+function ok_fn(x: i64): i64 { return x + 1; }
+function bad_fn(): f64 { return 1; }
+";
+        let main_src = b"\
+import m;
+print_line(m.ok_fn(2));
+const bad_main: i64 = \"nope\";
+print_line(bad_main);
+";
+        let prog = parse::run(&kava_lex::run(main_src).unwrap()).unwrap();
+        let mod_errs = run_with_loader_collecting(
+            &prog,
+            &mut |name| {
+                if name == "m" {
+                    ModuleLoad::Loaded(mod_src.to_vec())
+                } else {
+                    ModuleLoad::NotFound
+                }
+            },
+            DEFAULT_MAX_ERRORS,
+        )
+        .unwrap_err();
+        assert_eq!(mod_errs.len(), 2, "got: {mod_errs:?}");
+        assert!(matches!(mod_errs[0], Refusal::InModule { .. }));
+        assert!(matches!(mod_errs[1], Refusal::TypeMismatch { .. }));
     }
 }

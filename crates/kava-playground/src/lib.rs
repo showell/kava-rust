@@ -32,13 +32,17 @@ pub fn register_module(name: &str, source: &[u8]) {
 fn compile_lowered(source: &[u8]) -> Result<kava_lower::LowerProgram, String> {
     let tokens = kava_lex::run(source).map_err(|r| r.text())?;
     let ast = kava_parse::run(&tokens).map_err(|r| r.text())?;
-    let checked = kava_check::run_with_loader(&ast, &mut |name| {
-        MODULES.with(|mods| match mods.borrow().get(name) {
-            Some(bytes) => kava_check::ModuleLoad::Loaded(bytes.clone()),
-            None => kava_check::ModuleLoad::NotFound,
-        })
-    })
-    .map_err(|r| r.text())?;
+    let checked = kava_check::run_with_loader_collecting(
+        &ast,
+        &mut |name| {
+            MODULES.with(|mods| match mods.borrow().get(name) {
+                Some(bytes) => kava_check::ModuleLoad::Loaded(bytes.clone()),
+                None => kava_check::ModuleLoad::NotFound,
+            })
+        },
+        kava_check::DEFAULT_MAX_ERRORS,
+    )
+    .map_err(|rs| rs.iter().map(|r| r.text()).collect::<String>())?;
     kava_lower::run(&checked).map_err(|r| r.text())
 }
 

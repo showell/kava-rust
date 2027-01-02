@@ -4,7 +4,7 @@ use std::rc::Rc;
 use kava_lex::Position;
 use kava_parse as parse;
 
-use crate::check::{check_unit, SharedTables};
+use crate::check::{check_unit, DiagSink, SharedTables};
 use crate::env::is_reserved_name;
 use crate::ir::CheckedProgram;
 use crate::refusal::Refusal;
@@ -166,8 +166,12 @@ impl GraphLoader<'_> {
     }
 }
 
-fn validate_pure_module(module: &str, program: &parse::Program) -> Result<(), Refusal> {
+fn validate_pure_module(program: &parse::Program, diags: &mut DiagSink) -> bool {
+    let before = diags.len();
     for item in &program.items {
+        if diags.is_full() {
+            break;
+        }
         match item {
             parse::TopItem::Enum(_)
             | parse::TopItem::Record(_)
@@ -176,14 +180,11 @@ fn validate_pure_module(module: &str, program: &parse::Program) -> Result<(), Re
             | parse::TopItem::Func(_) => {}
             parse::TopItem::Stmt(parse::Stmt::Const { .. } | parse::Stmt::ConstArray { .. }) => {}
             parse::TopItem::Stmt(stmt) => {
-                return Err(Refusal::in_module(
-                    module,
-                    Refusal::DisallowedInModule { at: stmt_pos(stmt) }.text(),
-                ));
+                diags.push(Refusal::DisallowedInModule { at: stmt_pos(stmt) });
             }
         }
     }
-    Ok(())
+    diags.len() == before
 }
 
 fn build_exports(
@@ -217,8 +218,8 @@ fn direct_imports(
     current_module: Option<&str>,
     checked_modules: &BTreeMap<String, ModuleId>,
     math_symbols: &BTreeMap<String, Symbol>,
-    tables: &SharedTables,
-) -> Result<(UnitScope, BTreeSet<String>), Refusal> {
+    tables: &mut SharedTables,
+) -> (UnitScope, BTreeSet<String>) {
     let mut scope = UnitScope {
         symbols: math_symbols.clone(),
         current_module: current_module.map(str::to_owned),
@@ -226,10 +227,13 @@ fn direct_imports(
     };
     let mut imported_symbols = BTreeSet::new();
     for decl in decls {
+        if tables.diags.is_full() {
+            break;
+        }
         let Some(&mod_id) = checked_modules.get(&decl.module) else {
             continue;
         };
-        let exports = tables.modules.get(mod_id);
+        let exports = Rc::clone(tables.modules.get(mod_id));
         match &decl.kind {
             parse::ImportKind::Module { alias } => {
                 let local_ns = alias
@@ -239,13 +243,22 @@ fn direct_imports(
             }
             parse::ImportKind::Items(items) => {
                 for item in items {
-                    exports.check_access(&item.name, item.name_at)?;
+                    if tables.diags.is_full() {
+                        break;
+                    }
+                    if let Err(err) = exports.check_access(&item.name, item.name_at) {
+                        tables.diags.push(err);
+                        continue;
+                    }
                     let local_name = item
                         .alias
                         .as_ref()
                         .map_or_else(|| item.name.clone(), |(a, _)| a.clone());
                     let Some(&sym) = exports.symbols.get(&item.name) else {
-                        return Err(exports.unknown_member(&item.name, item.name_at));
+                        tables
+                            .diags
+                            .push(exports.unknown_member(&item.name, item.name_at));
+                        continue;
                     };
                     scope.insert(local_name.clone(), sym);
                     imported_symbols.insert(local_name);
@@ -253,17 +266,20 @@ fn direct_imports(
             }
         }
     }
-    Ok((scope, imported_symbols))
+    (scope, imported_symbols)
 }
 
-pub(crate) fn run_with_loader(
+pub(crate) fn run_with_loader_collecting(
     program: &parse::Program,
     load: &mut dyn FnMut(&str) -> ModuleLoad,
-) -> Result<CheckedProgram, Refusal> {
+    max_errors: usize,
+) -> Result<CheckedProgram, Vec<Refusal>> {
     if program.imports.is_empty() && program.items.is_empty() {
-        return Err(Refusal::EmptyProgram);
+        return Err(vec![Refusal::EmptyProgram]);
     }
-    GraphLoader::validate_imports(&program.imports)?;
+    if let Err(err) = GraphLoader::validate_imports(&program.imports) {
+        return Err(vec![err]);
+    }
     let mut loader = GraphLoader {
         load,
         state: BTreeMap::new(),
@@ -271,7 +287,9 @@ pub(crate) fn run_with_loader(
         topo: Vec::new(),
     };
     for decl in &program.imports {
-        loader.visit(&decl.module, decl.module_at)?;
+        if let Err(err) = loader.visit(&decl.module, decl.module_at) {
+            return Err(vec![err]);
+        }
     }
 
     let mut all_programs: Vec<&parse::Program> = Vec::with_capacity(loader.topo.len() + 1);
@@ -280,12 +298,15 @@ pub(crate) fn run_with_loader(
         all_programs.push(mod_prog);
     }
 
-    let mut tables = SharedTables::new();
+    let mut tables = SharedTables::new(max_errors);
 
     let math_symbols: BTreeMap<String, Symbol> =
         match crate::library::collect_used_math(&all_programs) {
             Some(math_prog) => {
-                let unit = check_unit(&math_prog.items, &mut tables, UnitScope::new(None, true))?;
+                let unit = check_unit(&math_prog.items, &mut tables, UnitScope::new(None, true));
+                if tables.diags.has_errors() {
+                    return Err(tables.diags.into_errors());
+                }
                 unit.symbols
                     .into_iter()
                     .filter(|(name, sym)| {
@@ -299,32 +320,51 @@ pub(crate) fn run_with_loader(
 
     let mut checked_modules: BTreeMap<String, ModuleId> = BTreeMap::new();
     for (mod_name, mod_prog) in &loader.topo {
-        validate_pure_module(mod_name, mod_prog)?;
+        if tables.diags.is_full() {
+            break;
+        }
+        tables.diags.set_module(Some(mod_name.clone()));
+        if !validate_pure_module(mod_prog, &mut tables.diags) {
+            let empty_exports = ModuleExports {
+                module_name: mod_name.clone(),
+                ..ModuleExports::default()
+            };
+            let mod_id = tables.modules.push(Rc::new(empty_exports));
+            checked_modules.insert(mod_name.clone(), mod_id);
+            continue;
+        }
         let (base_scope, imported_symbols) = direct_imports(
             &mod_prog.imports,
             Some(mod_name),
             &checked_modules,
             &math_symbols,
-            &tables,
-        )
-        .map_err(|r| Refusal::in_module(mod_name, r.text()))?;
-        let unit = check_unit(&mod_prog.items, &mut tables, base_scope)
-            .map_err(|r| Refusal::in_module(mod_name, r.text()))?;
+            &mut tables,
+        );
+        let unit = check_unit(&mod_prog.items, &mut tables, base_scope);
         let exports = build_exports(mod_name, unit, &math_symbols, &imported_symbols);
         let mod_id = tables.modules.push(Rc::new(exports));
         checked_modules.insert(mod_name.clone(), mod_id);
     }
+    tables.diags.set_module(None);
 
-    let (main_scope, _) = direct_imports(
-        &program.imports,
-        None,
-        &checked_modules,
-        &math_symbols,
-        &tables,
-    )?;
-    let _ = check_unit(&program.items, &mut tables, main_scope)?;
+    if !tables.diags.is_full() {
+        let (main_scope, _) = direct_imports(
+            &program.imports,
+            None,
+            &checked_modules,
+            &math_symbols,
+            &mut tables,
+        );
+        let _ = check_unit(&program.items, &mut tables, main_scope);
+    }
 
-    tables.verify_local_array_cycles()?;
+    if !tables.diags.is_full() {
+        tables.verify_local_array_cycles();
+    }
+
+    if tables.diags.has_errors() {
+        return Err(tables.diags.into_errors());
+    }
 
     let user_has_entry = program.items.iter().any(|i| {
         matches!(
@@ -337,7 +377,7 @@ pub(crate) fn run_with_loader(
         )
     });
     if !user_has_entry {
-        return Err(Refusal::NothingRuns);
+        return Err(vec![Refusal::NothingRuns]);
     }
 
     Ok(tables.into_program())

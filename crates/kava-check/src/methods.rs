@@ -57,22 +57,24 @@ pub(crate) fn check_methods_block(
     m: &parse::MethodsDef,
     unit: &Rc<UnitScope>,
     tables: &mut SharedTables,
-) -> Result<(), Refusal> {
+) {
     let empty_locals = LocalScope::default();
     let cur_mod = unit.current_module();
     match unit.symbols.get(&m.record_name).copied() {
         Some(Symbol::Record(record_id)) => {
             if !m.space_params.is_empty() {
-                return Err(Refusal::NotGeneric {
+                tables.diags.push(Refusal::NotGeneric {
                     name: m.record_name.clone(),
                     at: m.record_at,
                 });
+                return;
             }
             if tables.record_modules.get(record_id).as_deref() != cur_mod {
-                return Err(Refusal::ForeignMethods {
+                tables.diags.push(Refusal::ForeignMethods {
                     record_name: m.record_name.clone(),
                     at: m.record_at,
                 });
+                return;
             }
             let field_names: BTreeSet<String> = tables
                 .record_defs
@@ -88,25 +90,30 @@ pub(crate) fn check_methods_block(
                 at: m.record_at,
             };
             for md in &m.methods {
+                if tables.diags.is_full() {
+                    break;
+                }
                 if field_names.contains(&md.name) {
-                    return Err(Refusal::MethodCollidesWithField {
+                    tables.diags.push(Refusal::MethodCollidesWithField {
                         record_name: m.record_name.clone(),
                         name: md.name.clone(),
                         at: md.name_at,
                     });
+                    continue;
                 }
                 if tables
                     .record_methods
                     .get(&record_id)
                     .is_some_and(|map| map.contains_key(&md.name))
                 {
-                    return Err(Refusal::DuplicateMethod {
+                    tables.diags.push(Refusal::DuplicateMethod {
                         record_name: m.record_name.clone(),
                         method: md.name.clone(),
                         at: md.name_at,
                     });
+                    continue;
                 }
-                let (ret_ty, params) = {
+                let sig_res = (|| -> Result<(Option<ValueType>, Vec<ParamType>), Refusal> {
                     let mut resolve_env = ExprEnv::new(unit, &empty_locals, false, tables);
                     let ret_ty = match &md.ret_ty {
                         parse::ReturnType::Value(t) => Some(resolve_env.resolve_type(t)?),
@@ -127,7 +134,14 @@ pub(crate) fn check_methods_block(
                             }
                         }
                     }
-                    (ret_ty, params)
+                    Ok((ret_ty, params))
+                })();
+                let (ret_ty, params) = match sig_res {
+                    Ok(sig) => sig,
+                    Err(err) => {
+                        tables.diags.push(err);
+                        continue;
+                    }
                 };
                 let synth = synth_method_func(&m.record_name, &[], self_ty.clone(), md);
                 let id = tables.reserve_func(synth.name.clone(), params.clone(), ret_ty);
@@ -138,7 +152,7 @@ pub(crate) fn check_methods_block(
                         module: unit.current_module.clone(),
                     },
                 );
-                let checked = check_func_body(
+                if let Some(checked) = check_func_body(
                     FuncBodySpec {
                         func_id: id,
                         ast: &synth,
@@ -148,31 +162,37 @@ pub(crate) fn check_methods_block(
                         space_bindings: &[],
                     },
                     tables,
-                )?;
-                tables.finish_func(id, checked);
+                ) {
+                    tables.finish_func(id, checked);
+                }
             }
-            Ok(())
         }
         Some(Symbol::GenericRecord(gen_rec_id)) => {
             let gen_def = tables.generic_records.get(gen_rec_id).clone();
             if gen_def.scope.current_module() != cur_mod {
-                return Err(Refusal::ForeignMethods {
+                tables.diags.push(Refusal::ForeignMethods {
                     record_name: m.record_name.clone(),
                     at: m.record_at,
                 });
+                return;
             }
             let expected_sp = gen_def.ast.space_params.len();
             if m.space_params.len() != expected_sp {
-                return Err(Refusal::WrongSpaceArgCount {
+                tables.diags.push(Refusal::WrongSpaceArgCount {
                     name: m.record_name.clone(),
                     expected: expected_sp,
                     found: m.space_params.len(),
                     at: m.record_at,
                 });
+                return;
             }
-            {
+            let sp_res = {
                 let resolve_env = ExprEnv::new(unit, &empty_locals, false, tables);
-                validate_space_params(&m.record_name, &m.space_params, &resolve_env)?;
+                validate_space_params(&m.record_name, &m.space_params, &resolve_env)
+            };
+            if let Err(err) = sp_res {
+                tables.diags.push(err);
+                return;
             }
             let field_names: BTreeSet<String> = gen_def
                 .ast
@@ -195,28 +215,37 @@ pub(crate) fn check_methods_block(
                 at: m.record_at,
             };
             for md in &m.methods {
+                if tables.diags.is_full() {
+                    break;
+                }
                 if field_names.contains(&md.name) {
-                    return Err(Refusal::MethodCollidesWithField {
+                    tables.diags.push(Refusal::MethodCollidesWithField {
                         record_name: m.record_name.clone(),
                         name: md.name.clone(),
                         at: md.name_at,
                     });
+                    continue;
                 }
                 if tables
                     .generic_record_methods
                     .get(&gen_rec_id)
                     .is_some_and(|map| map.contains_key(&md.name))
                 {
-                    return Err(Refusal::DuplicateMethod {
+                    tables.diags.push(Refusal::DuplicateMethod {
                         record_name: m.record_name.clone(),
                         method: md.name.clone(),
                         at: md.name_at,
                     });
+                    continue;
                 }
                 let synth = synth_method_func(&m.record_name, &m.space_params, self_ty.clone(), md);
-                {
+                let val_res = {
                     let resolve_env = ExprEnv::new(unit, &empty_locals, false, tables);
-                    validate_generic_func_def(&synth, &resolve_env)?;
+                    validate_generic_func_def(&synth, &resolve_env)
+                };
+                if let Err(err) = val_res {
+                    tables.diags.push(err);
+                    continue;
                 }
                 let gen_func_id = tables.generic_funcs.push(GenericFuncDef {
                     ast: synth,
@@ -234,7 +263,6 @@ pub(crate) fn check_methods_block(
                         },
                     );
             }
-            Ok(())
         }
         Some(
             Symbol::Func(_)
@@ -245,10 +273,12 @@ pub(crate) fn check_methods_block(
             | Symbol::Array(_)
             | Symbol::Module(_),
         )
-        | None => Err(Refusal::NotARecord {
-            name: m.record_name.clone(),
-            at: m.record_at,
-        }),
+        | None => {
+            tables.diags.push(Refusal::NotARecord {
+                name: m.record_name.clone(),
+                at: m.record_at,
+            });
+        }
     }
 }
 

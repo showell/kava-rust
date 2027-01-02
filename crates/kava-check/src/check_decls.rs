@@ -201,12 +201,8 @@ impl UnitChecker {
         Ok(())
     }
 
-    pub(crate) fn check_methods(
-        &mut self,
-        m: &parse::MethodsDef,
-        tables: &mut SharedTables,
-    ) -> Result<(), Refusal> {
-        check_methods_block(m, &self.scope, tables)
+    pub(crate) fn check_methods(&mut self, m: &parse::MethodsDef, tables: &mut SharedTables) {
+        check_methods_block(m, &self.scope, tables);
     }
 
     pub(crate) fn check_space(
@@ -305,11 +301,7 @@ impl UnitChecker {
         Ok(())
     }
 
-    pub(crate) fn check_top_stmt(
-        &mut self,
-        stmt: &parse::Stmt,
-        tables: &mut SharedTables,
-    ) -> Result<(), Refusal> {
+    pub(crate) fn check_top_stmt(&mut self, stmt: &parse::Stmt, tables: &mut SharedTables) {
         let mut locals = LocalScope::default();
         let mut ctx = CheckCtx {
             unit: UnitScopeAccess::TopLevel(&mut self.scope),
@@ -320,7 +312,7 @@ impl UnitChecker {
             mode: CheckMode::top_level(),
             tracker: &mut self.global_tracker,
         };
-        let mut one = ctx.check_stmts(std::slice::from_ref(stmt))?;
+        let mut one = ctx.check_stmts(std::slice::from_ref(stmt));
         if self.scope.current_module.is_some() || self.scope.allow_lib_public {
             let (cname, line, column) = match stmt {
                 parse::Stmt::Const { name, name_at, .. }
@@ -355,7 +347,6 @@ impl UnitChecker {
             }
         }
         tables.stmts.append(&mut one);
-        Ok(())
     }
 
     pub(crate) fn check_func(
@@ -474,7 +465,7 @@ impl UnitChecker {
             tables.exports.push((f.name.clone(), id));
         }
         Rc::make_mut(&mut self.scope).insert(f.name.clone(), Symbol::Func(id));
-        let checked = check_func_body(
+        if let Some(checked) = check_func_body(
             FuncBodySpec {
                 func_id: id,
                 ast: f,
@@ -484,8 +475,9 @@ impl UnitChecker {
                 space_bindings: &[],
             },
             tables,
-        )?;
-        tables.finish_func(id, checked);
+        ) {
+            tables.finish_func(id, checked);
+        }
         Ok(())
     }
 }

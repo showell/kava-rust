@@ -297,7 +297,7 @@ pub(crate) fn resolve_space_args(
     Ok(out)
 }
 
-fn remap_inst_error(
+pub(crate) fn remap_inst_error(
     err: Refusal,
     def_module: Option<&str>,
     caller_module: Option<&str>,
@@ -725,7 +725,8 @@ pub(crate) fn instantiate_generic_func(
     let id = tables.reserve_func(mangled_name, params.clone(), ret_ty);
     tables.func_insts.insert(key, id);
 
-    let checked = check_func_body(
+    let start = tables.diags.len();
+    if let Some(checked) = check_func_body(
         FuncBodySpec {
             func_id: id,
             ast: &def.ast,
@@ -735,9 +736,12 @@ pub(crate) fn instantiate_generic_func(
             space_bindings: &space_bindings,
         },
         tables,
-    )
-    .map_err(|e| remap_inst_error(e, def_mod, caller_module, inst_at))?;
-
-    tables.finish_func(id, checked);
+    ) {
+        tables.finish_func(id, checked);
+    } else {
+        tables
+            .diags
+            .remap_since(start, def_mod, caller_module, inst_at);
+    }
     Ok(id)
 }

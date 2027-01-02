@@ -106,7 +106,7 @@ impl CheckCtx<'_> {
                     if idx + 1 != arms.len() {
                         return Err(Refusal::MatchWildcardNotLast { at: *wat });
                     }
-                    let checked_body = self.check_child_block(&arm.body, false, &[])?;
+                    let checked_body = self.check_child_block(&arm.body, false, &[]);
                     wildcard_body = Some((*wat, checked_body));
                 }
                 parse::MatchPattern::Variants(pats) => {
@@ -159,7 +159,7 @@ impl CheckCtx<'_> {
                                 },
                             ));
                         }
-                        let checked_body = self.check_child_block(&arm.body, false, &extra_vars)?;
+                        let checked_body = self.check_child_block(&arm.body, false, &extra_vars);
                         checked_arms[usize::from(tag)] = Some(MatchArm {
                             bindings: binding_vars,
                             body: checked_body,
@@ -199,7 +199,7 @@ impl CheckCtx<'_> {
                             }
                             tags.push((tag, field_count));
                         }
-                        let checked_body = self.check_child_block(&arm.body, false, &[])?;
+                        let checked_body = self.check_child_block(&arm.body, false, &[]);
                         for (tag, field_count) in tags {
                             checked_arms[usize::from(tag)] = Some(MatchArm {
                                 bindings: vec![None; field_count],

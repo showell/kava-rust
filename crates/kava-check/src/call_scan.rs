@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use kava_lex::Position;
 use kava_vocab::PrimaryMap;
 
+use crate::check::DiagSink;
 use crate::ir::{ArgExpr, ArrayExpr, BoolExpr, FuncDef, FuncId, ScalarExpr, Stmt};
 use crate::refusal::Refusal;
 
@@ -207,7 +208,8 @@ fn collect_stmt_callees(stmts: &[Stmt], out: &mut BTreeSet<FuncId>) {
 pub(crate) fn check_local_array_cycles(
     checked_funcs: &PrimaryMap<FuncId, Option<FuncDef>>,
     local_array_sites: &PrimaryMap<FuncId, Option<(String, Option<String>, Position)>>,
-) -> Result<(), Refusal> {
+    diags: &mut DiagSink,
+) {
     let mut edges: PrimaryMap<FuncId, BTreeSet<FuncId>> = PrimaryMap::new();
     for (_, slot) in checked_funcs.iter() {
         let mut callees = BTreeSet::new();
@@ -217,6 +219,9 @@ pub(crate) fn check_local_array_cycles(
         edges.push(callees);
     }
     for (id, site) in local_array_sites.iter() {
+        if diags.is_full() {
+            break;
+        }
         let Some((name, module, at)) = site else {
             continue;
         };
@@ -228,10 +233,11 @@ pub(crate) fn check_local_array_cycles(
                     name: name.clone(),
                     at: *at,
                 };
-                return Err(match module {
+                diags.push_raw(match module {
                     Some(m) => Refusal::in_module(m, err.text()),
                     None => err,
                 });
+                break;
             }
             if visited.insert(cur) {
                 for &next in edges.get(cur) {
@@ -240,5 +246,4 @@ pub(crate) fn check_local_array_cycles(
             }
         }
     }
-    Ok(())
 }
