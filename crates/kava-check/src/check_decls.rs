@@ -1,39 +1,42 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
+use std::rc::Rc;
 
 use kava_parse as parse;
-use kava_vocab::{IntegerType, ScalarType};
+use kava_vocab::{Id, IntegerType, ScalarType};
 
 use crate::check::{
     check_func_body, sum_counts, value_scalar_counts, FuncBodySpec, SharedTables, UnitChecker,
     MAX_AGGREGATE_LEAVES,
 };
-use crate::env::{ensure_fresh_name, FuncSig, ParamType, SpaceRecords};
+use crate::env::{ParamType, SpaceRecords};
 use crate::generics::{
-    validate_generic_func_def, validate_generic_record_def, GenericFuncDef, GenericRecordDef,
-    GenericScope,
+    validate_generic_func_def, validate_generic_record_def, GenericFuncDef, GenericFuncId,
+    GenericRecordDef,
 };
 use crate::ir::{
     EnumDef, EnumVariant, ModuleConstOrigin, RecordDef, RecordField, RecordId, ValueType,
 };
-use crate::methods::{check_methods_block, MethodsBlockScope};
+use crate::methods::check_methods_block;
 use crate::refusal::Refusal;
-use crate::stmt::CheckCtx;
+use crate::scope::{LocalScope, Symbol, UnitScopeAccess};
+use crate::stmt::{CheckCtx, CheckMode};
 
-impl UnitChecker<'_> {
+impl UnitChecker {
     pub(crate) fn check_enum(
         &mut self,
         e: &parse::EnumDef,
         tables: &mut SharedTables,
     ) -> Result<(), Refusal> {
-        if self.enum_names.contains_key(&e.name) {
+        let empty = LocalScope::default();
+        if matches!(self.scope.symbols.get(&e.name), Some(Symbol::Enum(_))) {
             return Err(Refusal::DuplicateEnum {
                 name: e.name.clone(),
                 at: e.name_at,
             });
         }
         {
-            let env = self.expr_env(tables);
-            ensure_fresh_name(&e.name, e.name_at, &env, self.allow_lib_public)?;
+            let env = self.expr_env(&empty, tables);
+            env.ensure_fresh(&e.name, e.name_at)?;
         }
         if e.variants.len() > 256 {
             return Err(Refusal::TooManyVariants {
@@ -69,7 +72,7 @@ impl UnitChecker<'_> {
                         });
                     }
                 }
-                let ty = self.expr_env(tables).resolve_type(fty)?;
+                let ty = self.expr_env(&empty, tables).resolve_type(fty)?;
                 let fc = value_scalar_counts(ty, &tables.record_counts, &tables.enum_counts);
                 for (dst, src) in v_counts.iter_mut().zip(fc) {
                     *dst = dst.saturating_add(src);
@@ -103,10 +106,10 @@ impl UnitChecker<'_> {
         let count_id = tables.enum_counts.push(total_counts);
         let mod_id = tables
             .enum_modules
-            .push(self.current_module.map(str::to_owned));
+            .push(self.scope.current_module.clone());
         debug_assert_eq!(id, count_id);
         debug_assert_eq!(id, mod_id);
-        self.enum_names.insert(e.name.clone(), id);
+        Rc::make_mut(&mut self.scope).insert(e.name.clone(), Symbol::Enum(id));
         Ok(())
     }
 
@@ -115,40 +118,29 @@ impl UnitChecker<'_> {
         r: &parse::RecordDef,
         tables: &mut SharedTables,
     ) -> Result<(), Refusal> {
-        if self.record_names.contains_key(&r.name)
-            || self.generic_record_names.contains_key(&r.name)
-        {
+        let empty = LocalScope::default();
+        if matches!(
+            self.scope.symbols.get(&r.name),
+            Some(Symbol::Record(_) | Symbol::GenericRecord(_))
+        ) {
             return Err(Refusal::DuplicateRecord {
                 name: r.name.clone(),
                 at: r.name_at,
             });
         }
         {
-            let resolve_env = self.expr_env(tables);
-            ensure_fresh_name(&r.name, r.name_at, &resolve_env, self.allow_lib_public)?;
+            let resolve_env = self.expr_env(&empty, tables);
+            resolve_env.ensure_fresh(&r.name, r.name_at)?;
             if !r.space_params.is_empty() {
                 validate_generic_record_def(r, &resolve_env)?;
             }
         }
         if !r.space_params.is_empty() {
-            let scope = GenericScope {
-                funcs: self.func_names.clone(),
-                generic_funcs: self.generic_func_names.clone(),
-                enums: self.enum_names.clone(),
-                records: self.record_names.clone(),
-                generic_records: self.generic_record_names.clone(),
-                spaces: self.space_names.clone(),
-                vars: BTreeMap::new(),
-                arrays: BTreeMap::new(),
-                modules: self.modules.clone(),
-                current_module: self.current_module.map(str::to_owned),
-                allow_lib_public: self.allow_lib_public,
-            };
             let gen_id = tables.generic_records.push(GenericRecordDef {
                 ast: r.clone(),
-                scope,
+                scope: Rc::clone(&self.scope),
             });
-            self.generic_record_names.insert(r.name.clone(), gen_id);
+            Rc::make_mut(&mut self.scope).insert(r.name.clone(), Symbol::GenericRecord(gen_id));
             return Ok(());
         }
         let mut seen = BTreeSet::new();
@@ -176,7 +168,7 @@ impl UnitChecker<'_> {
                     });
                 }
             }
-            let ty = self.expr_env(tables).resolve_type(&f.ty)?;
+            let ty = self.expr_env(&empty, tables).resolve_type(&f.ty)?;
             let fc = value_scalar_counts(ty, &tables.record_counts, &tables.enum_counts);
             for (dst, src) in total_counts.iter_mut().zip(fc) {
                 *dst = dst.saturating_add(src);
@@ -202,10 +194,10 @@ impl UnitChecker<'_> {
         let count_id = tables.record_counts.push(total_counts);
         let mod_id = tables
             .record_modules
-            .push(self.current_module.map(str::to_owned));
+            .push(self.scope.current_module.clone());
         debug_assert_eq!(id, count_id);
         debug_assert_eq!(id, mod_id);
-        self.record_names.insert(r.name.clone(), id);
+        Rc::make_mut(&mut self.scope).insert(r.name.clone(), Symbol::Record(id));
         Ok(())
     }
 
@@ -214,24 +206,7 @@ impl UnitChecker<'_> {
         m: &parse::MethodsDef,
         tables: &mut SharedTables,
     ) -> Result<(), Refusal> {
-        let global_consts = self.global_consts();
-        check_methods_block(
-            m,
-            MethodsBlockScope {
-                funcs: &self.func_names,
-                generic_funcs: &self.generic_func_names,
-                enums: &self.enum_names,
-                records: &self.record_names,
-                generic_records: &self.generic_record_names,
-                spaces: &self.space_names,
-                global_consts,
-                global_arrays: self.global_arrays.clone(),
-                modules: self.modules,
-                current_module: self.current_module,
-                allow_lib_public: self.allow_lib_public,
-            },
-            tables,
-        )
+        check_methods_block(m, &self.scope, tables)
     }
 
     pub(crate) fn check_space(
@@ -239,15 +214,16 @@ impl UnitChecker<'_> {
         s: &parse::SpaceDef,
         tables: &mut SharedTables,
     ) -> Result<(), Refusal> {
-        if self.space_names.contains_key(&s.name) {
+        let empty = LocalScope::default();
+        if matches!(self.scope.symbols.get(&s.name), Some(Symbol::Space(_))) {
             return Err(Refusal::DuplicateSpace {
                 name: s.name.clone(),
                 at: s.name_at,
             });
         }
         {
-            let resolve_env = self.expr_env(tables);
-            ensure_fresh_name(&s.name, s.name_at, &resolve_env, self.allow_lib_public)?;
+            let resolve_env = self.expr_env(&empty, tables);
+            resolve_env.ensure_fresh(&s.name, s.name_at)?;
         }
         if let Some(axes) = &s.axes {
             let slice: &[(String, kava_lex::Position)] = match axes {
@@ -275,10 +251,11 @@ impl UnitChecker<'_> {
         let space_id = tables.space_names.push(s.name.clone());
         let smod_id = tables
             .space_modules
-            .push(self.current_module.map(str::to_owned));
+            .push(self.scope.current_module.clone());
         debug_assert_eq!(space_id, smod_id);
         let f64_ty = ValueType::Scalar(ScalarType::F64);
         let f64_bucket = ScalarType::F64.bucket_index();
+        let cur_mod = self.scope.current_module.clone();
         let mut push_affine = |kind: parse::AffineKind, axis_names: &[&str]| -> RecordId {
             let fields = axis_names
                 .iter()
@@ -294,9 +271,7 @@ impl UnitChecker<'_> {
                 fields,
             });
             let cid = tables.record_counts.push(counts);
-            let mid = tables
-                .record_modules
-                .push(self.current_module.map(str::to_owned));
+            let mid = tables.record_modules.push(cur_mod.clone());
             debug_assert_eq!(rid, cid);
             debug_assert_eq!(rid, mid);
             tables.affine_of_record.insert(rid, (kind, space_id));
@@ -326,7 +301,7 @@ impl UnitChecker<'_> {
         };
         let sr_id = tables.space_records.push(recs);
         debug_assert_eq!(space_id, sr_id);
-        self.space_names.insert(s.name.clone(), space_id);
+        Rc::make_mut(&mut self.scope).insert(s.name.clone(), Symbol::Space(space_id));
         Ok(())
     }
 
@@ -335,29 +310,18 @@ impl UnitChecker<'_> {
         stmt: &parse::Stmt,
         tables: &mut SharedTables,
     ) -> Result<(), Refusal> {
+        let mut locals = LocalScope::default();
         let mut ctx = CheckCtx {
-            funcs: &self.func_names,
-            generic_funcs: &self.generic_func_names,
-            enums: &self.enum_names,
-            records: &self.record_names,
-            generic_records: &self.generic_record_names,
-            spaces: &self.space_names,
+            unit: UnitScopeAccess::TopLevel(&mut self.scope),
+            locals: &mut locals,
             tables,
             local_frame: None,
-            vars: &mut self.global_vars,
-            arrays: &mut self.global_arrays,
-            modules: self.modules,
-            current_module: self.current_module,
-            in_func: None,
-            in_loop: false,
-            at_top_level: true,
-            at_func_root: false,
             func_local_arrays: None,
-            allow_lib_public: self.allow_lib_public,
+            mode: CheckMode::top_level(),
             tracker: &mut self.global_tracker,
         };
         let mut one = ctx.check_stmts(std::slice::from_ref(stmt))?;
-        if self.current_module.is_some() || self.allow_lib_public {
+        if self.scope.current_module.is_some() || self.scope.allow_lib_public {
             let (cname, line, column) = match stmt {
                 parse::Stmt::Const { name, name_at, .. }
                 | parse::Stmt::ConstArray { name, name_at, .. }
@@ -383,7 +347,7 @@ impl UnitChecker<'_> {
             };
             for _ in 0..one.len() {
                 tables.module_consts.push(ModuleConstOrigin {
-                    module: self.current_module.map(str::to_owned),
+                    module: self.scope.current_module.clone(),
                     name: cname.clone(),
                     line,
                     column,
@@ -399,8 +363,9 @@ impl UnitChecker<'_> {
         f: &parse::FuncDef,
         tables: &mut SharedTables,
     ) -> Result<(), Refusal> {
+        let empty = LocalScope::default();
         if let Some(export_at) = f.exported {
-            if self.current_module.is_some() {
+            if self.scope.current_module.is_some() {
                 return Err(Refusal::ExportInModule { at: export_at });
             }
             if !f.space_params.is_empty() {
@@ -416,49 +381,35 @@ impl UnitChecker<'_> {
                 });
             }
         }
-        if self.func_names.contains_key(&f.name) || self.generic_func_names.contains_key(&f.name) {
+        if matches!(
+            self.scope.symbols.get(&f.name),
+            Some(Symbol::Func(_) | Symbol::GenericFunc(_))
+        ) {
             return Err(Refusal::DuplicateFunction {
                 name: f.name.clone(),
                 at: f.name_at,
             });
         }
         {
-            let resolve_env = self.expr_env(tables);
-            ensure_fresh_name(&f.name, f.name_at, &resolve_env, self.allow_lib_public)?;
+            let resolve_env = self.expr_env(&empty, tables);
+            resolve_env.ensure_fresh(&f.name, f.name_at)?;
             if !f.space_params.is_empty() {
                 validate_generic_func_def(f, &resolve_env)?;
             }
         }
-        let global_consts = self.global_consts();
         if !f.space_params.is_empty() {
-            let scope = GenericScope {
-                funcs: self.func_names.clone(),
-                generic_funcs: self.generic_func_names.clone(),
-                enums: self.enum_names.clone(),
-                records: self.record_names.clone(),
-                generic_records: self.generic_record_names.clone(),
-                spaces: self.space_names.clone(),
-                vars: global_consts,
-                arrays: self.global_arrays.clone(),
-                modules: self.modules.clone(),
-                current_module: self.current_module.map(str::to_owned),
-                allow_lib_public: self.allow_lib_public,
-            };
+            let next_gen_id = GenericFuncId::from_index(tables.generic_funcs.len());
+            Rc::make_mut(&mut self.scope)
+                .insert(f.name.clone(), Symbol::GenericFunc(next_gen_id));
             let gen_id = tables.generic_funcs.push(GenericFuncDef {
                 ast: f.clone(),
-                scope,
+                scope: Rc::clone(&self.scope),
             });
-            tables
-                .generic_funcs
-                .get_mut(gen_id)
-                .scope
-                .generic_funcs
-                .insert(f.name.clone(), gen_id);
-            self.generic_func_names.insert(f.name.clone(), gen_id);
+            debug_assert_eq!(gen_id, next_gen_id);
             return Ok(());
         }
         let (ret_ty, params) = {
-            let mut resolve_env = self.expr_env(tables);
+            let mut resolve_env = self.expr_env(&empty, tables);
             let ret_ty = match &f.ret_ty {
                 parse::ReturnType::Value(t) => Some(resolve_env.resolve_type(t)?),
                 parse::ReturnType::Void => None,
@@ -481,7 +432,7 @@ impl UnitChecker<'_> {
             (ret_ty, params)
         };
         if f.exported.is_some() {
-            let resolve_env = self.expr_env(tables);
+            let resolve_env = self.expr_env(&empty, tables);
             let is_export_scalar = |ty: ValueType| {
                 matches!(
                     ty,
@@ -518,35 +469,19 @@ impl UnitChecker<'_> {
                 }
             }
         }
-        let id = tables.reserve_func(f.name.clone());
+        let id = tables.reserve_func(f.name.clone(), params.clone(), ret_ty);
         if f.exported.is_some() {
             tables.exports.push((f.name.clone(), id));
         }
-        self.func_names.insert(
-            f.name.clone(),
-            FuncSig {
-                id,
-                params: params.clone(),
-                ret_ty,
-            },
-        );
+        Rc::make_mut(&mut self.scope).insert(f.name.clone(), Symbol::Func(id));
         let checked = check_func_body(
             FuncBodySpec {
                 func_id: id,
                 ast: f,
                 params: &params,
                 ret_ty,
-                funcs: &self.func_names,
-                generic_funcs: &self.generic_func_names,
-                enums: &self.enum_names,
-                records: &self.record_names,
-                generic_records: &self.generic_record_names,
-                spaces: &self.space_names,
-                global_consts,
-                global_arrays: self.global_arrays.clone(),
-                modules: self.modules,
-                current_module: self.current_module,
-                allow_lib_public: self.allow_lib_public,
+                unit: &self.scope,
+                space_bindings: &[],
             },
             tables,
         )?;

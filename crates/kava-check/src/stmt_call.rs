@@ -8,6 +8,7 @@ use crate::generics::resolve_generic_call;
 use crate::ir::{Stmt, ValueType};
 use crate::methods::check_method_call_void;
 use crate::refusal::Refusal;
+use crate::scope::{ResolvedBinding, Symbol};
 use crate::stmt::CheckCtx;
 
 impl CheckCtx<'_> {
@@ -20,7 +21,7 @@ impl CheckCtx<'_> {
         space_args: &[parse::SpaceRef],
         args: &[parse::Expr],
     ) -> Result<Stmt, Refusal> {
-        let exports = match self.modules.get(mod_name) {
+        let exports = match self.env().module_exports(mod_name) {
             Some(exports) => exports,
             None => {
                 if matches!(self.env().lookup_var_ty(mod_name), Some(ValueType::Record(_))) {
@@ -96,15 +97,7 @@ impl CheckCtx<'_> {
                         }
                     };
                 }
-                if self.arrays.contains_key(mod_name)
-                    || self.vars.contains_key(mod_name)
-                    || self.enums.contains_key(mod_name)
-                    || self.records.contains_key(mod_name)
-                    || self.generic_records.contains_key(mod_name)
-                    || self.spaces.contains_key(mod_name)
-                    || self.funcs.contains_key(mod_name)
-                    || self.generic_funcs.contains_key(mod_name)
-                {
+                if self.env().resolve(mod_name).is_some() {
                     return Err(Refusal::UnknownMember {
                         base: mod_name.to_owned(),
                         member: name.to_owned(),
@@ -119,39 +112,46 @@ impl CheckCtx<'_> {
         };
         exports.check_access(name, name_at)?;
         let qname = format!("{mod_name}.{name}");
-        let sig = if let Some(&gen_id) = exports.generic_funcs.get(name) {
-            resolve_generic_call(gen_id, &qname, space_args, args, name_at, &mut self.env())?
-        } else if let Some(sig) = exports.funcs.get(name) {
-            if !space_args.is_empty() {
-                return Err(Refusal::NotGeneric {
+        let func_id = match exports.symbols.get(name).copied() {
+            Some(Symbol::GenericFunc(gen_id)) => {
+                resolve_generic_call(gen_id, &qname, space_args, args, name_at, &mut self.env())?
+            }
+            Some(Symbol::Func(func_id)) => {
+                if !space_args.is_empty() {
+                    return Err(Refusal::NotGeneric {
+                        name: qname,
+                        at: name_at,
+                    });
+                }
+                func_id
+            }
+            Some(
+                Symbol::Var(_)
+                | Symbol::Record(_)
+                | Symbol::GenericRecord(_)
+                | Symbol::Enum(_)
+                | Symbol::Space(_)
+                | Symbol::Array(_)
+                | Symbol::Module(_),
+            ) => {
+                return Err(Refusal::NotAFunction {
                     name: qname,
                     at: name_at,
                 });
             }
-            sig.clone()
-        } else if exports.vars.contains_key(name)
-            || exports.records.contains_key(name)
-            || exports.generic_records.contains_key(name)
-            || exports.enums.contains_key(name)
-            || exports.spaces.contains_key(name)
-            || exports.arrays.contains_key(name)
-        {
-            return Err(Refusal::NotAFunction {
-                name: qname,
-                at: name_at,
-            });
-        } else {
-            return Err(exports.unknown_member(name, name_at));
+            None => {
+                return Err(exports.unknown_member(name, name_at));
+            }
         };
-        if sig.ret_ty.is_some() {
+        if self.tables.func_sigs.get(func_id).ret_ty.is_some() {
             return Err(Refusal::NonVoidAsStatement {
                 name: qname,
                 at: name_at,
             });
         }
-        let checked_args = check_args(&qname, name_at, &sig, args, &mut self.env())?;
+        let checked_args = check_args(&qname, name_at, func_id, args, &mut self.env())?;
         Ok(Stmt::CallVoid {
-            func: sig.id,
+            func: func_id,
             args: checked_args,
         })
     }
@@ -237,44 +237,51 @@ impl CheckCtx<'_> {
                 name: name.to_owned(),
                 at: name_at,
             })
-        } else if let Some(&gen_id) = self.generic_funcs.get(name) {
-            let sig =
-                resolve_generic_call(gen_id, name, space_args, args, name_at, &mut self.env())?;
-            if sig.ret_ty.is_some() {
-                return Err(Refusal::NonVoidAsStatement {
-                    name: name.to_owned(),
-                    at: name_at,
-                });
-            }
-            let checked_args = check_args(name, name_at, &sig, args, &mut self.env())?;
-            Ok(Stmt::CallVoid {
-                func: sig.id,
-                args: checked_args,
-            })
         } else {
-            let sig = self
-                .funcs
-                .get(name)
-                .cloned()
-                .ok_or_else(|| Refusal::UnknownFunction {
-                    name: name.to_owned(),
-                    at: name_at,
-                })?;
-            if !space_args.is_empty() {
-                return Err(Refusal::NotGeneric {
-                    name: name.to_owned(),
-                    at: name_at,
-                });
-            }
-            if sig.ret_ty.is_some() {
+            let func_id = match self.env().resolve(name) {
+                Some(ResolvedBinding::GenericFunc(gen_id)) => resolve_generic_call(
+                    gen_id,
+                    name,
+                    space_args,
+                    args,
+                    name_at,
+                    &mut self.env(),
+                )?,
+                Some(ResolvedBinding::Func(func_id)) => {
+                    if !space_args.is_empty() {
+                        return Err(Refusal::NotGeneric {
+                            name: name.to_owned(),
+                            at: name_at,
+                        });
+                    }
+                    func_id
+                }
+                Some(
+                    ResolvedBinding::Enum(_)
+                    | ResolvedBinding::Record(_)
+                    | ResolvedBinding::GenericRecord(_)
+                    | ResolvedBinding::Space(_)
+                    | ResolvedBinding::Var(_)
+                    | ResolvedBinding::MatchBind { .. }
+                    | ResolvedBinding::Array(_)
+                    | ResolvedBinding::Module(_),
+                )
+                | None => {
+                    return Err(Refusal::UnknownFunction {
+                        name: name.to_owned(),
+                        at: name_at,
+                    });
+                }
+            };
+            if self.tables.func_sigs.get(func_id).ret_ty.is_some() {
                 return Err(Refusal::NonVoidAsStatement {
                     name: name.to_owned(),
                     at: name_at,
                 });
             }
-            let checked_args = check_args(name, name_at, &sig, args, &mut self.env())?;
+            let checked_args = check_args(name, name_at, func_id, args, &mut self.env())?;
             Ok(Stmt::CallVoid {
-                func: sig.id,
+                func: func_id,
                 args: checked_args,
             })
         }

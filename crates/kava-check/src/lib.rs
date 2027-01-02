@@ -17,8 +17,10 @@ mod methods;
 mod modules;
 mod refusal;
 mod resolve;
+mod scope;
 mod stmt;
 mod stmt_call;
+mod stmt_match;
 #[cfg(test)]
 mod tests_poly_methods;
 

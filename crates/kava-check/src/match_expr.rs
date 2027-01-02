@@ -4,11 +4,12 @@ use kava_lex::Position;
 use kava_parse as parse;
 use kava_vocab::Id;
 
-use crate::env::{ensure_fresh_name, expr_pos, ExprEnv};
+use crate::env::{expr_pos, ExprEnv};
 use crate::expr::{check_val, check_val_ctx, infer_value_type};
 use crate::infer::infer_expr_block_type;
 use crate::ir::{EnumId, MatchBindId, MatchExprArm, ScalarExpr, ValueType};
 use crate::refusal::Refusal;
+use crate::scope::{ResolvedBinding, Symbol};
 
 pub(crate) fn resolve_match_arm_enum(
     module: Option<&(String, Position)>,
@@ -20,40 +21,40 @@ pub(crate) fn resolve_match_arm_enum(
         Some((mod_name, mod_at)) => {
             let exports = env.lookup_module(mod_name, *mod_at)?;
             exports.check_access(enum_name, enum_at)?;
-            match exports.enums.get(enum_name).copied() {
-                Some(id) => Ok(id),
-                None if exports.records.contains_key(enum_name)
-                    || exports.generic_records.contains_key(enum_name)
-                    || exports.spaces.contains_key(enum_name)
-                    || exports.funcs.contains_key(enum_name)
-                    || exports.generic_funcs.contains_key(enum_name)
-                    || exports.vars.contains_key(enum_name)
-                    || exports.arrays.contains_key(enum_name) =>
-                {
-                    Err(Refusal::NotAnEnum {
-                        name: format!("{mod_name}.{enum_name}"),
-                        at: enum_at,
-                    })
-                }
+            match exports.symbols.get(enum_name).copied() {
+                Some(Symbol::Enum(id)) => Ok(id),
+                Some(
+                    Symbol::Record(_)
+                    | Symbol::GenericRecord(_)
+                    | Symbol::Space(_)
+                    | Symbol::Func(_)
+                    | Symbol::GenericFunc(_)
+                    | Symbol::Var(_)
+                    | Symbol::Array(_)
+                    | Symbol::Module(_),
+                ) => Err(Refusal::NotAnEnum {
+                    name: format!("{mod_name}.{enum_name}"),
+                    at: enum_at,
+                }),
                 None => Err(exports.unknown_member(enum_name, enum_at)),
             }
         }
-        None => match env.enums.get(enum_name).copied() {
-            Some(id) => Ok(id),
-            None if env.records.contains_key(enum_name)
-                || env.generic_records.contains_key(enum_name)
-                || env.spaces.contains_key(enum_name)
-                || env.funcs.contains_key(enum_name)
-                || env.generic_funcs.contains_key(enum_name)
-                || env.lookup_var_ty(enum_name).is_some()
-                || env.arrays.contains_key(enum_name)
-                || env.modules.contains_key(enum_name) =>
-            {
-                Err(Refusal::NotAnEnum {
-                    name: enum_name.to_owned(),
-                    at: enum_at,
-                })
-            }
+        None => match env.resolve(enum_name) {
+            Some(ResolvedBinding::Enum(id)) => Ok(id),
+            Some(
+                ResolvedBinding::Record(_)
+                | ResolvedBinding::GenericRecord(_)
+                | ResolvedBinding::Space(_)
+                | ResolvedBinding::Func(_)
+                | ResolvedBinding::GenericFunc(_)
+                | ResolvedBinding::Var(_)
+                | ResolvedBinding::MatchBind { .. }
+                | ResolvedBinding::Array(_)
+                | ResolvedBinding::Module(_),
+            ) => Err(Refusal::NotAnEnum {
+                name: enum_name.to_owned(),
+                at: enum_at,
+            }),
             None => Err(Refusal::UnknownName {
                 name: enum_name.to_owned(),
                 at: enum_at,
@@ -71,28 +72,13 @@ pub(crate) fn check_expr_block(
     if block.binds.is_empty() {
         return check_val_ctx(&block.tail, expected, env, in_op);
     }
-    let mut child_binds = env.match_binds.cloned().unwrap_or_default();
+    let mut child_locals = env.locals.clone();
     let mut next_id = env.next_match_bind;
     let mut checked_binds = Vec::with_capacity(block.binds.len());
     for bind in &block.binds {
         let (bty, bval) = {
-            let mut child_env = ExprEnv {
-                funcs: env.funcs,
-                generic_funcs: env.generic_funcs,
-                enums: env.enums,
-                records: env.records,
-                generic_records: env.generic_records,
-                spaces: env.spaces,
-                vars: env.vars,
-                arrays: env.arrays,
-                modules: env.modules,
-                current_module: env.current_module,
-                match_binds: Some(&child_binds),
-                next_match_bind: next_id,
-                allow_lib_public: env.allow_lib_public,
-                tables: env.tables,
-            };
-            ensure_fresh_name(&bind.name, bind.name_at, &child_env, env.allow_lib_public)?;
+            let mut child_env = env.with_locals(&child_locals, next_id);
+            child_env.ensure_fresh(&bind.name, bind.name_at)?;
             let bty = match &bind.ty {
                 Some(ty) => child_env.resolve_type(ty)?,
                 None => infer_value_type(&bind.value, &mut child_env)?.ok_or_else(|| {
@@ -105,26 +91,13 @@ pub(crate) fn check_expr_block(
             (bty, bval)
         };
         let bind_id = MatchBindId::from_index(next_id);
-        child_binds.insert(bind.name.clone(), (bind_id, bty));
+        child_locals
+            .match_binds
+            .insert(bind.name.clone(), (bind_id, bty));
         checked_binds.push((bind_id, bty, bval));
         next_id += 1;
     }
-    let mut child_env = ExprEnv {
-        funcs: env.funcs,
-        generic_funcs: env.generic_funcs,
-        enums: env.enums,
-        records: env.records,
-        generic_records: env.generic_records,
-        spaces: env.spaces,
-        vars: env.vars,
-        arrays: env.arrays,
-        modules: env.modules,
-        current_module: env.current_module,
-        match_binds: Some(&child_binds),
-        next_match_bind: next_id,
-        allow_lib_public: env.allow_lib_public,
-        tables: env.tables,
-    };
+    let mut child_env = env.with_locals(&child_locals, next_id);
     let tail = check_val_ctx(&block.tail, expected, &mut child_env, in_op)?;
     Ok(ScalarExpr::Block {
         binds: checked_binds,
@@ -181,7 +154,7 @@ pub(crate) fn infer_match_expr_type(
                             at: pat.variant_at,
                         });
                     }
-                    let mut child_binds = env.match_binds.cloned().unwrap_or_default();
+                    let mut child_locals = env.locals.clone();
                     let mut next_id = env.next_match_bind;
                     let mut seen_b = BTreeSet::new();
                     for ((bname, bat), fty) in pat.bindings.iter().zip(field_tys) {
@@ -194,26 +167,13 @@ pub(crate) fn infer_match_expr_type(
                                 at: *bat,
                             });
                         }
-                        ensure_fresh_name(bname, *bat, env, env.allow_lib_public)?;
-                        child_binds.insert(bname.clone(), (MatchBindId::from_index(next_id), fty));
+                        env.ensure_fresh(bname, *bat)?;
+                        child_locals
+                            .match_binds
+                            .insert(bname.clone(), (MatchBindId::from_index(next_id), fty));
                         next_id += 1;
                     }
-                    let mut child_env = ExprEnv {
-                        funcs: env.funcs,
-                        generic_funcs: env.generic_funcs,
-                        enums: env.enums,
-                        records: env.records,
-                        generic_records: env.generic_records,
-                        spaces: env.spaces,
-                        vars: env.vars,
-                        arrays: env.arrays,
-                        modules: env.modules,
-                        current_module: env.current_module,
-                        match_binds: Some(&child_binds),
-                        next_match_bind: next_id,
-                        allow_lib_public: env.allow_lib_public,
-                        tables: env.tables,
-                    };
+                    let mut child_env = env.with_locals(&child_locals, next_id);
                     if let Some(ty) = infer_expr_block_type(&arm.value, &mut child_env)? {
                         return Ok(Some(ty));
                     }
@@ -338,7 +298,7 @@ pub(crate) fn check_match_expr(
                             at: pat.variant_at,
                         });
                     }
-                    let mut child_binds = env.match_binds.cloned().unwrap_or_default();
+                    let mut child_locals = env.locals.clone();
                     let mut next_id = env.next_match_bind;
                     let mut arm_bindings = Vec::with_capacity(pat.bindings.len());
                     let mut seen_b = BTreeSet::new();
@@ -353,28 +313,13 @@ pub(crate) fn check_match_expr(
                                 at: *bat,
                             });
                         }
-                        ensure_fresh_name(bname, *bat, env, env.allow_lib_public)?;
+                        env.ensure_fresh(bname, *bat)?;
                         let bind_id = MatchBindId::from_index(next_id);
-                        child_binds.insert(bname.clone(), (bind_id, fty));
+                        child_locals.match_binds.insert(bname.clone(), (bind_id, fty));
                         arm_bindings.push(Some(bind_id));
                         next_id += 1;
                     }
-                    let mut child_env = ExprEnv {
-                        funcs: env.funcs,
-                        generic_funcs: env.generic_funcs,
-                        enums: env.enums,
-                        records: env.records,
-                        generic_records: env.generic_records,
-                        spaces: env.spaces,
-                        vars: env.vars,
-                        arrays: env.arrays,
-                        modules: env.modules,
-                        current_module: env.current_module,
-                        match_binds: Some(&child_binds),
-                        next_match_bind: next_id,
-                        allow_lib_public: env.allow_lib_public,
-                        tables: env.tables,
-                    };
+                    let mut child_env = env.with_locals(&child_locals, next_id);
                     let value = check_expr_block(&arm.value, expected, &mut child_env, in_op)?;
                     checked_arms[usize::from(tag)] = Some(MatchExprArm {
                         bindings: arm_bindings,

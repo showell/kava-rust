@@ -1,15 +1,13 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use kava_lex::Position;
 use kava_parse as parse;
 use kava_vocab::{BinOp, F64Op, IntegerType, ScalarType};
 
 use crate::check::SharedTables;
-use crate::generics::{
-    instantiate_generic_record, resolve_space_args, GenericFuncId, GenericRecordId,
-};
-use crate::ir::{ArrayRef, EnumId, FuncId, MatchBindId, RecordId, SpaceId, ValueType, Var};
+use crate::ir::{ArrayRef, EnumId, FuncId, RecordId, SpaceId, ValueType, Var};
 use crate::refusal::{ReadonlyOrigin, Refusal};
+use crate::scope::{resolve_binding, LocalScope, ModuleExports, ResolvedBinding, UnitScope};
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub(crate) enum Mutability {
@@ -25,7 +23,6 @@ pub(crate) enum ParamType {
 
 #[derive(Clone)]
 pub(crate) struct FuncSig {
-    pub(crate) id: FuncId,
     pub(crate) params: Vec<ParamType>,
     pub(crate) ret_ty: Option<ValueType>,
 }
@@ -42,42 +39,6 @@ pub(crate) struct ArrayInfo {
     pub(crate) reference: ArrayRef,
     pub(crate) elem_ty: ValueType,
     pub(crate) readonly: Option<ReadonlyOrigin>,
-}
-
-#[derive(Clone, Default)]
-pub(crate) struct ModuleExports {
-    pub(crate) module_name: String,
-    pub(crate) funcs: BTreeMap<String, FuncSig>,
-    pub(crate) generic_funcs: BTreeMap<String, GenericFuncId>,
-    pub(crate) enums: BTreeMap<String, EnumId>,
-    pub(crate) records: BTreeMap<String, RecordId>,
-    pub(crate) generic_records: BTreeMap<String, GenericRecordId>,
-    pub(crate) spaces: BTreeMap<String, SpaceId>,
-    pub(crate) vars: BTreeMap<String, VarInfo>,
-    pub(crate) arrays: BTreeMap<String, ArrayInfo>,
-    pub(crate) private_names: BTreeSet<String>,
-}
-
-impl ModuleExports {
-    pub(crate) fn check_access(&self, member: &str, at: Position) -> Result<(), Refusal> {
-        if self.private_names.contains(member) {
-            Err(Refusal::PrivateSymbol {
-                module: self.module_name.clone(),
-                member: member.to_owned(),
-                at,
-            })
-        } else {
-            Ok(())
-        }
-    }
-
-    pub(crate) fn unknown_member(&self, member: &str, at: Position) -> Refusal {
-        Refusal::UnknownModuleMember {
-            module: self.module_name.clone(),
-            member: member.to_owned(),
-            at,
-        }
-    }
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -138,106 +99,121 @@ impl SpaceRecords {
 }
 
 pub(crate) struct ExprEnv<'a> {
-    pub(crate) funcs: &'a BTreeMap<String, FuncSig>,
-    pub(crate) generic_funcs: &'a BTreeMap<String, GenericFuncId>,
-    pub(crate) enums: &'a BTreeMap<String, EnumId>,
-    pub(crate) records: &'a BTreeMap<String, RecordId>,
-    pub(crate) generic_records: &'a BTreeMap<String, GenericRecordId>,
-    pub(crate) spaces: &'a BTreeMap<String, SpaceId>,
-    pub(crate) vars: &'a BTreeMap<String, VarInfo>,
-    pub(crate) arrays: &'a BTreeMap<String, ArrayInfo>,
-    pub(crate) modules: &'a BTreeMap<String, ModuleExports>,
-    pub(crate) current_module: Option<&'a str>,
-    pub(crate) match_binds: Option<&'a BTreeMap<String, (MatchBindId, ValueType)>>,
+    pub(crate) unit: &'a UnitScope,
+    pub(crate) locals: &'a LocalScope,
+    pub(crate) allow_global_let: bool,
     pub(crate) next_match_bind: usize,
-    pub(crate) allow_lib_public: bool,
     pub(crate) tables: &'a mut SharedTables,
 }
 
 impl<'a> ExprEnv<'a> {
-    pub(crate) fn lookup_var_ty(&self, name: &str) -> Option<ValueType> {
-        if let Some(info) = self.vars.get(name) {
-            return Some(info.ty);
+    pub(crate) fn new(
+        unit: &'a UnitScope,
+        locals: &'a LocalScope,
+        allow_global_let: bool,
+        tables: &'a mut SharedTables,
+    ) -> Self {
+        Self {
+            unit,
+            locals,
+            allow_global_let,
+            next_match_bind: 0,
+            tables,
         }
-        self.match_binds
-            .and_then(|binds| binds.get(name).map(|&(_, ty)| ty))
+    }
+
+    pub(crate) fn with_locals<'b>(
+        &'b mut self,
+        locals: &'b LocalScope,
+        next_match_bind: usize,
+    ) -> ExprEnv<'b> {
+        ExprEnv {
+            unit: self.unit,
+            locals,
+            allow_global_let: self.allow_global_let,
+            next_match_bind,
+            tables: self.tables,
+        }
+    }
+
+    pub(crate) fn current_module(&self) -> Option<&str> {
+        self.unit.current_module()
+    }
+
+    pub(crate) fn allow_lib_public(&self) -> bool {
+        self.unit.allow_lib_public
+    }
+
+    pub(crate) fn resolve(&self, name: &str) -> Option<ResolvedBinding> {
+        resolve_binding(self.unit, self.locals, self.allow_global_let, name)
+    }
+
+    pub(crate) fn lookup_var_ty(&self, name: &str) -> Option<ValueType> {
+        match self.resolve(name) {
+            Some(ResolvedBinding::Var(info)) => Some(info.ty),
+            Some(ResolvedBinding::MatchBind { ty, .. }) => Some(ty),
+            Some(
+                ResolvedBinding::Func(_)
+                | ResolvedBinding::GenericFunc(_)
+                | ResolvedBinding::Enum(_)
+                | ResolvedBinding::Record(_)
+                | ResolvedBinding::GenericRecord(_)
+                | ResolvedBinding::Space(_)
+                | ResolvedBinding::Array(_)
+                | ResolvedBinding::Module(_),
+            )
+            | None => None,
+        }
+    }
+
+    pub(crate) fn module_exports(&self, name: &str) -> Option<Rc<ModuleExports>> {
+        match self.resolve(name) {
+            Some(ResolvedBinding::Module(id)) => Some(Rc::clone(self.tables.modules.get(id))),
+            Some(
+                ResolvedBinding::Func(_)
+                | ResolvedBinding::GenericFunc(_)
+                | ResolvedBinding::Enum(_)
+                | ResolvedBinding::Record(_)
+                | ResolvedBinding::GenericRecord(_)
+                | ResolvedBinding::Space(_)
+                | ResolvedBinding::Var(_)
+                | ResolvedBinding::MatchBind { .. }
+                | ResolvedBinding::Array(_),
+            )
+            | None => None,
+        }
     }
 
     pub(crate) fn lookup_module(
         &self,
         name: &str,
         at: Position,
-    ) -> Result<&'a ModuleExports, Refusal> {
-        self.modules.get(name).ok_or_else(|| Refusal::UnknownModule {
-            name: name.to_owned(),
-            at,
-        })
-    }
-
-    pub(crate) fn lookup_array(&self, name: &str, at: Position) -> Result<ArrayInfo, Refusal> {
-        self.arrays
-            .get(name)
-            .copied()
-            .ok_or_else(|| Refusal::ExpectedArray {
+    ) -> Result<Rc<ModuleExports>, Refusal> {
+        self.module_exports(name)
+            .ok_or_else(|| Refusal::UnknownModule {
                 name: name.to_owned(),
                 at,
             })
     }
 
-    pub(crate) fn lookup_module_array(
-        &self,
-        module: &str,
-        mod_at: Position,
-        name: &str,
-        at: Position,
-    ) -> Result<ArrayInfo, Refusal> {
-        let exports = match self.modules.get(module) {
-            Some(exports) => exports,
-            None => {
-                if self.lookup_var_ty(module).is_some()
-                    || self.arrays.contains_key(module)
-                    || self.enums.contains_key(module)
-                    || self.records.contains_key(module)
-                    || self.generic_records.contains_key(module)
-                    || self.spaces.contains_key(module)
-                    || self.funcs.contains_key(module)
-                    || self.generic_funcs.contains_key(module)
-                {
-                    return Err(Refusal::ExpectedArray {
-                        name: format!("{module}.{name}"),
-                        at,
-                    });
-                }
-                return Err(Refusal::UnknownModule {
-                    name: module.to_owned(),
-                    at: mod_at,
-                });
-            }
-        };
-        exports.check_access(name, at)?;
-        if let Some(&info) = exports.arrays.get(name) {
-            return Ok(info);
-        }
-        if exports.vars.contains_key(name)
-            || exports.funcs.contains_key(name)
-            || exports.generic_funcs.contains_key(name)
-            || exports.enums.contains_key(name)
-            || exports.records.contains_key(name)
-            || exports.generic_records.contains_key(name)
-            || exports.spaces.contains_key(name)
-        {
-            return Err(Refusal::ExpectedArray {
-                name: format!("{module}.{name}"),
+    pub(crate) fn func_sig(&self, id: FuncId) -> &FuncSig {
+        self.tables.func_sigs.get(id)
+    }
+
+    pub(crate) fn ensure_fresh(&self, name: &str, at: Position) -> Result<(), Refusal> {
+        if self.resolve(name).is_some() || (!self.allow_lib_public() && is_reserved_name(name)) {
+            return Err(Refusal::DuplicateName {
+                name: name.to_owned(),
                 at,
             });
         }
-        Err(exports.unknown_member(name, at))
+        Ok(())
     }
 
     pub(crate) fn enum_display_name(&self, id: EnumId) -> String {
         let name = &self.tables.enum_defs.get(id).name;
         match self.tables.enum_modules.get(id).as_deref() {
-            Some(m) if self.current_module != Some(m) => format!("{m}.{name}"),
+            Some(m) if self.current_module() != Some(m) => format!("{m}.{name}"),
             _ => name.clone(),
         }
     }
@@ -245,7 +221,7 @@ impl<'a> ExprEnv<'a> {
     pub(crate) fn space_display_name(&self, id: SpaceId) -> String {
         let name = self.tables.space_names.get(id);
         match self.tables.space_modules.get(id).as_deref() {
-            Some(m) if self.current_module != Some(m) => format!("{m}.{name}"),
+            Some(m) if self.current_module() != Some(m) => format!("{m}.{name}"),
             _ => name.clone(),
         }
     }
@@ -277,60 +253,6 @@ impl<'a> ExprEnv<'a> {
         }
     }
 
-    pub(crate) fn resolve_space(
-        &self,
-        module: Option<&(String, Position)>,
-        name: &str,
-        at: Position,
-    ) -> Result<SpaceId, Refusal> {
-        match module {
-            None => {
-                if let Some(&id) = self.spaces.get(name) {
-                    Ok(id)
-                } else if self.enums.contains_key(name)
-                    || self.records.contains_key(name)
-                    || self.generic_records.contains_key(name)
-                    || self.funcs.contains_key(name)
-                    || self.generic_funcs.contains_key(name)
-                    || self.lookup_var_ty(name).is_some()
-                    || self.arrays.contains_key(name)
-                    || self.modules.contains_key(name)
-                {
-                    Err(Refusal::NotASpace {
-                        name: name.to_owned(),
-                        at,
-                    })
-                } else {
-                    Err(Refusal::UnknownSpace {
-                        name: name.to_owned(),
-                        at,
-                    })
-                }
-            }
-            Some((mod_name, mod_at)) => {
-                let exports = self.lookup_module(mod_name, *mod_at)?;
-                exports.check_access(name, at)?;
-                if let Some(&id) = exports.spaces.get(name) {
-                    Ok(id)
-                } else if exports.enums.contains_key(name)
-                    || exports.records.contains_key(name)
-                    || exports.generic_records.contains_key(name)
-                    || exports.funcs.contains_key(name)
-                    || exports.generic_funcs.contains_key(name)
-                    || exports.vars.contains_key(name)
-                    || exports.arrays.contains_key(name)
-                {
-                    Err(Refusal::NotASpace {
-                        name: format!("{mod_name}.{name}"),
-                        at,
-                    })
-                } else {
-                    Err(exports.unknown_member(name, at))
-                }
-            }
-        }
-    }
-
     pub(crate) fn record_display_name(&self, id: RecordId) -> String {
         if let Some(&(kind, space)) = self.tables.affine_of_record.get(&id) {
             return self.affine_type_name(kind, space);
@@ -343,13 +265,13 @@ impl<'a> ExprEnv<'a> {
                 .collect();
             let qual = format!("{base}<{}>", args.join(", "));
             return match self.tables.record_modules.get(id).as_deref() {
-                Some(m) if self.current_module != Some(m) => format!("{m}.{qual}"),
+                Some(m) if self.current_module() != Some(m) => format!("{m}.{qual}"),
                 _ => qual,
             };
         }
         let name = &self.tables.record_defs.get(id).name;
         match self.tables.record_modules.get(id).as_deref() {
-            Some(m) if self.current_module != Some(m) => format!("{m}.{name}"),
+            Some(m) if self.current_module() != Some(m) => format!("{m}.{name}"),
             _ => name.clone(),
         }
     }
@@ -361,139 +283,6 @@ impl<'a> ExprEnv<'a> {
             ValueType::Enum(id) => self.enum_display_name(id),
             ValueType::Record(id) => self.record_display_name(id),
             ValueType::String => "string".to_owned(),
-        }
-    }
-
-    pub(crate) fn resolve_type(&mut self, ty: &parse::TypeName) -> Result<ValueType, Refusal> {
-        match ty {
-            parse::TypeName::Scalar(s) => Ok(ValueType::Scalar(*s)),
-            parse::TypeName::Bool => Ok(ValueType::Bool),
-            parse::TypeName::String => Ok(ValueType::String),
-            parse::TypeName::Named {
-                module: None,
-                name,
-                space_args,
-                at,
-            } => {
-                if let Some(&gen_id) = self.generic_records.get(name) {
-                    let expected = self.tables.generic_records.get(gen_id).ast.space_params.len();
-                    if space_args.len() != expected {
-                        return Err(Refusal::WrongSpaceArgCount {
-                            name: name.clone(),
-                            expected,
-                            found: space_args.len(),
-                            at: *at,
-                        });
-                    }
-                    let sids = resolve_space_args(space_args, self)?;
-                    let caller_mod = self.current_module;
-                    let rid =
-                        instantiate_generic_record(self.tables, gen_id, &sids, caller_mod, *at)?;
-                    return Ok(ValueType::Record(rid));
-                }
-                if let Some(&id) = self.enums.get(name) {
-                    if !space_args.is_empty() {
-                        return Err(Refusal::NotGeneric {
-                            name: name.clone(),
-                            at: *at,
-                        });
-                    }
-                    Ok(ValueType::Enum(id))
-                } else if let Some(&id) = self.records.get(name) {
-                    if !space_args.is_empty() {
-                        return Err(Refusal::NotGeneric {
-                            name: name.clone(),
-                            at: *at,
-                        });
-                    }
-                    Ok(ValueType::Record(id))
-                } else if let Some(&sid) = self.spaces.get(name) {
-                    let hint = self.tables.space_records.get(sid).type_hint(name);
-                    Err(Refusal::SpaceAsType {
-                        name: name.clone(),
-                        hint,
-                        at: *at,
-                    })
-                } else {
-                    Err(Refusal::UnknownType {
-                        name: name.clone(),
-                        at: *at,
-                    })
-                }
-            }
-            parse::TypeName::Named {
-                module: Some((mod_name, mod_at)),
-                name,
-                space_args,
-                at,
-            } => {
-                let exports = self.lookup_module(mod_name, *mod_at)?;
-                exports.check_access(name, *at)?;
-                if let Some(&gen_id) = exports.generic_records.get(name) {
-                    let expected = self.tables.generic_records.get(gen_id).ast.space_params.len();
-                    if space_args.len() != expected {
-                        return Err(Refusal::WrongSpaceArgCount {
-                            name: format!("{mod_name}.{name}"),
-                            expected,
-                            found: space_args.len(),
-                            at: *at,
-                        });
-                    }
-                    let sids = resolve_space_args(space_args, self)?;
-                    let caller_mod = self.current_module;
-                    let rid =
-                        instantiate_generic_record(self.tables, gen_id, &sids, caller_mod, *at)?;
-                    return Ok(ValueType::Record(rid));
-                }
-                if let Some(&id) = exports.enums.get(name) {
-                    if !space_args.is_empty() {
-                        return Err(Refusal::NotGeneric {
-                            name: format!("{mod_name}.{name}"),
-                            at: *at,
-                        });
-                    }
-                    Ok(ValueType::Enum(id))
-                } else if let Some(&id) = exports.records.get(name) {
-                    if !space_args.is_empty() {
-                        return Err(Refusal::NotGeneric {
-                            name: format!("{mod_name}.{name}"),
-                            at: *at,
-                        });
-                    }
-                    Ok(ValueType::Record(id))
-                } else if let Some(&sid) = exports.spaces.get(name) {
-                    let full = format!("{mod_name}.{name}");
-                    let hint = self.tables.space_records.get(sid).type_hint(&full);
-                    Err(Refusal::SpaceAsType {
-                        name: full,
-                        hint,
-                        at: *at,
-                    })
-                } else if exports.funcs.contains_key(name)
-                    || exports.generic_funcs.contains_key(name)
-                    || exports.vars.contains_key(name)
-                    || exports.arrays.contains_key(name)
-                {
-                    Err(Refusal::UnknownType {
-                        name: format!("{mod_name}.{name}"),
-                        at: *at,
-                    })
-                } else {
-                    Err(exports.unknown_member(name, *at))
-                }
-            }
-            parse::TypeName::Affine {
-                kind,
-                space_module,
-                space_name,
-                space_at,
-                at,
-            } => {
-                let space_id = self.resolve_space(space_module.as_ref(), space_name, *space_at)?;
-                Ok(ValueType::Record(
-                    self.resolve_affine_record(*kind, space_id, *at)?,
-                ))
-            }
         }
     }
 
@@ -651,31 +440,6 @@ pub(crate) fn is_reserved_name(name: &str) -> bool {
         || StmtBuiltin::from_name(name).is_some()
         || is_print_builtin(name)
         || crate::library::is_public_name(name)
-}
-
-pub(crate) fn ensure_fresh_name(
-    name: &str,
-    at: Position,
-    env: &ExprEnv<'_>,
-    allow_lib_public: bool,
-) -> Result<(), Refusal> {
-    if env.lookup_var_ty(name).is_some()
-        || env.arrays.contains_key(name)
-        || env.funcs.contains_key(name)
-        || env.generic_funcs.contains_key(name)
-        || env.enums.contains_key(name)
-        || env.records.contains_key(name)
-        || env.generic_records.contains_key(name)
-        || env.spaces.contains_key(name)
-        || env.modules.contains_key(name)
-        || (!allow_lib_public && is_reserved_name(name))
-    {
-        return Err(Refusal::DuplicateName {
-            name: name.to_owned(),
-            at,
-        });
-    }
-    Ok(())
 }
 
 pub(crate) fn can_widen(from: IntegerType, to: IntegerType) -> bool {

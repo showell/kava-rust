@@ -1,13 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use kava_lex::Position;
 use kava_parse as parse;
 
-use crate::check::{check_unit, CheckedUnit, SharedTables, UnitBase};
-use crate::env::{is_reserved_name, ArrayInfo, FuncSig, ModuleExports, VarInfo};
-use crate::generics::{GenericFuncId, GenericRecordId};
-use crate::ir::{CheckedProgram, EnumId, RecordId, SpaceId};
+use crate::check::{check_unit, SharedTables};
+use crate::env::is_reserved_name;
+use crate::ir::CheckedProgram;
 use crate::refusal::Refusal;
+use crate::scope::{ModuleExports, ModuleId, Symbol, UnitScope};
 use crate::stmt::stmt_pos;
 
 const MAX_IMPORT_DEPTH: usize = 128;
@@ -185,109 +186,27 @@ fn validate_pure_module(module: &str, program: &parse::Program) -> Result<(), Re
     Ok(())
 }
 
-#[derive(Default)]
-struct ResolvedImports {
-    modules: BTreeMap<String, ModuleExports>,
-    funcs: BTreeMap<String, FuncSig>,
-    generic_funcs: BTreeMap<String, GenericFuncId>,
-    enums: BTreeMap<String, EnumId>,
-    records: BTreeMap<String, RecordId>,
-    generic_records: BTreeMap<String, GenericRecordId>,
-    spaces: BTreeMap<String, SpaceId>,
-    vars: BTreeMap<String, VarInfo>,
-    arrays: BTreeMap<String, ArrayInfo>,
-    imported_symbols: BTreeSet<String>,
-}
-
 fn build_exports(
     module_name: &str,
-    unit: CheckedUnit,
-    math_funcs: &BTreeMap<String, FuncSig>,
-    math_vars: &BTreeMap<String, VarInfo>,
+    unit: UnitScope,
+    math_symbols: &BTreeMap<String, Symbol>,
     imported_symbols: &BTreeSet<String>,
 ) -> ModuleExports {
     let mut exports = ModuleExports {
         module_name: module_name.to_owned(),
         ..ModuleExports::default()
     };
-    for (name, sig) in unit.funcs {
-        if math_funcs.contains_key(&name) || imported_symbols.contains(&name) {
+    for (name, sym) in unit.symbols {
+        if matches!(sym, Symbol::Module(_))
+            || math_symbols.contains_key(&name)
+            || imported_symbols.contains(&name)
+        {
             continue;
         }
         if name.starts_with('_') {
             exports.private_names.insert(name);
         } else {
-            exports.funcs.insert(name, sig);
-        }
-    }
-    for (name, id) in unit.generic_funcs {
-        if imported_symbols.contains(&name) {
-            continue;
-        }
-        if name.starts_with('_') {
-            exports.private_names.insert(name);
-        } else {
-            exports.generic_funcs.insert(name, id);
-        }
-    }
-    for (name, id) in unit.enums {
-        if imported_symbols.contains(&name) {
-            continue;
-        }
-        if name.starts_with('_') {
-            exports.private_names.insert(name);
-        } else {
-            exports.enums.insert(name, id);
-        }
-    }
-    for (name, id) in unit.records {
-        if imported_symbols.contains(&name) {
-            continue;
-        }
-        if name.starts_with('_') {
-            exports.private_names.insert(name);
-        } else {
-            exports.records.insert(name, id);
-        }
-    }
-    for (name, id) in unit.generic_records {
-        if imported_symbols.contains(&name) {
-            continue;
-        }
-        if name.starts_with('_') {
-            exports.private_names.insert(name);
-        } else {
-            exports.generic_records.insert(name, id);
-        }
-    }
-    for (name, id) in unit.spaces {
-        if imported_symbols.contains(&name) {
-            continue;
-        }
-        if name.starts_with('_') {
-            exports.private_names.insert(name);
-        } else {
-            exports.spaces.insert(name, id);
-        }
-    }
-    for (name, info) in unit.vars {
-        if math_vars.contains_key(&name) || imported_symbols.contains(&name) {
-            continue;
-        }
-        if name.starts_with('_') {
-            exports.private_names.insert(name);
-        } else {
-            exports.vars.insert(name, info);
-        }
-    }
-    for (name, info) in unit.arrays {
-        if imported_symbols.contains(&name) {
-            continue;
-        }
-        if name.starts_with('_') {
-            exports.private_names.insert(name);
-        } else {
-            exports.arrays.insert(name, info);
+            exports.symbols.insert(name, sym);
         }
     }
     exports
@@ -295,25 +214,28 @@ fn build_exports(
 
 fn direct_imports(
     decls: &[parse::ImportDecl],
-    checked_modules: &BTreeMap<String, ModuleExports>,
-    math_funcs: &BTreeMap<String, FuncSig>,
-    math_vars: &BTreeMap<String, VarInfo>,
-) -> Result<ResolvedImports, Refusal> {
-    let mut out = ResolvedImports {
-        funcs: math_funcs.clone(),
-        vars: math_vars.clone(),
-        ..ResolvedImports::default()
+    current_module: Option<&str>,
+    checked_modules: &BTreeMap<String, ModuleId>,
+    math_symbols: &BTreeMap<String, Symbol>,
+    tables: &SharedTables,
+) -> Result<(UnitScope, BTreeSet<String>), Refusal> {
+    let mut scope = UnitScope {
+        symbols: math_symbols.clone(),
+        current_module: current_module.map(str::to_owned),
+        allow_lib_public: false,
     };
+    let mut imported_symbols = BTreeSet::new();
     for decl in decls {
-        let Some(exports) = checked_modules.get(&decl.module) else {
+        let Some(&mod_id) = checked_modules.get(&decl.module) else {
             continue;
         };
+        let exports = tables.modules.get(mod_id);
         match &decl.kind {
             parse::ImportKind::Module { alias } => {
                 let local_ns = alias
                     .as_ref()
                     .map_or_else(|| decl.module.clone(), |(a, _)| a.clone());
-                out.modules.insert(local_ns, exports.clone());
+                scope.insert(local_ns, Symbol::Module(mod_id));
             }
             parse::ImportKind::Items(items) => {
                 for item in items {
@@ -322,31 +244,16 @@ fn direct_imports(
                         .alias
                         .as_ref()
                         .map_or_else(|| item.name.clone(), |(a, _)| a.clone());
-                    if let Some(sig) = exports.funcs.get(&item.name) {
-                        out.funcs.insert(local_name.clone(), sig.clone());
-                    } else if let Some(&id) = exports.generic_funcs.get(&item.name) {
-                        out.generic_funcs.insert(local_name.clone(), id);
-                    } else if let Some(&id) = exports.enums.get(&item.name) {
-                        out.enums.insert(local_name.clone(), id);
-                    } else if let Some(&id) = exports.records.get(&item.name) {
-                        out.records.insert(local_name.clone(), id);
-                    } else if let Some(&id) = exports.generic_records.get(&item.name) {
-                        out.generic_records.insert(local_name.clone(), id);
-                    } else if let Some(&id) = exports.spaces.get(&item.name) {
-                        out.spaces.insert(local_name.clone(), id);
-                    } else if let Some(&info) = exports.vars.get(&item.name) {
-                        out.vars.insert(local_name.clone(), info);
-                    } else if let Some(&info) = exports.arrays.get(&item.name) {
-                        out.arrays.insert(local_name.clone(), info);
-                    } else {
+                    let Some(&sym) = exports.symbols.get(&item.name) else {
                         return Err(exports.unknown_member(&item.name, item.name_at));
-                    }
-                    out.imported_symbols.insert(local_name);
+                    };
+                    scope.insert(local_name.clone(), sym);
+                    imported_symbols.insert(local_name);
                 }
             }
         }
     }
-    Ok(out)
+    Ok((scope, imported_symbols))
 }
 
 pub(crate) fn run_with_loader(
@@ -374,111 +281,48 @@ pub(crate) fn run_with_loader(
     }
 
     let mut tables = SharedTables::new();
-    let empty_funcs: BTreeMap<String, FuncSig> = BTreeMap::new();
-    let empty_generic_funcs: BTreeMap<String, GenericFuncId> = BTreeMap::new();
-    let empty_enums: BTreeMap<String, EnumId> = BTreeMap::new();
-    let empty_records: BTreeMap<String, RecordId> = BTreeMap::new();
-    let empty_generic_records: BTreeMap<String, GenericRecordId> = BTreeMap::new();
-    let empty_spaces: BTreeMap<String, SpaceId> = BTreeMap::new();
-    let empty_vars: BTreeMap<String, VarInfo> = BTreeMap::new();
-    let empty_arrays: BTreeMap<String, ArrayInfo> = BTreeMap::new();
-    let empty_modules: BTreeMap<String, ModuleExports> = BTreeMap::new();
 
-    let (math_funcs, math_vars) = match crate::library::collect_used_math(&all_programs) {
-        Some(math_prog) => {
-            let unit = check_unit(
-                &math_prog.items,
-                &mut tables,
-                UnitBase {
-                    funcs: &empty_funcs,
-                    generic_funcs: &empty_generic_funcs,
-                    enums: &empty_enums,
-                    records: &empty_records,
-                    generic_records: &empty_generic_records,
-                    spaces: &empty_spaces,
-                    vars: &empty_vars,
-                    arrays: &empty_arrays,
-                    modules: &empty_modules,
-                    current_module: None,
-                    allow_lib_public: true,
-                },
-            )?;
-            let funcs = unit
-                .funcs
-                .into_iter()
-                .filter(|(name, _)| !crate::library::is_private_mangled(name))
-                .collect();
-            let vars = unit
-                .vars
-                .into_iter()
-                .filter(|(name, _)| !crate::library::is_private_mangled(name))
-                .collect();
-            (funcs, vars)
-        }
-        None => (BTreeMap::new(), BTreeMap::new()),
-    };
+    let math_symbols: BTreeMap<String, Symbol> =
+        match crate::library::collect_used_math(&all_programs) {
+            Some(math_prog) => {
+                let unit = check_unit(&math_prog.items, &mut tables, UnitScope::new(None, true))?;
+                unit.symbols
+                    .into_iter()
+                    .filter(|(name, sym)| {
+                        matches!(sym, Symbol::Func(_) | Symbol::Var(_))
+                            && !crate::library::is_private_mangled(name)
+                    })
+                    .collect()
+            }
+            None => BTreeMap::new(),
+        };
 
-    let mut checked_modules: BTreeMap<String, ModuleExports> = BTreeMap::new();
+    let mut checked_modules: BTreeMap<String, ModuleId> = BTreeMap::new();
     for (mod_name, mod_prog) in &loader.topo {
         validate_pure_module(mod_name, mod_prog)?;
-        let mod_imports = direct_imports(
+        let (base_scope, imported_symbols) = direct_imports(
             &mod_prog.imports,
+            Some(mod_name),
             &checked_modules,
-            &math_funcs,
-            &math_vars,
+            &math_symbols,
+            &tables,
         )
         .map_err(|r| Refusal::in_module(mod_name, r.text()))?;
-        let unit = check_unit(
-            &mod_prog.items,
-            &mut tables,
-            UnitBase {
-                funcs: &mod_imports.funcs,
-                generic_funcs: &mod_imports.generic_funcs,
-                enums: &mod_imports.enums,
-                records: &mod_imports.records,
-                generic_records: &mod_imports.generic_records,
-                spaces: &mod_imports.spaces,
-                vars: &mod_imports.vars,
-                arrays: &mod_imports.arrays,
-                modules: &mod_imports.modules,
-                current_module: Some(mod_name),
-                allow_lib_public: false,
-            },
-        )
-        .map_err(|r| Refusal::in_module(mod_name, r.text()))?;
-        let exports = build_exports(
-            mod_name,
-            unit,
-            &math_funcs,
-            &math_vars,
-            &mod_imports.imported_symbols,
-        );
-        checked_modules.insert(mod_name.clone(), exports);
+        let unit = check_unit(&mod_prog.items, &mut tables, base_scope)
+            .map_err(|r| Refusal::in_module(mod_name, r.text()))?;
+        let exports = build_exports(mod_name, unit, &math_symbols, &imported_symbols);
+        let mod_id = tables.modules.push(Rc::new(exports));
+        checked_modules.insert(mod_name.clone(), mod_id);
     }
 
-    let main_imports = direct_imports(
+    let (main_scope, _) = direct_imports(
         &program.imports,
+        None,
         &checked_modules,
-        &math_funcs,
-        &math_vars,
+        &math_symbols,
+        &tables,
     )?;
-    let _ = check_unit(
-        &program.items,
-        &mut tables,
-        UnitBase {
-            funcs: &main_imports.funcs,
-            generic_funcs: &main_imports.generic_funcs,
-            enums: &main_imports.enums,
-            records: &main_imports.records,
-            generic_records: &main_imports.generic_records,
-            spaces: &main_imports.spaces,
-            vars: &main_imports.vars,
-            arrays: &main_imports.arrays,
-            modules: &main_imports.modules,
-            current_module: None,
-            allow_lib_public: false,
-        },
-    )?;
+    let _ = check_unit(&program.items, &mut tables, main_scope)?;
 
     tables.verify_local_array_cycles()?;
 

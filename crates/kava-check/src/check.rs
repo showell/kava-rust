@@ -1,13 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use kava_parse as parse;
 use kava_vocab::{IntegerType, PrimaryMap, ScalarType};
 
 use crate::call_scan::check_local_array_cycles;
-use crate::env::{
-    ensure_fresh_name, ArrayInfo, ExprEnv, FuncSig, ModuleExports, Mutability, ParamType,
-    SpaceRecords, VarInfo,
-};
+use crate::env::{ArrayInfo, ExprEnv, FuncSig, Mutability, ParamType, SpaceRecords, VarInfo};
 use crate::generics::{GenericFuncDef, GenericFuncId, GenericRecordDef, GenericRecordId};
 use crate::ir::{
     ArrayGlobalId, ArrayParamId, ArrayRef, CheckedProgram, EnumDef, EnumId, FuncDef, FuncId,
@@ -16,7 +14,8 @@ use crate::ir::{
 };
 use crate::methods::{GenericMethodEntry, MethodEntry};
 use crate::refusal::{ReadonlyOrigin, Refusal};
-use crate::stmt::{always_returns, CheckCtx, LetTracker};
+use crate::scope::{LocalScope, ModuleExports, ModuleId, UnitScope, UnitScopeAccess};
+use crate::stmt::{always_returns, CheckCtx, CheckMode, LetTracker};
 
 pub(crate) const MAX_AGGREGATE_LEAVES: usize = 256;
 
@@ -58,10 +57,13 @@ pub(crate) struct SharedTables {
     pub(crate) generic_origin_of_record: BTreeMap<RecordId, (GenericRecordId, Vec<SpaceId>)>,
     pub(crate) instantiating_records: BTreeSet<(GenericRecordId, Vec<SpaceId>)>,
     pub(crate) generic_funcs: PrimaryMap<GenericFuncId, GenericFuncDef>,
-    pub(crate) func_insts: BTreeMap<(GenericFuncId, Vec<SpaceId>), FuncSig>,
+    pub(crate) func_insts: BTreeMap<(GenericFuncId, Vec<SpaceId>), FuncId>,
     pub(crate) record_methods: BTreeMap<RecordId, BTreeMap<String, MethodEntry>>,
-    pub(crate) generic_record_methods: BTreeMap<GenericRecordId, BTreeMap<String, GenericMethodEntry>>,
+    pub(crate) generic_record_methods:
+        BTreeMap<GenericRecordId, BTreeMap<String, GenericMethodEntry>>,
     pub(crate) func_table: PrimaryMap<FuncId, String>,
+    pub(crate) func_sigs: PrimaryMap<FuncId, FuncSig>,
+    pub(crate) modules: PrimaryMap<ModuleId, Rc<ModuleExports>>,
     pub(crate) global_table: PrimaryMap<GlobalId, ValueType>,
     pub(crate) array_table: PrimaryMap<ArrayGlobalId, ValueType>,
     pub(crate) checked_funcs: PrimaryMap<FuncId, Option<FuncDef>>,
@@ -94,6 +96,8 @@ impl SharedTables {
             record_methods: BTreeMap::new(),
             generic_record_methods: BTreeMap::new(),
             func_table: PrimaryMap::new(),
+            func_sigs: PrimaryMap::new(),
+            modules: PrimaryMap::new(),
             global_table: PrimaryMap::new(),
             array_table: PrimaryMap::new(),
             checked_funcs: PrimaryMap::new(),
@@ -104,10 +108,17 @@ impl SharedTables {
         }
     }
 
-    pub(crate) fn reserve_func(&mut self, name: String) -> FuncId {
+    pub(crate) fn reserve_func(
+        &mut self,
+        name: String,
+        params: Vec<ParamType>,
+        ret_ty: Option<ValueType>,
+    ) -> FuncId {
         let id = self.func_table.push(name);
+        let sig_id = self.func_sigs.push(FuncSig { params, ret_ty });
         let slot_id = self.checked_funcs.push(None);
         let site_id = self.func_local_array_sites.push(None);
+        debug_assert_eq!(id, sig_id);
         debug_assert_eq!(id, slot_id);
         debug_assert_eq!(id, site_id);
         id
@@ -138,47 +149,13 @@ impl SharedTables {
     }
 }
 
-pub(crate) struct UnitBase<'a> {
-    pub(crate) funcs: &'a BTreeMap<String, FuncSig>,
-    pub(crate) generic_funcs: &'a BTreeMap<String, GenericFuncId>,
-    pub(crate) enums: &'a BTreeMap<String, EnumId>,
-    pub(crate) records: &'a BTreeMap<String, RecordId>,
-    pub(crate) generic_records: &'a BTreeMap<String, GenericRecordId>,
-    pub(crate) spaces: &'a BTreeMap<String, SpaceId>,
-    pub(crate) vars: &'a BTreeMap<String, VarInfo>,
-    pub(crate) arrays: &'a BTreeMap<String, ArrayInfo>,
-    pub(crate) modules: &'a BTreeMap<String, ModuleExports>,
-    pub(crate) current_module: Option<&'a str>,
-    pub(crate) allow_lib_public: bool,
-}
-
-pub(crate) struct CheckedUnit {
-    pub(crate) funcs: BTreeMap<String, FuncSig>,
-    pub(crate) generic_funcs: BTreeMap<String, GenericFuncId>,
-    pub(crate) enums: BTreeMap<String, EnumId>,
-    pub(crate) records: BTreeMap<String, RecordId>,
-    pub(crate) generic_records: BTreeMap<String, GenericRecordId>,
-    pub(crate) spaces: BTreeMap<String, SpaceId>,
-    pub(crate) vars: BTreeMap<String, VarInfo>,
-    pub(crate) arrays: BTreeMap<String, ArrayInfo>,
-}
-
 pub(crate) struct FuncBodySpec<'a> {
     pub(crate) func_id: FuncId,
     pub(crate) ast: &'a parse::FuncDef,
     pub(crate) params: &'a [ParamType],
     pub(crate) ret_ty: Option<ValueType>,
-    pub(crate) funcs: &'a BTreeMap<String, FuncSig>,
-    pub(crate) generic_funcs: &'a BTreeMap<String, GenericFuncId>,
-    pub(crate) enums: &'a BTreeMap<String, EnumId>,
-    pub(crate) records: &'a BTreeMap<String, RecordId>,
-    pub(crate) generic_records: &'a BTreeMap<String, GenericRecordId>,
-    pub(crate) spaces: &'a BTreeMap<String, SpaceId>,
-    pub(crate) global_consts: BTreeMap<String, VarInfo>,
-    pub(crate) global_arrays: BTreeMap<String, ArrayInfo>,
-    pub(crate) modules: &'a BTreeMap<String, ModuleExports>,
-    pub(crate) current_module: Option<&'a str>,
-    pub(crate) allow_lib_public: bool,
+    pub(crate) unit: &'a UnitScope,
+    pub(crate) space_bindings: &'a [(String, SpaceId)],
 }
 
 pub(crate) fn check_func_body(
@@ -187,32 +164,21 @@ pub(crate) fn check_func_body(
 ) -> Result<FuncDef, Refusal> {
     let mut locals: PrimaryMap<LocalId, ValueType> = PrimaryMap::new();
     let mut array_params_map: PrimaryMap<ArrayParamId, ValueType> = PrimaryMap::new();
-    let mut local_vars: BTreeMap<String, VarInfo> = spec.global_consts;
-    let mut func_arrays = spec.global_arrays;
+    let mut local_scope = LocalScope::default();
+    for (name, sid) in spec.space_bindings {
+        local_scope.space_params.insert(name.clone(), *sid);
+    }
     let mut param_slots = Vec::with_capacity(spec.ast.params.len());
     for (p, &param_ty) in spec.ast.params.iter().zip(spec.params) {
-        let param_env = ExprEnv {
-            funcs: spec.funcs,
-            generic_funcs: spec.generic_funcs,
-            enums: spec.enums,
-            records: spec.records,
-            generic_records: spec.generic_records,
-            spaces: spec.spaces,
-            vars: &local_vars,
-            arrays: &func_arrays,
-            modules: spec.modules,
-            current_module: spec.current_module,
-            match_binds: None,
-            next_match_bind: 0,
-            allow_lib_public: spec.allow_lib_public,
-            tables,
-        };
-        ensure_fresh_name(&p.name, p.at, &param_env, spec.allow_lib_public)?;
+        {
+            let param_env = ExprEnv::new(spec.unit, &local_scope, false, tables);
+            param_env.ensure_fresh(&p.name, p.at)?;
+        }
         match param_ty {
             ParamType::Scalar(ty) => {
                 let id = locals.push(ty);
                 param_slots.push(ParamSlot::Scalar(id));
-                local_vars.insert(
+                local_scope.vars.insert(
                     p.name.clone(),
                     VarInfo {
                         var: Var::Local(id),
@@ -224,7 +190,7 @@ pub(crate) fn check_func_body(
             ParamType::Array { elem_ty, readonly } => {
                 let id = array_params_map.push(elem_ty);
                 param_slots.push(ParamSlot::Array(id));
-                func_arrays.insert(
+                local_scope.arrays.insert(
                     p.name.clone(),
                     ArrayInfo {
                         reference: ArrayRef::Param(id),
@@ -242,24 +208,12 @@ pub(crate) fn check_func_body(
     let mut func_tracker = LetTracker::new();
     let mut func_local_arrays: Vec<(ArrayGlobalId, ValueType, kava_lex::Position)> = Vec::new();
     let mut ctx = CheckCtx {
-        funcs: spec.funcs,
-        generic_funcs: spec.generic_funcs,
-        enums: spec.enums,
-        records: spec.records,
-        generic_records: spec.generic_records,
-        spaces: spec.spaces,
+        unit: UnitScopeAccess::ReadOnly(spec.unit),
+        locals: &mut local_scope,
         tables,
         local_frame: Some(&mut locals),
-        vars: &mut local_vars,
-        arrays: &mut func_arrays,
-        modules: spec.modules,
-        current_module: spec.current_module,
-        in_func: Some(spec.ret_ty),
-        in_loop: false,
-        at_top_level: false,
-        at_func_root: true,
         func_local_arrays: Some(&mut func_local_arrays),
-        allow_lib_public: spec.allow_lib_public,
+        mode: CheckMode::for_func(spec.ret_ty),
         tracker: &mut func_tracker,
     };
     let body = ctx.check_stmts(&spec.ast.body)?;
@@ -272,15 +226,15 @@ pub(crate) fn check_func_body(
     if !func_local_arrays.is_empty() {
         *tables.func_local_array_sites.get_mut(spec.func_id) = Some((
             spec.ast.name.clone(),
-            spec.current_module.map(str::to_owned),
+            spec.unit.current_module.clone(),
             func_local_arrays[0].2,
         ));
     }
     func_tracker.verify()?;
     Ok(FuncDef {
         params: param_slots,
-        local_types: locals.iter().map(|(_, &ty)| ty).collect(),
-        array_param_types: array_params_map.iter().map(|(_, &ty)| ty).collect(),
+        local_types: locals.into_vec(),
+        array_param_types: array_params_map.into_vec(),
         local_arrays: func_local_arrays
             .into_iter()
             .map(|(aid, ty, _)| (aid, ty))
@@ -290,72 +244,33 @@ pub(crate) fn check_func_body(
     })
 }
 
-pub(crate) struct UnitChecker<'a> {
-    pub(crate) enum_names: BTreeMap<String, EnumId>,
-    pub(crate) record_names: BTreeMap<String, RecordId>,
-    pub(crate) generic_record_names: BTreeMap<String, GenericRecordId>,
-    pub(crate) space_names: BTreeMap<String, SpaceId>,
-    pub(crate) func_names: BTreeMap<String, FuncSig>,
-    pub(crate) generic_func_names: BTreeMap<String, GenericFuncId>,
-    pub(crate) global_vars: BTreeMap<String, VarInfo>,
-    pub(crate) global_arrays: BTreeMap<String, ArrayInfo>,
+pub(crate) struct UnitChecker {
+    pub(crate) scope: Rc<UnitScope>,
     pub(crate) global_tracker: LetTracker,
-    pub(crate) modules: &'a BTreeMap<String, ModuleExports>,
-    pub(crate) current_module: Option<&'a str>,
-    pub(crate) allow_lib_public: bool,
 }
 
-impl<'a> UnitChecker<'a> {
-    fn new(base: UnitBase<'a>) -> Self {
+impl UnitChecker {
+    fn new(base: UnitScope) -> Self {
         Self {
-            enum_names: base.enums.clone(),
-            record_names: base.records.clone(),
-            generic_record_names: base.generic_records.clone(),
-            space_names: base.spaces.clone(),
-            func_names: base.funcs.clone(),
-            generic_func_names: base.generic_funcs.clone(),
-            global_vars: base.vars.clone(),
-            global_arrays: base.arrays.clone(),
+            scope: Rc::new(base),
             global_tracker: LetTracker::new(),
-            modules: base.modules,
-            current_module: base.current_module,
-            allow_lib_public: base.allow_lib_public,
         }
     }
 
-    pub(crate) fn expr_env<'b>(&'b self, tables: &'b mut SharedTables) -> ExprEnv<'b> {
-        ExprEnv {
-            funcs: &self.func_names,
-            generic_funcs: &self.generic_func_names,
-            enums: &self.enum_names,
-            records: &self.record_names,
-            generic_records: &self.generic_record_names,
-            spaces: &self.space_names,
-            vars: &self.global_vars,
-            arrays: &self.global_arrays,
-            modules: self.modules,
-            current_module: self.current_module,
-            match_binds: None,
-            next_match_bind: 0,
-            allow_lib_public: self.allow_lib_public,
-            tables,
-        }
-    }
-
-    pub(crate) fn global_consts(&self) -> BTreeMap<String, VarInfo> {
-        self.global_vars
-            .iter()
-            .filter(|(_, info)| info.mutability == Mutability::Const)
-            .map(|(k, v)| (k.clone(), *v))
-            .collect()
+    pub(crate) fn expr_env<'b>(
+        &'b self,
+        locals: &'b LocalScope,
+        tables: &'b mut SharedTables,
+    ) -> ExprEnv<'b> {
+        ExprEnv::new(&self.scope, locals, true, tables)
     }
 }
 
 pub(crate) fn check_unit(
     items: &[parse::TopItem],
     tables: &mut SharedTables,
-    base: UnitBase<'_>,
-) -> Result<CheckedUnit, Refusal> {
+    base: UnitScope,
+) -> Result<UnitScope, Refusal> {
     let mut checker = UnitChecker::new(base);
     for item in items {
         match item {
@@ -369,14 +284,5 @@ pub(crate) fn check_unit(
     }
     checker.global_tracker.verify()?;
 
-    Ok(CheckedUnit {
-        funcs: checker.func_names,
-        generic_funcs: checker.generic_func_names,
-        enums: checker.enum_names,
-        records: checker.record_names,
-        generic_records: checker.generic_record_names,
-        spaces: checker.space_names,
-        vars: checker.global_vars,
-        arrays: checker.global_arrays,
-    })
+    Ok(Rc::unwrap_or_clone(checker.scope))
 }

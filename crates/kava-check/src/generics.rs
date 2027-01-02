@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use kava_lex::Position;
 use kava_parse as parse;
@@ -8,10 +9,11 @@ use crate::check::{
     check_func_body, sum_counts, value_scalar_counts, FuncBodySpec, SharedTables,
     MAX_AGGREGATE_LEAVES,
 };
-use crate::env::{ensure_fresh_name, ArrayInfo, ExprEnv, FuncSig, ModuleExports, ParamType, VarInfo};
+use crate::env::{ExprEnv, ParamType};
 use crate::expr::infer_value_type;
-use crate::ir::{EnumId, RecordDef, RecordField, RecordId, SpaceId, ValueType};
+use crate::ir::{FuncId, RecordDef, RecordField, RecordId, SpaceId, ValueType};
 use crate::refusal::Refusal;
+use crate::scope::{LocalScope, ResolvedBinding, Symbol, UnitScope};
 
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Debug)]
 pub(crate) struct GenericRecordId(u32);
@@ -40,30 +42,15 @@ impl Id for GenericFuncId {
 }
 
 #[derive(Clone)]
-pub(crate) struct GenericScope {
-    pub(crate) funcs: BTreeMap<String, FuncSig>,
-    pub(crate) generic_funcs: BTreeMap<String, GenericFuncId>,
-    pub(crate) enums: BTreeMap<String, EnumId>,
-    pub(crate) records: BTreeMap<String, RecordId>,
-    pub(crate) generic_records: BTreeMap<String, GenericRecordId>,
-    pub(crate) spaces: BTreeMap<String, SpaceId>,
-    pub(crate) vars: BTreeMap<String, VarInfo>,
-    pub(crate) arrays: BTreeMap<String, ArrayInfo>,
-    pub(crate) modules: BTreeMap<String, ModuleExports>,
-    pub(crate) current_module: Option<String>,
-    pub(crate) allow_lib_public: bool,
-}
-
-#[derive(Clone)]
 pub(crate) struct GenericRecordDef {
     pub(crate) ast: parse::RecordDef,
-    pub(crate) scope: GenericScope,
+    pub(crate) scope: Rc<UnitScope>,
 }
 
 #[derive(Clone)]
 pub(crate) struct GenericFuncDef {
     pub(crate) ast: parse::FuncDef,
-    pub(crate) scope: GenericScope,
+    pub(crate) scope: Rc<UnitScope>,
 }
 
 pub(crate) fn validate_space_params(
@@ -79,7 +66,7 @@ pub(crate) fn validate_space_params(
                 at: *sat,
             });
         }
-        ensure_fresh_name(sname, *sat, env, env.allow_lib_public)?;
+        env.ensure_fresh(sname, *sat)?;
     }
     Ok(())
 }
@@ -140,9 +127,10 @@ fn validate_type_in_generic(
                 )?;
             }
             match module {
-                None => {
-                    if let Some(&gen_id) = env.generic_records.get(name) {
-                        let expected = env.tables.generic_records.get(gen_id).ast.space_params.len();
+                None => match env.resolve(name) {
+                    Some(ResolvedBinding::GenericRecord(gen_id)) => {
+                        let expected =
+                            env.tables.generic_records.get(gen_id).ast.space_params.len();
                         if space_args.len() != expected {
                             return Err(Refusal::WrongSpaceArgCount {
                                 name: name.clone(),
@@ -152,7 +140,8 @@ fn validate_type_in_generic(
                             });
                         }
                         Ok(())
-                    } else if env.enums.contains_key(name) || env.records.contains_key(name) {
+                    }
+                    Some(ResolvedBinding::Enum(_) | ResolvedBinding::Record(_)) => {
                         if !space_args.is_empty() {
                             return Err(Refusal::NotGeneric {
                                 name: name.clone(),
@@ -160,70 +149,86 @@ fn validate_type_in_generic(
                             });
                         }
                         Ok(())
-                    } else if let Some(&sid) = env.spaces.get(name) {
+                    }
+                    Some(ResolvedBinding::Space(sid)) => {
                         let hint = env.tables.space_records.get(sid).type_hint(name);
                         Err(Refusal::SpaceAsType {
                             name: name.clone(),
                             hint,
                             at: *at,
                         })
-                    } else if space_params.contains(name.as_str()) {
-                        Err(Refusal::SpaceAsType {
-                            name: name.clone(),
-                            hint: format!(
-                                "`Point2<{name}>`, `Vec2<{name}>`, `Point3<{name}>`, or `Vec3<{name}>`"
-                            ),
-                            at: *at,
-                        })
-                    } else {
-                        Err(Refusal::UnknownType {
-                            name: name.clone(),
-                            at: *at,
-                        })
                     }
-                }
+                    Some(
+                        ResolvedBinding::Func(_)
+                        | ResolvedBinding::GenericFunc(_)
+                        | ResolvedBinding::Var(_)
+                        | ResolvedBinding::MatchBind { .. }
+                        | ResolvedBinding::Array(_)
+                        | ResolvedBinding::Module(_),
+                    )
+                    | None => {
+                        if space_params.contains(name.as_str()) {
+                            Err(Refusal::SpaceAsType {
+                                name: name.clone(),
+                                hint: format!(
+                                    "`Point2<{name}>`, `Vec2<{name}>`, `Point3<{name}>`, or `Vec3<{name}>`"
+                                ),
+                                at: *at,
+                            })
+                        } else {
+                            Err(Refusal::UnknownType {
+                                name: name.clone(),
+                                at: *at,
+                            })
+                        }
+                    }
+                },
                 Some((mod_name, mod_at)) => {
                     let exports = env.lookup_module(mod_name, *mod_at)?;
                     exports.check_access(name, *at)?;
-                    if let Some(&gen_id) = exports.generic_records.get(name) {
-                        let expected = env.tables.generic_records.get(gen_id).ast.space_params.len();
-                        if space_args.len() != expected {
-                            return Err(Refusal::WrongSpaceArgCount {
-                                name: format!("{mod_name}.{name}"),
-                                expected,
-                                found: space_args.len(),
-                                at: *at,
-                            });
+                    match exports.symbols.get(name).copied() {
+                        Some(Symbol::GenericRecord(gen_id)) => {
+                            let expected =
+                                env.tables.generic_records.get(gen_id).ast.space_params.len();
+                            if space_args.len() != expected {
+                                return Err(Refusal::WrongSpaceArgCount {
+                                    name: format!("{mod_name}.{name}"),
+                                    expected,
+                                    found: space_args.len(),
+                                    at: *at,
+                                });
+                            }
+                            Ok(())
                         }
-                        Ok(())
-                    } else if exports.enums.contains_key(name) || exports.records.contains_key(name)
-                    {
-                        if !space_args.is_empty() {
-                            return Err(Refusal::NotGeneric {
-                                name: format!("{mod_name}.{name}"),
-                                at: *at,
-                            });
+                        Some(Symbol::Enum(_) | Symbol::Record(_)) => {
+                            if !space_args.is_empty() {
+                                return Err(Refusal::NotGeneric {
+                                    name: format!("{mod_name}.{name}"),
+                                    at: *at,
+                                });
+                            }
+                            Ok(())
                         }
-                        Ok(())
-                    } else if let Some(&sid) = exports.spaces.get(name) {
-                        let full = format!("{mod_name}.{name}");
-                        let hint = env.tables.space_records.get(sid).type_hint(&full);
-                        Err(Refusal::SpaceAsType {
-                            name: full,
-                            hint,
-                            at: *at,
-                        })
-                    } else if exports.funcs.contains_key(name)
-                        || exports.generic_funcs.contains_key(name)
-                        || exports.vars.contains_key(name)
-                        || exports.arrays.contains_key(name)
-                    {
-                        Err(Refusal::UnknownType {
+                        Some(Symbol::Space(sid)) => {
+                            let full = format!("{mod_name}.{name}");
+                            let hint = env.tables.space_records.get(sid).type_hint(&full);
+                            Err(Refusal::SpaceAsType {
+                                name: full,
+                                hint,
+                                at: *at,
+                            })
+                        }
+                        Some(
+                            Symbol::Func(_)
+                            | Symbol::GenericFunc(_)
+                            | Symbol::Var(_)
+                            | Symbol::Array(_)
+                            | Symbol::Module(_),
+                        ) => Err(Refusal::UnknownType {
                             name: format!("{mod_name}.{name}"),
                             at: *at,
-                        })
-                    } else {
-                        Err(exports.unknown_member(name, *at))
+                        }),
+                        None => Err(exports.unknown_member(name, *at)),
                     }
                 }
             }
@@ -271,7 +276,7 @@ pub(crate) fn validate_generic_func_def(
                 at: p.at,
             });
         }
-        ensure_fresh_name(&p.name, p.at, env, env.allow_lib_public)?;
+        env.ensure_fresh(&p.name, p.at)?;
         match &p.ty {
             parse::TypeSpec::Single(t) | parse::TypeSpec::Array { elem: t, .. } => {
                 validate_type_in_generic(t, None, &space_params, env)?;
@@ -353,39 +358,20 @@ pub(crate) fn instantiate_generic_record(
         });
     }
 
-    let mut spaces = def.scope.spaces.clone();
+    let mut locals = LocalScope::default();
     for ((pname, _), &sid) in def.ast.space_params.iter().zip(space_ids) {
-        spaces.insert(pname.clone(), sid);
+        locals.space_params.insert(pname.clone(), sid);
     }
     let mut fields = Vec::with_capacity(def.ast.fields.len());
     let mut total_counts = [0usize; 6];
+    let def_mod = def.scope.current_module();
     let res = (|| -> Result<(), Refusal> {
         for f in &def.ast.fields {
             let ty = {
-                let mut resolve_env = ExprEnv {
-                    funcs: &def.scope.funcs,
-                    generic_funcs: &def.scope.generic_funcs,
-                    enums: &def.scope.enums,
-                    records: &def.scope.records,
-                    generic_records: &def.scope.generic_records,
-                    spaces: &spaces,
-                    vars: &def.scope.vars,
-                    arrays: &def.scope.arrays,
-                    modules: &def.scope.modules,
-                    current_module: def.scope.current_module.as_deref(),
-                    match_binds: None,
-                    next_match_bind: 0,
-                    allow_lib_public: def.scope.allow_lib_public,
-                    tables,
-                };
-                resolve_env.resolve_type(&f.ty).map_err(|e| {
-                    remap_inst_error(
-                        e,
-                        def.scope.current_module.as_deref(),
-                        caller_module,
-                        inst_at,
-                    )
-                })?
+                let mut resolve_env = ExprEnv::new(&def.scope, &locals, false, tables);
+                resolve_env
+                    .resolve_type(&f.ty)
+                    .map_err(|e| remap_inst_error(e, def_mod, caller_module, inst_at))?
             };
             let fc = value_scalar_counts(ty, &tables.record_counts, &tables.enum_counts);
             for (dst, src) in total_counts.iter_mut().zip(fc) {
@@ -450,7 +436,7 @@ fn type_mentions_space_param(ty: &parse::TypeName, param_idx: &BTreeMap<&str, us
 fn unify_param_type(
     param_ty: &parse::TypeName,
     arg_ty: ValueType,
-    def_scope: &GenericScope,
+    def_scope: &UnitScope,
     param_idx: &BTreeMap<&str, usize>,
     inferred: &mut [Option<SpaceId>],
     tables: &SharedTables,
@@ -486,11 +472,26 @@ fn unify_param_type(
                 return;
             }
             let expected_gen = match module {
-                None => def_scope.generic_records.get(name).copied(),
-                Some((m, _)) => def_scope
-                    .modules
-                    .get(m)
-                    .and_then(|ex| ex.generic_records.get(name).copied()),
+                None => {
+                    if let Some(&Symbol::GenericRecord(gid)) = def_scope.symbols.get(name) {
+                        Some(gid)
+                    } else {
+                        None
+                    }
+                }
+                Some((m, _)) => {
+                    if let Some(&Symbol::Module(mid)) = def_scope.symbols.get(m) {
+                        if let Some(&Symbol::GenericRecord(gid)) =
+                            tables.modules.get(mid).symbols.get(name)
+                        {
+                            Some(gid)
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                }
             };
             if let Some(exp_id) = expected_gen {
                 if let Some((arg_gen_id, arg_spaces)) =
@@ -526,7 +527,7 @@ fn infer_array_elem_type(arg: &parse::Expr, env: &ExprEnv<'_>) -> Result<Option<
     } = arg
     {
         if let parse::Expr::Name(mod_name, mod_at) = base.as_ref() {
-            if env.modules.contains_key(mod_name) {
+            if env.module_exports(mod_name).is_some() {
                 let info = env.lookup_module_array(mod_name, *mod_at, member, *member_at)?;
                 return Ok(Some(info.elem_ty));
             }
@@ -567,7 +568,7 @@ pub(crate) fn resolve_generic_call(
     args: &[parse::Expr],
     call_at: Position,
     env: &mut ExprEnv<'_>,
-) -> Result<FuncSig, Refusal> {
+) -> Result<FuncId, Refusal> {
     let def = env.tables.generic_funcs.get(gen_id).clone();
     if args.len() != def.ast.params.len() {
         return Err(Refusal::WrongArgumentCount {
@@ -645,7 +646,7 @@ pub(crate) fn resolve_generic_call(
         }
         resolved
     };
-    let caller_module = env.current_module;
+    let caller_module = env.unit.current_module();
     instantiate_generic_func(env.tables, gen_id, &space_ids, caller_module, call_at)
 }
 
@@ -655,11 +656,11 @@ pub(crate) fn instantiate_generic_func(
     space_ids: &[SpaceId],
     caller_module: Option<&str>,
     inst_at: Position,
-) -> Result<FuncSig, Refusal> {
+) -> Result<FuncId, Refusal> {
     const MAX_FUNC_INSTANTIATIONS: usize = 256;
     let key = (gen_id, space_ids.to_vec());
-    if let Some(sig) = tables.func_insts.get(&key) {
-        return Ok(sig.clone());
+    if let Some(&func_id) = tables.func_insts.get(&key) {
+        return Ok(func_id);
     }
     let def = tables.generic_funcs.get(gen_id).clone();
     if tables.func_insts.len() >= MAX_FUNC_INSTANTIATIONS {
@@ -669,29 +670,21 @@ pub(crate) fn instantiate_generic_func(
             at: inst_at,
         });
     }
-    let mut spaces = def.scope.spaces.clone();
-    for ((pname, _), &sid) in def.ast.space_params.iter().zip(space_ids) {
-        spaces.insert(pname.clone(), sid);
+    let space_bindings: Vec<(String, SpaceId)> = def
+        .ast
+        .space_params
+        .iter()
+        .zip(space_ids)
+        .map(|((pname, _), &sid)| (pname.clone(), sid))
+        .collect();
+    let mut locals = LocalScope::default();
+    for (pname, sid) in &space_bindings {
+        locals.space_params.insert(pname.clone(), *sid);
     }
 
-    let def_mod = def.scope.current_module.as_deref();
+    let def_mod = def.scope.current_module();
     let (ret_ty, params) = {
-        let mut resolve_env = ExprEnv {
-            funcs: &def.scope.funcs,
-            generic_funcs: &def.scope.generic_funcs,
-            enums: &def.scope.enums,
-            records: &def.scope.records,
-            generic_records: &def.scope.generic_records,
-            spaces: &spaces,
-            vars: &def.scope.vars,
-            arrays: &def.scope.arrays,
-            modules: &def.scope.modules,
-            current_module: def_mod,
-            match_binds: None,
-            next_match_bind: 0,
-            allow_lib_public: def.scope.allow_lib_public,
-            tables,
-        };
+        let mut resolve_env = ExprEnv::new(&def.scope, &locals, false, tables);
         let ret_ty = match &def.ast.ret_ty {
             parse::ReturnType::Value(t) => Some(
                 resolve_env
@@ -729,13 +722,8 @@ pub(crate) fn instantiate_generic_func(
         .map(|&sid| tables.space_names.get(sid).as_str())
         .collect();
     let mangled_name = format!("{}<{}>", def.ast.name, space_names.join(", "));
-    let id = tables.reserve_func(mangled_name);
-    let sig = FuncSig {
-        id,
-        params: params.clone(),
-        ret_ty,
-    };
-    tables.func_insts.insert(key, sig.clone());
+    let id = tables.reserve_func(mangled_name, params.clone(), ret_ty);
+    tables.func_insts.insert(key, id);
 
     let checked = check_func_body(
         FuncBodySpec {
@@ -743,22 +731,13 @@ pub(crate) fn instantiate_generic_func(
             ast: &def.ast,
             params: &params,
             ret_ty,
-            funcs: &def.scope.funcs,
-            generic_funcs: &def.scope.generic_funcs,
-            enums: &def.scope.enums,
-            records: &def.scope.records,
-            generic_records: &def.scope.generic_records,
-            spaces: &spaces,
-            global_consts: def.scope.vars.clone(),
-            global_arrays: def.scope.arrays.clone(),
-            modules: &def.scope.modules,
-            current_module: def_mod,
-            allow_lib_public: def.scope.allow_lib_public,
+            unit: &def.scope,
+            space_bindings: &space_bindings,
         },
         tables,
     )
     .map_err(|e| remap_inst_error(e, def_mod, caller_module, inst_at))?;
 
     tables.finish_func(id, checked);
-    Ok(sig)
+    Ok(id)
 }

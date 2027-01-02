@@ -1,21 +1,16 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use kava_lex::Position;
 use kava_parse as parse;
 use kava_vocab::{IntegerType, PrimaryMap, Relation, ScalarType};
 
 use crate::check::SharedTables;
-use crate::env::{
-    ensure_fresh_name, expr_pos, ArrayInfo, ExprEnv, FuncSig, ModuleExports, Mutability, VarInfo,
-};
+use crate::env::{expr_pos, ArrayInfo, ExprEnv, Mutability, VarInfo};
 use crate::expr::{check_bool, check_pair, check_val, infer_value_type};
-use crate::generics::{GenericFuncId, GenericRecordId};
-use crate::ir::{
-    ArrayGlobalId, ArrayRef, EnumId, LocalId, MatchArm, PrintableType, RecordId, SpaceId, Stmt,
-    ValueType, Var,
-};
+use crate::ir::{ArrayGlobalId, ArrayRef, LocalId, PrintableType, Stmt, ValueType, Var};
 use crate::methods::check_method_call_void;
 use crate::refusal::{ExitKind, ReadonlyOrigin, Refusal};
+use crate::scope::{LocalScope, ResolvedBinding, Symbol, UnitScopeAccess};
 
 pub(crate) fn always_returns(stmts: &[Stmt]) -> bool {
     stmts.iter().any(|stmt| match stmt {
@@ -163,59 +158,87 @@ pub(crate) fn stmt_pos(stmt: &parse::Stmt) -> Position {
     }
 }
 
-pub(crate) struct CheckCtx<'a> {
-    pub(crate) funcs: &'a BTreeMap<String, FuncSig>,
-    pub(crate) generic_funcs: &'a BTreeMap<String, GenericFuncId>,
-    pub(crate) enums: &'a BTreeMap<String, EnumId>,
-    pub(crate) records: &'a BTreeMap<String, RecordId>,
-    pub(crate) generic_records: &'a BTreeMap<String, GenericRecordId>,
-    pub(crate) spaces: &'a BTreeMap<String, SpaceId>,
-    pub(crate) tables: &'a mut SharedTables,
-    pub(crate) local_frame: Option<&'a mut PrimaryMap<LocalId, ValueType>>,
-    pub(crate) vars: &'a mut BTreeMap<String, VarInfo>,
-    pub(crate) arrays: &'a mut BTreeMap<String, ArrayInfo>,
-    pub(crate) modules: &'a BTreeMap<String, ModuleExports>,
-    pub(crate) current_module: Option<&'a str>,
+#[derive(Copy, Clone)]
+pub(crate) struct CheckMode {
     pub(crate) in_func: Option<Option<ValueType>>,
     pub(crate) in_loop: bool,
-    pub(crate) at_top_level: bool,
     pub(crate) at_func_root: bool,
+}
+
+impl CheckMode {
+    pub(crate) fn top_level() -> Self {
+        Self {
+            in_func: None,
+            in_loop: false,
+            at_func_root: false,
+        }
+    }
+
+    pub(crate) fn for_func(ret_ty: Option<ValueType>) -> Self {
+        Self {
+            in_func: Some(ret_ty),
+            in_loop: false,
+            at_func_root: true,
+        }
+    }
+
+    pub(crate) fn allow_global_let(self) -> bool {
+        self.in_func.is_none()
+    }
+
+    fn child(self, in_loop: bool) -> Self {
+        Self {
+            in_func: self.in_func,
+            in_loop: self.in_loop || in_loop,
+            at_func_root: false,
+        }
+    }
+}
+
+pub(crate) struct CheckCtx<'a> {
+    pub(crate) unit: UnitScopeAccess<'a>,
+    pub(crate) locals: &'a mut LocalScope,
+    pub(crate) tables: &'a mut SharedTables,
+    pub(crate) local_frame: Option<&'a mut PrimaryMap<LocalId, ValueType>>,
     pub(crate) func_local_arrays: Option<&'a mut Vec<(ArrayGlobalId, ValueType, Position)>>,
-    pub(crate) allow_lib_public: bool,
+    pub(crate) mode: CheckMode,
     pub(crate) tracker: &'a mut LetTracker,
 }
 
 impl CheckCtx<'_> {
     pub(crate) fn env(&mut self) -> ExprEnv<'_> {
-        ExprEnv {
-            funcs: self.funcs,
-            generic_funcs: self.generic_funcs,
-            enums: self.enums,
-            records: self.records,
-            generic_records: self.generic_records,
-            spaces: self.spaces,
-            vars: self.vars,
-            arrays: self.arrays,
-            modules: self.modules,
-            current_module: self.current_module,
-            match_binds: None,
-            next_match_bind: 0,
-            allow_lib_public: self.allow_lib_public,
-            tables: self.tables,
-        }
+        ExprEnv::new(
+            self.unit.as_ref(),
+            self.locals,
+            self.mode.allow_global_let(),
+            self.tables,
+        )
     }
 
-    fn mint_var(&mut self, ty: ValueType) -> Var {
+    pub(crate) fn mint_var(&mut self, ty: ValueType) -> Var {
         match self.local_frame.as_deref_mut() {
             Some(locals) => Var::Local(locals.push(ty)),
             None => Var::Global(self.tables.global_table.push(ty)),
         }
     }
 
-    fn ensure_fresh(&mut self, name: &str, at: Position) -> Result<(), Refusal> {
-        let allow = self.allow_lib_public;
-        let env = self.env();
-        ensure_fresh_name(name, at, &env, allow)
+    pub(crate) fn ensure_fresh(&mut self, name: &str, at: Position) -> Result<(), Refusal> {
+        self.env().ensure_fresh(name, at)
+    }
+
+    fn insert_var(&mut self, name: String, info: VarInfo) {
+        if !self.unit.insert_if_top_level(name.clone(), Symbol::Var(info)) {
+            self.locals.vars.insert(name, info);
+        }
+    }
+
+    fn insert_array(&mut self, name: String, info: ArrayInfo) {
+        if !self
+            .unit
+            .insert_if_top_level(name.clone(), Symbol::Array(info))
+        {
+            self.locals.arrays.insert(name, info);
+        }
     }
 
     fn bind_var(
@@ -240,7 +263,7 @@ impl CheckCtx<'_> {
         if mutability == Mutability::Let {
             self.tracker.lets.push((name.to_owned(), name_at, var));
         }
-        self.vars.insert(
+        self.insert_var(
             name.to_owned(),
             VarInfo {
                 var,
@@ -251,263 +274,26 @@ impl CheckCtx<'_> {
         Ok(Stmt::Bind(var, checked))
     }
 
-    fn resolve_stmt_match_enum(
-        &mut self,
-        pat: &parse::VariantPattern,
-        enum_id: EnumId,
-        enum_name: &str,
-    ) -> Result<u8, Refusal> {
-        let arm_enum_id = match &pat.module {
-            Some((mod_name, mod_at)) => {
-                let exports = self.env().lookup_module(mod_name, *mod_at)?;
-                exports.check_access(&pat.enum_name, pat.enum_at)?;
-                match exports.enums.get(&pat.enum_name).copied() {
-                    Some(id) => id,
-                    None if exports.records.contains_key(&pat.enum_name)
-                        || exports.generic_records.contains_key(&pat.enum_name)
-                        || exports.spaces.contains_key(&pat.enum_name)
-                        || exports.funcs.contains_key(&pat.enum_name)
-                        || exports.generic_funcs.contains_key(&pat.enum_name)
-                        || exports.vars.contains_key(&pat.enum_name)
-                        || exports.arrays.contains_key(&pat.enum_name) =>
-                    {
-                        return Err(Refusal::NotAnEnum {
-                            name: format!("{mod_name}.{}", pat.enum_name),
-                            at: pat.enum_at,
-                        });
-                    }
-                    None => {
-                        return Err(exports.unknown_member(&pat.enum_name, pat.enum_at));
-                    }
-                }
-            }
-            None => match self.enums.get(&pat.enum_name).copied() {
-                Some(id) => id,
-                None => {
-                    return Err(Refusal::MatchWrongEnum {
-                        expected: enum_name.to_owned(),
-                        found: pat.enum_name.clone(),
-                        at: pat.enum_at,
-                    });
-                }
-            },
-        };
-        if arm_enum_id != enum_id {
-            let found = match &pat.module {
-                Some((m, _)) => format!("{m}.{}", pat.enum_name),
-                None => pat.enum_name.clone(),
-            };
-            return Err(Refusal::MatchWrongEnum {
-                expected: enum_name.to_owned(),
-                found,
-                at: pat.enum_at,
-            });
-        }
-        self.env().lookup_variant(enum_id, &pat.variant, pat.variant_at)
-    }
-
-    fn check_child_block(
+    pub(crate) fn check_child_block(
         &mut self,
         stmts: &[parse::Stmt],
         in_loop: bool,
         extra_vars: &[(String, VarInfo)],
     ) -> Result<Vec<Stmt>, Refusal> {
-        let mut child_vars = self.vars.clone();
+        let mut child_locals = self.locals.clone();
         for (name, info) in extra_vars {
-            child_vars.insert(name.clone(), *info);
+            child_locals.vars.insert(name.clone(), *info);
         }
-        let mut child_arrays = self.arrays.clone();
         let mut child = CheckCtx {
-            funcs: self.funcs,
-            generic_funcs: self.generic_funcs,
-            enums: self.enums,
-            records: self.records,
-            generic_records: self.generic_records,
-            spaces: self.spaces,
+            unit: UnitScopeAccess::ReadOnly(self.unit.as_ref()),
+            locals: &mut child_locals,
             tables: self.tables,
             local_frame: self.local_frame.as_deref_mut(),
-            vars: &mut child_vars,
-            arrays: &mut child_arrays,
-            modules: self.modules,
-            current_module: self.current_module,
-            in_func: self.in_func,
-            in_loop: self.in_loop || in_loop,
-            at_top_level: false,
-            at_func_root: false,
             func_local_arrays: None,
-            allow_lib_public: self.allow_lib_public,
+            mode: self.mode.child(in_loop),
             tracker: self.tracker,
         };
         child.check_stmts(stmts)
-    }
-
-    fn check_match_stmt(
-        &mut self,
-        scrutinee: &parse::Expr,
-        scrutinee_at: Position,
-        arms: &[parse::MatchArm],
-        at: Position,
-    ) -> Result<Stmt, Refusal> {
-        let (enum_id, checked_scrutinee, enum_name) = {
-            let mut env = self.env();
-            let scrut_ty = infer_value_type(scrutinee, &mut env)?;
-            let Some(ValueType::Enum(enum_id)) = scrut_ty else {
-                return Err(Refusal::MatchNonEnum { at: scrutinee_at });
-            };
-            let checked_scrutinee = check_val(scrutinee, ValueType::Enum(enum_id), &mut env)?;
-            let enum_name = env.enum_display_name(enum_id);
-            (enum_id, checked_scrutinee, enum_name)
-        };
-        let variant_count = self.tables.enum_defs.get(enum_id).variants.len();
-        let mut checked_arms: Vec<Option<MatchArm>> = vec![None; variant_count];
-        let mut wildcard_body: Option<(Position, Vec<Stmt>)> = None;
-        for (idx, arm) in arms.iter().enumerate() {
-            match &arm.pattern {
-                parse::MatchPattern::Wildcard { at: wat } => {
-                    if idx + 1 != arms.len() {
-                        return Err(Refusal::MatchWildcardNotLast { at: *wat });
-                    }
-                    let checked_body = self.check_child_block(&arm.body, false, &[])?;
-                    wildcard_body = Some((*wat, checked_body));
-                }
-                parse::MatchPattern::Variants(pats) => {
-                    if pats.len() == 1 {
-                        let pat = &pats[0];
-                        let tag = self.resolve_stmt_match_enum(pat, enum_id, &enum_name)?;
-                        if checked_arms[usize::from(tag)].is_some() {
-                            return Err(Refusal::MatchDuplicateArm {
-                                enum_name,
-                                variant: pat.variant.clone(),
-                                at: pat.variant_at,
-                            });
-                        }
-                        let variant_fields = self.tables.enum_defs.get(enum_id).variants
-                            [usize::from(tag)]
-                        .fields
-                        .clone();
-                        if pat.bindings.len() != variant_fields.len() {
-                            return Err(Refusal::WrongBindingCount {
-                                enum_name,
-                                variant: pat.variant.clone(),
-                                expected: variant_fields.len(),
-                                found: pat.bindings.len(),
-                                at: pat.variant_at,
-                            });
-                        }
-                        let mut seen_bindings = BTreeSet::new();
-                        let mut binding_vars = Vec::with_capacity(pat.bindings.len());
-                        let mut extra_vars = Vec::with_capacity(pat.bindings.len());
-                        for ((bname, bat), fty) in pat.bindings.iter().zip(variant_fields) {
-                            if bname == "_" {
-                                binding_vars.push(None);
-                                continue;
-                            }
-                            if !seen_bindings.insert(bname.as_str()) {
-                                return Err(Refusal::DuplicateBinding {
-                                    name: bname.clone(),
-                                    at: *bat,
-                                });
-                            }
-                            self.ensure_fresh(bname, *bat)?;
-                            let var = self.mint_var(fty);
-                            binding_vars.push(Some(var));
-                            extra_vars.push((
-                                bname.clone(),
-                                VarInfo {
-                                    var,
-                                    ty: fty,
-                                    mutability: Mutability::Const,
-                                },
-                            ));
-                        }
-                        let checked_body = self.check_child_block(&arm.body, false, &extra_vars)?;
-                        checked_arms[usize::from(tag)] = Some(MatchArm {
-                            bindings: binding_vars,
-                            body: checked_body,
-                        });
-                    } else {
-                        let mut tags = Vec::with_capacity(pats.len());
-                        let mut arm_seen = BTreeSet::new();
-                        for pat in pats {
-                            let tag = self.resolve_stmt_match_enum(pat, enum_id, &enum_name)?;
-                            if checked_arms[usize::from(tag)].is_some() || !arm_seen.insert(tag) {
-                                return Err(Refusal::MatchDuplicateArm {
-                                    enum_name,
-                                    variant: pat.variant.clone(),
-                                    at: pat.variant_at,
-                                });
-                            }
-                            let field_count = self.tables.enum_defs.get(enum_id).variants
-                                [usize::from(tag)]
-                            .fields
-                            .len();
-                            if pat.bindings.len() != field_count {
-                                return Err(Refusal::WrongBindingCount {
-                                    enum_name,
-                                    variant: pat.variant.clone(),
-                                    expected: field_count,
-                                    found: pat.bindings.len(),
-                                    at: pat.variant_at,
-                                });
-                            }
-                            for (bname, bat) in &pat.bindings {
-                                if bname != "_" {
-                                    return Err(Refusal::OrPatternBinding {
-                                        name: bname.clone(),
-                                        at: *bat,
-                                    });
-                                }
-                            }
-                            tags.push((tag, field_count));
-                        }
-                        let checked_body = self.check_child_block(&arm.body, false, &[])?;
-                        for (tag, field_count) in tags {
-                            checked_arms[usize::from(tag)] = Some(MatchArm {
-                                bindings: vec![None; field_count],
-                                body: checked_body.clone(),
-                            });
-                        }
-                    }
-                }
-            }
-        }
-        let mut used_wildcard = false;
-        let mut ordered = Vec::with_capacity(variant_count);
-        for (tag, slot) in checked_arms.into_iter().enumerate() {
-            match slot {
-                Some(arm) => ordered.push(arm),
-                None => match &wildcard_body {
-                    Some((_, body)) => {
-                        used_wildcard = true;
-                        let field_count =
-                            self.tables.enum_defs.get(enum_id).variants[tag].fields.len();
-                        ordered.push(MatchArm {
-                            bindings: vec![None; field_count],
-                            body: body.clone(),
-                        });
-                    }
-                    None => {
-                        return Err(Refusal::MatchMissingVariant {
-                            enum_name,
-                            variant: self.tables.enum_defs.get(enum_id).variants[tag]
-                                .name
-                                .clone(),
-                            at,
-                        });
-                    }
-                },
-            }
-        }
-        if let Some((wat, _)) = wildcard_body {
-            if !used_wildcard {
-                return Err(Refusal::MatchRedundantWildcard { enum_name, at: wat });
-            }
-        }
-        Ok(Stmt::Match {
-            enum_id,
-            scrutinee: checked_scrutinee,
-            arms: ordered,
-        })
     }
 
     pub(crate) fn check_stmts(&mut self, stmts_in: &[parse::Stmt]) -> Result<Vec<Stmt>, Refusal> {
@@ -537,7 +323,7 @@ impl CheckCtx<'_> {
                     readonly: declared_readonly,
                     elements,
                 } => {
-                    if !self.at_top_level && !self.at_func_root {
+                    if !self.unit.is_top_level() && !self.mode.at_func_root {
                         return Err(Refusal::ArrayOutsideTopLevel { at: *name_at });
                     }
                     self.ensure_fresh(name, *name_at)?;
@@ -550,14 +336,16 @@ impl CheckCtx<'_> {
                     if let Some(local_arrays) = self.func_local_arrays.as_deref_mut() {
                         local_arrays.push((id, ty, *name_at));
                     }
-                    let readonly = if self.current_module.is_some() && self.at_top_level {
+                    let readonly = if self.unit.as_ref().current_module.is_some()
+                        && self.unit.is_top_level()
+                    {
                         Some(ReadonlyOrigin::Module)
                     } else if *declared_readonly {
                         Some(ReadonlyOrigin::LocalConst)
                     } else {
                         None
                     };
-                    self.arrays.insert(
+                    self.insert_array(
                         name.clone(),
                         ArrayInfo {
                             reference: ArrayRef::Global(id),
@@ -584,12 +372,26 @@ impl CheckCtx<'_> {
                     name_at,
                     value,
                 } => {
-                    let info = self.vars.get(name).copied().ok_or_else(|| {
-                        Refusal::UnknownName {
-                            name: name.clone(),
-                            at: *name_at,
+                    let info = match self.env().resolve(name) {
+                        Some(ResolvedBinding::Var(info)) => info,
+                        Some(
+                            ResolvedBinding::Func(_)
+                            | ResolvedBinding::GenericFunc(_)
+                            | ResolvedBinding::Enum(_)
+                            | ResolvedBinding::Record(_)
+                            | ResolvedBinding::GenericRecord(_)
+                            | ResolvedBinding::Space(_)
+                            | ResolvedBinding::MatchBind { .. }
+                            | ResolvedBinding::Array(_)
+                            | ResolvedBinding::Module(_),
+                        )
+                        | None => {
+                            return Err(Refusal::UnknownName {
+                                name: name.clone(),
+                                at: *name_at,
+                            });
                         }
-                    })?;
+                    };
                     if info.mutability == Mutability::Const {
                         return Err(Refusal::AssignToConst {
                             name: name.clone(),
@@ -774,23 +576,27 @@ impl CheckCtx<'_> {
                         column: at.column,
                     });
                 }
-                parse::Stmt::Return { value, at } => match (self.in_func, value) {
+                parse::Stmt::Return { value, at } => match (self.mode.in_func, value) {
                     (None, _) => return Err(Refusal::ReturnAtTopLevel { at: *at }),
                     (Some(None), None) => out.push(Stmt::Return(None)),
                     (Some(None), Some(_)) => return Err(Refusal::ReturnValueInVoid { at: *at }),
                     (Some(Some(_)), None) => return Err(Refusal::MissingReturnValue { at: *at }),
                     (Some(Some(ret_ty)), Some(expr)) => {
-                        out.push(Stmt::Return(Some(check_val(expr, ret_ty, &mut self.env())?)));
+                        out.push(Stmt::Return(Some(check_val(
+                            expr,
+                            ret_ty,
+                            &mut self.env(),
+                        )?)));
                     }
                 },
                 parse::Stmt::Break { at } => {
-                    if !self.in_loop {
+                    if !self.mode.in_loop {
                         return Err(Refusal::BreakOutsideLoop { at: *at });
                     }
                     out.push(Stmt::Break);
                 }
                 parse::Stmt::Continue { at } => {
-                    if !self.in_loop {
+                    if !self.mode.in_loop {
                         return Err(Refusal::ContinueOutsideLoop { at: *at });
                     }
                     out.push(Stmt::Continue);

@@ -3,7 +3,7 @@ use kava_vocab::{Id, IntegerType, ScalarType};
 
 use crate::affine::infer_binary_type;
 use crate::builtins::infer_builtin_call;
-use crate::env::{ensure_fresh_name, expr_pos, is_print_builtin, ExprBuiltin, ExprEnv, StmtBuiltin};
+use crate::env::{expr_pos, is_print_builtin, ExprBuiltin, ExprEnv, StmtBuiltin};
 use crate::generics::resolve_generic_call;
 use crate::ir::{MatchBindId, ValueType};
 use crate::match_expr::infer_match_expr_type;
@@ -13,6 +13,7 @@ use crate::resolve::{
     resolve_field, resolve_name, resolve_record, resolve_variant_call, ResolvedField,
     ResolvedVariantCall,
 };
+use crate::scope::ResolvedBinding;
 
 pub(crate) fn infer_expr_block_type(
     block: &parse::ExprBlock,
@@ -21,27 +22,12 @@ pub(crate) fn infer_expr_block_type(
     if block.binds.is_empty() {
         return infer_value_type(&block.tail, env);
     }
-    let mut child_binds = env.match_binds.cloned().unwrap_or_default();
+    let mut child_locals = env.locals.clone();
     let mut next_id = env.next_match_bind;
     for bind in &block.binds {
         let bty = {
-            let mut child_env = ExprEnv {
-                funcs: env.funcs,
-                generic_funcs: env.generic_funcs,
-                enums: env.enums,
-                records: env.records,
-                generic_records: env.generic_records,
-                spaces: env.spaces,
-                vars: env.vars,
-                arrays: env.arrays,
-                modules: env.modules,
-                current_module: env.current_module,
-                match_binds: Some(&child_binds),
-                next_match_bind: next_id,
-                allow_lib_public: env.allow_lib_public,
-                tables: env.tables,
-            };
-            ensure_fresh_name(&bind.name, bind.name_at, &child_env, env.allow_lib_public)?;
+            let mut child_env = env.with_locals(&child_locals, next_id);
+            child_env.ensure_fresh(&bind.name, bind.name_at)?;
             match &bind.ty {
                 Some(ty) => child_env.resolve_type(ty)?,
                 None => infer_value_type(&bind.value, &mut child_env)?.ok_or_else(|| {
@@ -51,25 +37,12 @@ pub(crate) fn infer_expr_block_type(
                 })?,
             }
         };
-        child_binds.insert(bind.name.clone(), (MatchBindId::from_index(next_id), bty));
+        child_locals
+            .match_binds
+            .insert(bind.name.clone(), (MatchBindId::from_index(next_id), bty));
         next_id += 1;
     }
-    let mut child_env = ExprEnv {
-        funcs: env.funcs,
-        generic_funcs: env.generic_funcs,
-        enums: env.enums,
-        records: env.records,
-        generic_records: env.generic_records,
-        spaces: env.spaces,
-        vars: env.vars,
-        arrays: env.arrays,
-        modules: env.modules,
-        current_module: env.current_module,
-        match_binds: Some(&child_binds),
-        next_match_bind: next_id,
-        allow_lib_public: env.allow_lib_public,
-        tables: env.tables,
-    };
+    let mut child_env = env.with_locals(&child_locals, next_id);
     infer_value_type(&block.tail, &mut child_env)
 }
 
@@ -144,27 +117,43 @@ pub(crate) fn infer_value_type(
                     at: *name_at,
                 });
             }
-            if let Some(&gen_id) = env.generic_funcs.get(name) {
-                let sig = resolve_generic_call(gen_id, name, space_args, args, *name_at, env)?;
-                return sig.ret_ty.map(Some).ok_or_else(|| Refusal::VoidAsValue {
+            let func_id = match env.resolve(name) {
+                Some(ResolvedBinding::GenericFunc(gen_id)) => {
+                    resolve_generic_call(gen_id, name, space_args, args, *name_at, env)?
+                }
+                Some(ResolvedBinding::Func(func_id)) => {
+                    if !space_args.is_empty() {
+                        return Err(Refusal::NotGeneric {
+                            name: name.clone(),
+                            at: *name_at,
+                        });
+                    }
+                    func_id
+                }
+                Some(
+                    ResolvedBinding::Enum(_)
+                    | ResolvedBinding::Record(_)
+                    | ResolvedBinding::GenericRecord(_)
+                    | ResolvedBinding::Space(_)
+                    | ResolvedBinding::Var(_)
+                    | ResolvedBinding::MatchBind { .. }
+                    | ResolvedBinding::Array(_)
+                    | ResolvedBinding::Module(_),
+                )
+                | None => {
+                    return Err(Refusal::UnknownFunction {
+                        name: name.clone(),
+                        at: *name_at,
+                    });
+                }
+            };
+            env.func_sig(func_id)
+                .ret_ty
+                .map(Some)
+                .ok_or_else(|| Refusal::VoidAsValue {
                     name: name.clone(),
                     at: *name_at,
-                });
-            }
-            let sig = env.funcs.get(name).ok_or_else(|| Refusal::UnknownFunction {
-                name: name.clone(),
-                at: *name_at,
-            })?;
-            if !space_args.is_empty() {
-                return Err(Refusal::NotGeneric {
-                    name: name.clone(),
-                    at: *name_at,
-                });
-            }
-            sig.ret_ty.map(Some).ok_or_else(|| Refusal::VoidAsValue {
-                name: name.clone(),
-                at: *name_at,
-            })
+                })
         }
         parse::Expr::Index {
             module,
@@ -224,7 +213,7 @@ pub(crate) fn infer_value_type(
             ResolvedVariantCall::ModuleFunc {
                 module,
                 func_name,
-                sig,
+                func_id,
             } => {
                 if !space_args.is_empty() {
                     return Err(Refusal::NotGeneric {
@@ -232,10 +221,13 @@ pub(crate) fn infer_value_type(
                         at: *variant_at,
                     });
                 }
-                sig.ret_ty.map(Some).ok_or_else(|| Refusal::VoidAsValue {
-                    name: format!("{module}.{func_name}"),
-                    at: *variant_at,
-                })
+                env.func_sig(func_id)
+                    .ret_ty
+                    .map(Some)
+                    .ok_or_else(|| Refusal::VoidAsValue {
+                        name: format!("{module}.{func_name}"),
+                        at: *variant_at,
+                    })
             }
             ResolvedVariantCall::ModuleGenericFunc {
                 module,
@@ -243,12 +235,15 @@ pub(crate) fn infer_value_type(
                 gen_id,
             } => {
                 let qname = format!("{module}.{func_name}");
-                let sig =
+                let func_id =
                     resolve_generic_call(gen_id, &qname, space_args, args, *variant_at, env)?;
-                sig.ret_ty.map(Some).ok_or_else(|| Refusal::VoidAsValue {
-                    name: qname,
-                    at: *variant_at,
-                })
+                env.func_sig(func_id)
+                    .ret_ty
+                    .map(Some)
+                    .ok_or_else(|| Refusal::VoidAsValue {
+                        name: qname,
+                        at: *variant_at,
+                    })
             }
             ResolvedVariantCall::RecordMethod { receiver } => {
                 if !space_args.is_empty() {

@@ -3,17 +3,16 @@ use kava_parse as parse;
 use kava_vocab::{IntegerType, ScalarType};
 
 use crate::builtins::check_builtin_call;
-use crate::env::{
-    expr_pos, is_print_builtin, ExprBuiltin, ExprEnv, FuncSig, ParamType, StmtBuiltin,
-};
+use crate::env::{expr_pos, is_print_builtin, ExprBuiltin, ExprEnv, ParamType, StmtBuiltin};
 use crate::expr::{check_bool, check_val};
 use crate::generics::resolve_generic_call;
-use crate::ir::{ArgExpr, ArrayExpr, RecordId, ScalarExpr, ValueType};
+use crate::ir::{ArgExpr, ArrayExpr, FuncId, RecordId, ScalarExpr, ValueType};
 use crate::methods::check_method_call_expr;
 use crate::refusal::{ReadonlyOrigin, Refusal};
 use crate::resolve::{
     resolve_field, resolve_variant_call, ResolvedField, ResolvedVariantCall,
 };
+use crate::scope::ResolvedBinding;
 
 pub(crate) fn check_array_expr(
     expr: &parse::Expr,
@@ -49,7 +48,7 @@ pub(crate) fn check_array_expr(
             ..
         } => {
             if let parse::Expr::Name(mod_name, mod_at) = base.as_ref() {
-                if env.modules.contains_key(mod_name) {
+                if env.module_exports(mod_name).is_some() {
                     let info = env.lookup_module_array(mod_name, *mod_at, member, *member_at)?;
                     if !allow_readonly {
                         return Err(Refusal::PassReadonlyArray {
@@ -140,20 +139,21 @@ pub(crate) fn check_array_expr(
 pub(crate) fn check_args(
     name: &str,
     name_at: Position,
-    sig: &FuncSig,
+    func_id: FuncId,
     args: &[parse::Expr],
     env: &mut ExprEnv<'_>,
 ) -> Result<Vec<ArgExpr>, Refusal> {
-    if args.len() != sig.params.len() {
+    let params = env.func_sig(func_id).params.clone();
+    if args.len() != params.len() {
         return Err(Refusal::WrongArgumentCount {
             name: name.to_owned(),
-            expected: sig.params.len(),
+            expected: params.len(),
             found: args.len(),
             at: name_at,
         });
     }
     let mut checked = Vec::with_capacity(args.len());
-    for (arg, &param_ty) in args.iter().zip(&sig.params) {
+    for (arg, param_ty) in args.iter().zip(params) {
         match param_ty {
             ParamType::Scalar(ty) => {
                 checked.push(ArgExpr::Scalar(check_val(arg, ty, env)?));
@@ -201,26 +201,37 @@ pub(crate) fn check_call_expr(
             at: name_at,
         });
     }
-    let sig = if let Some(&gen_id) = env.generic_funcs.get(name) {
-        resolve_generic_call(gen_id, name, space_args, args, name_at, env)?
-    } else {
-        let sig = env
-            .funcs
-            .get(name)
-            .cloned()
-            .ok_or_else(|| Refusal::UnknownFunction {
-                name: name.to_owned(),
-                at: name_at,
-            })?;
-        if !space_args.is_empty() {
-            return Err(Refusal::NotGeneric {
+    let func_id = match env.resolve(name) {
+        Some(ResolvedBinding::GenericFunc(gen_id)) => {
+            resolve_generic_call(gen_id, name, space_args, args, name_at, env)?
+        }
+        Some(ResolvedBinding::Func(func_id)) => {
+            if !space_args.is_empty() {
+                return Err(Refusal::NotGeneric {
+                    name: name.to_owned(),
+                    at: name_at,
+                });
+            }
+            func_id
+        }
+        Some(
+            ResolvedBinding::Enum(_)
+            | ResolvedBinding::Record(_)
+            | ResolvedBinding::GenericRecord(_)
+            | ResolvedBinding::Space(_)
+            | ResolvedBinding::Var(_)
+            | ResolvedBinding::MatchBind { .. }
+            | ResolvedBinding::Array(_)
+            | ResolvedBinding::Module(_),
+        )
+        | None => {
+            return Err(Refusal::UnknownFunction {
                 name: name.to_owned(),
                 at: name_at,
             });
         }
-        sig
     };
-    let ret_ty = sig.ret_ty.ok_or_else(|| Refusal::VoidAsValue {
+    let ret_ty = env.func_sig(func_id).ret_ty.ok_or_else(|| Refusal::VoidAsValue {
         name: name.to_owned(),
         at: name_at,
     })?;
@@ -231,9 +242,9 @@ pub(crate) fn check_call_expr(
             at: name_at,
         });
     }
-    let checked_args = check_args(name, name_at, &sig, args, env)?;
+    let checked_args = check_args(name, name_at, func_id, args, env)?;
     Ok(ScalarExpr::Call {
-        func: sig.id,
+        func: func_id,
         ty: ret_ty,
         args: checked_args,
     })
@@ -384,7 +395,7 @@ pub(crate) fn check_variant_call_expr(
         ResolvedVariantCall::ModuleFunc {
             module,
             func_name,
-            sig,
+            func_id,
         } => {
             let qname = format!("{module}.{func_name}");
             if !space_args.is_empty() {
@@ -393,10 +404,13 @@ pub(crate) fn check_variant_call_expr(
                     at: variant_at,
                 });
             }
-            let ret_ty = sig.ret_ty.ok_or_else(|| Refusal::VoidAsValue {
-                name: qname.clone(),
-                at: variant_at,
-            })?;
+            let ret_ty = env
+                .func_sig(func_id)
+                .ret_ty
+                .ok_or_else(|| Refusal::VoidAsValue {
+                    name: qname.clone(),
+                    at: variant_at,
+                })?;
             if ret_ty != expected {
                 return Err(Refusal::TypeMismatch {
                     expected: env.type_name(expected),
@@ -404,9 +418,9 @@ pub(crate) fn check_variant_call_expr(
                     at: variant_at,
                 });
             }
-            let checked_args = check_args(&qname, variant_at, &sig, args, env)?;
+            let checked_args = check_args(&qname, variant_at, func_id, args, env)?;
             Ok(ScalarExpr::Call {
-                func: sig.id,
+                func: func_id,
                 ty: ret_ty,
                 args: checked_args,
             })
@@ -417,11 +431,14 @@ pub(crate) fn check_variant_call_expr(
             gen_id,
         } => {
             let qname = format!("{module}.{func_name}");
-            let sig = resolve_generic_call(gen_id, &qname, space_args, args, variant_at, env)?;
-            let ret_ty = sig.ret_ty.ok_or_else(|| Refusal::VoidAsValue {
-                name: qname.clone(),
-                at: variant_at,
-            })?;
+            let func_id = resolve_generic_call(gen_id, &qname, space_args, args, variant_at, env)?;
+            let ret_ty = env
+                .func_sig(func_id)
+                .ret_ty
+                .ok_or_else(|| Refusal::VoidAsValue {
+                    name: qname.clone(),
+                    at: variant_at,
+                })?;
             if ret_ty != expected {
                 return Err(Refusal::TypeMismatch {
                     expected: env.type_name(expected),
@@ -429,9 +446,9 @@ pub(crate) fn check_variant_call_expr(
                     at: variant_at,
                 });
             }
-            let checked_args = check_args(&qname, variant_at, &sig, args, env)?;
+            let checked_args = check_args(&qname, variant_at, func_id, args, env)?;
             Ok(ScalarExpr::Call {
-                func: sig.id,
+                func: func_id,
                 ty: ret_ty,
                 args: checked_args,
             })

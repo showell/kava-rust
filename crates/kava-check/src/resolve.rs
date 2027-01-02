@@ -1,11 +1,12 @@
 use kava_lex::Position;
 use kava_parse as parse;
 
-use crate::env::{ExprEnv, FuncSig, VarInfo};
+use crate::env::{ArrayInfo, ExprEnv, VarInfo};
 use crate::expr::infer_value_type;
 use crate::generics::{instantiate_generic_record, resolve_space_args, GenericFuncId};
-use crate::ir::{ArrayRef, EnumId, MatchBindId, RecordId, ValueType};
+use crate::ir::{ArrayRef, EnumId, FuncId, MatchBindId, RecordId, SpaceId, ValueType};
 use crate::refusal::Refusal;
+use crate::scope::{ResolvedBinding, Symbol};
 
 pub(crate) enum ResolvedField {
     EnumVariant {
@@ -28,7 +29,7 @@ pub(crate) enum ResolvedVariantCall {
     ModuleFunc {
         module: String,
         func_name: String,
-        sig: FuncSig,
+        func_id: FuncId,
     },
     ModuleGenericFunc {
         module: String,
@@ -40,6 +41,275 @@ pub(crate) enum ResolvedVariantCall {
     },
 }
 
+impl ExprEnv<'_> {
+    pub(crate) fn lookup_array(&self, name: &str, at: Position) -> Result<ArrayInfo, Refusal> {
+        match self.resolve(name) {
+            Some(ResolvedBinding::Array(info)) => Ok(info),
+            Some(
+                ResolvedBinding::Func(_)
+                | ResolvedBinding::GenericFunc(_)
+                | ResolvedBinding::Enum(_)
+                | ResolvedBinding::Record(_)
+                | ResolvedBinding::GenericRecord(_)
+                | ResolvedBinding::Space(_)
+                | ResolvedBinding::Var(_)
+                | ResolvedBinding::MatchBind { .. }
+                | ResolvedBinding::Module(_),
+            )
+            | None => Err(Refusal::ExpectedArray {
+                name: name.to_owned(),
+                at,
+            }),
+        }
+    }
+
+    pub(crate) fn lookup_module_array(
+        &self,
+        module: &str,
+        mod_at: Position,
+        name: &str,
+        at: Position,
+    ) -> Result<ArrayInfo, Refusal> {
+        let exports = match self.module_exports(module) {
+            Some(exports) => exports,
+            None => {
+                if self.resolve(module).is_some() {
+                    return Err(Refusal::ExpectedArray {
+                        name: format!("{module}.{name}"),
+                        at,
+                    });
+                }
+                return Err(Refusal::UnknownModule {
+                    name: module.to_owned(),
+                    at: mod_at,
+                });
+            }
+        };
+        exports.check_access(name, at)?;
+        match exports.symbols.get(name).copied() {
+            Some(Symbol::Array(info)) => Ok(info),
+            Some(
+                Symbol::Var(_)
+                | Symbol::Func(_)
+                | Symbol::GenericFunc(_)
+                | Symbol::Enum(_)
+                | Symbol::Record(_)
+                | Symbol::GenericRecord(_)
+                | Symbol::Space(_)
+                | Symbol::Module(_),
+            ) => Err(Refusal::ExpectedArray {
+                name: format!("{module}.{name}"),
+                at,
+            }),
+            None => Err(exports.unknown_member(name, at)),
+        }
+    }
+
+    pub(crate) fn resolve_space(
+        &self,
+        module: Option<&(String, Position)>,
+        name: &str,
+        at: Position,
+    ) -> Result<SpaceId, Refusal> {
+        match module {
+            None => match self.resolve(name) {
+                Some(ResolvedBinding::Space(id)) => Ok(id),
+                Some(
+                    ResolvedBinding::Func(_)
+                    | ResolvedBinding::GenericFunc(_)
+                    | ResolvedBinding::Enum(_)
+                    | ResolvedBinding::Record(_)
+                    | ResolvedBinding::GenericRecord(_)
+                    | ResolvedBinding::Var(_)
+                    | ResolvedBinding::MatchBind { .. }
+                    | ResolvedBinding::Array(_)
+                    | ResolvedBinding::Module(_),
+                ) => Err(Refusal::NotASpace {
+                    name: name.to_owned(),
+                    at,
+                }),
+                None => Err(Refusal::UnknownSpace {
+                    name: name.to_owned(),
+                    at,
+                }),
+            },
+            Some((mod_name, mod_at)) => {
+                let exports = self.lookup_module(mod_name, *mod_at)?;
+                exports.check_access(name, at)?;
+                match exports.symbols.get(name).copied() {
+                    Some(Symbol::Space(id)) => Ok(id),
+                    Some(
+                        Symbol::Enum(_)
+                        | Symbol::Record(_)
+                        | Symbol::GenericRecord(_)
+                        | Symbol::Func(_)
+                        | Symbol::GenericFunc(_)
+                        | Symbol::Var(_)
+                        | Symbol::Array(_)
+                        | Symbol::Module(_),
+                    ) => Err(Refusal::NotASpace {
+                        name: format!("{mod_name}.{name}"),
+                        at,
+                    }),
+                    None => Err(exports.unknown_member(name, at)),
+                }
+            }
+        }
+    }
+
+    pub(crate) fn resolve_type(&mut self, ty: &parse::TypeName) -> Result<ValueType, Refusal> {
+        match ty {
+            parse::TypeName::Scalar(s) => Ok(ValueType::Scalar(*s)),
+            parse::TypeName::Bool => Ok(ValueType::Bool),
+            parse::TypeName::String => Ok(ValueType::String),
+            parse::TypeName::Named {
+                module: None,
+                name,
+                space_args,
+                at,
+            } => match self.resolve(name) {
+                Some(ResolvedBinding::GenericRecord(gen_id)) => {
+                    let expected = self.tables.generic_records.get(gen_id).ast.space_params.len();
+                    if space_args.len() != expected {
+                        return Err(Refusal::WrongSpaceArgCount {
+                            name: name.clone(),
+                            expected,
+                            found: space_args.len(),
+                            at: *at,
+                        });
+                    }
+                    let sids = resolve_space_args(space_args, self)?;
+                    let caller_mod = self.unit.current_module();
+                    let rid =
+                        instantiate_generic_record(self.tables, gen_id, &sids, caller_mod, *at)?;
+                    Ok(ValueType::Record(rid))
+                }
+                Some(ResolvedBinding::Enum(id)) => {
+                    if !space_args.is_empty() {
+                        return Err(Refusal::NotGeneric {
+                            name: name.clone(),
+                            at: *at,
+                        });
+                    }
+                    Ok(ValueType::Enum(id))
+                }
+                Some(ResolvedBinding::Record(id)) => {
+                    if !space_args.is_empty() {
+                        return Err(Refusal::NotGeneric {
+                            name: name.clone(),
+                            at: *at,
+                        });
+                    }
+                    Ok(ValueType::Record(id))
+                }
+                Some(ResolvedBinding::Space(sid)) => {
+                    let hint = self.tables.space_records.get(sid).type_hint(name);
+                    Err(Refusal::SpaceAsType {
+                        name: name.clone(),
+                        hint,
+                        at: *at,
+                    })
+                }
+                Some(
+                    ResolvedBinding::Func(_)
+                    | ResolvedBinding::GenericFunc(_)
+                    | ResolvedBinding::Var(_)
+                    | ResolvedBinding::MatchBind { .. }
+                    | ResolvedBinding::Array(_)
+                    | ResolvedBinding::Module(_),
+                )
+                | None => Err(Refusal::UnknownType {
+                    name: name.clone(),
+                    at: *at,
+                }),
+            },
+            parse::TypeName::Named {
+                module: Some((mod_name, mod_at)),
+                name,
+                space_args,
+                at,
+            } => {
+                let exports = self.lookup_module(mod_name, *mod_at)?;
+                exports.check_access(name, *at)?;
+                match exports.symbols.get(name).copied() {
+                    Some(Symbol::GenericRecord(gen_id)) => {
+                        let expected =
+                            self.tables.generic_records.get(gen_id).ast.space_params.len();
+                        if space_args.len() != expected {
+                            return Err(Refusal::WrongSpaceArgCount {
+                                name: format!("{mod_name}.{name}"),
+                                expected,
+                                found: space_args.len(),
+                                at: *at,
+                            });
+                        }
+                        let sids = resolve_space_args(space_args, self)?;
+                        let caller_mod = self.unit.current_module();
+                        let rid = instantiate_generic_record(
+                            self.tables,
+                            gen_id,
+                            &sids,
+                            caller_mod,
+                            *at,
+                        )?;
+                        Ok(ValueType::Record(rid))
+                    }
+                    Some(Symbol::Enum(id)) => {
+                        if !space_args.is_empty() {
+                            return Err(Refusal::NotGeneric {
+                                name: format!("{mod_name}.{name}"),
+                                at: *at,
+                            });
+                        }
+                        Ok(ValueType::Enum(id))
+                    }
+                    Some(Symbol::Record(id)) => {
+                        if !space_args.is_empty() {
+                            return Err(Refusal::NotGeneric {
+                                name: format!("{mod_name}.{name}"),
+                                at: *at,
+                            });
+                        }
+                        Ok(ValueType::Record(id))
+                    }
+                    Some(Symbol::Space(sid)) => {
+                        let full = format!("{mod_name}.{name}");
+                        let hint = self.tables.space_records.get(sid).type_hint(&full);
+                        Err(Refusal::SpaceAsType {
+                            name: full,
+                            hint,
+                            at: *at,
+                        })
+                    }
+                    Some(
+                        Symbol::Func(_)
+                        | Symbol::GenericFunc(_)
+                        | Symbol::Var(_)
+                        | Symbol::Array(_)
+                        | Symbol::Module(_),
+                    ) => Err(Refusal::UnknownType {
+                        name: format!("{mod_name}.{name}"),
+                        at: *at,
+                    }),
+                    None => Err(exports.unknown_member(name, *at)),
+                }
+            }
+            parse::TypeName::Affine {
+                kind,
+                space_module,
+                space_name,
+                space_at,
+                at,
+            } => {
+                let space_id = self.resolve_space(space_module.as_ref(), space_name, *space_at)?;
+                Ok(ValueType::Record(
+                    self.resolve_affine_record(*kind, space_id, *at)?,
+                ))
+            }
+        }
+    }
+}
+
 pub(crate) fn resolve_record(
     module: Option<&(String, Position)>,
     name: &str,
@@ -48,8 +318,8 @@ pub(crate) fn resolve_record(
     env: &mut ExprEnv<'_>,
 ) -> Result<RecordId, Refusal> {
     match module {
-        None => {
-            if let Some(&gen_id) = env.generic_records.get(name) {
+        None => match env.resolve(name) {
+            Some(ResolvedBinding::GenericRecord(gen_id)) => {
                 let expected = env.tables.generic_records.get(gen_id).ast.space_params.len();
                 if space_args.len() != expected {
                     return Err(Refusal::WrongSpaceArgCount {
@@ -60,63 +330,73 @@ pub(crate) fn resolve_record(
                     });
                 }
                 let sids = resolve_space_args(space_args, env)?;
-                let caller_mod = env.current_module;
-                return instantiate_generic_record(env.tables, gen_id, &sids, caller_mod, name_at);
+                let caller_mod = env.unit.current_module();
+                instantiate_generic_record(env.tables, gen_id, &sids, caller_mod, name_at)
             }
-            let id = env
-                .records
-                .get(name)
-                .copied()
-                .ok_or_else(|| Refusal::NotARecord {
-                    name: name.to_owned(),
-                    at: name_at,
-                })?;
-            if !space_args.is_empty() {
-                return Err(Refusal::NotGeneric {
-                    name: name.to_owned(),
-                    at: name_at,
-                });
-            }
-            Ok(id)
-        }
-        Some((mod_name, mod_at)) => {
-            let exports = env.lookup_module(mod_name, *mod_at)?;
-            exports.check_access(name, name_at)?;
-            if let Some(&gen_id) = exports.generic_records.get(name) {
-                let expected = env.tables.generic_records.get(gen_id).ast.space_params.len();
-                if space_args.len() != expected {
-                    return Err(Refusal::WrongSpaceArgCount {
-                        name: format!("{mod_name}.{name}"),
-                        expected,
-                        found: space_args.len(),
-                        at: name_at,
-                    });
-                }
-                let sids = resolve_space_args(space_args, env)?;
-                let caller_mod = env.current_module;
-                return instantiate_generic_record(env.tables, gen_id, &sids, caller_mod, name_at);
-            }
-            if let Some(&id) = exports.records.get(name) {
+            Some(ResolvedBinding::Record(id)) => {
                 if !space_args.is_empty() {
                     return Err(Refusal::NotGeneric {
-                        name: format!("{mod_name}.{name}"),
+                        name: name.to_owned(),
                         at: name_at,
                     });
                 }
                 Ok(id)
-            } else if exports.enums.contains_key(name)
-                || exports.spaces.contains_key(name)
-                || exports.funcs.contains_key(name)
-                || exports.generic_funcs.contains_key(name)
-                || exports.vars.contains_key(name)
-                || exports.arrays.contains_key(name)
-            {
-                Err(Refusal::NotARecord {
+            }
+            Some(
+                ResolvedBinding::Func(_)
+                | ResolvedBinding::GenericFunc(_)
+                | ResolvedBinding::Enum(_)
+                | ResolvedBinding::Space(_)
+                | ResolvedBinding::Var(_)
+                | ResolvedBinding::MatchBind { .. }
+                | ResolvedBinding::Array(_)
+                | ResolvedBinding::Module(_),
+            )
+            | None => Err(Refusal::NotARecord {
+                name: name.to_owned(),
+                at: name_at,
+            }),
+        },
+        Some((mod_name, mod_at)) => {
+            let exports = env.lookup_module(mod_name, *mod_at)?;
+            exports.check_access(name, name_at)?;
+            match exports.symbols.get(name).copied() {
+                Some(Symbol::GenericRecord(gen_id)) => {
+                    let expected = env.tables.generic_records.get(gen_id).ast.space_params.len();
+                    if space_args.len() != expected {
+                        return Err(Refusal::WrongSpaceArgCount {
+                            name: format!("{mod_name}.{name}"),
+                            expected,
+                            found: space_args.len(),
+                            at: name_at,
+                        });
+                    }
+                    let sids = resolve_space_args(space_args, env)?;
+                    let caller_mod = env.unit.current_module();
+                    instantiate_generic_record(env.tables, gen_id, &sids, caller_mod, name_at)
+                }
+                Some(Symbol::Record(id)) => {
+                    if !space_args.is_empty() {
+                        return Err(Refusal::NotGeneric {
+                            name: format!("{mod_name}.{name}"),
+                            at: name_at,
+                        });
+                    }
+                    Ok(id)
+                }
+                Some(
+                    Symbol::Enum(_)
+                    | Symbol::Space(_)
+                    | Symbol::Func(_)
+                    | Symbol::GenericFunc(_)
+                    | Symbol::Var(_)
+                    | Symbol::Array(_)
+                    | Symbol::Module(_),
+                ) => Err(Refusal::NotARecord {
                     name: format!("{mod_name}.{name}"),
                     at: name_at,
-                })
-            } else {
-                Err(exports.unknown_member(name, name_at))
+                }),
+                None => Err(exports.unknown_member(name, name_at)),
             }
         }
     }
@@ -131,43 +411,51 @@ pub(crate) fn resolve_variant_call(
     env: &ExprEnv<'_>,
 ) -> Result<ResolvedVariantCall, Refusal> {
     if let Some((mod_name, mod_at)) = module {
-        if let Some(exports) = env.modules.get(mod_name) {
+        if let Some(exports) = env.module_exports(mod_name) {
             exports.check_access(enum_name, enum_at)?;
-            if let Some(&enum_id) = exports.enums.get(enum_name) {
-                return Ok(ResolvedVariantCall::EnumVariant(enum_id));
-            }
-            if let Some(info) = exports.vars.get(enum_name) {
-                if matches!(info.ty, ValueType::Record(_)) {
-                    return Ok(ResolvedVariantCall::RecordMethod {
-                        receiver: parse::Expr::Field {
-                            base: Box::new(parse::Expr::Name(mod_name.clone(), *mod_at)),
-                            member: enum_name.to_owned(),
-                            member_at: enum_at,
-                            at: enum_at,
-                        },
-                    });
+            return match exports.symbols.get(enum_name).copied() {
+                Some(Symbol::Enum(enum_id)) => Ok(ResolvedVariantCall::EnumVariant(enum_id)),
+                Some(Symbol::Var(info)) => {
+                    if matches!(info.ty, ValueType::Record(_)) {
+                        Ok(ResolvedVariantCall::RecordMethod {
+                            receiver: parse::Expr::Field {
+                                base: Box::new(parse::Expr::Name(mod_name.clone(), *mod_at)),
+                                member: enum_name.to_owned(),
+                                member_at: enum_at,
+                                at: enum_at,
+                            },
+                        })
+                    } else {
+                        Err(Refusal::MethodOnNonRecord {
+                            ty: env.type_name(info.ty),
+                            method: variant.to_owned(),
+                            at: variant_at,
+                        })
+                    }
                 }
-                return Err(Refusal::MethodOnNonRecord {
-                    ty: env.type_name(info.ty),
-                    method: variant.to_owned(),
-                    at: variant_at,
-                });
-            }
-            if exports.records.contains_key(enum_name)
-                || exports.generic_records.contains_key(enum_name)
-                || exports.spaces.contains_key(enum_name)
-                || exports.funcs.contains_key(enum_name)
-                || exports.generic_funcs.contains_key(enum_name)
-                || exports.arrays.contains_key(enum_name)
-            {
-                return Err(Refusal::NotAnEnum {
+                Some(
+                    Symbol::Record(_)
+                    | Symbol::GenericRecord(_)
+                    | Symbol::Space(_)
+                    | Symbol::Func(_)
+                    | Symbol::GenericFunc(_)
+                    | Symbol::Array(_)
+                    | Symbol::Module(_),
+                ) => Err(Refusal::NotAnEnum {
                     name: format!("{mod_name}.{enum_name}"),
                     at: enum_at,
-                });
-            }
-            return Err(exports.unknown_member(enum_name, enum_at));
+                }),
+                None => Err(exports.unknown_member(enum_name, enum_at)),
+            };
         }
-        if env.lookup_var_ty(mod_name).is_some() || env.arrays.contains_key(mod_name) {
+        if matches!(
+            env.resolve(mod_name),
+            Some(
+                ResolvedBinding::Var(_)
+                    | ResolvedBinding::MatchBind { .. }
+                    | ResolvedBinding::Array(_)
+            )
+        ) {
             return Ok(ResolvedVariantCall::RecordMethod {
                 receiver: parse::Expr::Field {
                     base: Box::new(parse::Expr::Name(mod_name.clone(), *mod_at)),
@@ -182,67 +470,71 @@ pub(crate) fn resolve_variant_call(
             at: *mod_at,
         });
     }
-    if let Some(exports) = env.modules.get(enum_name) {
-        exports.check_access(variant, variant_at)?;
-        if let Some(&gen_id) = exports.generic_funcs.get(variant) {
-            return Ok(ResolvedVariantCall::ModuleGenericFunc {
-                module: enum_name.to_owned(),
-                func_name: variant.to_owned(),
-                gen_id,
-            });
+    match env.resolve(enum_name) {
+        Some(ResolvedBinding::Module(mod_id)) => {
+            let exports = env.tables.modules.get(mod_id);
+            exports.check_access(variant, variant_at)?;
+            match exports.symbols.get(variant).copied() {
+                Some(Symbol::GenericFunc(gen_id)) => Ok(ResolvedVariantCall::ModuleGenericFunc {
+                    module: enum_name.to_owned(),
+                    func_name: variant.to_owned(),
+                    gen_id,
+                }),
+                Some(Symbol::Func(func_id)) => Ok(ResolvedVariantCall::ModuleFunc {
+                    module: enum_name.to_owned(),
+                    func_name: variant.to_owned(),
+                    func_id,
+                }),
+                Some(
+                    Symbol::Var(_)
+                    | Symbol::Record(_)
+                    | Symbol::GenericRecord(_)
+                    | Symbol::Enum(_)
+                    | Symbol::Space(_)
+                    | Symbol::Array(_)
+                    | Symbol::Module(_),
+                ) => Err(Refusal::NotAFunction {
+                    name: format!("{enum_name}.{variant}"),
+                    at: variant_at,
+                }),
+                None => Err(exports.unknown_member(variant, variant_at)),
+            }
         }
-        if let Some(sig) = exports.funcs.get(variant) {
-            return Ok(ResolvedVariantCall::ModuleFunc {
-                module: enum_name.to_owned(),
-                func_name: variant.to_owned(),
-                sig: sig.clone(),
-            });
-        }
-        if exports.vars.contains_key(variant)
-            || exports.records.contains_key(variant)
-            || exports.generic_records.contains_key(variant)
-            || exports.enums.contains_key(variant)
-            || exports.spaces.contains_key(variant)
-            || exports.arrays.contains_key(variant)
-        {
-            return Err(Refusal::NotAFunction {
-                name: format!("{enum_name}.{variant}"),
-                at: variant_at,
-            });
-        }
-        return Err(exports.unknown_member(variant, variant_at));
-    }
-    if let Some(&enum_id) = env.enums.get(enum_name) {
-        return Ok(ResolvedVariantCall::EnumVariant(enum_id));
-    }
-    if matches!(env.lookup_var_ty(enum_name), Some(ValueType::Record(_))) {
-        return Ok(ResolvedVariantCall::RecordMethod {
+        Some(ResolvedBinding::Enum(enum_id)) => Ok(ResolvedVariantCall::EnumVariant(enum_id)),
+        Some(ResolvedBinding::Var(VarInfo {
+            ty: ValueType::Record(_),
+            ..
+        }))
+        | Some(ResolvedBinding::MatchBind {
+            ty: ValueType::Record(_),
+            ..
+        }) => Ok(ResolvedVariantCall::RecordMethod {
             receiver: parse::Expr::Name(enum_name.to_owned(), enum_at),
-        });
-    }
-    if env.arrays.contains_key(enum_name) && matches!(variant, "push" | "pop" | "clear") {
-        return Err(Refusal::ArrayMethodAsValue {
-            method: variant.to_owned(),
-            at: variant_at,
-        });
-    }
-    if env.lookup_var_ty(enum_name).is_some()
-        || env.arrays.contains_key(enum_name)
-        || env.records.contains_key(enum_name)
-        || env.generic_records.contains_key(enum_name)
-        || env.spaces.contains_key(enum_name)
-        || env.funcs.contains_key(enum_name)
-        || env.generic_funcs.contains_key(enum_name)
-    {
-        return Err(Refusal::NotAnEnum {
+        }),
+        Some(ResolvedBinding::Array(_)) if matches!(variant, "push" | "pop" | "clear") => {
+            Err(Refusal::ArrayMethodAsValue {
+                method: variant.to_owned(),
+                at: variant_at,
+            })
+        }
+        Some(
+            ResolvedBinding::Var(_)
+            | ResolvedBinding::MatchBind { .. }
+            | ResolvedBinding::Array(_)
+            | ResolvedBinding::Record(_)
+            | ResolvedBinding::GenericRecord(_)
+            | ResolvedBinding::Space(_)
+            | ResolvedBinding::Func(_)
+            | ResolvedBinding::GenericFunc(_),
+        ) => Err(Refusal::NotAnEnum {
             name: enum_name.to_owned(),
             at: enum_at,
-        });
+        }),
+        None => Err(Refusal::UnknownName {
+            name: enum_name.to_owned(),
+            at: enum_at,
+        }),
     }
-    Err(Refusal::UnknownName {
-        name: enum_name.to_owned(),
-        at: enum_at,
-    })
 }
 
 #[derive(Copy, Clone)]
@@ -265,40 +557,37 @@ pub(crate) fn resolve_name(
     at: Position,
     env: &ExprEnv<'_>,
 ) -> Result<ResolvedName, Refusal> {
-    if let Some(info) = env.vars.get(name).copied() {
-        Ok(ResolvedName::Var(info))
-    } else if let Some(&(id, ty)) = env.match_binds.and_then(|b| b.get(name)) {
-        Ok(ResolvedName::MatchBind { id, ty })
-    } else if env.arrays.contains_key(name) {
-        Err(Refusal::ArrayWhereScalar {
+    match env.resolve(name) {
+        Some(ResolvedBinding::Var(info)) => Ok(ResolvedName::Var(info)),
+        Some(ResolvedBinding::MatchBind { id, ty }) => Ok(ResolvedName::MatchBind { id, ty }),
+        Some(ResolvedBinding::Array(_)) => Err(Refusal::ArrayWhereScalar {
             name: name.to_owned(),
             at,
-        })
-    } else if env.enums.contains_key(name) {
-        Err(Refusal::EnumAsValue {
+        }),
+        Some(ResolvedBinding::Enum(_)) => Err(Refusal::EnumAsValue {
             name: name.to_owned(),
             at,
-        })
-    } else if env.records.contains_key(name) || env.generic_records.contains_key(name) {
-        Err(Refusal::RecordAsValue {
+        }),
+        Some(ResolvedBinding::Record(_) | ResolvedBinding::GenericRecord(_)) => {
+            Err(Refusal::RecordAsValue {
+                name: name.to_owned(),
+                at,
+            })
+        }
+        Some(ResolvedBinding::Space(_)) => Err(Refusal::SpaceAsValue {
             name: name.to_owned(),
             at,
-        })
-    } else if env.spaces.contains_key(name) {
-        Err(Refusal::SpaceAsValue {
+        }),
+        Some(ResolvedBinding::Module(_)) => Err(Refusal::ModuleAsValue {
             name: name.to_owned(),
             at,
-        })
-    } else if env.modules.contains_key(name) {
-        Err(Refusal::ModuleAsValue {
-            name: name.to_owned(),
-            at,
-        })
-    } else {
-        Err(Refusal::UnknownName {
-            name: name.to_owned(),
-            at,
-        })
+        }),
+        Some(ResolvedBinding::Func(_) | ResolvedBinding::GenericFunc(_)) | None => {
+            Err(Refusal::UnknownName {
+                name: name.to_owned(),
+                at,
+            })
+        }
     }
 }
 
@@ -337,72 +626,66 @@ pub(crate) fn resolve_field(
     env: &mut ExprEnv<'_>,
 ) -> Result<ResolvedField, Refusal> {
     if let parse::Expr::Name(name, base_at) = base {
-        if let Some(exports) = env.modules.get(name) {
-            exports.check_access(member, member_at)?;
-            if let Some(&info) = exports.vars.get(member) {
-                return Ok(ResolvedField::ModuleConst(info));
+        return match env.resolve(name) {
+            Some(ResolvedBinding::Module(mod_id)) => {
+                let exports = env.tables.modules.get(mod_id);
+                exports.check_access(member, member_at)?;
+                match exports.symbols.get(member).copied() {
+                    Some(Symbol::Var(info)) => Ok(ResolvedField::ModuleConst(info)),
+                    Some(Symbol::Enum(_)) => Err(Refusal::EnumAsValue {
+                        name: format!("{name}.{member}"),
+                        at: member_at,
+                    }),
+                    Some(Symbol::Record(_) | Symbol::GenericRecord(_)) => {
+                        Err(Refusal::RecordAsValue {
+                            name: format!("{name}.{member}"),
+                            at: member_at,
+                        })
+                    }
+                    Some(Symbol::Space(_)) => Err(Refusal::SpaceAsValue {
+                        name: format!("{name}.{member}"),
+                        at: member_at,
+                    }),
+                    Some(Symbol::Func(_) | Symbol::GenericFunc(_)) => {
+                        Err(Refusal::FunctionAsValue {
+                            name: format!("{name}.{member}"),
+                            at: member_at,
+                        })
+                    }
+                    Some(Symbol::Array(_)) => Err(Refusal::ArrayWhereScalar {
+                        name: format!("{name}.{member}"),
+                        at: member_at,
+                    }),
+                    Some(Symbol::Module(_)) | None => Err(exports.unknown_member(member, member_at)),
+                }
             }
-            if exports.enums.contains_key(member) {
-                return Err(Refusal::EnumAsValue {
-                    name: format!("{name}.{member}"),
-                    at: member_at,
-                });
+            Some(ResolvedBinding::Enum(enum_id)) => {
+                let tag = env.lookup_variant(enum_id, member, member_at)?;
+                Ok(ResolvedField::EnumVariant { enum_id, tag })
             }
-            if exports.records.contains_key(member) || exports.generic_records.contains_key(member)
-            {
-                return Err(Refusal::RecordAsValue {
-                    name: format!("{name}.{member}"),
-                    at: member_at,
-                });
+            Some(ResolvedBinding::Record(_) | ResolvedBinding::GenericRecord(_)) => {
+                Err(Refusal::RecordAsValue {
+                    name: name.clone(),
+                    at: *base_at,
+                })
             }
-            if exports.spaces.contains_key(member) {
-                return Err(Refusal::SpaceAsValue {
-                    name: format!("{name}.{member}"),
-                    at: member_at,
-                });
-            }
-            if exports.funcs.contains_key(member) || exports.generic_funcs.contains_key(member) {
-                return Err(Refusal::FunctionAsValue {
-                    name: format!("{name}.{member}"),
-                    at: member_at,
-                });
-            }
-            if exports.arrays.contains_key(member) {
-                return Err(Refusal::ArrayWhereScalar {
-                    name: format!("{name}.{member}"),
-                    at: member_at,
-                });
-            }
-            return Err(exports.unknown_member(member, member_at));
-        }
-        if let Some(&enum_id) = env.enums.get(name) {
-            let tag = env.lookup_variant(enum_id, member, member_at)?;
-            return Ok(ResolvedField::EnumVariant { enum_id, tag });
-        }
-        if env.records.contains_key(name) || env.generic_records.contains_key(name) {
-            return Err(Refusal::RecordAsValue {
+            Some(ResolvedBinding::Space(_)) => Err(Refusal::SpaceAsValue {
                 name: name.clone(),
                 at: *base_at,
-            });
-        }
-        if env.spaces.contains_key(name) {
-            return Err(Refusal::SpaceAsValue {
-                name: name.clone(),
-                at: *base_at,
-            });
-        }
-        if let Some(info) = env.arrays.get(name).copied() {
-            if member == "length" {
-                return Ok(ResolvedField::ArrayLen(info.reference));
+            }),
+            Some(ResolvedBinding::Array(info)) => {
+                if member == "length" {
+                    Ok(ResolvedField::ArrayLen(info.reference))
+                } else {
+                    Err(Refusal::UnknownMember {
+                        base: name.clone(),
+                        member: member.to_owned(),
+                        at: member_at,
+                    })
+                }
             }
-            return Err(Refusal::UnknownMember {
-                base: name.clone(),
-                member: member.to_owned(),
-                at: member_at,
-            });
-        }
-        if let Some(ty) = env.lookup_var_ty(name) {
-            return match ty {
+            Some(ResolvedBinding::Var(VarInfo { ty, .. }))
+            | Some(ResolvedBinding::MatchBind { ty, .. }) => match ty {
                 ValueType::Record(record_id) => {
                     resolve_record_member(record_id, member, member_at, env)
                 }
@@ -431,18 +714,21 @@ pub(crate) fn resolve_field(
                         })
                     }
                 }
-            };
-        }
-        if member == "length" {
-            return Err(Refusal::ExpectedArray {
-                name: name.clone(),
-                at: *base_at,
-            });
-        }
-        return Err(Refusal::UnknownName {
-            name: name.clone(),
-            at: *base_at,
-        });
+            },
+            Some(ResolvedBinding::Func(_) | ResolvedBinding::GenericFunc(_)) | None => {
+                if member == "length" {
+                    Err(Refusal::ExpectedArray {
+                        name: name.clone(),
+                        at: *base_at,
+                    })
+                } else {
+                    Err(Refusal::UnknownName {
+                        name: name.clone(),
+                        at: *base_at,
+                    })
+                }
+            }
+        };
     }
 
     if let parse::Expr::Field {
@@ -453,29 +739,37 @@ pub(crate) fn resolve_field(
     } = base
     {
         if let parse::Expr::Name(mod_name, _) = inner_base.as_ref() {
-            if let Some(exports) = env.modules.get(mod_name) {
+            if let Some(exports) = env.module_exports(mod_name) {
                 exports.check_access(enum_name, *enum_at)?;
-                if let Some(&enum_id) = exports.enums.get(enum_name) {
-                    let tag = env.lookup_variant(enum_id, member, member_at)?;
-                    return Ok(ResolvedField::EnumVariant { enum_id, tag });
-                }
-                if let Some(&info) = exports.arrays.get(enum_name) {
-                    if member == "length" {
-                        return Ok(ResolvedField::ArrayLen(info.reference));
+                match exports.symbols.get(enum_name).copied() {
+                    Some(Symbol::Enum(enum_id)) => {
+                        let tag = env.lookup_variant(enum_id, member, member_at)?;
+                        return Ok(ResolvedField::EnumVariant { enum_id, tag });
                     }
-                    return Err(Refusal::UnknownMember {
-                        base: format!("{mod_name}.{enum_name}"),
-                        member: member.to_owned(),
-                        at: member_at,
-                    });
-                }
-                if exports.records.contains_key(enum_name)
-                    || exports.generic_records.contains_key(enum_name)
-                {
-                    return Err(Refusal::RecordAsValue {
-                        name: format!("{mod_name}.{enum_name}"),
-                        at: *enum_at,
-                    });
+                    Some(Symbol::Array(info)) => {
+                        if member == "length" {
+                            return Ok(ResolvedField::ArrayLen(info.reference));
+                        }
+                        return Err(Refusal::UnknownMember {
+                            base: format!("{mod_name}.{enum_name}"),
+                            member: member.to_owned(),
+                            at: member_at,
+                        });
+                    }
+                    Some(Symbol::Record(_) | Symbol::GenericRecord(_)) => {
+                        return Err(Refusal::RecordAsValue {
+                            name: format!("{mod_name}.{enum_name}"),
+                            at: *enum_at,
+                        });
+                    }
+                    Some(
+                        Symbol::Var(_)
+                        | Symbol::Func(_)
+                        | Symbol::GenericFunc(_)
+                        | Symbol::Space(_)
+                        | Symbol::Module(_),
+                    )
+                    | None => {}
                 }
             }
         }
