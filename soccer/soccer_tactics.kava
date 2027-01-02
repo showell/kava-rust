@@ -1,0 +1,312 @@
+// Emergent basketball-style pick-and-exchange coordinator (Scene 1 tactics).
+//   - Attackers look for the nearest box teammate not already in a pick action.
+//   - The pair exchanges positions: the Cutter curls through the open lane while
+//     the Picker steps directly into the defender's chase lane to screen him,
+//     then rolls off to complete the swap.
+//   - Screened defenders hesitate briefly, fight around the picker, or switch
+//     marking assignments with a nearby defender when two marked attackers cross.
+
+import soccer_stage { Ground, unit2 };
+import soccer_types { Side, Who, PickRole, PlayerPlan };
+import soccer_body { Mover };
+import soccer_cast {
+  CAST_SIZE, CAST, GOAL_MIDDLE, slot, side_of, start_of, is_pick_attacker,
+  initial_mark_of, is_man_marker
+};
+
+const _PICK_SCREEN_HOLD: f64 = 1.45;
+const _PICK_MAX_DUR: f64 = 3.20;
+
+function _initial_pick_cd(w: Who): f64 {
+  return match (w) {
+    Who.Scorer => 0.55,
+    Who.Decoy => 1.05,
+    Who.FarRunner => 2.80,
+    Who.EdgeHome => 3.40,
+    Who.Taker
+    | Who.Screener
+    | Who.Marker
+    | Who.DecoyMarker
+    | Who.PostMan
+    | Who.ZonalA
+    | Who.ZonalB
+    | Who.EdgeAway
+    | Who.Keeper => 99.0,
+  };
+}
+
+function init_plans(plans: PlayerPlan[]): void {
+  for (const i of range(0, CAST_SIZE)) {
+    const w = CAST[i];
+    const home = start_of(w);
+    plans.push(PlayerPlan {
+      home: home,
+      pick_role: PickRole.Idle,
+      partner: w,
+      dest: home,
+      screen_pt: home,
+      phase_t: _initial_pick_cd(w),
+      marks: initial_mark_of(w),
+      hesitate: 0.0,
+      switch_cd: 0.0,
+    });
+  }
+}
+
+// Finds the defender currently guarding `attacker` (or nearest CPP defender to `fallback`).
+function _defender_for(
+  plans: readonly PlayerPlan[],
+  track: readonly Mover[],
+  base: i64,
+  attacker: Who,
+  fallback: Point2<Ground>
+): Point2<Ground> {
+  for (const i of range(0, CAST_SIZE)) {
+    const w = CAST[i];
+    if (is_man_marker(w) and plans[i].marks == attacker) {
+      return track[base + i].pos;
+    }
+  }
+  let best_d: f64 = 999.0;
+  let best_p: Point2<Ground> = fallback;
+  for (const i of range(0, CAST_SIZE)) {
+    const w = CAST[i];
+    if (side_of(w) == Side.Cpp and w != Who.Keeper) {
+      const p = track[base + i].pos;
+      const d = (p - fallback).length;
+      if (d < best_d) {
+        best_d = d;
+        best_p = p;
+      }
+    }
+  }
+  return best_p;
+}
+
+// Computes the screen spot between the Cutter's defender and the exchange lane
+// so the Picker physically obstructs the defender while letting the Cutter pass freely.
+function _compute_screen_point(
+  cutter_pos: Point2<Ground>,
+  picker_pos: Point2<Ground>,
+  def_pos: Point2<Ground>
+): Point2<Ground> {
+  const mid = cutter_pos + (picker_pos - cutter_pos) * 0.45;
+  const to_def = def_pos - mid;
+  const d = to_def.length;
+  const toward_def = d > 0.05 ? unit2(to_def) : unit2(GOAL_MIDDLE - mid);
+  const shift = min(d * 0.55, 0.95);
+  const raw = mid + toward_def * shift;
+  return Point2<Ground> { x: raw.x, z: max(3.6, raw.z) };
+}
+
+// Advances pick-exchange timers, initiates new nearest-available-partner picks,
+// completes position swaps, and triggers defender hesitation / defensive switches.
+// Returns the number of newly completed exchanges on this step (0 or 1+).
+function update_plans(
+  plans: PlayerPlan[],
+  track: readonly Mover[],
+  step: i64,
+  dt: f64
+): i64 {
+  const base = step * CAST_SIZE;
+  let completed: i64 = 0;
+
+  // 1. Tick timers and check for completed pick exchanges.
+  for (const i of range(0, CAST_SIZE)) {
+    const pl = plans[i];
+    const next_hes = max(0.0, pl.hesitate - dt);
+    const next_scd = max(0.0, pl.switch_cd - dt);
+    match (pl.pick_role) {
+      PickRole.Idle => {
+        plans[i] = PlayerPlan {
+          ...pl,
+          phase_t: max(0.0, pl.phase_t - dt),
+          hesitate: next_hes,
+          switch_cd: next_scd,
+        };
+      }
+      PickRole.Cutter | PickRole.Picker => {
+        plans[i] = PlayerPlan {
+          ...pl,
+          phase_t: pl.phase_t + dt,
+          hesitate: next_hes,
+          switch_cd: next_scd,
+        };
+      }
+    }
+  }
+
+  for (const i of range(0, CAST_SIZE)) {
+    const pl = plans[i];
+    if (pl.pick_role == PickRole.Cutter) {
+      const pi = slot(pl.partner);
+      const ppl = plans[pi];
+      const d_a = (track[base + i].pos - pl.dest).length;
+      const d_b = (track[base + pi].pos - ppl.dest).length;
+      const both_arrived = pl.phase_t > 1.40 and d_a < 1.15 and d_b < 1.15;
+      if (both_arrived) {
+        // Real exchange complete: both teammates adopt their swapped home spots!
+        // Slightly different recovery tempos encourage fresh nearest-partner pairings
+        // on the next wave instead of only repeating the same pair.
+        const next_cd_i = pl.partner == Who.FarRunner ? 1.85 : 1.15;
+        const next_cd_p = pl.partner == Who.FarRunner ? 1.30 : 1.75;
+        plans[i] = PlayerPlan {
+          ...pl,
+          home: pl.dest,
+          pick_role: PickRole.Idle,
+          partner: CAST[i],
+          phase_t: next_cd_i,
+        };
+        plans[pi] = PlayerPlan {
+          ...ppl,
+          home: ppl.dest,
+          pick_role: PickRole.Idle,
+          partner: CAST[pi],
+          phase_t: next_cd_p,
+        };
+        completed = completed + 1;
+      } else if (pl.phase_t >= _PICK_MAX_DUR) {
+        // Deadlock safety abort: reset cleanly to Idle without counting as a completed swap.
+        plans[i] = PlayerPlan {
+          ...pl,
+          pick_role: PickRole.Idle,
+          partner: CAST[i],
+          phase_t: 1.40,
+        };
+        plans[pi] = PlayerPlan {
+          ...ppl,
+          pick_role: PickRole.Idle,
+          partner: CAST[pi],
+          phase_t: 1.60,
+        };
+      }
+    }
+  }
+
+  // 2. Initiate a new pick: any ready Idle box attacker picks the nearest Idle teammate.
+  let best_j: i64 = -1;
+  let best_dist: f64 = 999.0;
+  for (const i of range(0, CAST_SIZE)) {
+    const wi = CAST[i];
+    const pl = plans[i];
+    if (is_pick_attacker(wi) and pl.pick_role == PickRole.Idle and pl.phase_t <= 0.0) {
+      best_j = -1;
+      best_dist = 999.0;
+      const pos_i = track[base + i].pos;
+      for (const j of range(0, CAST_SIZE)) {
+        const wj = CAST[j];
+        if (j != i and is_pick_attacker(wj) and plans[j].pick_role == PickRole.Idle) {
+          const d = (track[base + j].pos - pos_i).length;
+          if (d < best_dist) {
+            best_dist = d;
+            best_j = j;
+          }
+        }
+      }
+      if (best_j >= 0) {
+        const wj = CAST[best_j];
+        const pos_j = track[base + best_j].pos;
+        const home_i = pl.home;
+        const home_j = plans[best_j].home;
+        const def_p = _defender_for(plans, track, base, wi, pos_i);
+        const scr = _compute_screen_point(pos_i, pos_j, def_p);
+        plans[i] = PlayerPlan {
+          ...pl,
+          pick_role: PickRole.Cutter,
+          partner: wj,
+          dest: home_j,
+          screen_pt: scr,
+          phase_t: 0.0,
+        };
+        plans[best_j] = PlayerPlan {
+          ...plans[best_j],
+          pick_role: PickRole.Picker,
+          partner: wi,
+          dest: home_i,
+          screen_pt: scr,
+          phase_t: 0.0,
+        };
+      }
+    }
+  }
+
+  // 3. Defensive screen detection: if a Picker stands directly in a marker's chase
+  //    lane, the marker hesitates briefly; if two marked attackers cross closely,
+  //    their defenders can switch assignments to stay goal-side!
+  for (const i of range(0, CAST_SIZE)) {
+    const wi = CAST[i];
+    if (is_man_marker(wi) and plans[i].hesitate <= 0.0) {
+      const man = plans[i].marks;
+      const man_plan = plans[slot(man)];
+      if (man_plan.pick_role == PickRole.Cutter and man_plan.phase_t > 0.30 and man_plan.phase_t < 2.10) {
+        const picker_w = man_plan.partner;
+        const picker_pos = track[base + slot(picker_w)].pos;
+        const def_pos = track[base + i].pos;
+        const man_pos = track[base + slot(man)].pos;
+        const d_pick = (picker_pos - def_pos).length;
+        if (d_pick < 1.85) {
+          // Defender ran into the pick -> brief disorientation hesitation
+          plans[i] = PlayerPlan { ...plans[i], hesitate: 0.36 };
+
+          // Check if the Picker also has a man-marker with a strict proximity advantage
+          // to take over the Cutter -> one-shot defensive switch (switch_cd prevents ping-pong!).
+          if (plans[i].switch_cd <= 0.0) {
+            for (const j of range(0, CAST_SIZE)) {
+              const wj = CAST[j];
+              if (j != i and is_man_marker(wj) and plans[j].marks == picker_w and plans[j].switch_cd <= 0.0) {
+                const d2_pos = track[base + j].pos;
+                const d_cross = (man_pos - picker_pos).length;
+                if (d_cross < 3.2 and (d2_pos - man_pos).length < (def_pos - man_pos).length) {
+                  plans[i] = PlayerPlan { ...plans[i], marks: picker_w, hesitate: 0.32, switch_cd: 2.20 };
+                  plans[j] = PlayerPlan { ...plans[j], marks: man, hesitate: 0.32, switch_cd: 2.20 };
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return completed;
+}
+
+// Steering target for an active Cutter or Picker during a position exchange.
+function pick_move_target(
+  pl: PlayerPlan,
+  my_pos: Point2<Ground>,
+  partner_pos: Point2<Ground>
+): Point2<Ground> {
+  match (pl.pick_role) {
+    PickRole.Idle => {
+      return pl.home;
+    }
+    PickRole.Picker => {
+      // Step into the defender-blocking screen spot first, hold until Cutter rubs past,
+      // then roll cleanly to Cutter's old home spot (`pl.dest`).
+      const lane = unit2(pl.screen_pt - pl.dest);
+      const crossed_screen = pl.phase_t > 0.75 and dot(partner_pos - pl.screen_pt, lane) > 0.35;
+      const partner_passed = pl.phase_t >= _PICK_SCREEN_HOLD or crossed_screen;
+      return partner_passed ? pl.dest : pl.screen_pt;
+    }
+    PickRole.Cutter => {
+      // Arc slightly around the open (pitch-outward) side of the screen, then drive cleanly to dest.
+      // Derived from the fixed chord `dest - screen_pt` so `open_dir` never flips 180 deg mid-cut.
+      if (pl.phase_t < 0.85) {
+        const chord = unit2(pl.dest - pl.screen_pt);
+        const perp = Vec2<Ground> { x: -chord.z, z: chord.x };
+        const open_dir = if (abs(perp.z) > 0.08) {
+          perp.z > 0.0 ? perp : -perp
+        } else {
+          perp.x >= 0.0 ? perp : -perp
+        };
+        return pl.screen_pt + open_dir * 1.15;
+      }
+      return pl.dest;
+    }
+  }
+}
+
+function is_in_pick(plans: readonly PlayerPlan[], w: Who): bool {
+  return plans[slot(w)].pick_role != PickRole.Idle;
+}

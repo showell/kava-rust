@@ -164,24 +164,63 @@ function job_of(w: Who): Job {
 // keep a smart loose cushion (~1.1..1.5 m goal-side) rather than hugging too tight.
 function start_of(w: Who): Point2<Ground> {
   return match (w) {
-    Who.Taker => Point2<Ground> { x: 25.8, z: 2.5 },
+    Who.Taker => Point2<Ground> { x: 22.8, z: 3.1 },
     Who.Scorer => Point2<Ground> { x: -2.2, z: 11.4 },
-    Who.Decoy => Point2<Ground> { x: 6.0, z: 9.2 },
-    Who.FarRunner => Point2<Ground> { x: -7.6, z: 8.6 },
+    Who.Decoy => Point2<Ground> { x: 5.8, z: 9.0 },
+    Who.FarRunner => Point2<Ground> { x: -7.2, z: 8.6 },
     Who.Screener => Point2<Ground> { x: -0.20, z: 2.20 },
-    Who.EdgeHome => Point2<Ground> { x: 1.8, z: 16.4 },
-    Who.Marker => Point2<Ground> { x: -1.9, z: 10.2 },
-    Who.DecoyMarker => Point2<Ground> { x: 5.3, z: 8.1 },
+    Who.EdgeHome => Point2<Ground> { x: 1.8, z: 16.0 },
+    Who.Marker => Point2<Ground> { x: -1.8, z: 10.1 },
+    Who.DecoyMarker => Point2<Ground> { x: 5.1, z: 7.8 },
     Who.PostMan => Point2<Ground> { x: 3.55, z: 0.65 },
     Who.ZonalA => Point2<Ground> { x: 3.1, z: 5.4 },
     Who.ZonalB => Point2<Ground> { x: -2.4, z: 5.5 },
-    Who.EdgeAway => Point2<Ground> { x: 1.4, z: 15.0 },
+    Who.EdgeAway => Point2<Ground> { x: 1.4, z: 14.5 },
     Who.Keeper => Point2<Ground> { x: 0.0, z: 1.35 },
   };
 }
 
-// True for the 5 legitimate close-contact opponent pairs allowed inside 2.0 m
-// and allowed to shove/mark (BEHAVIOR.md Checks #9 & #10).
+// Attackers in the box who form emergent pick-and-exchange partnerships.
+function is_pick_attacker(w: Who): bool {
+  return match (w) {
+    Who.Scorer | Who.Decoy | Who.FarRunner | Who.EdgeHome => true,
+    Who.Taker
+    | Who.Screener
+    | Who.Marker
+    | Who.DecoyMarker
+    | Who.PostMan
+    | Who.ZonalA
+    | Who.ZonalB
+    | Who.EdgeAway
+    | Who.Keeper => false,
+  };
+}
+
+// Initial man-to-man marking assignment (can switch dynamically after a pick!).
+function initial_mark_of(w: Who): Who {
+  return match (w) {
+    Who.Marker => Who.Scorer,
+    Who.DecoyMarker => Who.Decoy,
+    Who.EdgeAway => Who.EdgeHome,
+    Who.Taker
+    | Who.Scorer
+    | Who.Decoy
+    | Who.FarRunner
+    | Who.Screener
+    | Who.EdgeHome
+    | Who.PostMan
+    | Who.ZonalA
+    | Who.ZonalB
+    | Who.Keeper => w,
+  };
+}
+
+function is_man_marker(w: Who): bool {
+  return w == Who.Marker or w == Who.DecoyMarker or w == Who.EdgeAway;
+}
+
+// True for fixed close-contact matchups allowed inside 2.0 m even while idle
+// (BEHAVIOR.md Check #9; dynamic marks and active picks are also allowed in soccer_jostle).
 function is_contact_pair(a: Who, b: Who): bool {
   return (a == Who.Scorer and b == Who.Marker)
     or (a == Who.Marker and b == Who.Scorer)

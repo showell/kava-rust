@@ -1,5 +1,5 @@
 // Headless Node.js verifier for Soccer Scene 1 (`soccer_scene1.wasm`).
-// Verifies static pitch/goal retention, all 180 rendered frames (360 sim steps @ 60 Hz),
+// Verifies static pitch/goal retention, all 241 rendered frames (480 sim steps @ 60 Hz),
 // Float32 finiteness, smooth Goal Camera motion, and Kava's BEHAVIOR.md contract suite.
 
 import fs from "node:fs";
@@ -55,7 +55,7 @@ const state = createK3D1State();
 const boot = parseK3D1Stream(bootOut, state);
 assert(boot.frames.length === 1, `boot emitted ${boot.frames.length} frames, expected 1`);
 const totalFrames = inst.totalFrames();
-assert(totalFrames === 181, `expected 181 total frames, got ${totalFrames}`);
+assert(totalFrames === 241, `expected 241 total frames, got ${totalFrames}`);
 
 const f0 = boot.frames[0];
 assert(f0.staticLayer !== null, "expected retained staticLayer from STATIC_BEGIN..STATIC_END");
@@ -70,9 +70,11 @@ const advMs = advRes.execMs;
 assert(inst.frameCount() === totalFrames, "advanceTo did not reach totalFrames");
 assert(Number(inst.exports.is_done()) === 1, "is_done() should be 1 at end");
 
-// Run Kava's quantitative BEHAVIOR.md contract suite over all 360 sim steps
+// Run Kava's quantitative BEHAVIOR.md & pick-exchange contract suite over all 480 sim steps
 const shoveCount = Number(inst.exports.verify_contracts());
+const pickCount = Number(inst.exports.completed_picks());
 assert(shoveCount >= 3, `verify_contracts() returned shoveCount=${shoveCount}`);
+assert(pickCount >= 2, `completed_picks() returned pickCount=${pickCount}`);
 
 let maxDynTris = 0;
 let totalRenderMs = 0;
@@ -97,7 +99,7 @@ for (let i = 0; i < totalFrames; i++) {
   if (fr.creases) checkFiniteFloat32(fr.creases, `frame ${i} creases`);
 
   const cam = fr.cam;
-  assert(cam && cam.focal > 150 && cam.focal < 500, `frame ${i} camera focal out of bounds`);
+  assert(cam && cam.focal > 150 && cam.focal < 750, `frame ${i} camera focal out of bounds`);
   const yaw = Math.atan2(cam.target[0] - cam.eye[0], cam.target[2] - cam.eye[2]);
   if (prevYaw !== null) {
     let dy = yaw - prevYaw;
@@ -113,5 +115,5 @@ assert(maxYawStepDeg < 2.0, `Goal Camera yaw jumped ${maxYawStepDeg.toFixed(2)} 
 const avgMs = totalRenderMs / totalFrames;
 const wasmKb = Math.round(wasmBytes.byteLength / 1024);
 console.log(
-  `ok soccer_scene1.wasm (${wasmKb} KB): ${totalFrames} frames (360 sim steps @ 60Hz) verified, BEHAVIOR contracts PASS (shoves=${shoveCount}) | fast_adv=${advMs.toFixed(1)} ms, static=${staticTris} tris, max_dyn=${maxDynTris} tris, avg_render=${avgMs.toFixed(2)} ms, max_render=${maxRenderMs.toFixed(2)} ms, max_cam_yaw=${maxYawStepDeg.toFixed(3)} deg/f`
+  `ok soccer_scene1.wasm (${wasmKb} KB): ${totalFrames} frames (480 sim steps @ 60Hz) verified, BEHAVIOR contracts PASS (picks=${pickCount}, shoves=${shoveCount}) | fast_adv=${advMs.toFixed(1)} ms, static=${staticTris} tris, max_dyn=${maxDynTris} tris, avg_render=${avgMs.toFixed(2)} ms, max_render=${maxRenderMs.toFixed(2)} ms, max_cam_yaw=${maxYawStepDeg.toFixed(3)} deg/f`
 );

@@ -83,6 +83,28 @@ enum Job {
   Keeps,
 }
 
+// Role inside an active basketball-style pick-and-exchange between two teammates.
+enum PickRole {
+  Idle,
+  Cutter,
+  Picker,
+}
+
+// Per-player tactical state updated each sim step (flat SoA in PlayerPlan[]).
+// `home` updates when two teammates complete a position exchange; `marks` updates
+// if two defenders switch assignments after a screen.
+record PlayerPlan {
+  home: Point2<Ground>,
+  pick_role: PickRole,
+  partner: Who,
+  dest: Point2<Ground>,
+  screen_pt: Point2<Ground>,
+  phase_t: f64,
+  marks: Who,
+  hesitate: f64,
+  switch_cd: f64,
+}
+
 // Smooth broadcast camera state with operator rate/acceleration limits.
 record CameraState {
   eye: Point3<Pitch>,
