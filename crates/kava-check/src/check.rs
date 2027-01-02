@@ -51,6 +51,10 @@ impl DiagSink {
         self.module_context = module;
     }
 
+    pub(crate) fn swap_module(&mut self, module: Option<String>) -> Option<String> {
+        std::mem::replace(&mut self.module_context, module)
+    }
+
     pub(crate) fn push(&mut self, err: Refusal) {
         if self.is_full() {
             return;
@@ -79,7 +83,13 @@ impl DiagSink {
     ) {
         for err in &mut self.errors[start..] {
             let taken = std::mem::replace(err, Refusal::EmptyProgram);
-            *err = crate::generics::remap_inst_error(taken, def_module, caller_module, inst_at);
+            let remapped =
+                crate::generics::remap_inst_error(taken, def_module, caller_module, inst_at);
+            *err = match (&self.module_context, remapped) {
+                (_, e @ Refusal::InModule { .. }) => e,
+                (Some(m), other) => Refusal::in_module(m, other.text()),
+                (None, other) => other,
+            };
         }
     }
 

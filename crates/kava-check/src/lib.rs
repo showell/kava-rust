@@ -810,4 +810,68 @@ print_line(bad_main);
         assert!(matches!(mod_errs[0], Refusal::InModule { .. }));
         assert!(matches!(mod_errs[1], Refusal::TypeMismatch { .. }));
     }
+
+    #[test]
+    fn attributes_cross_module_generic_body_and_dim_errors_accurately() {
+        let mod_a_body_err = b"\
+function bad<space S>(x: i64): f64 {
+  return x;
+}
+";
+        let mod_b_calls_a = b"\
+import a;
+space World(x, y, z);
+function go(): f64 {
+  return a.bad<World>(1);
+}
+";
+        let main_src = b"import b;\nprint_line(b.go());\n";
+        let prog = parse::run(&kava_lex::run(main_src).unwrap()).unwrap();
+        let errs = run_with_loader_collecting(
+            &prog,
+            &mut |name| match name {
+                "a" => ModuleLoad::Loaded(mod_a_body_err.to_vec()),
+                "b" => ModuleLoad::Loaded(mod_b_calls_a.to_vec()),
+                _ => ModuleLoad::NotFound,
+            },
+            DEFAULT_MAX_ERRORS,
+        )
+        .unwrap_err();
+        assert_eq!(errs.len(), 1, "got: {errs:?}");
+        assert!(
+            errs[0].text().starts_with("kava: refused: in module `a`:"),
+            "expected error attributed to module `a`, got: {}",
+            errs[0].text()
+        );
+
+        let mod_a_dim_err = b"\
+function need3d<space S>(): Point3<S> {
+  return Point3<S> { x: 0.0, y: 0.0, z: 0.0 };
+}
+";
+        let mod_b_passes_2d = b"\
+import a;
+space Plan(x, y);
+function go(): f64 {
+  const p: Point3<Plan> = a.need3d<Plan>();
+  return p.x;
+}
+";
+        let errs_dim = run_with_loader_collecting(
+            &prog,
+            &mut |name| match name {
+                "a" => ModuleLoad::Loaded(mod_a_dim_err.to_vec()),
+                "b" => ModuleLoad::Loaded(mod_b_passes_2d.to_vec()),
+                _ => ModuleLoad::NotFound,
+            },
+            DEFAULT_MAX_ERRORS,
+        )
+        .unwrap_err();
+        assert!(
+            errs_dim[0].text().starts_with("kava: refused: in module `b`:")
+                && errs_dim[0].text().contains("line 4"),
+            "expected dim error at call site in module `b` line 4, got: {}",
+            errs_dim[0].text()
+        );
+    }
 }

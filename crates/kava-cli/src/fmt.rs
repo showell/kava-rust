@@ -371,6 +371,10 @@ pub fn format_source(source: &[u8]) -> Result<String, String> {
             continue;
         }
 
+        let inside_paren_or_bracket_before = matches!(
+            stack.last().map(|f| f.kind),
+            Some(DelimKind::Paren | DelimKind::Bracket)
+        );
         let leading_closers = toks.iter().take_while(|t| is_closer(t.role)).count();
         let line_indent = if leading_closers > 0 {
             let mut popped_indent = base;
@@ -384,7 +388,7 @@ pub fn format_source(source: &[u8]) -> Result<String, String> {
             popped_indent
         } else if toks[0].role == TokRole::OpenBrace {
             base
-        } else if cont || starts_continuation(toks[0].role) {
+        } else if cont || (!inside_paren_or_bracket_before && starts_continuation(toks[0].role)) {
             base + 1
         } else {
             base
@@ -401,18 +405,20 @@ pub fn format_source(source: &[u8]) -> Result<String, String> {
         }
         out_lines.push(rendered);
 
+        let mut cur_indent = line_indent;
         for tok in toks.iter().skip(leading_closers) {
             if let Some(kind) = opener_kind(tok.role) {
                 stack.push(IndentFrame {
                     kind,
-                    opener_indent: line_indent,
+                    opener_indent: cur_indent,
                     outer_base: base,
                     outer_cont: cont,
                 });
-                base = line_indent + 1;
+                base = cur_indent + 1;
                 cont = false;
             } else if is_closer(tok.role) {
                 if let Some(frame) = stack.pop() {
+                    cur_indent = frame.opener_indent;
                     base = frame.outer_base;
                     cont = frame.outer_cont;
                 }
@@ -542,6 +548,25 @@ function f(flag: bool): Vec3<World> {
     Vec3<World> { x: 1.0, y: 0.0, z: 0.0 }
     + ref_v;
   return sum;
+}
+";
+        assert_fmt_invariants(src, src);
+    }
+
+    #[test]
+    fn handles_midline_closer_followed_by_opener() {
+        let src = "\
+function add(
+  a: i64,
+  b: i64): i64 {
+  return a + b;
+}
+
+function f(a: bool, b: bool): void {
+  if (a
+    and b) {
+    print_line(1);
+  }
 }
 ";
         assert_fmt_invariants(src, src);

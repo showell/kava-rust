@@ -526,7 +526,7 @@ impl Collector {
         let mut scope = Scope {
             locals: BTreeSet::new(),
             space_params: BTreeSet::new(),
-            skip_bare: None,
+            skip_bare: Some(&owner.record_name),
             skip_method: Some(&method.name),
         };
         scope.locals.insert("self".to_owned());

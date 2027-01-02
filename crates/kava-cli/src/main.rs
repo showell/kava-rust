@@ -86,11 +86,12 @@ fn load_module_from(
     }
 }
 
-fn parse_and_check(
+fn check_for_cli(
     path: &str,
     extra_module_dir: Option<&Path>,
     max_errors: usize,
-) -> (kava_parse::Program, usize, kava_check::CheckedProgram) {
+    allow_library: bool,
+) -> (kava_parse::Program, usize) {
     let source = read_bytes(path);
     let total_lines = count_lines(&source);
     let tokens = kava_lex::run(&source).unwrap_or_else(|r| refuse(&r.text()));
@@ -99,13 +100,23 @@ fn parse_and_check(
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let checked = kava_check::run_with_loader_collecting(
+    match kava_check::run_with_loader_collecting(
         &program,
         &mut |name| load_module_from(base_dir, extra_module_dir, name),
         max_errors,
-    )
-    .unwrap_or_else(|rs| refuse_many(&rs));
-    (program, total_lines, checked)
+    ) {
+        Ok(_) => (program, total_lines),
+        Err(rs) => {
+            if allow_library
+                && rs.len() == 1
+                && matches!(rs[0], kava_check::Refusal::NothingRuns)
+            {
+                (program, total_lines)
+            } else {
+                refuse_many(&rs)
+            }
+        }
+    }
 }
 
 fn compile_checked(
@@ -113,7 +124,19 @@ fn compile_checked(
     extra_module_dir: Option<&Path>,
     max_errors: usize,
 ) -> kava_check::CheckedProgram {
-    parse_and_check(path, extra_module_dir, max_errors).2
+    let source = read_bytes(path);
+    let tokens = kava_lex::run(&source).unwrap_or_else(|r| refuse(&r.text()));
+    let program = kava_parse::run(&tokens).unwrap_or_else(|r| refuse(&r.text()));
+    let base_dir = Path::new(path)
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    kava_check::run_with_loader_collecting(
+        &program,
+        &mut |name| load_module_from(base_dir, extra_module_dir, name),
+        max_errors,
+    )
+    .unwrap_or_else(|rs| refuse_many(&rs))
 }
 
 fn write_output(path: &str, bytes: &[u8], executable: bool) {
@@ -169,7 +192,12 @@ fn run_fmt(args: &[String]) {
                 }
                 mode = FmtMode::Write;
             }
-            _ => paths.push(a.as_str()),
+            other => {
+                if other.starts_with("--") {
+                    usage();
+                }
+                paths.push(other);
+            }
         }
     }
     if paths.is_empty() || (mode == FmtMode::Stdout && paths.len() != 1) {
@@ -206,12 +234,30 @@ fn run_fmt(args: &[String]) {
             }
         }
         FmtMode::Write => {
+            let mut updates: Vec<(&str, String)> = Vec::new();
+            let mut failed = false;
+            let mut err = io::stderr().lock();
             for path in paths {
                 let source = read_bytes(path);
-                let formatted = fmt::format_source(&source).unwrap_or_else(|msg| refuse(&msg));
-                if formatted.as_bytes() != source.as_slice() {
-                    write_output(path, formatted.as_bytes(), false);
+                match fmt::format_source(&source) {
+                    Err(msg) => {
+                        let _ = writeln!(err, "kava-rust fmt: {path}:");
+                        let _ = err.write_all(msg.as_bytes());
+                        failed = true;
+                    }
+                    Ok(formatted) => {
+                        if formatted.as_bytes() != source.as_slice() {
+                            updates.push((path, formatted));
+                        }
+                    }
                 }
+            }
+            drop(err);
+            if failed {
+                process::exit(REFUSED_STATUS);
+            }
+            for (path, formatted) in updates {
+                write_output(path, formatted.as_bytes(), false);
             }
         }
     }
@@ -221,6 +267,15 @@ struct CompileOpts<'a> {
     extra_module_dir: Option<&'a Path>,
     max_errors: Option<usize>,
     lint: bool,
+}
+
+fn parse_positive_usize(s: &str) -> usize {
+    if let Ok(n) = s.parse::<usize>() {
+        if n > 0 {
+            return n;
+        }
+    }
+    usage()
 }
 
 fn parse_compile_flags<'a>(
@@ -243,10 +298,7 @@ fn parse_compile_flags<'a>(
                 if i + 1 >= args.len() {
                     usage();
                 }
-                let Ok(n) = args[i + 1].parse::<usize>() else {
-                    usage();
-                };
-                opts.max_errors = Some(n.max(1));
+                opts.max_errors = Some(parse_positive_usize(&args[i + 1]));
                 i += 2;
             }
             "--lint" => {
@@ -257,6 +309,9 @@ fn parse_compile_flags<'a>(
                 i += 1;
             }
             other => {
+                if other.starts_with("--") {
+                    usage();
+                }
                 positional.push(other);
                 i += 1;
             }
@@ -286,10 +341,7 @@ fn main() {
                 if i + 1 >= args.len() {
                     usage();
                 }
-                let Ok(n) = args[i + 1].parse::<usize>() else {
-                    usage();
-                };
-                opts.max_errors = Some(n.max(1));
+                opts.max_errors = Some(parse_positive_usize(&args[i + 1]));
                 i += 2;
             }
             "--lint" => {
@@ -357,7 +409,8 @@ fn main() {
                 usage();
             };
             let max_errors = opts.max_errors.unwrap_or(kava_check::DEFAULT_MAX_ERRORS);
-            let (program, total_lines, _) = parse_and_check(path, opts.extra_module_dir, max_errors);
+            let (program, total_lines) =
+                check_for_cli(path, opts.extra_module_dir, max_errors, opts.lint);
             if opts.lint {
                 let findings = lint::lint_program(&program, total_lines);
                 if !findings.is_empty() {

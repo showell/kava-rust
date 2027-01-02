@@ -726,7 +726,8 @@ pub(crate) fn instantiate_generic_func(
     tables.func_insts.insert(key, id);
 
     let start = tables.diags.len();
-    if let Some(checked) = check_func_body(
+    let saved_module = tables.diags.swap_module(None);
+    let checked = check_func_body(
         FuncBodySpec {
             func_id: id,
             ast: &def.ast,
@@ -736,7 +737,9 @@ pub(crate) fn instantiate_generic_func(
             space_bindings: &space_bindings,
         },
         tables,
-    ) {
+    );
+    tables.diags.set_module(saved_module);
+    if let Some(checked) = checked {
         tables.finish_func(id, checked);
     } else {
         tables
