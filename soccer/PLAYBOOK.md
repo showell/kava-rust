@@ -29,12 +29,12 @@ hardcoded choreography.
     corner** (`+X`), then **dart away from the corner** (`-X`) into open grass.
   - **Big curved arcs (not loops)**: Unpartnered attackers jog a wide curved arc to relocate
     to a **new open pocket**, not back to where they started.
-  - **Real physical contact & push-offs (no invisible force-field)**: Players are allowed real
-    shoulder-to-shoulder and chest-to-back contact (`~0.42 m` center-to-center; only true torso
-    interpenetration `< 0.38 m` is prevented). When within genuine arm's reach (`<= 0.96 m`), the
-    stronger or more alert player uses hands/arms to push off his opponent's chest or shoulder —
-    simultaneously rocking the opponent backward onto his heels AND launching himself in the
-    opposite direction for escape momentum.
+  - **Real physical contact & emphatic push-offs (no invisible force-field)**: Players battle
+    genuinely chest-to-chest / shoulder-to-shoulder (`~0.42 m` body contact; only true torso
+    interpenetration `< 0.38 m` is prevented) and defenders mark tight (`0.48–0.76 m`). Push-offs
+    only fire at true close contact (`< 0.80 m`) with full two-handed chest drive (`0.58 m` arm
+    reach) — strong enough to nearly knock the opponent over (`-26°` backward stumble, knees
+    buckling, arms windmilling) while launching the pusher off in the opposite direction!
   - **Velocity-aware perception**: Players perceive both where other players are and **which way
     they are moving** (`seen(...).vel`). Pickers lead a moving defender's path to intercept and
     sneaky-nudge him rather than treating him as a stationary cone; teammates sidestep each

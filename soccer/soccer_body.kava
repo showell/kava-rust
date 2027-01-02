@@ -46,7 +46,7 @@ const TORSO_RATE: f64 = 11.5;
 const FEET_RATE: f64 = 11.5;
 const DEFENDER_YAW_MAX: f64 = (108.0 * PI) / 180.0;
 
-const SHOVE_DECAY: f64 = 2.4;
+const SHOVE_DECAY: f64 = 1.35;
 const MARK_ARM_RATE: f64 = 4.5;
 const POINT_ARM_RATE: f64 = 3.2;
 
@@ -148,7 +148,14 @@ methods Mover {
       SIDEWAYS_DRIVE
     };
     const across = approach(across0, across_want, across_rate * dt);
-    const vel = fwd * along + rgt * across;
+    // While knocked off-balance (`self.shove < -0.15`), momentum carries the stumble naturally
+    // before the player regains traction and brakes back into his stance.
+    const vel = if (self.shove < -0.15) {
+      const stumble_drag = max(0.0, 1.0 - 2.6 * dt);
+      self.vel * stumble_drag
+    } else {
+      fwd * along + rgt * across
+    };
 
     const next_pos = self.pos + vel * dt;
     const pos = Point2<Ground> {

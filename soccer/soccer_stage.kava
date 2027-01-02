@@ -70,8 +70,8 @@ function tilted_frame(
   fwd_lean: f64,
   bank_lean: f64
 ): Frame3<Pitch> {
-  const fl = min(0.60, max(-0.60, fwd_lean));
-  const bl = min(0.60, max(-0.60, bank_lean));
+  const fl = min(0.72, max(-0.72, fwd_lean));
+  const bl = min(0.72, max(-0.72, bank_lean));
   const fwd0 = fwd3<Pitch>(yaw);
   const rgt0 = rgt3<Pitch>(yaw);
   const up0 = Vec3<Pitch> { x: 0.0, y: 1.0, z: 0.0 };

@@ -200,22 +200,27 @@ function emit_player(w: Who, m: Mover, prev_m: Mover, accel_dt: f64): void {
   const fwd_lean = 0.055 + clamp(max(0.0, along) * 0.024 + acc_fwd * 0.017, -0.09, 0.23);
   const bank_lean = clamp(acc_rgt * 0.024 + across * 0.020, -0.28, 0.28);
 
-  // Express world lean vector in torso frame so forward/bank lean stays world-true even when torso twists!
+  // Express world lean + emphatic shove lunge / near-knockover stumble in torso frame!
+  const shove_vec = fwd2(m.shove_yaw);
+  const push_lunge = if (m.shove > 0.04) { smooth(m.shove) * 0.28 } else { 0.0 };
+  const stumble_tilt = if (m.shove < -0.04) { -smooth(abs(m.shove)) * 0.48 } else { 0.0 };
   const t_f2 = fwd2(m.torso);
   const t_r2 = rgt2(m.torso);
-  const world_lean = f2 * fwd_lean + r2 * bank_lean;
-  const torso_fwd_lean = clamp(dot(world_lean, t_f2), -0.22, 0.28);
-  const torso_bank_lean = clamp(dot(world_lean, t_r2), -0.28, 0.28);
+  const world_lean = f2 * fwd_lean + r2 * bank_lean + shove_vec * (push_lunge + stumble_tilt);
+  const torso_fwd_lean = clamp(dot(world_lean, t_f2), -0.58, 0.50);
+  const torso_bank_lean = clamp(dot(world_lean, t_r2), -0.52, 0.52);
 
-  const pelvis_y = _pelvis_height(m, b) - abs(bank_lean) * 0.14 * h;
-  const rock_lean = if (m.shove < -0.02) { m.shove * 0.12 } else { 0.0 };
+  const stumble_k = if (m.shove < -0.04) { smooth(abs(m.shove)) } else { 0.0 };
+  const push_k = if (m.shove > 0.04) { smooth(m.shove) } else { 0.0 };
+  const pelvis_y = _pelvis_height(m, b) - abs(bank_lean) * 0.14 * h - stumble_k * 0.12 * h - push_k * 0.04 * h;
+  const rock_shift = push_k * 0.11 - stumble_k * 0.24;
   const rock_dir = fwd3<Pitch>(m.shove_yaw);
   const stance_fr = frame_from_yaw(ground_pt3(m.pos, pelvis_y), m.feet);
   const bank_shift = bank_lean * 0.16;
   const base_pelvis = stance_fr.origin
     + stance_fr.right * (weight_shift + bank_shift)
     + stance_fr.fwd * (fwd_lean * 0.12)
-    + rock_dir * rock_lean;
+    + rock_dir * rock_shift;
 
   // 1. Feet / pelvis frame (athletic stance width + velocity-aligned stride + swing heel-kick!)
   const feet_fr = tilted_frame(base_pelvis, m.feet, fwd_lean * 0.45, bank_lean * 0.65);
@@ -277,7 +282,7 @@ function emit_player(w: Who, m: Mover, prev_m: Mover, accel_dt: f64): void {
   const arm_bone = 0.295 * h;
   const l_sh = torso_fr.at(0.0, 0.47 * h, -0.22);
   const r_sh = torso_fr.at(0.0, 0.47 * h, 0.22);
-  const recoil_flare = if (m.shove < -0.04) { abs(m.shove) * 0.35 } else { 0.0 };
+  const recoil_flare = stumble_k * 0.65;
   const elb_side = 0.07 + recoil_flare;
   const l_elb_hint = -torso_fr.fwd * 0.92 - torso_fr.right * elb_side - torso_fr.up * 0.36;
   const r_elb_hint = -torso_fr.fwd * 0.92 + torso_fr.right * elb_side - torso_fr.up * 0.36;
@@ -289,14 +294,14 @@ function emit_player(w: Who, m: Mover, prev_m: Mover, accel_dt: f64): void {
     _emit_arm(l_sh, l_hand, l_elb_hint, arm_bone, kit.shirt, skin, kit);
     _emit_arm(r_sh, r_hand, r_elb_hint, arm_bone, kit.shirt, skin, kit);
   } else {
-    // Sagittal backward/forward swing opposite the legs; hands stay right beside the ribcage!
+    // Sagittal backward/forward swing opposite the legs; hands fly wide & up only when knocked off-balance!
     const arm_swing = 0.08 + 0.28 * move_blend;
-    const bal_out = if (m.shove < -0.04) { abs(m.shove) * 0.22 } else { 0.0 };
+    const bal_out = stumble_k * 0.38;
     const hand_lat = 0.235 - 0.025 * move_blend + bal_out;
-    const l_fwd = 0.10 - gait_s * arm_swing;
-    const r_fwd = 0.10 + gait_s * arm_swing;
-    const l_y = (0.14 + 0.12 * move_blend) * h + max(0.0, -gait_s) * 0.10 * move_blend * h + bal_out * 0.35;
-    const r_y = (0.14 + 0.12 * move_blend) * h + max(0.0, gait_s) * 0.10 * move_blend * h + bal_out * 0.35;
+    const l_fwd = 0.10 - gait_s * arm_swing + stumble_k * 0.18;
+    const r_fwd = 0.10 + gait_s * arm_swing + stumble_k * 0.18;
+    const l_y = (0.14 + 0.12 * move_blend) * h + max(0.0, -gait_s) * 0.10 * move_blend * h + stumble_k * 0.30 * h;
+    const r_y = (0.14 + 0.12 * move_blend) * h + max(0.0, gait_s) * 0.10 * move_blend * h + stumble_k * 0.30 * h;
     const base_l = torso_fr.at(l_fwd, l_y, -hand_lat);
     const base_r = torso_fr.at(r_fwd, r_y, hand_lat);
 
@@ -305,9 +310,9 @@ function emit_player(w: Who, m: Mover, prev_m: Mover, accel_dt: f64): void {
     const shove_k = smooth(clamp(m.shove, 0.0, 1.0));
     const mark_k = smooth(clamp(m.mark_arm, 0.0, 1.0));
 
-    // Full arm extension at chest/shoulder height (`0.55 m`) so push-offs visibly connect!
-    const l_shove_tgt = l_sh + reach_dir * 0.55 + Vec3<Pitch> { x: 0.0, y: -0.03, z: 0.0 };
-    const r_shove_tgt = r_sh + reach_dir * 0.55 + Vec3<Pitch> { x: 0.0, y: -0.03, z: 0.0 };
+    // Full emphatic two-handed chest push-off (`0.58 m` reach) so hands physically drive into opponent!
+    const l_shove_tgt = l_sh + reach_dir * 0.58 + Vec3<Pitch> { x: 0.0, y: 0.01, z: 0.0 };
+    const r_shove_tgt = r_sh + reach_dir * 0.58 + Vec3<Pitch> { x: 0.0, y: 0.01, z: 0.0 };
     const l_mark_tgt = l_sh + reach_dir * 0.42 + Vec3<Pitch> { x: 0.0, y: -0.10, z: 0.0 };
     const r_mark_tgt = r_sh + reach_dir * 0.42 + Vec3<Pitch> { x: 0.0, y: -0.10, z: 0.0 };
 

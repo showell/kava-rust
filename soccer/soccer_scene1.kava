@@ -213,14 +213,14 @@ export function verify_contracts(): i64 {
         ensure path_1s > 0.10 or head_1s > 0.10 else "BEHAVIOR #6 violated: player flat-footed > 1 s";
       }
 
-      // Check #7 & #10: count shove starts and ensure opponent is within real hand-to-body reach (< 1.05 m)
+      // Check #7 & #10: count shove starts and ensure opponent is within true close contact (< 0.90 m)
       if (s > 0 and mi.shove > 0.75 and _TRACK[(s - 1) * CAST_SIZE + i].shove <= 0.10) {
         shoves_this_step = shoves_this_step + 1;
         total_shoves = total_shoves + 1;
         near_opp = 0;
         for (const k of range(0, CAST_SIZE)) {
           if (side_of(CAST[k]) != side_of(wi)) {
-            if ((_TRACK[base + k].pos - mi.pos).length < 1.05) {
+            if ((_TRACK[base + k].pos - mi.pos).length < 0.90) {
               near_opp = 1;
             }
           }
@@ -231,7 +231,8 @@ export function verify_contracts(): i64 {
     ensure shoves_this_step <= 1 else "BEHAVIOR #7 violated: simultaneous shoves";
   }
 
-  // Check #1: no player accumulates >= 1.30 m of continuous backward walking
+  // Check #1: no player accumulates >= 1.30 m of voluntary backward walking
+  // (involuntary backward stumble while `cur.shove < -0.10` from getting shoved is excluded)
   for (const i of range(0, CAST_SIZE)) {
     back_run = 0.0;
     for (const s of range(1, steps)) {
@@ -239,7 +240,7 @@ export function verify_contracts(): i64 {
       const cur = _TRACK[s * CAST_SIZE + i];
       const step_v = cur.pos - prev.pos;
       const along = dot(step_v, fwd2(cur.feet));
-      if (along < -0.002) {
+      if (along < -0.002 and cur.shove >= -0.10) {
         back_run = back_run + (-along);
       } else {
         back_run = 0.0;
