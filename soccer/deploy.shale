@@ -1,0 +1,173 @@
+-- budget: programs=200
+-- soccer/deploy.shale: deploys target/soccer-site/ to
+-- https://kava.lynrummy.com/kava-rust/soccer/ using the same secret/rsync/sha256/HTTPS
+-- verification flow as xmas-movie/deploy.shale and browser-playground/deploy.shale.
+--
+-- Usage:
+--   shale soccer/deploy.shale              -- build + verify + deploy
+--   shale soccer/deploy.shale skip_build=1 -- deploy already-built target/soccer-site/
+
+const SECRET = "keys:prod-ssh"
+const NAME = "kava.lynrummy.com"
+const URL = "https://kava.lynrummy.com/kava-rust/soccer"
+const PAGE = "target/soccer-site"
+const PAGE_DIR = "/srv/kava-site/kava-rust/soccer"
+const SSH_OPTS = {"-o", "BatchMode=yes", "-o", "LogLevel=QUIET"}
+const SSH_E = "ssh " .. join(SSH_OPTS, " ")
+const SKIP_BUILD = arg("skip_build", "0") == "1"
+
+function refuse(why)
+  fail("deploy: " .. why)
+end
+
+function with_ssh_opts(head, tail)
+  local argv = {}
+  for a in head do push(argv, a) end
+  for a in SSH_OPTS do push(argv, a) end
+  for a in tail do push(argv, a) end
+  return argv
+end
+
+function to_prod(o)
+  o.unconfined = "deploy: ssh reads its key, outside the mounts"
+  o.secret_args = {PROD = SECRET}
+  return o
+end
+
+function on_prod(cmd, o)
+  return run(with_ssh_opts({"ssh"}, {"<secret PROD>", cmd}), to_prod(o))
+end
+
+function ssh_said(r, what)
+  local code = get(r, "code", -1)
+  if code == 255 then
+    return what .. ": ssh to the prod host failed (exit 255)"
+  end
+  return what .. ": exit " .. code .. ", " .. trim(r.out)
+end
+
+function must_on_prod(cmd, what)
+  local r = on_prod(cmd, {timeout_ms = 120000, tail = 20})
+  if get(r, "code", -1) ~= 0 then refuse(ssh_said(r, what)) end
+  return r
+end
+
+function secret_matches(pattern)
+  local r = run({"expr", "<secret PROD>", ":", pattern}, {timeout_ms = 10000, tail = 1, secret_args = {PROD = SECRET}})
+  local code = get(r, "code", -1)
+  if code ~= 0 and code ~= 1 then refuse("expr could not match " .. SECRET .. ": exit " .. code .. ", " .. trim(r.out)) end
+  return code == 0
+end
+
+function manifest_set(text)
+  local set = {}
+  for l in lines(text) do
+    if trim(l) ~= "" then set[l] = true end
+  end
+  return set
+end
+
+function lines_missing(a, b)
+  local out = {}
+  for l in keys(a) do
+    if not has_key(b, l) then push(out, l) end
+  end
+  sort(out)
+  return out
+end
+
+-- 1. Clean tree, optional build+verify, push.
+if not exists("soccer/build.shale") then
+  refuse("run it from kava-rust's root")
+end
+local dirty = git_status(".")
+if #dirty > 0 then
+  local shown = {}
+  for s in take(dirty, 20) do push(shown, s.code .. " " .. s.path) end
+  refuse("the tree has uncommitted changes, and prod serves a commit:\n" .. join(shown, "\n"))
+end
+if not SKIP_BUILD then
+  local built = run({"shale", "soccer/build.shale"}, {timeout_ms = 300000, tail = 20})
+  if get(built, "code", -1) ~= 0 then
+    print(built.out)
+    refuse("soccer build/verify failed, so nothing was deployed")
+  end
+end
+git_push(".")
+
+-- 2. Secret shape & DNS verification.
+if not secret_matches("[a-z_][a-z0-9_-]*@[0-9][0-9]*\\.[0-9][0-9]*\\.[0-9][0-9]*\\.[0-9][0-9]*$") then
+  refuse(SECRET .. " is not `<user>@<IPv4>`")
+end
+local dns = run({"dig", "+short", "@1.1.1.1", "A", NAME}, {timeout_ms = 30000, tail = 5})
+local ip = ""
+for l in lines(trim(dns.out)) do ip = trim(l) end
+if get(dns, "code", -1) ~= 0 or re_find(ip, "^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$") == nil then
+  refuse(NAME .. " does not resolve to an IPv4 address through 1.1.1.1 (dig said '" .. trim(dns.out) .. "')")
+end
+if not secret_matches(".*@" .. join(split(ip, "."), "\\.") .. "$") then
+  refuse(NAME .. " resolves to " .. ip .. ", not the address in " .. SECRET)
+end
+
+-- 3. Verify local bundle contains only regular files and directories.
+if not exists(PAGE .. "/index.html") or not exists(PAGE .. "/soccer_scene1.wasm") then
+  refuse(PAGE .. "/ is missing index.html or soccer_scene1.wasm; run `shale soccer/build.shale` first")
+end
+local odd = {}
+for e in walk_all(PAGE, {}) do
+  if e.kind ~= "file" and e.kind ~= "directory" then push(odd, e.path) end
+end
+if #odd > 0 then
+  refuse(PAGE .. "/ holds non-file/non-directory entries:\n" .. join(take(odd, 20), "\n"))
+end
+
+-- 4. Rsync to /srv/kava-site/kava-rust/soccer/ and verify sha256 manifest.
+print("copying " .. PAGE .. "/ at " .. git_log(".", {n = 1})[1].hash .. " to prod's " .. PAGE_DIR .. "/")
+must_on_prod("install -d -m 755 " .. PAGE_DIR, "making " .. PAGE_DIR)
+local sync = run(
+  {"rsync", "-rlt", "--delete", "--chmod=D755,F644", "-e", SSH_E, PAGE .. "/", "<secret PROD>:" .. PAGE_DIR .. "/"},
+  to_prod({timeout_ms = 600000, tail = 20})
+)
+if get(sync, "code", -1) ~= 0 then
+  refuse("rsync to prod's " .. PAGE_DIR .. "/ exited " .. get(sync, "code", -1) .. ": " .. trim(sync.out))
+end
+
+local files = {}
+for e in walk_all(PAGE, {kind = "file"}) do push(files, "./" .. sub(e.path, #PAGE + 2)) end
+sort(files)
+local argv = {"sha256sum"}
+for f in files do push(argv, f) end
+local here = must(run(argv, {cwd = PAGE, timeout_ms = 120000, whole = 4000000}))
+local there = on_prod(
+  "cd " .. PAGE_DIR .. " && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum",
+  {timeout_ms = 120000, whole = 4000000}
+)
+if get(there, "code", -1) ~= 0 then refuse(ssh_said(there, "prod's manifest")) end
+local mine = manifest_set(here.out)
+local theirs = manifest_set(there.out)
+local only_here = lines_missing(mine, theirs)
+local only_there = lines_missing(theirs, mine)
+if #only_here + #only_there > 0 then
+  for l in take(only_here, 20) do print("local, not prod: " .. l) end
+  for l in take(only_there, 20) do print("prod, not local: " .. l) end
+  refuse("prod's files do not match " .. PAGE .. "/")
+end
+local links = on_prod("cd " .. PAGE_DIR .. " && find . ! -type f ! -type d -print", {timeout_ms = 120000, tail = 20})
+if get(links, "code", -1) ~= 0 then refuse(ssh_said(links, "prod's links")) end
+if trim(links.out) ~= "" then refuse("prod's " .. PAGE_DIR .. "/ holds non-file/non-dir entries:\n" .. trim(links.out)) end
+print(#files .. " files on prod, verified sha256, no links")
+
+-- 5. Verify live HTTPS response for index.html and application/wasm content-type.
+local want = read(PAGE .. "/index.html")
+local got = run({"curl", "-fsS", URL .. "/"}, {timeout_ms = 30000, whole = #want + 65536})
+if get(got, "code", -1) ~= 0 or got.out ~= want then
+  refuse(URL .. "/ did not match " .. PAGE .. "/index.html")
+end
+local asked = must(run(
+  {"curl", "-fsS", "-o", "/dev/null", "-w", "%{content_type}", URL .. "/soccer_scene1.wasm"},
+  {timeout_ms = 60000, tail = 5}
+))
+if not starts_with(trim(asked.out), "application/wasm") then
+  refuse("soccer_scene1.wasm came back as " .. trim(asked.out) .. ", not application/wasm")
+end
+print("prod: " .. URL .. "/")
