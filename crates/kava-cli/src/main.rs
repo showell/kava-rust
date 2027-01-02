@@ -1,6 +1,10 @@
 #![deny(dead_code, unused, unreachable_patterns)]
 
 mod ast_facts;
+mod ast_facts_json;
+mod fmt;
+mod fmt_markers;
+mod lint;
 
 use std::env;
 use std::fs;
@@ -14,7 +18,9 @@ const UNDECODABLE_STATUS: i32 = 2;
 const USAGE_STATUS: i32 = 2;
 
 fn usage() -> ! {
-    let _ = io::stderr().write_all(b"usage: kava-rust tokens FILE | ast-facts FILE... | [--module-dir DIR] [--max-errors N] (check|vm|wasm|x86|pascal) FILE [OUT] | run-vm FILE\n");
+    let _ = io::stderr().write_all(
+        b"usage: kava-rust tokens FILE | ast-facts FILE... | fmt [--check|--write] FILE... | [--module-dir DIR] [--max-errors N] (check [--lint] | vm | wasm | x86 | pascal) FILE [OUT] | run-vm FILE\n",
+    );
     process::exit(USAGE_STATUS);
 }
 
@@ -42,7 +48,16 @@ fn read_bytes(path: &str) -> Vec<u8> {
     read_path_bytes(Path::new(path))
 }
 
-fn load_module_from(base_dir: &Path, extra_dir: Option<&Path>, name: &str) -> kava_check::ModuleLoad {
+fn count_lines(source: &[u8]) -> usize {
+    source.iter().filter(|&&b| b == b'\n').count()
+        + usize::from(!source.is_empty() && source.last() != Some(&b'\n'))
+}
+
+fn load_module_from(
+    base_dir: &Path,
+    extra_dir: Option<&Path>,
+    name: &str,
+) -> kava_check::ModuleLoad {
     assert!(
         !name.contains('/') && !name.contains('\\') && !name.contains(".."),
         "invalid module name reached loader: {name}"
@@ -71,24 +86,34 @@ fn load_module_from(base_dir: &Path, extra_dir: Option<&Path>, name: &str) -> ka
     }
 }
 
-fn compile_checked(
+fn parse_and_check(
     path: &str,
     extra_module_dir: Option<&Path>,
     max_errors: usize,
-) -> kava_check::CheckedProgram {
+) -> (kava_parse::Program, usize, kava_check::CheckedProgram) {
     let source = read_bytes(path);
+    let total_lines = count_lines(&source);
     let tokens = kava_lex::run(&source).unwrap_or_else(|r| refuse(&r.text()));
     let program = kava_parse::run(&tokens).unwrap_or_else(|r| refuse(&r.text()));
     let base_dir = Path::new(path)
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    kava_check::run_with_loader_collecting(
+    let checked = kava_check::run_with_loader_collecting(
         &program,
         &mut |name| load_module_from(base_dir, extra_module_dir, name),
         max_errors,
     )
-    .unwrap_or_else(|rs| refuse_many(&rs))
+    .unwrap_or_else(|rs| refuse_many(&rs));
+    (program, total_lines, checked)
+}
+
+fn compile_checked(
+    path: &str,
+    extra_module_dir: Option<&Path>,
+    max_errors: usize,
+) -> kava_check::CheckedProgram {
+    parse_and_check(path, extra_module_dir, max_errors).2
 }
 
 fn write_output(path: &str, bytes: &[u8], executable: bool) {
@@ -111,104 +136,274 @@ fn write_output(path: &str, bytes: &[u8], executable: bool) {
     }
 }
 
-fn main() {
-    let args: Vec<String> = env::args().collect();
-    let mut extra_module_dir: Option<&Path> = None;
-    let mut max_errors_opt: Option<usize> = None;
-    let mut i = 1;
-    while i < args.len() {
-        if args[i] == "--module-dir" {
-            if i + 1 >= args.len() {
-                usage();
+fn write_stdout_all(bytes: &[u8]) {
+    let stdout = io::stdout();
+    let mut out = stdout.lock();
+    if let Err(err) = out.write_all(bytes).and_then(|()| out.flush()) {
+        let _ = writeln!(io::stderr(), "kava-rust: stdout write failed: {err}");
+        process::exit(USAGE_STATUS);
+    }
+}
+
+#[derive(Copy, Clone, Eq, PartialEq)]
+enum FmtMode {
+    Stdout,
+    Check,
+    Write,
+}
+
+fn run_fmt(args: &[String]) {
+    let mut mode = FmtMode::Stdout;
+    let mut paths: Vec<&str> = Vec::new();
+    for a in args {
+        match a.as_str() {
+            "--check" => {
+                if mode != FmtMode::Stdout {
+                    usage();
+                }
+                mode = FmtMode::Check;
             }
-            extra_module_dir = Some(Path::new(args[i + 1].as_str()));
-            i += 2;
-        } else if args[i] == "--max-errors" {
-            if i + 1 >= args.len() {
-                usage();
+            "--write" => {
+                if mode != FmtMode::Stdout {
+                    usage();
+                }
+                mode = FmtMode::Write;
             }
-            let Ok(n) = args[i + 1].parse::<usize>() else {
-                usage();
-            };
-            max_errors_opt = Some(n.max(1));
-            i += 2;
-        } else {
-            break;
+            _ => paths.push(a.as_str()),
         }
     }
-    let rest: &[String] = &args[i..];
-    let has_compile_flags = extra_module_dir.is_some() || max_errors_opt.is_some();
-    match rest {
-        [cmd, paths @ ..] if cmd == "ast-facts" && !paths.is_empty() && !has_compile_flags => {
+    if paths.is_empty() || (mode == FmtMode::Stdout && paths.len() != 1) {
+        usage();
+    }
+
+    match mode {
+        FmtMode::Stdout => {
+            let source = read_bytes(paths[0]);
+            let formatted = fmt::format_source(&source).unwrap_or_else(|msg| refuse(&msg));
+            write_stdout_all(formatted.as_bytes());
+        }
+        FmtMode::Check => {
+            let mut failed = false;
+            let mut err = io::stderr().lock();
+            for path in paths {
+                let source = read_bytes(path);
+                match fmt::format_source(&source) {
+                    Err(msg) => {
+                        let _ = writeln!(err, "kava-rust fmt: {path}:");
+                        let _ = err.write_all(msg.as_bytes());
+                        failed = true;
+                    }
+                    Ok(formatted) => {
+                        if formatted.as_bytes() != source.as_slice() {
+                            let _ = writeln!(err, "kava-rust fmt: {path} is not formatted");
+                            failed = true;
+                        }
+                    }
+                }
+            }
+            if failed {
+                process::exit(REFUSED_STATUS);
+            }
+        }
+        FmtMode::Write => {
+            for path in paths {
+                let source = read_bytes(path);
+                let formatted = fmt::format_source(&source).unwrap_or_else(|msg| refuse(&msg));
+                if formatted.as_bytes() != source.as_slice() {
+                    write_output(path, formatted.as_bytes(), false);
+                }
+            }
+        }
+    }
+}
+
+struct CompileOpts<'a> {
+    extra_module_dir: Option<&'a Path>,
+    max_errors: Option<usize>,
+    lint: bool,
+}
+
+fn parse_compile_flags<'a>(
+    args: &'a [String],
+    allow_lint: bool,
+    opts: &mut CompileOpts<'a>,
+) -> Vec<&'a str> {
+    let mut positional = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--module-dir" => {
+                if i + 1 >= args.len() {
+                    usage();
+                }
+                opts.extra_module_dir = Some(Path::new(args[i + 1].as_str()));
+                i += 2;
+            }
+            "--max-errors" => {
+                if i + 1 >= args.len() {
+                    usage();
+                }
+                let Ok(n) = args[i + 1].parse::<usize>() else {
+                    usage();
+                };
+                opts.max_errors = Some(n.max(1));
+                i += 2;
+            }
+            "--lint" => {
+                if !allow_lint {
+                    usage();
+                }
+                opts.lint = true;
+                i += 1;
+            }
+            other => {
+                positional.push(other);
+                i += 1;
+            }
+        }
+    }
+    positional
+}
+
+fn main() {
+    let args: Vec<String> = env::args().collect();
+    let mut opts = CompileOpts {
+        extra_module_dir: None,
+        max_errors: None,
+        lint: false,
+    };
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--module-dir" => {
+                if i + 1 >= args.len() {
+                    usage();
+                }
+                opts.extra_module_dir = Some(Path::new(args[i + 1].as_str()));
+                i += 2;
+            }
+            "--max-errors" => {
+                if i + 1 >= args.len() {
+                    usage();
+                }
+                let Ok(n) = args[i + 1].parse::<usize>() else {
+                    usage();
+                };
+                opts.max_errors = Some(n.max(1));
+                i += 2;
+            }
+            "--lint" => {
+                opts.lint = true;
+                i += 1;
+            }
+            _ => break,
+        }
+    }
+    let Some(cmd) = args.get(i).map(String::as_str) else {
+        usage();
+    };
+    let rest = &args[i + 1..];
+    let has_pre_flags = opts.extra_module_dir.is_some() || opts.max_errors.is_some() || opts.lint;
+
+    match cmd {
+        "ast-facts" => {
+            if rest.is_empty() || has_pre_flags {
+                usage();
+            }
             let mut payload = String::from("[");
-            for (i, path) in paths.iter().enumerate() {
-                if i > 0 {
+            for (idx, path) in rest.iter().enumerate() {
+                if idx > 0 {
                     payload.push_str(",\n");
                 }
                 let source = read_bytes(path);
-                let total_lines = source.iter().filter(|&&b| b == b'\n').count()
-                    + usize::from(!source.is_empty() && source.last() != Some(&b'\n'));
+                let total_lines = count_lines(&source);
                 let tokens = kava_lex::run(&source).unwrap_or_else(|r| refuse(&r.text()));
                 let program = kava_parse::run(&tokens).unwrap_or_else(|r| refuse(&r.text()));
-                payload.push_str(&ast_facts::emit_program_json(path, &program, total_lines));
+                payload.push_str(&ast_facts_json::emit_program_json(path, &program, total_lines));
             }
             payload.push_str("]\n");
-            let stdout = io::stdout();
-            let mut out = stdout.lock();
-            if let Err(err) = out.write_all(payload.as_bytes()).and_then(|()| out.flush()) {
-                let _ = writeln!(io::stderr(), "kava-rust: stdout write failed: {err}");
-                process::exit(USAGE_STATUS);
-            }
+            write_stdout_all(payload.as_bytes());
         }
-        [cmd, path] if cmd == "tokens" && !has_compile_flags => {
-            let source = read_bytes(path);
+        "fmt" => {
+            if has_pre_flags {
+                usage();
+            }
+            run_fmt(rest);
+        }
+        "tokens" => {
+            if rest.len() != 1 || has_pre_flags {
+                usage();
+            }
+            let source = read_bytes(&rest[0]);
             match kava_lex::run(&source) {
                 Err(refusal) => refuse(&refusal.text()),
                 Ok(tokens) => {
                     let stdout = io::stdout();
                     let mut out = io::BufWriter::new(stdout.lock());
                     for tok in tokens.tokens {
-                        writeln!(out, "{}:{} {}", tok.at.line, tok.at.column, tok.kind.text())
-                            .expect("stdout write");
+                        if let Err(err) =
+                            writeln!(out, "{}:{} {}", tok.at.line, tok.at.column, tok.kind.text())
+                        {
+                            let _ = writeln!(io::stderr(), "kava-rust: stdout write failed: {err}");
+                            process::exit(USAGE_STATUS);
+                        }
                     }
                 }
             }
         }
-        [cmd, path] if cmd == "check" => {
-            let max_errors = max_errors_opt.unwrap_or(kava_check::DEFAULT_MAX_ERRORS);
-            let _ = compile_checked(path, extra_module_dir, max_errors);
+        "check" => {
+            let pos = parse_compile_flags(rest, true, &mut opts);
+            let [path] = pos.as_slice() else {
+                usage();
+            };
+            let max_errors = opts.max_errors.unwrap_or(kava_check::DEFAULT_MAX_ERRORS);
+            let (program, total_lines, _) = parse_and_check(path, opts.extra_module_dir, max_errors);
+            if opts.lint {
+                let findings = lint::lint_program(&program, total_lines);
+                if !findings.is_empty() {
+                    let mut err = io::stderr().lock();
+                    for f in &findings {
+                        let _ = writeln!(err, "{path}:{}: lint: {}: {}", f.line, f.kind, f.detail);
+                    }
+                    process::exit(REFUSED_STATUS);
+                }
+            }
         }
-        [cmd, path, out_path] if cmd == "vm" => {
-            let checked = compile_checked(path, extra_module_dir, max_errors_opt.unwrap_or(1));
+        "vm" | "wasm" | "x86" | "pascal" => {
+            if opts.lint {
+                usage();
+            }
+            let pos = parse_compile_flags(rest, false, &mut opts);
+            let [path, out_path] = pos.as_slice() else {
+                usage();
+            };
+            let checked = compile_checked(
+                path,
+                opts.extra_module_dir,
+                opts.max_errors.unwrap_or(1),
+            );
             let lowered = kava_lower::run(&checked).unwrap_or_else(|r| refuse(&r.text()));
-            let bytes = kava_vm::emit(&lowered);
-            write_output(out_path, &bytes, false);
+            match cmd {
+                "vm" => write_output(out_path, &kava_vm::emit(&lowered), false),
+                "wasm" => write_output(out_path, &kava_wasm::emit(&lowered), false),
+                "x86" => write_output(out_path, &kava_x86::emit(&lowered), true),
+                "pascal" => write_output(out_path, kava_pascal::emit(&lowered).as_bytes(), false),
+                _ => usage(),
+            }
         }
-        [cmd, path, out_path] if cmd == "wasm" => {
-            let checked = compile_checked(path, extra_module_dir, max_errors_opt.unwrap_or(1));
-            let lowered = kava_lower::run(&checked).unwrap_or_else(|r| refuse(&r.text()));
-            let bytes = kava_wasm::emit(&lowered);
-            write_output(out_path, &bytes, false);
-        }
-        [cmd, path, out_path] if cmd == "x86" => {
-            let checked = compile_checked(path, extra_module_dir, max_errors_opt.unwrap_or(1));
-            let lowered = kava_lower::run(&checked).unwrap_or_else(|r| refuse(&r.text()));
-            let bytes = kava_x86::emit(&lowered);
-            write_output(out_path, &bytes, true);
-        }
-        [cmd, path, out_path] if cmd == "pascal" => {
-            let checked = compile_checked(path, extra_module_dir, max_errors_opt.unwrap_or(1));
-            let lowered = kava_lower::run(&checked).unwrap_or_else(|r| refuse(&r.text()));
-            let text = kava_pascal::emit(&lowered);
-            write_output(out_path, text.as_bytes(), false);
-        }
-        [cmd, path] if cmd == "run-vm" && !has_compile_flags => {
+        "run-vm" => {
+            if rest.len() != 1 || has_pre_flags {
+                usage();
+            }
+            let path = &rest[0];
             let bytes = read_bytes(path);
             let stdout = io::stdout();
             let mut out = stdout.lock();
             match kava_vm::execute(&bytes, &mut |piece| {
-                out.write_all(piece).expect("stdout write");
-                out.flush().expect("stdout flush");
+                if let Err(err) = out.write_all(piece).and_then(|()| out.flush()) {
+                    let _ = writeln!(io::stderr(), "kava-rust: stdout write failed: {err}");
+                    process::exit(USAGE_STATUS);
+                }
             }) {
                 Err(err) => {
                     let _ = writeln!(

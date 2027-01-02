@@ -19,7 +19,7 @@ const SYMPTOM_CEILINGS = {
   raw_int_table = 0,
   unit_primary_map = 0,
   id_escape = 3,
-  partial_unwrap = 12,
+  partial_unwrap = 10,
   param_bloat = 0,
 }
 

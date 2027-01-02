@@ -1,5 +1,4 @@
 use std::collections::BTreeSet;
-use std::fmt::Write as _;
 
 use kava_parse::{
     Expr, FuncDef, ImportDecl, ImportKind, MatchArm, MatchExprArm, MethodDef, MethodsDef, Program,
@@ -543,60 +542,92 @@ impl Collector {
     }
 }
 
-fn push_json_str(out: &mut String, s: &str) {
-    out.push('"');
-    for ch in s.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => {
-                let _ = write!(out, "\\u{:04x}", c as u32);
-            }
-            c => out.push(c),
+#[derive(Copy, Clone, Eq, PartialEq)]
+pub(crate) enum DeclKind {
+    Space,
+    Enum,
+    Record,
+    Func,
+    ExportFunc,
+    Method,
+    Const,
+    ConstArray,
+    Let,
+}
+
+impl DeclKind {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            DeclKind::Space => "space",
+            DeclKind::Enum => "enum",
+            DeclKind::Record => "record",
+            DeclKind::Func => "func",
+            DeclKind::ExportFunc => "export_func",
+            DeclKind::Method => "method",
+            DeclKind::Const => "const",
+            DeclKind::ConstArray => "const_array",
+            DeclKind::Let => "let",
         }
     }
-    out.push('"');
 }
 
-fn write_decl(
-    out: &mut String,
-    first: &mut bool,
-    kind: &str,
-    name: &str,
-    owner: Option<&str>,
-    line: usize,
-) {
-    if !*first {
-        out.push(',');
-    }
-    *first = false;
-    out.push_str("{\"kind\":");
-    push_json_str(out, kind);
-    out.push_str(",\"name\":");
-    push_json_str(out, name);
-    out.push_str(",\"owner\":");
-    match owner {
-        Some(o) => push_json_str(out, o),
-        None => out.push_str("null"),
-    }
-    let _ = write!(
-        out,
-        ",\"line\":{line},\"private\":{}}}",
-        if name.starts_with('_') { "true" } else { "false" }
-    );
+pub(crate) struct DeclFact {
+    pub kind: DeclKind,
+    pub name: String,
+    pub owner: Option<String>,
+    pub line: usize,
+    pub is_private: bool,
 }
 
-pub fn emit_program_json(path: &str, program: &Program, total_lines: usize) -> String {
+pub(crate) struct ImportItemFact {
+    pub name: String,
+    pub alias: Option<String>,
+    pub line: usize,
+}
+
+pub(crate) enum ImportFactKind {
+    Module { alias: Option<String> },
+    Items(Vec<ImportItemFact>),
+}
+
+pub(crate) struct ImportFact {
+    pub line: usize,
+    pub module: String,
+    pub kind: ImportFactKind,
+}
+
+pub(crate) struct ProgramFacts {
+    pub total_lines: usize,
+    pub has_top_exec: bool,
+    pub imports: Vec<ImportFact>,
+    pub decls: Vec<DeclFact>,
+    pub bare_refs: BTreeSet<String>,
+    pub qualified_refs: BTreeSet<(String, String)>,
+    pub method_refs: BTreeSet<String>,
+}
+
+fn make_decl(kind: DeclKind, name: &str, owner: Option<&str>, line: usize) -> DeclFact {
+    DeclFact {
+        kind,
+        name: name.to_owned(),
+        owner: owner.map(str::to_owned),
+        line,
+        is_private: name.starts_with('_'),
+    }
+}
+
+pub(crate) fn collect_facts(program: &Program, total_lines: usize) -> ProgramFacts {
     let mut col = Collector::new(&program.imports);
     let mut has_top_exec = false;
+    let mut decls = Vec::new();
 
     for item in &program.items {
         match item {
-            TopItem::Space(_) => {}
+            TopItem::Space(s) => {
+                decls.push(make_decl(DeclKind::Space, &s.name, None, s.name_at.line));
+            }
             TopItem::Enum(e) => {
+                decls.push(make_decl(DeclKind::Enum, &e.name, None, e.name_at.line));
                 let scope = Scope::top(Some(&e.name));
                 for v in &e.variants {
                     for f in &v.fields {
@@ -605,6 +636,7 @@ pub fn emit_program_json(path: &str, program: &Program, total_lines: usize) -> S
                 }
             }
             TopItem::Record(r) => {
+                decls.push(make_decl(DeclKind::Record, &r.name, None, r.name_at.line));
                 let mut scope = Scope::top(Some(&r.name));
                 for (sp, _) in &r.space_params {
                     scope.space_params.insert(sp.clone());
@@ -615,20 +647,39 @@ pub fn emit_program_json(path: &str, program: &Program, total_lines: usize) -> S
             }
             TopItem::Methods(ms) => {
                 for m in &ms.methods {
+                    decls.push(make_decl(
+                        DeclKind::Method,
+                        &m.name,
+                        Some(&ms.record_name),
+                        m.name_at.line,
+                    ));
                     col.visit_method(ms, m);
                 }
             }
             TopItem::Func(f) => {
-                if f.exported.is_some() {
+                let kind = if f.exported.is_some() {
                     has_top_exec = true;
                     col.bare_refs.insert(f.name.clone());
-                }
+                    DeclKind::ExportFunc
+                } else {
+                    DeclKind::Func
+                };
+                decls.push(make_decl(kind, &f.name, None, f.name_at.line));
                 col.visit_func(f);
             }
             TopItem::Stmt(s) => match s {
-                Stmt::Const { name, .. }
-                | Stmt::ConstArray { name, .. }
-                | Stmt::Let { name, .. } => {
+                Stmt::Const { name, name_at, .. } => {
+                    decls.push(make_decl(DeclKind::Const, name, None, name_at.line));
+                    let mut scope = Scope::top(Some(name));
+                    col.visit_stmt(s, &mut scope, false);
+                }
+                Stmt::ConstArray { name, name_at, .. } => {
+                    decls.push(make_decl(DeclKind::ConstArray, name, None, name_at.line));
+                    let mut scope = Scope::top(Some(name));
+                    col.visit_stmt(s, &mut scope, false);
+                }
+                Stmt::Let { name, name_at, .. } => {
+                    decls.push(make_decl(DeclKind::Let, name, None, name_at.line));
                     let mut scope = Scope::top(Some(name));
                     col.visit_stmt(s, &mut scope, false);
                 }
@@ -654,183 +705,37 @@ pub fn emit_program_json(path: &str, program: &Program, total_lines: usize) -> S
         }
     }
 
-    let mut out = String::new();
-    out.push_str("{\"path\":");
-    push_json_str(&mut out, path);
-    let _ = write!(
-        out,
-        ",\"lines\":{total_lines},\"has_top_exec\":{},\"imports\":[",
-        if has_top_exec { "true" } else { "false" }
-    );
-    for (i, imp) in program.imports.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        out.push_str("{\"line\":");
-        let _ = write!(out, "{}", imp.at.line);
-        out.push_str(",\"module\":");
-        push_json_str(&mut out, &imp.module);
-        match &imp.kind {
-            ImportKind::Module { alias } => {
-                out.push_str(",\"kind\":\"module\",\"alias\":");
-                match alias {
-                    Some((a, _)) => push_json_str(&mut out, a),
-                    None => out.push_str("null"),
-                }
-                out.push_str(",\"items\":[]}");
-            }
-            ImportKind::Items(items) => {
-                out.push_str(",\"kind\":\"items\",\"alias\":null,\"items\":[");
-                for (j, it) in items.iter().enumerate() {
-                    if j > 0 {
-                        out.push(',');
-                    }
-                    out.push_str("{\"name\":");
-                    push_json_str(&mut out, &it.name);
-                    out.push_str(",\"alias\":");
-                    match &it.alias {
-                        Some((a, _)) => push_json_str(&mut out, a),
-                        None => out.push_str("null"),
-                    }
-                    let _ = write!(out, ",\"line\":{}}}", it.name_at.line);
-                }
-                out.push_str("]}");
-            }
-        }
-    }
-    out.push_str("],\"decls\":[");
-    let mut first_decl = true;
-    for item in &program.items {
-        match item {
-            TopItem::Space(s) => write_decl(&mut out, &mut first_decl, "space", &s.name, None, s.name_at.line),
-            TopItem::Enum(e) => write_decl(&mut out, &mut first_decl, "enum", &e.name, None, e.name_at.line),
-            TopItem::Record(r) => write_decl(&mut out, &mut first_decl, "record", &r.name, None, r.name_at.line),
-            TopItem::Func(f) => write_decl(
-                &mut out,
-                &mut first_decl,
-                if f.exported.is_some() { "export_func" } else { "func" },
-                &f.name,
-                None,
-                f.name_at.line,
-            ),
-            TopItem::Methods(ms) => {
-                for m in &ms.methods {
-                    write_decl(
-                        &mut out,
-                        &mut first_decl,
-                        "method",
-                        &m.name,
-                        Some(&ms.record_name),
-                        m.name_at.line,
-                    );
-                }
-            }
-            TopItem::Stmt(s) => match s {
-                Stmt::Const { name, name_at, .. } => {
-                    write_decl(&mut out, &mut first_decl, "const", name, None, name_at.line);
-                }
-                Stmt::ConstArray { name, name_at, .. } => {
-                    write_decl(&mut out, &mut first_decl, "const_array", name, None, name_at.line);
-                }
-                Stmt::Let { name, name_at, .. } => {
-                    write_decl(&mut out, &mut first_decl, "let", name, None, name_at.line);
-                }
-                Stmt::Assign { .. }
-                | Stmt::StoreIndex { .. }
-                | Stmt::While { .. }
-                | Stmt::ForRange { .. }
-                | Stmt::If { .. }
-                | Stmt::Match { .. }
-                | Stmt::Expect { .. }
-                | Stmt::Ensure { .. }
-                | Stmt::Return { .. }
-                | Stmt::Break { .. }
-                | Stmt::Continue { .. }
-                | Stmt::CallStmt { .. }
-                | Stmt::MethodCallStmt { .. }
-                | Stmt::Print { .. } => {}
+    let imports = program
+        .imports
+        .iter()
+        .map(|imp| ImportFact {
+            line: imp.at.line,
+            module: imp.module.clone(),
+            kind: match &imp.kind {
+                ImportKind::Module { alias } => ImportFactKind::Module {
+                    alias: alias.as_ref().map(|(a, _)| a.clone()),
+                },
+                ImportKind::Items(items) => ImportFactKind::Items(
+                    items
+                        .iter()
+                        .map(|it| ImportItemFact {
+                            name: it.name.clone(),
+                            alias: it.alias.as_ref().map(|(a, _)| a.clone()),
+                            line: it.name_at.line,
+                        })
+                        .collect(),
+                ),
             },
-        }
-    }
-    out.push_str("],\"bare_refs\":[");
-    for (i, r) in col.bare_refs.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        push_json_str(&mut out, r);
-    }
-    out.push_str("],\"qualified_refs\":[");
-    for (i, (m, mem)) in col.qualified_refs.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        out.push('[');
-        push_json_str(&mut out, m);
-        out.push(',');
-        push_json_str(&mut out, mem);
-        out.push(']');
-    }
-    out.push_str("],\"method_refs\":[");
-    for (i, m) in col.method_refs.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        push_json_str(&mut out, m);
-    }
-    out.push_str("]}");
-    out
-}
+        })
+        .collect();
 
-#[cfg(test)]
-mod tests {
-    use super::emit_program_json;
-
-    fn facts_of(src: &str) -> String {
-        let tokens = kava_lex::run(src.as_bytes()).expect("lex");
-        let prog = kava_parse::run(&tokens).expect("parse");
-        emit_program_json("test.kava", &prog, src.lines().count())
-    }
-
-    #[test]
-    fn field_method_call_on_var_records_bare_ref_not_module() {
-        let json = facts_of(
-            "record Inner { x: i64 }\n\
-             methods Inner { function get(self): i64 { return self.x; } }\n\
-             record Outer { inner: Inner }\n\
-             const MY_RIG: Outer = Outer { inner: Inner { x: 1 } };\n\
-             print_line(MY_RIG.inner.get());\n",
-        );
-        assert!(json.contains("\"bare_refs\":[\"Inner\",\"MY_RIG\",\"Outer\"]"), "{json}");
-        assert!(json.contains("\"qualified_refs\":[]"), "{json}");
-        assert!(json.contains("\"method_refs\":[\"get\"]"), "{json}");
-    }
-
-    #[test]
-    fn module_qualified_field_array_and_methods_on_dead_record() {
-        let json = facts_of(
-            "import m as a;\n\
-             record DeadRec { x: i64 }\n\
-             methods DeadRec { function ping(self): void { print_line(self.x); } }\n\
-             const v: i64 = a.ARR[0].get();\n\
-             print_line(a.REC.field + v);\n",
-        );
-        assert!(json.contains("\"qualified_refs\":[[\"a\",\"ARR\"],[\"a\",\"REC\"]]"), "{json}");
-        assert!(json.contains("\"method_refs\":[\"get\"]"), "{json}");
-        assert!(json.contains("\"bare_refs\":[\"v\"]"), "{json}");
-    }
-
-    #[test]
-    fn json_escapes_quotes_and_backslashes_in_path() {
-        let tokens = kava_lex::run(b"print_line(1);\n").expect("lex");
-        let prog = kava_parse::run(&tokens).expect("parse");
-        let json = emit_program_json("dir\\\"a\"\n.kava", &prog, 1);
-        assert!(json.starts_with("{\"path\":\"dir\\\\\\\"a\\\"\\n.kava\""), "{json}");
-    }
-
-    #[test]
-    fn exported_function_emits_export_func_kind() {
-        let json = facts_of("export function step(dt: f64): void { print_line(dt); }\n");
-        assert!(json.contains("\"kind\":\"export_func\",\"name\":\"step\""), "{json}");
-        assert!(json.contains("\"has_top_exec\":true"), "{json}");
+    ProgramFacts {
+        total_lines,
+        has_top_exec,
+        imports,
+        decls,
+        bare_refs: col.bare_refs,
+        qualified_refs: col.qualified_refs,
+        method_refs: col.method_refs,
     }
 }
