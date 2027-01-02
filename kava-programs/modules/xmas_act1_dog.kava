@@ -147,5 +147,8 @@ function step_dog(
     DogGoal.Done => {
       return d;
     }
+    _ => {
+      return d;
+    }
   }
 }

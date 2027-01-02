@@ -13,9 +13,6 @@ const _WALL_INK: gl.Color3 = gl.rgb(92, 82, 66);
 const _TRIM: gl.Color3 = gl.rgb(255, 250, 240);
 const _GARAGE_DOOR: gl.Color3 = gl.rgb(244, 241, 234);
 const _GARAGE_GROOVE: gl.Color3 = gl.rgb(207, 199, 184);
-const _HALL_WALL: gl.Color3 = gl.rgb(31, 22, 16);
-const _HALL_SIDE: gl.Color3 = gl.rgb(58, 42, 30);
-const _HALL_FLOOR: gl.Color3 = gl.rgb(74, 54, 38);
 const _SHADE_COL: gl.Color3 = gl.rgb(255, 231, 163);
 const _WIRE_COL: gl.Color3 = gl.rgb(47, 58, 47);
 const _BULB_RED: gl.Color3 = gl.rgb(255, 90, 74);
@@ -27,7 +24,7 @@ function emit_house_and_garage(): void {
   const fz: f64 = mk.HOUSE_FRONT_Z;
   const bz: f64 = mk.HOUSE_BACK_Z;
   const eaves: f64 = 3.30;
-  const wt: f64 = 0.16;
+  const wt: f64 = 0.12;
 
   // Attached Garage (`x: 2.6..6.19`, inset 1 cm from house west wall)
   emit_box_bounds(mk.GARAGE_X0, mk.GARAGE_X1 - 0.01, 0.0, 2.70, fz, mk.GARAGE_BACK_Z, _WALL_FRONT, _WALL_SIDE, _WALL_SIDE, 1);
@@ -55,31 +52,16 @@ function emit_house_and_garage(): void {
   gl.emit_line(Point3<World> { x: mk.HOUSE_X0, y: 0.0, z: fz }, Point3<World> { x: mk.HOUSE_X0, y: eaves, z: fz }, _WALL_INK);
   gl.emit_line(Point3<World> { x: mk.HOUSE_X1, y: 0.0, z: fz }, Point3<World> { x: mk.HOUSE_X1, y: eaves, z: fz }, _WALL_INK);
 
-  // Side & rear walls (non-overlapping corners, outer corner creases only)
+  // Side & rear walls (non-overlapping corners; rear wall split around north living-room window x: 16.2..17.8, y: 0.9..2.3)
   emit_box_bounds(mk.HOUSE_X0, mk.HOUSE_X0 + wt, 0.0, eaves, fz + wt, bz - wt, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 0);
   emit_box_bounds(mk.HOUSE_X1 - wt, mk.HOUSE_X1, 0.0, eaves, fz + wt, bz - wt, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 0);
-  emit_box_bounds(mk.HOUSE_X0, mk.HOUSE_X1, 0.0, eaves, bz - wt, bz, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 0);
+  emit_box_bounds(mk.HOUSE_X0, 16.20, 0.0, eaves, bz - wt, bz, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 0);
+  emit_box_bounds(16.20, 17.80, 0.0, mk.WIN_SILL_Y, bz - wt, bz, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 0);
+  emit_box_bounds(16.20, 17.80, mk.WIN_TOP_Y, eaves, bz - wt, bz, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 0);
+  emit_box_bounds(17.80, mk.HOUSE_X1, 0.0, eaves, bz - wt, bz, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 0);
   gl.emit_line(Point3<World> { x: mk.HOUSE_X0, y: 0.0, z: bz }, Point3<World> { x: mk.HOUSE_X0, y: eaves, z: bz }, _WALL_INK);
   gl.emit_line(Point3<World> { x: mk.HOUSE_X1, y: 0.0, z: bz }, Point3<World> { x: mk.HOUSE_X1, y: eaves, z: bz }, _WALL_INK);
   emit_gable_roof(mk.HOUSE_X0, mk.HOUSE_X1, fz, bz, eaves, 6.50, 0.30, 0.30, 0.30, _WALL_SIDE);
-
-  // Dark hall interior behind Front Door
-  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
-  gl.emit_quad(
-    Point3<World> { x: 10.2, y: 0.012, z: fz + 0.02 }, Point3<World> { x: 12.2, y: 0.012, z: fz + 0.02 },
-    Point3<World> { x: 12.2, y: 0.012, z: fz + 3.00 }, Point3<World> { x: 10.2, y: 0.012, z: fz + 3.00 },
-    up_w, _HALL_FLOOR, _OPAQUE, 0
-  );
-  gl.emit_quad(
-    Point3<World> { x: 10.2, y: 0.012, z: fz + 3.00 }, Point3<World> { x: 12.2, y: 0.012, z: fz + 3.00 },
-    Point3<World> { x: 12.2, y: 2.95, z: fz + 3.00 }, Point3<World> { x: 10.2, y: 2.95, z: fz + 3.00 },
-    Vec3<World> { x: 0.0, y: 0.0, z: -1.0 }, _HALL_WALL, _OPAQUE, 0
-  );
-  gl.emit_quad(
-    Point3<World> { x: 12.20, y: 0.012, z: fz + 1.60 }, Point3<World> { x: 12.20, y: 0.012, z: fz + 3.00 },
-    Point3<World> { x: 12.20, y: 2.95, z: fz + 3.00 }, Point3<World> { x: 12.20, y: 2.95, z: fz + 1.60 },
-    Vec3<World> { x: -1.0, y: 0.0, z: 0.0 }, _HALL_SIDE, _OPAQUE, 0
-  );
 
   // Front door trim + Bedroom & Living-Room window trims
   emit_box_bounds(mk.DOOR_HINGE_X - 0.10, mk.DOOR_HINGE_X, 0.0, mk.DOOR_HEIGHT + 0.10, fz - 0.04, fz, _TRIM, _TRIM, _TRIM, 0);

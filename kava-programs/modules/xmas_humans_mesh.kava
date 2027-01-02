@@ -2,16 +2,18 @@
 // Uses tagged-union hand targets, `const` robot look records, and `methods _RobotLook`
 // so Husband and Wife share one clean 2-parameter renderer with zero integer role flags.
 
-import xmas_math { clamp, wrap_angle };
+import xmas_math { clamp, smooth, wrap_angle };
 import xmas_stage {
   World, Frame3, RobotDims,
-  fwd3, rgt3, two_bone, clamp_reach, torso_frame, head_frame,
+  fwd3, rgt3, two_bone, clamp_reach, torso_frame, head_frame, lerp_pt3,
 };
 import xmas_actor_core { Walker, GazeTarget, FaceState };
 import kava_mesh as gl;
-import xmas_props_types { DoorState, TreeState };
+import xmas_props_types { DoorState, TreeState, BowState };
 import xmas_actors_types { HusbandState, HusbandGoal, WifeState, WifeGoal };
+import xmas_v4_tree_mesh { tree_knot_world };
 import xmas_act1_marks as mk;
+import xmas_act2_marks as mk2;
 
 const _OPAQUE: u8 = 255;
 const _WHITE: gl.Color3 = gl.rgb(255, 255, 255);
@@ -57,6 +59,7 @@ record _RobotPose {
   droop: f64,
   left_hand: _HandTarget,
   right_hand: _HandTarget,
+  right_hint: Vec3<World>,
   fore_a: f64,
 }
 
@@ -286,11 +289,11 @@ methods _RobotLook {
     self._emit_leg(hips + rgt * hip_s, Point3<World> { x: pos.x, y: lift_r, z: pos.z } + rgt * hip_s - fwd * (s_l * stride_amp), fwd, rgt, 1.0);
     const arm_drop: f64 = (self.upper_a + p.fore_a) * 0.80;
     self._emit_arm(sh_l, p.left_hand, sh_l - up_w * arm_drop + fwd * (-s_l * stride_amp * 0.8 + 0.06) - rgt * 0.03, p.fore_a, -fwd * 0.6 - rgt * 0.6 - up_w * 0.4);
-    self._emit_arm(sh_r, p.right_hand, sh_r - up_w * arm_drop + fwd * (s_l * stride_amp * 0.8 + 0.06) + rgt * 0.03, p.fore_a, -fwd * 0.6 + rgt * 0.6 - up_w * 0.4);
+    self._emit_arm(sh_r, p.right_hand, sh_r - up_w * arm_drop + fwd * (s_l * stride_amp * 0.8 + 0.06) + rgt * 0.03, p.fore_a, p.right_hint);
   }
 }
 
-function emit_husband_world(h: HusbandState, tree: TreeState): void {
+function emit_husband_world(h: HusbandState, tree: TreeState, bow: BowState): void {
   const driving: bool = match (h.goal) {
     HusbandGoal.Driving => true,
     _ => false,
@@ -302,8 +305,17 @@ function emit_husband_world(h: HusbandState, tree: TreeState): void {
   const t_axis: Vec3<World> = Vec3<World> { x: sin(tree.heading) * cp, y: sin(tree.pitch), z: cos(tree.heading) * cp };
   const up_perp: Vec3<World> = Vec3<World> { x: -sin(tree.heading) * sin(tree.pitch), y: cp, z: -cos(tree.heading) * sin(tree.pitch) };
   const pull_grip: Point3<World> = tree.pos - t_axis * 0.55 + Vec3<World> { x: 0.0, y: 0.24, z: 0.0 };
-  const butt_grip: Point3<World> = tree.pos + t_axis * 1.02 + up_perp * 0.24;
+  const butt_grip: Point3<World> = tree.pos + t_axis * 1.05 + up_perp * 0.30;
   const rail_brace: Point3<World> = Point3<World> { x: mk.DRIVEWAY_MID_X - 0.84, y: 1.24, z: mk.TRUCK_TAILGATE_Z + 0.55 };
+
+  const fwd: Vec3<World> = fwd3<World>(h.walker.heading);
+  const rgt: Vec3<World> = rgt3<World>(h.walker.heading);
+  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
+  const t_up: Vec3<World> = fwd * sin(h.lean) + up_w * cos(h.lean);
+  const sh_r: Point3<World> = Point3<World> { x: h.walker.pos.x, y: h.hip_y, z: h.walker.pos.z } + t_up * 0.355 + rgt * 0.246;
+  const knot_top: Point3<World> = tree_knot_world(tree) + Vec3<World> { x: 0.0, y: 0.068, z: 0.0 };
+  const hang_r: Point3<World> = sh_r - up_w * (0.96 * 0.80) + fwd * 0.06 + rgt * 0.03;
+  const release_r: Point3<World> = mk2.bow_release_pt(tree);
 
   const left_h: _HandTarget = match (h.goal) {
     HusbandGoal.UnloadingTree(u) => u < mk.UNLOAD_SECS * 0.5 ? _HandTarget.Reach(rail_brace) : _HandTarget.Swing,
@@ -313,11 +325,34 @@ function emit_husband_world(h: HusbandState, tree: TreeState): void {
     HusbandGoal.UnloadingTree(_) => _HandTarget.Reach(pull_grip),
     HusbandGoal.TakingButt(_) => _HandTarget.Reach(butt_grip),
     HusbandGoal.DraggingToLawn(_) => _HandTarget.Reach(butt_grip),
+    HusbandGoal.Act2DragIn(_) => _HandTarget.Reach(butt_grip),
+    HusbandGoal.Act2SetDown(u) => if (u < 0.20) {
+      _HandTarget.Reach(butt_grip + up_w * (0.10 * (u / 0.20)))
+    } else if (u < 0.55) {
+      _HandTarget.Reach(lerp_pt3(butt_grip + up_w * 0.10, hang_r, smooth(clamp((u - 0.20) / 0.35, 0.0, 1.0))))
+    } else {
+      _HandTarget.Swing
+    },
+    HusbandGoal.Act2PullBow(u) => if (u <= 0.60) {
+      _HandTarget.Reach(lerp_pt3(hang_r, knot_top, smooth(clamp(u / 0.60, 0.0, 1.0))))
+    } else if (u <= 0.75) {
+      _HandTarget.Reach(knot_top)
+    } else if (u <= 1.55) {
+      _HandTarget.Reach(bow.pos)
+    } else if (u <= 1.85) {
+      _HandTarget.Reach(lerp_pt3(release_r, hang_r, smooth(clamp((u - 1.55) / 0.30, 0.0, 1.0))))
+    } else {
+      _HandTarget.Swing
+    },
     _ => _HandTarget.Swing,
+  };
+  const r_hint: Vec3<World> = match (h.goal) {
+    HusbandGoal.Act2PullBow(_) => rgt * 0.6 - fwd * 0.6 + up_w * 0.3,
+    _ => -fwd * 0.6 + rgt * 0.6 - up_w * 0.4,
   };
   _HUSBAND_LOOK._emit(_RobotPose {
     walker: h.walker, face: h.face, lean: h.lean, hip_y: h.hip_y, droop: h.droop,
-    left_hand: left_h, right_hand: right_h, fore_a: 0.48,
+    left_hand: left_h, right_hand: right_h, right_hint: r_hint, fore_a: 0.48,
   });
 }
 
@@ -328,10 +363,18 @@ function emit_wife_world(w: WifeState, door: DoorState): void {
     y: 0.96,
     z: mk.HOUSE_FRONT_Z + sin(a) * (mk.DOOR_WIDTH * 0.88) + cos(a) * 0.055,
   };
-  const tucked_l: Point3<World> = w.walker.pos
-    + Vec3<World> { x: 0.0, y: 0.72, z: 0.0 }
-    + fwd3<World>(w.walker.heading) * 0.16
-    - rgt3<World>(w.walker.heading) * 0.04;
+  const push_knob: Point3<World> = Point3<World> {
+    x: mk.DOOR_HINGE_X + cos(a) * (mk.DOOR_WIDTH * 0.88) + sin(a) * 0.055,
+    y: 0.96,
+    z: mk.HOUSE_FRONT_Z + sin(a) * (mk.DOOR_WIDTH * 0.88) - cos(a) * 0.055,
+  };
+  const fwd: Vec3<World> = fwd3<World>(w.walker.heading);
+  const rgt: Vec3<World> = rgt3<World>(w.walker.heading);
+  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
+  const t_up: Vec3<World> = fwd * sin(w.lean) + up_w * cos(w.lean);
+  const sh_r: Point3<World> = Point3<World> { x: w.walker.pos.x, y: w.hip_y, z: w.walker.pos.z } + t_up * 0.456 + rgt * 0.216;
+  const hang_r: Point3<World> = sh_r - up_w * (0.624 * 0.80) + fwd * 0.06 + rgt * 0.03;
+  const tucked_l: Point3<World> = w.walker.pos + up_w * 0.72 + fwd * 0.16 - rgt * 0.04;
   const near_jamb: bool = abs(w.walker.pos.z - mk.HOUSE_FRONT_Z) < 0.65;
   const left_h: _HandTarget = match (w.goal) {
     WifeGoal.SteppingOut(_) => if (near_jamb) { _HandTarget.Reach(tucked_l) } else { _HandTarget.Swing },
@@ -341,14 +384,28 @@ function emit_wife_world(w: WifeState, door: DoorState): void {
   const right_h: _HandTarget = match (w.goal) {
     WifeGoal.FlickingDoor(_) => _HandTarget.Reach(knob),
     WifeGoal.ClosingDoor(_) => _HandTarget.Reach(knob),
+    WifeGoal.Act2PushDoorShut(u) => if (u < 0.34) {
+      _HandTarget.Reach(lerp_pt3(hang_r, push_knob, smooth(clamp(u / 0.34, 0.0, 1.0))))
+    } else if (u < 1.00) {
+      _HandTarget.Reach(push_knob)
+    } else if (u < 1.28) {
+      _HandTarget.Reach(lerp_pt3(push_knob, hang_r, smooth(clamp((u - 1.00) / 0.28, 0.0, 1.0))))
+    } else {
+      _HandTarget.Swing
+    },
     _ => _HandTarget.Swing,
   };
-  const fore_a: f64 = match (right_h) {
-    _HandTarget.Reach(_) => 0.405,
-    _HandTarget.Swing => 0.312,
+  const r_hint: Vec3<World> = match (w.goal) {
+    WifeGoal.Act2PushDoorShut(_) => -up_w,
+    _ => -fwd * 0.6 + rgt * 0.6 - up_w * 0.4,
+  };
+  const fore_a: f64 = match (w.goal) {
+    WifeGoal.FlickingDoor(_) => 0.405,
+    WifeGoal.ClosingDoor(_) => 0.405,
+    _ => 0.312,
   };
   _WIFE_LOOK._emit(_RobotPose {
     walker: w.walker, face: w.face, lean: w.lean, hip_y: w.hip_y, droop: 0.0,
-    left_hand: left_h, right_hand: right_h, fore_a: fore_a,
+    left_hand: left_h, right_hand: right_h, right_hint: r_hint, fore_a: fore_a,
   });
 }

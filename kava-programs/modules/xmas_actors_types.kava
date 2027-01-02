@@ -14,6 +14,11 @@ enum HusbandGoal {
   DraggingToLawn(f64),
   DroppingTree(f64),
   Sighing(f64),
+  Act2DragIn(f64),
+  Act2SetDown(f64),
+  Act2WalkToBow(f64),
+  Act2PullBow(f64),
+  Act2LookOverJob(f64),
   Done,
 }
 
@@ -35,6 +40,10 @@ enum WifeGoal {
   SteppingBack(f64),
   ClosingDoor(f64),
   WalkingToKitchen,
+  Act2HallWait(f64),
+  Act2WalkToDoor,
+  Act2PushDoorShut(f64),
+  Act2WalkBackHall,
   Done,
 }
 
@@ -59,6 +68,8 @@ enum DogGoal {
   LyingWatch,
   StandingAttention,
   WatchingTreeDrop,
+  Act2BedWatch(f64),
+  Act2Flinch(f64),
   Done,
 }
 
@@ -77,6 +88,10 @@ enum CatGoal {
   GatheringTwist(f64),
   LeapingIntoRoom(f64),
   InsideDone,
+  Act2HallWait(f64),
+  Act2RunToChair(f64),
+  Act2JumpUpChair(f64),
+  Act2OnChairWatch(f64),
 }
 
 record CatState {

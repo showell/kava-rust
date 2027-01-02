@@ -1,20 +1,83 @@
-// Dynamic 3D `K3D1` emitter for the 2.4 m netted pine tree (`xmas_card/v4/props/tree_art.mjs`).
+// Dynamic 3D `K3D1` emitter for the 2.4 m pine tree (netted, bagged with bow, or
+// springing open with damped tier spring), plus crumpled bag & tossed bow (`xmas_card/v4/props/*.mjs`).
 
-import xmas_stage { World, unit3 };
+import xmas_math { clamp };
+import xmas_stage { World, unit3, fwd3, rgt3 };
 import kava_mesh as gl;
-import xmas_props_types { TreeState };
+import xmas_props_types { TreeState, TreeForm, BagState, BowState, BowPhase };
 
+const _OPAQUE: u8 = 255;
 const _TREE_EVEN: gl.Color3 = gl.rgb(43, 112, 53);
 const _TREE_ODD: gl.Color3 = gl.rgb(47, 122, 58);
 const _TREE_NET: gl.Color3 = gl.rgb(245, 240, 225);
 const _TRUNK_COL: gl.Color3 = gl.rgb(107, 68, 35);
+const _BAG_NET: gl.Color3 = gl.rgb(230, 224, 198);
+const _BAG_KNOT: gl.Color3 = gl.rgb(185, 178, 150);
+const _BAG_ROPE: gl.Color3 = gl.rgb(155, 122, 74);
+const _BOW_ROPE: gl.Color3 = gl.rgb(201, 164, 90);
+const _BOW_KNOT: gl.Color3 = gl.rgb(216, 181, 106);
 
-function _tree_tier_r(f: f64): f64 {
+const _WRAPPED: f64 = 0.26;
+const _SPRING_TAU: f64 = 0.13;
+const _SPRING_PERIOD: f64 = 0.36;
+const _SPRING_LAG: f64 = 0.12;
+
+function _spring_eval(sprung_for: f64, f: f64): f64 {
+  const t: f64 = sprung_for - _SPRING_LAG * f;
+  return if (t <= 0.0) {
+    _WRAPPED
+  } else {
+    1.0 - (1.0 - _WRAPPED) * exp(-t / _SPRING_TAU) * cos((2.0 * PI * t) / _SPRING_PERIOD)
+  };
+}
+
+function _tree_spread_at(form: TreeForm, f: f64): f64 {
+  return match (form) {
+    TreeForm.Netted => _WRAPPED,
+    TreeForm.Bagged => _WRAPPED,
+    TreeForm.Unwrapping(sf) => _spring_eval(sf, f),
+    TreeForm.Fluffed(sf) => _spring_eval(sf, f),
+    TreeForm.Decorated(_) => 1.0,
+  };
+}
+
+function _tree_envelope_r(f: f64, spread: f64): f64 {
   const base_tap: f64 = f < 0.08 ? (0.70 + 3.75 * f) : 1.0;
   const cone: f64 = 75.0 * pow(max(0.001, 1.0 - f), 0.95) * base_tap;
+  return (cone / 100.0) * 1.35 * spread;
+}
+
+function _tree_tier_r(f: f64, spread: f64): f64 {
   const s7: f64 = f * 7.0;
   const saw: f64 = s7 - to_f64(truncate_to_i64(s7));
-  return ((cone * (0.78 + 0.22 * saw)) / 100.0) * 1.35 * 0.26;
+  return _tree_envelope_r(f, spread) * (0.78 + 0.22 * saw);
+}
+
+function tree_radius_at(form: TreeForm, station: f64): f64 {
+  const f: f64 = clamp(station / 2.40, 0.0, 1.0);
+  return _tree_envelope_r(f, _tree_spread_at(form, f));
+}
+
+function tree_knot_world(tr: TreeState): Point3<World> {
+  return Point3<World> {
+    x: tr.pos.x,
+    y: tr.pos.y + tree_radius_at(tr.form, 1.20),
+    z: tr.pos.z,
+  };
+}
+
+function _emit_bow_loops(c: Point3<World>, rgt: Vec3<World>, up: Vec3<World>, fwd: Vec3<World>): void {
+  gl.emit_sphere(c, 0.024, 3, 6, _BOW_KNOT, _OPAQUE, 0);
+  for (const sgn_i: i64 of range(0, 2)) {
+    const sgn: f64 = sgn_i == 0 ? -1.0 : 1.0;
+    const p1: Point3<World> = c + rgt * (sgn * 0.085) + up * 0.045;
+    const p2: Point3<World> = c + rgt * (sgn * 0.095) - up * 0.015;
+    gl.emit_tube(c, p1, 0.012, 5, _BOW_ROPE, 0);
+    gl.emit_tube(p1, p2, 0.012, 5, _BOW_ROPE, 0);
+    gl.emit_tube(p2, c, 0.012, 5, _BOW_ROPE, 0);
+  }
+  gl.emit_tube(c, c - rgt * 0.045 - up * 0.09 + fwd * 0.02, 0.010, 5, _BOW_ROPE, 0);
+  gl.emit_tube(c, c + rgt * 0.050 - up * 0.085 - fwd * 0.02, 0.010, 5, _BOW_ROPE, 0);
 }
 
 function emit_tree_world(tr: TreeState): void {
@@ -35,8 +98,14 @@ function emit_tree_world(tr: TreeState): void {
   const u_ax: Vec3<World> = unit3(cross(ref_v, to_tip));
   const v_ax: Vec3<World> = cross(to_tip, u_ax);
 
+  const netted: bool = match (tr.form) {
+    TreeForm.Netted => true,
+    TreeForm.Bagged => true,
+    _ => false,
+  };
+
   gl.emit_tube(butt + axis * 0.20, butt - axis * 0.05, 0.052, 8, _TRUNK_COL, 1);
-  gl.emit_cap(butt, axis, _tree_tier_r(0.0), 10, _TREE_EVEN);
+  gl.emit_cap(butt, axis, _tree_tier_r(0.0, _tree_spread_at(tr.form, 0.0)), 10, _TREE_EVEN);
   gl.emit_cap(tip, to_tip, 0.015, 10, _TREE_ODD);
 
   const segs: i64 = 12;
@@ -46,20 +115,81 @@ function emit_tree_world(tr: TreeState): void {
     const f1: f64 = to_f64(i + 1) / to_f64(segs);
     const p0: Point3<World> = butt + to_tip * (len * f0);
     const p1: Point3<World> = butt + to_tip * (len * f1);
-    const r0: f64 = max(0.016, _tree_tier_r(f0));
-    const r1: f64 = max(0.012, _tree_tier_r(f1));
+    const r0: f64 = max(0.016, _tree_tier_r(f0, _tree_spread_at(tr.form, f0)));
+    const r1: f64 = max(0.012, _tree_tier_r(f1, _tree_spread_at(tr.form, f1)));
     const col: gl.Color3 = (i - (i / 2) * 2) == 0 ? _TREE_EVEN : _TREE_ODD;
     gl.emit_frustum_band(p0, p1, r0, r1, spokes, col, 1);
 
-    for (const k: i64 of range(0, spokes)) {
-      const a0: f64 = (2.0 * PI * to_f64(k)) / to_f64(spokes);
-      const a_p: f64 = (2.0 * PI * to_f64(k + 1)) / to_f64(spokes);
-      const a_m: f64 = (2.0 * PI * to_f64(k - 1)) / to_f64(spokes);
-      const q0: Point3<World> = p0 + (u_ax * cos(a0) + v_ax * sin(a0)) * (r0 + 0.008);
-      const qp: Point3<World> = p1 + (u_ax * cos(a_p) + v_ax * sin(a_p)) * (r1 + 0.008);
-      const qm: Point3<World> = p1 + (u_ax * cos(a_m) + v_ax * sin(a_m)) * (r1 + 0.008);
-      gl.emit_line(q0, qp, _TREE_NET);
-      gl.emit_line(q0, qm, _TREE_NET);
+    if (netted) {
+      for (const k: i64 of range(0, spokes)) {
+        const a0: f64 = (2.0 * PI * to_f64(k)) / to_f64(spokes);
+        const a_p: f64 = (2.0 * PI * to_f64(k + 1)) / to_f64(spokes);
+        const a_m: f64 = (2.0 * PI * to_f64(k - 1)) / to_f64(spokes);
+        const q0: Point3<World> = p0 + (u_ax * cos(a0) + v_ax * sin(a0)) * (r0 + 0.008);
+        const qp: Point3<World> = p1 + (u_ax * cos(a_p) + v_ax * sin(a_p)) * (r1 + 0.008);
+        const qm: Point3<World> = p1 + (u_ax * cos(a_m) + v_ax * sin(a_m)) * (r1 + 0.008);
+        gl.emit_line(q0, qp, _TREE_NET);
+        gl.emit_line(q0, qm, _TREE_NET);
+      }
+    }
+  }
+
+  // Tied bow on top of midpoint when bagged and not yet pulled
+  const show_tied_bow: bool = match (tr.form) {
+    TreeForm.Bagged => not tr.bow_tossed,
+    _ => false,
+  };
+  if (show_tied_bow) {
+    const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
+    _emit_bow_loops(tree_knot_world(tr), u_ax, up_w, axis);
+  }
+}
+
+function emit_bag_world(bag: BagState): void {
+  if (not bag.active) {
+    return;
+  }
+  const f: Vec3<World> = fwd3<World>(bag.heading);
+  const r: Vec3<World> = rgt3<World>(bag.heading);
+  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
+  const c: Point3<World> = Point3<World> { x: bag.pos.x, y: 0.02, z: bag.pos.z };
+  gl.emit_frustum_band(c, c + up_w * 0.065, 0.23, 0.14, 10, _BAG_NET, 1);
+  gl.emit_cap(c + up_w * 0.065, up_w, 0.14, 10, _BAG_KNOT);
+  gl.emit_sphere(c + up_w * 0.06 + r * 0.07 - f * 0.05, 0.065, 3, 6, _BAG_NET, _OPAQUE, 0);
+  gl.emit_sphere(c + up_w * 0.05 - r * 0.09 + f * 0.06, 0.060, 3, 6, _BAG_KNOT, _OPAQUE, 0);
+  // Trailing rope loop
+  const r0: Point3<World> = c + r * 0.05 + f * 0.05 + up_w * 0.05;
+  const r1: Point3<World> = c + r * 0.25 + f * 0.18;
+  const r2: Point3<World> = c + r * 0.38 + f * 0.02;
+  const r3: Point3<World> = c + r * 0.22 - f * 0.12;
+  gl.emit_tube(r0, r1, 0.008, 4, _BAG_ROPE, 0);
+  gl.emit_tube(r1, r2, 0.008, 4, _BAG_ROPE, 0);
+  gl.emit_tube(r2, r3, 0.008, 4, _BAG_ROPE, 0);
+}
+
+function emit_bow_world(bow: BowState, tr: TreeState): void {
+  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
+  const f: Vec3<World> = fwd3<World>(bow.heading);
+  const r: Vec3<World> = rgt3<World>(bow.heading);
+  match (bow.phase) {
+    BowPhase.Hidden => {
+      return;
+    }
+    BowPhase.OnTree => {
+      return;
+    }
+    BowPhase.TiedPulled => {
+      gl.emit_tube(tree_knot_world(tr), bow.pos, 0.011, 5, _BOW_ROPE, 0);
+    }
+    BowPhase.InHand => {
+      _emit_bow_loops(bow.pos, r, up_w, f);
+    }
+    BowPhase.Flying => {
+      _emit_bow_loops(bow.pos, r, up_w, f);
+    }
+    BowPhase.OnFloor => {
+      const c: Point3<World> = Point3<World> { x: bow.pos.x, y: 0.024, z: bow.pos.z };
+      _emit_bow_loops(c, r, f, up_w);
     }
   }
 }

@@ -36,6 +36,7 @@ function initial_tree(truck: TruckState): TreeState {
     pos: _bed_tree_pos(truck),
     heading: truck.heading,
     pitch: 0.0,
+    pitch_vel: 0.0,
     bow_tossed: false,
   };
 }

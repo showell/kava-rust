@@ -17,6 +17,10 @@ enum StoryEvent {
   HusbandSighed,
   // Acts 2-5 (ready for full movie composition)
   TreeThroughArch,
+  TreeThumpedDown,
+  CatSettledOnArmchair,
+  WifeTouchedKnob,
+  WifePushedDoor,
   BowUndone,
   OrnamentHung(i64),
   SplitKitchen,

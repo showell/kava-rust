@@ -1,0 +1,354 @@
+// Pure Act 2 tree, bag, and bow physics (`xmas_card/v4/actors/husband/trailing_tree.mjs`,
+// `props/tree_drops.mjs`, `props/tree_springs.mjs`, `props/bag.mjs`, `props/bow.mjs`):
+// jamb-steered trailing drag, rigid-rod tip-pivot gravity drop, damped tier spring + restOn,
+// crumpled bag slide past tip, and bow yank/toss ballistic flight.
+
+import xmas_math { clamp, wrap_angle, smooth };
+import xmas_stage { World, rgt3, lerp_pt3 };
+import xmas_cues { StoryEvent, emit_ev, fired };
+import xmas_props_types { TreeState, TreeForm, BagState, BowState, BowPhase };
+import xmas_actors_types { HusbandState, HusbandGoal };
+import xmas_v4_tree_mesh { tree_radius_at, tree_knot_world };
+import xmas_act2_marks as mk;
+
+const _GRAVITY: f64 = 9.8;
+const _ON_TOP: f64 = 0.06825;
+const _SQRT2: f64 = 1.41421356237;
+const _EDGE_CLEAR: f64 = 0.09;
+const _BAG_SLIDE_SECS: f64 = 0.40;
+const _BAG_SLIDE_DIST: f64 = 0.60;
+const _ROD_K2: f64 = (mk.TREE_LEN * mk.TREE_LEN) / 12.0 + mk.TREE_HALF * mk.TREE_HALF;
+
+function _lowest_at(tr: TreeState, cp: f64, sp: f64, idx: i64, best: f64): f64 {
+  if (idx > 24) {
+    return best;
+  }
+  const st: f64 = to_f64(idx) * 0.10;
+  const k: f64 = mk.TREE_HALF - st;
+  const y: f64 = tr.pos.y + k * sp;
+  const v: f64 = y - tree_radius_at(tr.form, st) * cp;
+  return _lowest_at(tr, cp, sp, idx + 1, min(best, v));
+}
+
+function _tree_lowest(tr: TreeState): f64 {
+  return _lowest_at(tr, cos(tr.pitch), sin(tr.pitch), 0, 999.0);
+}
+
+record _RestPose {
+  y: f64,
+  pitch: f64,
+  cg: f64,
+}
+
+function _rest_scan(tr: TreeState, idx: i64, best: _RestPose): _RestPose {
+  if (idx > 40) {
+    return best;
+  }
+  const p: f64 = to_f64(idx) * 0.005;
+  const test_tr: TreeState = TreeState { ...tr, pitch: p, pos: Point3<World> { x: tr.pos.x, y: 0.0, z: tr.pos.z } };
+  const y: f64 = -_tree_lowest(test_tr);
+  const cg: f64 = y + (mk.TREE_HALF - mk.TREE_CG_FROM_BASE) * sin(p);
+  const next_best: _RestPose = if (cg < best.cg) { _RestPose { y: y, pitch: p, cg: cg } } else { best };
+  return _rest_scan(tr, idx + 1, next_best);
+}
+
+function _rest_on_floor(tr: TreeState): _RestPose {
+  return _rest_scan(tr, -40, _RestPose { y: 0.25, pitch: 0.0, cg: 999.0 });
+}
+
+function _held_at_pitch(hand: Point3<World>, heading: f64, pitch: f64, base: TreeState): TreeState {
+  const dx: f64 = sin(heading);
+  const dz: f64 = cos(heading);
+  const cp: f64 = cos(pitch);
+  const sp: f64 = sin(pitch);
+  const k: f64 = mk.TREE_HALF - mk.TREE_GRIP;
+  const r: f64 = tree_radius_at(base.form, mk.TREE_GRIP) + _ON_TOP;
+  const ax: f64 = hand.x - (-dx * sp) * r;
+  const ay: f64 = hand.y - cp * r;
+  const az: f64 = hand.z - (-dz * sp) * r;
+  return TreeState {
+    ...base,
+    pos: Point3<World> { x: ax - dx * k * cp, y: ay - k * sp, z: az - dz * k * cp },
+    heading: heading,
+    pitch: pitch,
+    pitch_vel: 0.0,
+  };
+}
+
+function _held_bisect(hand: Point3<World>, heading: f64, base: TreeState, lo: f64, hi: f64, step: i64): TreeState {
+  if (step >= 26) {
+    return _held_at_pitch(hand, heading, lo, base);
+  }
+  const mid: f64 = (lo + hi) * 0.5;
+  const cand: TreeState = _held_at_pitch(hand, heading, mid, base);
+  return if (_tree_lowest(cand) > 0.0) {
+    _held_bisect(hand, heading, base, mid, hi, step + 1)
+  } else {
+    _held_bisect(hand, heading, base, lo, mid, step + 1)
+  };
+}
+
+function _steer_edge(away: f64, hx: f64, hz: f64, ex: f64, ez: f64): f64 {
+  const kx: f64 = ex - hx;
+  const kz: f64 = ez - hz;
+  const d: f64 = hypot(kx, kz);
+  if (d < 0.05 or d > mk.TREE_LEN - mk.TREE_GRIP) {
+    return away;
+  }
+  const toward: f64 = atan2(kx, kz);
+  const c: f64 = _EDGE_CLEAR + tree_radius_at(TreeForm.Bagged, mk.TREE_GRIP + d) * _SQRT2;
+  if (c >= d * 0.98) {
+    return away;
+  }
+  const half: f64 = asin(c / d);
+  const off: f64 = wrap_angle(away - toward);
+  if (abs(off) < half) {
+    const sgn: f64 = off >= 0.0 ? 1.0 : -1.0;
+    return wrap_angle(toward + sgn * half);
+  }
+  return away;
+}
+
+function _steered_tree(was: TreeState, hand: Point3<World>): TreeState {
+  const tip: Point3<World> = mk.tree_tip_pt(was);
+  const a0: f64 = atan2(tip.x - hand.x, tip.z - hand.z);
+  // 3 wall edges from `entering_house_marks.mjs`: front door jambs + arch north jamb
+  const a1: f64 = _steer_edge(a0, hand.x, hand.z, 10.70, 16.00);
+  const a2: f64 = _steer_edge(a1, hand.x, hand.z, 11.70, 16.00);
+  const a3: f64 = _steer_edge(a2, hand.x, hand.z, 12.20, 17.60);
+  const heading: f64 = atan2(-sin(a3), -cos(a3));
+  return _held_bisect(hand, heading, was, -0.25, 1.35, 0);
+}
+
+function initial_tree_act2(): TreeState {
+  const hand0: Point3<World> = mk.husband_carry_hand(mk.HUSBAND_START_PT, mk.HUSBAND_START_H, mk.HUSBAND_DRAG_LEAN, mk.HUSBAND_HIP_Y);
+  const base: TreeState = TreeState {
+    form: TreeForm.Bagged,
+    pos: mk.HUSBAND_START_PT,
+    heading: mk.HUSBAND_START_H,
+    pitch: 0.25,
+    pitch_vel: 0.0,
+    bow_tossed: false,
+  };
+  return _held_bisect(hand0, mk.HUSBAND_START_H, base, -0.25, 1.35, 0);
+}
+
+function initial_bag_act2(): BagState {
+  return BagState {
+    active: false,
+    pos: Point3<World> { x: 0.0, y: 0.0, z: 0.0 },
+    heading: 0.0,
+    off: 0.0,
+  };
+}
+
+function initial_bow_act2(tr: TreeState): BowState {
+  return BowState {
+    phase: BowPhase.OnTree,
+    pos: tree_knot_world(tr),
+    vel: Vec3<World> { x: 0.0, y: 0.0, z: 0.0 },
+    heading: tr.heading,
+  };
+}
+
+function _step_tree_spring(tr: TreeState, dt: f64): TreeState {
+  match (tr.form) {
+    TreeForm.Unwrapping(sf) => {
+      const nsf: f64 = sf + dt;
+      const nf: TreeForm = nsf >= mk.TREE_SPRING_SETTLED ? TreeForm.Fluffed(nsf) : TreeForm.Unwrapping(nsf);
+      const t1: TreeState = TreeState { ...tr, form: nf };
+      const r: _RestPose = _rest_on_floor(t1);
+      return TreeState { ...t1, pos: Point3<World> { x: t1.pos.x, y: r.y, z: t1.pos.z }, pitch: r.pitch };
+    }
+    TreeForm.Fluffed(sf) => {
+      if (sf <= mk.TREE_SPRING_SETTLED + 0.10) {
+        const t1: TreeState = TreeState { ...tr, form: TreeForm.Fluffed(sf + dt) };
+        const r: _RestPose = _rest_on_floor(t1);
+        return TreeState { ...t1, pos: Point3<World> { x: t1.pos.x, y: r.y, z: t1.pos.z }, pitch: r.pitch };
+      }
+      return tr;
+    }
+    _ => {
+      return tr;
+    }
+  }
+}
+
+function _step_tree_drag_or_drop(
+  tr: TreeState,
+  husband: HusbandState,
+  dt: f64,
+  next_ev: StoryEvent[]
+): TreeState {
+  match (husband.goal) {
+    HusbandGoal.Act2DragIn(_) => {
+      const hand: Point3<World> = mk.husband_carry_hand(husband.walker.pos, husband.walker.heading, husband.lean, husband.hip_y);
+      return _steered_tree(tr, hand);
+    }
+    HusbandGoal.Act2SetDown(u) => {
+      if (u <= 0.20) {
+        return tr;
+      }
+      const rest: _RestPose = _rest_on_floor(tr);
+      if (tr.pitch <= rest.pitch + 0.0005) {
+        return TreeState { ...tr, pitch: rest.pitch, pitch_vel: 0.0 };
+      }
+      const tip: Point3<World> = mk.tree_tip_pt(tr);
+      const omega: f64 = tr.pitch_vel + ((_GRAVITY * mk.TREE_CG_FROM_BASE * cos(tr.pitch)) / _ROD_K2) * dt;
+      const next_p: f64 = max(rest.pitch, tr.pitch - omega * dt);
+      const dx: f64 = sin(tr.heading);
+      const dz: f64 = cos(tr.heading);
+      const cand0: TreeState = TreeState {
+        ...tr,
+        pos: Point3<World> {
+          x: tip.x + dx * mk.TREE_HALF * cos(next_p),
+          y: 0.0,
+          z: tip.z + dz * mk.TREE_HALF * cos(next_p),
+        },
+        pitch: next_p,
+        pitch_vel: next_p <= rest.pitch ? 0.0 : omega,
+      };
+      const cand_y: f64 = -_tree_lowest(cand0);
+      if (next_p <= rest.pitch) {
+        emit_ev(next_ev, StoryEvent.TreeThumpedDown);
+      }
+      return TreeState { ...cand0, pos: Point3<World> { x: cand0.pos.x, y: cand_y, z: cand0.pos.z } };
+    }
+    _ => {
+      return tr;
+    }
+  }
+}
+
+function step_tree_act2(
+  tr: TreeState,
+  husband: HusbandState,
+  dt: f64,
+  prev_ev: StoryEvent[],
+  next_ev: StoryEvent[]
+): TreeState {
+  const prev_tip: Point3<World> = mk.tree_tip_pt(tr);
+
+  // If BowUndone just fired, trigger damped tier spring-open!
+  if (fired(prev_ev, StoryEvent.BowUndone)) {
+    return TreeState { ...tr, form: TreeForm.Unwrapping(0.0), bow_tossed: true };
+  }
+
+  const is_sprung: bool = match (tr.form) {
+    TreeForm.Unwrapping(_) => true,
+    TreeForm.Fluffed(_) => true,
+    _ => false,
+  };
+  if (is_sprung) {
+    return _step_tree_spring(tr, dt);
+  }
+
+  const next_tr: TreeState = _step_tree_drag_or_drop(tr, husband, dt, next_ev);
+  const next_tip: Point3<World> = mk.tree_tip_pt(next_tr);
+  if (prev_tip.x <= mk.ARCH_CLEAR_X and next_tip.x > mk.ARCH_CLEAR_X) {
+    emit_ev(next_ev, StoryEvent.TreeThroughArch);
+  }
+  return next_tr;
+}
+
+function step_bag_act2(bag: BagState, tr: TreeState): BagState {
+  const sf: f64 = match (tr.form) {
+    TreeForm.Unwrapping(t) => t,
+    TreeForm.Fluffed(t) => t,
+    _ => -1.0,
+  };
+  if (sf < 0.0) {
+    return bag;
+  }
+  const tip: Point3<World> = mk.tree_tip_pt(tr);
+  const base: Point3<World> = mk.tree_butt_pt(tr);
+  const dx: f64 = tip.x - base.x;
+  const dz: f64 = tip.z - base.z;
+  const n: f64 = max(0.001, hypot(dx, dz));
+  const k: f64 = clamp(sf / _BAG_SLIDE_SECS, 0.0, 1.0);
+  const slide: f64 = _BAG_SLIDE_DIST * (1.0 - (1.0 - k) * (1.0 - k));
+  return BagState {
+    active: true,
+    pos: Point3<World> { x: tip.x + (dx / n) * slide, y: 0.0, z: tip.z + (dz / n) * slide },
+    heading: atan2(dx, dz),
+    off: k,
+  };
+}
+
+function step_bow_act2(bow: BowState, tr: TreeState, h: HusbandState, dt: f64): BowState {
+  // Ballistic flight once tossed
+  const is_flying: bool = match (bow.phase) {
+    BowPhase.Flying => true,
+    _ => false,
+  };
+  if (is_flying) {
+    const ny: f64 = bow.pos.y + bow.vel.y * dt - 0.5 * _GRAVITY * dt * dt;
+    const nx: f64 = bow.pos.x + bow.vel.x * dt;
+    const nz: f64 = bow.pos.z + bow.vel.z * dt;
+    if (ny <= 0.0) {
+      return BowState {
+        phase: BowPhase.OnFloor,
+        pos: Point3<World> { x: nx, y: 0.01, z: nz },
+        vel: Vec3<World> { x: 0.0, y: 0.0, z: 0.0 },
+        heading: bow.heading,
+      };
+    }
+    return BowState {
+      phase: BowPhase.Flying,
+      pos: Point3<World> { x: nx, y: ny, z: nz },
+      vel: Vec3<World> { x: bow.vel.x, y: bow.vel.y - _GRAVITY * dt, z: bow.vel.z },
+      heading: bow.heading,
+    };
+  }
+  const on_floor: bool = match (bow.phase) {
+    BowPhase.OnFloor => true,
+    _ => false,
+  };
+  if (on_floor) {
+    return bow;
+  }
+
+  // Driven by Husband's `Act2PullBow(u)` sub-beats (knot anchored to bagged rest pose!)
+  match (h.goal) {
+    HusbandGoal.Act2PullBow(u) => {
+      const bagged_tr: TreeState = TreeState { ...tr, form: TreeForm.Bagged };
+      const bagged_r: _RestPose = _rest_on_floor(bagged_tr);
+      const knot: Point3<World> = Point3<World> {
+        x: tr.pos.x,
+        y: bagged_r.y + tree_radius_at(TreeForm.Bagged, mk.TREE_HALF) + _ON_TOP,
+        z: tr.pos.z,
+      };
+      const back: Vec3<World> = mk.bow_stance_back(tr);
+      const pulled: Point3<World> = knot + Vec3<World> { x: back.x * 0.45, y: 0.28, z: back.z * 0.45 };
+      const let_go: Point3<World> = mk.bow_release_pt(tr);
+      const rgt: Vec3<World> = rgt3<World>(h.walker.heading);
+
+      if (u <= mk.PULL_GRIP_END) {
+        return BowState { phase: BowPhase.OnTree, pos: knot, vel: Vec3<World> { x: 0.0, y: 0.0, z: 0.0 }, heading: h.walker.heading };
+      } else if (not tr.bow_tossed) {
+        const k: f64 = smooth(clamp((u - mk.PULL_GRIP_END) / (mk.PULL_YANK_END - mk.PULL_GRIP_END), 0.0, 1.0));
+        return BowState { phase: BowPhase.TiedPulled, pos: lerp_pt3(knot, pulled, k), vel: Vec3<World> { x: 0.0, y: 0.0, z: 0.0 }, heading: h.walker.heading };
+      } else if (u < mk.PULL_TOSS_END) {
+        const p: f64 = clamp((u - mk.PULL_YANK_END) / (mk.PULL_TOSS_END - mk.PULL_YANK_END), 0.0, 1.0);
+        const s: f64 = p * p;
+        return BowState { phase: BowPhase.InHand, pos: lerp_pt3(pulled, let_go, s), vel: Vec3<World> { x: 0.0, y: 0.0, z: 0.0 }, heading: h.walker.heading };
+      }
+      // Launch ballistic flight to land 1.10 m right of Husband's hips (`vy = 1.2 m/s`)
+      const lands_x: f64 = h.walker.pos.x + rgt.x * 1.10;
+      const lands_z: f64 = h.walker.pos.z + rgt.z * 1.10;
+      const vy0: f64 = 1.20;
+      const t_flt: f64 = (vy0 + sqrt(vy0 * vy0 + 2.0 * _GRAVITY * max(0.05, let_go.y))) / _GRAVITY;
+      const vx: f64 = (lands_x - let_go.x) / t_flt;
+      const vz: f64 = (lands_z - let_go.z) / t_flt;
+      return BowState {
+        phase: BowPhase.Flying,
+        pos: let_go,
+        vel: Vec3<World> { x: vx, y: vy0, z: vz },
+        heading: atan2(vx, vz),
+      };
+    }
+    _ => {
+      return bow;
+    }
+  }
+}

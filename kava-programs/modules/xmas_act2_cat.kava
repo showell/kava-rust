@@ -1,0 +1,166 @@
+// Pure Act 2 Cat state machine (`xmas_card/v4/actors/cat/walks.mjs`, `jumps_up.mjs`, `watches.mjs`):
+// waits hidden in hall for `TreeThroughArch + 0.20 s`, sprints at `6 m/s` past Husband's feet
+// along `CAT_WAY` to armchair, leaps up (`vy = 3.5`, `y = 0.44`) twisting to `CAT_FACING`,
+// settles watching Husband, and flicks ears/tail when `BowUndone` fires.
+
+import xmas_math { clamp, lerp, approach, wrap_angle };
+import xmas_stage { World, lerp_pt3 };
+import xmas_actor_core { Walker, FaceState, calm_face };
+import xmas_cues { StoryEvent, emit_ev, fired };
+import xmas_actors_types { CatState, CatGoal, HusbandState };
+import xmas_act2_marks as mk;
+
+const _REACT_SECS: f64 = 0.20;
+const _RUN_SPEED: f64 = 6.0;
+const _GATHER_SECS: f64 = 0.16;
+const _JUMP_VY: f64 = 3.5;
+const _GRAVITY: f64 = 9.8;
+const _FLIGHT_SECS: f64 = (_JUMP_VY + sqrt(_JUMP_VY * _JUMP_VY - 2.0 * _GRAVITY * mk.CHAIR_SEAT_Y)) / _GRAVITY;
+
+// 6-point `CAT_WAY` polyline (`entering_house_marks.mjs:58`)
+const _C0: Point3<World> = Point3<World> { x: 11.60, y: 0.0, z: 18.30 };
+const _C1: Point3<World> = Point3<World> { x: 12.20, y: 0.0, z: 17.30 };
+const _C2: Point3<World> = Point3<World> { x: 12.65, y: 0.0, z: 18.00 };
+const _C3: Point3<World> = Point3<World> { x: 12.65, y: 0.0, z: 22.241 };
+const _C4: Point3<World> = Point3<World> { x: 13.15, y: 0.0, z: 23.091 };
+const _C5: Point3<World> = mk.CHAIR_BEFORE_PT;
+
+const _L1: f64 = 1.16619;
+const _L2: f64 = 1.99836;
+const _L3: f64 = 6.23936;
+const _L4: f64 = 7.22551;
+const _L5: f64 = 8.42670;
+
+function _cat_way_at(dist: f64): Point3<World> {
+  const s: f64 = clamp(dist, 0.0, _L5);
+  return if (s <= _L1) {
+    lerp_pt3(_C0, _C1, s / _L1)
+  } else if (s <= _L2) {
+    lerp_pt3(_C1, _C2, (s - _L1) / (_L2 - _L1))
+  } else if (s <= _L3) {
+    lerp_pt3(_C2, _C3, (s - _L2) / (_L3 - _L2))
+  } else if (s <= _L4) {
+    lerp_pt3(_C3, _C4, (s - _L3) / (_L4 - _L3))
+  } else {
+    lerp_pt3(_C4, _C5, (s - _L4) / (_L5 - _L4))
+  };
+}
+
+function initial_cat_act2(): CatState {
+  return CatState {
+    walker: Walker { pos: mk.CAT_START_PT, heading: PI, speed: 0.0, yaw_rate: 0.0, odometer: 0.0 },
+    face: calm_face(),
+    goal: CatGoal.Act2HallWait(-1.0),
+    rise: 1.0,
+    leap: 0.0,
+    ears_pricked: false,
+  };
+}
+
+function step_cat_act2(
+  c: CatState,
+  husband: HusbandState,
+  dt: f64,
+  prev_ev: StoryEvent[],
+  next_ev: StoryEvent[]
+): CatState {
+  const c_eye: Point3<World> = Point3<World> { x: c.walker.pos.x, y: c.walker.pos.y + 0.24, z: c.walker.pos.z };
+  const h_eye: Point3<World> = Point3<World> { x: husband.walker.pos.x, y: 1.15, z: husband.walker.pos.z };
+  const nf: FaceState = c.face.ease_neck(c_eye, c.walker.heading, h_eye, 1.6, -0.5, 0.9, 5.5, dt);
+
+  match (c.goal) {
+    CatGoal.Act2HallWait(rem) => {
+      if (rem < 0.0) {
+        if (fired(prev_ev, StoryEvent.TreeThroughArch)) {
+          return CatState { ...c, face: nf, goal: CatGoal.Act2HallWait(_REACT_SECS) };
+        }
+        return CatState { ...c, face: nf };
+      }
+      if (rem - dt <= 0.0) {
+        return CatState { ...c, face: nf, goal: CatGoal.Act2RunToChair(0.0) };
+      }
+      return CatState { ...c, face: nf, goal: CatGoal.Act2HallWait(rem - dt) };
+    }
+    CatGoal.Act2RunToChair(s_dist) => {
+      const rem_d: f64 = max(0.0, _L5 - s_dist);
+      const want_sp: f64 = min(_RUN_SPEED, sqrt(24.0 * rem_d));
+      const sp: f64 = approach(c.walker.speed, want_sp, 12.0 * dt);
+      const next_s: f64 = min(_L5, s_dist + max(sp, 0.4) * dt);
+      const cur_p: Point3<World> = _cat_way_at(next_s);
+      const ahead_p: Point3<World> = _cat_way_at(min(_L5, next_s + 0.30));
+      const want_h: f64 = hypot(ahead_p.x - cur_p.x, ahead_p.z - cur_p.z) > 0.01
+        ? atan2(ahead_p.x - cur_p.x, ahead_p.z - cur_p.z)
+        : atan2(mk.CHAIR_SEAT_PT.x - cur_p.x, mk.CHAIR_SEAT_PT.z - cur_p.z);
+      const nh: f64 = wrap_angle(c.walker.heading + clamp(wrap_angle(want_h - c.walker.heading), -10.0 * dt, 10.0 * dt));
+      const arrived: bool = next_s >= _L5 - 0.01;
+      return CatState {
+        ...c,
+        walker: Walker { pos: cur_p, heading: nh, speed: arrived ? 0.0 : sp, yaw_rate: 0.0, odometer: c.walker.odometer + sp * dt },
+        face: nf,
+        rise: 1.0,
+        leap: 0.0,
+        goal: if (arrived) { CatGoal.Act2JumpUpChair(0.0) } else { CatGoal.Act2RunToChair(next_s) },
+      };
+    }
+    CatGoal.Act2JumpUpChair(t) => {
+      const nt: f64 = t + dt;
+      if (nt <= _GATHER_SECS) {
+        const u: f64 = clamp(nt / _GATHER_SECS, 0.0, 1.0);
+        const face_chair: f64 = atan2(mk.CHAIR_SEAT_PT.x - mk.CHAIR_BEFORE_PT.x, mk.CHAIR_SEAT_PT.z - mk.CHAIR_BEFORE_PT.z);
+        const nh: f64 = wrap_angle(c.walker.heading + clamp(wrap_angle(face_chair - c.walker.heading), -10.0 * dt, 10.0 * dt));
+        return CatState {
+          ...c,
+          walker: Walker { pos: mk.CHAIR_BEFORE_PT, heading: nh, speed: 0.0, yaw_rate: 0.0, odometer: c.walker.odometer },
+          face: nf,
+          rise: 1.0,
+          leap: lerp(0.0, 0.40, u),
+          goal: CatGoal.Act2JumpUpChair(nt),
+        };
+      }
+      const ft: f64 = nt - _GATHER_SECS;
+      if (ft >= _FLIGHT_SECS) {
+        emit_ev(next_ev, StoryEvent.CatSettledOnArmchair);
+        return CatState {
+          ...c,
+          walker: Walker { pos: mk.CHAIR_SEAT_PT, heading: mk.CAT_FACING, speed: 0.0, yaw_rate: 0.0, odometer: c.walker.odometer },
+          face: nf,
+          rise: 1.0,
+          leap: 0.0,
+          goal: CatGoal.Act2OnChairWatch(0.0),
+        };
+      }
+      const u: f64 = clamp(ft / _FLIGHT_SECS, 0.0, 1.0);
+      const y_air: f64 = max(0.0, _JUMP_VY * ft - 0.5 * _GRAVITY * ft * ft);
+      const xz: Point3<World> = lerp_pt3(mk.CHAIR_BEFORE_PT, mk.CHAIR_SEAT_PT, u);
+      const nh: f64 = wrap_angle(c.walker.heading + clamp(wrap_angle(mk.CAT_FACING - c.walker.heading), -5.0 * dt, 5.0 * dt));
+      const lp: f64 = if (u < 0.72) { lerp(0.40, 0.85, u / 0.72) } else { lerp(0.85, 1.0, (u - 0.72) / 0.28) };
+      return CatState {
+        ...c,
+        walker: Walker { pos: Point3<World> { x: xz.x, y: y_air, z: xz.z }, heading: nh, speed: 0.0, yaw_rate: 0.0, odometer: c.walker.odometer },
+        face: nf,
+        rise: 1.0,
+        leap: lp,
+        goal: CatGoal.Act2JumpUpChair(nt),
+      };
+    }
+    CatGoal.Act2OnChairWatch(ear_t) => {
+      const next_ear_t: f64 = if (fired(prev_ev, StoryEvent.BowUndone)) {
+        0.65
+      } else {
+        max(0.0, ear_t - dt)
+      };
+      return CatState {
+        ...c,
+        walker: Walker { pos: mk.CHAIR_SEAT_PT, heading: mk.CAT_FACING, speed: 0.0, yaw_rate: 0.0, odometer: c.walker.odometer },
+        face: nf,
+        rise: approach(c.rise, 0.0, 1.6 * dt),
+        leap: approach(c.leap, 0.0, 4.0 * dt),
+        ears_pricked: next_ear_t > 0.0,
+        goal: CatGoal.Act2OnChairWatch(next_ear_t),
+      };
+    }
+    _ => {
+      return CatState { ...c, face: nf };
+    }
+  }
+}

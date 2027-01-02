@@ -136,5 +136,8 @@ function step_wife(
     WifeGoal.Done => {
       return w;
     }
+    _ => {
+      return w;
+    }
   }
 }

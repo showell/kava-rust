@@ -1,0 +1,84 @@
+// Pure Act 2 VideoEditor settle/fade machine and Director retakes (`xmas_card/v4/scenes/entering_house.mjs`).
+
+import xmas_stage { World };
+import xmas_cues { StoryEvent, emit_ev, fired };
+import xmas_props_types { DoorState, TreeState, TreeForm };
+import xmas_actors_types { HusbandState, HusbandGoal, WifeState, WifeGoal, DogState, DogGoal, CatState, CatGoal };
+import xmas_crew_types { CameraState, EditorState, ActId, ScreenLayout, FadePhase };
+import xmas_act2_marks as mk;
+
+function initial_editor_act2(): EditorState {
+  return EditorState {
+    act: ActId.Act2EnteringHouse,
+    layout: ScreenLayout.Full,
+    fade: FadePhase.FadingIn(mk.FADE_SECS),
+    settle_t: 0.0,
+  };
+}
+
+function step_editor_act2(
+  ed: EditorState,
+  husband: HusbandState,
+  wife: WifeState,
+  dog: DogState,
+  cat: CatState,
+  tree: TreeState,
+  dt: f64,
+  next_ev: StoryEvent[]
+): EditorState {
+  const next_fade: FadePhase = match (ed.fade) {
+    FadePhase.FadingIn(rem) => (rem - dt <= 0.0) ? FadePhase.Clear : FadePhase.FadingIn(rem - dt),
+    FadePhase.FadingOut(el) => FadePhase.FadingOut(min(mk.FADE_SECS, el + dt)),
+    FadePhase.Clear => FadePhase.Clear,
+  };
+  const h_done: bool = match (husband.goal) { HusbandGoal.Done => true, _ => false };
+  const w_done: bool = match (wife.goal) { WifeGoal.Done => true, _ => false };
+  const d_done: bool = match (dog.goal) { DogGoal.Done => true, _ => false };
+  const c_done: bool = match (cat.goal) { CatGoal.Act2OnChairWatch(_) => true, _ => false };
+  const t_done: bool = match (tree.form) {
+    TreeForm.Fluffed(sf) => sf > mk.TREE_SPRING_SETTLED,
+    _ => false,
+  };
+  const settled: bool = h_done and w_done and d_done and c_done and t_done;
+  if (settled) {
+    const next_st: f64 = ed.settle_t + dt;
+    if (next_st >= mk.SETTLE_HOLD_SECS) {
+      const f_out: FadePhase = match (next_fade) {
+        FadePhase.FadingOut(el) => FadePhase.FadingOut(el),
+        _ => FadePhase.FadingOut(0.0),
+      };
+      const done_now: bool = match (f_out) {
+        FadePhase.FadingOut(el) => el >= mk.FADE_SECS,
+        _ => false,
+      };
+      if (done_now) {
+        emit_ev(next_ev, StoryEvent.ActDone);
+        return EditorState { ...ed, act: ActId.MovieDone, fade: f_out, settle_t: next_st };
+      }
+      return EditorState { ...ed, fade: f_out, settle_t: next_st };
+    }
+    return EditorState { ...ed, fade: next_fade, settle_t: next_st };
+  }
+  return EditorState { ...ed, fade: next_fade };
+}
+
+function verify_act2_invariants(
+  door: DoorState,
+  tree: TreeState,
+  dog: DogState,
+  cat: CatState,
+  cam: CameraState,
+  prev_ev: StoryEvent[]
+): void {
+  // Director retakes at `BowUndone` (`entering_house.mjs:103-109`)
+  if (fired(prev_ev, StoryEvent.BowUndone)) {
+    ensure door.angle <= 0.001 else "Act 2 retake failed: front door not shut when bow undone";
+    ensure cat.walker.pos.y >= mk.CHAIR_SEAT_Y - 0.01 else "Act 2 retake failed: cat not settled on armchair when bow undone";
+    ensure hypot(dog.walker.pos.x - mk.DOG_BED_PT.x, dog.walker.pos.z - mk.DOG_BED_PT.z) < 0.50
+      else "Act 2 retake failed: dog left his bed before bow undone";
+    const butt: Point3<World> = mk.tree_butt_pt(tree);
+    const d_stand: f64 = hypot(butt.x - mk.STAND_PT.x, butt.z - mk.STAND_PT.z);
+    ensure d_stand > 1.20 and d_stand < 1.65 else "Act 2 retake failed: tree butt distance to stand out of range";
+  }
+  ensure cam.fov >= 35.0 and cam.fov <= 88.5 else "Act 2 indoor camera fov out of physical bounds";
+}

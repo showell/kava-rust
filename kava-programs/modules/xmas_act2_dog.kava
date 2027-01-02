@@ -1,0 +1,110 @@
+// Pure Act 2 Dog state machine (`xmas_card/v4/actors/dog/flinches.mjs`, `watches.mjs`):
+// lies on bed watching Husband every single frame; 0.10 s after `BowUndone`, jolts onto
+// front paws (`rise -> 0.8`) and scoots back `0.12 m` away from tree, holds `0.70 s`, settles.
+
+import xmas_math { approach, clamp };
+import xmas_stage { World };
+import xmas_actor_core { Walker, Gait, FaceState, calm_face };
+import xmas_cues { StoryEvent, fired };
+import xmas_props_types { TreeState };
+import xmas_actors_types { DogState, DogGoal, DogPosture, HusbandState };
+import xmas_act2_marks as mk;
+
+const _REACT_SECS: f64 = 0.10;
+const _JOLT_SECS: f64 = 0.25;
+const _HOLD_SECS: f64 = 0.70;
+const _SCOOT_DIST: f64 = 0.12;
+const _SCOOT_GAIT: Gait = Gait { max_speed: 2.0, accel: 20.0, decel: 20.0, yaw_rate: 0.0, yaw_accel: 0.0 };
+
+function initial_dog_act2(): DogState {
+  return DogState {
+    walker: Walker { pos: mk.DOG_BED_PT, heading: mk.DOG_START_H, speed: 0.0, yaw_rate: 0.0, odometer: 0.0 },
+    face: calm_face(),
+    posture: DogPosture.Lying(1.0, 0.0),
+    goal: DogGoal.Act2BedWatch(-1.0),
+    bend: 0.0,
+    wag: 0.25,
+  };
+}
+
+function _cur_rise(p: DogPosture): f64 {
+  return match (p) {
+    DogPosture.Lying(_, r) => r,
+    _ => 0.0,
+  };
+}
+
+function step_dog_act2(
+  d: DogState,
+  husband: HusbandState,
+  tree: TreeState,
+  dt: f64,
+  prev_ev: StoryEvent[]
+): DogState {
+  // Number-one invariant: eyes track Husband every single frame!
+  const eye_pos: Point3<World> = Point3<World> { x: d.walker.pos.x, y: 0.42, z: d.walker.pos.z };
+  const eye_tgt: Point3<World> = Point3<World> { x: husband.walker.pos.x, y: 1.35, z: husband.walker.pos.z };
+  const nf: FaceState = d.face.ease_neck(eye_pos, d.walker.heading, eye_tgt, 1.8, -0.5, 0.9, 4.5, dt);
+  const rise0: f64 = _cur_rise(d.posture);
+
+  match (d.goal) {
+    DogGoal.Act2BedWatch(rem) => {
+      const nw: Walker = d.walker.step(0.0, d.walker.heading, _SCOOT_GAIT, dt);
+      const next_g: DogGoal = if (rem < 0.0) {
+        if (fired(prev_ev, StoryEvent.BowUndone)) { DogGoal.Act2BedWatch(_REACT_SECS) } else { DogGoal.Act2BedWatch(-1.0) }
+      } else if (rem - dt <= 0.0) {
+        DogGoal.Act2Flinch(0.0)
+      } else {
+        DogGoal.Act2BedWatch(rem - dt)
+      };
+      return DogState {
+        ...d,
+        walker: nw,
+        face: nf,
+        posture: DogPosture.Lying(1.0, approach(rise0, 0.0, 1.5 * dt)),
+        goal: next_g,
+        wag: approach(d.wag, 0.25, 1.5 * dt),
+      };
+    }
+    DogGoal.Act2Flinch(t) => {
+      const nt: f64 = t + dt;
+      if (nt <= _JOLT_SECS) {
+        const dot_away: f64 = sin(d.walker.heading) * (d.walker.pos.x - tree.pos.x)
+          + cos(d.walker.heading) * (d.walker.pos.z - tree.pos.z);
+        const away_sgn: f64 = dot_away >= 0.0 ? 1.0 : -1.0;
+        const scoot_sp: f64 = (away_sgn * _SCOOT_DIST) / _JOLT_SECS;
+        const nw: Walker = d.walker.step(scoot_sp, d.walker.heading, _SCOOT_GAIT, dt);
+        return DogState {
+          ...d,
+          walker: nw,
+          face: nf,
+          posture: DogPosture.Lying(1.0, approach(rise0, 0.80, 8.0 * dt)),
+          goal: DogGoal.Act2Flinch(nt),
+          wag: approach(d.wag, 0.0, 4.0 * dt),
+        };
+      }
+      const nw: Walker = d.walker.step(0.0, d.walker.heading, _SCOOT_GAIT, dt);
+      const want_r: f64 = nt > _JOLT_SECS + _HOLD_SECS ? 0.0 : 0.80;
+      const nr: f64 = approach(rise0, want_r, 1.2 * dt);
+      const settled: bool = nt > _JOLT_SECS + _HOLD_SECS and nr < 0.02;
+      return DogState {
+        ...d,
+        walker: nw,
+        face: nf,
+        posture: DogPosture.Lying(1.0, clamp(nr, 0.0, 1.0)),
+        goal: if (settled) { DogGoal.Done } else { DogGoal.Act2Flinch(nt) },
+        wag: approach(d.wag, settled ? 0.18 : 0.0, 1.2 * dt),
+      };
+    }
+    _ => {
+      const nw: Walker = d.walker.step(0.0, d.walker.heading, _SCOOT_GAIT, dt);
+      return DogState {
+        ...d,
+        walker: nw,
+        face: nf,
+        posture: DogPosture.Lying(1.0, approach(rise0, 0.0, 1.2 * dt)),
+        wag: approach(d.wag, 0.20, 1.0 * dt),
+      };
+    }
+  }
+}

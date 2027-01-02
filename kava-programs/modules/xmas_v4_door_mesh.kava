@@ -1,4 +1,4 @@
-// Dynamic 3D `K3D1` emitter for the swinging front door and wreath (`xmas_card/v4/house/front_door.mjs`).
+// Dynamic 3D `K3D1` emitter for the swinging front door, wreath & doorknobs (`xmas_card/v4/house/front_door.mjs`).
 
 import xmas_stage { World, Frame3 };
 import kava_mesh as gl;
@@ -6,9 +6,9 @@ import xmas_props_types { DoorState };
 import xmas_act1_marks as mk;
 
 const _OPAQUE: u8 = 255;
-const _DOOR_SHUT: gl.Color3 = gl.rgb(122, 59, 42);
-const _DOOR_OPEN: gl.Color3 = gl.rgb(51, 25, 15);
-const _DOOR_INK: gl.Color3 = gl.rgb(36, 17, 10);
+const _DOOR_WOOD: gl.Color3 = gl.rgb(110, 53, 36);
+const _DOOR_INK: gl.Color3 = gl.rgb(42, 20, 12);
+const _KNOB_BRASS: gl.Color3 = gl.rgb(218, 178, 72);
 const _WREATH_GREEN: gl.Color3 = gl.rgb(47, 122, 58);
 const _BOW_RED: gl.Color3 = gl.rgb(221, 51, 51);
 
@@ -24,9 +24,14 @@ function emit_front_door(d: DoorState): void {
     up: up_w,
     right: leaf_out,
   };
-  const col: gl.Color3 = a > 0.02 ? _DOOR_OPEN : _DOOR_SHUT;
-  gl.emit_box(fr, mk.DOOR_WIDTH * 0.5, 0.0, mk.DOOR_HEIGHT - 0.005, 0.023, col, col, col, col, _DOOR_INK, 1);
+  gl.emit_box(fr, mk.DOOR_WIDTH * 0.5, 0.0, mk.DOOR_HEIGHT - 0.005, 0.023, _DOOR_WOOD, _DOOR_WOOD, _DOOR_WOOD, _DOOR_WOOD, _DOOR_INK, 1);
 
+  // Exterior & interior brass doorknobs (Wife grips interior knob in Act 2)
+  const knob_along: f64 = mk.DOOR_WIDTH * 0.38;
+  gl.emit_sphere(fr.at(knob_along, 0.96, 0.045), 0.028, 3, 6, _KNOB_BRASS, _OPAQUE, 0);
+  gl.emit_sphere(fr.at(knob_along, 0.96, -0.045), 0.028, 3, 6, _KNOB_BRASS, _OPAQUE, 0);
+
+  // Wreath on exterior face
   if (a < 0.60) {
     const wc: Point3<World> = fr.at(0.0, 1.50, 0.045);
     for (const i: i64 of range(0, 8)) {

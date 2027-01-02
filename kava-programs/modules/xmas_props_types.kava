@@ -32,7 +32,31 @@ record TreeState {
   pos: Point3<World>,
   heading: f64,
   pitch: f64,
+  pitch_vel: f64,
   bow_tossed: bool,
+}
+
+record BagState {
+  active: bool,
+  pos: Point3<World>,
+  heading: f64,
+  off: f64,
+}
+
+enum BowPhase {
+  Hidden,
+  OnTree,
+  TiedPulled,
+  InHand,
+  Flying,
+  OnFloor,
+}
+
+record BowState {
+  phase: BowPhase,
+  pos: Point3<World>,
+  vel: Vec3<World>,
+  heading: f64,
 }
 
 enum DoorPhase {

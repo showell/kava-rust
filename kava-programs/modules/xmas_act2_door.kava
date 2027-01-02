@@ -1,0 +1,90 @@
+// Pure Act 2 front-door coast & shut physics (`xmas_card/v4/house/door_opening.mjs`, `door_coast.mjs`).
+// Starts wide open against the 95° stop; Wife's inward flick accelerates it to `1.15 * speedToShut`
+// and lets go so it coasts cleanly into its frame and latches (`FrontDoorShut`).
+
+import xmas_math { clamp };
+import xmas_cues { StoryEvent, emit_ev };
+import xmas_props_types { DoorState, DoorPhase };
+import xmas_actors_types { WifeState, WifeGoal };
+import xmas_act2_marks as mk;
+
+const _COAST_DT: f64 = 1.0 / 15.0;
+const _DOOR_DRAG: f64 = 0.6;
+const _DOOR_HINGE: f64 = 1.5;
+const _FIRM: f64 = 1.15;
+const _PUSH_MOST: f64 = 15.0;
+
+function _swing_on(omega: f64, push: f64, dt: f64): f64 {
+  const drag: f64 = -_DOOR_DRAG * omega;
+  const f_sgn: f64 = omega > 0.0 ? 1.0 : (omega < 0.0 ? -1.0 : 0.0);
+  const w1: f64 = omega + (push + drag - _DOOR_HINGE * f_sgn) * dt;
+  return (omega * w1 < 0.0 and push == 0.0) ? 0.0 : w1;
+}
+
+function _coasts_to_step(angle: f64, omega: f64, n: i64): f64 {
+  if (n >= 40 or omega == 0.0) {
+    return angle;
+  }
+  const na: f64 = angle + omega * _COAST_DT;
+  if (na >= mk.DOOR_STOP_RAD) {
+    return mk.DOOR_STOP_RAD;
+  }
+  if (na <= 0.0) {
+    return 0.0;
+  }
+  return _coasts_to_step(na, _swing_on(omega, 0.0, _COAST_DT), n + 1);
+}
+
+function _shut_bisect(angle: f64, lo: f64, hi: f64, step: i64): f64 {
+  if (step >= 26) {
+    return -hi;
+  }
+  const mid: f64 = (lo + hi) * 0.5;
+  return if (_coasts_to_step(angle, -mid, 0) > 0.0) {
+    _shut_bisect(angle, mid, hi, step + 1)
+  } else {
+    _shut_bisect(angle, lo, mid, step + 1)
+  };
+}
+
+function speed_to_shut(angle: f64): f64 {
+  return _shut_bisect(angle, 0.0, 10.0, 0);
+}
+
+function initial_door_act2(): DoorState {
+  return DoorState {
+    phase: DoorPhase.Coasting,
+    angle: mk.DOOR_STOP_RAD,
+    angular_vel: 0.0,
+  };
+}
+
+function step_door_act2(
+  d: DoorState,
+  wife: WifeState,
+  dt: f64,
+  next_ev: StoryEvent[]
+): DoorState {
+  if (d.angle <= 0.0) {
+    return DoorState { phase: DoorPhase.Closed, angle: 0.0, angular_vel: 0.0 };
+  }
+  const pushing: bool = match (wife.goal) {
+    WifeGoal.Act2PushDoorShut(u) => u >= 0.34 and u < 1.00,
+    _ => false,
+  };
+  const want: f64 = speed_to_shut(d.angle) * _FIRM;
+  const push: f64 = if (pushing and d.angular_vel > want) {
+    clamp((want - d.angular_vel) / dt - _DOOR_HINGE, -_PUSH_MOST, 0.0)
+  } else {
+    0.0
+  };
+  const w1: f64 = _swing_on(d.angular_vel, push, dt);
+  const a1: f64 = d.angle + w1 * dt;
+  if (a1 <= 0.0) {
+    emit_ev(next_ev, StoryEvent.FrontDoorShut);
+    return DoorState { phase: DoorPhase.Closed, angle: 0.0, angular_vel: 0.0 };
+  }
+  const clamped_a: f64 = min(mk.DOOR_STOP_RAD, a1);
+  const ph: DoorPhase = if (push < 0.0) { DoorPhase.Closing } else { DoorPhase.Coasting };
+  return DoorState { phase: ph, angle: clamped_a, angular_vel: w1 };
+}

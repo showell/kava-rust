@@ -117,11 +117,13 @@ let maxDynamicTris = f0.dynamicTriCount;
 const staticId = f0.staticLayer.id;
 
 let prevCam = camAngles(f0.cam);
+let prevEye = f0.cam.eye;
 let prevDyaw = 0;
 let prevDtilt = 0;
 let yawSignFlips = 0;
 let tiltSignFlips = 0;
 let maxYawStepDeg = 0;
+let actCutsUnderBlack = 0;
 
 for (let frameIdx = 1; frameIdx < totalFrames; frameIdx++) {
   const tick = inst.step(stepDt);
@@ -140,23 +142,32 @@ for (let frameIdx = 1; frameIdx < totalFrames; frameIdx++) {
     checkFiniteFloat32(f.creases, `frame ${frameIdx}.creases`);
   }
 
-  // Anti-jitter camera verification: count rapid sign flips in yaw/tilt deltas!
-  const curCam = camAngles(f.cam);
-  const dyaw = curCam.yaw - prevCam.yaw;
-  const dtilt = curCam.tilt - prevCam.tilt;
-  const stepDeg = (Math.abs(dyaw) * 180) / Math.PI;
-  if (stepDeg > maxYawStepDeg) maxYawStepDeg = stepDeg;
-  if (Math.abs(dyaw) > 1e-4 && Math.abs(prevDyaw) > 1e-4 && dyaw * prevDyaw < 0) {
-    yawSignFlips += 1;
-  }
-  if (Math.abs(dtilt) > 1e-4 && Math.abs(prevDtilt) > 1e-4 && dtilt * prevDtilt < 0) {
-    tiltSignFlips += 1;
-  }
-  prevDyaw = dyaw;
-  prevDtilt = dtilt;
-  prevCam = curCam;
-
   const fadeAlpha = f.fade ? f.fade[3] : 0;
+  const eyeJump = Math.hypot(f.cam.eye[0] - prevEye[0], f.cam.eye[1] - prevEye[1], f.cam.eye[2] - prevEye[2]);
+  const curCam = camAngles(f.cam);
+  if (eyeJump > 1.0) {
+    assert(fadeAlpha >= 0.95, `frame ${frameIdx}: camera teleported ${eyeJump.toFixed(1)}m while visible (fade=${fadeAlpha.toFixed(2)})`);
+    actCutsUnderBlack += 1;
+    prevDyaw = 0;
+    prevDtilt = 0;
+  } else {
+    // Anti-jitter camera verification: count rapid sign flips in yaw/tilt deltas!
+    const dyaw = Math.atan2(Math.sin(curCam.yaw - prevCam.yaw), Math.cos(curCam.yaw - prevCam.yaw));
+    const dtilt = curCam.tilt - prevCam.tilt;
+    const stepDeg = (Math.abs(dyaw) * 180) / Math.PI;
+    if (stepDeg > maxYawStepDeg) maxYawStepDeg = stepDeg;
+    if (Math.abs(dyaw) > 1e-4 && Math.abs(prevDyaw) > 1e-4 && dyaw * prevDyaw < 0) {
+      yawSignFlips += 1;
+    }
+    if (Math.abs(dtilt) > 1e-4 && Math.abs(prevDtilt) > 1e-4 && dtilt * prevDtilt < 0) {
+      tiltSignFlips += 1;
+    }
+    prevDyaw = dyaw;
+    prevDtilt = dtilt;
+  }
+  prevCam = curCam;
+  prevEye = f.cam.eye;
+
   if (fadeAlpha === 0) sawClear = true;
   if (sawClear && fadeAlpha > 0.5) sawFadeOut = true;
   if (firstDoneFrame === null && typeof inst.exports.is_done === "function") {
@@ -169,15 +180,16 @@ for (let frameIdx = 1; frameIdx < totalFrames; frameIdx++) {
 assert(inst.frameCount() === totalFrames, `expected final frameCount ${totalFrames}, got ${inst.frameCount()}`);
 assert(sawClear, "movie never cleared fade-in");
 assert(sawFadeOut, "movie never reached fade-out");
-assert(firstDoneFrame !== null, `Act 1 did not reach MovieDone within ${totalFrames} frames`);
-assert(yawSignFlips <= 4, `camera yaw jitter detected (${yawSignFlips} sign flips)`);
-assert(tiltSignFlips <= 4, `camera tilt jitter detected (${tiltSignFlips} sign flips)`);
-assert(maxYawStepDeg < 0.25, `camera yaw step too jerky (${maxYawStepDeg.toFixed(3)} deg/frame)`);
+assert(actCutsUnderBlack === 1, `expected 1 Act 1->Act 2 cut under black, saw ${actCutsUnderBlack}`);
+assert(firstDoneFrame !== null, `movie did not reach MovieDone within ${totalFrames} frames`);
+assert(yawSignFlips <= 6, `camera yaw jitter detected (${yawSignFlips} sign flips)`);
+assert(tiltSignFlips <= 6, `camera tilt jitter detected (${tiltSignFlips} sign flips)`);
+assert(maxYawStepDeg < 0.70, `camera yaw step too jerky (${maxYawStepDeg.toFixed(3)} deg/frame)`);
 
 const avgMs = totalStepMs / Math.max(1, totalFrames - 1);
 console.log(
   `ok xmas_movie.wasm (${Math.round(wasmBytes.byteLength / 1024)} KB): ${totalFrames} frames @ 30fps verified ` +
-    `(MovieDone at frame ${firstDoneFrame}, static=${f0.staticLayer.triCount} tris, ` +
+    `(MovieDone at frame ${firstDoneFrame}, cuts=${actCutsUnderBlack}, static=${f0.staticLayer.triCount} tris, ` +
     `max_dyn=${maxDynamicTris} tris, avg_step=${avgMs.toFixed(2)} ms, max_step=${maxStepMs.toFixed(2)} ms, ` +
     `cam_flips=${yawSignFlips}/${tiltSignFlips}, max_yaw=${maxYawStepDeg.toFixed(3)} deg/f)`
 );

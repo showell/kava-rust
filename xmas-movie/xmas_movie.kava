@@ -1,14 +1,17 @@
 // Xmas Movie (`xmas_movie.kava`) — compiled-Wasm WebGL2 (`K3D1`) fractal story simulation.
-// Faithful 1:1 port of `xmas_card/v4` Act 1 (`truck-arrival`) in pure immutable Kava
-// (zero `mut`, zero 1-element state hacks, ONE `WorldState` record, ONE `_HISTORY` array).
-// Runs at 30 fps (`DT = 1/30 s`) with anti-jitter tripod easing and Director invariants.
+// Faithful 1:1 port of `xmas_card/v4` Acts 1–2 (`truck-arrival` -> 0.75 s fade -> `entering-house`)
+// in pure immutable Kava (zero `mut`, zero 1-element state hacks, ONE `WorldState` record,
+// ONE `_HISTORY` array). Runs at 30 fps (`DT = 1/30 s`) with anti-jitter tripod easing
+// and Director invariants/retakes.
 
 import kava_mesh as gl;
+import xmas_stage { World };
 import xmas_cues { StoryEvent, swap_tick_events };
 import xmas_world_types { WorldState };
-import xmas_props_types { TruckState, DoorState, TreeState };
+import xmas_props_types { TruckState, TruckPhase, DoorState, TreeState, BagState, BowState, BowPhase };
 import xmas_actors_types { HusbandState, WifeState, DogState, CatState };
 import xmas_crew_types { CameraState, EditorState, ActId };
+import xmas_act1_marks as mk1;
 import xmas_act1_truck as truck_sim;
 import xmas_act1_door as door_sim;
 import xmas_act1_tree as tree_sim;
@@ -18,12 +21,20 @@ import xmas_act1_dog as dog_sim;
 import xmas_act1_cat as cat_sim;
 import xmas_act1_camera as cam_sim;
 import xmas_act1_editor as ed_sim;
+import xmas_act2_door as door2_sim;
+import xmas_act2_tree as tree2_sim;
+import xmas_act2_husband as husband2_sim;
+import xmas_act2_wife as wife2_sim;
+import xmas_act2_dog as dog2_sim;
+import xmas_act2_cat as cat2_sim;
+import xmas_act2_camera as cam2_sim;
+import xmas_act2_editor as ed2_sim;
 import xmas_yard_set { emit_act1_yard };
 import xmas_house_set { emit_house_and_garage };
 import xmas_living_room_set { emit_living_room_interior };
 import xmas_v4_truck_mesh { emit_moving_truck };
 import xmas_v4_door_mesh { emit_front_door };
-import xmas_v4_tree_mesh { emit_tree_world };
+import xmas_v4_tree_mesh { emit_tree_world, emit_bag_world, emit_bow_world };
 import xmas_humans_mesh { emit_husband_world, emit_wife_world };
 import xmas_dog_mesh { emit_dog_v4 };
 import xmas_cat_mesh { emit_cat_v4 };
@@ -32,7 +43,7 @@ import xmas_cat_mesh { emit_cat_v4 };
 const _SKY_WINTER: gl.Color3 = gl.rgb(183, 202, 220);
 const _BLACK: gl.Color3 = gl.rgb(12, 14, 18);
 const _ZERO_U8: u8 = 0;
-const _MAX_ACT1_FRAMES: i64 = 655;
+const _MAX_MOVIE_FRAMES: i64 = 1232;
 
 function _initial_world(): WorldState {
   const truck0: TruckState = truck_sim.initial_truck();
@@ -41,6 +52,13 @@ function _initial_world(): WorldState {
     time: 0.0,
     truck: truck0,
     tree: tree_sim.initial_tree(truck0),
+    bag: BagState { active: false, pos: Point3<World> { x: 0.0, y: 0.0, z: 0.0 }, heading: 0.0, off: 0.0 },
+    bow: BowState {
+      phase: BowPhase.Hidden,
+      pos: Point3<World> { x: 0.0, y: 0.0, z: 0.0 },
+      vel: Vec3<World> { x: 0.0, y: 0.0, z: 0.0 },
+      heading: 0.0,
+    },
     door: door_sim.initial_front_door(),
     husband: husband_sim.initial_husband(truck0),
     wife: wife_sim.initial_wife(),
@@ -51,17 +69,41 @@ function _initial_world(): WorldState {
   };
 }
 
+function _initial_act2_world(frame: i64, time: f64): WorldState {
+  const parked_truck: TruckState = TruckState {
+    phase: TruckPhase.Parked,
+    pos: Point3<World> { x: mk1.DRIVEWAY_MID_X, y: 0.0, z: mk1.TRUCK_PARK_Z },
+    heading: 0.0,
+    speed: 0.0,
+    wheel_spin: 0.0,
+    cab_door_angle: 0.0,
+    engine_on: false,
+  };
+  const tree0: TreeState = tree2_sim.initial_tree_act2();
+  return WorldState {
+    frame: frame,
+    time: time,
+    truck: parked_truck,
+    tree: tree0,
+    bag: tree2_sim.initial_bag_act2(),
+    bow: tree2_sim.initial_bow_act2(tree0),
+    door: door2_sim.initial_door_act2(),
+    husband: husband2_sim.initial_husband_act2(),
+    wife: wife2_sim.initial_wife_act2(),
+    dog: dog2_sim.initial_dog_act2(),
+    cat: cat2_sim.initial_cat_act2(),
+    cam: cam2_sim.initial_camera_act2(),
+    editor: ed2_sim.initial_editor_act2(),
+  };
+}
+
 // Single append-only timeline of immutable WorldState snapshots + double-buffered CueBus.
 const _HISTORY: WorldState[] = [_initial_world()];
 const _PREV_EV: StoryEvent[] = [];
 const _NEXT_EV: StoryEvent[] = [];
 const _ACT_LOG: StoryEvent[] = [];
 
-function _step_world(w: WorldState, dt: f64): WorldState {
-  if (w.editor.act == ActId.MovieDone) {
-    return WorldState { ...w, frame: w.frame + 1, time: w.time + dt };
-  }
-
+function _step_act1(w: WorldState, dt: f64): WorldState {
   const next_truck: TruckState = truck_sim.step_truck(w.truck, dt, _NEXT_EV);
   const next_door: DoorState = door_sim.step_door(w.door, dt, _PREV_EV, _NEXT_EV);
   const next_husband: HusbandState = husband_sim.step_husband(w.husband, w.truck, w.dog, dt, _PREV_EV, _NEXT_EV);
@@ -77,7 +119,16 @@ function _step_world(w: WorldState, dt: f64): WorldState {
   swap_tick_events(_PREV_EV, _NEXT_EV, _ACT_LOG);
   ed_sim.verify_act1_invariants(next_dog, next_door, next_tree, next_cat, next_cam, _ACT_LOG);
 
+  // Seamless fade-through-black cut from Act 1 to Act 2 continuity!
+  if (next_ed.act == ActId.Act2EnteringHouse) {
+    _PREV_EV.clear();
+    _NEXT_EV.clear();
+    _ACT_LOG.clear();
+    return _initial_act2_world(w.frame + 1, w.time + dt);
+  }
+
   return WorldState {
+    ...w,
     frame: w.frame + 1,
     time: w.time + dt,
     truck: next_truck,
@@ -92,6 +143,50 @@ function _step_world(w: WorldState, dt: f64): WorldState {
   };
 }
 
+function _step_act2(w: WorldState, dt: f64): WorldState {
+  const next_husband: HusbandState = husband2_sim.step_husband_act2(w.husband, w.tree, w.dog, dt, _NEXT_EV);
+  const next_wife: WifeState = wife2_sim.step_wife_act2(w.wife, w.door, dt, _PREV_EV, _NEXT_EV);
+  const next_door: DoorState = door2_sim.step_door_act2(w.door, next_wife, dt, _NEXT_EV);
+  const next_tree: TreeState = tree2_sim.step_tree_act2(w.tree, next_husband, dt, _PREV_EV, _NEXT_EV);
+  const next_bag: BagState = tree2_sim.step_bag_act2(w.bag, next_tree);
+  const next_bow: BowState = tree2_sim.step_bow_act2(w.bow, next_tree, next_husband, dt);
+  const next_dog: DogState = dog2_sim.step_dog_act2(w.dog, next_husband, next_tree, dt, _PREV_EV);
+  const next_cat: CatState = cat2_sim.step_cat_act2(w.cat, next_husband, dt, _PREV_EV, _NEXT_EV);
+  const next_cam: CameraState = cam2_sim.step_camera_act2(
+    w.cam, next_husband, next_wife, next_dog, next_cat, next_tree, dt, _PREV_EV
+  );
+  const next_ed: EditorState = ed2_sim.step_editor_act2(
+    w.editor, next_husband, next_wife, next_dog, next_cat, next_tree, dt, _NEXT_EV
+  );
+
+  swap_tick_events(_PREV_EV, _NEXT_EV, _ACT_LOG);
+  ed2_sim.verify_act2_invariants(next_door, next_tree, next_dog, next_cat, next_cam, _PREV_EV);
+
+  return WorldState {
+    ...w,
+    frame: w.frame + 1,
+    time: w.time + dt,
+    tree: next_tree,
+    bag: next_bag,
+    bow: next_bow,
+    door: next_door,
+    husband: next_husband,
+    wife: next_wife,
+    dog: next_dog,
+    cat: next_cat,
+    cam: next_cam,
+    editor: next_ed,
+  };
+}
+
+function _step_world(w: WorldState, dt: f64): WorldState {
+  return match (w.editor.act) {
+    ActId.Act1TruckArrival => _step_act1(w, dt),
+    ActId.Act2EnteringHouse => _step_act2(w, dt),
+    ActId.MovieDone => WorldState { ...w, frame: w.frame + 1, time: w.time + dt },
+  };
+}
+
 function _emit_dynamic_frame(w: WorldState): void {
   gl.emit_bg(_SKY_WINTER);
   gl.emit_viewport(0.0, 0.0, 1.0, 1.0);
@@ -100,7 +195,9 @@ function _emit_dynamic_frame(w: WorldState): void {
   emit_moving_truck(w.truck);
   emit_front_door(w.door);
   emit_tree_world(w.tree);
-  emit_husband_world(w.husband, w.tree);
+  emit_bag_world(w.bag);
+  emit_bow_world(w.bow, w.tree);
+  emit_husband_world(w.husband, w.tree, w.bow);
   emit_wife_world(w.wife, w.door);
   emit_dog_v4(w.dog, w.time);
   emit_cat_v4(w.cat, w.time);
@@ -117,7 +214,7 @@ export function frame_count(): i64 {
 }
 
 export function total_frames(): i64 {
-  return _MAX_ACT1_FRAMES;
+  return _MAX_MOVIE_FRAMES;
 }
 
 export function is_done(): i64 {

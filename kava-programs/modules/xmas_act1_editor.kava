@@ -44,7 +44,7 @@ function step_editor(
       };
       if (done_now) {
         emit_ev(next_ev, StoryEvent.ActDone);
-        return EditorState { ...ed, act: ActId.MovieDone, fade: f_out, settle_t: next_st };
+        return EditorState { ...ed, act: ActId.Act2EnteringHouse, fade: f_out, settle_t: next_st };
       }
       return EditorState { ...ed, fade: f_out, settle_t: next_st };
     }
@@ -54,10 +54,12 @@ function step_editor(
 }
 
 function fade_alpha_u8(ed: EditorState): u8 {
+  const fade_in_s: f64 = if (ed.act == ActId.Act1TruckArrival) { 0.40 } else { 0.75 };
+  const fade_out_s: f64 = if (ed.act == ActId.Act1TruckArrival) { mk.FADE_OUT_SECS } else { 0.75 };
   const a: f64 = match (ed.fade) {
     FadePhase.Clear => 0.0,
-    FadePhase.FadingIn(rem) => clamp(rem / 0.40, 0.0, 1.0),
-    FadePhase.FadingOut(el) => clamp(el / mk.FADE_OUT_SECS, 0.0, 1.0),
+    FadePhase.FadingIn(rem) => clamp(rem / fade_in_s, 0.0, 1.0),
+    FadePhase.FadingOut(el) => clamp(el / fade_out_s, 0.0, 1.0),
   };
   return round_to_u8(lerp(0.0, 255.0, a));
 }

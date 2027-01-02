@@ -16,6 +16,9 @@ enum ShotGoal {
   Act1DoorClosing,
   Act1TreeUnload,
   Act1LawnDrop,
+  Act2WideWithWife,
+  Act2TightAction,
+  Act2NextJob,
 }
 
 record CameraState {
@@ -36,6 +39,7 @@ record CameraState {
 
 enum ActId {
   Act1TruckArrival,
+  Act2EnteringHouse,
   MovieDone,
 }
 
