@@ -25,6 +25,10 @@ enum ShotGoal {
   Act3KitchenOven,
   Act4TripodTighten,
   Act4HandheldFollow,
+  Act5OvenRecoil,
+  Act5MittsClose,
+  Act5TurkeyWide,
+  Act5MischiefCat,
 }
 
 record CameraState {
@@ -61,6 +65,7 @@ enum ActId {
   Act2EnteringHouse,
   Act3Decorating,
   Act4ToTheKitchen,
+  Act5TheOven,
   MovieDone,
 }
 

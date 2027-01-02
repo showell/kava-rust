@@ -112,11 +112,24 @@ function drawOverlay(frame) {
   overlayCtx.save();
   overlayCtx.globalAlpha = Math.max(0, 1 - fadeA);
 
-  // Crisp 2px dark center divider for 50/50 split-screen (`xmas_card/v4/draw/split.mjs:58`)
+  // Split divider (50/50) or top-right inset rim (`xmas_card/v4/draw/split.mjs:23-58`)
   if (passes.length > 1) {
-    overlayCtx.fillStyle = "#111";
-    const barW = Math.max(2, Math.round(2 * dpr));
-    overlayCtx.fillRect(Math.round(cw * 0.5 - barW * 0.5), 0, barW, ch);
+    const vp = passes[1].viewport || [0.5, 0, 0.5, 1];
+    const isInset = vp[2] < 0.495 || vp[3] < 0.995 || vp[1] > 0.002;
+    if (isInset) {
+      const rim = Math.max(2, Math.round(3 * dpr));
+      const rx = Math.round(vp[0] * cw);
+      const ry = Math.round(vp[1] * ch);
+      const rw = Math.round(vp[2] * cw);
+      const rh = Math.round(vp[3] * ch);
+      overlayCtx.strokeStyle = "#111";
+      overlayCtx.lineWidth = rim;
+      overlayCtx.strokeRect(rx - rim * 0.5, ry - rim * 0.5, rw + rim, rh + rim);
+    } else {
+      overlayCtx.fillStyle = "#111";
+      const barW = Math.max(2, Math.round(2 * dpr));
+      overlayCtx.fillRect(Math.round(cw * 0.5 - barW * 0.5), 0, barW, ch);
+    }
   }
 
   for (const co of frame.callouts || []) {

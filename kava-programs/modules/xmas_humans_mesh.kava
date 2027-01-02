@@ -248,8 +248,13 @@ methods _RobotLook {
           const ps_c: f64 = es_c + sgn * self.eye_r * 0.66 * sin_out;
           gl.emit_sphere(head.at(pf_c, ey, ps_c), self.eye_r * 0.50, 4, 8, _PUPIL, _OPAQUE, 0);
         }
-        // Subtle mouth + back seam & 4 corner rivets
-        gl.emit_line(head.at(hr - 0.008, self.dims.head_h * 0.25, -0.058), head.at(hr - 0.008, self.dims.head_h * 0.25, 0.058), self.trim);
+        // Subtle mouth (pops wide open startled dark oval when `mouth_open > 0.04`) + back seam & 4 rivets
+        if (mouth_open > 0.04) {
+          const mr = 0.014 + 0.024 * clamp(mouth_open, 0.0, 1.0);
+          gl.emit_sphere(head.at(hr - 0.024, self.dims.head_h * 0.25, 0.0), mr, 4, 8, _PUPIL, _OPAQUE, 0);
+        } else {
+          gl.emit_line(head.at(hr - 0.008, self.dims.head_h * 0.25, -0.058), head.at(hr - 0.008, self.dims.head_h * 0.25, 0.058), self.trim);
+        }
         gl.emit_line(head.at(-(hr - 0.002), cy - 0.07, 0.0), head.at(-(hr - 0.002), cy + 0.07, 0.0), self.trim);
         for (const r_i: i64 of range(0, 2)) {
           const rs: f64 = r_i == 0 ? -0.052 : 0.052;

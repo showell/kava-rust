@@ -3,10 +3,11 @@
 // oven mitts, and Wife's active speech window via zero-sentinel domain enums.
 
 import xmas_math { clamp, lerp, ease01, ease_seg };
+import xmas_world_plan as plan;
 import xmas_cues { StoryEvent, emit_ev, fired };
 import xmas_props_types {
   KitchenState, TinPhase, LidPhase, MittsPhase,
-  OvenBuzz, OvenSteamWindow, FoodDrop, ClothPhase, SpeechPhase,
+  OvenBuzz, OvenSteamWindow, OvenGush, TurkeyState, FoodDrop, ClothPhase, SpeechPhase,
 };
 import xmas_actors_types { WifeState, WifeGoal, WifeAct3Goal };
 import xmas_act3_marks as mk;
@@ -21,6 +22,8 @@ function initial_kitchen_act3(): KitchenState {
     oven_timer: mk.TIMER_SECS,
     oven_buzz: OvenBuzz.NotYet,
     steam_win: OvenSteamWindow.NotOpened,
+    gush: OvenGush.Idle,
+    turkey: TurkeyState { pos: plan.TURKEY_IN_OVEN_PT, heading: PI, held: false },
     cat_bowl_fed: false,
     tin: TinPhase.InHandClosed,
     lid: LidPhase.OnTin,
@@ -182,6 +185,8 @@ function _step_kitchen_for(k: KitchenState, g3: WifeAct3Goal, dt: f64, next_ev: 
     oven_timer: rem_timer,
     oven_buzz: next_buzz,
     steam_win: next_steam,
+    gush: k.gush,
+    turkey: k.turkey,
     cat_bowl_fed: next_fed,
     tin: _tin_for(g3),
     lid: _lid_for(g3),

@@ -49,7 +49,7 @@ function step_dog(
   husband: HusbandState,
   tree: TreeState,
   dt: f64,
-  prev_ev: StoryEvent[],
+  prev_ev: readonly StoryEvent[],
   next_ev: StoryEvent[]
 ): DogState {
   const husb_face: Point3<World> = Point3<World> { x: husband.walker.pos.x, y: 1.65, z: husband.walker.pos.z };

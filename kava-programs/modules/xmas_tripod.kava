@@ -216,3 +216,11 @@ function camera_target(cam: CameraState): Point3<World> {
   const fwd: Vec3<World> = Vec3<World> { x: sin(cam.yaw) * cp, y: sin(cam.tilt), z: cos(cam.yaw) * cp };
   return cam.pos + fwd * 12.0;
 }
+
+// Deterministic 3-frequency handheld camera tremble (`xmas_card/v4/crew/operator/tremble.mjs`)
+function camera_tremble(t: f64, k0: f64): f64 {
+  const s1 = sin(2.0 * PI * 1.7 * t + k0);
+  const s2 = sin(2.0 * PI * 2.9 * t + k0 + 2.1);
+  const s3 = sin(2.0 * PI * 4.6 * t + k0 + 4.2);
+  return (s1 + s2 + s3) / 3.0;
+}

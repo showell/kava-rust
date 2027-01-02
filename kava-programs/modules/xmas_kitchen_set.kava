@@ -31,8 +31,6 @@ const _COOKTOP: gl.Color3 = gl.rgb(43, 43, 43);
 const _BURNER: gl.Color3 = gl.rgb(72, 72, 74);
 const _OVEN_MOUTH: gl.Color3 = gl.rgb(34, 30, 28);
 const _OVEN_BTN: gl.Color3 = gl.rgb(88, 94, 102);
-const _PAN_COL: gl.Color3 = gl.rgb(112, 116, 122);
-const _TURKEY_COL: gl.Color3 = gl.rgb(168, 98, 44);
 
 const _BIN_BODY: gl.Color3 = gl.rgb(123, 138, 147);
 const _BIN_RIM: gl.Color3 = gl.rgb(79, 91, 98);
@@ -90,11 +88,9 @@ function _emit_counters_and_oven_static(): void {
   gl.emit_cap(Point3<World> { x: 9.48, y: cy + 0.004, z: 25.75 }, up_w, 0.095, 10, _BURNER);
 
   // Fascia timer button at `[9.05, 0.702, 25.315]` + display recess at `[9.41, 0.702, 25.315]`
+  // (Roasting pan & golden turkey are emitted dynamically in `xmas_kitchen_props_mesh.kava`!)
   emit_box_bounds(9.02, 9.08, 0.684, 0.720, 25.302, 25.320, _OVEN_BTN, _OVEN_BTN, _OVEN_BTN, 0);
   emit_box_bounds(9.31, 9.51, 0.678, 0.726, 25.312, 25.320, _COOKTOP, _COOKTOP, _COOKTOP, 0);
-  // Roasting pan & golden turkey sitting inside the recessed cavity
-  emit_box_bounds(9.04, 9.54, 0.22, 0.28, 25.38, 25.76, _PAN_COL, _PAN_COL, _PAN_COL, 0);
-  gl.emit_sphere(Point3<World> { x: 9.29, y: 0.36, z: 25.56 }, 0.14, 3, 6, _TURKEY_COL, _OPAQUE, 0);
 
   // Corner counter (`x: 9.68..10.12`)
   emit_box_bounds(9.68, 10.12, 0.012, cab_top, 25.32, 25.92, _CAB_WOOD, _CAB_SIDE, _CAB_WOOD, 1);
@@ -115,7 +111,8 @@ function _emit_pedal_bin_static(): void {
 function emit_kitchen_static(): void {
   const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
   const dn_w: Vec3<World> = Vec3<World> { x: 0.0, y: -1.0, z: 0.0 };
-  const x0: f64 = plan.KITCHEN_X0 + 0.06;
+  // Inset 5 mm inside exterior west wall (`6.14..6.26`) so west kitchen wall never Z-fights!
+  const x0: f64 = plan.KITCHEN_X0 + 0.065;
   const x1: f64 = plan.KITCHEN_X1 - 0.06;
   const z0: f64 = plan.KITCHEN_Z0;
   const z1: f64 = plan.KITCHEN_Z1 - 0.065;

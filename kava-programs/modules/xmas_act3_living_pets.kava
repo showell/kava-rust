@@ -36,6 +36,7 @@ function initial_cat_act3(): CatState {
     goal: CatGoal.Act3CoyArmchair(0.0),
     rise: 0.0,
     leap: 0.0,
+    prowl: 0.0,
     ears_pricked: false,
   };
 }

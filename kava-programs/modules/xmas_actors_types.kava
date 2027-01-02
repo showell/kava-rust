@@ -2,6 +2,7 @@
 // 3D limb IK, torso/head frames, and meshes are derived purely each frame from these records.
 
 import xmas_actor_core { Walker, FaceState };
+import xmas_cues { CueDelay };
 
 enum HusbandAct3Goal {
   BendBox(i64, f64),
@@ -9,13 +10,24 @@ enum HusbandAct3Goal {
   HangBall(i64, f64),
   StepBack(i64, f64),
   Admire(f64),
-  WaitCall(f64),
+  WaitCall(CueDelay),
   TurnToArch(f64),
 }
 
 enum HusbandAct4Goal {
   HurryToKitchen(i64),
   Arrived,
+}
+
+enum HusbandAct5Goal {
+  Ready(f64),
+  StepBackOven(f64),
+  YankOvenOpen(f64),
+  RecoilLunge(f64),
+  CatchBreath(f64),
+  TakePutMitts(f64),
+  OpenOvenWide(f64),
+  PullTurkey(f64),
 }
 
 enum HusbandGoal {
@@ -36,6 +48,7 @@ enum HusbandGoal {
   Act2LookOverJob(f64),
   Act3(HusbandAct3Goal),
   Act4(HusbandAct4Goal),
+  Act5(HusbandAct5Goal),
   Done,
 }
 
@@ -62,6 +75,17 @@ enum WifeAct3Goal {
   CarryMittsReady,
 }
 
+enum WifeAct5Goal {
+  WaitOven,
+  BackAside(f64),
+  StepCatch(f64),
+  WatchBreath(CueDelay),
+  HoldOutMitts(f64),
+  LowerHands(f64),
+  WatchMitts(CueDelay),
+  WatchTurkey,
+}
+
 enum WifeGoal {
   ByFrontDoor,
   FlickingDoor(f64),
@@ -71,11 +95,12 @@ enum WifeGoal {
   SteppingBack(f64),
   ClosingDoor(f64),
   WalkingToKitchen,
-  Act2HallWait(f64),
+  Act2HallWait(CueDelay),
   Act2WalkToDoor,
   Act2PushDoorShut(f64),
   Act2WalkBackHall,
   Act3(WifeAct3Goal),
+  Act5(WifeAct5Goal),
   Done,
 }
 
@@ -100,7 +125,7 @@ enum DogGoal {
   LyingWatch,
   StandingAttention,
   WatchingTreeDrop,
-  Act2BedWatch(f64),
+  Act2BedWatch(CueDelay),
   Act2Flinch(f64),
   Act3WatchAction,
   Act3WatchArch(f64),
@@ -117,17 +142,29 @@ record DogState {
   wag: f64,
 }
 
+enum CatAct5Goal {
+  WaitCue,
+  ScanArm(f64),
+  RiseArm(f64),
+  HopToSeat(f64),
+  StalkSeat,
+  HopToFloor(f64),
+  ProwlToTree(f64),
+  SetToPounce(f64),
+}
+
 enum CatGoal {
   OnSillWatching,
   RisingNotice(f64),
   GatheringTwist(f64),
   LeapingIntoRoom(f64),
   InsideDone,
-  Act2HallWait(f64),
+  Act2HallWait(CueDelay),
   Act2RunToChair(f64),
   Act2JumpUpChair(f64),
   Act2OnChairWatch(f64),
   Act3CoyArmchair(f64),
+  Act5(CatAct5Goal),
 }
 
 record CatState {
@@ -136,5 +173,6 @@ record CatState {
   goal: CatGoal,
   rise: f64,
   leap: f64,
+  prowl: f64,
   ears_pricked: bool,
 }

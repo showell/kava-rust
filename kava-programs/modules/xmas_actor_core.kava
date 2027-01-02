@@ -1,7 +1,7 @@
 // Shared actor locomotion (`Walker`, lagged-velocity Euler from xmas_card/v4/world/body.mjs),
 // polyline path sampling, head/face perception (`FaceState`), and quadruped/rig point helpers.
 
-import xmas_math { clamp, approach, wrap_angle, approach_angle, ease_seg };
+import xmas_math { clamp, lerp, approach, wrap_angle, approach_angle, ease_seg, flight_time };
 import xmas_stage { World, fwd3, rgt3, lerp_pt3 };
 
 record Walker {
@@ -137,6 +137,36 @@ function eval_point_track(u: f64, keys: readonly PointKey[]): Point3<World> {
   return keys[keys.length - 1].pt;
 }
 
+record ParabolicHop {
+  pos: Point3<World>,
+  leap: f64,
+  landed: bool,
+}
+
+function sample_parabolic_hop(
+  from_pt: Point3<World>,
+  to_pt: Point3<World>,
+  vy0: f64,
+  g: f64,
+  ft: f64,
+  land_frac: f64
+): ParabolicHop {
+  const total_t = flight_time(vy0, to_pt.y - from_pt.y, g);
+  const k = clamp(ft / total_t, 0.0, 1.0);
+  const y_air = max(min(from_pt.y, to_pt.y), from_pt.y + vy0 * ft - 0.5 * g * ft * ft);
+  const xz = lerp_pt3(from_pt, to_pt, k);
+  const lp = if (k < land_frac) {
+    lerp(0.40, 0.85, k / land_frac)
+  } else {
+    lerp(0.85, 1.0, (k - land_frac) / (1.0 - land_frac))
+  };
+  return ParabolicHop {
+    pos: Point3<World> { x: xz.x, y: y_air, z: xz.z },
+    leap: lp,
+    landed: ft >= total_t,
+  };
+}
+
 methods Walker {
   function dist_xz(self, to: Point3<World>): f64 {
     return hypot(to.x - self.pos.x, to.z - self.pos.z);
@@ -200,6 +230,10 @@ methods Walker {
     };
   }
 
+  function stop(self): Walker {
+    return Walker { ...self, speed: 0.0, yaw_rate: 0.0 };
+  }
+
   function turn_toward(self, target: Point3<World>, max_rate: f64, dt: f64): Walker {
     const face_h: f64 = heading_toward(self.pos, target, self.heading);
     return Walker { ...self, heading: approach_angle(self.heading, face_h, max_rate * dt) };
@@ -238,6 +272,10 @@ methods Walker {
 methods FaceState {
   function look_at(self, target: Point3<World>): FaceState {
     return FaceState { ...self, gaze: GazeTarget.AtPoint(target) };
+  }
+
+  function with_expr(self, expr: FaceExpr): FaceState {
+    return FaceState { ...self, expr: expr };
   }
 
   function ease_neck(

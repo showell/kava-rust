@@ -1,7 +1,7 @@
-// Dynamic 3D `K3D1` emitter for Act 3 Kitchen props (`xmas_card/v4/props/{bowl,tin,food,cloth,mitts,steam}.mjs`,
-// `furniture/{fridge,oven}.mjs`): swinging fridge door + interior/floor glow, swinging oven door +
-// flashing LED, dog/cat bowls, cat-food tin & lid & falling food lump, dishcloth, oven mitts,
-// procedural deterministic steam puffs, and 2D screen-space "BZZZ!" & Wife speech callouts.
+// Dynamic 3D `K3D1` emitter for Acts 3-5 Kitchen props (`xmas_card/v4/props/{bowl,tin,food,cloth,mitts,steam,turkey}.mjs`,
+// `furniture/{fridge,oven}.mjs`): swinging fridge & oven doors, bowls, tin & lid, dishcloth,
+// oven mitts (counter / Wife / Husband tucking & worn), dynamic roasting pan + golden turkey,
+// gentle oven steam & bare-hand upward steam gush, plus 2D "BZZZ!" & speech callouts.
 
 import xmas_math { clamp, lerp, frac01 };
 import xmas_stage { World, Frame3, fwd3, rgt3 };
@@ -9,11 +9,13 @@ import xmas_world_plan as plan;
 import kava_mesh as gl;
 import xmas_props_types {
   KitchenState, TinPhase, LidPhase, MittsPhase,
-  OvenBuzz, OvenSteamWindow, FoodDrop, SpeechPhase,
+  OvenBuzz, OvenSteamWindow, OvenGush, TurkeyState, FoodDrop, SpeechPhase,
 };
-import xmas_actors_types { WifeState };
+import xmas_actors_types { HusbandState, WifeState, WifeGoal };
 import xmas_act3_marks as mk;
 import xmas_act3_wife_hands { wife_act3_left_hand, wife_act3_right_hand, wife_act3_cloth_pos };
+import xmas_act5_husband_hands as hh5;
+import xmas_act5_wife { wife_act5_hand };
 
 const _OPAQUE: u8 = 255;
 const _FRIDGE_DOOR: gl.Color3 = gl.rgb(233, 237, 240);
@@ -39,6 +41,11 @@ const _CLOTH_STRIPE: gl.Color3 = gl.rgb(233, 240, 248);
 const _MITT_RED: gl.Color3 = gl.rgb(184, 50, 42);
 const _MITT_CUFF: gl.Color3 = gl.rgb(232, 224, 208);
 const _STEAM_WHITE: gl.Color3 = gl.rgb(255, 255, 255);
+const _PAN_DARK: gl.Color3 = gl.rgb(76, 77, 82);
+const _PAN_RIM: gl.Color3 = gl.rgb(89, 89, 94);
+const _TURKEY_GOLD: gl.Color3 = gl.rgb(184, 116, 47);
+const _TURKEY_HI: gl.Color3 = gl.rgb(217, 152, 74);
+const _TURKEY_LEG: gl.Color3 = gl.rgb(165, 101, 42);
 
 const _CALLOUT_BUZZ: u8 = 1;
 const _CALLOUT_SPEECH: u8 = 2;
@@ -187,7 +194,11 @@ function _emit_lid(lid: LidPhase, lh: Point3<World>): void {
   }
 }
 
-function _emit_cloth_and_mitts(k: KitchenState, w: WifeState, lh: Point3<World>, rh: Point3<World>): void {
+function _emit_mitt_box(fr: Frame3<World>, hd: f64, h: f64, hw: f64, flags: i64): void {
+  gl.emit_box(fr, hd, 0.0, h, hw, _MITT_RED, _MITT_RED, _MITT_RED, _MITT_CUFF, _MITT_CUFF, flags);
+}
+
+function _emit_cloth_and_mitts(k: KitchenState, w: WifeState, h: HusbandState, w_lh: Point3<World>, w_rh: Point3<World>): void {
   const cp = wife_act3_cloth_pos(k);
   gl.emit_quad(
     Point3<World> { x: cp.x - 0.08, y: cp.y, z: cp.z - 0.06 }, Point3<World> { x: cp.x + 0.08, y: cp.y, z: cp.z - 0.06 },
@@ -199,20 +210,96 @@ function _emit_cloth_and_mitts(k: KitchenState, w: WifeState, lh: Point3<World>,
     Point3<World> { x: cp.x + 0.08, y: cp.y + 0.002, z: cp.z + 0.015 }, Point3<World> { x: cp.x - 0.08, y: cp.y + 0.002, z: cp.z + 0.015 },
     plan.UP_W, _CLOTH_STRIPE, _OPAQUE, 0
   );
-  // Quilted red oven mitts (`v4/props/mitts.mjs`: inHand drops -0.045 m and rotates with carrier heading)
-  const is_on_counter = match (k.mitts) {
-    MittsPhase.OnCounter => true,
-    MittsPhase.HeldByWife | MittsPhase.OfferedByWife | MittsPhase.HeldByHusband => false,
-  };
+  // Quilted red oven mitts (`v4/props/mitts.mjs`: counter / Wife / Husband tucking & worn, wrist-clamped)
   const drop = Vec3<World> { x: 0.0, y: -0.045, z: 0.0 };
-  const ml = if (is_on_counter) { mk.MITT_L_PT } else { lh + drop };
-  const mr = if (is_on_counter) { mk.MITT_R_PT } else { rh + drop };
-  const m_fwd = if (is_on_counter) { Vec3<World> { x: 0.0, y: 0.0, z: 1.0 } } else { fwd3<World>(w.walker.heading) };
-  const m_rgt = if (is_on_counter) { Vec3<World> { x: 1.0, y: 0.0, z: 0.0 } } else { rgt3<World>(w.walker.heading) };
-  const m_fr_l = Frame3<World> { origin: ml, fwd: m_fwd, up: plan.UP_W, right: m_rgt };
-  const m_fr_r = Frame3<World> { origin: mr, fwd: m_fwd, up: plan.UP_W, right: m_rgt };
-  gl.emit_box(m_fr_l, 0.11, 0.0, 0.028, 0.06, _MITT_RED, _MITT_RED, _MITT_RED, _MITT_CUFF, _MITT_CUFF, 0);
-  gl.emit_box(m_fr_r, 0.11, 0.0, 0.028, 0.06, _MITT_RED, _MITT_RED, _MITT_RED, _MITT_CUFF, _MITT_CUFF, 0);
+  const h_lh = hh5.clamp_husband_hand(h, -1.0, hh5.husband_act5_left_hand(h, k));
+  const h_rh = hh5.clamp_husband_hand(h, 1.0, hh5.husband_act5_right_hand(h, k));
+  const h_fwd = fwd3<World>(h.walker.heading);
+  const h_rgt = rgt3<World>(h.walker.heading);
+  const tucked_pt = Point3<World> { x: h.walker.pos.x, y: 1.18, z: h.walker.pos.z } + h_fwd * 0.16 - h_rgt * 0.22;
+
+  match (k.mitts) {
+    MittsPhase.OnCounter => {
+      const z_fwd = Vec3<World> { x: 0.0, y: 0.0, z: 1.0 };
+      const x_rgt = Vec3<World> { x: 1.0, y: 0.0, z: 0.0 };
+      _emit_mitt_box(Frame3<World> { origin: mk.MITT_L_PT, fwd: z_fwd, up: plan.UP_W, right: x_rgt }, 0.11, 0.028, 0.06, 0);
+      _emit_mitt_box(Frame3<World> { origin: mk.MITT_R_PT, fwd: z_fwd, up: plan.UP_W, right: x_rgt }, 0.11, 0.028, 0.06, 0);
+    }
+    MittsPhase.HeldByWife | MittsPhase.OfferedByWife => {
+      const m_fwd = fwd3<World>(w.walker.heading);
+      const m_rgt = rgt3<World>(w.walker.heading);
+      _emit_mitt_box(Frame3<World> { origin: w_lh + drop, fwd: m_fwd, up: plan.UP_W, right: m_rgt }, 0.11, 0.028, 0.06, 0);
+      _emit_mitt_box(Frame3<World> { origin: w_rh + drop, fwd: m_fwd, up: plan.UP_W, right: m_rgt }, 0.11, 0.028, 0.06, 0);
+    }
+    MittsPhase.HusbandTucking(u) => {
+      // Mitt 2 sits tucked under Husband's left arm [MITT_TUCK..MITT_FETCH), then held in right hand until MITT_BOTH_ON!
+      const is_tucked = u >= hh5.MITT_TUCK and u < hh5.MITT_FETCH;
+      const p1 = if (u < hh5.MITT_FIRST_ON) { h_lh + drop } else { h_rh + drop };
+      const p2 = if (is_tucked) { tucked_pt } else if (u < hh5.MITT_TUCK) { h_rh + drop } else { h_rh + drop - h_rgt * 0.05 };
+      const f1 = Frame3<World> { origin: p1, fwd: h_fwd, up: plan.UP_W, right: h_rgt };
+      const f2 = if (is_tucked) {
+        Frame3<World> { origin: p2, fwd: plan.UP_W, up: h_rgt, right: h_fwd }
+      } else {
+        Frame3<World> { origin: p2, fwd: h_fwd, up: plan.UP_W, right: h_rgt }
+      };
+      _emit_mitt_box(f1, 0.11, 0.030, 0.062, 0);
+      _emit_mitt_box(f2, 0.11, 0.030, 0.062, 0);
+    }
+    MittsPhase.HeldByHusband => {
+      _emit_mitt_box(Frame3<World> { origin: h_lh - plan.UP_W * 0.015, fwd: h_fwd, up: plan.UP_W, right: h_rgt }, 0.115, 0.036, 0.064, 1);
+      _emit_mitt_box(Frame3<World> { origin: h_rh - plan.UP_W * 0.015, fwd: h_fwd, up: plan.UP_W, right: h_rgt }, 0.115, 0.036, 0.064, 1);
+    }
+  }
+}
+
+function _emit_turkey_and_pan(t: TurkeyState): void {
+  const f = fwd3<World>(t.heading);
+  const r = rgt3<World>(t.heading);
+  const fr = Frame3<World> { origin: t.pos, fwd: f, up: plan.UP_W, right: r };
+  // Dark grey roasting pan (`0.56 x 0.40 x 0.06 m`) + rim + 2 end loop handles (`props/turkey.mjs`)
+  gl.emit_box(fr, 0.20, 0.0, 0.056, 0.28, _PAN_DARK, _PAN_RIM, _PAN_DARK, _PAN_DARK, _PAN_RIM, 1);
+  gl.emit_tube(fr.at(-0.07, 0.055, -0.305), fr.at(0.07, 0.055, -0.305), 0.011, 5, _OVEN_HANDLE, 0);
+  gl.emit_tube(fr.at(-0.07, 0.055, 0.305), fr.at(0.07, 0.055, 0.305), 0.011, 5, _OVEN_HANDLE, 0);
+  // Plump golden-brown roast turkey (`#b8742f`) + crisp breast highlight (`#d9984a`) + 2 drumsticks (`#a5652a`)
+  gl.emit_sphere(fr.at(0.0, 0.125, 0.0), 0.145, 5, 10, _TURKEY_GOLD, _OPAQUE, 1);
+  gl.emit_sphere(fr.at(0.0, 0.175, 0.02), 0.095, 4, 8, _TURKEY_HI, _OPAQUE, 0);
+  gl.emit_sphere(fr.at(0.0, 0.125, -0.11), 0.110, 4, 8, _TURKEY_GOLD, _OPAQUE, 0);
+  gl.emit_sphere(fr.at(0.0, 0.120, 0.11), 0.105, 4, 8, _TURKEY_GOLD, _OPAQUE, 0);
+  // Symmetrical left/right drumsticks on front of bird (`Frame3.at(fwd, up, right)`)
+  gl.emit_tube(fr.at(0.10, 0.10, -0.08), fr.at(0.19, 0.18, -0.14), 0.032, 6, _TURKEY_LEG, 0);
+  gl.emit_tube(fr.at(0.10, 0.10, 0.08), fr.at(0.19, 0.18, 0.14), 0.032, 6, _TURKEY_LEG, 0);
+  gl.emit_sphere(fr.at(0.20, 0.19, -0.15), 0.022, 3, 6, _MITT_CUFF, _OPAQUE, 0);
+  gl.emit_sphere(fr.at(0.20, 0.19, 0.15), 0.022, 3, 6, _MITT_CUFF, _OPAQUE, 0);
+}
+
+function _emit_steam_gush(k: KitchenState): void {
+  match (k.gush) {
+    OvenGush.Idle => { return; }
+    OvenGush.Gushing(t0) => {
+      const elapsed = k.time - t0;
+      const life = 1.65;
+      if (elapsed < 0.0 or elapsed > 0.70 + life) {
+        return;
+      }
+      // Aggressive upward gush straight into Husband's peering face on bare-hand yank (`props/steam.mjs`)
+      const n_gush: i64 = 18;
+      for (const i of range(0, n_gush)) {
+        const fi = to_f64(i);
+        const spawn_t = fi * 0.036;
+        const age = elapsed - spawn_t;
+        if (age >= 0.0 and age < life) {
+          const u = age / life;
+          const sx = plan.OVEN_CENTER_X + (frac01(fi * 0.7548776 + 0.11) - 0.5) * 0.42;
+          const drift = sin(fi * 2.7 + age * 3.2) * 0.09 * u;
+          const y = 0.58 + 1.15 * age - 0.18 * age * age;
+          const z = 25.24 - 0.46 * (1.0 - exp(-2.4 * age));
+          const rad = lerp(0.085, 0.29, sqrt(u));
+          const alpha = round_to_u8(186.0 * (1.0 - u) * min(1.0, age / 0.07));
+          gl.emit_puff(Point3<World> { x: sx + drift, y: y, z: z }, rad, _STEAM_WHITE, alpha);
+        }
+      }
+    }
+  }
 }
 
 function _emit_steam_window(elapsed: f64, stop_t: f64): void {
@@ -271,16 +358,24 @@ function _emit_speech_callout(k: KitchenState, w: WifeState): void {
   }
 }
 
-function emit_kitchen_dynamic(k: KitchenState, w: WifeState, emit_callouts: bool): void {
-  const lh = wife_act3_left_hand(w, k);
-  const rh = wife_act3_right_hand(w, k);
+function emit_kitchen_dynamic(k: KitchenState, w: WifeState, h: HusbandState, emit_callouts: bool): void {
+  const is_act5_w = match (w.goal) {
+    WifeGoal.Act5(_) => true,
+    _ => false,
+  };
+  const lh = if (is_act5_w) { wife_act5_hand(w, -1.0) } else { wife_act3_left_hand(w, k) };
+  const rh = if (is_act5_w) { wife_act5_hand(w, 1.0) } else { wife_act3_right_hand(w, k) };
   _emit_fridge_dynamic(k.fridge_door);
   _emit_oven_dynamic(k);
+  if (k.oven_door > 0.02 or k.turkey.pos.y > 0.45) {
+    _emit_turkey_and_pan(k.turkey);
+  }
   _emit_bowls_and_food(k);
   _emit_tin(k.tin, rh);
   _emit_lid(k.lid, lh);
-  _emit_cloth_and_mitts(k, w, lh, rh);
+  _emit_cloth_and_mitts(k, w, h, lh, rh);
   _emit_oven_steam(k);
+  _emit_steam_gush(k);
 
   if (emit_callouts) {
     _emit_buzz_callout(k);

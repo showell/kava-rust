@@ -3998,7 +3998,7 @@ begin
   if Less_equal_f64(t17, t23) then begin
   end else begin
     t24 := Int64($0000000000000003);
-    Diagnostic_text('kava: ensure failed (line 80, column 3): ');
+    Diagnostic_text('kava: ensure failed (line 99, column 3): ');
     Diagnostic_string(t24);
     Diagnostic_text(#10);
     Diagnostic_end(1);
@@ -4020,7 +4020,7 @@ begin
   if Greater_equal_f64(t17, t31) then begin
   end else begin
     t32 := Int64($0000000000000004);
-    Diagnostic_text('kava: ensure failed (line 81, column 3): ');
+    Diagnostic_text('kava: ensure failed (line 100, column 3): ');
     Diagnostic_string(t32);
     Diagnostic_text(#10);
     Diagnostic_end(1);

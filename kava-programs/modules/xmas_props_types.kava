@@ -106,7 +106,19 @@ enum MittsPhase {
   OnCounter,
   HeldByWife,
   OfferedByWife,
+  HusbandTucking(f64),
   HeldByHusband,
+}
+
+enum OvenGush {
+  Idle,
+  Gushing(f64),
+}
+
+record TurkeyState {
+  pos: Point3<World>,
+  heading: f64,
+  held: bool,
 }
 
 enum OvenBuzz {
@@ -146,6 +158,8 @@ record KitchenState {
   oven_timer: f64,
   oven_buzz: OvenBuzz,
   steam_win: OvenSteamWindow,
+  gush: OvenGush,
+  turkey: TurkeyState,
   cat_bowl_fed: bool,
   tin: TinPhase,
   lid: LidPhase,

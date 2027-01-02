@@ -1,0 +1,192 @@
+// Pure Act 5 Kitchen state machine (`xmas_card/v4/house/oven_works.mjs`, `props/{mitts,turkey}.mjs`):
+// oven door (`0 -> 0.55` fast yank -> `0.55 -> 0.90 -> 1.50` slow careful wide open),
+// one-shot upward steam gush on bare-hand yank, oven mitts handoff & tucking,
+// and roasting pan + golden turkey tug, slide onto flat door, lift, carry, lower & 4 micro-nudges.
+
+import xmas_math { lerp, ease_seg };
+import xmas_stage { World, lerp_pt3 };
+import xmas_cues { StoryEvent, fired };
+import xmas_props_types {
+  KitchenState, TinPhase, LidPhase, MittsPhase,
+  OvenBuzz, OvenSteamWindow, OvenGush, TurkeyState, FoodDrop, ClothPhase, SpeechPhase,
+};
+import xmas_actors_types { HusbandState, HusbandGoal, HusbandAct5Goal, WifeState, WifeGoal, WifeAct5Goal };
+import xmas_act5_marks as mk;
+import xmas_act5_husband_hands as hh;
+
+function initial_kitchen_act5(): KitchenState {
+  return KitchenState {
+    active: true,
+    time: 0.0,
+    fridge_door: 0.0,
+    oven_door: 0.0,
+    oven_timer: 0.0,
+    oven_buzz: OvenBuzz.Silenced,
+    steam_win: OvenSteamWindow.NotOpened,
+    gush: OvenGush.Idle,
+    turkey: TurkeyState { pos: mk.TURKEY_IN_OVEN, heading: PI, held: false },
+    cat_bowl_fed: true,
+    tin: TinPhase.Gone,
+    lid: LidPhase.Gone,
+    food_drop: FoodDrop.Landed,
+    cloth: ClothPhase.Resting,
+    mitts: MittsPhase.HeldByWife,
+    speech: SpeechPhase.Finished,
+  };
+}
+
+function _oven_door_act5(h: HusbandState, prev_door: f64): f64 {
+  return match (h.goal) {
+    HusbandGoal.Act5(g5) => match (g5) {
+      HusbandAct5Goal.Ready(_) | HusbandAct5Goal.StepBackOven(_) => 0.0,
+      HusbandAct5Goal.YankOvenOpen(u) => if (u <= hh.YANK_GRIP_END) {
+        0.0
+      } else if (u <= hh.YANK_PULL_END) {
+        lerp(0.0, mk.FIRST_OPEN_RAD, ease_seg(u, hh.YANK_GRIP_END, hh.YANK_PULL_END))
+      } else {
+        mk.FIRST_OPEN_RAD
+      },
+      HusbandAct5Goal.RecoilLunge(_) | HusbandAct5Goal.CatchBreath(_) | HusbandAct5Goal.TakePutMitts(_) => mk.FIRST_OPEN_RAD,
+      HusbandAct5Goal.OpenOvenWide(u) => if (u <= hh.WIDE_GRIP_END) {
+        mk.FIRST_OPEN_RAD
+      } else if (u <= hh.WIDE_HANDLE_END) {
+        lerp(mk.FIRST_OPEN_RAD, mk.HANDLE_END_RAD, ease_seg(u, hh.WIDE_GRIP_END, hh.WIDE_HANDLE_END))
+      } else if (u <= hh.WIDE_OVER_END) {
+        mk.HANDLE_END_RAD
+      } else if (u <= hh.WIDE_FLAT_END) {
+        lerp(mk.HANDLE_END_RAD, mk.WIDE_OPEN_RAD, ease_seg(u, hh.WIDE_OVER_END, hh.WIDE_FLAT_END))
+      } else {
+        mk.WIDE_OPEN_RAD
+      },
+      HusbandAct5Goal.PullTurkey(_) => mk.WIDE_OPEN_RAD,
+    },
+    _ => prev_door,
+  };
+}
+
+function _mitts_act5(h: HusbandState, w: WifeState, prev_m: MittsPhase): MittsPhase {
+  const wife_offering = match (w.goal) {
+    WifeGoal.Act5(gw) => match (gw) {
+      WifeAct5Goal.HoldOutMitts(_) => true,
+      _ => false,
+    },
+    _ => false,
+  };
+  return match (h.goal) {
+    HusbandGoal.Act5(g5) => match (g5) {
+      HusbandAct5Goal.TakePutMitts(u) => if (u < hh.MITT_GRAB) {
+        MittsPhase.OfferedByWife
+      } else if (u < hh.MITT_BOTH_ON) {
+        MittsPhase.HusbandTucking(u)
+      } else {
+        MittsPhase.HeldByHusband
+      },
+      HusbandAct5Goal.OpenOvenWide(_) | HusbandAct5Goal.PullTurkey(_) => MittsPhase.HeldByHusband,
+      _ => if (wife_offering) { MittsPhase.OfferedByWife } else { prev_m },
+    },
+    _ => prev_m,
+  };
+}
+
+function _counter_nudge(t_since_set: f64): TurkeyState {
+  // 4 slow micro-nudges squaring the roasting pan on the counter (`pulls_turkey.mjs`)
+  const p0 = mk.TURKEY_ON_COUNTER + Vec3<World> { x: 0.012, y: 0.0, z: -0.008 };
+  const p1 = mk.TURKEY_ON_COUNTER + Vec3<World> { x: -0.006, y: 0.0, z: 0.004 };
+  const p2 = mk.TURKEY_ON_COUNTER + Vec3<World> { x: 0.004, y: 0.0, z: 0.0 };
+  const p3 = mk.TURKEY_ON_COUNTER;
+  const h0 = PI + 0.04;
+  const h1 = PI - 0.03;
+  const h2 = PI + 0.015;
+  const h3 = PI;
+
+  if (t_since_set < 0.70) {
+    return TurkeyState { pos: p0, heading: h0, held: false };
+  }
+  if (t_since_set < 1.05) {
+    const k = ease_seg(t_since_set, 0.70, 1.05);
+    return TurkeyState { pos: lerp_pt3(p0, p1, k), heading: lerp(h0, h1, k), held: false };
+  }
+  if (t_since_set < 1.95) {
+    return TurkeyState { pos: p1, heading: h1, held: false };
+  }
+  if (t_since_set < 2.30) {
+    const k = ease_seg(t_since_set, 1.95, 2.30);
+    return TurkeyState { pos: lerp_pt3(p1, p2, k), heading: lerp(h1, h2, k), held: false };
+  }
+  if (t_since_set < 3.15) {
+    return TurkeyState { pos: p2, heading: h2, held: false };
+  }
+  if (t_since_set < 3.50) {
+    const k = ease_seg(t_since_set, 3.15, 3.50);
+    return TurkeyState { pos: lerp_pt3(p2, p3, k), heading: lerp(h2, h3, k), held: false };
+  }
+  return TurkeyState { pos: p3, heading: h3, held: false };
+}
+
+function _turkey_act5(h: HusbandState): TurkeyState {
+  return match (h.goal) {
+    HusbandGoal.Act5(g5) => match (g5) {
+      HusbandAct5Goal.PullTurkey(u) => {
+        const carry_now = Point3<World> { x: h.walker.pos.x, y: 0.95, z: h.walker.pos.z + 0.50 };
+        const carry_end = Point3<World> { x: mk.COUNTER_HIPS.x, y: 0.95, z: mk.COUNTER_HIPS.z + 0.50 };
+        if (u < hh.PULL_GRIP_END) {
+          TurkeyState { pos: mk.TURKEY_IN_OVEN, heading: PI, held: false }
+        } else if (u < hh.PULL_TUG_END) {
+          const k = ease_seg(u, hh.PULL_GRIP_END, hh.PULL_TUG_END);
+          TurkeyState { pos: lerp_pt3(mk.TURKEY_IN_OVEN, mk.TURKEY_TUGGED, k), heading: PI, held: true }
+        } else if (u < hh.PULL_STRAIN_END) {
+          TurkeyState { pos: mk.TURKEY_TUGGED, heading: PI, held: true }
+        } else if (u < hh.PULL_SLIDE_END) {
+          const k = ease_seg(u, hh.PULL_STRAIN_END, hh.PULL_SLIDE_END);
+          TurkeyState { pos: lerp_pt3(mk.TURKEY_TUGGED, mk.TURKEY_ON_DOOR, k), heading: PI, held: true }
+        } else if (u < hh.PULL_REGRIP_END) {
+          TurkeyState { pos: mk.TURKEY_ON_DOOR, heading: PI, held: false }
+        } else if (u < hh.PULL_LIFT_END) {
+          const k = ease_seg(u, hh.PULL_REGRIP_END, hh.PULL_LIFT_END);
+          TurkeyState { pos: lerp_pt3(mk.TURKEY_ON_DOOR, carry_now, k), heading: PI, held: true }
+        } else if (u < hh.PULL_CARRY_END) {
+          TurkeyState { pos: carry_now, heading: PI, held: true }
+        } else if (u < hh.PULL_LOWER_END) {
+          const k = ease_seg(u, hh.PULL_CARRY_END, hh.PULL_LOWER_END);
+          const p0 = mk.TURKEY_ON_COUNTER + Vec3<World> { x: 0.012, y: 0.0, z: -0.008 };
+          TurkeyState { pos: lerp_pt3(carry_end, p0, k), heading: lerp(PI, PI + 0.04, k), held: true }
+        } else {
+          _counter_nudge(u - hh.PULL_LOWER_END)
+        }
+      }
+      _ => TurkeyState { pos: mk.TURKEY_IN_OVEN, heading: PI, held: false },
+    },
+    _ => TurkeyState { pos: mk.TURKEY_IN_OVEN, heading: PI, held: false },
+  };
+}
+
+function step_kitchen_act5(
+  k: KitchenState,
+  h: HusbandState,
+  w: WifeState,
+  dt: f64,
+  prev_ev: readonly StoryEvent[]
+): KitchenState {
+  const nt = k.time + dt;
+  const next_door = _oven_door_act5(h, k.oven_door);
+  const opened_now = fired(prev_ev, StoryEvent.HusbandOpenedOven) or (k.oven_door <= 0.02 and next_door > 0.02);
+  const next_gush = match (k.gush) {
+    OvenGush.Idle => if (opened_now) { OvenGush.Gushing(nt) } else { OvenGush.Idle },
+    OvenGush.Gushing(t0) => OvenGush.Gushing(t0),
+  };
+  const next_steam = match (k.steam_win) {
+    OvenSteamWindow.NotOpened => if (opened_now) { OvenSteamWindow.OpenSince(nt) } else { OvenSteamWindow.NotOpened },
+    OvenSteamWindow.OpenSince(t0) => if (nt - t0 >= 5.20) { OvenSteamWindow.ClosedWindow(t0, nt) } else { OvenSteamWindow.OpenSince(t0) },
+    OvenSteamWindow.ClosedWindow(t0, t1) => OvenSteamWindow.ClosedWindow(t0, t1),
+  };
+  return KitchenState {
+    ...k,
+    active: true,
+    time: nt,
+    oven_door: next_door,
+    steam_win: next_steam,
+    gush: next_gush,
+    turkey: _turkey_act5(h),
+    mitts: _mitts_act5(h, w, k.mitts),
+  };
+}

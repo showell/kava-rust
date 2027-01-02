@@ -20,6 +20,7 @@ record _CatRig {
   h: f64,
   r: f64,
   l: f64,
+  p: f64,
   run_amp: f64,
   run_ph: f64,
 }
@@ -37,6 +38,11 @@ methods _CatRig {
     };
   }
 
+  function _mix_p(self, lie_v: f64, arch_v: f64, crouch_v: f64, stretch_v: f64, prowl_v: f64): f64 {
+    const base = self._mix(lie_v, arch_v, crouch_v, stretch_v);
+    return if (self.p > 0.001 and self.l <= 0.0) { lerp(base, prowl_v, self.p) } else { base };
+  }
+
   function _pt(self, f: f64, u: f64, s: f64): Point3<World> {
     return local_pt(self.o, self.h, f, u, s);
   }
@@ -44,9 +50,9 @@ methods _CatRig {
   function _emit_front_leg(self, side: f64, apart: f64): void {
     const sw: f64 = sin(self.run_ph + side * 0.45) * self.run_amp;
     const lf: f64 = max(0.0, cos(self.run_ph + side * 0.45)) * self.run_amp * 0.65;
-    const p0: Point3<World> = self._pt(self._mix(0.08, 0.09, 0.09, 0.11), self._mix(0.06, 0.17, 0.10, 0.12), side * apart);
-    const p1: Point3<World> = self._pt(self._mix(0.11, 0.10, 0.12, 0.20) + sw * 0.6, self._mix(0.025, 0.08, 0.05, 0.07) + lf * 0.5, side * apart);
-    const p2: Point3<World> = self._pt(self._mix(0.15, 0.10, 0.13, 0.27) + sw, self._mix(0.015, 0.012, 0.012, 0.04) + lf, side * apart);
+    const p0: Point3<World> = self._pt(self._mix_p(0.08, 0.09, 0.09, 0.11, 0.12), self._mix_p(0.06, 0.17, 0.10, 0.12, 0.085), side * apart);
+    const p1: Point3<World> = self._pt(self._mix_p(0.11, 0.10, 0.12, 0.20, 0.08) + sw * 0.6, self._mix_p(0.025, 0.08, 0.05, 0.07, 0.045) + lf * 0.5, side * apart);
+    const p2: Point3<World> = self._pt(self._mix_p(0.15, 0.10, 0.13, 0.27, 0.15) + sw, self._mix_p(0.015, 0.012, 0.012, 0.04, 0.012) + lf, side * apart);
     gl.emit_frustum_band(p0, p1, 0.017, 0.0135, 6, _CAT_FUR, 0);
     gl.emit_sphere(p1, 0.0135, 3, 6, _CAT_FUR, _OPAQUE, 0);
     gl.emit_frustum_band(p1, p2, 0.0135, 0.0105, 6, _CAT_FUR, 0);
@@ -56,10 +62,10 @@ methods _CatRig {
   function _emit_hind_leg(self, side: f64, apart: f64): void {
     const sw: f64 = sin(self.run_ph + PI + side * 0.45) * self.run_amp;
     const lf: f64 = max(0.0, cos(self.run_ph + PI + side * 0.45)) * self.run_amp * 0.65;
-    const p0: Point3<World> = self._pt(self._mix(-0.12, -0.12, -0.11, -0.13), self._mix(0.07, 0.18, 0.09, 0.12), side * apart);
-    const p1: Point3<World> = self._pt(self._mix(-0.05, -0.08, -0.02, -0.20) + sw * 0.4, self._mix(0.035, 0.10, 0.06, 0.08) + lf * 0.3, side * apart);
-    const p2: Point3<World> = self._pt(self._mix(-0.12, -0.13, -0.12, -0.28) + sw * 0.7, self._mix(0.02, 0.05, 0.03, 0.06) + lf * 0.7, side * apart);
-    const p3: Point3<World> = self._pt(self._mix(-0.06, -0.12, -0.07, -0.34) + sw, self._mix(0.015, 0.012, 0.012, 0.05) + lf, side * apart);
+    const p0: Point3<World> = self._pt(self._mix_p(-0.12, -0.12, -0.11, -0.13, -0.15), self._mix_p(0.07, 0.18, 0.09, 0.12, 0.090), side * apart);
+    const p1: Point3<World> = self._pt(self._mix_p(-0.05, -0.08, -0.02, -0.20, -0.08) + sw * 0.4, self._mix_p(0.035, 0.10, 0.06, 0.08, 0.055) + lf * 0.3, side * apart);
+    const p2: Point3<World> = self._pt(self._mix_p(-0.12, -0.13, -0.12, -0.28, -0.16) + sw * 0.7, self._mix_p(0.02, 0.05, 0.03, 0.06, 0.030) + lf * 0.7, side * apart);
+    const p3: Point3<World> = self._pt(self._mix_p(-0.06, -0.12, -0.07, -0.34, -0.12) + sw, self._mix_p(0.015, 0.012, 0.012, 0.05, 0.012) + lf, side * apart);
     gl.emit_frustum_band(p0, p1, 0.017, 0.0135, 6, _CAT_FUR, 0);
     gl.emit_sphere(p1, 0.0135, 3, 6, _CAT_FUR, _OPAQUE, 0);
     gl.emit_frustum_band(p1, p2, 0.0135, 0.0105, 6, _CAT_FUR, 0);
@@ -70,16 +76,16 @@ methods _CatRig {
 }
 
 function emit_cat_v4(c: CatState, time: f64): void {
-  const run_amp: f64 = if (c.leap <= 0.0 and abs(c.walker.speed) > 0.2) { min(0.095, abs(c.walker.speed) * 0.022) } else { 0.0 };
-  const rig: _CatRig = _CatRig { o: c.walker.pos, h: c.walker.heading, r: c.rise, l: c.leap, run_amp: run_amp, run_ph: c.walker.odometer * 12.0 };
-  const head_h: f64 = rig.h + c.face.head_yaw;
-  const head_p: f64 = c.face.head_pitch;
-  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
+  const run_amp = if (c.leap <= 0.0 and abs(c.walker.speed) > 0.08) { min(0.095, abs(c.walker.speed) * 0.08) } else { 0.0 };
+  const rig = _CatRig { o: c.walker.pos, h: c.walker.heading, r: c.rise, l: c.leap, p: c.prowl, run_amp: run_amp, run_ph: c.walker.odometer * 12.0 };
+  const head_h = rig.h + c.face.head_yaw;
+  const head_p = c.face.head_pitch;
+  const up_w = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
 
-  const p_hip: Point3<World> = rig._pt(rig._mix(-0.12, -0.11, -0.10, -0.13), rig._mix(0.075, 0.20, 0.10, 0.13), 0.0);
-  const p_mid: Point3<World> = rig._pt(rig._mix(-0.02, -0.01, 0.00, -0.01), rig._mix(0.085, 0.25, 0.11, 0.14), 0.0);
-  const p_ch: Point3<World> = rig._pt(rig._mix(0.08, 0.09, 0.09, 0.11), rig._mix(0.09, 0.20, 0.12, 0.14), 0.0);
-  const p_piv: Point3<World> = rig._pt(rig._mix(0.12, 0.13, 0.13, 0.16), rig._mix(0.13, 0.25, 0.16, 0.17), 0.0);
+  const p_hip = rig._pt(rig._mix_p(-0.12, -0.11, -0.10, -0.13, -0.15), rig._mix_p(0.075, 0.20, 0.10, 0.13, 0.095), 0.0);
+  const p_mid = rig._pt(rig._mix_p(-0.02, -0.01, 0.00, -0.01, -0.01), rig._mix_p(0.085, 0.25, 0.11, 0.14, 0.090), 0.0);
+  const p_ch = rig._pt(rig._mix_p(0.08, 0.09, 0.09, 0.11, 0.12), rig._mix_p(0.09, 0.20, 0.12, 0.14, 0.100), 0.0);
+  const p_piv = rig._pt(rig._mix_p(0.12, 0.13, 0.13, 0.16, 0.18), rig._mix_p(0.13, 0.25, 0.16, 0.17, 0.120), 0.0);
 
   gl.emit_sphere(p_hip, 0.074, 4, 8, _CAT_FUR, _OPAQUE, 1);
   gl.emit_frustum_band(p_hip, p_mid, 0.074, 0.076, 8, _CAT_FUR, 1);
@@ -124,18 +130,18 @@ function emit_cat_v4(c: CatState, time: f64): void {
     fwd3<World>(head_h), _CAT_FUR, _OPAQUE, 0
   );
 
-  const f_ap: f64 = rig._mix(0.040, 0.040, 0.040, 0.035);
-  const h_ap: f64 = rig._mix(0.060, 0.045, 0.050, 0.040);
+  const f_ap: f64 = rig._mix_p(0.040, 0.040, 0.040, 0.035, 0.045);
+  const h_ap: f64 = rig._mix_p(0.060, 0.045, 0.050, 0.040, 0.050);
   rig._emit_front_leg(-1.0, f_ap);
   rig._emit_front_leg(1.0, f_ap);
   rig._emit_hind_leg(-1.0, h_ap);
   rig._emit_hind_leg(1.0, h_ap);
 
-  const tw: f64 = if (c.ears_pricked and rig.l <= 0.0) { 0.022 * sin(time * 18.0) } else { 0.0 };
-  const t0: Point3<World> = rig._pt(rig._mix(-0.18, -0.18, -0.17, -0.20), rig._mix(0.06, 0.21, 0.10, 0.13), 0.0);
-  const t1: Point3<World> = rig._pt(rig._mix(-0.24, -0.24, -0.25, -0.28), rig._mix(0.035, 0.27, 0.08, 0.13), rig._mix(0.04, 0.0, 0.0, 0.0));
-  const t2: Point3<World> = rig._pt(rig._mix(-0.24, -0.27, -0.32, -0.36), rig._mix(0.025, 0.34, 0.07, 0.14), rig._mix(0.10, 0.0, 0.0, 0.0));
-  const t3: Point3<World> = rig._pt(rig._mix(-0.16, -0.25, -0.38, -0.43), rig._mix(0.025, 0.40, 0.08, 0.16), rig._mix(0.13, 0.0, 0.0, 0.0) + tw);
+  const tw = if (c.ears_pricked and rig.l <= 0.0) { 0.022 * sin(time * 18.0) } else { 0.0 };
+  const t0 = rig._pt(rig._mix_p(-0.18, -0.18, -0.17, -0.20, -0.21), rig._mix_p(0.06, 0.21, 0.10, 0.13, 0.09), 0.0);
+  const t1 = rig._pt(rig._mix_p(-0.24, -0.24, -0.25, -0.28, -0.29), rig._mix_p(0.035, 0.27, 0.08, 0.13, 0.08), rig._mix_p(0.04, 0.0, 0.0, 0.0, 0.0));
+  const t2 = rig._pt(rig._mix_p(-0.24, -0.27, -0.32, -0.36, -0.37), rig._mix_p(0.025, 0.34, 0.07, 0.14, 0.07), rig._mix_p(0.10, 0.0, 0.0, 0.0, 0.0));
+  const t3 = rig._pt(rig._mix_p(-0.16, -0.25, -0.38, -0.43, -0.45), rig._mix_p(0.025, 0.40, 0.08, 0.16, 0.065), rig._mix_p(0.13, 0.0, 0.0, 0.0, 0.0) + tw);
   gl.emit_frustum_band(t0, t1, 0.013, 0.011, 6, _CAT_FUR, 0);
   gl.emit_frustum_band(t1, t2, 0.011, 0.009, 6, _CAT_FUR, 0);
   gl.emit_frustum_band(t2, t3, 0.009, 0.0065, 6, _CAT_FUR, 0);

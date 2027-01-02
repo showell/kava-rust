@@ -53,7 +53,7 @@ function step_husband(
   truck: TruckState,
   dog: DogState,
   dt: f64,
-  prev_ev: StoryEvent[],
+  prev_ev: readonly StoryEvent[],
   next_ev: StoryEvent[]
 ): HusbandState {
   const dog_head: Point3<World> = Point3<World> { x: dog.walker.pos.x, y: 0.45, z: dog.walker.pos.z };

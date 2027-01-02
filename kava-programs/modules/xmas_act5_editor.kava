@@ -1,0 +1,72 @@
+// Pure Act 5 VideoEditor (`the-oven` + `mischief` inset-to-50/50-split) & Director retakes:
+// Full screen -> top-right `mischief` inset on `HusbandCaughtSelf` -> 0.50 s smooth slide/grow
+// to 50/50 split on `CatLanded` -> hold `1.20 s` after `CatSetToPounce` -> 0.75 s fade to black!
+
+import xmas_world_plan as plan;
+import xmas_cues { StoryEvent, occurred };
+import xmas_props_types { KitchenState };
+import xmas_actors_types { HusbandState, DogState, CatState };
+import xmas_crew_types { CameraState, EditorState, ActId, ScreenLayout };
+import xmas_editor_core { initial_editor_for, step_editor_common };
+import xmas_act5_marks as mk;
+
+function initial_editor_act5(): EditorState {
+  return initial_editor_for(ActId.Act5TheOven, mk.FADE_IN_SECS, mk.FADE_OUT_SECS);
+}
+
+function step_editor_act5(
+  ed: EditorState,
+  dt: f64,
+  act_log: readonly StoryEvent[],
+  next_ev: StoryEvent[]
+): EditorState {
+  const settled = occurred(act_log, StoryEvent.CatSetToPounce);
+  const next_ed = step_editor_common(ed, settled, mk.POUNCE_HOLD_SECS, ActId.MovieDone, dt, next_ev);
+  const inset_on = occurred(act_log, StoryEvent.HusbandCaughtSelf);
+  const cat_landed = occurred(act_log, StoryEvent.CatLanded);
+  const next_layout = match (ed.layout) {
+    ScreenLayout.Full => if (inset_on) { ScreenLayout.InsetGrowing(0.0) } else { ScreenLayout.Full },
+    ScreenLayout.InsetGrowing(g) => if (cat_landed) {
+      ScreenLayout.InsetGrowing(min(1.0, g + dt / mk.INSET_GROW_SECS))
+    } else {
+      ScreenLayout.InsetGrowing(g)
+    },
+    ScreenLayout.SplitLeftRight(s) => ScreenLayout.SplitLeftRight(s),
+  };
+  return EditorState { ...next_ed, layout: next_layout };
+}
+
+function verify_act5_invariants(
+  husband: HusbandState,
+  kitchen: KitchenState,
+  dog: DogState,
+  cat: CatState,
+  cam: CameraState,
+  cam2: CameraState,
+  act_log: readonly StoryEvent[]
+): void {
+  ensure dog.wag >= 0.0 and dog.wag <= 1.0
+    else "Act 5 retake failed: dog tail wag amplitude out of [0, 1]";
+  ensure cat.walker.pos.y >= -0.005 and cat.walker.pos.y <= 1.15
+    else "Act 5 retake failed: cat height out of bounds";
+  ensure cat.prowl >= 0.0 and cat.prowl <= 1.0
+    else "Act 5 retake failed: cat prowl out of [0, 1]";
+  ensure kitchen.oven_door >= -0.001 and kitchen.oven_door <= mk.WIDE_OPEN_RAD + 0.01
+    else "Act 5 retake failed: oven door angle out of bounds";
+  ensure cam.fov >= 26.0 and cam.fov <= 76.0 else "Act 5 kitchen camera fov out of bounds";
+  ensure cam2.fov >= 7.5 and cam2.fov <= 30.0 else "Act 5 mischief camera fov out of bounds";
+  if (occurred(act_log, StoryEvent.HusbandCaughtBreath)) {
+    ensure husband.droop >= 0.34 else "Act 5 retake failed: Husband lost humbled droop after recoil";
+  }
+  if (occurred(act_log, StoryEvent.TurkeyShows)) {
+    ensure kitchen.oven_door >= 1.35 else "Act 5 retake failed: oven door not wide open when turkey shows";
+  }
+  if (occurred(act_log, StoryEvent.TurkeyOnCounter)) {
+    ensure kitchen.turkey.pos.y >= plan.COUNTER_Y - 0.02
+      else "Act 5 retake failed: turkey not on counter after TurkeyOnCounter";
+  }
+  if (occurred(act_log, StoryEvent.CatSetToPounce)) {
+    ensure cat.walker.dist_xz(mk.CAT_AT_TREE) < 0.05
+      else "Act 5 retake failed: cat did not reach tree pounce mark";
+  }
+}

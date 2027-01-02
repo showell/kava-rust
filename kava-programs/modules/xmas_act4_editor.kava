@@ -48,14 +48,14 @@ function step_editor_act4(
   };
   const mitts_held = match (kitchen.mitts) {
     MittsPhase.HeldByWife => true,
-    MittsPhase.OnCounter | MittsPhase.OfferedByWife | MittsPhase.HeldByHusband => false,
+    MittsPhase.OnCounter | MittsPhase.OfferedByWife | MittsPhase.HusbandTucking(_) | MittsPhase.HeldByHusband => false,
   };
   const settled = h_arrived
     and mk.in_kitchen(husband.walker.pos)
     and w_ready
     and mitts_held
     and _wife_visible_shins_up(cam, wife);
-  const next_ed = step_editor_common(ed, settled, mk.SETTLE_HOLD_SECS, ActId.MovieDone, dt, next_ev);
+  const next_ed = step_editor_common(ed, settled, mk.SETTLE_HOLD_SECS, ActId.Act5TheOven, dt, next_ev);
   return EditorState { ...next_ed, layout: ScreenLayout.Full };
 }
 

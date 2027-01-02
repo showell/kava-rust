@@ -1,0 +1,68 @@
+// Exact Act 5 (`the-oven` + `mischief`) declarative marks, continuity shifts, and camera
+// anchors (`xmas_card/v4/scenes/{the_oven_marks,the_oven_continuity,mischief_marks}.mjs`).
+
+import xmas_stage { World };
+import xmas_world_plan as plan;
+import xmas_act3_marks as mk3;
+
+const FADE_IN_SECS: f64 = 0.75;
+const FADE_OUT_SECS: f64 = 0.75;
+const POUNCE_HOLD_SECS: f64 = 1.20;
+const INSET_GROW_SECS: f64 = 0.50;
+
+// Kitchen continuity marks (`the_oven_marks.mjs:44-59`, `the_oven_continuity.mjs`)
+const START_HIPS: Point3<World> = Point3<World> { x: plan.OVEN_CENTER_X - plan.HUSBAND_SH_SIDE, y: 0.0, z: 24.770 };
+const STANCE_HIPS: Point3<World> = Point3<World> { x: plan.OVEN_CENTER_X - plan.HUSBAND_SH_SIDE, y: 0.0, z: 24.470 };
+const WIDE_HIPS: Point3<World> = Point3<World> { x: plan.OVEN_CENTER_X - plan.HUSBAND_SH_SIDE, y: 0.0, z: 24.270 };
+const LUNGE_HIPS: Point3<World> = Point3<World> { x: 8.921, y: 0.0, z: 24.070 };
+const REST_HIPS: Point3<World> = Point3<World> { x: 8.921, y: 0.0, z: 23.670 };
+const MITTS_TAKE_HIPS: Point3<World> = Point3<World> { x: 8.58, y: 0.0, z: 23.82 };
+const COUNTER_HIPS: Point3<World> = Point3<World> { x: 8.51, y: 0.0, z: 24.85 };
+
+// Wife shifted `[-0.85, +0.45]` from `READY_STANCE` off SW camera line to oven
+const WIFE_START: Point3<World> = Point3<World> { x: 7.97, y: 0.0, z: 24.34 };
+const WIFE_ASIDE: Point3<World> = Point3<World> { x: 7.415, y: 0.0, z: 24.113 };
+const WIFE_CATCH: Point3<World> = Point3<World> { x: 7.510, y: 0.0, z: 23.850 };
+const WIFE_ASIDE_FACING: f64 = 1.355;
+
+// Oven opening angles (`opens_oven.mjs`)
+const FIRST_OPEN_RAD: f64 = 0.55;
+const HANDLE_END_RAD: f64 = 0.90;
+const WIDE_OPEN_RAD: f64 = 1.50;
+
+// Roasting pan + turkey marks (`props/turkey.mjs`, `pulls_turkey.mjs`)
+const TURKEY_IN_OVEN: Point3<World> = plan.TURKEY_IN_OVEN_PT;
+const TURKEY_TUGGED: Point3<World> = Point3<World> { x: plan.OVEN_CENTER_X, y: 0.26, z: 25.525 };
+const TURKEY_ON_DOOR: Point3<World> = Point3<World> { x: plan.OVEN_CENTER_X, y: 0.106, z: 25.09 };
+const TURKEY_ON_COUNTER: Point3<World> = Point3<World> { x: 8.51, y: plan.COUNTER_Y + 0.007, z: 25.55 };
+
+// Kitchen & Mischief camera positions (`the_oven_marks.mjs:73-86`, `mischief_marks.mjs:47-51`)
+const KITCHEN_TRIPOD: Point3<World> = Point3<World> { x: 6.80, y: 1.90, z: 21.45 };
+const KITCHEN_AIM0: Point3<World> = Point3<World> { x: 8.59, y: 1.10, z: 24.52 };
+const KITCHEN_SIDE: Point3<World> = Point3<World> { x: 9.80, y: 2.10, z: 21.40 };
+const KITCHEN_GLIDE_SPEED: f64 = 0.45;
+const OVEN_STEAM_PT: Point3<World> = Point3<World> { x: plan.OVEN_CENTER_X, y: 1.50, z: 25.12 };
+
+const MISCHIEF_EYE: Point3<World> = Point3<World> { x: 15.20, y: 1.55, z: 21.00 };
+const MISCHIEF_AIM0: Point3<World> = Point3<World> { x: mk3.CAT_ON.x, y: mk3.CAT_ON.y + 0.15, z: mk3.CAT_ON.z };
+const MISCHIEF_FOV0: f64 = 18.0;
+
+// Living room `mischief` cat marks (`mischief_marks.mjs:28-46`)
+const CAT_SEAT: Point3<World> = Point3<World> { x: 13.084, y: plan.CHAIR_SEAT_Y, z: 24.848 };
+const CAT_SEAT_FRONT: Point3<World> = Point3<World> { x: 13.192, y: plan.CHAIR_SEAT_Y, z: 24.705 };
+const CAT_FLOOR: Point3<World> = Point3<World> { x: 13.614, y: 0.0, z: 24.145 };
+const CAT_AT_TREE: Point3<World> = Point3<World> { x: 15.990, y: 0.0, z: 24.660 };
+const TOP_BALL_PT: Point3<World> = mk3.ORNAMENTS[2].hang_pos;
+const ARCH_LOOK_PT: Point3<World> = Point3<World> { x: 12.20, y: 1.00, z: 16.80 };
+const STAND_LOOK_PT: Point3<World> = Point3<World> { x: plan.STAND_PT.x, y: 1.10, z: plan.STAND_PT.z };
+const DOG_LOOK_PT: Point3<World> = Point3<World> { x: mk3.DOG_AT.x, y: 0.40, z: mk3.DOG_AT.z };
+
+// Exact oven-door center handle point (Husband grips center, x = OVEN_CENTER_X, just outside handle bar)
+function oven_center_handle(door_rad: f64): Point3<World> {
+  return plan.oven_door_pt(door_rad, 0.0, plan.OVEN_DOOR_TALL, 0.12);
+}
+
+// Point on inner face of oven door (`72%` along height, `5 cm` inward) for hand-over-top press
+function oven_inner_press(door_rad: f64): Point3<World> {
+  return plan.oven_door_pt(door_rad, 0.0, plan.OVEN_DOOR_TALL * 0.72, -0.05);
+}

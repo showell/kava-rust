@@ -3,14 +3,14 @@
 // step-bob & 3-frequency tremble (`xmas_card/v4/crew/operator/{on_foot,tremble}.mjs`).
 
 import xmas_math { clamp, lerp, approach, wrap_angle };
-import xmas_stage { World };
+import xmas_stage { World, step_xz_toward };
 import xmas_world_plan as plan;
 import xmas_actor_core { sample_polyline };
 import xmas_actors_types { HusbandState, HusbandGoal, HusbandAct4Goal, WifeState };
 import xmas_crew_types { CameraState, CameraRigMode, ShotGoal, HandheldState, HandheldTrack };
 import xmas_tripod {
   DEG_TO_RAD, TripodSpec, empty_bounds, aim_framing, include_actor_box,
-  solve_bounds_framing, step_tripod,
+  solve_bounds_framing, step_tripod, camera_tremble,
 };
 import xmas_act4_marks as mk;
 
@@ -88,20 +88,6 @@ function _husband_trail_along(h: HusbandState): f64 {
   return acc;
 }
 
-function _step_pos_toward(cur: Point3<World>, target: Point3<World>, step_d: f64, y_out: f64): Point3<World> {
-  const dx = target.x - cur.x;
-  const dz = target.z - cur.z;
-  const d = hypot(dx, dz);
-  if (d <= 0.0001 or step_d >= d) {
-    return Point3<World> { x: target.x, y: y_out, z: target.z };
-  }
-  return Point3<World> {
-    x: cur.x + (dx / d) * step_d,
-    y: y_out,
-    z: cur.z + (dz / d) * step_d,
-  };
-}
-
 function step_camera_act4(
   cam: CameraState,
   hh: HandheldState,
@@ -171,7 +157,7 @@ function step_camera_act4(
     HandheldTrack.StepAside => mk.ASIDE_PT,
     HandheldTrack.FollowTrail(along) => sample_polyline(mk.TRAIL_PTS, along),
   };
-  const next_pos = _step_pos_toward(cam.pos, walk_tgt, step_d, eye_y);
+  const next_pos = step_xz_toward(cam.pos, walk_tgt, step_d, eye_y);
   const moved = hypot(next_pos.x - cam.pos.x, next_pos.z - cam.pos.z);
 
   const ref_yaw = atan2(h_pos.x - next_pos.x, h_pos.z - next_pos.z);
@@ -196,13 +182,6 @@ function step_camera_act4(
   };
 }
 
-function _tremble(t: f64, k0: f64): f64 {
-  const s1 = sin(2.0 * PI * 1.7 * t + k0);
-  const s2 = sin(2.0 * PI * 2.9 * t + k0 + 2.1);
-  const s3 = sin(2.0 * PI * 4.6 * t + k0 + 4.2);
-  return (s1 + s2 + s3) / 3.0;
-}
-
 // Pure handheld step-bob + 3-frequency tremble applied at render time (`crew/operator/tremble.mjs`)
 function act4_shaken_cam(cam: CameraState, hh: HandheldState, time: f64): CameraState {
   const up = match (cam.mode) {
@@ -214,8 +193,8 @@ function act4_shaken_cam(cam: CameraState, hh: HandheldState, time: f64): Camera
   }
   const u = up * (_STILL_SHAKE + (1.0 - _STILL_SHAKE) * min(1.0, hh.speed / _WALK_REF));
   const phase = (hh.odometer / _STEP_M) * PI;
-  const dyaw = u * (0.55 * sin(phase) + 0.30 * _tremble(time, 0.0)) * DEG_TO_RAD;
-  const dtilt = u * (0.40 * sin(2.0 * phase + 0.5) + 0.30 * _tremble(time, 1.3)) * DEG_TO_RAD;
+  const dyaw = u * (0.55 * sin(phase) + 0.30 * camera_tremble(time, 0.0)) * DEG_TO_RAD;
+  const dtilt = u * (0.40 * sin(2.0 * phase + 0.5) + 0.30 * camera_tremble(time, 1.3)) * DEG_TO_RAD;
   const dy = -u * 0.02 * abs(sin(phase));
   return CameraState {
     ...cam,

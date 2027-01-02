@@ -1,0 +1,311 @@
+// Pure Act 5 Husband oven-opening, recoil, mitts, wide-open & turkey-pull state machine
+// (`xmas_card/v4/actors/husband/{opens_oven,mitts_on,pulls_turkey}.mjs`).
+
+import xmas_math { lerp, ease01, ease_seg, approach, approach_angle };
+import xmas_stage { World, lerp_pt3 };
+import xmas_world_plan as plan;
+import xmas_actor_core { Walker, FaceExpr, calm_face, heading_toward };
+import xmas_cues { StoryEvent, emit_ev, occurred };
+import xmas_actors_types { HusbandState, HusbandGoal, HusbandAct5Goal, WifeState };
+import xmas_act5_marks as mk;
+import xmas_act5_husband_hands as hh;
+
+const _OVEN_LOOK_PT: Point3<World> = Point3<World> { x: plan.OVEN_CENTER_X, y: 0.40, z: 25.55 };
+
+function initial_husband_act5(): HusbandState {
+  return HusbandState {
+    walker: Walker { pos: mk.START_HIPS, heading: 0.0, speed: 0.0, yaw_rate: 0.0, odometer: 0.0 },
+    face: calm_face().look_at(_OVEN_LOOK_PT),
+    goal: HusbandGoal.Act5(HusbandAct5Goal.Ready(0.0)),
+    lean: 0.0,
+    hip_y: plan.HUSBAND_HIP_Y,
+    droop: 0.0,
+  };
+}
+
+function _step_act5_goal(
+  h: HusbandState,
+  g5: HusbandAct5Goal,
+  wife: WifeState,
+  dt: f64,
+  act_log: readonly StoryEvent[],
+  next_ev: StoryEvent[]
+): HusbandState {
+  const wife_face = Point3<World> { x: wife.walker.pos.x, y: 1.60, z: wife.walker.pos.z };
+  match (g5) {
+    HusbandAct5Goal.Ready(u) => {
+      if (u <= 0.0001) {
+        emit_ev(next_ev, StoryEvent.HusbandGoingForOven);
+      }
+      const nu = u + dt;
+      const next_g = if (nu >= 0.40) { HusbandAct5Goal.StepBackOven(0.0) } else { HusbandAct5Goal.Ready(nu) };
+      return HusbandState { ...h, goal: HusbandGoal.Act5(next_g) };
+    }
+    HusbandAct5Goal.StepBackOven(u) => {
+      const nu = u + dt;
+      const k = ease01(nu, 0.60);
+      const np = lerp_pt3(mk.START_HIPS, mk.STANCE_HIPS, k);
+      const nw = h.walker.place(np, 0.0, 0.50, abs(np.z - h.walker.pos.z));
+      const next_g = if (nu >= 0.60) { HusbandAct5Goal.YankOvenOpen(0.0) } else { HusbandAct5Goal.StepBackOven(nu) };
+      return HusbandState { ...h, walker: nw, face: h.face.look_at(_OVEN_LOOK_PT), goal: HusbandGoal.Act5(next_g) };
+    }
+    HusbandAct5Goal.YankOvenOpen(u) => {
+      const nu = u + dt;
+      if (u < hh.YANK_GRIP_END and nu >= hh.YANK_GRIP_END) {
+        emit_ev(next_ev, StoryEvent.HusbandOpenedOven);
+      }
+      const lean = if (nu <= hh.YANK_BEND_END) {
+        lerp(0.0, 0.68, ease01(nu, hh.YANK_BEND_END))
+      } else if (nu <= hh.YANK_REL_END) {
+        0.68
+      } else {
+        lerp(0.68, 0.88, ease_seg(nu, hh.YANK_REL_END, hh.YANK_DONE))
+      };
+      const hip = lerp(plan.HUSBAND_HIP_Y, 0.84, ease01(nu, hh.YANK_BEND_END));
+      const next_g = if (nu >= hh.YANK_DONE) { HusbandAct5Goal.RecoilLunge(0.0) } else { HusbandAct5Goal.YankOvenOpen(nu) };
+      return HusbandState {
+        ...h,
+        walker: h.walker.place(mk.STANCE_HIPS, 0.0, 0.0, 0.0),
+        face: h.face.look_at(_OVEN_LOOK_PT),
+        lean: lean,
+        hip_y: hip,
+        goal: HusbandGoal.Act5(next_g),
+      };
+    }
+    HusbandAct5Goal.RecoilLunge(u) => {
+      const nu = u + dt;
+      if (u < hh.RECOIL_FLOOR and nu >= hh.RECOIL_FLOOR) {
+        emit_ev(next_ev, StoryEvent.HusbandCaughtSelf);
+      }
+      if (u < hh.RECOIL_DONE and nu >= hh.RECOIL_DONE) {
+        emit_ev(next_ev, StoryEvent.HusbandCaughtBreath);
+      }
+      // Head jerks away left (`0..0.10 s`) BEFORE body twists CCW 180 deg facing south (`0.10..0.40 s`)
+      const nh = if (nu <= hh.RECOIL_JERK) {
+        0.0
+      } else if (nu <= hh.RECOIL_LUNGE) {
+        lerp(0.0, -PI, ease_seg(nu, hh.RECOIL_JERK, hh.RECOIL_LUNGE))
+      } else {
+        -PI
+      };
+      const np = if (nu <= hh.RECOIL_JERK) {
+        mk.STANCE_HIPS
+      } else if (nu <= hh.RECOIL_LUNGE) {
+        lerp_pt3(mk.STANCE_HIPS, mk.LUNGE_HIPS, ease_seg(nu, hh.RECOIL_JERK, hh.RECOIL_LUNGE))
+      } else if (nu <= hh.RECOIL_HOLD) {
+        mk.LUNGE_HIPS
+      } else {
+        lerp_pt3(mk.LUNGE_HIPS, mk.REST_HIPS, ease_seg(nu, hh.RECOIL_HOLD, hh.RECOIL_DONE))
+      };
+      const lean = if (nu <= hh.RECOIL_LUNGE) {
+        lerp(0.88, 0.60, ease_seg(nu, hh.RECOIL_JERK, hh.RECOIL_LUNGE))
+      } else if (nu <= hh.RECOIL_FLOOR) {
+        lerp(0.60, 1.35, ease_seg(nu, hh.RECOIL_LUNGE, hh.RECOIL_FLOOR))
+      } else if (nu <= hh.RECOIL_HOLD) {
+        1.35
+      } else {
+        lerp(1.35, 1.00, ease_seg(nu, hh.RECOIL_HOLD, hh.RECOIL_DONE))
+      };
+      const hip = if (nu <= hh.RECOIL_FLOOR) {
+        lerp(0.84, 0.764, ease_seg(nu, hh.RECOIL_LUNGE, hh.RECOIL_FLOOR))
+      } else if (nu <= hh.RECOIL_HOLD) {
+        0.764
+      } else {
+        lerp(0.764, 0.852, ease_seg(nu, hh.RECOIL_HOLD, hh.RECOIL_DONE))
+      };
+      const droop = if (nu >= hh.RECOIL_FLOOR) { lerp(0.0, 0.35, ease_seg(nu, hh.RECOIL_FLOOR, hh.RECOIL_FLOOR + 0.40)) } else { 0.0 };
+      const look = if (nu <= hh.RECOIL_JERK) {
+        Point3<World> { x: 6.20, y: 0.90, z: 24.47 }
+      } else {
+        Point3<World> { x: np.x, y: 0.0, z: np.z - 0.80 }
+      };
+      const nw = h.walker.place(np, nh, hypot(np.x - h.walker.pos.x, np.z - h.walker.pos.z) / dt, hypot(np.x - h.walker.pos.x, np.z - h.walker.pos.z));
+      const next_g = if (nu >= hh.RECOIL_DONE) { HusbandAct5Goal.CatchBreath(0.0) } else { HusbandAct5Goal.RecoilLunge(nu) };
+      return HusbandState {
+        ...h,
+        walker: nw,
+        face: h.face.look_at(look).with_expr(FaceExpr.Startled),
+        lean: lean,
+        hip_y: hip,
+        droop: droop,
+        goal: HusbandGoal.Act5(next_g),
+      };
+    }
+    HusbandAct5Goal.CatchBreath(u) => {
+      const nu = u + dt;
+      // 1.0 s hands-on-knees 2 heaving breaths -> 1.8 s slow rise without turning toward Wife
+      const lean = if (nu <= hh.BREATH_CROUCH) {
+        1.00 + 0.05 * sin(4.0 * PI * (nu / hh.BREATH_CROUCH))
+      } else {
+        lerp(1.00, 0.0, ease_seg(nu, hh.BREATH_CROUCH, hh.BREATH_DONE))
+      };
+      const hip = if (nu <= hh.BREATH_CROUCH) {
+        0.852
+      } else {
+        lerp(0.852, plan.HUSBAND_HIP_Y, ease_seg(nu, hh.BREATH_CROUCH, hh.BREATH_DONE))
+      };
+      const look = if (nu <= hh.BREATH_CROUCH) {
+        Point3<World> { x: mk.REST_HIPS.x, y: 0.0, z: mk.REST_HIPS.z - 0.80 }
+      } else {
+        lerp_pt3(
+          Point3<World> { x: mk.REST_HIPS.x, y: 0.0, z: mk.REST_HIPS.z - 0.80 },
+          Point3<World> { x: mk.REST_HIPS.x, y: 1.60, z: mk.REST_HIPS.z - 4.00 },
+          ease_seg(nu, hh.BREATH_CROUCH, hh.BREATH_DONE)
+        )
+      };
+      const offered = occurred(act_log, StoryEvent.WifeOfferedMitts);
+      const next_g = if (nu >= hh.BREATH_DONE and offered) {
+        HusbandAct5Goal.TakePutMitts(0.0)
+      } else {
+        HusbandAct5Goal.CatchBreath(nu)
+      };
+      return HusbandState {
+        ...h,
+        walker: h.walker.place(mk.REST_HIPS, -PI, 0.0, 0.0),
+        face: h.face.look_at(look).with_expr(FaceExpr.Sighing),
+        lean: lean,
+        hip_y: hip,
+        droop: 0.35,
+        goal: HusbandGoal.Act5(next_g),
+      };
+    }
+    HusbandAct5Goal.TakePutMitts(u) => {
+      const nu = u + dt;
+      if (u < hh.MITT_GRAB and nu >= hh.MITT_GRAB) {
+        emit_ev(next_ev, StoryEvent.HusbandTookMitts);
+      }
+      if (u < hh.MITT_BOTH_ON and nu >= hh.MITT_BOTH_ON) {
+        emit_ev(next_ev, StoryEvent.HusbandMittsOn);
+      }
+      const face_w = heading_toward(mk.MITTS_TAKE_HIPS, wife.walker.pos, -PI * 0.5);
+      const np = lerp_pt3(mk.REST_HIPS, mk.MITTS_TAKE_HIPS, ease01(nu, hh.MITT_WALK));
+      const nh = approach_angle(h.walker.heading, face_w, 4.5 * dt);
+      const lean = if (nu >= hh.MITT_WALK and nu <= hh.MITT_CHEST) {
+        0.12 * ease_seg(nu, hh.MITT_WALK, hh.MITT_GRAB)
+      } else {
+        approach(h.lean, 0.0, 1.2 * dt)
+      };
+      const look = if (nu >= hh.MITT_READY) {
+        wife_face
+      } else {
+        Point3<World> { x: (np.x + wife.walker.pos.x) * 0.5, y: 1.22, z: (np.z + wife.walker.pos.z) * 0.5 }
+      };
+      const d_step = hypot(np.x - h.walker.pos.x, np.z - h.walker.pos.z);
+      const nw = h.walker.place(np, nh, d_step / dt, d_step);
+      const next_g = if (nu >= hh.MITT_DONE) { HusbandAct5Goal.OpenOvenWide(0.0) } else { HusbandAct5Goal.TakePutMitts(nu) };
+      return HusbandState {
+        ...h,
+        walker: nw,
+        face: h.face.look_at(look).with_expr(FaceExpr.Calm),
+        lean: lean,
+        hip_y: plan.HUSBAND_HIP_Y,
+        droop: 0.35,
+        goal: HusbandGoal.Act5(next_g),
+      };
+    }
+    HusbandAct5Goal.OpenOvenWide(u) => {
+      const nu = u + dt;
+      if (u < hh.WIDE_FLAT_END and nu >= hh.WIDE_FLAT_END) {
+        emit_ev(next_ev, StoryEvent.TurkeyShows);
+      }
+      const np = lerp_pt3(mk.MITTS_TAKE_HIPS, mk.WIDE_HIPS, ease01(nu, hh.WIDE_STEP_END));
+      const nh = approach_angle(h.walker.heading, 0.0, 4.2 * dt);
+      const lean = if (nu < hh.WIDE_STEP_END) {
+        0.0
+      } else if (nu <= hh.WIDE_BEND_END) {
+        lerp(0.0, 0.62, ease_seg(nu, hh.WIDE_STEP_END, hh.WIDE_BEND_END))
+      } else if (nu <= hh.WIDE_FLAT_END) {
+        lerp(0.62, 0.85, ease_seg(nu, hh.WIDE_HANDLE_END, hh.WIDE_FLAT_END))
+      } else {
+        lerp(0.85, 0.35, ease_seg(nu, hh.WIDE_FLAT_END, hh.WIDE_REL_END))
+      };
+      const hip = if (nu < hh.WIDE_STEP_END) {
+        plan.HUSBAND_HIP_Y
+      } else if (nu <= hh.WIDE_FLAT_END) {
+        lerp(plan.HUSBAND_HIP_Y, 0.76, ease_seg(nu, hh.WIDE_STEP_END, hh.WIDE_FLAT_END))
+      } else {
+        lerp(0.76, 0.96, ease_seg(nu, hh.WIDE_FLAT_END, hh.WIDE_REL_END))
+      };
+      const d_step = hypot(np.x - h.walker.pos.x, np.z - h.walker.pos.z);
+      const nw = h.walker.place(np, nh, d_step / dt, d_step);
+      const next_g = if (nu >= hh.WIDE_DONE) { HusbandAct5Goal.PullTurkey(0.0) } else { HusbandAct5Goal.OpenOvenWide(nu) };
+      return HusbandState {
+        ...h,
+        walker: nw,
+        face: h.face.look_at(_OVEN_LOOK_PT),
+        lean: lean,
+        hip_y: hip,
+        droop: 0.35,
+        goal: HusbandGoal.Act5(next_g),
+      };
+    }
+    HusbandAct5Goal.PullTurkey(u) => {
+      const nu = u + dt;
+      if (u < hh.PULL_LOWER_END and nu >= hh.PULL_LOWER_END) {
+        emit_ev(next_ev, StoryEvent.TurkeyOnCounter);
+      }
+      const in_hips = Point3<World> { x: mk.WIDE_HIPS.x + 0.14, y: 0.0, z: 24.44 };
+      const np = if (nu <= hh.PULL_STEP_END) {
+        lerp_pt3(mk.WIDE_HIPS, in_hips, ease01(nu, hh.PULL_STEP_END))
+      } else if (nu < hh.PULL_LIFT_END) {
+        in_hips
+      } else if (nu <= hh.PULL_CARRY_END) {
+        lerp_pt3(in_hips, mk.COUNTER_HIPS, ease_seg(nu, hh.PULL_LIFT_END, hh.PULL_CARRY_END))
+      } else {
+        mk.COUNTER_HIPS
+      };
+      const lean = if (nu <= hh.PULL_BEND_END) {
+        lerp(0.35, 0.82, ease_seg(nu, hh.PULL_STEP_END, hh.PULL_BEND_END))
+      } else if (nu <= hh.PULL_STRAIN_END) {
+        lerp(0.82, 0.70, ease_seg(nu, hh.PULL_TUG_END, hh.PULL_STRAIN_END))
+      } else if (nu <= hh.PULL_REGRIP_END) {
+        0.72
+      } else if (nu <= hh.PULL_LIFT_END) {
+        lerp(0.72, 0.12, ease_seg(nu, hh.PULL_REGRIP_END, hh.PULL_LIFT_END))
+      } else if (nu <= hh.PULL_LOWER_END) {
+        lerp(0.12, 0.24, ease_seg(nu, hh.PULL_CARRY_END, hh.PULL_LOWER_END))
+      } else if (nu <= hh.PULL_NUDGE_END) {
+        0.22
+      } else {
+        lerp(0.22, 0.0, ease_seg(nu, hh.PULL_NUDGE_END, hh.PULL_RELEASE_DONE))
+      };
+      const hip = if (nu <= hh.PULL_BEND_END) {
+        lerp(0.96, 0.74, ease_seg(nu, hh.PULL_STEP_END, hh.PULL_BEND_END))
+      } else if (nu <= hh.PULL_REGRIP_END) {
+        0.74
+      } else if (nu <= hh.PULL_LIFT_END) {
+        lerp(0.74, plan.HUSBAND_HIP_Y, ease_seg(nu, hh.PULL_REGRIP_END, hh.PULL_LIFT_END))
+      } else {
+        plan.HUSBAND_HIP_Y
+      };
+      const d_step = hypot(np.x - h.walker.pos.x, np.z - h.walker.pos.z);
+      const nw = h.walker.place(np, 0.0, d_step / dt, d_step);
+      return HusbandState {
+        ...h,
+        walker: nw,
+        face: h.face.look_at(nu >= hh.PULL_CARRY_END ? mk.TURKEY_ON_COUNTER : _OVEN_LOOK_PT),
+        lean: lean,
+        hip_y: hip,
+        droop: 0.35,
+        goal: HusbandGoal.Act5(HusbandAct5Goal.PullTurkey(nu)),
+      };
+    }
+  }
+}
+
+function step_husband_act5(
+  h: HusbandState,
+  wife: WifeState,
+  dt: f64,
+  act_log: readonly StoryEvent[],
+  next_ev: StoryEvent[]
+): HusbandState {
+  match (h.goal) {
+    HusbandGoal.Act5(g5) => {
+      return _step_act5_goal(h, g5, wife, dt, act_log, next_ev);
+    }
+    _ => {
+      return h;
+    }
+  }
+}

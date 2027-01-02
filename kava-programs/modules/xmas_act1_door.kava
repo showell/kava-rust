@@ -17,7 +17,7 @@ function initial_front_door(): DoorState {
 function step_door(
   d: DoorState,
   dt: f64,
-  prev_ev: StoryEvent[],
+  prev_ev: readonly StoryEvent[],
   next_ev: StoryEvent[]
 ): DoorState {
   if (fired(prev_ev, StoryEvent.FrontDoorFlicked)) {

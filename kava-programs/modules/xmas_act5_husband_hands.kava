@@ -1,0 +1,272 @@
+// Shared Act 5 Husband left/right hand IK, startled mouth, and elbow clearance hints
+// (`xmas_card/v4/actors/husband/{opens_oven,mitts_on,pulls_turkey}.mjs`),
+// consumed by both `xmas_humans_pose.kava` and `xmas_kitchen_props_mesh.kava`.
+
+import xmas_math { ease01, ease_seg };
+import xmas_stage { World, fwd3, rgt3, lerp_pt3, clamp_reach };
+import xmas_world_plan as plan;
+import xmas_actor_core { PointKey, eval_point_track };
+import xmas_props_types { KitchenState };
+import xmas_actors_types { HusbandState, HusbandGoal, HusbandAct5Goal };
+import xmas_act5_marks as mk;
+
+// Shared Act 5 Husband sub-phase timestamps (`opens_oven`, `mitts_on`, `pulls_turkey`)
+const YANK_BEND_END: f64 = 0.42;
+const YANK_GRIP_END: f64 = 0.52;
+const YANK_PULL_END: f64 = 0.77;
+const YANK_REL_END: f64 = 0.87;
+const YANK_DONE: f64 = 1.15;
+
+const RECOIL_JERK: f64 = 0.10;
+const RECOIL_LUNGE: f64 = 0.40;
+const RECOIL_FLOOR: f64 = 0.65;
+const RECOIL_HOLD: f64 = 1.05;
+const RECOIL_DONE: f64 = 1.65;
+
+const BREATH_CROUCH: f64 = 1.00;
+const BREATH_DONE: f64 = 2.80;
+
+const MITT_WALK: f64 = 0.60;
+const MITT_GRAB: f64 = 1.27;
+const MITT_CHEST: f64 = 1.62;
+const MITT_TUCK: f64 = 2.02;
+const _MITT_MISS: f64 = 2.32;
+const _MITT_OFF: f64 = 2.50;
+const MITT_FIRST_ON: f64 = 2.90;
+const MITT_FETCH: f64 = 3.25;
+const _MITT_PULL: f64 = 3.60;
+const _MITT_CUFF: f64 = 3.90;
+const MITT_BOTH_ON: f64 = 4.30;
+const MITT_READY: f64 = 4.70;
+const MITT_DONE: f64 = 5.50;
+
+const WIDE_STEP_END: f64 = 0.70;
+const WIDE_BEND_END: f64 = 1.20;
+const WIDE_GRIP_END: f64 = 1.30;
+const WIDE_HANDLE_END: f64 = 2.03;
+const WIDE_OVER_END: f64 = 2.43;
+const WIDE_FLAT_END: f64 = 3.68;
+const WIDE_REL_END: f64 = 3.88;
+const WIDE_DONE: f64 = 4.88;
+
+const PULL_STEP_END: f64 = 0.80;
+const PULL_BEND_END: f64 = 1.30;
+const PULL_GRIP_END: f64 = 1.45;
+const PULL_TUG_END: f64 = 1.80;
+const PULL_STRAIN_END: f64 = 2.40;
+const PULL_SLIDE_END: f64 = 3.80;
+const PULL_REGRIP_END: f64 = 4.25;
+const PULL_LIFT_END: f64 = 5.45;
+const PULL_CARRY_END: f64 = 6.35;
+const PULL_LOWER_END: f64 = 7.15;
+const PULL_NUDGE_END: f64 = 10.65;
+const _PULL_LIFT_OFF: f64 = 11.05;
+const PULL_RELEASE_DONE: f64 = 11.45;
+const _HUSBAND_MAX_REACH: f64 = 0.952;
+
+function clamp_husband_hand(h: HusbandState, side: f64, tgt: Point3<World>): Point3<World> {
+  const sh = plan.shoulder_pos(h.walker.pos, h.walker.heading, h.lean, h.hip_y, plan.HUSBAND_SH_UP, plan.HUSBAND_SH_SIDE, side);
+  return clamp_reach(sh, tgt, _HUSBAND_MAX_REACH);
+}
+
+function _rest_h(h: HusbandState, side: f64): Point3<World> {
+  return plan.rest_hand_pos(
+    h.walker.pos, h.walker.heading, h.lean, h.hip_y, plan.HUSBAND_SH_UP, plan.HUSBAND_SH_SIDE, 0.768, side
+  );
+}
+
+function _body_pt(h: HusbandState, fwd_d: f64, y: f64, side_d: f64): Point3<World> {
+  const f = fwd3<World>(h.walker.heading);
+  const r = rgt3<World>(h.walker.heading);
+  return Point3<World> { x: h.walker.pos.x, y: y, z: h.walker.pos.z } + f * fwd_d + r * side_d;
+}
+
+function _knee_pt(h: HusbandState, side: f64): Point3<World> {
+  return _body_pt(h, 0.24, 0.56, side * 0.17);
+}
+
+function _floor_pt(h: HusbandState, side: f64): Point3<World> {
+  return _body_pt(h, 0.68, 0.068, side * 0.20);
+}
+
+function _pan_lip_pt(k: KitchenState, side: f64): Point3<World> {
+  const pf = fwd3<World>(k.turkey.heading);
+  const pr = rgt3<World>(k.turkey.heading);
+  return k.turkey.pos + pf * 0.28 + plan.UP_W * 0.08 - pr * (side * 0.12);
+}
+
+function _pan_end_pt(k: KitchenState, side: f64): Point3<World> {
+  const pr = rgt3<World>(k.turkey.heading);
+  return k.turkey.pos + plan.UP_W * 0.10 - pr * (side * 0.32);
+}
+
+function _pull_hand(h: HusbandState, k: KitchenState, u: f64, side: f64, rest: Point3<World>): Point3<World> {
+  const lip = _pan_lip_pt(k, side);
+  const end_h = _pan_end_pt(k, side);
+  const lift_pt = end_h + plan.UP_W * 0.14 - fwd3<World>(h.walker.heading) * 0.08;
+  const keys: PointKey[] = [
+    PointKey { t: PULL_STEP_END, pt: rest },
+    PointKey { t: PULL_BEND_END, pt: lip },
+    PointKey { t: PULL_SLIDE_END, pt: lip },
+    PointKey { t: PULL_REGRIP_END, pt: end_h },
+    PointKey { t: PULL_NUDGE_END, pt: end_h },
+    PointKey { t: _PULL_LIFT_OFF, pt: lift_pt },
+    PointKey { t: PULL_RELEASE_DONE, pt: rest },
+  ];
+  return eval_point_track(u, keys);
+}
+
+function _take_left(h: HusbandState, u: f64, rest_l: Point3<World>): Point3<World> {
+  const jig = if (u > _MITT_OFF and u < MITT_FIRST_ON) { 0.015 * sin((u - _MITT_OFF) * 40.0) } else { 0.0 };
+  const held_out = _body_pt(h, 0.38, 1.28 + jig, -0.04);
+  const keys: PointKey[] = [
+    PointKey { t: MITT_WALK, pt: rest_l },
+    PointKey { t: MITT_GRAB, pt: _body_pt(h, 0.52, 1.18, -0.15) },
+    PointKey { t: MITT_CHEST, pt: _body_pt(h, 0.34, 1.24, -0.15) },
+    PointKey { t: MITT_TUCK, pt: held_out },
+    PointKey { t: MITT_FIRST_ON, pt: held_out },
+    PointKey { t: _MITT_PULL, pt: _body_pt(h, 0.28, 1.06, -0.18) },
+    PointKey { t: _MITT_CUFF, pt: _body_pt(h, 0.36, 1.24, 0.02) },
+    PointKey { t: MITT_BOTH_ON, pt: _body_pt(h, 0.36, 1.24, 0.10) },
+    PointKey { t: MITT_READY, pt: _body_pt(h, 0.34, 1.32, -0.22) },
+  ];
+  return eval_point_track(u, keys);
+}
+
+function _take_right(h: HusbandState, u: f64, rest_r: Point3<World>): Point3<World> {
+  const chest_r = _body_pt(h, 0.34, 1.24, 0.15);
+  const under_l = _body_pt(h, 0.24, 1.18, -0.22);
+  const keys: PointKey[] = [
+    PointKey { t: MITT_WALK, pt: rest_r },
+    PointKey { t: MITT_GRAB, pt: _body_pt(h, 0.52, 1.18, 0.15) },
+    PointKey { t: MITT_CHEST, pt: chest_r },
+    PointKey { t: MITT_TUCK, pt: under_l },
+    PointKey { t: _MITT_MISS, pt: _body_pt(h, 0.38, 1.37, 0.08) },
+    PointKey { t: _MITT_OFF, pt: _body_pt(h, 0.38, 1.28, 0.12) },
+    PointKey { t: MITT_FIRST_ON, pt: _body_pt(h, 0.38, 1.28, -0.02) },
+    PointKey { t: MITT_FETCH, pt: under_l },
+    PointKey { t: _MITT_PULL, pt: chest_r },
+    PointKey { t: MITT_BOTH_ON, pt: chest_r },
+    PointKey { t: MITT_READY, pt: _body_pt(h, 0.34, 1.32, 0.22) },
+  ];
+  return eval_point_track(u, keys);
+}
+
+function _recoil_hand(h: HusbandState, u: f64, side: f64, start_pt: Point3<World>, mid_pt: Point3<World>): Point3<World> {
+  const fl = _floor_pt(h, side);
+  const keys: PointKey[] = [
+    PointKey { t: RECOIL_JERK, pt: start_pt },
+    PointKey { t: RECOIL_LUNGE, pt: mid_pt },
+    PointKey { t: RECOIL_FLOOR, pt: fl },
+    PointKey { t: RECOIL_HOLD, pt: fl },
+    PointKey { t: RECOIL_DONE, pt: _knee_pt(h, side) },
+  ];
+  return eval_point_track(u, keys);
+}
+
+function _wide_over_arc(u: f64): Point3<World> {
+  const over_pt = mk.oven_center_handle(mk.HANDLE_END_RAD) + Vec3<World> { x: 0.0, y: 0.24, z: 0.05 };
+  const keys: PointKey[] = [
+    PointKey { t: WIDE_HANDLE_END, pt: mk.oven_center_handle(mk.HANDLE_END_RAD) },
+    PointKey { t: (WIDE_HANDLE_END + WIDE_OVER_END) * 0.5, pt: over_pt },
+    PointKey { t: WIDE_OVER_END, pt: mk.oven_inner_press(mk.HANDLE_END_RAD) },
+  ];
+  return eval_point_track(u, keys);
+}
+
+function husband_act5_left_hand(h: HusbandState, k: KitchenState): Point3<World> {
+  const rest_l = _rest_h(h, -1.0);
+  return match (h.goal) {
+    HusbandGoal.Act5(g5) => match (g5) {
+      HusbandAct5Goal.Ready(_) | HusbandAct5Goal.StepBackOven(_) | HusbandAct5Goal.YankOvenOpen(_) => rest_l,
+      HusbandAct5Goal.OpenOvenWide(u) => if (u < WIDE_STEP_END) {
+        lerp_pt3(_body_pt(h, 0.34, 1.32, -0.22), rest_l, ease01(u, WIDE_STEP_END))
+      } else {
+        rest_l
+      },
+      HusbandAct5Goal.RecoilLunge(u) => _recoil_hand(h, u, -1.0, rest_l, _body_pt(h, 0.14, 0.90, -0.44)),
+      HusbandAct5Goal.CatchBreath(u) => {
+        const kn = _knee_pt(h, -1.0);
+        if (u <= BREATH_CROUCH) { kn } else { lerp_pt3(kn, rest_l, ease_seg(u, BREATH_CROUCH, BREATH_DONE)) }
+      }
+      HusbandAct5Goal.TakePutMitts(u) => _take_left(h, u, rest_l),
+      HusbandAct5Goal.PullTurkey(u) => _pull_hand(h, k, u, -1.0, rest_l),
+    },
+    _ => rest_l,
+  };
+}
+
+function husband_act5_right_hand(h: HusbandState, k: KitchenState): Point3<World> {
+  const rest_r = _rest_h(h, 1.0);
+  return match (h.goal) {
+    HusbandGoal.Act5(g5) => match (g5) {
+      HusbandAct5Goal.Ready(_) | HusbandAct5Goal.StepBackOven(_) => rest_r,
+      HusbandAct5Goal.YankOvenOpen(u) => {
+        const hc = mk.oven_center_handle(k.oven_door);
+        if (u <= YANK_BEND_END) {
+          lerp_pt3(rest_r, mk.oven_center_handle(0.0), ease01(u, YANK_BEND_END))
+        } else if (u <= YANK_REL_END) {
+          hc
+        } else {
+          lerp_pt3(hc, _knee_pt(h, 1.0), ease_seg(u, YANK_REL_END, YANK_DONE))
+        }
+      }
+      HusbandAct5Goal.RecoilLunge(u) => _recoil_hand(h, u, 1.0, _knee_pt(h, 1.0), _body_pt(h, 0.30, 1.24, -0.06)),
+      HusbandAct5Goal.CatchBreath(u) => {
+        const kn = _knee_pt(h, 1.0);
+        if (u <= BREATH_CROUCH) { kn } else { lerp_pt3(kn, rest_r, ease_seg(u, BREATH_CROUCH, BREATH_DONE)) }
+      }
+      HusbandAct5Goal.TakePutMitts(u) => _take_right(h, u, rest_r),
+      HusbandAct5Goal.OpenOvenWide(u) => {
+        if (u < WIDE_STEP_END) {
+          lerp_pt3(_body_pt(h, 0.34, 1.32, 0.22), rest_r, ease01(u, WIDE_STEP_END))
+        } else if (u <= WIDE_BEND_END) {
+          lerp_pt3(rest_r, mk.oven_center_handle(mk.FIRST_OPEN_RAD), ease_seg(u, WIDE_STEP_END, WIDE_BEND_END))
+        } else if (u <= WIDE_HANDLE_END) {
+          mk.oven_center_handle(k.oven_door)
+        } else if (u <= WIDE_OVER_END) {
+          _wide_over_arc(u)
+        } else if (u <= WIDE_FLAT_END) {
+          mk.oven_inner_press(k.oven_door)
+        } else if (u <= WIDE_REL_END) {
+          lerp_pt3(mk.oven_inner_press(mk.WIDE_OPEN_RAD), rest_r, ease_seg(u, WIDE_FLAT_END, WIDE_REL_END))
+        } else {
+          rest_r
+        }
+      }
+      HusbandAct5Goal.PullTurkey(u) => _pull_hand(h, k, u, 1.0, rest_r),
+    },
+    _ => rest_r,
+  };
+}
+
+function husband_act5_mouth(h: HusbandState): f64 {
+  return match (h.goal) {
+    HusbandGoal.Act5(g5) => match (g5) {
+      HusbandAct5Goal.RecoilLunge(u) => if (u < 0.08) {
+        0.70 * ease01(u, 0.08)
+      } else if (u < RECOIL_FLOOR) {
+        0.70
+      } else if (u < RECOIL_FLOOR + 0.20) {
+        0.70 * (1.0 - ease_seg(u, RECOIL_FLOOR, RECOIL_FLOOR + 0.20))
+      } else {
+        0.0
+      },
+      _ => 0.0,
+    },
+    _ => 0.0,
+  };
+}
+
+function husband_act5_elbow_hint(h: HusbandState, fwd: Vec3<World>, rgt: Vec3<World>): Vec3<World> {
+  return match (h.goal) {
+    HusbandGoal.Act5(g5) => match (g5) {
+      HusbandAct5Goal.RecoilLunge(_) => rgt * 0.65 - fwd * 0.30 + plan.UP_W * 0.10,
+      HusbandAct5Goal.CatchBreath(_) => rgt * 0.60 + plan.UP_W * 0.15,
+      HusbandAct5Goal.OpenOvenWide(_) => rgt * 0.25 - fwd * 0.15 + plan.UP_W * 0.45,
+      HusbandAct5Goal.PullTurkey(_) => rgt * 0.60 - plan.UP_W * 0.45,
+      _ => -fwd * 0.50 + rgt * 0.55 - plan.UP_W * 0.40,
+    },
+    _ => -fwd * 0.60 + rgt * 0.60 - plan.UP_W * 0.40,
+  };
+}

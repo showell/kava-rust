@@ -42,7 +42,7 @@ function verify_act2_invariants(
   dog: DogState,
   cat: CatState,
   cam: CameraState,
-  prev_ev: StoryEvent[]
+  prev_ev: readonly StoryEvent[]
 ): void {
   if (fired(prev_ev, StoryEvent.BowUndone)) {
     ensure door.angle <= 0.001 else "Act 2 retake failed: front door not shut when bow undone";

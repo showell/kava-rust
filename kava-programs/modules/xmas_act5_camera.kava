@@ -1,0 +1,122 @@
+// Pure Act 5 Cameramen (`the_oven` kitchen tripod gliding SW -> SE + `mischief` tight
+// living-room telephoto tracking Cat with subtle 0.08 deg 3-frequency handheld tremble).
+
+import xmas_math { wrap_angle };
+import xmas_stage { World, step_pt3_toward };
+import xmas_world_plan as plan;
+import xmas_cues { StoryEvent, occurred };
+import xmas_props_types { KitchenState };
+import xmas_actors_types { HusbandState, WifeState, CatState };
+import xmas_crew_types { CameraState, CameraRigMode, ShotGoal };
+import xmas_tripod {
+  DEG_TO_RAD, TripodSpec, INDOOR_TRIPOD_SPEC, empty_bounds, include_sphere,
+  include_actor_box, solve_bounds_framing, initial_tripod, step_tripod, camera_tremble,
+};
+import xmas_act5_marks as mk;
+
+const _WAIST_Y: f64 = 0.85;
+
+const _KITCHEN_SPEC: TripodSpec = TripodSpec {
+  ...INDOOR_TRIPOD_SPEC,
+  yaw_max: 26.0 * DEG_TO_RAD,
+  yaw_accel: 36.0 * DEG_TO_RAD,
+  tilt_max: 14.0 * DEG_TO_RAD,
+  tilt_accel: 22.0 * DEG_TO_RAD,
+  fov_max: 18.0,
+  fov_accel: 20.0,
+  fov_min: 28.0,
+  fov_max_lim: 72.0,
+};
+
+const _MISCHIEF_SPEC: TripodSpec = TripodSpec {
+  yaw_max: 28.0 * DEG_TO_RAD,
+  yaw_accel: 44.0 * DEG_TO_RAD,
+  tilt_max: 18.0 * DEG_TO_RAD,
+  tilt_accel: 28.0 * DEG_TO_RAD,
+  fov_max: 16.0,
+  fov_accel: 22.0,
+  tilt_min: -0.55,
+  tilt_max_lim: 0.25,
+  fov_min: 8.0,
+  fov_max_lim: 28.0,
+};
+
+function initial_cam_act5_kitchen(): CameraState {
+  return initial_tripod(
+    mk.KITCHEN_TRIPOD, mk.KITCHEN_AIM0, 58.0, plan.ASPECT_16_9,
+    CameraRigMode.TripodIndoors, ShotGoal.Act5OvenRecoil
+  );
+}
+
+function initial_cam_act5_mischief(): CameraState {
+  return initial_tripod(
+    mk.MISCHIEF_EYE, mk.MISCHIEF_AIM0, mk.MISCHIEF_FOV0, plan.ASPECT_HALF_8_9,
+    CameraRigMode.TripodIndoors, ShotGoal.Act5MischiefCat
+  );
+}
+
+function step_cam_act5_kitchen(
+  cam: CameraState,
+  h: HusbandState,
+  w: WifeState,
+  k: KitchenState,
+  dt: f64,
+  act_log: readonly StoryEvent[]
+): CameraState {
+  const mitts_on = occurred(act_log, StoryEvent.HusbandMittsOn);
+  const took_mitts = occurred(act_log, StoryEvent.HusbandTookMitts);
+  const next_pos = if (mitts_on) {
+    step_pt3_toward(cam.pos, mk.KITCHEN_SIDE, mk.KITCHEN_GLIDE_SPEED * dt)
+  } else {
+    cam.pos
+  };
+  const next_shot = if (mitts_on) {
+    ShotGoal.Act5TurkeyWide
+  } else if (took_mitts) {
+    ShotGoal.Act5MittsClose
+  } else {
+    ShotGoal.Act5OvenRecoil
+  };
+
+  const mid_x = (h.walker.pos.x + w.walker.pos.x) * 0.5;
+  const mid_z = (h.walker.pos.z + w.walker.pos.z) * 0.5;
+  const ref_yaw = atan2(mid_x - next_pos.x, mid_z - next_pos.z);
+
+  const fit = match (next_shot) {
+    ShotGoal.Act5MittsClose => {
+      const b1 = include_actor_box(empty_bounds(), next_pos, h.walker.pos, 0.36, _WAIST_Y, 2.02, ref_yaw);
+      const b2 = include_actor_box(b1, next_pos, w.walker.pos, 0.30, _WAIST_Y, 1.80, ref_yaw);
+      solve_bounds_framing(b2, ref_yaw, plan.ASPECT_16_9, 1.18, 1.18, -0.45, 0.20, 32.0, 56.0)
+    }
+    ShotGoal.Act5TurkeyWide => {
+      const b1 = include_actor_box(empty_bounds(), next_pos, h.walker.pos, 0.36, _WAIST_Y, 2.02, ref_yaw);
+      const b2 = include_actor_box(b1, next_pos, w.walker.pos, 0.30, _WAIST_Y, 1.80, ref_yaw);
+      const b3 = include_sphere(b2, next_pos, k.turkey.pos + Vec3<World> { x: 0.0, y: 0.10, z: 0.0 }, 0.38, ref_yaw, 0.35, 0.45);
+      solve_bounds_framing(b3, ref_yaw, plan.ASPECT_16_9, 1.18, 1.18, -0.50, 0.20, 50.0, 66.0)
+    }
+    _ => {
+      const b1 = include_actor_box(empty_bounds(), next_pos, h.walker.pos, 0.38, 0.0, 2.04, ref_yaw);
+      const b2 = include_actor_box(b1, next_pos, w.walker.pos, 0.30, 0.0, 1.82, ref_yaw);
+      const b3 = include_sphere(b2, next_pos, mk.OVEN_STEAM_PT, 0.42, ref_yaw, 0.35, 0.45);
+      solve_bounds_framing(b3, ref_yaw, plan.ASPECT_16_9, 1.15, 1.15, -0.50, 0.20, 48.0, 66.0)
+    }
+  };
+  const ease_s = if (mitts_on) { 0.35 } else { 0.80 };
+  const moved_cam = CameraState { ...cam, pos: next_pos };
+  return step_tripod(moved_cam, fit, ease_s, next_shot, _KITCHEN_SPEC, dt);
+}
+
+function step_cam_act5_mischief(cam: CameraState, cat: CatState, dt: f64): CameraState {
+  const cp = cat.walker.pos + Vec3<World> { x: 0.0, y: 0.18, z: 0.0 };
+  const ref_yaw = atan2(cp.x - cam.pos.x, cp.z - cam.pos.z);
+  const b1 = include_sphere(empty_bounds(), cam.pos, cp, 0.46, ref_yaw, 0.35, 0.45);
+  const fit = solve_bounds_framing(b1, ref_yaw, plan.ASPECT_HALF_8_9, 1.25, 1.25, -0.50, 0.20, 11.0, 24.0);
+  return step_tripod(cam, fit, 0.35, ShotGoal.Act5MischiefCat, _MISCHIEF_SPEC, dt);
+}
+
+// Subtle 0.08 deg telephoto handheld tremble (`v4/scenes/mischief.mjs`)
+function act5_mischief_shaken_cam(cam: CameraState, time: f64): CameraState {
+  const dyaw = 0.08 * camera_tremble(time, 0.4) * DEG_TO_RAD;
+  const dtilt = 0.08 * camera_tremble(time, 1.9) * DEG_TO_RAD;
+  return CameraState { ...cam, yaw: wrap_angle(cam.yaw + dyaw), tilt: cam.tilt + dtilt };
+}

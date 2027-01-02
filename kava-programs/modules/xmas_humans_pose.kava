@@ -1,4 +1,4 @@
-// Acts 1-4 pose & hand-target dispatch for Husband and Wife robots, delegating 3D body
+// Acts 1-5 pose & hand-target dispatch for Husband and Wife robots, delegating 3D body
 // geometry to `xmas_humans_mesh.kava` and sharing plan/knob/ornament/kitchen kinematics.
 
 import xmas_math { ease01, ease_seg };
@@ -6,13 +6,18 @@ import xmas_stage { World, fwd3, rgt3, lerp_pt3 };
 import xmas_world_plan as plan;
 import xmas_actor_core { FaceExpr };
 import xmas_props_types { DoorState, TreeState, BowState, KitchenState };
-import xmas_actors_types { HusbandState, HusbandGoal, HusbandAct3Goal, WifeState, WifeGoal, WifeAct3Goal };
+import xmas_actors_types {
+  HusbandState, HusbandGoal, HusbandAct3Goal, HusbandAct5Goal,
+  WifeState, WifeGoal, WifeAct3Goal, WifeAct5Goal,
+};
 import xmas_v4_tree_mesh { tree_knot_world };
 import xmas_humans_mesh { emit_husband_robot, emit_wife_robot, RobotPose, HandTarget };
 import xmas_act1_marks as mk;
 import xmas_act2_marks as mk2;
 import xmas_act3_husband_hands { husband_act3_right_hand };
 import xmas_act3_wife_hands { wife_act3_left_hand, wife_act3_right_hand };
+import xmas_act5_husband_hands as hh5;
+import xmas_act5_wife { wife_act5_hand };
 
 function _husband_act3_elbow_hint(
   hand_y: f64,
@@ -32,7 +37,7 @@ function _husband_act3_elbow_hint(
   };
 }
 
-function emit_husband_world(h: HusbandState, tree: TreeState, bow: BowState): void {
+function emit_husband_world(h: HusbandState, tree: TreeState, bow: BowState, kitchen: KitchenState): void {
   const is_driving = match (h.goal) {
     HusbandGoal.Driving => true,
     _ => false,
@@ -53,9 +58,17 @@ function emit_husband_world(h: HusbandState, tree: TreeState, bow: BowState): vo
   const hang_r = plan.rest_hand_pos(h.walker.pos, h.walker.heading, h.lean, h.hip_y, plan.HUSBAND_SH_UP, plan.HUSBAND_SH_SIDE, 0.96 * 0.80, 1.0);
   const release_r = mk2.bow_release_pt(tree);
   const act3_r = husband_act3_right_hand(h);
+  const act5_l = hh5.husband_act5_left_hand(h, kitchen);
+  const act5_r = hh5.husband_act5_right_hand(h, kitchen);
 
   const left_h = match (h.goal) {
     HusbandGoal.UnloadingTree(u) => u < mk.UNLOAD_SECS * 0.5 ? HandTarget.Reach(rail_brace) : HandTarget.Swing,
+    HusbandGoal.Act5(g5) => match (g5) {
+      HusbandAct5Goal.RecoilLunge(_) | HusbandAct5Goal.CatchBreath(_) | HusbandAct5Goal.TakePutMitts(_) => HandTarget.Reach(act5_l),
+      HusbandAct5Goal.OpenOvenWide(u) => if (u < hh5.WIDE_STEP_END) { HandTarget.Reach(act5_l) } else { HandTarget.Swing },
+      HusbandAct5Goal.PullTurkey(u) => if (u < hh5.PULL_RELEASE_DONE) { HandTarget.Reach(act5_l) } else { HandTarget.Swing },
+      HusbandAct5Goal.Ready(_) | HusbandAct5Goal.StepBackOven(_) | HusbandAct5Goal.YankOvenOpen(_) => HandTarget.Swing,
+    },
     _ => HandTarget.Swing,
   };
   const right_h = match (h.goal) {
@@ -83,6 +96,12 @@ function emit_husband_world(h: HusbandState, tree: TreeState, bow: BowState): vo
       HusbandAct3Goal.BendBox(_, _) | HusbandAct3Goal.WalkTree(_, _) | HusbandAct3Goal.HangBall(_, _) => HandTarget.Reach(act3_r),
       HusbandAct3Goal.StepBack(_, _) | HusbandAct3Goal.Admire(_) | HusbandAct3Goal.WaitCall(_) | HusbandAct3Goal.TurnToArch(_) => HandTarget.Swing,
     },
+    HusbandGoal.Act5(g5) => match (g5) {
+      HusbandAct5Goal.YankOvenOpen(_) | HusbandAct5Goal.RecoilLunge(_) | HusbandAct5Goal.CatchBreath(_)
+      | HusbandAct5Goal.TakePutMitts(_) | HusbandAct5Goal.OpenOvenWide(_) => HandTarget.Reach(act5_r),
+      HusbandAct5Goal.PullTurkey(u) => if (u < hh5.PULL_RELEASE_DONE) { HandTarget.Reach(act5_r) } else { HandTarget.Swing },
+      HusbandAct5Goal.Ready(_) | HusbandAct5Goal.StepBackOven(_) => HandTarget.Swing,
+    },
     _ => HandTarget.Swing,
   };
   const r_hint = match (h.goal) {
@@ -93,11 +112,12 @@ function emit_husband_world(h: HusbandState, tree: TreeState, bow: BowState): vo
       HusbandAct3Goal.StepBack(_, _) | HusbandAct3Goal.Admire(_) | HusbandAct3Goal.WaitCall(_) | HusbandAct3Goal.TurnToArch(_) =>
         -fwd * 0.6 + rgt * 0.6 - plan.UP_W * 0.4,
     },
+    HusbandGoal.Act5(_) => hh5.husband_act5_elbow_hint(h, fwd, rgt),
     _ => -fwd * 0.6 + rgt * 0.6 - plan.UP_W * 0.4,
   };
   emit_husband_robot(RobotPose {
     walker: h.walker, face: h.face, lean: h.lean, hip_y: h.hip_y, droop: h.droop,
-    left_hand: left_h, right_hand: right_h, right_hint: r_hint, fore_a: 0.48, mouth_open: 0.0,
+    left_hand: left_h, right_hand: right_h, right_hint: r_hint, fore_a: 0.48, mouth_open: hh5.husband_act5_mouth(h),
   });
 }
 
@@ -111,6 +131,8 @@ function emit_wife_world(w: WifeState, door: DoorState, kitchen: KitchenState, t
   const near_jamb = abs(w.walker.pos.z - plan.HOUSE_FRONT_Z) < 0.65;
   const kl = wife_act3_left_hand(w, kitchen);
   const kr = wife_act3_right_hand(w, kitchen);
+  const w5_l = wife_act5_hand(w, -1.0);
+  const w5_r = wife_act5_hand(w, 1.0);
 
   const left_h = match (w.goal) {
     WifeGoal.SteppingOut(_) | WifeGoal.SteppingBack(_) => if (near_jamb) { HandTarget.Reach(tucked_l) } else { HandTarget.Swing },
@@ -119,6 +141,10 @@ function emit_wife_world(w: WifeState, door: DoorState, kitchen: KitchenState, t
       | WifeAct3Goal.DropInBin(_) | WifeAct3Goal.CallHusband(_)
       | WifeAct3Goal.PickUpMitts(_) | WifeAct3Goal.CarryMittsReady => HandTarget.Reach(kl),
       WifeAct3Goal.WalkToWipe | WifeAct3Goal.WipeCounter(_) | WifeAct3Goal.WalkToOven(_) | WifeAct3Goal.SeeToOven(_) => HandTarget.Swing,
+    },
+    WifeGoal.Act5(g5) => match (g5) {
+      WifeAct5Goal.WatchMitts(_) | WifeAct5Goal.WatchTurkey => HandTarget.Swing,
+      _ => HandTarget.Reach(w5_l),
     },
     _ => HandTarget.Swing,
   };
@@ -138,6 +164,10 @@ function emit_wife_world(w: WifeState, door: DoorState, kitchen: KitchenState, t
       | WifeAct3Goal.DropInBin(_) | WifeAct3Goal.WipeCounter(_) | WifeAct3Goal.SeeToOven(_)
       | WifeAct3Goal.CallHusband(_) | WifeAct3Goal.PickUpMitts(_) | WifeAct3Goal.CarryMittsReady => HandTarget.Reach(kr),
       WifeAct3Goal.WalkToWipe | WifeAct3Goal.WalkToOven(_) => HandTarget.Swing,
+    },
+    WifeGoal.Act5(g5) => match (g5) {
+      WifeAct5Goal.WatchMitts(_) | WifeAct5Goal.WatchTurkey => HandTarget.Swing,
+      _ => HandTarget.Reach(w5_r),
     },
     _ => HandTarget.Swing,
   };

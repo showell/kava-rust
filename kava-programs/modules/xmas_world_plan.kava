@@ -50,6 +50,7 @@ const OVEN_CENTER_X: f64 = 9.29;
 const OVEN_FRONT_Z: f64 = 25.32;
 const OVEN_HINGE_Y: f64 = 0.07 * _COOK_SCALE;
 const OVEN_DOOR_TALL: f64 = 0.44 * _COOK_SCALE;
+const TURKEY_IN_OVEN_PT: Point3<World> = Point3<World> { x: OVEN_CENTER_X, y: 0.26, z: 25.54 };
 
 // Front & north living-room windows
 const LR_WIN_X0: f64 = 14.4;
@@ -92,6 +93,15 @@ function door_knob_pos(angle: f64, face_sign: f64, offset: f64): Point3<World> {
   };
 }
 
+// Single source of truth for any point on the hinged oven door (`out_off > 0` outward toward -z, `< 0` inward)
+function oven_door_pt(door_rad: f64, x_off: f64, along: f64, out_off: f64): Point3<World> {
+  return Point3<World> {
+    x: OVEN_CENTER_X + x_off,
+    y: OVEN_HINGE_Y + cos(door_rad) * along - sin(door_rad) * out_off,
+    z: OVEN_FRONT_Z - sin(door_rad) * along - cos(door_rad) * out_off,
+  };
+}
+
 function tree_axis(tr: TreeState): Vec3<World> {
   const cp: f64 = cos(tr.pitch);
   return Vec3<World> { x: sin(tr.heading) * cp, y: sin(tr.pitch), z: cos(tr.heading) * cp };
@@ -115,6 +125,21 @@ function tree_envelope_r(f: f64, spread: f64): f64 {
   return (cone / 100.0) * 1.35 * spread;
 }
 
+function shoulder_pos(
+  hips: Point3<World>,
+  heading: f64,
+  lean: f64,
+  hip_y: f64,
+  sh_up: f64,
+  sh_side: f64,
+  side_sign: f64
+): Point3<World> {
+  const fwd: Vec3<World> = fwd3<World>(heading);
+  const rgt: Vec3<World> = rgt3<World>(heading);
+  const t_up: Vec3<World> = fwd * sin(lean) + UP_W * cos(lean);
+  return Point3<World> { x: hips.x, y: hip_y, z: hips.z } + t_up * sh_up + rgt * (sh_side * side_sign);
+}
+
 function right_shoulder_pos(
   hips: Point3<World>,
   heading: f64,
@@ -123,10 +148,7 @@ function right_shoulder_pos(
   sh_up: f64,
   sh_side: f64
 ): Point3<World> {
-  const fwd: Vec3<World> = fwd3<World>(heading);
-  const rgt: Vec3<World> = rgt3<World>(heading);
-  const t_up: Vec3<World> = fwd * sin(lean) + UP_W * cos(lean);
-  return Point3<World> { x: hips.x, y: hip_y, z: hips.z } + t_up * sh_up + rgt * sh_side;
+  return shoulder_pos(hips, heading, lean, hip_y, sh_up, sh_side, 1.0);
 }
 
 function rest_hand_pos(
@@ -141,6 +163,6 @@ function rest_hand_pos(
 ): Point3<World> {
   const fwd: Vec3<World> = fwd3<World>(heading);
   const rgt: Vec3<World> = rgt3<World>(heading);
-  const sh: Point3<World> = right_shoulder_pos(hips, heading, lean, hip_y, sh_up, sh_side * side_sign);
+  const sh: Point3<World> = shoulder_pos(hips, heading, lean, hip_y, sh_up, sh_side, side_sign);
   return sh - UP_W * drop + fwd * 0.06 + rgt * (0.03 * side_sign);
 }

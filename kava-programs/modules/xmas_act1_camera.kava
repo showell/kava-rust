@@ -7,7 +7,7 @@ import xmas_cues { StoryEvent, fired };
 import xmas_props_types { TruckState, DoorState, TreeState };
 import xmas_actors_types { HusbandState, WifeState, DogState, CatState };
 import xmas_crew_types { CameraState, CameraRigMode, ShotGoal };
-import xmas_tripod { DEG_TO_RAD, Framing, TripodSpec, initial_tripod, step_tripod };
+import xmas_tripod { DEG_TO_RAD, Framing, TripodSpec, aim_framing, initial_tripod, step_tripod };
 import xmas_act1_marks as mk;
 
 const _OUTDOOR_SPEC: TripodSpec = TripodSpec {
@@ -50,7 +50,7 @@ function initial_camera(): CameraState {
   return initial_tripod(mk.CAM1_EYE, mk.CAM1_AIM0, mk.CAM1_FOV0, plan.ASPECT_16_9, CameraRigMode.TripodOutdoors, ShotGoal.WideHouse);
 }
 
-function _next_shot(cur: ShotGoal, door: DoorState, prev_ev: StoryEvent[]): ShotGoal {
+function _next_shot(cur: ShotGoal, door: DoorState, prev_ev: readonly StoryEvent[]): ShotGoal {
   return if (fired(prev_ev, StoryEvent.TreeOffTruck)) {
     ShotGoal.Act1LawnDrop
   } else if (fired(prev_ev, StoryEvent.CatLandedOffSill)) {
@@ -77,22 +77,17 @@ function step_camera(
   door: DoorState,
   tree: TreeState,
   dt: f64,
-  prev_ev: StoryEvent[]
+  prev_ev: readonly StoryEvent[]
 ): CameraState {
   const next_shot: ShotGoal = _next_shot(cam.shot, door, prev_ev);
   const ease: f64 = match (next_shot) {
-    ShotGoal.WideHouse => 0.0,
-    ShotGoal.Act1Arrival => 0.0,
-    ShotGoal.Act1DoorAndDog => 1.5,
-    ShotGoal.Act1DoorClosing => 1.5,
+    ShotGoal.WideHouse | ShotGoal.Act1Arrival => 0.0,
+    ShotGoal.Act1DoorAndDog | ShotGoal.Act1DoorClosing => 1.5,
     ShotGoal.Act1TreeUnload => 3.0,
     ShotGoal.Act1LawnDrop => 2.0,
     _ => 0.0,
   };
-  const dx0: f64 = mk.CAM1_AIM0.x - mk.CAM1_EYE.x;
-  const dy0: f64 = mk.CAM1_AIM0.y - mk.CAM1_EYE.y;
-  const dz0: f64 = mk.CAM1_AIM0.z - mk.CAM1_EYE.z;
-  const wide_f: Framing = Framing { yaw: atan2(dx0, dz0), tilt: atan2(dy0, hypot(dx0, dz0)), fov: mk.CAM1_FOV0 };
+  const wide_f: Framing = aim_framing(mk.CAM1_EYE, mk.CAM1_AIM0, mk.CAM1_FOV0);
 
   const fit: Framing = match (next_shot) {
     ShotGoal.WideHouse => wide_f,

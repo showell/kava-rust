@@ -409,7 +409,11 @@ export function createWebGLRenderer(canvas) {
     const up = cross3(fwd, right);
 
     gl.viewport(vpPx[0], vpPx[1], vpPx[2], vpPx[3]);
-    gl.scissor(vpPx[0], vpPx[1], vpPx[2], vpPx[3]);
+    const sx0 = Math.max(0, vpPx[0]);
+    const sy0 = Math.max(0, vpPx[1]);
+    const sx1 = Math.min(canvas.width, vpPx[0] + vpPx[2]);
+    const sy1 = Math.min(canvas.height, vpPx[1] + vpPx[3]);
+    gl.scissor(sx0, sy0, Math.max(1, sx1 - sx0), Math.max(1, sy1 - sy0));
     gl.clearColor(bg[0], bg[1], bg[2], 1.0);
     gl.depthMask(true);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -555,6 +559,12 @@ export function createWebGLRenderer(canvas) {
     const cw = canvas.width;
     const ch = canvas.height;
 
+    if (passes.length > 1) {
+      gl.disable(gl.SCISSOR_TEST);
+      gl.viewport(0, 0, cw, ch);
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    }
     gl.enable(gl.SCISSOR_TEST);
     for (const pass of passes) {
       const vp = pass.viewport ?? [0, 0, 1, 1];

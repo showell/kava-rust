@@ -31,7 +31,7 @@ function verify_act1_invariants(
   tree: TreeState,
   cat: CatState,
   cam: CameraState,
-  act_log: StoryEvent[]
+  act_log: readonly StoryEvent[]
 ): void {
   ensure not (dog.walker.pos.z < plan.HOUSE_FRONT_Z - 0.15 and door.angle < mk.DOOR_CLEAR_ANGLE and not occurred(act_log, StoryEvent.FrontDoorShut))
     else "dog crossed doorway before front door cleared";

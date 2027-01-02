@@ -60,6 +60,25 @@ function lerp_vec3<space S>(a: Vec3<S>, b: Vec3<S>, k: f64): Vec3<S> {
   return a + (b - a) * k;
 }
 
+function step_pt3_toward<space S>(cur: Point3<S>, target: Point3<S>, max_step: f64): Point3<S> {
+  const v = target - cur;
+  const d = v.length;
+  if (d <= 0.0005 or max_step >= d) {
+    return target;
+  }
+  return cur + (v / d) * max_step;
+}
+
+function step_xz_toward<space S>(cur: Point3<S>, target: Point3<S>, max_step: f64, y_out: f64): Point3<S> {
+  const dx = target.x - cur.x;
+  const dz = target.z - cur.z;
+  const d = hypot(dx, dz);
+  if (d <= 0.0005 or max_step >= d) {
+    return Point3<S> { x: target.x, y: y_out, z: target.z };
+  }
+  return Point3<S> { x: cur.x + (dx / d) * max_step, y: y_out, z: cur.z + (dz / d) * max_step };
+}
+
 function fwd3<space S>(heading: f64): Vec3<S> {
   return Vec3<S> { x: sin(heading), y: 0.0, z: cos(heading) };
 }

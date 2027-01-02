@@ -198,7 +198,7 @@ function step_tree_act2(
   tr: TreeState,
   husband: HusbandState,
   dt: f64,
-  prev_ev: StoryEvent[],
+  prev_ev: readonly StoryEvent[],
   next_ev: StoryEvent[]
 ): TreeState {
   const prev_tip: Point3<World> = plan.tree_tip_pt(tr);
@@ -206,8 +206,7 @@ function step_tree_act2(
     return TreeState { ...tr, form: TreeForm.Unwrapping(0.0), bow_tossed: true };
   }
   const is_sprung: bool = match (tr.form) {
-    TreeForm.Unwrapping(_) => true,
-    TreeForm.Fluffed(_) => true,
+    TreeForm.Unwrapping(_) | TreeForm.Fluffed(_) => true,
     _ => false,
   };
   if (is_sprung) {

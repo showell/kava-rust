@@ -38,7 +38,7 @@ function step_wife(
   w: WifeState,
   dog: DogState,
   dt: f64,
-  prev_ev: StoryEvent[],
+  prev_ev: readonly StoryEvent[],
   next_ev: StoryEvent[]
 ): WifeState {
   const door_h: f64 = heading_toward(mk.WIFE_INDOOR_PT, mk.WIFE_STEP_PT, PI);

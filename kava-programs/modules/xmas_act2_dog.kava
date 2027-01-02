@@ -6,7 +6,7 @@ import xmas_math { approach, clamp };
 import xmas_stage { World };
 import xmas_world_plan as plan;
 import xmas_actor_core { Walker, Gait, FaceState, calm_face };
-import xmas_cues { StoryEvent, CueDelay, step_cue_delay };
+import xmas_cues { StoryEvent, CueDelay, fired, step_cue_delay };
 import xmas_props_types { TreeState };
 import xmas_actors_types { DogState, DogGoal, DogPosture, HusbandState };
 import xmas_act2_marks as mk;
@@ -22,7 +22,7 @@ function initial_dog_act2(): DogState {
     walker: Walker { pos: plan.DOG_BED_PT, heading: mk.DOG_START_H, speed: 0.0, yaw_rate: 0.0, odometer: 0.0 },
     face: calm_face(),
     posture: DogPosture.Lying(1.0, 0.0),
-    goal: DogGoal.Act2BedWatch(-1.0),
+    goal: DogGoal.Act2BedWatch(CueDelay.Waiting),
     bend: 0.0,
     wag: 0.25,
   };
@@ -40,7 +40,7 @@ function step_dog_act2(
   husband: HusbandState,
   tree: TreeState,
   dt: f64,
-  prev_ev: StoryEvent[]
+  prev_ev: readonly StoryEvent[]
 ): DogState {
   // Number-one invariant: eyes track Husband every single frame!
   const eye_pos: Point3<World> = Point3<World> { x: d.walker.pos.x, y: 0.42, z: d.walker.pos.z };
@@ -49,11 +49,11 @@ function step_dog_act2(
   const rise0: f64 = _cur_rise(d.posture);
 
   match (d.goal) {
-    DogGoal.Act2BedWatch(rem) => {
-      const next_g: DogGoal = match (step_cue_delay(rem, prev_ev, StoryEvent.BowUndone, _REACT_SECS, dt)) {
-        CueDelay.Waiting => DogGoal.Act2BedWatch(-1.0),
-        CueDelay.Counting(r) => DogGoal.Act2BedWatch(r),
+    DogGoal.Act2BedWatch(wait) => {
+      const nw_d = step_cue_delay(wait, fired(prev_ev, StoryEvent.BowUndone), _REACT_SECS, dt);
+      const next_g: DogGoal = match (nw_d) {
         CueDelay.Ready => DogGoal.Act2Flinch(0.0),
+        CueDelay.Waiting | CueDelay.Counting(_) => DogGoal.Act2BedWatch(nw_d),
       };
       return DogState {
         ...d,

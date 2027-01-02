@@ -3,10 +3,10 @@
 // along `_CAT_WAY` to armchair, leaps up (`vy = 3.5`, `y = 0.44`) twisting to `CAT_FACING`,
 // settles watching Husband, and flicks ears/tail when `BowUndone` fires.
 
-import xmas_math { clamp, lerp, approach, approach_angle, flight_time };
-import xmas_stage { World, lerp_pt3 };
+import xmas_math { clamp, lerp, approach, approach_angle };
+import xmas_stage { World };
 import xmas_world_plan as plan;
-import xmas_actor_core { Walker, FaceState, calm_face, polyline_len, sample_polyline, polyline_heading };
+import xmas_actor_core { Walker, FaceState, calm_face, polyline_len, sample_polyline, polyline_heading, sample_parabolic_hop };
 import xmas_cues { StoryEvent, CueDelay, emit_ev, fired, step_cue_delay };
 import xmas_actors_types { CatState, CatGoal, HusbandState };
 import xmas_act2_marks as mk;
@@ -17,7 +17,7 @@ const _GATHER_SECS: f64 = 0.16;
 const _JUMP_VY: f64 = 3.5;
 
 // 6-point `CAT_WAY` polyline (`entering_house_marks.mjs:58`), length precomputed at compile time
-const _CAT_WAY: Point3<World>[] = [
+const _CAT_WAY: readonly Point3<World>[] = [
   mk.CAT_START_PT,
   Point3<World> { x: 12.20, y: 0.0, z: 17.30 },
   Point3<World> { x: 12.65, y: 0.0, z: 18.00 },
@@ -31,9 +31,10 @@ function initial_cat_act2(): CatState {
   return CatState {
     walker: Walker { pos: mk.CAT_START_PT, heading: PI, speed: 0.0, yaw_rate: 0.0, odometer: 0.0 },
     face: calm_face(),
-    goal: CatGoal.Act2HallWait(-1.0),
+    goal: CatGoal.Act2HallWait(CueDelay.Waiting),
     rise: 1.0,
     leap: 0.0,
+    prowl: 0.0,
     ears_pricked: false,
   };
 }
@@ -61,7 +62,7 @@ function step_cat_act2(
   c: CatState,
   husband: HusbandState,
   dt: f64,
-  prev_ev: StoryEvent[],
+  prev_ev: readonly StoryEvent[],
   next_ev: StoryEvent[]
 ): CatState {
   const c_eye: Point3<World> = Point3<World> { x: c.walker.pos.x, y: c.walker.pos.y + 0.24, z: c.walker.pos.z };
@@ -69,11 +70,11 @@ function step_cat_act2(
   const nf: FaceState = c.face.ease_neck(c_eye, c.walker.heading, h_eye, 1.6, -0.5, 0.9, 5.5, dt);
 
   match (c.goal) {
-    CatGoal.Act2HallWait(rem) => {
-      const next_g: CatGoal = match (step_cue_delay(rem, prev_ev, StoryEvent.TreeThroughArch, _REACT_SECS, dt)) {
-        CueDelay.Waiting => CatGoal.Act2HallWait(-1.0),
-        CueDelay.Counting(r) => CatGoal.Act2HallWait(r),
+    CatGoal.Act2HallWait(wait) => {
+      const nw_d = step_cue_delay(wait, fired(prev_ev, StoryEvent.TreeThroughArch), _REACT_SECS, dt);
+      const next_g: CatGoal = match (nw_d) {
         CueDelay.Ready => CatGoal.Act2RunToChair(0.0),
+        CueDelay.Waiting | CueDelay.Counting(_) => CatGoal.Act2HallWait(nw_d),
       };
       return CatState { ...c, face: nf, goal: next_g };
     }
@@ -94,9 +95,8 @@ function step_cat_act2(
           goal: CatGoal.Act2JumpUpChair(nt),
         };
       }
-      const ft: f64 = nt - _GATHER_SECS;
-      const flight_s: f64 = flight_time(_JUMP_VY, plan.CHAIR_SEAT_Y, plan.GRAVITY);
-      if (ft >= flight_s) {
+      const hop = sample_parabolic_hop(plan.CHAIR_BEFORE_PT, plan.CHAIR_SEAT_PT, _JUMP_VY, plan.GRAVITY, nt - _GATHER_SECS, 0.72);
+      if (hop.landed) {
         emit_ev(next_ev, StoryEvent.CatSettledOnArmchair);
         return CatState {
           ...c,
@@ -107,16 +107,12 @@ function step_cat_act2(
           goal: CatGoal.Act2OnChairWatch(0.0),
         };
       }
-      const u: f64 = clamp(ft / flight_s, 0.0, 1.0);
-      const y_air: f64 = max(0.0, _JUMP_VY * ft - 0.5 * plan.GRAVITY * ft * ft);
-      const xz: Point3<World> = lerp_pt3(plan.CHAIR_BEFORE_PT, plan.CHAIR_SEAT_PT, u);
-      const lp: f64 = if (u < 0.72) { lerp(0.40, 0.85, u / 0.72) } else { lerp(0.85, 1.0, (u - 0.72) / 0.28) };
       return CatState {
         ...c,
-        walker: c.walker.place(Point3<World> { x: xz.x, y: y_air, z: xz.z }, approach_angle(c.walker.heading, mk.CAT_FACING, 5.0 * dt), 0.0, 0.0),
+        walker: c.walker.place(hop.pos, approach_angle(c.walker.heading, mk.CAT_FACING, 5.0 * dt), 0.0, 0.0),
         face: nf,
         rise: 1.0,
-        leap: lp,
+        leap: hop.leap,
         goal: CatGoal.Act2JumpUpChair(nt),
       };
     }

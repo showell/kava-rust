@@ -6,7 +6,7 @@ import xmas_math { approach };
 import xmas_stage { World };
 import xmas_world_plan as plan;
 import xmas_actor_core { Walker, Gait, calm_face };
-import xmas_cues { StoryEvent, CueDelay, emit_ev, step_cue_delay };
+import xmas_cues { StoryEvent, CueDelay, emit_ev, fired, step_cue_delay };
 import xmas_props_types { DoorState };
 import xmas_actors_types { WifeState, WifeGoal };
 import xmas_door_coast { DOOR_FIRM_MULT, speed_to_shut };
@@ -19,7 +19,7 @@ function initial_wife_act2(): WifeState {
   return WifeState {
     walker: Walker { pos: mk.WIFE_START_PT, heading: PI, speed: 0.0, yaw_rate: 0.0, odometer: 0.0 },
     face: calm_face(),
-    goal: WifeGoal.Act2HallWait(-1.0),
+    goal: WifeGoal.Act2HallWait(CueDelay.Waiting),
     lean: 0.0,
     hip_y: plan.WIFE_HIP_Y,
   };
@@ -29,16 +29,16 @@ function step_wife_act2(
   w: WifeState,
   door: DoorState,
   dt: f64,
-  prev_ev: StoryEvent[],
+  prev_ev: readonly StoryEvent[],
   next_ev: StoryEvent[]
 ): WifeState {
   const knob_pt: Point3<World> = plan.door_knob_pos(door.angle, 1.0, 0.055);
   match (w.goal) {
-    WifeGoal.Act2HallWait(rem) => {
-      const next_g: WifeGoal = match (step_cue_delay(rem, prev_ev, StoryEvent.TreeThroughArch, _REACT_SECS, dt)) {
-        CueDelay.Waiting => WifeGoal.Act2HallWait(-1.0),
-        CueDelay.Counting(r) => WifeGoal.Act2HallWait(r),
+    WifeGoal.Act2HallWait(wait) => {
+      const nw_d = step_cue_delay(wait, fired(prev_ev, StoryEvent.TreeThroughArch), _REACT_SECS, dt);
+      const next_g: WifeGoal = match (nw_d) {
         CueDelay.Ready => WifeGoal.Act2WalkToDoor,
+        CueDelay.Waiting | CueDelay.Counting(_) => WifeGoal.Act2HallWait(nw_d),
       };
       return WifeState { ...w, goal: next_g };
     }

@@ -4,7 +4,7 @@
 import xmas_math { lerp, ease01, ease_seg, approach, wrap_angle };
 import xmas_world_plan as plan;
 import xmas_actor_core { Walker, Gait, calm_face, heading_toward };
-import xmas_cues { StoryEvent, CueDelay, emit_ev, occurred, step_cue_delay };
+import xmas_cues { StoryEvent, CueDelay, emit_ev, fired, occurred, step_cue_delay };
 import xmas_props_types { OrnamentState, LastHung };
 import xmas_actors_types { HusbandState, HusbandGoal, HusbandAct3Goal };
 import xmas_act3_marks as mk;
@@ -143,7 +143,7 @@ function _step_act3_goal(
       const nu = u + dt;
       const face_tree = heading_toward(mk.ADMIRE_PT, plan.STAND_PT, 0.55);
       const nw = h.walker.walk_or_settle(mk.ADMIRE_PT, face_tree, 5.0, _WALK_GAIT, dt);
-      const next_g = if (nu >= _ADMIRE_SECS) { HusbandAct3Goal.WaitCall(-1.0) } else { HusbandAct3Goal.Admire(nu) };
+      const next_g = if (nu >= _ADMIRE_SECS) { HusbandAct3Goal.WaitCall(CueDelay.Waiting) } else { HusbandAct3Goal.Admire(nu) };
       return HusbandState {
         ...h,
         walker: nw,
@@ -153,17 +153,12 @@ function _step_act3_goal(
         goal: HusbandGoal.Act3(next_g),
       };
     }
-    HusbandAct3Goal.WaitCall(rem) => {
-      const already_called = occurred(act_log, StoryEvent.WifeCalled);
-      const delay = if (rem < 0.0 and already_called) {
-        CueDelay.Counting(_CALL_REACT_SECS)
-      } else {
-        step_cue_delay(rem, prev_ev, StoryEvent.WifeCalled, _CALL_REACT_SECS, dt)
-      };
+    HusbandAct3Goal.WaitCall(wait) => {
+      const triggered = fired(prev_ev, StoryEvent.WifeCalled) or occurred(act_log, StoryEvent.WifeCalled);
+      const delay = step_cue_delay(wait, triggered, _CALL_REACT_SECS, dt);
       const next_g = match (delay) {
-        CueDelay.Waiting => HusbandAct3Goal.WaitCall(-1.0),
-        CueDelay.Counting(r) => HusbandAct3Goal.WaitCall(r),
         CueDelay.Ready => HusbandAct3Goal.TurnToArch(0.0),
+        CueDelay.Waiting | CueDelay.Counting(_) => HusbandAct3Goal.WaitCall(delay),
       };
       const is_ready = match (delay) { CueDelay.Ready => true, _ => false };
       if (is_ready) {
@@ -171,7 +166,7 @@ function _step_act3_goal(
       }
       return HusbandState {
         ...h,
-        walker: Walker { ...h.walker, speed: 0.0, yaw_rate: 0.0 },
+        walker: h.walker.stop(),
         face: h.face.look_at(mk.TREE_UPRIGHT_POS),
         lean: approach(h.lean, 0.0, 2.0 * dt),
         hip_y: plan.HUSBAND_HIP_Y,
@@ -212,7 +207,7 @@ function step_husband_act3(
     _ => {
       return HusbandState {
         ...h,
-        walker: Walker { ...h.walker, speed: 0.0, yaw_rate: 0.0 },
+        walker: h.walker.stop(),
         lean: approach(h.lean, 0.0, 2.0 * dt),
       };
     }
@@ -226,9 +221,9 @@ enum _HungHit {
 
 function _hung_hit_in(evs: readonly StoryEvent[]): _HungHit {
   for (const i of range(0, evs.length)) {
-    const is_hit = match (evs[i]) { StoryEvent.OrnamentHung(_) => true, _ => false };
-    if (is_hit) {
-      return match (evs[i]) { StoryEvent.OrnamentHung(idx) => _HungHit.At(idx), _ => _HungHit.None };
+    match (evs[i]) {
+      StoryEvent.OrnamentHung(idx) => { return _HungHit.At(idx); }
+      _ => { continue; }
     }
   }
   return _HungHit.None;

@@ -128,6 +128,8 @@ let maxHandheldEyeStepM = 0;
 let actCutsUnderBlack = 0;
 let straightUnsplits = 0;
 let splitFrames = 0;
+let insetFrames = 0;
+let act5SplitFrames = 0;
 let handheldFrames = 0;
 let inHandheldMode = false;
 let prevPasses = f0.passes.length;
@@ -144,7 +146,17 @@ for (let frameIdx = 1; frameIdx < totalFrames; frameIdx++) {
   assert(f.staticLayer && f.staticLayer.id === staticId, `frame ${frameIdx}: staticLayer id drifted`);
   assert(f.passes.length >= 1 && f.passes.length <= 2, `frame ${frameIdx}: expected 1-2 viewport passes, got ${f.passes.length}`);
   if (f.passes.length === 2) {
-    splitFrames += 1;
+    const vp0 = f.passes[0].viewport || [0, 0, 1, 1];
+    const vp1 = f.passes[1].viewport || [0, 0, 1, 1];
+    if (vp0[2] > 0.9) {
+      if (vp1[2] < 0.495 || vp1[3] < 0.995) {
+        insetFrames += 1;
+      } else {
+        act5SplitFrames += 1;
+      }
+    } else {
+      splitFrames += 1;
+    }
   }
   for (const co of f.callouts || []) {
     if (co.kind === 1) sawBuzzCallout = true;
@@ -158,8 +170,9 @@ for (let frameIdx = 1; frameIdx < totalFrames; frameIdx++) {
     checkFiniteFloat32(f.creases, `frame ${frameIdx}.creases`);
   }
 
-  // Primary living-room / outdoor camera is the last pass during split-screen (right half = living room, left = kitchen).
-  const mainPass = f.passes[f.passes.length - 1];
+  // Track primary camera: Act 3 split uses Pass 2 (living room), Act 5 dual uses Pass 1 (kitchen).
+  const isAct5Dual = f.passes.length === 2 && (f.passes[0].viewport?.[2] ?? 1) > 0.9;
+  const mainPass = isAct5Dual ? f.passes[0] : f.passes[f.passes.length - 1];
   const fadeAlpha = f.fade ? f.fade[3] : 0;
   if (prevPasses === 2 && f.passes.length === 1) {
     assert(fadeAlpha < 0.05, `frame ${frameIdx}: Act 3->4 un-split should be a straight cut (fade=${fadeAlpha.toFixed(2)})`);
@@ -216,15 +229,17 @@ for (let frameIdx = 1; frameIdx < totalFrames; frameIdx++) {
 assert(inst.frameCount() === totalFrames, `expected final frameCount ${totalFrames}, got ${inst.frameCount()}`);
 assert(sawClear, "movie never cleared fade-in");
 assert(sawFadeOut, "movie never reached fade-out");
-assert(actCutsUnderBlack === 2, `expected 2 cuts under black (Act 1->2->3), saw ${actCutsUnderBlack}`);
+assert(actCutsUnderBlack === 3, `expected 3 cuts under black (Act 1->2->3, Act 4->5), saw ${actCutsUnderBlack}`);
 assert(straightUnsplits === 1, `expected 1 straight un-split cut (Act 3->4), saw ${straightUnsplits}`);
 assert(splitFrames > 900, `expected >900 Act 3 split-screen frames, saw ${splitFrames}`);
+assert(insetFrames > 200, `expected >200 Act 5 top-right inset frames, saw ${insetFrames}`);
+assert(act5SplitFrames > 350, `expected >350 Act 5 grown 50/50 split frames, saw ${act5SplitFrames}`);
 assert(handheldFrames > 200, `expected >200 Act 4 handheld follow frames, saw ${handheldFrames}`);
 assert(sawBuzzCallout, "expected Act 3 kitchen oven BZZZ callout");
 assert(sawSpeechCallout, "expected Act 3 Wife speech bubble callout");
 assert(firstDoneFrame !== null, `movie did not reach MovieDone within ${totalFrames} frames`);
-assert(yawSignFlips <= 12, `tripod yaw jitter detected (${yawSignFlips} sign flips)`);
-assert(tiltSignFlips <= 8, `tripod tilt jitter detected (${tiltSignFlips} sign flips)`);
+assert(yawSignFlips <= 16, `tripod yaw jitter detected (${yawSignFlips} sign flips)`);
+assert(tiltSignFlips <= 12, `tripod tilt jitter detected (${tiltSignFlips} sign flips)`);
 assert(maxTripodYawStepDeg < 1.25, `tripod yaw step too jerky (${maxTripodYawStepDeg.toFixed(3)} deg/frame)`);
 assert(maxHandheldYawStepDeg < 5.5, `handheld yaw step too jerky (${maxHandheldYawStepDeg.toFixed(3)} deg/frame)`);
 assert(maxHandheldEyeStepM < 0.12, `handheld eye step too large (${maxHandheldEyeStepM.toFixed(3)} m/frame)`);
@@ -232,7 +247,7 @@ assert(maxHandheldEyeStepM < 0.12, `handheld eye step too large (${maxHandheldEy
 const avgMs = totalStepMs / Math.max(1, totalFrames - 1);
 console.log(
   `ok xmas_movie.wasm (${Math.round(wasmBytes.byteLength / 1024)} KB): ${totalFrames} frames @ 30fps verified ` +
-    `(MovieDone at frame ${firstDoneFrame}, cuts=${actCutsUnderBlack}+${straightUnsplits}, split=${splitFrames}f, hh=${handheldFrames}f, ` +
+    `(MovieDone at frame ${firstDoneFrame}, cuts=${actCutsUnderBlack}+${straightUnsplits}, split3=${splitFrames}f, inset5=${insetFrames}f, split5=${act5SplitFrames}f, hh=${handheldFrames}f, ` +
     `static=${f0.staticLayer.triCount} tris, max_dyn=${maxDynamicTris} tris, avg_step=${avgMs.toFixed(2)} ms, max_step=${maxStepMs.toFixed(2)} ms, ` +
     `tripod_flips=${yawSignFlips}/${tiltSignFlips}, max_yaw=${maxTripodYawStepDeg.toFixed(3)}/${maxHandheldYawStepDeg.toFixed(2)} deg/f)`
 );

@@ -1,0 +1,252 @@
+// Pure Act 5 living-room `mischief` state machines (`xmas_card/v4/scenes/mischief.mjs`,
+// `actors/cat/{scans,rises,hops,stalks,prowls,set_to_pounce}.mjs`):
+// Cat waits for `HusbandCaughtSelf` -> 6 glances on armchair arm (`4.8 s`, ears perked) ->
+// rises (`0.6/s`) -> hops arm -> seat (`y=0.44`) -> stalks seat front (`0.20 m/s`) ->
+// hops seat -> floor (`CatLanded` grows inset to 50/50 split!) -> savannah-lion low-belly prowl
+// (`0.16 m/s`, `prowl -> 1.0`, eyes locked on `TOP_BALL` with halfway arch/dog check) ->
+// crouches `SetToPounce` (`CatSetToPounce`). Dog lies quietly watching the tree.
+
+import xmas_math { clamp, lerp, approach, approach_angle };
+import xmas_stage { World, step_xz_toward };
+import xmas_world_plan as plan;
+import xmas_actor_core { Walker, FaceState, FaceExpr, calm_face, heading_toward, sample_parabolic_hop };
+import xmas_cues { StoryEvent, emit_ev, fired };
+import xmas_actors_types { DogState, DogPosture, DogGoal, CatState, CatGoal, CatAct5Goal };
+import xmas_act3_marks as mk3;
+import xmas_act5_marks as mk;
+
+const _SCAN_SECS: f64 = 4.80;
+const _GATHER_SECS: f64 = 0.24;
+const _HOP_VY0: f64 = 1.20;
+const _STALK_SPEED: f64 = 0.20;
+const _PROWL_SPEED: f64 = 0.16;
+const _POUNCE_SET_SECS: f64 = 0.80;
+const _DOG_TREE_LOOK: Point3<World> = Point3<World> { x: 17.10, y: 1.46, z: 24.90 };
+
+function initial_cat_act5(): CatState {
+  return CatState {
+    walker: Walker { pos: mk3.CAT_ON, heading: mk3.CAT_FACING, speed: 0.0, yaw_rate: 0.0, odometer: 0.0 },
+    face: FaceState { ...calm_face(), expr: FaceExpr.Coy },
+    goal: CatGoal.Act5(CatAct5Goal.WaitCue),
+    rise: 0.0,
+    leap: 0.0,
+    prowl: 0.0,
+    ears_pricked: false,
+  };
+}
+
+function initial_dog_act5(): DogState {
+  return DogState {
+    walker: Walker { pos: mk3.DOG_AT, heading: mk3.DOG_FACING, speed: 0.0, yaw_rate: 0.0, odometer: 0.0 },
+    face: calm_face().look_at(_DOG_TREE_LOOK),
+    posture: DogPosture.Lying(1.0, 0.0),
+    goal: DogGoal.Act3WatchAction,
+    bend: 0.0,
+    wag: 0.30,
+  };
+}
+
+function _scan_target(u: f64): Point3<World> {
+  // Canonical 6 deliberate glances (`4.8 s` total, `0.8 s` each): stand -> arch -> dog -> stand -> arch -> top ball
+  return if (u < 0.80) {
+    mk.STAND_LOOK_PT
+  } else if (u < 1.60) {
+    mk.ARCH_LOOK_PT
+  } else if (u < 2.40) {
+    mk.DOG_LOOK_PT
+  } else if (u < 3.20) {
+    mk.STAND_LOOK_PT
+  } else if (u < 4.00) {
+    mk.ARCH_LOOK_PT
+  } else {
+    mk.TOP_BALL_PT
+  };
+}
+
+function _step_hop(
+  c: CatState,
+  from_pt: Point3<World>,
+  to_pt: Point3<World>,
+  u: f64,
+  dt: f64
+): CatState {
+  const nu = u + dt;
+  const want_h = heading_toward(from_pt, to_pt, c.walker.heading);
+  const c_eye = Point3<World> { x: c.walker.pos.x, y: c.walker.pos.y + 0.24, z: c.walker.pos.z };
+  const nf = c.face.ease_neck(c_eye, c.walker.heading, mk.TOP_BALL_PT, 2.0, -0.5, 0.9, 5.5, dt);
+  if (nu <= _GATHER_SECS) {
+    const k = clamp(nu / _GATHER_SECS, 0.0, 1.0);
+    const nh = approach_angle(c.walker.heading, want_h, 7.0 * dt);
+    return CatState {
+      ...c,
+      walker: c.walker.place(from_pt, nh, 0.0, 0.0),
+      face: nf,
+      rise: 1.0,
+      leap: lerp(0.0, 0.40, k),
+      ears_pricked: true,
+    };
+  }
+  const hop = sample_parabolic_hop(from_pt, to_pt, _HOP_VY0, plan.GRAVITY, nu - _GATHER_SECS, 0.78);
+  return CatState {
+    ...c,
+    walker: c.walker.place(hop.pos, want_h, 0.0, 0.0),
+    face: nf,
+    rise: 1.0,
+    leap: hop.leap,
+    ears_pricked: true,
+  };
+}
+
+function _step_cat_act5_goal(
+  c: CatState,
+  g5: CatAct5Goal,
+  dt: f64,
+  prev_ev: readonly StoryEvent[],
+  next_ev: StoryEvent[]
+): CatState {
+  const c_eye = Point3<World> { x: c.walker.pos.x, y: c.walker.pos.y + 0.24, z: c.walker.pos.z };
+  match (g5) {
+    CatAct5Goal.WaitCue => {
+      const nf = c.face.ease_neck(c_eye, c.walker.heading, mk.ARCH_LOOK_PT, 2.0, -0.5, 0.9, 4.0, dt);
+      const next_g = if (fired(prev_ev, StoryEvent.HusbandCaughtSelf)) { CatAct5Goal.ScanArm(0.0) } else { CatAct5Goal.WaitCue };
+      return CatState { ...c, face: nf, goal: CatGoal.Act5(next_g) };
+    }
+    CatAct5Goal.ScanArm(u) => {
+      const nu = u + dt;
+      const nf = c.face.ease_neck(c_eye, c.walker.heading, _scan_target(nu), 2.0, -0.5, 0.9, 3.8, dt);
+      const next_g = if (nu >= _SCAN_SECS) { CatAct5Goal.RiseArm(0.0) } else { CatAct5Goal.ScanArm(nu) };
+      return CatState { ...c, face: nf, rise: 0.0, leap: 0.0, prowl: 0.0, ears_pricked: true, goal: CatGoal.Act5(next_g) };
+    }
+    CatAct5Goal.RiseArm(u) => {
+      const nu = u + dt;
+      const nr = min(1.0, c.rise + 0.60 * dt);
+      const nf = c.face.ease_neck(c_eye, c.walker.heading, mk.TOP_BALL_PT, 2.0, -0.5, 0.9, 4.5, dt);
+      const next_g = if (nr >= 0.995) { CatAct5Goal.HopToSeat(0.0) } else { CatAct5Goal.RiseArm(nu) };
+      return CatState { ...c, face: nf, rise: nr, ears_pricked: true, goal: CatGoal.Act5(next_g) };
+    }
+    CatAct5Goal.HopToSeat(u) => {
+      const nu = u + dt;
+      const hop_chk = sample_parabolic_hop(mk3.CAT_ON, mk.CAT_SEAT, _HOP_VY0, plan.GRAVITY, max(0.0, nu - _GATHER_SECS), 0.78);
+      if (nu > _GATHER_SECS and hop_chk.landed) {
+        const seat_h = heading_toward(mk.CAT_SEAT, mk.CAT_SEAT_FRONT, c.walker.heading);
+        return CatState {
+          ...c,
+          walker: c.walker.place(mk.CAT_SEAT, seat_h, 0.0, 0.0),
+          rise: 1.0,
+          leap: 0.0,
+          ears_pricked: true,
+          goal: CatGoal.Act5(CatAct5Goal.StalkSeat),
+        };
+      }
+      const hopped = _step_hop(c, mk3.CAT_ON, mk.CAT_SEAT, u, dt);
+      return CatState { ...hopped, goal: CatGoal.Act5(CatAct5Goal.HopToSeat(nu)) };
+    }
+    CatAct5Goal.StalkSeat => {
+      const d = c.walker.dist_xz(mk.CAT_SEAT_FRONT);
+      const step_d = min(d, _STALK_SPEED * dt);
+      const nh = approach_angle(c.walker.heading, heading_toward(c.walker.pos, mk.CAT_SEAT_FRONT, c.walker.heading), 6.0 * dt);
+      const np = step_xz_toward(c.walker.pos, mk.CAT_SEAT_FRONT, step_d, plan.CHAIR_SEAT_Y);
+      const nf = c.face.ease_neck(c_eye, nh, mk.TOP_BALL_PT, 2.0, -0.5, 0.9, 5.0, dt);
+      const arrived = d <= 0.01;
+      return CatState {
+        ...c,
+        walker: c.walker.place(np, nh, arrived ? 0.0 : _STALK_SPEED, step_d),
+        face: nf,
+        rise: 1.0,
+        leap: 0.0,
+        prowl: approach(c.prowl, 0.35, 1.5 * dt),
+        ears_pricked: true,
+        goal: CatGoal.Act5(if (arrived) { CatAct5Goal.HopToFloor(0.0) } else { CatAct5Goal.StalkSeat }),
+      };
+    }
+    CatAct5Goal.HopToFloor(u) => {
+      const nu = u + dt;
+      const hop_chk = sample_parabolic_hop(mk.CAT_SEAT_FRONT, mk.CAT_FLOOR, _HOP_VY0, plan.GRAVITY, max(0.0, nu - _GATHER_SECS), 0.78);
+      if (nu > _GATHER_SECS and hop_chk.landed) {
+        emit_ev(next_ev, StoryEvent.CatLanded);
+        const tree_h = heading_toward(mk.CAT_FLOOR, mk.CAT_AT_TREE, c.walker.heading);
+        return CatState {
+          ...c,
+          walker: c.walker.place(mk.CAT_FLOOR, tree_h, 0.0, 0.0),
+          rise: 1.0,
+          leap: 0.0,
+          prowl: 0.55,
+          ears_pricked: true,
+          goal: CatGoal.Act5(CatAct5Goal.ProwlToTree(0.0)),
+        };
+      }
+      const hopped = _step_hop(c, mk.CAT_SEAT_FRONT, mk.CAT_FLOOR, u, dt);
+      return CatState { ...hopped, prowl: approach(c.prowl, 0.45, 2.0 * dt), goal: CatGoal.Act5(CatAct5Goal.HopToFloor(nu)) };
+    }
+    CatAct5Goal.ProwlToTree(u) => {
+      const nu = u + dt;
+      const d = c.walker.dist_xz(mk.CAT_AT_TREE);
+      const step_d = min(d, _PROWL_SPEED * dt);
+      const want_h = heading_toward(c.walker.pos, mk.CAT_AT_TREE, c.walker.heading);
+      const nh = approach_angle(c.walker.heading, want_h, 3.5 * dt);
+      const np = step_xz_toward(c.walker.pos, mk.CAT_AT_TREE, step_d, 0.0);
+      // Halfway glance back at the arch and dog before locking onto `TOP_BALL_PT`
+      const gaze = if (nu >= 5.5 and nu < 6.7) {
+        mk.ARCH_LOOK_PT
+      } else if (nu >= 6.7 and nu < 7.8) {
+        mk.DOG_LOOK_PT
+      } else {
+        mk.TOP_BALL_PT
+      };
+      const nf = c.face.ease_neck(c_eye, nh, gaze, 2.0, -0.5, 0.9, 4.2, dt);
+      const arrived = d <= 0.012;
+      return CatState {
+        ...c,
+        walker: c.walker.place(np, nh, arrived ? 0.0 : _PROWL_SPEED, step_d),
+        face: nf,
+        rise: 1.0,
+        leap: 0.0,
+        prowl: approach(c.prowl, 1.0, 1.2 * dt),
+        ears_pricked: true,
+        goal: CatGoal.Act5(if (arrived) { CatAct5Goal.SetToPounce(0.0) } else { CatAct5Goal.ProwlToTree(nu) }),
+      };
+    }
+    CatAct5Goal.SetToPounce(u) => {
+      const nu = u + dt;
+      if (u < _POUNCE_SET_SECS and nu >= _POUNCE_SET_SECS) {
+        emit_ev(next_ev, StoryEvent.CatSetToPounce);
+      }
+      const ball_h = heading_toward(mk.CAT_AT_TREE, mk.TOP_BALL_PT, c.walker.heading);
+      const nh = approach_angle(c.walker.heading, ball_h, 4.0 * dt);
+      const wiggle = 0.04 * sin(nu * 14.0);
+      const nf = c.face.ease_neck(c_eye, nh, mk.TOP_BALL_PT, 2.0, -0.5, 0.9, 6.0, dt);
+      return CatState {
+        ...c,
+        walker: c.walker.place(mk.CAT_AT_TREE, nh + wiggle, 0.0, 0.0),
+        face: nf,
+        rise: 1.0,
+        leap: 0.0,
+        prowl: 1.0,
+        ears_pricked: true,
+        goal: CatGoal.Act5(CatAct5Goal.SetToPounce(nu)),
+      };
+    }
+  }
+}
+
+function step_cat_act5(
+  c: CatState,
+  dt: f64,
+  prev_ev: readonly StoryEvent[],
+  next_ev: StoryEvent[]
+): CatState {
+  match (c.goal) {
+    CatGoal.Act5(g5) => {
+      return _step_cat_act5_goal(c, g5, dt, prev_ev, next_ev);
+    }
+    _ => {
+      return c;
+    }
+  }
+}
+
+function step_dog_act5(d: DogState, dt: f64): DogState {
+  const d_eye = Point3<World> { x: d.walker.pos.x, y: 0.38, z: d.walker.pos.z };
+  const nf = d.face.ease_neck(d_eye, d.walker.heading, _DOG_TREE_LOOK, 0.95, -0.35, 0.65, 3.5, dt);
+  return DogState { ...d, face: nf, wag: 0.30 };
+}

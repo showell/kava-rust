@@ -27,13 +27,18 @@ enum StoryEvent {
   OvenTimerBuzzed,
   WifeCalled,
   HusbandTurnsToGo,
-  HusbandReachedKitchen,
-  OvenOpenedBare,
+  // Act 5: the-oven + mischief
+  HusbandGoingForOven,
+  HusbandOpenedOven,
   HusbandCaughtSelf,
-  CatLandedOnFloor,
-  MittsOffered,
-  MittsOn,
-  CatPounce,
+  HusbandCaughtBreath,
+  WifeOfferedMitts,
+  HusbandTookMitts,
+  HusbandMittsOn,
+  TurkeyShows,
+  TurkeyOnCounter,
+  CatLanded,
+  CatSetToPounce,
   ActDone,
 }
 
@@ -56,11 +61,12 @@ function fired(prev_ev: readonly StoryEvent[], want: StoryEvent): bool {
   return false;
 }
 
-function step_cue_delay(rem: f64, prev_ev: readonly StoryEvent[], trigger: StoryEvent, delay: f64, dt: f64): CueDelay {
-  if (rem < 0.0) {
-    return if (fired(prev_ev, trigger)) { CueDelay.Counting(delay) } else { CueDelay.Waiting };
-  }
-  return if (rem - dt <= 0.0) { CueDelay.Ready } else { CueDelay.Counting(rem - dt) };
+function step_cue_delay(d: CueDelay, triggered: bool, delay: f64, dt: f64): CueDelay {
+  return match (d) {
+    CueDelay.Waiting => if (triggered) { CueDelay.Counting(delay) } else { CueDelay.Waiting },
+    CueDelay.Counting(rem) => if (rem - dt <= 0.0) { CueDelay.Ready } else { CueDelay.Counting(rem - dt) },
+    CueDelay.Ready => CueDelay.Ready,
+  };
 }
 
 function occurred(act_log: readonly StoryEvent[], want: StoryEvent): bool {

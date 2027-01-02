@@ -1,0 +1,147 @@
+// Pure Act 5 Wife kitchen state machine & hand IK (`xmas_card/v4/scenes/the_oven.mjs:59-72`):
+// backs aside -> steps clear of Husband's stumble -> watches breath -> holds out both oven
+// mitts -> lowers empty hands -> watches mitts -> watches golden turkey emerge!
+
+import xmas_math { ease01, approach_angle };
+import xmas_stage { World, fwd3, rgt3, lerp_pt3 };
+import xmas_world_plan as plan;
+import xmas_actor_core { Walker, Gait, FaceExpr, calm_face, heading_toward };
+import xmas_cues { StoryEvent, CueDelay, emit_ev, fired, step_cue_delay };
+import xmas_props_types { KitchenState };
+import xmas_actors_types { WifeState, WifeGoal, WifeAct5Goal, HusbandState };
+import xmas_act3_marks as mk3;
+import xmas_act5_marks as mk;
+
+const _W_GAIT: Gait = Gait { max_speed: 1.10, accel: 1.4, decel: 2.0, yaw_rate: 2.4, yaw_accel: 8.0 };
+
+function initial_wife_act5(): WifeState {
+  return WifeState {
+    walker: Walker { pos: mk.WIFE_START, heading: mk3.READY_FACING, speed: 0.0, yaw_rate: 0.0, odometer: 0.0 },
+    face: calm_face().look_at(mk.START_HIPS),
+    goal: WifeGoal.Act5(WifeAct5Goal.WaitOven),
+    lean: 0.0,
+    hip_y: plan.WIFE_HIP_Y,
+  };
+}
+
+function wife_act5_hand(w: WifeState, side: f64): Point3<World> {
+  const f = fwd3<World>(w.walker.heading);
+  const r = rgt3<World>(w.walker.heading);
+  const rest = plan.rest_hand_pos(
+    w.walker.pos, w.walker.heading, 0.0, w.hip_y, plan.WIFE_SH_UP, plan.WIFE_SH_SIDE, 0.50, side
+  );
+  const carry = Point3<World> { x: w.walker.pos.x, y: 0.96, z: w.walker.pos.z } + f * 0.22 + r * (0.144 * side);
+  const hold_out = Point3<World> { x: w.walker.pos.x, y: 1.14, z: w.walker.pos.z } + f * 0.54 + r * (0.156 * side);
+  return match (w.goal) {
+    WifeGoal.Act5(g5) => match (g5) {
+      WifeAct5Goal.WaitOven | WifeAct5Goal.BackAside(_) | WifeAct5Goal.StepCatch(_) | WifeAct5Goal.WatchBreath(_) => carry,
+      WifeAct5Goal.HoldOutMitts(u) => lerp_pt3(carry, hold_out, ease01(u, 0.45)),
+      WifeAct5Goal.LowerHands(u) => lerp_pt3(hold_out, rest, ease01(u, 0.50)),
+      WifeAct5Goal.WatchMitts(_) | WifeAct5Goal.WatchTurkey => rest,
+    },
+    _ => rest,
+  };
+}
+
+function _step_wife_act5_goal(
+  w: WifeState,
+  g5: WifeAct5Goal,
+  h: HusbandState,
+  k: KitchenState,
+  dt: f64,
+  prev_ev: readonly StoryEvent[],
+  next_ev: StoryEvent[]
+): WifeState {
+  const h_face = Point3<World> { x: h.walker.pos.x, y: 1.55, z: h.walker.pos.z };
+  const face_h = heading_toward(w.walker.pos, h.walker.pos, w.walker.heading);
+  match (g5) {
+    WifeAct5Goal.WaitOven => {
+      const next_g = if (fired(prev_ev, StoryEvent.HusbandGoingForOven)) { WifeAct5Goal.BackAside(0.0) } else { WifeAct5Goal.WaitOven };
+      return WifeState { ...w, face: w.face.look_at(h_face), goal: WifeGoal.Act5(next_g) };
+    }
+    WifeAct5Goal.BackAside(u) => {
+      const nu = u + dt;
+      if (fired(prev_ev, StoryEvent.HusbandOpenedOven)) {
+        return WifeState { ...w, face: w.face.look_at(h_face), goal: WifeGoal.Act5(WifeAct5Goal.StepCatch(0.0)) };
+      }
+      const moving = nu >= 0.20;
+      const np = if (moving) { lerp_pt3(mk.WIFE_START, mk.WIFE_ASIDE, ease01(nu - 0.20, 0.95)) } else { mk.WIFE_START };
+      const nh = approach_angle(w.walker.heading, mk.WIFE_ASIDE_FACING, 2.0 * dt);
+      const ds = hypot(np.x - w.walker.pos.x, np.z - w.walker.pos.z);
+      const nw = w.walker.place(np, nh, moving ? -(ds / dt) : 0.0, ds);
+      return WifeState { ...w, walker: nw, face: w.face.look_at(h_face), lean: 0.0, goal: WifeGoal.Act5(WifeAct5Goal.BackAside(nu)) };
+    }
+    WifeAct5Goal.StepCatch(u) => {
+      const nu = u + dt;
+      const nw = if (nu >= 0.25) { w.walker.walk_or_settle(mk.WIFE_CATCH, face_h, 3.0, _W_GAIT, dt) } else { w.walker };
+      const done = nu >= 0.25 and nw.dist_xz(mk.WIFE_CATCH) < 0.05;
+      const next_g = if (done) { WifeAct5Goal.WatchBreath(CueDelay.Waiting) } else { WifeAct5Goal.StepCatch(nu) };
+      return WifeState { ...w, walker: nw, face: w.face.look_at(h_face), lean: 0.0, goal: WifeGoal.Act5(next_g) };
+    }
+    WifeAct5Goal.WatchBreath(wait) => {
+      const nh = approach_angle(w.walker.heading, face_h, 2.4 * dt);
+      const nw = w.walker.place(mk.WIFE_CATCH, nh, 0.0, 0.0);
+      const nd = step_cue_delay(wait, fired(prev_ev, StoryEvent.HusbandCaughtBreath), 0.80, dt);
+      const next_g = match (nd) {
+        CueDelay.Ready => WifeAct5Goal.HoldOutMitts(0.0),
+        CueDelay.Waiting | CueDelay.Counting(_) => WifeAct5Goal.WatchBreath(nd),
+      };
+      return WifeState { ...w, walker: nw, face: w.face.look_at(h_face), lean: 0.0, goal: WifeGoal.Act5(next_g) };
+    }
+    WifeAct5Goal.HoldOutMitts(u) => {
+      const nu = u + dt;
+      const nh = approach_angle(w.walker.heading, face_h, 2.4 * dt);
+      const nw = w.walker.place(mk.WIFE_CATCH, nh, 0.0, 0.0);
+      if (u < 0.45 and nu >= 0.45) {
+        emit_ev(next_ev, StoryEvent.WifeOfferedMitts);
+      }
+      const next_g = if (fired(prev_ev, StoryEvent.HusbandTookMitts)) {
+        WifeAct5Goal.LowerHands(0.0)
+      } else {
+        WifeAct5Goal.HoldOutMitts(nu)
+      };
+      return WifeState { ...w, walker: nw, face: w.face.look_at(h_face), lean: 0.0, goal: WifeGoal.Act5(next_g) };
+    }
+    WifeAct5Goal.LowerHands(u) => {
+      const nu = u + dt;
+      const nh = approach_angle(w.walker.heading, face_h, 2.2 * dt);
+      const nw = w.walker.place(mk.WIFE_CATCH, nh, 0.0, 0.0);
+      const next_g = if (nu >= 0.50) { WifeAct5Goal.WatchMitts(CueDelay.Waiting) } else { WifeAct5Goal.LowerHands(nu) };
+      return WifeState { ...w, walker: nw, face: w.face.look_at(h_face), lean: 0.0, goal: WifeGoal.Act5(next_g) };
+    }
+    WifeAct5Goal.WatchMitts(wait) => {
+      const nh = approach_angle(w.walker.heading, face_h, 2.2 * dt);
+      const nw = w.walker.place(mk.WIFE_CATCH, nh, 0.0, 0.0);
+      const nd = step_cue_delay(wait, fired(prev_ev, StoryEvent.TurkeyShows), 0.30, dt);
+      const next_g = match (nd) {
+        CueDelay.Ready => WifeAct5Goal.WatchTurkey,
+        CueDelay.Waiting | CueDelay.Counting(_) => WifeAct5Goal.WatchMitts(nd),
+      };
+      return WifeState { ...w, walker: nw, face: w.face.look_at(Point3<World> { x: h.walker.pos.x, y: 1.28, z: h.walker.pos.z }), lean: 0.0, goal: WifeGoal.Act5(next_g) };
+    }
+    WifeAct5Goal.WatchTurkey => {
+      const nh = approach_angle(w.walker.heading, face_h, 2.2 * dt);
+      const nw = w.walker.place(mk.WIFE_CATCH, nh, 0.0, 0.0);
+      const t_look = k.turkey.pos + Vec3<World> { x: 0.0, y: 0.15, z: 0.0 };
+      return WifeState { ...w, walker: nw, face: w.face.look_at(t_look).with_expr(FaceExpr.Calm), lean: 0.0 };
+    }
+  }
+}
+
+function step_wife_act5(
+  w: WifeState,
+  h: HusbandState,
+  k: KitchenState,
+  dt: f64,
+  prev_ev: readonly StoryEvent[],
+  next_ev: StoryEvent[]
+): WifeState {
+  match (w.goal) {
+    WifeGoal.Act5(g5) => {
+      return _step_wife_act5_goal(w, g5, h, k, dt, prev_ev, next_ev);
+    }
+    _ => {
+      return w;
+    }
+  }
+}

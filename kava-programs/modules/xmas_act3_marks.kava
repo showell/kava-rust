@@ -138,11 +138,5 @@ function fridge_handle_pos(door_rad: f64): Point3<World> {
 }
 
 function oven_handle_grip(door_rad: f64): Point3<World> {
-  const h_along: f64 = plan.OVEN_DOOR_TALL;
-  const h_off: f64 = 0.10;
-  return Point3<World> {
-    x: plan.OVEN_CENTER_X - 0.28,
-    y: plan.OVEN_HINGE_Y + cos(door_rad) * h_along - sin(door_rad) * h_off,
-    z: plan.OVEN_FRONT_Z - sin(door_rad) * h_along - cos(door_rad) * h_off,
-  };
+  return plan.oven_door_pt(door_rad, -0.28, plan.OVEN_DOOR_TALL, 0.10);
 }

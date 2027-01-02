@@ -17,7 +17,7 @@ const _BOW_LOW_HIP: f64 = 0.74;
 const _BOW_LOW_LEAN: f64 = 0.72;
 
 // 7-point `wayIn` polyline (`entering_house_marks.mjs:40`), length precomputed at compile time
-const _WAY_IN: Point3<World>[] = [
+const _WAY_IN: readonly Point3<World>[] = [
   mk.HUSBAND_START_PT,
   Point3<World> { x: 11.50, y: 0.0, z: 17.20 },
   Point3<World> { x: 12.20, y: 0.0, z: 17.22 },
