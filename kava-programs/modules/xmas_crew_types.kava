@@ -59,5 +59,7 @@ record EditorState {
   act: ActId,
   layout: ScreenLayout,
   fade: FadePhase,
+  fade_in_secs: f64,
+  fade_out_secs: f64,
   settle_t: f64,
 }

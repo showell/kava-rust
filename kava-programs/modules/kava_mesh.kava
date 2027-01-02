@@ -160,6 +160,17 @@ function _emit_tri(
   _write_rgba(col, alpha);
 }
 
+function emit_tri(
+  a: Point3<World>,
+  b: Point3<World>,
+  c: Point3<World>,
+  normal: Vec3<World>,
+  col: Color3,
+  alpha: u8
+): void {
+  _emit_tri(a, b, c, normal, col, alpha, 0);
+}
+
 function emit_quad(
   a: Point3<World>,
   b: Point3<World>,

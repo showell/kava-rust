@@ -1,19 +1,20 @@
-// Dynamic 3D `K3D1` emitter for the 2.4 m pine tree (netted, bagged with bow, or
-// springing open with damped tier spring), plus crumpled bag & tossed bow (`xmas_card/v4/props/*.mjs`).
+// Dynamic 3D `K3D1` emitter for the 2.4 m pine tree (`xmas_card/v4/props/tree_art.mjs`,
+// `tree_spread.mjs`): netted/bagged with diamond mesh & tied bow, or springing open with
+// damped tier spring and spiky dark-green pine needle tufts around each open tier rim.
+// Crumpled bag & tossed bow rendering live in `xmas_act2_bag_bow_mesh.kava`.
 
-import xmas_math { clamp };
-import xmas_stage { World, unit3, fwd3, rgt3 };
+import xmas_math { clamp, frac01 };
+import xmas_stage { World, unit3 };
+import xmas_world_plan as plan;
 import kava_mesh as gl;
-import xmas_props_types { TreeState, TreeForm, BagState, BowState, BowPhase };
+import xmas_props_types { TreeState, TreeForm };
 
 const _OPAQUE: u8 = 255;
 const _TREE_EVEN: gl.Color3 = gl.rgb(43, 112, 53);
 const _TREE_ODD: gl.Color3 = gl.rgb(47, 122, 58);
+const _TREE_NEEDLE: gl.Color3 = gl.rgb(38, 102, 47);
 const _TREE_NET: gl.Color3 = gl.rgb(245, 240, 225);
 const _TRUNK_COL: gl.Color3 = gl.rgb(107, 68, 35);
-const _BAG_NET: gl.Color3 = gl.rgb(230, 224, 198);
-const _BAG_KNOT: gl.Color3 = gl.rgb(185, 178, 150);
-const _BAG_ROPE: gl.Color3 = gl.rgb(155, 122, 74);
 const _BOW_ROPE: gl.Color3 = gl.rgb(201, 164, 90);
 const _BOW_KNOT: gl.Color3 = gl.rgb(216, 181, 106);
 
@@ -48,25 +49,23 @@ function _tree_envelope_r(f: f64, spread: f64): f64 {
 }
 
 function _tree_tier_r(f: f64, spread: f64): f64 {
-  const s7: f64 = f * 7.0;
-  const saw: f64 = s7 - to_f64(truncate_to_i64(s7));
-  return _tree_envelope_r(f, spread) * (0.78 + 0.22 * saw);
+  return _tree_envelope_r(f, spread) * (0.76 + 0.24 * frac01(f * 7.0));
 }
 
 function tree_radius_at(form: TreeForm, station: f64): f64 {
-  const f: f64 = clamp(station / 2.40, 0.0, 1.0);
+  const f: f64 = clamp(station / plan.TREE_LEN, 0.0, 1.0);
   return _tree_envelope_r(f, _tree_spread_at(form, f));
 }
 
 function tree_knot_world(tr: TreeState): Point3<World> {
   return Point3<World> {
     x: tr.pos.x,
-    y: tr.pos.y + tree_radius_at(tr.form, 1.20),
+    y: tr.pos.y + tree_radius_at(tr.form, plan.TREE_HALF),
     z: tr.pos.z,
   };
 }
 
-function _emit_bow_loops(c: Point3<World>, rgt: Vec3<World>, up: Vec3<World>, fwd: Vec3<World>): void {
+function emit_bow_loops(c: Point3<World>, rgt: Vec3<World>, up: Vec3<World>, fwd: Vec3<World>): void {
   gl.emit_sphere(c, 0.024, 3, 6, _BOW_KNOT, _OPAQUE, 0);
   for (const sgn_i: i64 of range(0, 2)) {
     const sgn: f64 = sgn_i == 0 ? -1.0 : 1.0;
@@ -81,15 +80,10 @@ function _emit_bow_loops(c: Point3<World>, rgt: Vec3<World>, up: Vec3<World>, fw
 }
 
 function emit_tree_world(tr: TreeState): void {
-  const cp: f64 = cos(tr.pitch);
-  const axis: Vec3<World> = Vec3<World> {
-    x: sin(tr.heading) * cp,
-    y: sin(tr.pitch),
-    z: cos(tr.heading) * cp,
-  };
-  const len: f64 = 2.40;
-  const butt: Point3<World> = tr.pos + axis * (len * 0.50);
-  const tip: Point3<World> = tr.pos - axis * (len * 0.50);
+  const axis: Vec3<World> = plan.tree_axis(tr);
+  const len: f64 = plan.TREE_LEN;
+  const butt: Point3<World> = tr.pos + axis * plan.TREE_HALF;
+  const tip: Point3<World> = tr.pos - axis * plan.TREE_HALF;
   const to_tip: Vec3<World> = -axis;
 
   const ref_v: Vec3<World> = abs(axis.y) < 0.9
@@ -108,7 +102,7 @@ function emit_tree_world(tr: TreeState): void {
   gl.emit_cap(butt, axis, _tree_tier_r(0.0, _tree_spread_at(tr.form, 0.0)), 10, _TREE_EVEN);
   gl.emit_cap(tip, to_tip, 0.015, 10, _TREE_ODD);
 
-  const segs: i64 = 12;
+  const segs: i64 = 14;
   const spokes: i64 = 10;
   for (const i: i64 of range(0, segs)) {
     const f0: f64 = to_f64(i) / to_f64(segs);
@@ -131,65 +125,26 @@ function emit_tree_world(tr: TreeState): void {
         gl.emit_line(q0, qp, _TREE_NET);
         gl.emit_line(q0, qm, _TREE_NET);
       }
+    } else if (r0 > 0.12) {
+      // Radiating dark-green pine needle triangles around open tier rims (`v4/props/tree_art.mjs:83-90`)
+      const phase_off: f64 = to_f64(i) * 0.31;
+      for (const k: i64 of range(0, 8)) {
+        const ak: f64 = (2.0 * PI * to_f64(k)) / 8.0 + phase_off;
+        const rad_v: Vec3<World> = u_ax * cos(ak) + v_ax * sin(ak);
+        const tan_v: Vec3<World> = -u_ax * sin(ak) + v_ax * cos(ak);
+        const base_l: Point3<World> = p0 + rad_v * (r0 * 0.86) - tan_v * 0.055;
+        const base_r: Point3<World> = p0 + rad_v * (r0 * 0.86) + tan_v * 0.055;
+        const spike: Point3<World> = p0 + rad_v * (r0 + 0.105) + axis * 0.045;
+        gl.emit_tri(base_l, base_r, spike, rad_v, _TREE_NEEDLE, _OPAQUE);
+      }
     }
   }
 
-  // Tied bow on top of midpoint when bagged and not yet pulled
   const show_tied_bow: bool = match (tr.form) {
     TreeForm.Bagged => not tr.bow_tossed,
     _ => false,
   };
   if (show_tied_bow) {
-    const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
-    _emit_bow_loops(tree_knot_world(tr), u_ax, up_w, axis);
-  }
-}
-
-function emit_bag_world(bag: BagState): void {
-  if (not bag.active) {
-    return;
-  }
-  const f: Vec3<World> = fwd3<World>(bag.heading);
-  const r: Vec3<World> = rgt3<World>(bag.heading);
-  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
-  const c: Point3<World> = Point3<World> { x: bag.pos.x, y: 0.02, z: bag.pos.z };
-  gl.emit_frustum_band(c, c + up_w * 0.065, 0.23, 0.14, 10, _BAG_NET, 1);
-  gl.emit_cap(c + up_w * 0.065, up_w, 0.14, 10, _BAG_KNOT);
-  gl.emit_sphere(c + up_w * 0.06 + r * 0.07 - f * 0.05, 0.065, 3, 6, _BAG_NET, _OPAQUE, 0);
-  gl.emit_sphere(c + up_w * 0.05 - r * 0.09 + f * 0.06, 0.060, 3, 6, _BAG_KNOT, _OPAQUE, 0);
-  // Trailing rope loop
-  const r0: Point3<World> = c + r * 0.05 + f * 0.05 + up_w * 0.05;
-  const r1: Point3<World> = c + r * 0.25 + f * 0.18;
-  const r2: Point3<World> = c + r * 0.38 + f * 0.02;
-  const r3: Point3<World> = c + r * 0.22 - f * 0.12;
-  gl.emit_tube(r0, r1, 0.008, 4, _BAG_ROPE, 0);
-  gl.emit_tube(r1, r2, 0.008, 4, _BAG_ROPE, 0);
-  gl.emit_tube(r2, r3, 0.008, 4, _BAG_ROPE, 0);
-}
-
-function emit_bow_world(bow: BowState, tr: TreeState): void {
-  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
-  const f: Vec3<World> = fwd3<World>(bow.heading);
-  const r: Vec3<World> = rgt3<World>(bow.heading);
-  match (bow.phase) {
-    BowPhase.Hidden => {
-      return;
-    }
-    BowPhase.OnTree => {
-      return;
-    }
-    BowPhase.TiedPulled => {
-      gl.emit_tube(tree_knot_world(tr), bow.pos, 0.011, 5, _BOW_ROPE, 0);
-    }
-    BowPhase.InHand => {
-      _emit_bow_loops(bow.pos, r, up_w, f);
-    }
-    BowPhase.Flying => {
-      _emit_bow_loops(bow.pos, r, up_w, f);
-    }
-    BowPhase.OnFloor => {
-      const c: Point3<World> = Point3<World> { x: bow.pos.x, y: 0.024, z: bow.pos.z };
-      _emit_bow_loops(c, r, f, up_w);
-    }
+    emit_bow_loops(tree_knot_world(tr), u_ax, Vec3<World> { x: 0.0, y: 1.0, z: 0.0 }, axis);
   }
 }

@@ -1,8 +1,9 @@
 // Pure fractal state machine for Wife in Act 1 (`xmas_card/v4/actors/wife*.mjs`):
 // flicks door open for Dog, steps out to watch Dog, backs inside, shuts door, heads to kitchen.
 
-import xmas_math { clamp, smooth, wrap_angle };
+import xmas_math { clamp, ease01, wrap_angle };
 import xmas_stage { World, lerp_pt3 };
+import xmas_world_plan as plan;
 import xmas_cues { StoryEvent, emit_ev, fired };
 import xmas_actor_core { Walker, Gait, calm_face, heading_toward };
 import xmas_actors_types { WifeState, WifeGoal, DogState };
@@ -29,7 +30,7 @@ function initial_wife(): WifeState {
     face: calm_face(),
     goal: WifeGoal.ByFrontDoor,
     lean: 0.0,
-    hip_y: 0.63,
+    hip_y: plan.WIFE_HIP_Y,
   };
 }
 
@@ -59,7 +60,7 @@ function step_wife(
       };
     }
     WifeGoal.WaitingForDog => {
-      if (dog.walker.pos.z < mk.HOUSE_FRONT_Z - 0.10) {
+      if (dog.walker.pos.z < plan.HOUSE_FRONT_Z - 0.10) {
         return WifeState { ...w, goal: WifeGoal.SteppingOut(0.0) };
       }
       return w;
@@ -67,7 +68,7 @@ function step_wife(
     WifeGoal.SteppingOut(u) => {
       const nu: f64 = u + dt;
       const dur: f64 = 1.20;
-      const k: f64 = smooth(clamp(nu / dur, 0.0, 1.0));
+      const k: f64 = ease01(nu, dur);
       const h_arc: f64 = wrap_angle(door_h + wrap_angle(PI - door_h) * k);
       if (nu >= dur) {
         return WifeState {
@@ -100,7 +101,7 @@ function step_wife(
     WifeGoal.SteppingBack(u) => {
       const nu: f64 = u + dt;
       const dur: f64 = 1.20;
-      const k: f64 = smooth(clamp(nu / dur, 0.0, 1.0));
+      const k: f64 = ease01(nu, dur);
       const h_arc: f64 = wrap_angle(PI + wrap_angle(door_h - PI) * k);
       if (nu >= dur) {
         emit_ev(next_ev, StoryEvent.FrontDoorShut);

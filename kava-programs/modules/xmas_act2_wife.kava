@@ -2,21 +2,18 @@
 // waits hidden in hall for `TreeThroughArch + 0.20 s`, walks to open door's free edge,
 // touches inner knob (`WifeTouchedKnob`), flicks door shut (`WifePushedDoor`), walks back up hall.
 
-import xmas_math { approach, wrap_angle };
-import xmas_stage { World, lerp_pt3 };
+import xmas_math { approach };
+import xmas_stage { World };
+import xmas_world_plan as plan;
 import xmas_actor_core { Walker, Gait, calm_face };
-import xmas_cues { StoryEvent, emit_ev, fired };
+import xmas_cues { StoryEvent, CueDelay, emit_ev, step_cue_delay };
 import xmas_props_types { DoorState };
 import xmas_actors_types { WifeState, WifeGoal };
-import xmas_act2_door { speed_to_shut };
+import xmas_door_coast { DOOR_FIRM_MULT, speed_to_shut };
 import xmas_act2_marks as mk;
 
-const _WALK_SPEED: f64 = 1.1;
 const _W_GAIT: Gait = Gait { max_speed: 1.1, accel: 1.4, decel: 2.0, yaw_rate: 2.4, yaw_accel: 8.0 };
 const _REACT_SECS: f64 = 0.20;
-const _REACH_SECS: f64 = 0.34;
-const _RELEASE_MARK: f64 = 1.00;
-const _RETRACT_END: f64 = 1.28;
 
 function initial_wife_act2(): WifeState {
   return WifeState {
@@ -24,7 +21,7 @@ function initial_wife_act2(): WifeState {
     face: calm_face(),
     goal: WifeGoal.Act2HallWait(-1.0),
     lean: 0.0,
-    hip_y: mk.WIFE_HIP_Y,
+    hip_y: plan.WIFE_HIP_Y,
   };
 }
 
@@ -35,30 +32,21 @@ function step_wife_act2(
   prev_ev: StoryEvent[],
   next_ev: StoryEvent[]
 ): WifeState {
+  const knob_pt: Point3<World> = plan.door_knob_pos(door.angle, 1.0, 0.055);
   match (w.goal) {
     WifeGoal.Act2HallWait(rem) => {
-      if (rem < 0.0) {
-        if (fired(prev_ev, StoryEvent.TreeThroughArch)) {
-          return WifeState { ...w, goal: WifeGoal.Act2HallWait(_REACT_SECS) };
-        }
-        return w;
-      }
-      if (rem - dt <= 0.0) {
-        return WifeState { ...w, goal: WifeGoal.Act2WalkToDoor };
-      }
-      return WifeState { ...w, goal: WifeGoal.Act2HallWait(rem - dt) };
+      const next_g: WifeGoal = match (step_cue_delay(rem, prev_ev, StoryEvent.TreeThroughArch, _REACT_SECS, dt)) {
+        CueDelay.Waiting => WifeGoal.Act2HallWait(-1.0),
+        CueDelay.Counting(r) => WifeGoal.Act2HallWait(r),
+        CueDelay.Ready => WifeGoal.Act2WalkToDoor,
+      };
+      return WifeState { ...w, goal: next_g };
     }
     WifeGoal.Act2WalkToDoor => {
-      const dx: f64 = mk.WIFE_STANCE_PT.x - w.walker.pos.x;
-      const dz: f64 = mk.WIFE_STANCE_PT.z - w.walker.pos.z;
-      const d: f64 = hypot(dx, dz);
-      const knob_pt: Point3<World> = Point3<World> { x: 10.68, y: 0.96, z: 16.95 };
+      const d: f64 = w.walker.dist_xz(mk.WIFE_STANCE_PT);
       if (d <= 0.12) {
-        const nw0: Walker = w.walker.step(0.0, PI, _W_GAIT, dt);
-        const eased_p: Point3<World> = lerp_pt3(nw0.pos, mk.WIFE_STANCE_PT, min(1.0, 10.0 * dt));
-        const nw: Walker = Walker { ...nw0, pos: eased_p };
-        const d_now: f64 = hypot(mk.WIFE_STANCE_PT.x - eased_p.x, mk.WIFE_STANCE_PT.z - eased_p.z);
-        const turned: bool = d_now <= 0.02 and abs(wrap_angle(PI - nw.heading)) < 0.08 and abs(nw.speed) < 0.08;
+        const nw: Walker = w.walker.settle_at(mk.WIFE_STANCE_PT, PI, _W_GAIT, dt);
+        const turned: bool = nw.is_settled(mk.WIFE_STANCE_PT, PI, 0.02, 0.08, 0.08);
         return WifeState {
           ...w,
           walker: nw,
@@ -66,44 +54,33 @@ function step_wife_act2(
           goal: if (turned) { WifeGoal.Act2PushDoorShut(0.0) } else { WifeGoal.Act2WalkToDoor },
         };
       }
-      const want_h: f64 = atan2(dx, dz);
-      const align: f64 = max(0.0, cos(wrap_angle(want_h - w.walker.heading)));
-      const want_sp: f64 = min(_WALK_SPEED, sqrt(4.0 * d)) * align;
-      const nw: Walker = w.walker.step(want_sp, want_h, _W_GAIT, dt);
       return WifeState {
         ...w,
-        walker: nw,
+        walker: w.walker.step_toward(mk.WIFE_STANCE_PT, d, 4.0, true, _W_GAIT, dt),
         face: w.face.look_at(knob_pt),
       };
     }
     WifeGoal.Act2PushDoorShut(u) => {
       const nu: f64 = u + dt;
       const nw: Walker = w.walker.step(0.0, PI, _W_GAIT, dt);
-      if (u < _REACH_SECS and nu >= _REACH_SECS) {
+      if (u < mk.WIFE_REACH_SECS and nu >= mk.WIFE_REACH_SECS) {
         emit_ev(next_ev, StoryEvent.WifeTouchedKnob);
         emit_ev(next_ev, StoryEvent.WifePushedDoor);
       }
-      const want_w: f64 = speed_to_shut(door.angle) * 1.15;
-      const released: bool = nu >= _RELEASE_MARK or (nu > _REACH_SECS + 0.05 and door.angular_vel <= want_w);
-      const next_u: f64 = if (released and nu < _RELEASE_MARK) { _RELEASE_MARK } else { nu };
-      const want_lean: f64 = if (next_u >= _REACH_SECS and next_u < _RELEASE_MARK) { 0.10 } else { 0.0 };
-      const knob_pt: Point3<World> = Point3<World> {
-        x: 10.70 + cos(door.angle) * 0.90,
-        y: 0.96,
-        z: 16.00 + sin(door.angle) * 0.90,
-      };
+      const want_w: f64 = speed_to_shut(door.angle, plan.DOOR_STOP_RAD) * DOOR_FIRM_MULT;
+      const released: bool = nu >= mk.WIFE_RELEASE_MARK or (nu > mk.WIFE_REACH_SECS + 0.05 and door.angular_vel <= want_w);
+      const next_u: f64 = if (released and nu < mk.WIFE_RELEASE_MARK) { mk.WIFE_RELEASE_MARK } else { nu };
+      const want_lean: f64 = if (next_u >= mk.WIFE_REACH_SECS and next_u < mk.WIFE_RELEASE_MARK) { 0.10 } else { 0.0 };
       return WifeState {
         ...w,
         walker: nw,
         face: w.face.look_at(knob_pt),
         lean: approach(w.lean, want_lean, 1.2 * dt),
-        goal: if (next_u >= _RETRACT_END) { WifeGoal.Act2WalkBackHall } else { WifeGoal.Act2PushDoorShut(next_u) },
+        goal: if (next_u >= mk.WIFE_RETRACT_END) { WifeGoal.Act2WalkBackHall } else { WifeGoal.Act2PushDoorShut(next_u) },
       };
     }
     WifeGoal.Act2WalkBackHall => {
-      const dx: f64 = mk.WIFE_BACK_PT.x - w.walker.pos.x;
-      const dz: f64 = mk.WIFE_BACK_PT.z - w.walker.pos.z;
-      const d: f64 = hypot(dx, dz);
+      const d: f64 = w.walker.dist_xz(mk.WIFE_BACK_PT);
       if (d <= 0.12) {
         const nw: Walker = w.walker.step(0.0, 0.0, _W_GAIT, dt);
         return WifeState {
@@ -114,13 +91,9 @@ function step_wife_act2(
           goal: if (abs(nw.speed) < 0.04) { WifeGoal.Done } else { WifeGoal.Act2WalkBackHall },
         };
       }
-      const want_h: f64 = atan2(dx, dz);
-      const align: f64 = max(0.0, cos(wrap_angle(want_h - w.walker.heading)));
-      const want_sp: f64 = min(_WALK_SPEED, sqrt(4.0 * d)) * align;
-      const nw: Walker = w.walker.step(want_sp, want_h, _W_GAIT, dt);
       return WifeState {
         ...w,
-        walker: nw,
+        walker: w.walker.step_toward(mk.WIFE_BACK_PT, d, 4.0, true, _W_GAIT, dt),
         face: calm_face(),
         lean: approach(w.lean, 0.0, 1.5 * dt),
       };

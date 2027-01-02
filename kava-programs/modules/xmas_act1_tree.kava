@@ -1,19 +1,20 @@
 // Pure Act 1 netted tree motion (`xmas_card/v4/props/tree*.mjs`):
 // rides in pickup bed, slides to tailgate, tips onto snow, trails behind Husband to lawn, drops flat.
 
-import xmas_math { clamp, lerp, smooth, wrap_angle };
+import xmas_math { clamp, lerp, ease01, wrap_angle };
 import xmas_stage { World, lerp_pt3 };
+import xmas_world_plan as plan;
 import xmas_props_types { TruckState, TreeState, TreeForm };
 import xmas_actors_types { HusbandState, HusbandGoal };
 import xmas_act1_marks as mk;
 
 const _TIPPED_PITCH: f64 = 0.46;
 const _DRAG_PITCH: f64 = 0.36;
-const _DRAG_Y: f64 = 1.20 * sin(_DRAG_PITCH) + 0.04;
+const _DRAG_Y: f64 = plan.TREE_HALF * sin(_DRAG_PITCH) + 0.04;
 const _DROP_HEADING: f64 = 0.58;
 
 const _TIPPED_POS: Point3<World> = Point3<World> {
-  x: mk.DRIVEWAY_MID_X,
+  x: plan.DRIVEWAY_MID_X,
   y: 0.64,
   z: mk.TRUCK_TAILGATE_Z - 1.15,
 };
@@ -44,7 +45,7 @@ function initial_tree(truck: TruckState): TreeState {
 function step_tree(tr: TreeState, truck: TruckState, husband: HusbandState): TreeState {
   const bed_pos: Point3<World> = _bed_tree_pos(truck);
   const pulled_pos: Point3<World> = Point3<World> {
-    x: mk.DRIVEWAY_MID_X,
+    x: plan.DRIVEWAY_MID_X,
     y: mk.TRUCK_BED_FLOOR + 0.24,
     z: mk.TRUCK_TAILGATE_Z - 0.12,
   };
@@ -62,15 +63,14 @@ function step_tree(tr: TreeState, truck: TruckState, husband: HusbandState): Tre
       return TreeState { ...tr, pos: bed_pos, heading: 0.0, pitch: 0.0 };
     }
     HusbandGoal.UnloadingTree(u) => {
-      const k: f64 = smooth(clamp(u / mk.UNLOAD_SECS, 0.0, 1.0));
-      return TreeState { ...tr, pos: lerp_pt3(bed_pos, pulled_pos, k), heading: 0.0, pitch: 0.0 };
+      return TreeState { ...tr, pos: lerp_pt3(bed_pos, pulled_pos, ease01(u, mk.UNLOAD_SECS)), heading: 0.0, pitch: 0.0 };
     }
     HusbandGoal.TippingTree(u) => {
-      const k: f64 = smooth(clamp(u / mk.TIP_DROP_SECS, 0.0, 1.0));
+      const k: f64 = ease01(u, mk.TIP_DROP_SECS);
       return TreeState { ...tr, pos: lerp_pt3(pulled_pos, _TIPPED_POS, k), heading: 0.0, pitch: lerp(0.0, _TIPPED_PITCH, k) };
     }
     HusbandGoal.TakingButt(u) => {
-      const k: f64 = smooth(clamp(u / mk.TAKE_BUTT_SECS, 0.0, 1.0));
+      const k: f64 = ease01(u, mk.TAKE_BUTT_SECS);
       return TreeState {
         ...tr,
         pos: lerp_pt3(_TIPPED_POS, _LIFTED_POS, k),
@@ -79,7 +79,7 @@ function step_tree(tr: TreeState, truck: TruckState, husband: HusbandState): Tre
       };
     }
     HusbandGoal.DraggingToLawn(u) => {
-      const k: f64 = smooth(clamp(u / mk.DRAG_LAWN_SECS, 0.0, 1.0));
+      const k: f64 = ease01(u, mk.DRAG_LAWN_SECS);
       const pos: Point3<World> = if (k < 0.55) {
         lerp_pt3(_LIFTED_POS, _DRAG_MID_POS, k / 0.55)
       } else {

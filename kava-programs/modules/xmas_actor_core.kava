@@ -1,8 +1,8 @@
 // Shared actor locomotion (`Walker`, lagged-velocity Euler from xmas_card/v4/world/body.mjs),
-// head/face perception (`FaceState`), and quadruped/rig local-space point helpers.
+// polyline path sampling, head/face perception (`FaceState`), and quadruped/rig point helpers.
 
-import xmas_math { clamp, approach, wrap_angle };
-import xmas_stage { World, fwd3, rgt3 };
+import xmas_math { clamp, approach, wrap_angle, approach_angle };
+import xmas_stage { World, fwd3, rgt3, lerp_pt3 };
 
 record Walker {
   pos: Point3<World>,
@@ -71,8 +71,7 @@ function local_pt(origin: Point3<World>, h: f64, f: f64, u: f64, s: f64): Point3
   };
 }
 
-// Exact v4 head pivot transform (`world/quadruped_rig.mjs:51-59`):
-// pitches (a, b) around lateral axis by `pitch`, then rotates horizontally by `head_h`.
+// Exact v4 head pivot transform (`world/quadruped_rig.mjs:51-59`).
 function head_pt(pivot: Point3<World>, head_h: f64, pitch: f64, a: f64, b: f64, c: f64): Point3<World> {
   const cp: f64 = cos(pitch);
   const sp: f64 = sin(pitch);
@@ -82,6 +81,40 @@ function head_pt(pivot: Point3<World>, head_h: f64, pitch: f64, a: f64, b: f64, 
 function hinged_pt(origin: Point3<World>, h_base: f64, h_part: f64, spine_f: f64, f: f64, u: f64, s: f64): Point3<World> {
   const hinge: Point3<World> = local_pt(origin, h_base, spine_f, 0.0, 0.0);
   return local_pt(hinge, h_part, f - spine_f, u, s);
+}
+
+// Pure recursive polyline arc-length & distance-parameterized sampling (zero manual `_S1.._S6`!)
+function _poly_len_from(pts: Point3<World>[], idx: i64, acc: f64): f64 {
+  if (idx + 1 >= pts.length) {
+    return acc;
+  }
+  const seg: f64 = hypot(pts[idx + 1].x - pts[idx].x, pts[idx + 1].z - pts[idx].z);
+  return _poly_len_from(pts, idx + 1, acc + seg);
+}
+
+function polyline_len(pts: Point3<World>[]): f64 {
+  return _poly_len_from(pts, 0, 0.0);
+}
+
+function _poly_sample_from(pts: Point3<World>[], idx: i64, rem: f64): Point3<World> {
+  if (idx + 1 >= pts.length) {
+    return pts[pts.length - 1];
+  }
+  const seg: f64 = hypot(pts[idx + 1].x - pts[idx].x, pts[idx + 1].z - pts[idx].z);
+  if (rem <= seg or seg < 0.0001) {
+    return lerp_pt3(pts[idx], pts[idx + 1], seg < 0.0001 ? 0.0 : clamp(rem / seg, 0.0, 1.0));
+  }
+  return _poly_sample_from(pts, idx + 1, rem - seg);
+}
+
+function sample_polyline(pts: Point3<World>[], dist: f64): Point3<World> {
+  return _poly_sample_from(pts, 0, max(0.0, dist));
+}
+
+function polyline_heading(pts: Point3<World>[], dist: f64, lookahead: f64, fallback: f64): f64 {
+  const cur: Point3<World> = sample_polyline(pts, dist);
+  const ahead: Point3<World> = sample_polyline(pts, dist + lookahead);
+  return heading_toward(cur, ahead, fallback);
 }
 
 methods Walker {
@@ -111,6 +144,32 @@ methods Walker {
     };
   }
 
+  function step_toward(
+    self,
+    target: Point3<World>,
+    brake_dist: f64,
+    brake_k: f64,
+    align_heading: bool,
+    gait: Gait,
+    dt: f64
+  ): Walker {
+    const want_h: f64 = heading_toward(self.pos, target, self.heading);
+    const align: f64 = if (align_heading) { max(0.0, cos(wrap_angle(want_h - self.heading))) } else { 1.0 };
+    const want_sp: f64 = min(gait.max_speed, sqrt(brake_k * max(0.0, brake_dist))) * align;
+    return self.step(want_sp, want_h, gait, dt);
+  }
+
+  function settle_at(self, target: Point3<World>, face_h: f64, gait: Gait, dt: f64): Walker {
+    const nw0: Walker = self.step(0.0, face_h, gait, dt);
+    return Walker { ...nw0, pos: lerp_pt3(nw0.pos, target, min(1.0, 10.0 * dt)) };
+  }
+
+  function is_settled(self, target: Point3<World>, face_h: f64, pos_tol: f64, h_tol: f64, sp_tol: f64): bool {
+    return self.dist_xz(target) <= pos_tol
+      and abs(wrap_angle(face_h - self.heading)) < h_tol
+      and abs(self.speed) < sp_tol;
+  }
+
   function place(self, pos: Point3<World>, heading: f64, speed: f64, odo_add: f64): Walker {
     return Walker {
       pos: pos,
@@ -123,8 +182,7 @@ methods Walker {
 
   function turn_toward(self, target: Point3<World>, max_rate: f64, dt: f64): Walker {
     const face_h: f64 = heading_toward(self.pos, target, self.heading);
-    const next_h: f64 = wrap_angle(self.heading + clamp(wrap_angle(face_h - self.heading), -max_rate * dt, max_rate * dt));
-    return Walker { ...self, heading: next_h };
+    return Walker { ...self, heading: approach_angle(self.heading, face_h, max_rate * dt) };
   }
 }
 

@@ -1,44 +1,34 @@
-// Pure Act 2 indoor Cameraman (`xmas_card/v4/crew/tripod.mjs` INDOORS & `scenes/entering_house.mjs`):
-// one take, one fixed tripod at `[17.80, 2.00, 16.50]`, 3 operator framing phases with smooth
-// anti-jitter braking so Wife is held through the arch until `WifePushedDoor`, then camera
-// tightens onto Husband, Tree, Pets, Stand & Ornament Box.
+// Act 2 indoor Cameraman 3-phase multi-sphere framing (`xmas_card/v4/scenes/entering_house.mjs`),
+// delegating anti-jitter tripod dynamics to shared `xmas_tripod.kava`.
 
-import xmas_math { clamp, approach, wrap_angle };
+import xmas_math { clamp, wrap_angle };
 import xmas_stage { World };
+import xmas_world_plan as plan;
 import xmas_cues { StoryEvent, fired };
 import xmas_props_types { TreeState };
 import xmas_actors_types { HusbandState, WifeState, DogState, CatState };
 import xmas_crew_types { CameraState, CameraRigMode, ShotGoal };
+import xmas_tripod { DEG_TO_RAD, Framing, TripodSpec, initial_tripod, step_tripod };
 import xmas_act2_marks as mk;
 
-const _DEG: f64 = PI / 180.0;
-const _YAW_MAX: f64 = 18.0 * _DEG;
-const _YAW_ACCEL: f64 = 24.0 * _DEG;
-const _TILT_MAX: f64 = 10.0 * _DEG;
-const _TILT_ACCEL: f64 = 14.0 * _DEG;
-const _FOV_MAX: f64 = 14.0;
-const _FOV_ACCEL: f64 = 14.0;
+const _INDOOR_SPEC: TripodSpec = TripodSpec {
+  yaw_max: 18.0 * DEG_TO_RAD,
+  yaw_accel: 24.0 * DEG_TO_RAD,
+  tilt_max: 10.0 * DEG_TO_RAD,
+  tilt_accel: 14.0 * DEG_TO_RAD,
+  fov_max: 14.0,
+  fov_accel: 14.0,
+  tilt_min: -0.55,
+  tilt_max_lim: 0.25,
+  fov_min: 38.0,
+  fov_max_lim: 88.0,
+};
 
 record _AngBounds {
   y_min: f64,
   y_max: f64,
   t_min: f64,
   t_max: f64,
-}
-
-record _Framing2 {
-  yaw: f64,
-  tilt: f64,
-  fov: f64,
-}
-
-function _rate_toward(gap: f64, top: f64, accel: f64, dt: f64): f64 {
-  const ag: f64 = abs(gap);
-  if (ag < 0.000001) {
-    return 0.0;
-  }
-  const mag: f64 = min(top, min(sqrt(2.0 * accel * 0.8 * ag), ag / dt));
-  return gap >= 0.0 ? mag : -mag;
 }
 
 function _include_sphere(b: _AngBounds, p: Point3<World>, r: f64, ref_yaw: f64): _AngBounds {
@@ -59,38 +49,19 @@ function _include_sphere(b: _AngBounds, p: Point3<World>, r: f64, ref_yaw: f64):
   };
 }
 
-function _solve_framing(b: _AngBounds, ref_yaw: f64, min_fov: f64): _Framing2 {
+function _solve_framing(b: _AngBounds, ref_yaw: f64, min_fov: f64): Framing {
   const yaw: f64 = wrap_angle(ref_yaw + (b.y_min + b.y_max) * 0.5);
   const half_y: f64 = max(0.10, (b.y_max - b.y_min) * 0.5);
   const tilt: f64 = clamp((b.t_min + b.t_max) * 0.5, -0.55, 0.25);
   const half_t: f64 = max(0.08, (b.t_max - b.t_min) * 0.5);
   const tan_hx: f64 = tan(min(1.25, half_y)) / 0.86;
-  const tan_hy: f64 = (tan(min(1.10, half_t)) / 0.84) * mk.ASPECT_16_9;
-  const fov_deg: f64 = clamp((2.0 * atan(max(tan_hx, tan_hy))) / _DEG, min_fov, 86.0);
-  return _Framing2 { yaw: yaw, tilt: tilt, fov: fov_deg };
+  const tan_hy: f64 = (tan(min(1.10, half_t)) / 0.84) * plan.ASPECT_16_9;
+  const fov_deg: f64 = clamp((2.0 * atan(max(tan_hx, tan_hy))) / DEG_TO_RAD, min_fov, 86.0);
+  return Framing { yaw: yaw, tilt: tilt, fov: fov_deg };
 }
 
 function initial_camera_act2(): CameraState {
-  const dx: f64 = mk.TRIPOD_AIM0.x - mk.TRIPOD_EYE.x;
-  const dy: f64 = mk.TRIPOD_AIM0.y - mk.TRIPOD_EYE.y;
-  const dz: f64 = mk.TRIPOD_AIM0.z - mk.TRIPOD_EYE.z;
-  const y0: f64 = atan2(dx, dz);
-  const t0: f64 = atan2(dy, hypot(dx, dz));
-  return CameraState {
-    pos: mk.TRIPOD_EYE,
-    yaw: y0,
-    tilt: t0,
-    fov: mk.TRIPOD_FOV0,
-    yaw_rate: 0.0,
-    tilt_rate: 0.0,
-    fov_rate: 0.0,
-    want_yaw: y0,
-    want_tilt: t0,
-    want_fov: mk.TRIPOD_FOV0,
-    aspect: mk.ASPECT_16_9,
-    mode: CameraRigMode.TripodIndoors,
-    shot: ShotGoal.Act2WideWithWife,
-  };
+  return initial_tripod(mk.TRIPOD_EYE, mk.TRIPOD_AIM0, mk.TRIPOD_FOV0, plan.ASPECT_16_9, CameraRigMode.TripodIndoors, ShotGoal.Act2WideWithWife);
 }
 
 function _next_shot_act2(cur: ShotGoal, prev_ev: StoryEvent[]): ShotGoal {
@@ -116,54 +87,27 @@ function step_camera_act2(
   const next_shot: ShotGoal = _next_shot_act2(cam.shot, prev_ev);
   const ref_yaw: f64 = -0.85;
   const h_c: Point3<World> = Point3<World> { x: husband.walker.pos.x, y: 1.05, z: husband.walker.pos.z };
-  const butt: Point3<World> = mk.tree_butt_pt(tree);
-  const tip: Point3<World> = mk.tree_tip_pt(tree);
+  const butt: Point3<World> = plan.tree_butt_pt(tree);
+  const tip: Point3<World> = plan.tree_tip_pt(tree);
 
   const b0: _AngBounds = _AngBounds { y_min: 9.0, y_max: -9.0, t_min: 9.0, t_max: -9.0 };
   const b1: _AngBounds = _include_sphere(b0, h_c, 0.95, ref_yaw);
   const b2: _AngBounds = _include_sphere(b1, tree.pos, 0.55, ref_yaw);
   const b3: _AngBounds = _include_sphere(b2, butt, 0.35, ref_yaw);
-  // Keep tree tip inside frame once it clears the front doorway
   const b4: _AngBounds = if (tip.z > 16.2) { _include_sphere(b3, tip, 0.30, ref_yaw) } else { b3 };
 
-  // Include pets once in living room & camera sweeps past them
   const dog_c: Point3<World> = Point3<World> { x: dog.walker.pos.x, y: 0.42, z: dog.walker.pos.z };
   const cat_c: Point3<World> = Point3<World> { x: cat.walker.pos.x, y: cat.walker.pos.y + 0.25, z: cat.walker.pos.z };
-  const keep_dog: bool = husband.walker.pos.z > 19.2;
-  const keep_cat: bool = cat.walker.pos.x > 12.25;
-  const b5: _AngBounds = if (keep_dog) { _include_sphere(b4, dog_c, 0.55, ref_yaw) } else { b4 };
-  const b6: _AngBounds = if (keep_cat) { _include_sphere(b5, cat_c, 0.45, ref_yaw) } else { b5 };
+  const b5: _AngBounds = if (husband.walker.pos.z > 19.2) { _include_sphere(b4, dog_c, 0.55, ref_yaw) } else { b4 };
+  const b6: _AngBounds = if (cat.walker.pos.x > 12.25) { _include_sphere(b5, cat_c, 0.45, ref_yaw) } else { b5 };
 
   const wife_c: Point3<World> = Point3<World> { x: wife.walker.pos.x, y: 0.95, z: wife.walker.pos.z };
   const b_wife: _AngBounds = if (wife.walker.pos.z < 18.0) { _include_sphere(b6, wife_c, 0.75, ref_yaw) } else { b6 };
-  const b_job: _AngBounds = _include_sphere(_include_sphere(b6, mk.STAND_PT, 0.50, ref_yaw), mk.ORNAMENT_BOX_PT, 0.45, ref_yaw);
-  const fit: _Framing2 = match (next_shot) {
-    ShotGoal.Act2WideWithWife => _solve_framing(b_wife, ref_yaw, 62.0),
+  const b_job: _AngBounds = _include_sphere(_include_sphere(b6, plan.STAND_PT, 0.50, ref_yaw), plan.ORNAMENT_BOX_PT, 0.45, ref_yaw);
+  const fit: Framing = match (next_shot) {
+    ShotGoal.Act2WideWithWife => _solve_framing(b_wife, ref_yaw, 75.0),
     ShotGoal.Act2TightAction => _solve_framing(b6, ref_yaw, 54.0),
     _ => _solve_framing(b_job, ref_yaw, 54.0),
   };
-
-  // Smooth target damping avoids chatter during phase switches
-  const ease_s: f64 = 1.1;
-  const k: f64 = min(1.0, dt / ease_s);
-  const wy: f64 = wrap_angle(cam.want_yaw + wrap_angle(fit.yaw - cam.want_yaw) * k);
-  const wt: f64 = cam.want_tilt + (fit.tilt - cam.want_tilt) * k;
-  const wf: f64 = cam.want_fov + (fit.fov - cam.want_fov) * k;
-
-  const ny: f64 = wrap_angle(cam.yaw + cam.yaw_rate * dt);
-  const nt: f64 = clamp(cam.tilt + cam.tilt_rate * dt, -0.55, 0.25);
-  const nf: f64 = clamp(cam.fov + cam.fov_rate * dt, 38.0, 88.0);
-  return CameraState {
-    ...cam,
-    yaw: ny,
-    tilt: nt,
-    fov: nf,
-    yaw_rate: approach(cam.yaw_rate, _rate_toward(wrap_angle(wy - ny), _YAW_MAX, _YAW_ACCEL, dt), _YAW_ACCEL * dt),
-    tilt_rate: approach(cam.tilt_rate, _rate_toward(wt - nt, _TILT_MAX, _TILT_ACCEL, dt), _TILT_ACCEL * dt),
-    fov_rate: approach(cam.fov_rate, _rate_toward(wf - nf, _FOV_MAX, _FOV_ACCEL, dt), _FOV_ACCEL * dt),
-    want_yaw: wy,
-    want_tilt: wt,
-    want_fov: wf,
-    shot: next_shot,
-  };
+  return step_tripod(cam, fit, 1.1, next_shot, _INDOOR_SPEC, dt);
 }

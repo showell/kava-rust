@@ -1,11 +1,12 @@
-// Act 2 (`entering-house`) world marks, timings, and shared tree/bow geometry helpers
-// (`xmas_card/v4/scenes/entering_house_marks.mjs`, `entering_house_continuity.mjs`).
+// Act 2 (`entering-house`) scene-specific marks, timings, and bow/carry stance helpers
+// (`xmas_card/v4/scenes/entering_house_marks.mjs`). Shared architectural/prop dimensions
+// live in `xmas_world_plan.kava`.
 
 import xmas_stage { World, fwd3, rgt3 };
+import xmas_world_plan as plan;
 import xmas_props_types { TreeState, TreeForm };
 import xmas_v4_tree_mesh { tree_radius_at };
 
-const ASPECT_16_9: f64 = 16.0 / 9.0;
 const FADE_SECS: f64 = 0.75;
 const SETTLE_HOLD_SECS: f64 = 1.0;
 
@@ -14,38 +15,23 @@ const TRIPOD_EYE: Point3<World> = Point3<World> { x: 17.80, y: 2.00, z: 16.50 };
 const TRIPOD_AIM0: Point3<World> = Point3<World> { x: 11.20, y: 1.00, z: 16.80 };
 const TRIPOD_FOV0: f64 = 54.0;
 
-// Key room marks (`world/places.mjs`, `entering_house_marks.mjs`)
-const STAND_PT: Point3<World> = Point3<World> { x: 17.10, y: 0.26, z: 24.90 };
-const DOG_BED_PT: Point3<World> = Point3<World> { x: 17.25, y: 0.0, z: 20.60 };
-const ORNAMENT_BOX_PT: Point3<World> = Point3<World> { x: 16.00, y: 0.20, z: 20.90 };
-const CHAIR_BEFORE_PT: Point3<World> = Point3<World> { x: 13.492, y: 0.0, z: 24.241 };
-const CHAIR_SEAT_PT: Point3<World> = Point3<World> { x: 13.094, y: 0.44, z: 24.768 };
-const CHAIR_SEAT_Y: f64 = 0.44;
-
 // Actor start & target marks
 const HUSBAND_START_PT: Point3<World> = Point3<World> { x: 11.05, y: 0.0, z: 16.90 };
 const HUSBAND_START_H: f64 = 0.40;
-const HUSBAND_HIP_Y: f64 = 1.092;
 const HUSBAND_DRAG_LEAN: f64 = 0.15;
 
 const WIFE_START_PT: Point3<World> = Point3<World> { x: 11.15, y: 0.0, z: 18.50 };
 const WIFE_STANCE_PT: Point3<World> = Point3<World> { x: 10.944, y: 0.0, z: 17.426 };
 const WIFE_BACK_PT: Point3<World> = Point3<World> { x: 11.25, y: 0.0, z: 19.50 };
-const WIFE_HIP_Y: f64 = 0.65;
+const WIFE_REACH_SECS: f64 = 0.34;
+const WIFE_RELEASE_MARK: f64 = 1.00;
+const WIFE_RETRACT_END: f64 = 1.28;
 
 const CAT_START_PT: Point3<World> = Point3<World> { x: 11.60, y: 0.0, z: 18.30 };
 const CAT_FACING: f64 = atan2(16.10 - 13.094, 23.20 - 24.768);
 const DOG_START_H: f64 = atan2(12.20 - 17.25, 16.55 - 20.60);
 
-// Front door & arch geometry
-const DOOR_STOP_RAD: f64 = 95.0 * (PI / 180.0);
-const ARCH_CLEAR_X: f64 = 12.70;
-
-// Tree physics & pull-bow phase timings (seconds)
-const TREE_LEN: f64 = 2.40;
-const TREE_HALF: f64 = 1.20;
-const TREE_CG_FROM_BASE: f64 = 0.96;
-const TREE_GRIP: f64 = 0.15;
+const ARCH_CLEAR_X: f64 = plan.HALL_ARCH_X + 0.50;
 const TREE_SPRING_SETTLED: f64 = 0.90;
 const TREE_STOP_STAND_DIST: f64 = 1.56;
 
@@ -55,25 +41,6 @@ const PULL_YANK_END: f64 = 1.20;
 const PULL_TOSS_END: f64 = 1.55;
 const PULL_DROP_END: f64 = 1.85;
 const LOOK_OVER_SECS: f64 = 3.0;
-
-function _tree_point_at(tr: TreeState, station: f64): Point3<World> {
-  const cp: f64 = cos(tr.pitch);
-  const k: f64 = TREE_HALF - station;
-  const h: f64 = k * cp;
-  return Point3<World> {
-    x: tr.pos.x + sin(tr.heading) * h,
-    y: tr.pos.y + k * sin(tr.pitch),
-    z: tr.pos.z + cos(tr.heading) * h,
-  };
-}
-
-function tree_butt_pt(tr: TreeState): Point3<World> {
-  return _tree_point_at(tr, 0.0);
-}
-
-function tree_tip_pt(tr: TreeState): Point3<World> {
-  return _tree_point_at(tr, TREE_LEN);
-}
 
 // Normal away from indoor tripod `[17.80, 16.50]` so Husband faces the camera when pulling bow
 function bow_stance_back(tr: TreeState): Vec3<World> {
@@ -97,24 +64,20 @@ function bow_stance_pos(tr: TreeState): Point3<World> {
 // Fixed release point at `hips_2` (`stance_pt + back * 0.32`, `lean = 0`), shared by bow flight & hand drop
 function bow_release_pt(tr: TreeState): Point3<World> {
   const stance_pt: Point3<World> = bow_stance_pos(tr);
-  const back: Vec3<World> = bow_stance_back(tr);
-  const hips_2: Point3<World> = stance_pt + back * 0.32;
+  const hips_2: Point3<World> = stance_pt + bow_stance_back(tr) * 0.32;
   const face_h: f64 = atan2(tr.pos.x - stance_pt.x, tr.pos.z - stance_pt.z);
   const rgt: Vec3<World> = rgt3<World>(face_h);
-  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
-  const sh_r: Point3<World> = Point3<World> { x: hips_2.x, y: HUSBAND_HIP_Y + 0.355, z: hips_2.z } + rgt * 0.246;
-  return sh_r + rgt * 0.35 - up_w * 0.35;
+  const sh_r: Point3<World> = plan.right_shoulder_pos(hips_2, face_h, 0.0, plan.HUSBAND_HIP_Y, plan.HUSBAND_SH_UP, plan.HUSBAND_SH_SIDE);
+  return sh_r + rgt * 0.35 - Vec3<World> { x: 0.0, y: 0.35, z: 0.0 };
 }
 
 // Exact `carryHand` behind Husband's right shoulder (`BEHIND = 0.30`, `CARRY_Y = 0.85`, clearing right leg)
 function husband_carry_hand(hips: Point3<World>, heading: f64, lean: f64, hip_y: f64): Point3<World> {
   const fwd: Vec3<World> = fwd3<World>(heading);
   const rgt: Vec3<World> = rgt3<World>(heading);
-  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
-  const t_up: Vec3<World> = fwd * sin(lean) + up_w * cos(lean);
-  const sh_r: Point3<World> = Point3<World> { x: hips.x, y: hip_y, z: hips.z } + t_up * 0.355 + rgt * 0.246;
+  const sh_r: Point3<World> = plan.right_shoulder_pos(hips, heading, lean, hip_y, plan.HUSBAND_SH_UP, plan.HUSBAND_SH_SIDE);
   const butt_r: f64 = tree_radius_at(TreeForm.Bagged, 0.20);
-  const side_extra: f64 = (0.11 + 0.068 + butt_r + 0.05) - 0.246;
+  const side_extra: f64 = (0.11 + 0.068 + butt_r + 0.05) - plan.HUSBAND_SH_SIDE;
   return Point3<World> {
     x: sh_r.x - fwd.x * 0.30 + rgt.x * side_extra,
     y: 0.85,

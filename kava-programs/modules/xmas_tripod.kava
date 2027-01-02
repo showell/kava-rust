@@ -1,0 +1,107 @@
+// Shared cameraman anti-jitter tripod physics & lens queries (`xmas_card/v4/crew/tripod.mjs`),
+// reused cleanly across Act 1 (outdoors), Act 2 (indoors), and Acts 3–5.
+
+import xmas_math { clamp, approach, wrap_angle };
+import xmas_stage { World };
+import xmas_crew_types { CameraState, CameraRigMode, ShotGoal };
+
+const DEG_TO_RAD: f64 = PI / 180.0;
+
+record Framing {
+  yaw: f64,
+  tilt: f64,
+  fov: f64,
+}
+
+record TripodSpec {
+  yaw_max: f64,
+  yaw_accel: f64,
+  tilt_max: f64,
+  tilt_accel: f64,
+  fov_max: f64,
+  fov_accel: f64,
+  tilt_min: f64,
+  tilt_max_lim: f64,
+  fov_min: f64,
+  fov_max_lim: f64,
+}
+
+function _rate_toward(gap: f64, top: f64, accel: f64, dt: f64): f64 {
+  const ag: f64 = abs(gap);
+  if (ag < 0.000001) {
+    return 0.0;
+  }
+  const mag: f64 = min(top, min(sqrt(2.0 * accel * 0.8 * ag), ag / dt));
+  return gap >= 0.0 ? mag : -mag;
+}
+
+function initial_tripod(
+  eye: Point3<World>,
+  aim: Point3<World>,
+  fov: f64,
+  aspect: f64,
+  mode: CameraRigMode,
+  shot: ShotGoal
+): CameraState {
+  const dx: f64 = aim.x - eye.x;
+  const dy: f64 = aim.y - eye.y;
+  const dz: f64 = aim.z - eye.z;
+  const y0: f64 = atan2(dx, dz);
+  const t0: f64 = atan2(dy, hypot(dx, dz));
+  return CameraState {
+    pos: eye,
+    yaw: y0,
+    tilt: t0,
+    fov: fov,
+    yaw_rate: 0.0,
+    tilt_rate: 0.0,
+    fov_rate: 0.0,
+    want_yaw: y0,
+    want_tilt: t0,
+    want_fov: fov,
+    aspect: aspect,
+    mode: mode,
+    shot: shot,
+  };
+}
+
+function step_tripod(
+  cam: CameraState,
+  fit: Framing,
+  ease_secs: f64,
+  next_shot: ShotGoal,
+  spec: TripodSpec,
+  dt: f64
+): CameraState {
+  const k: f64 = ease_secs > 0.0 ? min(1.0, dt / ease_secs) : 1.0;
+  const wy: f64 = wrap_angle(cam.want_yaw + wrap_angle(fit.yaw - cam.want_yaw) * k);
+  const wt: f64 = cam.want_tilt + (fit.tilt - cam.want_tilt) * k;
+  const wf: f64 = cam.want_fov + (fit.fov - cam.want_fov) * k;
+
+  const ny: f64 = wrap_angle(cam.yaw + cam.yaw_rate * dt);
+  const nt: f64 = clamp(cam.tilt + cam.tilt_rate * dt, spec.tilt_min, spec.tilt_max_lim);
+  const nf: f64 = clamp(cam.fov + cam.fov_rate * dt, spec.fov_min, spec.fov_max_lim);
+  return CameraState {
+    ...cam,
+    yaw: ny,
+    tilt: nt,
+    fov: nf,
+    yaw_rate: approach(cam.yaw_rate, _rate_toward(wrap_angle(wy - ny), spec.yaw_max, spec.yaw_accel, dt), spec.yaw_accel * dt),
+    tilt_rate: approach(cam.tilt_rate, _rate_toward(wt - nt, spec.tilt_max, spec.tilt_accel, dt), spec.tilt_accel * dt),
+    fov_rate: approach(cam.fov_rate, _rate_toward(wf - nf, spec.fov_max, spec.fov_accel, dt), spec.fov_accel * dt),
+    want_yaw: wy,
+    want_tilt: wt,
+    want_fov: wf,
+    shot: next_shot,
+  };
+}
+
+function camera_focal(cam: CameraState): f64 {
+  return (200.0 * cam.aspect) / tan((cam.fov * 0.5) * DEG_TO_RAD);
+}
+
+function camera_target(cam: CameraState): Point3<World> {
+  const cp: f64 = cos(cam.tilt);
+  const fwd: Vec3<World> = Vec3<World> { x: sin(cam.yaw) * cp, y: sin(cam.tilt), z: cos(cam.yaw) * cp };
+  return cam.pos + fwd * 12.0;
+}

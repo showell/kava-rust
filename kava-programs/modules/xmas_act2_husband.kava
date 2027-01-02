@@ -1,62 +1,86 @@
 // Pure Act 2 Husband state machine (`xmas_card/v4/actors/husband/bring_in/*.mjs`):
-// drags bagged tree along `wayIn`, sets it down by stand, walks clear to far-side bow stance,
+// drags bagged tree along `_WAY_IN`, sets it down by stand, walks clear to far-side bow stance,
 // bends down / grips / yanks bow (`BowUndone`) / steps back & tosses bow, then looks over job.
 
-import xmas_math { clamp, lerp, smooth, approach, wrap_angle };
-import xmas_stage { World, fwd3, lerp_pt3 };
-import xmas_actor_core { Walker, Gait, calm_face };
+import xmas_math { lerp, ease_seg, approach, approach_angle };
+import xmas_stage { World, fwd3 };
+import xmas_world_plan as plan;
+import xmas_actor_core { Walker, Gait, calm_face, polyline_len, sample_polyline, polyline_heading };
 import xmas_cues { StoryEvent, emit_ev };
 import xmas_props_types { TreeState };
 import xmas_actors_types { HusbandState, HusbandGoal, DogState };
 import xmas_act2_marks as mk;
 
 const _DRAG_SPEED: f64 = 0.45 / 0.42;
-const _WALK_SPEED: f64 = 1.25;
 const _H_GAIT: Gait = Gait { max_speed: 1.25, accel: 2.6, decel: 3.0, yaw_rate: 3.2, yaw_accel: 10.0 };
 const _BOW_LOW_HIP: f64 = 0.74;
 const _BOW_LOW_LEAN: f64 = 0.72;
 
-// 7-point `wayIn` polyline (`entering_house_marks.mjs:40`)
-const _W0: Point3<World> = Point3<World> { x: 11.05, y: 0.0, z: 16.90 };
-const _W1: Point3<World> = Point3<World> { x: 11.50, y: 0.0, z: 17.20 };
-const _W2: Point3<World> = Point3<World> { x: 12.20, y: 0.0, z: 17.22 };
-const _W3: Point3<World> = Point3<World> { x: 13.00, y: 0.0, z: 17.50 };
-const _W4: Point3<World> = Point3<World> { x: 13.50, y: 0.0, z: 19.00 };
-const _W5: Point3<World> = Point3<World> { x: 15.40, y: 0.0, z: 22.60 };
-const _W6: Point3<World> = Point3<World> { x: 16.35, y: 0.0, z: 24.15 };
-
-const _S1: f64 = 0.54083;
-const _S2: f64 = 1.24112;
-const _S3: f64 = 2.08870;
-const _S4: f64 = 3.66984;
-const _S5: f64 = 7.74047;
-const _S6: f64 = 9.55843;
-
-function _way_in_at(dist: f64): Point3<World> {
-  const s: f64 = clamp(dist, 0.0, _S6);
-  return if (s <= _S1) {
-    lerp_pt3(_W0, _W1, s / _S1)
-  } else if (s <= _S2) {
-    lerp_pt3(_W1, _W2, (s - _S1) / (_S2 - _S1))
-  } else if (s <= _S3) {
-    lerp_pt3(_W2, _W3, (s - _S2) / (_S3 - _S2))
-  } else if (s <= _S4) {
-    lerp_pt3(_W3, _W4, (s - _S3) / (_S4 - _S3))
-  } else if (s <= _S5) {
-    lerp_pt3(_W4, _W5, (s - _S4) / (_S5 - _S4))
+function _pull_curve(u: f64, v0: f64, v_low: f64, v_yank: f64, v_end: f64): f64 {
+  return if (u <= mk.PULL_DOWN_END) {
+    lerp(v0, v_low, ease_seg(u, 0.0, mk.PULL_DOWN_END))
+  } else if (u <= mk.PULL_GRIP_END) {
+    v_low
+  } else if (u <= mk.PULL_YANK_END) {
+    lerp(v_low, v_yank, ease_seg(u, mk.PULL_GRIP_END, mk.PULL_YANK_END))
+  } else if (u <= mk.PULL_TOSS_END) {
+    lerp(v_yank, v_end, ease_seg(u, mk.PULL_YANK_END, mk.PULL_TOSS_END))
   } else {
-    lerp_pt3(_W5, _W6, (s - _S5) / (_S6 - _S5))
+    v_end
   };
 }
 
 function initial_husband_act2(): HusbandState {
   return HusbandState {
     walker: Walker { pos: mk.HUSBAND_START_PT, heading: mk.HUSBAND_START_H, speed: 0.0, yaw_rate: 0.0, odometer: 0.0 },
-    face: calm_face().look_at(mk.STAND_PT),
+    face: calm_face().look_at(plan.STAND_PT),
     goal: HusbandGoal.Act2DragIn(0.0),
     lean: mk.HUSBAND_DRAG_LEAN,
-    hip_y: mk.HUSBAND_HIP_Y,
+    hip_y: plan.HUSBAND_HIP_Y,
     droop: 0.0,
+  };
+}
+
+function _step_drag_in(
+  h: HusbandState,
+  tree: TreeState,
+  dog_pt: Point3<World>,
+  tree_pt: Point3<World>,
+  s_dist: f64,
+  dt: f64
+): HusbandState {
+  // 7-point `wayIn` polyline (`entering_house_marks.mjs:40`)
+  const way_in: Point3<World>[] = [
+    mk.HUSBAND_START_PT,
+    Point3<World> { x: 11.50, y: 0.0, z: 17.20 },
+    Point3<World> { x: 12.20, y: 0.0, z: 17.22 },
+    Point3<World> { x: 13.00, y: 0.0, z: 17.50 },
+    Point3<World> { x: 13.50, y: 0.0, z: 19.00 },
+    Point3<World> { x: 15.40, y: 0.0, z: 22.60 },
+    Point3<World> { x: 16.35, y: 0.0, z: 24.15 },
+  ];
+  const way_len: f64 = polyline_len(way_in);
+  const butt: Point3<World> = plan.tree_butt_pt(tree);
+  if (hypot(butt.x - plan.STAND_PT.x, butt.z - plan.STAND_PT.z) < mk.TREE_STOP_STAND_DIST or s_dist >= way_len) {
+    return HusbandState {
+      ...h,
+      walker: Walker { ...h.walker, speed: 0.0, yaw_rate: 0.0 },
+      face: h.face.look_at(tree_pt),
+      goal: HusbandGoal.Act2SetDown(0.0),
+    };
+  }
+  const next_s: f64 = min(way_len, s_dist + _DRAG_SPEED * dt);
+  const cur_p: Point3<World> = sample_polyline(way_in, next_s);
+  const want_h: f64 = polyline_heading(way_in, next_s, 0.35, h.walker.heading);
+  const nh: f64 = approach_angle(h.walker.heading, want_h, 2.6 * dt);
+  const gaze_pt: Point3<World> = if (next_s > 6.2 and next_s < 7.6) { dog_pt } else { plan.STAND_PT };
+  return HusbandState {
+    ...h,
+    walker: h.walker.place(cur_p, nh, _DRAG_SPEED, _DRAG_SPEED * dt),
+    face: h.face.look_at(gaze_pt),
+    goal: HusbandGoal.Act2DragIn(next_s),
+    lean: mk.HUSBAND_DRAG_LEAN,
+    hip_y: plan.HUSBAND_HIP_Y,
   };
 }
 
@@ -72,99 +96,57 @@ function step_husband_act2(
 
   match (h.goal) {
     HusbandGoal.Act2DragIn(s_dist) => {
-      const butt: Point3<World> = mk.tree_butt_pt(tree);
-      const d_stand: f64 = hypot(butt.x - mk.STAND_PT.x, butt.z - mk.STAND_PT.z);
-      if (d_stand < mk.TREE_STOP_STAND_DIST or s_dist >= _S6) {
-        return HusbandState {
-          ...h,
-          walker: Walker { ...h.walker, speed: 0.0, yaw_rate: 0.0 },
-          face: h.face.look_at(tree_pt),
-          goal: HusbandGoal.Act2SetDown(0.0),
-        };
-      }
-      const next_s: f64 = min(_S6, s_dist + _DRAG_SPEED * dt);
-      const cur_p: Point3<World> = _way_in_at(next_s);
-      const ahead_p: Point3<World> = _way_in_at(min(_S6, next_s + 0.35));
-      const want_h: f64 = hypot(ahead_p.x - cur_p.x, ahead_p.z - cur_p.z) > 0.01
-        ? atan2(ahead_p.x - cur_p.x, ahead_p.z - cur_p.z)
-        : h.walker.heading;
-      const nh: f64 = wrap_angle(h.walker.heading + clamp(wrap_angle(want_h - h.walker.heading), -2.6 * dt, 2.6 * dt));
-      const gaze_pt: Point3<World> = if (next_s > 6.2 and next_s < 7.6) { dog_pt } else { mk.STAND_PT };
-      return HusbandState {
-        ...h,
-        walker: Walker { pos: cur_p, heading: nh, speed: _DRAG_SPEED, yaw_rate: 0.0, odometer: h.walker.odometer + _DRAG_SPEED * dt },
-        face: h.face.look_at(gaze_pt),
-        goal: HusbandGoal.Act2DragIn(next_s),
-        lean: mk.HUSBAND_DRAG_LEAN,
-        hip_y: mk.HUSBAND_HIP_Y,
-      };
+      return _step_drag_in(h, tree, dog_pt, tree_pt, s_dist, dt);
     }
     HusbandGoal.Act2SetDown(u) => {
       const nu: f64 = u + dt;
-      const fwd: Vec3<World> = fwd3<World>(h.walker.heading);
       const step_sp: f64 = u < 0.50 ? 0.60 : 0.0;
-      const np: Point3<World> = h.walker.pos + fwd * (step_sp * dt);
-      const nw: Walker = Walker {
-        pos: np,
-        heading: h.walker.heading,
-        speed: step_sp,
-        yaw_rate: 0.0,
-        odometer: h.walker.odometer + step_sp * dt,
-      };
+      const np: Point3<World> = h.walker.pos + fwd3<World>(h.walker.heading) * (step_sp * dt);
       const done_set: bool = nu >= 0.72 and tree.pitch_vel == 0.0;
       return HusbandState {
         ...h,
-        walker: nw,
+        walker: h.walker.place(np, h.walker.heading, step_sp, step_sp * dt),
         face: h.face.look_at(tree_pt),
         lean: approach(h.lean, 0.0, 0.40 * dt),
-        hip_y: mk.HUSBAND_HIP_Y,
+        hip_y: plan.HUSBAND_HIP_Y,
         goal: if (done_set) { HusbandGoal.Act2WalkToBow(0.0) } else { HusbandGoal.Act2SetDown(nu) },
       };
     }
     HusbandGoal.Act2WalkToBow(u) => {
       const nu: f64 = u + dt;
       const n_back: Vec3<World> = mk.bow_stance_back(tree);
-      const butt: Point3<World> = mk.tree_butt_pt(tree);
+      const butt: Point3<World> = plan.tree_butt_pt(tree);
       const ax: Vec3<World> = fwd3<World>(tree.heading);
-      // Waypoint 1 clears the tree butt on the far (NW) side before heading to bow stance
       const clear_pt: Point3<World> = Point3<World> {
         x: butt.x + n_back.x * 0.90 + ax.x * 0.25,
         y: 0.0,
         z: butt.z + n_back.z * 0.90 + ax.z * 0.25,
       };
       const stance_pt: Point3<World> = mk.bow_stance_pos(tree);
-      const d_stance: f64 = hypot(stance_pt.x - h.walker.pos.x, stance_pt.z - h.walker.pos.z);
+      const d_stance: f64 = h.walker.dist_xz(stance_pt);
       const on_far_side: bool = (h.walker.pos.x - tree.pos.x) * n_back.x + (h.walker.pos.z - tree.pos.z) * n_back.z > 0.65;
       const tgt: Point3<World> = if (on_far_side or d_stance < 1.10) { stance_pt } else { clear_pt };
       const gaze_pt: Point3<World> = if (nu < 1.1) { dog_pt } else { tree_pt };
 
       if (d_stance <= 0.10) {
         const face_h: f64 = atan2(tree.pos.x - h.walker.pos.x, tree.pos.z - h.walker.pos.z);
-        const nw0: Walker = h.walker.step(0.0, face_h, _H_GAIT, dt);
-        const eased_p: Point3<World> = lerp_pt3(nw0.pos, stance_pt, min(1.0, 10.0 * dt));
-        const nw: Walker = Walker { ...nw0, pos: eased_p };
-        const d_now: f64 = hypot(stance_pt.x - eased_p.x, stance_pt.z - eased_p.z);
-        const aligned: bool = d_now <= 0.025 and abs(wrap_angle(face_h - nw.heading)) < 0.05 and abs(nw.speed) < 0.04;
+        const nw: Walker = h.walker.settle_at(stance_pt, face_h, _H_GAIT, dt);
+        const aligned: bool = nw.is_settled(stance_pt, face_h, 0.025, 0.05, 0.04);
         return HusbandState {
           ...h,
           walker: nw,
           face: h.face.look_at(tree_pt),
           lean: approach(h.lean, 0.0, 1.0 * dt),
-          hip_y: mk.HUSBAND_HIP_Y,
+          hip_y: plan.HUSBAND_HIP_Y,
           goal: if (aligned) { HusbandGoal.Act2PullBow(0.0) } else { HusbandGoal.Act2WalkToBow(nu) },
         };
       }
-      const dx: f64 = tgt.x - h.walker.pos.x;
-      const dz: f64 = tgt.z - h.walker.pos.z;
-      const want_h: f64 = atan2(dx, dz);
-      const want_sp: f64 = min(_WALK_SPEED, sqrt(4.5 * d_stance));
-      const nw: Walker = h.walker.step(want_sp, want_h, _H_GAIT, dt);
       return HusbandState {
         ...h,
-        walker: nw,
+        walker: h.walker.step_toward(tgt, d_stance, 4.5, false, _H_GAIT, dt),
         face: h.face.look_at(gaze_pt),
         lean: approach(h.lean, 0.0, 1.0 * dt),
-        hip_y: mk.HUSBAND_HIP_Y,
+        hip_y: plan.HUSBAND_HIP_Y,
         goal: HusbandGoal.Act2WalkToBow(nu),
       };
     }
@@ -172,67 +154,26 @@ function step_husband_act2(
       const nu: f64 = u + dt;
       const stance_pt: Point3<World> = mk.bow_stance_pos(tree);
       const face_h: f64 = atan2(tree.pos.x - stance_pt.x, tree.pos.z - stance_pt.z);
-      const fwd: Vec3<World> = fwd3<World>(face_h);
-      const back: Vec3<World> = mk.bow_stance_back(tree);
-      const hips_in: Point3<World> = stance_pt + fwd * 0.25;
-      const hips_1: Point3<World> = stance_pt + back * 0.16;
-      const hips_2: Point3<World> = stance_pt + back * 0.32;
-
       if (u < mk.PULL_YANK_END and nu >= mk.PULL_YANK_END) {
         emit_ev(next_ev, StoryEvent.BowUndone);
       }
-
-      const pos_now: Point3<World> = if (nu <= mk.PULL_DOWN_END) {
-        lerp_pt3(stance_pt, hips_in, smooth(clamp(nu / mk.PULL_DOWN_END, 0.0, 1.0)))
-      } else if (nu <= mk.PULL_GRIP_END) {
-        hips_in
-      } else if (nu <= mk.PULL_YANK_END) {
-        lerp_pt3(hips_in, hips_1, smooth(clamp((nu - mk.PULL_GRIP_END) / (mk.PULL_YANK_END - mk.PULL_GRIP_END), 0.0, 1.0)))
-      } else if (nu <= mk.PULL_TOSS_END) {
-        lerp_pt3(hips_1, hips_2, smooth(clamp((nu - mk.PULL_YANK_END) / (mk.PULL_TOSS_END - mk.PULL_YANK_END), 0.0, 1.0)))
-      } else {
-        hips_2
-      };
-
-      const hip_now: f64 = if (nu <= mk.PULL_DOWN_END) {
-        lerp(mk.HUSBAND_HIP_Y, _BOW_LOW_HIP, smooth(clamp(nu / mk.PULL_DOWN_END, 0.0, 1.0)))
-      } else if (nu <= mk.PULL_GRIP_END) {
-        _BOW_LOW_HIP
-      } else if (nu <= mk.PULL_YANK_END) {
-        lerp(_BOW_LOW_HIP, mk.HUSBAND_HIP_Y, smooth(clamp((nu - mk.PULL_GRIP_END) / (mk.PULL_YANK_END - mk.PULL_GRIP_END), 0.0, 1.0)))
-      } else {
-        mk.HUSBAND_HIP_Y
-      };
-
-      const lean_now: f64 = if (nu <= mk.PULL_DOWN_END) {
-        lerp(0.0, _BOW_LOW_LEAN, smooth(clamp(nu / mk.PULL_DOWN_END, 0.0, 1.0)))
-      } else if (nu <= mk.PULL_GRIP_END) {
-        _BOW_LOW_LEAN
-      } else if (nu <= mk.PULL_YANK_END) {
-        lerp(_BOW_LOW_LEAN, 0.24, smooth(clamp((nu - mk.PULL_GRIP_END) / (mk.PULL_YANK_END - mk.PULL_GRIP_END), 0.0, 1.0)))
-      } else if (nu <= mk.PULL_TOSS_END) {
-        lerp(0.24, 0.0, smooth(clamp((nu - mk.PULL_YANK_END) / (mk.PULL_TOSS_END - mk.PULL_YANK_END), 0.0, 1.0)))
-      } else {
-        0.0
-      };
-
-      const dp: f64 = hypot(pos_now.x - h.walker.pos.x, pos_now.z - h.walker.pos.z);
-      const sp_now: f64 = dp / max(0.001, dt);
+      const pos_now: Point3<World> = stance_pt + fwd3<World>(face_h) * _pull_curve(nu, 0.0, 0.25, -0.16, -0.32);
+      const dp: f64 = h.walker.dist_xz(pos_now);
       return HusbandState {
         ...h,
-        walker: Walker { pos: pos_now, heading: face_h, speed: sp_now, yaw_rate: 0.0, odometer: h.walker.odometer + dp },
+        walker: h.walker.place(pos_now, face_h, dp / max(0.001, dt), dp),
         face: h.face.look_at(tree_pt),
-        lean: lean_now,
-        hip_y: hip_now,
+        lean: _pull_curve(nu, 0.0, _BOW_LOW_LEAN, 0.24, 0.0),
+        hip_y: _pull_curve(nu, plan.HUSBAND_HIP_Y, _BOW_LOW_HIP, plan.HUSBAND_HIP_Y, plan.HUSBAND_HIP_Y),
         goal: if (nu >= mk.PULL_DROP_END) { HusbandGoal.Act2LookOverJob(0.0) } else { HusbandGoal.Act2PullBow(nu) },
       };
     }
     HusbandGoal.Act2LookOverJob(u) => {
       const nu: f64 = u + dt;
       const gaze_pt: Point3<World> = if (nu >= 0.15 and nu < 1.35) {
-        mk.STAND_PT
+        plan.STAND_PT
       } else if (nu >= 1.50 and nu < 2.70) {
-        mk.ORNAMENT_BOX_PT
+        plan.ORNAMENT_BOX_PT
       } else {
         tree_pt
       };
@@ -241,7 +182,7 @@ function step_husband_act2(
         walker: Walker { ...h.walker, speed: 0.0, yaw_rate: 0.0 },
         face: h.face.look_at(gaze_pt),
         lean: approach(h.lean, 0.0, 1.5 * dt),
-        hip_y: mk.HUSBAND_HIP_Y,
+        hip_y: plan.HUSBAND_HIP_Y,
         goal: if (nu >= mk.LOOK_OVER_SECS) { HusbandGoal.Done } else { HusbandGoal.Act2LookOverJob(nu) },
       };
     }

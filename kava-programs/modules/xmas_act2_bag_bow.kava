@@ -1,0 +1,129 @@
+// Pure Act 2 crumpled bag slide & rope bow yank/toss ballistic flight
+// (`xmas_card/v4/props/bag.mjs`, `bow.mjs`, `tree_springs.mjs`).
+
+import xmas_math { clamp, ease_seg, flight_time };
+import xmas_stage { World, rgt3, lerp_pt3 };
+import xmas_world_plan as plan;
+import xmas_props_types { TreeState, TreeForm, BagState, BowState, BowPhase };
+import xmas_actors_types { HusbandState, HusbandGoal };
+import xmas_v4_tree_mesh { tree_radius_at, tree_knot_world };
+import xmas_act2_tree { bagged_rest_y };
+import xmas_act2_marks as mk;
+
+const _BAG_SLIDE_SECS: f64 = 0.40;
+const _BAG_SLIDE_DIST: f64 = 0.60;
+
+function initial_bag_act2(): BagState {
+  return BagState {
+    active: false,
+    pos: Point3<World> { x: 0.0, y: 0.0, z: 0.0 },
+    heading: 0.0,
+    off: 0.0,
+  };
+}
+
+function initial_bow_act2(tr: TreeState): BowState {
+  return BowState {
+    phase: BowPhase.OnTree,
+    pos: tree_knot_world(tr),
+    vel: Vec3<World> { x: 0.0, y: 0.0, z: 0.0 },
+    heading: tr.heading,
+  };
+}
+
+function step_bag_act2(bag: BagState, tr: TreeState): BagState {
+  const sf: f64 = match (tr.form) {
+    TreeForm.Unwrapping(t) => t,
+    TreeForm.Fluffed(t) => t,
+    _ => -1.0,
+  };
+  if (sf < 0.0) {
+    return bag;
+  }
+  const tip: Point3<World> = plan.tree_tip_pt(tr);
+  const base: Point3<World> = plan.tree_butt_pt(tr);
+  const dx: f64 = tip.x - base.x;
+  const dz: f64 = tip.z - base.z;
+  const n: f64 = max(0.001, hypot(dx, dz));
+  const k: f64 = clamp(sf / _BAG_SLIDE_SECS, 0.0, 1.0);
+  const slide: f64 = _BAG_SLIDE_DIST * (1.0 - (1.0 - k) * (1.0 - k));
+  return BagState {
+    active: true,
+    pos: Point3<World> { x: tip.x + (dx / n) * slide, y: 0.0, z: tip.z + (dz / n) * slide },
+    heading: atan2(dx, dz),
+    off: k,
+  };
+}
+
+function step_bow_act2(bow: BowState, tr: TreeState, h: HusbandState, dt: f64): BowState {
+  const is_flying: bool = match (bow.phase) {
+    BowPhase.Flying => true,
+    _ => false,
+  };
+  if (is_flying) {
+    const ny: f64 = bow.pos.y + bow.vel.y * dt - 0.5 * plan.GRAVITY * dt * dt;
+    const nx: f64 = bow.pos.x + bow.vel.x * dt;
+    const nz: f64 = bow.pos.z + bow.vel.z * dt;
+    if (ny <= 0.0) {
+      return BowState {
+        phase: BowPhase.OnFloor,
+        pos: Point3<World> { x: nx, y: 0.01, z: nz },
+        vel: Vec3<World> { x: 0.0, y: 0.0, z: 0.0 },
+        heading: bow.heading,
+      };
+    }
+    return BowState {
+      phase: BowPhase.Flying,
+      pos: Point3<World> { x: nx, y: ny, z: nz },
+      vel: Vec3<World> { x: bow.vel.x, y: bow.vel.y - plan.GRAVITY * dt, z: bow.vel.z },
+      heading: bow.heading,
+    };
+  }
+  const on_floor: bool = match (bow.phase) {
+    BowPhase.OnFloor => true,
+    _ => false,
+  };
+  if (on_floor) {
+    return bow;
+  }
+
+  match (h.goal) {
+    HusbandGoal.Act2PullBow(u) => {
+      const knot: Point3<World> = Point3<World> {
+        x: tr.pos.x,
+        y: bagged_rest_y(tr) + tree_radius_at(TreeForm.Bagged, plan.TREE_HALF) + plan.TREE_ON_TOP,
+        z: tr.pos.z,
+      };
+      const back: Vec3<World> = mk.bow_stance_back(tr);
+      const pulled: Point3<World> = knot + Vec3<World> { x: back.x * 0.45, y: 0.28, z: back.z * 0.45 };
+      const let_go: Point3<World> = mk.bow_release_pt(tr);
+      const rgt: Vec3<World> = rgt3<World>(h.walker.heading);
+      const zero_v: Vec3<World> = Vec3<World> { x: 0.0, y: 0.0, z: 0.0 };
+
+      if (u <= mk.PULL_GRIP_END) {
+        return BowState { phase: BowPhase.OnTree, pos: knot, vel: zero_v, heading: h.walker.heading };
+      } else if (not tr.bow_tossed) {
+        const k: f64 = ease_seg(u, mk.PULL_GRIP_END, mk.PULL_YANK_END);
+        return BowState { phase: BowPhase.TiedPulled, pos: lerp_pt3(knot, pulled, k), vel: zero_v, heading: h.walker.heading };
+      } else if (u < mk.PULL_TOSS_END) {
+        const p: f64 = clamp((u - mk.PULL_YANK_END) / (mk.PULL_TOSS_END - mk.PULL_YANK_END), 0.0, 1.0);
+        return BowState { phase: BowPhase.InHand, pos: lerp_pt3(pulled, let_go, p * p), vel: zero_v, heading: h.walker.heading };
+      }
+      const lands_x: f64 = h.walker.pos.x + rgt.x * 1.10;
+      const lands_z: f64 = h.walker.pos.z + rgt.z * 1.10;
+      const vy0: f64 = 1.20;
+      const t_flt: f64 = flight_time(vy0, -max(0.05, let_go.y), plan.GRAVITY);
+      const vx: f64 = (lands_x - let_go.x) / t_flt;
+      const vz: f64 = (lands_z - let_go.z) / t_flt;
+      return BowState {
+        phase: BowPhase.Flying,
+        pos: let_go,
+        vel: Vec3<World> { x: vx, y: vy0, z: vz },
+        heading: atan2(vx, vz),
+      };
+    }
+    _ => {
+      return bow;
+    }
+  }
+}

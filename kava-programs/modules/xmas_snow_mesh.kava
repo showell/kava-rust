@@ -1,0 +1,83 @@
+// Deterministic falling snow for Act 1 outdoors and Act 2 window/doorway views
+// (`xmas_card/v4/draw/snow.mjs`, `draw/outdoors_through.mjs`). Uses WebGL2 depth-tested
+// `emit_puff` discs so indoor walls naturally clip outdoor snow to the north window & doorway!
+
+import xmas_math { frac01 };
+import xmas_stage { World };
+import xmas_world_plan as plan;
+import kava_mesh as gl;
+
+const _SNOW_WHITE: gl.Color3 = gl.rgb(255, 255, 255);
+const _TWILIGHT_TINT: gl.Color3 = gl.rgb(40, 52, 72);
+const _SNOW_OUTDOOR_A: u8 = 218;
+const _SNOW_BACK_A: u8 = 165;
+const _SNOW_FRONT_A: u8 = 205;
+const _TWILIGHT_A: u8 = 115;
+const _THREE: i64 = 3;
+const _FIVE: i64 = 5;
+
+record _SnowVolume {
+  count: i64,
+  seed: f64,
+  x0: f64,
+  dx: f64,
+  y0: f64,
+  dy: f64,
+  z0: f64,
+  dz: f64,
+  sp_base: f64,
+  sp_step: f64,
+  sway: f64,
+  r_base: f64,
+  r_step: f64,
+  alpha: u8,
+}
+
+const _VOL_ACT1: _SnowVolume = _SnowVolume {
+  count: 90, seed: 0.0,
+  x0: -4.0, dx: 25.0, y0: 0.20, dy: 8.5, z0: -4.0, dz: 19.6,
+  sp_base: 1.15, sp_step: 0.22, sway: 0.45, r_base: 0.042, r_step: 0.022, alpha: _SNOW_OUTDOOR_A,
+};
+const _VOL_BACK_WIN: _SnowVolume = _SnowVolume {
+  count: 52, seed: 19.0,
+  x0: 15.70, dx: 2.60, y0: 0.45, dy: 2.6, z0: 26.35, dz: 2.80,
+  sp_base: 0.72, sp_step: 0.16, sway: 0.14, r_base: 0.022, r_step: 0.011, alpha: _SNOW_BACK_A,
+};
+const _VOL_FRONT_OUT: _SnowVolume = _SnowVolume {
+  count: 36, seed: 100.0,
+  x0: 6.50, dx: 9.80, y0: 0.15, dy: 3.2, z0: 12.20, dz: 3.40,
+  sp_base: 0.95, sp_step: 0.18, sway: 0.22, r_base: 0.032, r_step: 0.015, alpha: _SNOW_FRONT_A,
+};
+
+function _emit_snow_volume(v: _SnowVolume, time: f64): void {
+  for (const k: i64 of range(0, v.count)) {
+    const fk: f64 = to_f64(k) + v.seed;
+    const rx: f64 = frac01(fk * 0.6180339 + 0.13);
+    const rz: f64 = frac01(fk * 0.3819660 + 0.27);
+    const ry0: f64 = frac01(fk * 0.7548776 + 0.41);
+    const m5: i64 = k - (k / _FIVE) * _FIVE;
+    const m3: i64 = k - (k / _THREE) * _THREE;
+    const fall_sp: f64 = v.sp_base + to_f64(m5) * v.sp_step;
+    const y: f64 = v.y0 + frac01(ry0 - (time * fall_sp) / v.dy) * v.dy;
+    const x: f64 = v.x0 + rx * v.dx + v.sway * sin(time * 0.9 + fk);
+    const z: f64 = v.z0 + rz * v.dz;
+    gl.emit_puff(Point3<World> { x: x, y: y, z: z }, v.r_base + to_f64(m3) * v.r_step, _SNOW_WHITE, v.alpha);
+  }
+}
+
+function emit_act1_snow(time: f64): void {
+  _emit_snow_volume(_VOL_ACT1, time);
+}
+
+function emit_act2_snow(time: f64): void {
+  const bz: f64 = plan.HOUSE_BACK_Z + 0.08;
+  gl.emit_quad(
+    Point3<World> { x: plan.NORTH_WIN_X0 - 0.02, y: plan.WIN_SILL_Y, z: bz },
+    Point3<World> { x: plan.NORTH_WIN_X1 + 0.02, y: plan.WIN_SILL_Y, z: bz },
+    Point3<World> { x: plan.NORTH_WIN_X1 + 0.02, y: plan.WIN_TOP_Y, z: bz },
+    Point3<World> { x: plan.NORTH_WIN_X0 - 0.02, y: plan.WIN_TOP_Y, z: bz },
+    Vec3<World> { x: 0.0, y: 0.0, z: -1.0 }, _TWILIGHT_TINT, _TWILIGHT_A, 0
+  );
+  _emit_snow_volume(_VOL_BACK_WIN, time);
+  _emit_snow_volume(_VOL_FRONT_OUT, time);
+}

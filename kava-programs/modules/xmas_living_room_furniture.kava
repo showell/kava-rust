@@ -1,0 +1,192 @@
+// Static living-room furniture (`xmas_card/v4/furniture/*.mjs`):
+// 143°-rotated armchair, 3-legged tree stand, packed 8-color bookshelf, 12-ball ornament box
+// with 5-pointed gold star, 24-gon oval dog bed, rug, and pedestal side table.
+
+import xmas_stage { World, Frame3, fwd3, rgt3 };
+import kava_mesh as gl;
+import xmas_arch_mesh { emit_box_bounds };
+
+const _OPAQUE: u8 = 255;
+const _FOUR: i64 = 4;
+const _EIGHT: i64 = 8;
+
+const _RUG_BORDER: gl.Color3 = gl.rgb(216, 194, 154);
+const _RUG_FIELD: gl.Color3 = gl.rgb(155, 61, 61);
+const _BED_RIM: gl.Color3 = gl.rgb(91, 111, 138);
+const _BED_CUSHION: gl.Color3 = gl.rgb(201, 207, 216);
+const _BOX_CARD: gl.Color3 = gl.rgb(201, 162, 107);
+const _BOX_IN: gl.Color3 = gl.rgb(61, 43, 26);
+const _STAR_GOLD: gl.Color3 = gl.rgb(247, 213, 74);
+const _STAR_INK: gl.Color3 = gl.rgb(184, 144, 26);
+const _STAND_GREEN: gl.Color3 = gl.rgb(47, 107, 58);
+const _STAND_RED: gl.Color3 = gl.rgb(184, 50, 43);
+const _SHELF_WOOD: gl.Color3 = gl.rgb(123, 85, 52);
+const _SHELF_IN: gl.Color3 = gl.rgb(74, 50, 32);
+const _CHAIR_SEAT: gl.Color3 = gl.rgb(140, 59, 59);
+const _CHAIR_ARM: gl.Color3 = gl.rgb(122, 50, 50);
+const _CHAIR_INK: gl.Color3 = gl.rgb(68, 28, 28);
+const _TABLE_TOP: gl.Color3 = gl.rgb(110, 74, 44);
+const _TABLE_LEG: gl.Color3 = gl.rgb(90, 58, 34);
+
+// Exact 12 ornament colors (`v4/props/ornament.mjs:15`, including story-critical pink & orange!)
+function _ornament_col(idx: i64): gl.Color3 {
+  return if (idx == 0 or idx == 5) {
+    gl.rgb(192, 57, 43)
+  } else if (idx == 1 or idx == 7) {
+    gl.rgb(212, 172, 13)
+  } else if (idx == 2 or idx == 8) {
+    gl.rgb(46, 134, 193)
+  } else if (idx == 3) {
+    gl.rgb(244, 166, 198)
+  } else if (idx == 4 or idx == 10) {
+    gl.rgb(39, 174, 96)
+  } else if (idx == 6) {
+    gl.rgb(142, 68, 173)
+  } else if (idx == 9) {
+    gl.rgb(230, 126, 34)
+  } else {
+    gl.rgb(189, 195, 199)
+  };
+}
+
+// 8 muted book-spine colors (`v4/furniture/bookshelf.mjs:12`)
+function _book_col(idx: i64): gl.Color3 {
+  const m: i64 = idx - (idx / _EIGHT) * _EIGHT;
+  return if (m == 0) {
+    gl.rgb(163, 59, 47)
+  } else if (m == 1) {
+    gl.rgb(47, 93, 138)
+  } else if (m == 2) {
+    gl.rgb(217, 180, 74)
+  } else if (m == 3) {
+    gl.rgb(63, 122, 74)
+  } else if (m == 4) {
+    gl.rgb(107, 63, 122)
+  } else if (m == 5) {
+    gl.rgb(201, 111, 46)
+  } else if (m == 6) {
+    gl.rgb(46, 46, 46)
+  } else {
+    gl.rgb(138, 143, 153)
+  };
+}
+
+function _emit_oval_pad(cx: f64, cz: f64, y: f64, rx: f64, rz: f64, col: gl.Color3): void {
+  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
+  const center: Point3<World> = Point3<World> { x: cx, y: y, z: cz };
+  const segs: i64 = 24;
+  for (const i: i64 of range(0, segs)) {
+    const a0: f64 = (2.0 * PI * to_f64(i)) / to_f64(segs);
+    const a1: f64 = (2.0 * PI * to_f64(i + 1)) / to_f64(segs);
+    const p0: Point3<World> = Point3<World> { x: cx + cos(a0) * rx, y: y, z: cz + sin(a0) * rz };
+    const p1: Point3<World> = Point3<World> { x: cx + cos(a1) * rx, y: y, z: cz + sin(a1) * rz };
+    gl.emit_tri(center, p1, p0, up_w, col, _OPAQUE);
+  }
+}
+
+function _emit_armchair(): void {
+  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
+  const h: f64 = 143.0 * (PI / 180.0);
+  const fwd: Vec3<World> = fwd3<World>(h);
+  const rgt: Vec3<World> = rgt3<World>(h);
+  const org: Point3<World> = Point3<World> { x: 12.98, y: 0.012, z: 24.92 };
+  const seat_fr: Frame3<World> = Frame3<World> { origin: org + fwd * 0.09, fwd: fwd, up: up_w, right: rgt };
+  gl.emit_box(seat_fr, 0.36, 0.0, 0.428, 0.34, _CHAIR_SEAT, _CHAIR_SEAT, _CHAIR_SEAT, _CHAIR_SEAT, _CHAIR_INK, 1);
+  const arm_l: Frame3<World> = Frame3<World> { origin: org - rgt * 0.41, fwd: fwd, up: up_w, right: rgt };
+  const arm_r: Frame3<World> = Frame3<World> { origin: org + rgt * 0.41, fwd: fwd, up: up_w, right: rgt };
+  gl.emit_box(arm_l, 0.45, 0.0, 0.608, 0.07, _CHAIR_ARM, _CHAIR_ARM, _CHAIR_ARM, _CHAIR_ARM, _CHAIR_INK, 1);
+  gl.emit_box(arm_r, 0.45, 0.0, 0.608, 0.07, _CHAIR_ARM, _CHAIR_ARM, _CHAIR_ARM, _CHAIR_ARM, _CHAIR_INK, 1);
+  const back_fr: Frame3<World> = Frame3<World> { origin: org - fwd * 0.36, fwd: fwd, up: up_w, right: rgt };
+  gl.emit_box(back_fr, 0.09, 0.0, 0.968, 0.34, _CHAIR_ARM, _CHAIR_ARM, _CHAIR_ARM, _CHAIR_ARM, _CHAIR_INK, 1);
+}
+
+function _emit_tree_stand(): void {
+  const c: Point3<World> = Point3<World> { x: 17.10, y: 0.0, z: 24.90 };
+  gl.emit_frustum_band(
+    Point3<World> { x: c.x, y: 0.04, z: c.z }, Point3<World> { x: c.x, y: 0.17, z: c.z },
+    0.16, 0.18, 10, _STAND_GREEN, 1
+  );
+  gl.emit_cap(Point3<World> { x: c.x, y: 0.17, z: c.z }, Vec3<World> { x: 0.0, y: 1.0, z: 0.0 }, 0.18, 10, _STAND_GREEN);
+  gl.emit_tube(Point3<World> { x: c.x, y: 0.17, z: c.z }, Point3<World> { x: c.x, y: 0.26, z: c.z }, 0.08, 10, _STAND_RED, 1);
+  for (const i: i64 of range(0, 3)) {
+    const a: f64 = to_f64(i) * (2.0 * PI / 3.0);
+    const dx: f64 = sin(a);
+    const dz: f64 = cos(a);
+    gl.emit_tube(
+      Point3<World> { x: c.x + dx * 0.12, y: 0.10, z: c.z + dz * 0.12 },
+      Point3<World> { x: c.x + dx * 0.285, y: 0.032, z: c.z + dz * 0.285 },
+      0.026, 6, _STAND_RED, 1
+    );
+  }
+}
+
+function _emit_bookshelf(): void {
+  const five: i64 = 5;
+  emit_box_bounds(17.78, 18.06, 0.012, 1.80, 22.20, 23.60, _SHELF_WOOD, _SHELF_WOOD, _SHELF_WOOD, 1);
+  for (const row: i64 of range(0, 4)) {
+    const y0: f64 = 0.16 + to_f64(row) * 0.40;
+    const y1: f64 = y0 + 0.32;
+    gl.emit_quad(
+      Point3<World> { x: 17.772, y: y0, z: 22.26 }, Point3<World> { x: 17.772, y: y0, z: 23.54 },
+      Point3<World> { x: 17.772, y: y1, z: 23.54 }, Point3<World> { x: 17.772, y: y1, z: 22.26 },
+      Vec3<World> { x: -1.0, y: 0.0, z: 0.0 }, _SHELF_IN, _OPAQUE, 0
+    );
+    // 18 densely packed varied-height books per shelf in `v4`'s 8 muted colors
+    for (const b: i64 of range(0, 18)) {
+      const bz0: f64 = 22.27 + to_f64(b) * 0.070;
+      const hash: f64 = abs(sin(to_f64(row * five + b) * 3.7 + 1.1));
+      const bh: f64 = 0.20 + hash * 0.085;
+      const bcol: gl.Color3 = _book_col(row * five + b);
+      emit_box_bounds(17.735, 17.774, y0, y0 + bh, bz0, bz0 + 0.062, bcol, bcol, bcol, 0);
+    }
+  }
+}
+
+function _emit_ornament_box(): void {
+  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
+  emit_box_bounds(15.75, 16.25, 0.014, 0.20, 20.72, 21.08, _BOX_CARD, _BOX_CARD, _BOX_IN, 1);
+  for (const r: i64 of range(0, 3)) {
+    for (const c: i64 of range(0, 4)) {
+      const bx: f64 = 15.83 + to_f64(c) * 0.112;
+      const bz: f64 = 20.795 + to_f64(r) * 0.105;
+      gl.emit_sphere(Point3<World> { x: bx, y: 0.215, z: bz }, 0.045, 3, 6, _ornament_col(r * _FOUR + c), _OPAQUE, 0);
+    }
+  }
+  // 5-pointed gold star lying atop the ornaments (`v4/furniture/ornament_box.mjs:40`)
+  const sc: Point3<World> = Point3<World> { x: 16.00, y: 0.268, z: 20.90 };
+  for (const i: i64 of range(0, 10)) {
+    const a0: f64 = (to_f64(i) * PI) / 5.0 - PI * 0.5;
+    const a1: f64 = (to_f64(i + 1) * PI) / 5.0 - PI * 0.5;
+    const r0: f64 = (i - (i / 2) * 2) == 0 ? 0.088 : 0.036;
+    const r1: f64 = ((i + 1) - ((i + 1) / 2) * 2) == 0 ? 0.088 : 0.036;
+    const p0: Point3<World> = Point3<World> { x: sc.x + cos(a0) * r0, y: sc.y, z: sc.z + sin(a0) * r0 };
+    const p1: Point3<World> = Point3<World> { x: sc.x + cos(a1) * r1, y: sc.y, z: sc.z + sin(a1) * r1 };
+    gl.emit_tri(sc, p1, p0, up_w, _STAR_GOLD, _OPAQUE);
+    gl.emit_line(p0, p1, _STAR_INK);
+  }
+}
+
+function emit_living_room_furniture(): void {
+  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
+  // Rug (`[16.20, 22.40]`, 1.80 × 4.00 m)
+  gl.emit_quad(
+    Point3<World> { x: 15.30, y: 0.016, z: 20.40 }, Point3<World> { x: 17.10, y: 0.016, z: 20.40 },
+    Point3<World> { x: 17.10, y: 0.016, z: 24.40 }, Point3<World> { x: 15.30, y: 0.016, z: 24.40 },
+    up_w, _RUG_BORDER, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: 15.42, y: 0.020, z: 20.52 }, Point3<World> { x: 16.98, y: 0.020, z: 20.52 },
+    Point3<World> { x: 16.98, y: 0.020, z: 24.28 }, Point3<World> { x: 15.42, y: 0.020, z: 24.28 },
+    up_w, _RUG_FIELD, _OPAQUE, 0
+  );
+  // 24-gon oval Dog Bed (`[17.25, 20.60]`, low flat pad cleanly above rug `0.020`)
+  _emit_oval_pad(17.25, 20.60, 0.023, 0.475, 0.375, _BED_RIM);
+  _emit_oval_pad(17.25, 20.60, 0.027, 0.355, 0.255, _BED_CUSHION);
+  _emit_ornament_box();
+  _emit_tree_stand();
+  _emit_bookshelf();
+  _emit_armchair();
+  // Pedestal side table (`[12.53, 23.95]`)
+  emit_box_bounds(12.49, 12.57, 0.012, 0.54, 23.91, 23.99, _TABLE_LEG, _TABLE_LEG, _TABLE_LEG, 0);
+  emit_box_bounds(12.29, 12.77, 0.54, 0.58, 23.71, 24.19, _TABLE_TOP, _TABLE_TOP, _TABLE_TOP, 1);
+}

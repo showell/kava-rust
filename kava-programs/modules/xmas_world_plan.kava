@@ -1,0 +1,105 @@
+// Single source of truth for the `xmas_card/v4` architectural house plan, lot marks,
+// shared prop/actor physical dimensions, and pure prop/shoulder geometry helpers.
+// Zero `kava_mesh` dependency so both simulation modules and static/dynamic sets import it directly.
+
+import xmas_stage { World, fwd3, rgt3 };
+import xmas_props_types { TreeState };
+
+const ASPECT_16_9: f64 = 16.0 / 9.0;
+const GRAVITY: f64 = 9.8;
+
+// Lot, street, garage & ranch house plan (`world/plan.mjs`, `house/house.mjs`)
+const NORTH_LANE_Z: f64 = 2.0;
+const KERB_Z: f64 = 5.6;
+const GARAGE_X0: f64 = 2.6;
+const GARAGE_X1: f64 = 6.2;
+const DRIVEWAY_MID_X: f64 = 4.4;
+const HOUSE_X0: f64 = 6.2;
+const HOUSE_X1: f64 = 18.2;
+const HOUSE_FRONT_Z: f64 = 16.0;
+const HOUSE_BACK_Z: f64 = 26.0;
+const GARAGE_BACK_Z: f64 = 22.50;
+
+// Front door & hall/living-room openings (`house/front_door.mjs`, `slabs.mjs`)
+const DOOR_HINGE_X: f64 = 10.7;
+const DOOR_HINGE_Z: f64 = HOUSE_FRONT_Z + 0.04;
+const DOOR_WIDTH: f64 = 1.0;
+const DOOR_HEIGHT: f64 = 2.2;
+const DOOR_EAST_X: f64 = DOOR_HINGE_X + DOOR_WIDTH;
+const DOOR_STOP_RAD: f64 = 95.0 * (PI / 180.0);
+const HALL_WEST_X: f64 = 10.2;
+const HALL_ARCH_X: f64 = 12.2;
+const HALL_ARCH_Z: f64 = 17.6;
+
+// Front & north living-room windows
+const LR_WIN_X0: f64 = 14.4;
+const LR_WIN_X1: f64 = 16.0;
+const NORTH_WIN_X0: f64 = 16.2;
+const NORTH_WIN_X1: f64 = 17.8;
+const WIN_SILL_Y: f64 = 0.90;
+const WIN_TOP_Y: f64 = 2.30;
+const SHADE_BOTTOM_Y: f64 = 1.36;
+
+// Living-room room spots (`world/places.mjs`, `furniture/armchair.mjs`)
+const STAND_PT: Point3<World> = Point3<World> { x: 17.10, y: 0.26, z: 24.90 };
+const DOG_BED_PT: Point3<World> = Point3<World> { x: 17.25, y: 0.0, z: 20.60 };
+const ORNAMENT_BOX_PT: Point3<World> = Point3<World> { x: 16.00, y: 0.20, z: 20.90 };
+const CHAIR_BEFORE_PT: Point3<World> = Point3<World> { x: 13.492, y: 0.0, z: 24.241 };
+const CHAIR_SEAT_PT: Point3<World> = Point3<World> { x: 13.094, y: 0.44, z: 24.768 };
+const CHAIR_SEAT_Y: f64 = 0.44;
+
+// Shared pine tree & robot neutral physical dimensions
+const TREE_LEN: f64 = 2.40;
+const TREE_HALF: f64 = 1.20;
+const TREE_CG_FROM_BASE: f64 = 0.96;
+const TREE_GRIP: f64 = 0.15;
+const TREE_ON_TOP: f64 = 0.06825;
+
+const HUSBAND_HIP_Y: f64 = 1.092;
+const HUSBAND_SH_UP: f64 = 0.355;
+const HUSBAND_SH_SIDE: f64 = 0.246;
+const WIFE_HIP_Y: f64 = 0.65;
+const WIFE_SH_UP: f64 = 0.456;
+const WIFE_SH_SIDE: f64 = 0.216;
+
+// Single source of truth for rendered brass doorknobs AND Wife's hand IK targets
+// `face_sign = +1.0` for exterior face (faces east when swung open 95°), `-1.0` for interior face
+function door_knob_pos(angle: f64, face_sign: f64, offset: f64): Point3<World> {
+  return Point3<World> {
+    x: DOOR_HINGE_X + cos(angle) * (DOOR_WIDTH * 0.88) + sin(angle) * (face_sign * offset),
+    y: 0.96,
+    z: DOOR_HINGE_Z + sin(angle) * (DOOR_WIDTH * 0.88) - cos(angle) * (face_sign * offset),
+  };
+}
+
+function tree_axis(tr: TreeState): Vec3<World> {
+  const cp: f64 = cos(tr.pitch);
+  return Vec3<World> { x: sin(tr.heading) * cp, y: sin(tr.pitch), z: cos(tr.heading) * cp };
+}
+
+function _tree_point_at(tr: TreeState, station: f64): Point3<World> {
+  return tr.pos + tree_axis(tr) * (TREE_HALF - station);
+}
+
+function tree_butt_pt(tr: TreeState): Point3<World> {
+  return _tree_point_at(tr, 0.0);
+}
+
+function tree_tip_pt(tr: TreeState): Point3<World> {
+  return _tree_point_at(tr, TREE_LEN);
+}
+
+function right_shoulder_pos(
+  hips: Point3<World>,
+  heading: f64,
+  lean: f64,
+  hip_y: f64,
+  sh_up: f64,
+  sh_side: f64
+): Point3<World> {
+  const fwd: Vec3<World> = fwd3<World>(heading);
+  const rgt: Vec3<World> = rgt3<World>(heading);
+  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
+  const t_up: Vec3<World> = fwd * sin(lean) + up_w * cos(lean);
+  return Point3<World> { x: hips.x, y: hip_y, z: hips.z } + t_up * sh_up + rgt * sh_side;
+}

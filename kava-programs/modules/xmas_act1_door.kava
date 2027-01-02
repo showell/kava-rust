@@ -1,12 +1,10 @@
-// Pure fractal state machine for the Act 1 front door (`xmas_card/v4/house/door_opening.mjs`):
-// viscous drag + Coulomb hinge friction coasting after Wife's flick, then firm close.
+// Pure Act 1 front-door flick, coast & close state machine, sharing drag/friction constants
+// with Act 2 via `xmas_door_coast.kava`.
 
 import xmas_cues { StoryEvent, emit_ev, fired };
 import xmas_props_types { DoorState, DoorPhase };
+import xmas_door_coast { DOOR_DRAG, DOOR_HINGE_FRIC };
 import xmas_act1_marks as mk;
-
-const _DOOR_DRAG: f64 = 0.60;
-const _DOOR_HINGE_FRIC: f64 = 1.50;
 
 function initial_front_door(): DoorState {
   return DoorState {
@@ -31,7 +29,7 @@ function step_door(
   match (d.phase) {
     DoorPhase.Opening => {
       const next_a: f64 = min(mk.DOOR_OPEN_TARGET, d.angle + d.angular_vel * dt);
-      const next_v: f64 = max(0.0, d.angular_vel * exp(-_DOOR_DRAG * dt) - _DOOR_HINGE_FRIC * dt);
+      const next_v: f64 = max(0.0, d.angular_vel * exp(-DOOR_DRAG * dt) - DOOR_HINGE_FRIC * dt);
       if (d.angle < mk.DOOR_CLEAR_ANGLE and next_a >= mk.DOOR_CLEAR_ANGLE) {
         emit_ev(next_ev, StoryEvent.FrontDoorCleared);
       }

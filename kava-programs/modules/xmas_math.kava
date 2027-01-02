@@ -1,43 +1,48 @@
-// Shared scalar math, easing, and cyclic helpers for xmas_card physics & demos.
+// Shared scalar math & timing helpers used across all xmas_movie acts and demos.
 
 function clamp(v: f64, lo: f64, hi: f64): f64 {
-  return min(hi, max(lo, v));
+  return max(lo, min(hi, v));
 }
 
-function approach(cur: f64, target: f64, step: f64): f64 {
-  return cur + clamp(target - cur, -step, step);
+function lerp(a: f64, b: f64, t: f64): f64 {
+  return a + (b - a) * t;
 }
 
-function sign_f64(v: f64): f64 {
-  if (v > 0.0) {
-    return 1.0;
+function smooth(t: f64): f64 {
+  const u: f64 = clamp(t, 0.0, 1.0);
+  return u * u * (3.0 - 2.0 * u);
+}
+
+function ease01(u: f64, dur: f64): f64 {
+  return smooth(clamp(u / dur, 0.0, 1.0));
+}
+
+function ease_seg(u: f64, a: f64, b: f64): f64 {
+  return smooth(clamp((u - a) / (b - a), 0.0, 1.0));
+}
+
+function approach(cur: f64, target: f64, max_step: f64): f64 {
+  const d: f64 = target - cur;
+  if (abs(d) <= max_step) {
+    return target;
   }
-  if (v < 0.0) {
-    return -1.0;
-  }
-  return 0.0;
+  return cur + (d > 0.0 ? max_step : -max_step);
 }
 
 function wrap_angle(a: f64): f64 {
   return atan2(sin(a), cos(a));
 }
 
-function smooth(u: f64): f64 {
-  const c: f64 = clamp(u, 0.0, 1.0);
-  return c * c * (3.0 - 2.0 * c);
-}
-
-function lerp(a: f64, b: f64, k: f64): f64 {
-  return a + (b - a) * k;
+function approach_angle(cur: f64, target: f64, max_step: f64): f64 {
+  return wrap_angle(cur + clamp(wrap_angle(target - cur), -max_step, max_step));
 }
 
 function frac01(x: f64): f64 {
-  let c: f64 = x;
-  while (c < 0.0) {
-    c = c + 1.0;
-  }
-  while (c >= 1.0) {
-    c = c - 1.0;
-  }
-  return c;
+  const f: f64 = x - to_f64(truncate_to_i64(x));
+  return f < 0.0 ? f + 1.0 : f;
+}
+
+// Parabolic flight time from initial vertical speed `vy0` across vertical displacement `dy` under gravity `g`
+function flight_time(vy0: f64, dy: f64, g: f64): f64 {
+  return (vy0 + sqrt(max(0.0, vy0 * vy0 - 2.0 * g * dy))) / g;
 }

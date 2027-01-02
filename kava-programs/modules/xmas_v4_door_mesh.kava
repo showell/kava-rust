@@ -1,9 +1,10 @@
-// Dynamic 3D `K3D1` emitter for the swinging front door, wreath & doorknobs (`xmas_card/v4/house/front_door.mjs`).
+// Dynamic 3D `K3D1` emitter for the swinging front door, wreath & brass doorknobs
+// (`xmas_card/v4/house/front_door.mjs`, `slabs.mjs`), sharing `door_knob_pos` from `xmas_world_plan.kava`.
 
 import xmas_stage { World, Frame3 };
+import xmas_world_plan as plan;
 import kava_mesh as gl;
 import xmas_props_types { DoorState };
-import xmas_act1_marks as mk;
 
 const _OPAQUE: u8 = 255;
 const _DOOR_WOOD: gl.Color3 = gl.rgb(110, 53, 36);
@@ -17,19 +18,18 @@ function emit_front_door(d: DoorState): void {
   const a: f64 = d.angle;
   const leaf_dir: Vec3<World> = Vec3<World> { x: cos(a), y: 0.0, z: sin(a) };
   const leaf_out: Vec3<World> = Vec3<World> { x: sin(a), y: 0.0, z: -cos(a) };
-  const hinge: Point3<World> = Point3<World> { x: mk.DOOR_HINGE_X, y: 0.0, z: mk.HOUSE_FRONT_Z };
+  const hinge: Point3<World> = Point3<World> { x: plan.DOOR_HINGE_X, y: 0.0, z: plan.DOOR_HINGE_Z };
   const fr: Frame3<World> = Frame3<World> {
-    origin: hinge + leaf_dir * (mk.DOOR_WIDTH * 0.5),
+    origin: hinge + leaf_dir * (plan.DOOR_WIDTH * 0.5),
     fwd: leaf_dir,
     up: up_w,
     right: leaf_out,
   };
-  gl.emit_box(fr, mk.DOOR_WIDTH * 0.5, 0.0, mk.DOOR_HEIGHT - 0.005, 0.023, _DOOR_WOOD, _DOOR_WOOD, _DOOR_WOOD, _DOOR_WOOD, _DOOR_INK, 1);
+  gl.emit_box(fr, plan.DOOR_WIDTH * 0.5, 0.0, plan.DOOR_HEIGHT - 0.005, 0.023, _DOOR_WOOD, _DOOR_WOOD, _DOOR_WOOD, _DOOR_WOOD, _DOOR_INK, 1);
 
-  // Exterior & interior brass doorknobs (Wife grips interior knob in Act 2)
-  const knob_along: f64 = mk.DOOR_WIDTH * 0.38;
-  gl.emit_sphere(fr.at(knob_along, 0.96, 0.045), 0.028, 3, 6, _KNOB_BRASS, _OPAQUE, 0);
-  gl.emit_sphere(fr.at(knob_along, 0.96, -0.045), 0.028, 3, 6, _KNOB_BRASS, _OPAQUE, 0);
+  // Exterior (+1) & interior (-1) brass doorknobs
+  gl.emit_sphere(plan.door_knob_pos(a, 1.0, 0.045), 0.028, 3, 6, _KNOB_BRASS, _OPAQUE, 0);
+  gl.emit_sphere(plan.door_knob_pos(a, -1.0, 0.045), 0.028, 3, 6, _KNOB_BRASS, _OPAQUE, 0);
 
   // Wreath on exterior face
   if (a < 0.60) {

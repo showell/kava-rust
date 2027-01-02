@@ -1,9 +1,11 @@
 // Static outdoor yard, street, sidewalks, driveway, hedges, neighbour houses,
-// and 16 snowy background firs (`xmas_card/v4/outside/*.mjs`).
+// and dynamic-per-act Act 1 snowy background firs (`xmas_card/v4/outside/*.mjs`).
+// Firs are emitted separately so Act 2's indoor north window matches `v4` (`firs: false`).
 
+import xmas_math { frac01 };
 import xmas_stage { World };
+import xmas_world_plan as plan;
 import kava_mesh as gl;
-import xmas_act1_marks as mk;
 import xmas_arch_mesh { emit_box_bounds, emit_gable_roof };
 
 const _OPAQUE: u8 = 255;
@@ -22,31 +24,32 @@ const _FIR_GREEN: gl.Color3 = gl.rgb(95, 138, 106);
 const _FIR_SNOW: gl.Color3 = gl.rgb(238, 243, 246);
 const _NEIGH_WIN: gl.Color3 = gl.rgb(156, 195, 230);
 
-function _emit_neighbour(x0: f64, x1: f64, z0: f64, z1: f64, h: f64, wall_c: gl.Color3, side_c: gl.Color3): void {
+function _emit_neighbour(x0: f64, x1: f64, z0: f64, z1: f64, h: f64, wall_c: gl.Color3, side_c: gl.Color3, face_north: bool): void {
   emit_box_bounds(x0, x1, 0.0, h, z0, z1, wall_c, side_c, side_c, 1);
   emit_gable_roof(x0, x1, z0, z1, h, h + 2.60, 0.25, 0.25, 0.25, side_c);
+  const wz: f64 = if (face_north) { z1 + 0.015 } else { z0 - 0.015 };
+  const gz: f64 = if (face_north) { z1 + 0.025 } else { z0 - 0.025 };
+  const wn: Vec3<World> = Vec3<World> { x: 0.0, y: 0.0, z: face_north ? 1.0 : -1.0 };
   for (const i: i64 of range(0, 3)) {
     const wx0: f64 = x0 + 1.20 + to_f64(i) * 3.40;
     const wx1: f64 = wx0 + 1.40;
     if (wx1 < x1 - 0.5) {
       gl.emit_quad(
-        Point3<World> { x: wx0 - 0.08, y: 0.92, z: z0 - 0.015 }, Point3<World> { x: wx1 + 0.08, y: 0.92, z: z0 - 0.015 },
-        Point3<World> { x: wx1 + 0.08, y: 2.38, z: z0 - 0.015 }, Point3<World> { x: wx0 - 0.08, y: 2.38, z: z0 - 0.015 },
-        Vec3<World> { x: 0.0, y: 0.0, z: -1.0 }, _TRIM, _OPAQUE, 0
+        Point3<World> { x: wx0 - 0.08, y: 0.92, z: wz }, Point3<World> { x: wx1 + 0.08, y: 0.92, z: wz },
+        Point3<World> { x: wx1 + 0.08, y: 2.38, z: wz }, Point3<World> { x: wx0 - 0.08, y: 2.38, z: wz },
+        wn, _TRIM, _OPAQUE, 0
       );
       gl.emit_quad(
-        Point3<World> { x: wx0, y: 1.00, z: z0 - 0.025 }, Point3<World> { x: wx1, y: 1.00, z: z0 - 0.025 },
-        Point3<World> { x: wx1, y: 2.30, z: z0 - 0.025 }, Point3<World> { x: wx0, y: 2.30, z: z0 - 0.025 },
-        Vec3<World> { x: 0.0, y: 0.0, z: -1.0 }, _NEIGH_WIN, _OPAQUE, 0
+        Point3<World> { x: wx0, y: 1.00, z: gz }, Point3<World> { x: wx1, y: 1.00, z: gz },
+        Point3<World> { x: wx1, y: 2.30, z: gz }, Point3<World> { x: wx0, y: 2.30, z: gz },
+        wn, _NEIGH_WIN, _OPAQUE, 0
       );
     }
   }
 }
 
 function _v4_rand(seed: f64, idx: i64): f64 {
-  const s: f64 = sin(seed * 127.1 + to_f64(idx) * 311.7) * 43758.5453;
-  const f: f64 = s - to_f64(truncate_to_i64(s));
-  return f < 0.0 ? f + 1.0 : f;
+  return frac01(sin(seed * 127.1 + to_f64(idx) * 311.7) * 43758.5453);
 }
 
 function emit_act1_yard(): void {
@@ -65,7 +68,7 @@ function emit_act1_yard(): void {
   );
   gl.emit_quad(
     Point3<World> { x: -80.0, y: 0.006, z: 4.0 }, Point3<World> { x: 100.0, y: 0.006, z: 4.0 },
-    Point3<World> { x: 100.0, y: 0.006, z: mk.KERB_Z }, Point3<World> { x: -80.0, y: 0.006, z: mk.KERB_Z },
+    Point3<World> { x: 100.0, y: 0.006, z: plan.KERB_Z }, Point3<World> { x: -80.0, y: 0.006, z: plan.KERB_Z },
     up_w, _SIDEWALK, _OPAQUE, 0
   );
   gl.emit_quad(
@@ -74,27 +77,32 @@ function emit_act1_yard(): void {
     up_w, _SIDEWALK, _OPAQUE, 0
   );
   gl.emit_quad(
-    Point3<World> { x: mk.GARAGE_X0, y: 0.008, z: mk.KERB_Z }, Point3<World> { x: mk.GARAGE_X1, y: 0.008, z: mk.KERB_Z },
-    Point3<World> { x: mk.GARAGE_X1, y: 0.008, z: mk.HOUSE_FRONT_Z }, Point3<World> { x: mk.GARAGE_X0, y: 0.008, z: mk.HOUSE_FRONT_Z },
+    Point3<World> { x: plan.GARAGE_X0, y: 0.008, z: plan.KERB_Z }, Point3<World> { x: plan.GARAGE_X1, y: 0.008, z: plan.KERB_Z },
+    Point3<World> { x: plan.GARAGE_X1, y: 0.008, z: plan.HOUSE_FRONT_Z }, Point3<World> { x: plan.GARAGE_X0, y: 0.008, z: plan.HOUSE_FRONT_Z },
     up_w, _DRIVEWAY, _OPAQUE, 0
   );
   gl.emit_quad(
-    Point3<World> { x: mk.DOOR_HINGE_X, y: 0.008, z: mk.KERB_Z }, Point3<World> { x: mk.DOOR_EAST_X, y: 0.008, z: mk.KERB_Z },
-    Point3<World> { x: mk.DOOR_EAST_X, y: 0.008, z: mk.HOUSE_FRONT_Z }, Point3<World> { x: mk.DOOR_HINGE_X, y: 0.008, z: mk.HOUSE_FRONT_Z },
+    Point3<World> { x: plan.DOOR_HINGE_X, y: 0.008, z: plan.KERB_Z }, Point3<World> { x: plan.DOOR_EAST_X, y: 0.008, z: plan.KERB_Z },
+    Point3<World> { x: plan.DOOR_EAST_X, y: 0.008, z: plan.HOUSE_FRONT_Z }, Point3<World> { x: plan.DOOR_HINGE_X, y: 0.008, z: plan.HOUSE_FRONT_Z },
     up_w, _WALKWAY, _OPAQUE, 0
   );
   gl.emit_quad(
-    Point3<World> { x: 10.55, y: 0.011, z: mk.HOUSE_FRONT_Z - 0.30 }, Point3<World> { x: 11.85, y: 0.011, z: mk.HOUSE_FRONT_Z - 0.30 },
-    Point3<World> { x: 11.85, y: 0.011, z: mk.HOUSE_FRONT_Z }, Point3<World> { x: 10.55, y: 0.011, z: mk.HOUSE_FRONT_Z },
+    Point3<World> { x: 10.55, y: 0.011, z: plan.HOUSE_FRONT_Z - 0.36 }, Point3<World> { x: 11.85, y: 0.011, z: plan.HOUSE_FRONT_Z - 0.36 },
+    Point3<World> { x: 11.85, y: 0.011, z: plan.HOUSE_FRONT_Z - 0.06 }, Point3<World> { x: 10.55, y: 0.011, z: plan.HOUSE_FRONT_Z - 0.06 },
     up_w, _STEP_PAD, _OPAQUE, 0
   );
 
-  // Property-line hedges, neighbour houses, and 16 snowy background firs
-  emit_box_bounds(0.10, 1.00, 0.0, 1.30, mk.KERB_Z, 24.00, _HEDGE_GREEN, _HEDGE_SIDE, _HEDGE_TOP, 1);
-  emit_box_bounds(20.80, 21.70, 0.0, 1.30, mk.KERB_Z, 24.00, _HEDGE_GREEN, _HEDGE_SIDE, _HEDGE_TOP, 1);
-  _emit_neighbour(-14.9, -2.4, 16.0, 26.0, 4.2, gl.rgb(201, 211, 220), gl.rgb(171, 179, 187));
-  _emit_neighbour(24.2, 36.7, 16.0, 26.0, 4.2, gl.rgb(217, 194, 176), gl.rgb(184, 165, 150));
+  // Property-line hedges + flanking & across-the-street neighbour houses (`v4/outside/neighbours.mjs`)
+  emit_box_bounds(0.10, 1.00, 0.0, 1.30, plan.KERB_Z, 24.00, _HEDGE_GREEN, _HEDGE_SIDE, _HEDGE_TOP, 1);
+  emit_box_bounds(20.80, 21.70, 0.0, 1.30, plan.KERB_Z, 24.00, _HEDGE_GREEN, _HEDGE_SIDE, _HEDGE_TOP, 1);
+  _emit_neighbour(-14.9, -2.4, 16.0, 26.0, 4.2, gl.rgb(201, 211, 220), gl.rgb(171, 179, 187), false);
+  _emit_neighbour(24.2, 36.7, 16.0, 26.0, 4.2, gl.rgb(217, 194, 176), gl.rgb(184, 165, 150), false);
+  _emit_neighbour(-10.6, 2.4, -26.0, -16.0, 4.2, gl.rgb(214, 194, 176), gl.rgb(184, 165, 150), true);
+  _emit_neighbour(16.4, 29.4, -26.0, -16.0, 4.2, gl.rgb(184, 196, 207), gl.rgb(156, 168, 179), true);
+}
 
+// 16 snowy background firs (Act 1 outdoors only; suppressed indoors in Act 2 matching `v4`)
+function emit_act1_firs(): void {
   for (const i: i64 of range(0, 16)) {
     const fx: f64 = -17.8 + 4.6 * to_f64(i) + 2.0 * _v4_rand(71.0, i);
     const fz: f64 = 36.0 + 3.0 * _v4_rand(72.0, i);

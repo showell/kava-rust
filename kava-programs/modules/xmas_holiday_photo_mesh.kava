@@ -1,0 +1,223 @@
+// Faithful 3D wall painting of the family beach vacation photo (`xmas_card/v4/furniture/photo.mjs`,
+// `photo_art.mjs`): 1.297 × 1.092 m landscape frame on the west living-room wall (`x = 12.2825`,
+// `z = 21.80`, `y = 1.90`), depicting sun, cloud, turquoise sea, surf foam, beach, two curving
+// 7-frond palm trees with coconuts, Husband waving, Wife with striped-umbrella tropical cocktail,
+// and side-on Dog with pink tongue (no cat!).
+
+import xmas_stage { World };
+import kava_mesh as gl;
+import xmas_arch_mesh { emit_box_bounds };
+
+const _OPAQUE: u8 = 255;
+const _N_EAST: Vec3<World> = Vec3<World> { x: 1.0, y: 0.0, z: 0.0 };
+
+// Art coordinate space: `u ∈ [0, _W]`, `v ∈ [0, 100]` mapped onto inner canvas `1.237 × 1.032 m`
+const _W: f64 = 119.84;
+const _Z0: f64 = 21.182;
+const _Y0: f64 = 1.384;
+const _UNIT: f64 = 0.01032;
+const _BASE_X: f64 = 12.284;
+
+const _FRAME_WOOD: gl.Color3 = gl.rgb(74, 47, 28);
+const _SKY: gl.Color3 = gl.rgb(108, 198, 255);
+const _HAZE: gl.Color3 = gl.rgb(191, 238, 255);
+const _SUN: gl.Color3 = gl.rgb(255, 225, 77);
+const _WHITE: gl.Color3 = gl.rgb(255, 255, 255);
+const _SEA: gl.Color3 = gl.rgb(18, 194, 208);
+const _FOAM: gl.Color3 = gl.rgb(181, 242, 240);
+const _WET_SAND: gl.Color3 = gl.rgb(236, 203, 133);
+const _DRY_SAND: gl.Color3 = gl.rgb(255, 226, 160);
+const _PALM_TRUNK: gl.Color3 = gl.rgb(154, 100, 50);
+const _FROND_DARK: gl.Color3 = gl.rgb(39, 176, 74);
+const _FROND_LIGHT: gl.Color3 = gl.rgb(95, 211, 106);
+const _COCONUT: gl.Color3 = gl.rgb(90, 58, 26);
+
+const _H_PAINT: gl.Color3 = gl.rgb(159, 179, 200);
+const _H_TRIM: gl.Color3 = gl.rgb(79, 99, 120);
+const _W_PAINT: gl.Color3 = gl.rgb(169, 216, 200);
+const _W_TRIM: gl.Color3 = gl.rgb(74, 122, 106);
+const _CREAM: gl.Color3 = gl.rgb(255, 250, 240);
+const _LED: gl.Color3 = gl.rgb(95, 201, 106);
+const _BULB: gl.Color3 = gl.rgb(242, 194, 48);
+const _INK: gl.Color3 = gl.rgb(43, 43, 43);
+const _GLASS_COL: gl.Color3 = gl.rgb(234, 248, 255);
+const _CORAL: gl.Color3 = gl.rgb(255, 111, 97);
+const _ORANGE: gl.Color3 = gl.rgb(255, 179, 71);
+const _PINK_STRAW: gl.Color3 = gl.rgb(232, 63, 111);
+const _CYAN_UMB: gl.Color3 = gl.rgb(47, 181, 224);
+const _DOG_FUR: gl.Color3 = gl.rgb(199, 154, 91);
+const _DOG_FAR: gl.Color3 = gl.rgb(164, 121, 64);
+const _DOG_CHEST: gl.Color3 = gl.rgb(226, 194, 140);
+const _DOG_EAR: gl.Color3 = gl.rgb(125, 85, 40);
+const _TONGUE: gl.Color3 = gl.rgb(232, 112, 122);
+
+function _pt(u: f64, v: f64, layer: f64): Point3<World> {
+  return Point3<World> { x: _BASE_X + layer * 0.0025, y: _Y0 + v * _UNIT, z: _Z0 + u * _UNIT };
+}
+
+function _rect(u0: f64, v0: f64, u1: f64, v1: f64, layer: f64, col: gl.Color3): void {
+  gl.emit_quad(_pt(u0, v0, layer), _pt(u1, v0, layer), _pt(u1, v1, layer), _pt(u0, v1, layer), _N_EAST, col, _OPAQUE, 0);
+}
+
+function _oval(cu: f64, cv: f64, ru: f64, rv: f64, layer: f64, col: gl.Color3): void {
+  const c: Point3<World> = _pt(cu, cv, layer);
+  const segs: i64 = 12;
+  for (const i: i64 of range(0, segs)) {
+    const a0: f64 = (2.0 * PI * to_f64(i)) / to_f64(segs);
+    const a1: f64 = (2.0 * PI * to_f64(i + 1)) / to_f64(segs);
+    gl.emit_tri(c, _pt(cu + cos(a0) * ru, cv + sin(a0) * rv, layer), _pt(cu + cos(a1) * ru, cv + sin(a1) * rv, layer), _N_EAST, col, _OPAQUE);
+  }
+}
+
+function _seg(u0: f64, v0: f64, u1: f64, v1: f64, half_w: f64, layer: f64, col: gl.Color3): void {
+  const du: f64 = u1 - u0;
+  const dv: f64 = v1 - v0;
+  const n: f64 = max(0.001, hypot(du, dv));
+  const pu: f64 = (-dv / n) * half_w;
+  const pv: f64 = (du / n) * half_w;
+  gl.emit_quad(
+    _pt(u0 - pu, v0 - pv, layer), _pt(u1 - pu, v1 - pv, layer),
+    _pt(u1 + pu, v1 + pv, layer), _pt(u0 + pu, v0 + pv, layer),
+    _N_EAST, col, _OPAQUE, 0
+  );
+}
+
+function _emit_palm(root_u: f64, root_v: f64, tall: f64, lean: f64): void {
+  for (const i: i64 of range(0, 6)) {
+    const k0: f64 = to_f64(i) / 6.0;
+    const k1: f64 = to_f64(i + 1) / 6.0;
+    const u0: f64 = root_u + lean * k0 * k0;
+    const v0: f64 = root_v + tall * k0;
+    const u1: f64 = root_u + lean * k1 * k1;
+    const v1: f64 = root_v + tall * k1;
+    _seg(u0, v0, u1, v1, 1.4 - 0.12 * to_f64(i), 2.0, _PALM_TRUNK);
+  }
+  const top_u: f64 = root_u + lean;
+  const top_v: f64 = root_v + tall;
+  for (const j: i64 of range(0, 7)) {
+    const ang: f64 = 0.15 + to_f64(j) * 0.475;
+    const flen: f64 = 13.0 + 3.0 * abs(cos(ang));
+    const tu: f64 = top_u + cos(ang) * flen;
+    const tv: f64 = top_v + sin(ang) * flen - 0.18 * flen;
+    const mu: f64 = top_u + cos(ang) * (flen * 0.55);
+    const mv: f64 = top_v + sin(ang) * (flen * 0.55) + 2.2;
+    const fcol: gl.Color3 = (j - (j / 2) * 2) == 0 ? _FROND_DARK : _FROND_LIGHT;
+    const fl: f64 = 3.0 + to_f64(j) * 0.04;
+    gl.emit_tri(_pt(top_u, top_v, fl), _pt(mu, mv + 2.0, fl), _pt(tu, tv, fl), _N_EAST, fcol, _OPAQUE);
+    gl.emit_tri(_pt(top_u, top_v, fl), _pt(tu, tv, fl), _pt(mu, mv - 2.0, fl), _N_EAST, fcol, _OPAQUE);
+  }
+  _oval(top_u - 1.4, top_v - 1.5, 1.5, 1.5, 3.5, _COCONUT);
+  _oval(top_u + 1.2, top_v - 1.9, 1.5, 1.5, 3.5, _COCONUT);
+}
+
+function _emit_husband_fig(): void {
+  const cx: f64 = _W * 0.30;
+  const y0: f64 = 7.0;
+  // Legs & boots
+  _rect(cx - 5.2, y0, cx - 2.2, y0 + 20.0, 4.0, _H_PAINT);
+  _rect(cx + 2.2, y0, cx + 5.2, y0 + 20.0, 4.0, _H_PAINT);
+  _rect(cx - 6.0, y0, cx - 1.8, y0 + 2.6, 4.5, _H_TRIM);
+  _rect(cx + 1.8, y0, cx + 6.0, y0 + 2.6, 4.5, _H_TRIM);
+  // Torso, belt, chest panel, green LED
+  _rect(cx - 7.8, y0 + 20.0, cx + 7.8, y0 + 39.0, 4.0, _H_PAINT);
+  _rect(cx - 8.0, y0 + 20.0, cx + 8.0, y0 + 23.0, 4.5, _H_TRIM);
+  _rect(cx - 4.4, y0 + 26.5, cx + 4.4, y0 + 35.0, 4.5, _CREAM);
+  _oval(cx, y0 + 29.8, 1.2, 1.2, 5.0, _LED);
+  // Right arm down, left arm raised waving!
+  _seg(cx + 8.0, y0 + 36.0, cx + 11.5, y0 + 22.0, 1.5, 4.0, _H_PAINT);
+  _seg(cx - 8.0, y0 + 36.0, cx - 14.0, y0 + 46.0, 1.5, 4.0, _H_PAINT);
+  _seg(cx - 14.0, y0 + 46.0, cx - 16.5, y0 + 56.0, 1.4, 4.0, _H_PAINT);
+  _oval(cx - 16.5, y0 + 56.5, 1.9, 1.9, 4.5, _H_TRIM);
+  // Neck, spherical head, eyes, grin, antenna
+  _rect(cx - 1.8, y0 + 39.0, cx + 1.8, y0 + 42.0, 4.0, _H_TRIM);
+  _oval(cx, y0 + 47.0, 6.0, 5.5, 4.5, _H_PAINT);
+  _oval(cx - 2.6, y0 + 48.0, 1.9, 1.9, 5.0, _WHITE);
+  _oval(cx + 2.6, y0 + 48.0, 1.9, 1.9, 5.0, _WHITE);
+  _oval(cx - 2.6, y0 + 48.0, 0.9, 0.9, 5.5, _INK);
+  _oval(cx + 2.6, y0 + 48.0, 0.9, 0.9, 5.5, _INK);
+  _seg(cx - 2.4, y0 + 44.3, cx + 2.4, y0 + 44.3, 0.45, 5.5, _INK);
+  _seg(cx, y0 + 52.5, cx, y0 + 58.0, 0.5, 4.5, _H_TRIM);
+  _oval(cx, y0 + 58.6, 1.5, 1.5, 5.0, _BULB);
+}
+
+function _emit_wife_fig(): void {
+  const cx: f64 = _W * 0.52;
+  const y0: f64 = 7.0;
+  // Legs & boots
+  _rect(cx - 4.4, y0, cx - 1.8, y0 + 16.5, 4.0, _W_PAINT);
+  _rect(cx + 1.8, y0, cx + 4.4, y0 + 16.5, 4.0, _W_PAINT);
+  _rect(cx - 5.0, y0, cx - 1.4, y0 + 2.4, 4.5, _W_TRIM);
+  _rect(cx + 1.4, y0, cx + 5.0, y0 + 2.4, 4.5, _W_TRIM);
+  // Torso, white apron, green LED
+  _rect(cx - 6.8, y0 + 16.5, cx + 6.8, y0 + 35.0, 4.0, _W_PAINT);
+  _rect(cx - 4.6, y0 + 18.0, cx + 4.6, y0 + 31.5, 4.5, _CREAM);
+  _oval(cx, y0 + 22.0, 1.1, 1.1, 5.0, _LED);
+  // Left arm down, right arm raised holding tropical cocktail
+  _seg(cx - 7.0, y0 + 32.0, cx - 10.2, y0 + 19.0, 1.4, 4.0, _W_PAINT);
+  _seg(cx + 7.0, y0 + 32.0, cx + 12.5, y0 + 36.0, 1.4, 4.0, _W_PAINT);
+  _oval(cx + 13.0, y0 + 36.4, 1.7, 1.7, 4.5, _W_TRIM);
+  // Round head, glasses, eyes, smile, antenna
+  _rect(cx - 1.6, y0 + 35.0, cx + 1.6, y0 + 37.5, 4.0, _W_TRIM);
+  _oval(cx, y0 + 43.0, 6.2, 5.6, 4.5, _W_PAINT);
+  _oval(cx - 2.6, y0 + 43.8, 2.3, 2.3, 5.0, _INK);
+  _oval(cx + 2.6, y0 + 43.8, 2.3, 2.3, 5.0, _INK);
+  _oval(cx - 2.6, y0 + 43.8, 1.8, 1.8, 5.3, _WHITE);
+  _oval(cx + 2.6, y0 + 43.8, 1.8, 1.8, 5.3, _WHITE);
+  _oval(cx - 2.6, y0 + 43.8, 0.85, 0.85, 5.6, _INK);
+  _oval(cx + 2.6, y0 + 43.8, 0.85, 0.85, 5.6, _INK);
+  _seg(cx, y0 + 48.6, cx, y0 + 53.5, 0.5, 4.5, _W_TRIM);
+  _oval(cx, y0 + 54.0, 1.4, 1.4, 5.0, _BULB);
+  // Tropical cocktail glass + coral/orange layers + citrus slice + pink straw + striped umbrella
+  const gx: f64 = cx + 14.2;
+  const gy: f64 = y0 + 36.5;
+  _rect(gx - 2.4, gy, gx + 2.4, gy + 7.2, 5.0, _GLASS_COL);
+  _rect(gx - 2.0, gy + 0.5, gx + 2.0, gy + 3.6, 5.4, _CORAL);
+  _rect(gx - 2.0, gy + 3.6, gx + 2.0, gy + 6.4, 5.4, _ORANGE);
+  _oval(gx + 2.4, gy + 7.0, 1.8, 1.8, 5.6, _SUN);
+  _seg(gx - 0.6, gy + 6.4, gx - 2.8, gy + 11.2, 0.4, 5.6, _PINK_STRAW);
+  _seg(gx + 0.6, gy + 6.4, gx + 3.4, gy + 12.2, 0.4, 5.6, _PALM_TRUNK);
+  gl.emit_tri(_pt(gx + 3.4, gy + 12.8, 5.8), _pt(gx - 1.2, gy + 10.6, 5.8), _pt(gx + 2.2, gy + 10.6, 5.8), _N_EAST, _PINK_STRAW, _OPAQUE);
+  gl.emit_tri(_pt(gx + 3.4, gy + 12.8, 5.8), _pt(gx + 2.2, gy + 10.6, 5.8), _pt(gx + 5.2, gy + 10.6, 5.8), _N_EAST, _SUN, _OPAQUE);
+  gl.emit_tri(_pt(gx + 3.4, gy + 12.8, 5.8), _pt(gx + 5.2, gy + 10.6, 5.8), _pt(gx + 8.0, gy + 10.6, 5.8), _N_EAST, _CYAN_UMB, _OPAQUE);
+}
+
+function _emit_dog_fig(): void {
+  const cx: f64 = _W * 0.80;
+  const y0: f64 = 5.0;
+  // Far legs, body, pale chest, near legs, wagging tail up
+  _seg(cx + 5.0, y0 + 11.0, cx + 6.5, y0 + 1.0, 1.4, 3.8, _DOG_FAR);
+  _seg(cx - 5.0, y0 + 11.0, cx - 3.5, y0 + 1.0, 1.4, 3.8, _DOG_FAR);
+  _oval(cx, y0 + 12.5, 9.5, 5.2, 4.2, _DOG_FUR);
+  _oval(cx - 7.0, y0 + 12.2, 3.6, 4.0, 4.5, _DOG_CHEST);
+  _seg(cx + 3.5, y0 + 10.5, cx + 4.0, y0 + 0.5, 1.5, 4.6, _DOG_FUR);
+  _seg(cx - 6.0, y0 + 10.5, cx - 6.5, y0 + 0.5, 1.5, 4.6, _DOG_FUR);
+  _seg(cx + 8.5, y0 + 14.5, cx + 13.5, y0 + 22.0, 1.3, 4.4, _DOG_FUR);
+  // Head facing left toward family + muzzle + nose + ear + happy pink tongue
+  _oval(cx - 9.2, y0 + 19.5, 4.6, 4.4, 4.8, _DOG_FUR);
+  _oval(cx - 13.5, y0 + 18.2, 2.8, 2.0, 5.0, _DOG_FUR);
+  _oval(cx - 15.8, y0 + 19.0, 1.1, 1.1, 5.4, _INK);
+  _oval(cx - 10.8, y0 + 20.6, 0.9, 0.9, 5.4, _INK);
+  _oval(cx - 7.2, y0 + 17.5, 2.2, 3.4, 5.2, _DOG_EAR);
+  _oval(cx - 13.6, y0 + 15.4, 1.3, 2.0, 5.3, _TONGUE);
+}
+
+function emit_holiday_photo(): void {
+  // 1.297 × 1.092 m landscape wooden frame (`v4/furniture/photo.mjs`)
+  emit_box_bounds(12.256, _BASE_X, 1.354, 2.446, 21.152, 22.448, _FRAME_WOOD, _FRAME_WOOD, _FRAME_WOOD, 1);
+  // Layered beach backdrop
+  _rect(0.0, 0.0, _W, 100.0, 0.5, _SKY);
+  _rect(0.0, 46.0, _W, 62.0, 1.0, _HAZE);
+  _oval(_W * 0.66, 84.0, 8.0, 8.0, 1.5, _SUN);
+  _oval(_W * 0.30, 86.0, 9.0, 3.5, 1.5, _WHITE);
+  _oval(_W * 0.36, 88.0, 6.0, 3.5, 1.5, _WHITE);
+  _rect(0.0, 34.0, _W, 47.0, 1.2, _SEA);
+  _rect(0.0, 33.0, _W, 35.5, 1.6, _FOAM);
+  _rect(0.0, 29.0, _W, 33.0, 1.4, _WET_SAND);
+  _rect(0.0, 0.0, _W, 29.0, 1.4, _DRY_SAND);
+  // Two curving palm trees + Husband, Wife & Dog (no cat!)
+  _emit_palm(6.0, 14.0, 70.0, 9.0);
+  _emit_palm(_W - 7.0, 22.0, 56.0, -8.0);
+  _emit_husband_fig();
+  _emit_wife_fig();
+  _emit_dog_fig();
+}

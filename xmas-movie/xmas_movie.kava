@@ -11,6 +11,9 @@ import xmas_world_types { WorldState };
 import xmas_props_types { TruckState, TruckPhase, DoorState, TreeState, BagState, BowState, BowPhase };
 import xmas_actors_types { HusbandState, WifeState, DogState, CatState };
 import xmas_crew_types { CameraState, EditorState, ActId };
+import xmas_world_plan as plan;
+import xmas_tripod { camera_focal, camera_target };
+import xmas_editor_core { fade_alpha_u8 };
 import xmas_act1_marks as mk1;
 import xmas_act1_truck as truck_sim;
 import xmas_act1_door as door_sim;
@@ -23,19 +26,24 @@ import xmas_act1_camera as cam_sim;
 import xmas_act1_editor as ed_sim;
 import xmas_act2_door as door2_sim;
 import xmas_act2_tree as tree2_sim;
+import xmas_act2_bag_bow as bag2_sim;
 import xmas_act2_husband as husband2_sim;
 import xmas_act2_wife as wife2_sim;
 import xmas_act2_dog as dog2_sim;
 import xmas_act2_cat as cat2_sim;
 import xmas_act2_camera as cam2_sim;
 import xmas_act2_editor as ed2_sim;
-import xmas_yard_set { emit_act1_yard };
-import xmas_house_set { emit_house_and_garage };
-import xmas_living_room_set { emit_living_room_interior };
+import xmas_yard_set { emit_act1_yard, emit_act1_firs };
+import xmas_house_set { emit_house_and_garage, emit_eaves_light_halos };
+import xmas_living_room_set { emit_living_room_shell };
+import xmas_living_room_furniture { emit_living_room_furniture };
+import xmas_holiday_photo_mesh { emit_holiday_photo };
+import xmas_snow_mesh { emit_act1_snow, emit_act2_snow };
 import xmas_v4_truck_mesh { emit_moving_truck };
 import xmas_v4_door_mesh { emit_front_door };
-import xmas_v4_tree_mesh { emit_tree_world, emit_bag_world, emit_bow_world };
-import xmas_humans_mesh { emit_husband_world, emit_wife_world };
+import xmas_v4_tree_mesh { emit_tree_world };
+import xmas_act2_bag_bow_mesh { emit_bag_world, emit_bow_world };
+import xmas_humans_pose { emit_husband_world, emit_wife_world };
 import xmas_dog_mesh { emit_dog_v4 };
 import xmas_cat_mesh { emit_cat_v4 };
 
@@ -72,7 +80,7 @@ function _initial_world(): WorldState {
 function _initial_act2_world(frame: i64, time: f64): WorldState {
   const parked_truck: TruckState = TruckState {
     phase: TruckPhase.Parked,
-    pos: Point3<World> { x: mk1.DRIVEWAY_MID_X, y: 0.0, z: mk1.TRUCK_PARK_Z },
+    pos: Point3<World> { x: plan.DRIVEWAY_MID_X, y: 0.0, z: mk1.TRUCK_PARK_Z },
     heading: 0.0,
     speed: 0.0,
     wheel_spin: 0.0,
@@ -85,8 +93,8 @@ function _initial_act2_world(frame: i64, time: f64): WorldState {
     time: time,
     truck: parked_truck,
     tree: tree0,
-    bag: tree2_sim.initial_bag_act2(),
-    bow: tree2_sim.initial_bow_act2(tree0),
+    bag: bag2_sim.initial_bag_act2(),
+    bow: bag2_sim.initial_bow_act2(tree0),
     door: door2_sim.initial_door_act2(),
     husband: husband2_sim.initial_husband_act2(),
     wife: wife2_sim.initial_wife_act2(),
@@ -148,8 +156,8 @@ function _step_act2(w: WorldState, dt: f64): WorldState {
   const next_wife: WifeState = wife2_sim.step_wife_act2(w.wife, w.door, dt, _PREV_EV, _NEXT_EV);
   const next_door: DoorState = door2_sim.step_door_act2(w.door, next_wife, dt, _NEXT_EV);
   const next_tree: TreeState = tree2_sim.step_tree_act2(w.tree, next_husband, dt, _PREV_EV, _NEXT_EV);
-  const next_bag: BagState = tree2_sim.step_bag_act2(w.bag, next_tree);
-  const next_bow: BowState = tree2_sim.step_bow_act2(w.bow, next_tree, next_husband, dt);
+  const next_bag: BagState = bag2_sim.step_bag_act2(w.bag, next_tree);
+  const next_bow: BowState = bag2_sim.step_bow_act2(w.bow, next_tree, next_husband, dt);
   const next_dog: DogState = dog2_sim.step_dog_act2(w.dog, next_husband, next_tree, dt, _PREV_EV);
   const next_cat: CatState = cat2_sim.step_cat_act2(w.cat, next_husband, dt, _PREV_EV, _NEXT_EV);
   const next_cam: CameraState = cam2_sim.step_camera_act2(
@@ -190,8 +198,11 @@ function _step_world(w: WorldState, dt: f64): WorldState {
 function _emit_dynamic_frame(w: WorldState): void {
   gl.emit_bg(_SKY_WINTER);
   gl.emit_viewport(0.0, 0.0, 1.0, 1.0);
-  gl.emit_camera(w.cam.pos, cam_sim.camera_target(w.cam), cam_sim.camera_focal(w.cam), 200.0, 200.0);
+  gl.emit_camera(w.cam.pos, camera_target(w.cam), camera_focal(w.cam), 200.0, 200.0);
 
+  if (w.editor.act == ActId.Act1TruckArrival) {
+    emit_act1_firs();
+  }
   emit_moving_truck(w.truck);
   emit_front_door(w.door);
   emit_tree_world(w.tree);
@@ -202,7 +213,14 @@ function _emit_dynamic_frame(w: WorldState): void {
   emit_dog_v4(w.dog, w.time);
   emit_cat_v4(w.cat, w.time);
 
-  const fade_a: u8 = ed_sim.fade_alpha_u8(w.editor);
+  if (w.editor.act == ActId.Act1TruckArrival) {
+    emit_eaves_light_halos();
+    emit_act1_snow(w.time);
+  } else {
+    emit_act2_snow(w.time);
+  }
+
+  const fade_a: u8 = fade_alpha_u8(w.editor);
   if (fade_a != _ZERO_U8) {
     gl.emit_fade(_BLACK, fade_a);
   }
@@ -229,11 +247,13 @@ export function step(dt: f64): void {
   _emit_dynamic_frame(next);
 }
 
-// Boot: emit K3D1 stream header + retained static yard/house/living-room set + Frame 0.
+// Boot: emit K3D1 stream header + retained static yard/house/living-room/furniture/photo set + Frame 0.
 gl.emit_header();
 gl.emit_static_begin();
 emit_act1_yard();
 emit_house_and_garage();
-emit_living_room_interior();
+emit_living_room_shell();
+emit_living_room_furniture();
+emit_holiday_photo();
 gl.emit_static_end();
 _emit_dynamic_frame(_HISTORY[0]);

@@ -1,11 +1,15 @@
-// Static exterior ranch house, attached garage, front hall, and Christmas eaves lights (`xmas_card/v4/house/*.mjs`).
+// Static exterior ranch house, attached garage, and Christmas eaves lights (`xmas_card/v4/house/*.mjs`).
+// Front & back wall slabs are centered on `HOUSE_FRONT_Z` (`15.94..16.06`) and `HOUSE_BACK_Z`
+// (`25.94..26.06`) matching `v4/house/slabs.mjs` (`THICK = 0.12 m`) so Act 2's indoor tripod
+// sees the parked red truck cab peeking past the living-room front window shade (`z = 16.08`).
 
 import xmas_stage { World };
+import xmas_world_plan as plan;
 import kava_mesh as gl;
-import xmas_act1_marks as mk;
 import xmas_arch_mesh { emit_box_bounds, emit_gable_roof, emit_window_trim };
 
 const _OPAQUE: u8 = 255;
+const _HALO_ALPHA: u8 = 64;
 
 const _WALL_FRONT: gl.Color3 = gl.rgb(232, 214, 176);
 const _WALL_SIDE: gl.Color3 = gl.rgb(197, 182, 150);
@@ -19,64 +23,72 @@ const _BULB_RED: gl.Color3 = gl.rgb(255, 90, 74);
 const _BULB_YEL: gl.Color3 = gl.rgb(255, 210, 58);
 const _BULB_GRN: gl.Color3 = gl.rgb(74, 208, 106);
 const _BULB_BLU: gl.Color3 = gl.rgb(74, 168, 255);
+const _BULB_HALO: gl.Color3 = gl.rgb(255, 240, 180);
 
 function emit_house_and_garage(): void {
-  const fz: f64 = mk.HOUSE_FRONT_Z;
-  const bz: f64 = mk.HOUSE_BACK_Z;
+  const fz: f64 = plan.HOUSE_FRONT_Z;
+  const bz: f64 = plan.HOUSE_BACK_Z;
+  const f0: f64 = fz - 0.06;
+  const f1: f64 = fz + 0.06;
+  const b0: f64 = bz - 0.06;
+  const b1: f64 = bz + 0.06;
   const eaves: f64 = 3.30;
   const wt: f64 = 0.12;
 
-  // Attached Garage (`x: 2.6..6.19`, inset 1 cm from house west wall)
-  emit_box_bounds(mk.GARAGE_X0, mk.GARAGE_X1 - 0.01, 0.0, 2.70, fz, mk.GARAGE_BACK_Z, _WALL_FRONT, _WALL_SIDE, _WALL_SIDE, 1);
-  emit_gable_roof(mk.GARAGE_X0, mk.GARAGE_X1 - 0.01, fz, mk.GARAGE_BACK_Z, 2.70, 4.10, 0.30, 0.0, 0.30, _WALL_SIDE);
+  // Attached Garage (`x: 2.6..6.19`, aligned to `f0`)
+  emit_box_bounds(plan.GARAGE_X0, plan.GARAGE_X1 - 0.01, 0.0, 2.70, f0, plan.GARAGE_BACK_Z, _WALL_FRONT, _WALL_SIDE, _WALL_SIDE, 1);
+  emit_gable_roof(plan.GARAGE_X0, plan.GARAGE_X1 - 0.01, f0, plan.GARAGE_BACK_Z, 2.70, 4.10, 0.30, 0.0, 0.30, _WALL_SIDE);
   gl.emit_quad(
-    Point3<World> { x: 3.00, y: 0.0, z: fz - 0.02 }, Point3<World> { x: 5.80, y: 0.0, z: fz - 0.02 },
-    Point3<World> { x: 5.80, y: 2.20, z: fz - 0.02 }, Point3<World> { x: 3.00, y: 2.20, z: fz - 0.02 },
+    Point3<World> { x: 3.00, y: 0.0, z: f0 - 0.02 }, Point3<World> { x: 5.80, y: 0.0, z: f0 - 0.02 },
+    Point3<World> { x: 5.80, y: 2.20, z: f0 - 0.02 }, Point3<World> { x: 3.00, y: 2.20, z: f0 - 0.02 },
     Vec3<World> { x: 0.0, y: 0.0, z: -1.0 }, _GARAGE_DOOR, _OPAQUE, 0
   );
   for (const g: i64 of range(1, 4)) {
     const gy: f64 = to_f64(g) * 0.55;
-    gl.emit_line(Point3<World> { x: 3.02, y: gy, z: fz - 0.025 }, Point3<World> { x: 5.78, y: gy, z: fz - 0.025 }, _GARAGE_GROOVE);
+    gl.emit_line(Point3<World> { x: 3.02, y: gy, z: f0 - 0.025 }, Point3<World> { x: 5.78, y: gy, z: f0 - 0.025 }, _GARAGE_GROOVE);
   }
-  emit_box_bounds(2.90, 3.00, 0.0, 2.30, fz - 0.04, fz, _TRIM, _TRIM, _TRIM, 0);
-  emit_box_bounds(5.80, 5.90, 0.0, 2.30, fz - 0.04, fz, _TRIM, _TRIM, _TRIM, 0);
-  emit_box_bounds(2.90, 5.90, 2.20, 2.30, fz - 0.04, fz, _TRIM, _TRIM, _TRIM, 0);
+  emit_box_bounds(2.90, 3.00, 0.0, 2.30, f0 - 0.04, f0, _TRIM, _TRIM, _TRIM, 0);
+  emit_box_bounds(5.80, 5.90, 0.0, 2.30, f0 - 0.04, f0, _TRIM, _TRIM, _TRIM, 0);
+  emit_box_bounds(2.90, 5.90, 2.20, 2.30, f0 - 0.04, f0, _TRIM, _TRIM, _TRIM, 0);
 
-  // Main Ranch House front wall (split around Front Door and Living-Room Window)
-  emit_box_bounds(mk.HOUSE_X0, mk.DOOR_HINGE_X, 0.0, eaves, fz, fz + wt, _WALL_FRONT, _WALL_SIDE, _WALL_SIDE, 0);
-  emit_box_bounds(mk.DOOR_HINGE_X, mk.DOOR_EAST_X, mk.DOOR_HEIGHT, eaves, fz, fz + wt, _WALL_FRONT, _WALL_SIDE, _WALL_SIDE, 0);
-  emit_box_bounds(mk.DOOR_EAST_X, mk.LR_WIN_X0, 0.0, eaves, fz, fz + wt, _WALL_FRONT, _WALL_SIDE, _WALL_SIDE, 0);
-  emit_box_bounds(mk.LR_WIN_X0, mk.LR_WIN_X1, 0.0, mk.WIN_SILL_Y - 0.06, fz, fz + wt, _WALL_FRONT, _WALL_SIDE, _WALL_SIDE, 0);
-  emit_box_bounds(mk.LR_WIN_X0, mk.LR_WIN_X1, mk.WIN_TOP_Y, eaves, fz, fz + wt, _WALL_FRONT, _WALL_SIDE, _WALL_SIDE, 0);
-  emit_box_bounds(mk.LR_WIN_X1, mk.HOUSE_X1, 0.0, eaves, fz, fz + wt, _WALL_FRONT, _WALL_SIDE, _WALL_SIDE, 0);
-  gl.emit_line(Point3<World> { x: mk.HOUSE_X0, y: 0.0, z: fz }, Point3<World> { x: mk.HOUSE_X0, y: eaves, z: fz }, _WALL_INK);
-  gl.emit_line(Point3<World> { x: mk.HOUSE_X1, y: 0.0, z: fz }, Point3<World> { x: mk.HOUSE_X1, y: eaves, z: fz }, _WALL_INK);
+  // Main Ranch House front wall (`f0..f1`, split around Front Door & Living-Room Window)
+  emit_box_bounds(plan.HOUSE_X0, plan.DOOR_HINGE_X, 0.0, eaves, f0, f1, _WALL_FRONT, _WALL_SIDE, _WALL_SIDE, 0);
+  emit_box_bounds(plan.DOOR_HINGE_X, plan.DOOR_EAST_X, plan.DOOR_HEIGHT, eaves, f0, f1, _WALL_FRONT, _WALL_SIDE, _WALL_SIDE, 0);
+  emit_box_bounds(plan.DOOR_EAST_X, plan.LR_WIN_X0, 0.0, eaves, f0, f1, _WALL_FRONT, _WALL_SIDE, _WALL_SIDE, 0);
+  emit_box_bounds(plan.LR_WIN_X0, plan.LR_WIN_X1, 0.0, plan.WIN_SILL_Y - 0.06, f0, f1, _WALL_FRONT, _WALL_SIDE, _WALL_SIDE, 0);
+  emit_box_bounds(plan.LR_WIN_X0, plan.LR_WIN_X1, plan.WIN_TOP_Y, eaves, f0, f1, _WALL_FRONT, _WALL_SIDE, _WALL_SIDE, 0);
+  emit_box_bounds(plan.LR_WIN_X1, plan.HOUSE_X1, 0.0, eaves, f0, f1, _WALL_FRONT, _WALL_SIDE, _WALL_SIDE, 0);
+  gl.emit_line(Point3<World> { x: plan.HOUSE_X0, y: 0.0, z: f0 }, Point3<World> { x: plan.HOUSE_X0, y: eaves, z: f0 }, _WALL_INK);
+  gl.emit_line(Point3<World> { x: plan.HOUSE_X1, y: 0.0, z: f0 }, Point3<World> { x: plan.HOUSE_X1, y: eaves, z: f0 }, _WALL_INK);
 
-  // Side & rear walls (non-overlapping corners; rear wall split around north living-room window x: 16.2..17.8, y: 0.9..2.3)
-  emit_box_bounds(mk.HOUSE_X0, mk.HOUSE_X0 + wt, 0.0, eaves, fz + wt, bz - wt, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 0);
-  emit_box_bounds(mk.HOUSE_X1 - wt, mk.HOUSE_X1, 0.0, eaves, fz + wt, bz - wt, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 0);
-  emit_box_bounds(mk.HOUSE_X0, 16.20, 0.0, eaves, bz - wt, bz, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 0);
-  emit_box_bounds(16.20, 17.80, 0.0, mk.WIN_SILL_Y, bz - wt, bz, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 0);
-  emit_box_bounds(16.20, 17.80, mk.WIN_TOP_Y, eaves, bz - wt, bz, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 0);
-  emit_box_bounds(17.80, mk.HOUSE_X1, 0.0, eaves, bz - wt, bz, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 0);
-  gl.emit_line(Point3<World> { x: mk.HOUSE_X0, y: 0.0, z: bz }, Point3<World> { x: mk.HOUSE_X0, y: eaves, z: bz }, _WALL_INK);
-  gl.emit_line(Point3<World> { x: mk.HOUSE_X1, y: 0.0, z: bz }, Point3<World> { x: mk.HOUSE_X1, y: eaves, z: bz }, _WALL_INK);
-  emit_gable_roof(mk.HOUSE_X0, mk.HOUSE_X1, fz, bz, eaves, 6.50, 0.30, 0.30, 0.30, _WALL_SIDE);
+  // Side & rear walls (`b0..b1`, split around north living-room window)
+  emit_box_bounds(plan.HOUSE_X0, plan.HOUSE_X0 + wt, 0.0, eaves, f1, b0, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 0);
+  emit_box_bounds(plan.HOUSE_X1 - wt, plan.HOUSE_X1, 0.0, eaves, f1, b0, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 0);
+  emit_box_bounds(plan.HOUSE_X0, plan.NORTH_WIN_X0, 0.0, eaves, b0, b1, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 0);
+  emit_box_bounds(plan.NORTH_WIN_X0, plan.NORTH_WIN_X1, 0.0, plan.WIN_SILL_Y, b0, b1, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 0);
+  emit_box_bounds(plan.NORTH_WIN_X0, plan.NORTH_WIN_X1, plan.WIN_TOP_Y, eaves, b0, b1, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 0);
+  emit_box_bounds(plan.NORTH_WIN_X1, plan.HOUSE_X1, 0.0, eaves, b0, b1, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 0);
+  gl.emit_line(Point3<World> { x: plan.HOUSE_X0, y: 0.0, z: b1 }, Point3<World> { x: plan.HOUSE_X0, y: eaves, z: b1 }, _WALL_INK);
+  gl.emit_line(Point3<World> { x: plan.HOUSE_X1, y: 0.0, z: b1 }, Point3<World> { x: plan.HOUSE_X1, y: eaves, z: b1 }, _WALL_INK);
+  emit_gable_roof(plan.HOUSE_X0, plan.HOUSE_X1, f0, b1, eaves, 6.50, 0.30, 0.30, 0.30, _WALL_SIDE);
 
-  // Front door trim + Bedroom & Living-Room window trims
-  emit_box_bounds(mk.DOOR_HINGE_X - 0.10, mk.DOOR_HINGE_X, 0.0, mk.DOOR_HEIGHT + 0.10, fz - 0.04, fz, _TRIM, _TRIM, _TRIM, 0);
-  emit_box_bounds(mk.DOOR_EAST_X, mk.DOOR_EAST_X + 0.10, 0.0, mk.DOOR_HEIGHT + 0.10, fz - 0.04, fz, _TRIM, _TRIM, _TRIM, 0);
-  emit_box_bounds(mk.DOOR_HINGE_X - 0.10, mk.DOOR_EAST_X + 0.10, mk.DOOR_HEIGHT - 0.01, mk.DOOR_HEIGHT + 0.12, fz - 0.04, fz, _TRIM, _TRIM, _TRIM, 0);
+  // Front door exterior trim + Bedroom window trim + unobstructed Living-Room exterior frame
+  emit_box_bounds(plan.DOOR_HINGE_X - 0.10, plan.DOOR_HINGE_X, 0.0, plan.DOOR_HEIGHT + 0.10, f0 - 0.03, f0, _TRIM, _TRIM, _TRIM, 0);
+  emit_box_bounds(plan.DOOR_EAST_X, plan.DOOR_EAST_X + 0.10, 0.0, plan.DOOR_HEIGHT + 0.10, f0 - 0.03, f0, _TRIM, _TRIM, _TRIM, 0);
+  emit_box_bounds(plan.DOOR_HINGE_X - 0.10, plan.DOOR_EAST_X + 0.10, plan.DOOR_HEIGHT - 0.01, plan.DOOR_HEIGHT + 0.12, f0 - 0.03, f0, _TRIM, _TRIM, _TRIM, 0);
   gl.emit_quad(
-    Point3<World> { x: 7.40, y: mk.WIN_SILL_Y, z: fz - 0.015 }, Point3<World> { x: 9.00, y: mk.WIN_SILL_Y, z: fz - 0.015 },
-    Point3<World> { x: 9.00, y: mk.WIN_TOP_Y, z: fz - 0.015 }, Point3<World> { x: 7.40, y: mk.WIN_TOP_Y, z: fz - 0.015 },
+    Point3<World> { x: 7.40, y: plan.WIN_SILL_Y, z: f0 - 0.015 }, Point3<World> { x: 9.00, y: plan.WIN_SILL_Y, z: f0 - 0.015 },
+    Point3<World> { x: 9.00, y: plan.WIN_TOP_Y, z: f0 - 0.015 }, Point3<World> { x: 7.40, y: plan.WIN_TOP_Y, z: f0 - 0.015 },
     Vec3<World> { x: 0.0, y: 0.0, z: -1.0 }, _SHADE_COL, _OPAQUE, 0
   );
-  emit_window_trim(7.40, 9.00, mk.WIN_SILL_Y, mk.WIN_TOP_Y, fz);
-  emit_window_trim(mk.LR_WIN_X0, mk.LR_WIN_X1, mk.WIN_SILL_Y, mk.WIN_TOP_Y, fz);
+  emit_window_trim(7.40, 9.00, plan.WIN_SILL_Y, plan.WIN_TOP_Y, f0);
+  emit_box_bounds(plan.LR_WIN_X0 - 0.08, plan.LR_WIN_X0, plan.WIN_SILL_Y - 0.08, plan.WIN_TOP_Y + 0.08, f0 - 0.03, f0, _TRIM, _TRIM, _TRIM, 0);
+  emit_box_bounds(plan.LR_WIN_X1, plan.LR_WIN_X1 + 0.08, plan.WIN_SILL_Y - 0.08, plan.WIN_TOP_Y + 0.08, f0 - 0.03, f0, _TRIM, _TRIM, _TRIM, 0);
+  emit_box_bounds(plan.LR_WIN_X0 - 0.08, plan.LR_WIN_X1 + 0.08, plan.WIN_SILL_Y - 0.08, plan.WIN_SILL_Y - 0.01, f0 - 0.03, f0, _TRIM, _TRIM, _TRIM, 0);
+  emit_box_bounds(plan.LR_WIN_X0 - 0.08, plan.LR_WIN_X1 + 0.08, plan.WIN_TOP_Y, plan.WIN_TOP_Y + 0.08, f0 - 0.03, f0, _TRIM, _TRIM, _TRIM, 0);
 
-  // Christmas eaves lights along main house front
-  const lz: f64 = fz - 0.32;
+  // Christmas eaves lights + warm translucent halos along main house front (`v4/house/lights.mjs`)
+  const lz: f64 = f0 - 0.30;
   const cycle: i64 = 4;
   for (const i: i64 of range(0, 27)) {
     const lx: f64 = 6.40 + to_f64(i) * 0.45;
@@ -92,12 +104,25 @@ function emit_house_and_garage(): void {
       } else {
         _BULB_BLU
       };
-      gl.emit_sphere(Point3<World> { x: lx, y: ly, z: lz }, 0.055, 3, 6, bcol, _OPAQUE, 0);
+      const lp: Point3<World> = Point3<World> { x: lx, y: ly, z: lz };
+      gl.emit_sphere(lp, 0.055, 3, 6, bcol, _OPAQUE, 0);
       if (i > 0) {
         const px: f64 = lx - 0.45;
         const py: f64 = 3.20 - 0.08 * abs(sin(px * 2.1));
         gl.emit_line(Point3<World> { x: px, y: py + 0.04, z: lz }, Point3<World> { x: lx, y: ly + 0.04, z: lz }, _WIRE_COL);
       }
+    }
+  }
+}
+
+// Dynamic warm glow halos for Act 1 eaves lights (`PUFF` records live outside `STATIC_BEGIN..END`)
+function emit_eaves_light_halos(): void {
+  const lz: f64 = plan.HOUSE_FRONT_Z - 0.36;
+  for (const i: i64 of range(0, 27)) {
+    const lx: f64 = 6.40 + to_f64(i) * 0.45;
+    if (lx < 18.20) {
+      const ly: f64 = 3.20 - 0.08 * abs(sin(lx * 2.1));
+      gl.emit_puff(Point3<World> { x: lx, y: ly, z: lz }, 0.132, _BULB_HALO, _HALO_ALPHA);
     }
   }
 }

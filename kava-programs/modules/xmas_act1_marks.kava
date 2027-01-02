@@ -1,47 +1,18 @@
-// Exact world coordinates, house plan, and timing marks ported 1:1 from
-// `xmas_card/v4` (`world/plan.mjs`, `scenes/truck_arrival_marks.mjs`,
-// `outside/exterior.mjs`, `house/front_door.mjs`, `house/living_room.mjs`).
-//
-// World frame: +x east (screen-right from Cam 1), +y up, +z north (toward house).
-// Screen layout left -> right:
-//   West hedge (0.1..1.0) -> Garage & Driveway (2.6..6.2) -> Bedroom win (7.4..9.0)
-//   -> Front Door (10.7..11.7) -> Living Room Window & Cat (14.4..16.0) -> East hedge (20.8..21.7)
+// Act 1 (`truck-arrival`) scene-specific marks & timings (`xmas_card/v4/scenes/truck_arrival_marks.mjs`).
+// Architectural house/lot/door/window dimensions live in `xmas_world_plan.kava`.
 
 import xmas_stage { World };
+import xmas_world_plan as plan;
 
-// Lot & House plan (`world/plan.mjs`, `house/house.mjs`)
-const GARAGE_X0: f64 = 2.60;
-const GARAGE_X1: f64 = 6.20;
-const HOUSE_X0: f64 = 6.20;
-const HOUSE_X1: f64 = 18.20;
-const HOUSE_FRONT_Z: f64 = 16.00;
-const HOUSE_BACK_Z: f64 = 26.00;
-const GARAGE_BACK_Z: f64 = 22.50;
-const KERB_Z: f64 = 5.60;
-const NORTH_LANE_Z: f64 = 2.00;
-
-// Front Door (`house/front_door.mjs`): hinged at west jamb (10.7, 16.0), swings inward (+z)
-const DOOR_HINGE_X: f64 = 10.70;
-const DOOR_WIDTH: f64 = 1.00;
-const DOOR_HEIGHT: f64 = 2.20;
-const DOOR_EAST_X: f64 = DOOR_HINGE_X + DOOR_WIDTH;
+// Act 1 front-door flick angles
 const DOOR_OPEN_TARGET: f64 = 1.01;
 const DOOR_CLEAR_ANGLE: f64 = 0.62;
 
-// Living-Room Window & Interior Sill (`house/living_room.mjs`)
-const LR_WIN_X0: f64 = 14.40;
-const LR_WIN_X1: f64 = 16.00;
-const WIN_SILL_Y: f64 = 0.90;
-const WIN_TOP_Y: f64 = 2.30;
-const SHADE_BOTTOM_Y: f64 = 1.36;
+// Cat sill start & interior living-room landing spot
+const SILL_POS: Point3<World> = Point3<World> { x: 14.75, y: plan.WIN_SILL_Y, z: plan.HOUSE_FRONT_Z + 0.25 };
+const CAT_LAND_PT: Point3<World> = Point3<World> { x: 14.50, y: 0.0, z: plan.HOUSE_FRONT_Z + 1.00 };
 
-// Cat sill start & interior living-room landing spot (`scenes/truck_arrival_marks.mjs`)
-const SILL_POS: Point3<World> = Point3<World> { x: 14.75, y: WIN_SILL_Y, z: HOUSE_FRONT_Z + 0.25 };
-const CAT_LAND_PT: Point3<World> = Point3<World> { x: 14.50, y: 0.0, z: HOUSE_FRONT_Z + 1.00 };
-
-// Truck path (`props/truck_size.mjs`, `scenes/truck_arrival_marks.mjs`)
-// Truck enters from the RIGHT (east) heading west (-PI/2), turns north into driveway x = 4.4.
-const DRIVEWAY_MID_X: f64 = 4.40;
+// Truck approach, turn & park path
 const TRUCK_START_X: f64 = 21.50;
 const TRUCK_TURN_CENTER_X: f64 = 7.90;
 const TRUCK_TURN_CENTER_Z: f64 = 5.50;
@@ -52,7 +23,7 @@ const TRUCK_BED_BEHIND_WHEEL: f64 = 2.56;
 const _TRUCK_WHEEL_TO_TAILGATE: f64 = 3.20;
 const TRUCK_TAILGATE_Z: f64 = TRUCK_PARK_Z - _TRUCK_WHEEL_TO_TAILGATE;
 
-// Husband marks (`actors/husband/*.mjs`, `scenes/truck_arrival_marks.mjs`)
+// Husband Act 1 marks
 const HUSBAND_CAB_DOOR_PT: Point3<World> = Point3<World> { x: 2.75, y: 0.0, z: 13.20 };
 const HUSBAND_CORNER_PT: Point3<World> = Point3<World> { x: 2.75, y: 0.0, z: 10.45 };
 const TAILGATE_STAND: Point3<World> = Point3<World> { x: 3.92, y: 0.0, z: TRUCK_TAILGATE_Z - 0.45 };
@@ -61,24 +32,23 @@ const HUSBAND_DRAG_MID_PT: Point3<World> = Point3<World> { x: 6.85, y: 0.0, z: 1
 const LAWN_DROP_PT: Point3<World> = Point3<World> { x: 7.55, y: 0.0, z: 11.10 };
 const HUSBAND_SIGH_PT: Point3<World> = Point3<World> { x: 8.35, y: 0.0, z: 12.15 };
 
-// Wife marks (`scenes/truck_arrival_marks.mjs`, `scenes/truck_arrival_door.mjs`)
-const WIFE_INDOOR_PT: Point3<World> = Point3<World> { x: 11.65, y: 0.0, z: HOUSE_FRONT_Z + 0.72 };
-const WIFE_STEP_PT: Point3<World> = Point3<World> { x: 11.38, y: 0.0, z: HOUSE_FRONT_Z - 0.20 };
+// Wife Act 1 marks
+const WIFE_INDOOR_PT: Point3<World> = Point3<World> { x: 11.65, y: 0.0, z: plan.HOUSE_FRONT_Z + 0.72 };
+const WIFE_STEP_PT: Point3<World> = Point3<World> { x: 11.38, y: 0.0, z: plan.HOUSE_FRONT_Z - 0.20 };
 const WIFE_KITCHEN_PT: Point3<World> = Point3<World> { x: 8.60, y: 0.0, z: 24.30 };
 
-// Dog marks (`scenes/truck_arrival_marks.mjs`, `actors/dog/darts_out.mjs`)
-const DOG_WAIT_PT: Point3<World> = Point3<World> { x: 12.00, y: 0.0, z: HOUSE_FRONT_Z + 0.45 };
-const DOG_DOORWAY_PT: Point3<World> = Point3<World> { x: 11.25, y: 0.0, z: HOUSE_FRONT_Z - 0.25 };
+// Dog Act 1 marks
+const DOG_WAIT_PT: Point3<World> = Point3<World> { x: 12.00, y: 0.0, z: plan.HOUSE_FRONT_Z + 0.45 };
+const DOG_DOORWAY_PT: Point3<World> = Point3<World> { x: 11.25, y: 0.0, z: plan.HOUSE_FRONT_Z - 0.25 };
 const DOG_OUT_TRIGGER_Z: f64 = 15.086;
 const DOG_LAWN_PT: Point3<World> = Point3<World> { x: 6.81, y: 0.0, z: 8.60 };
 
-// Camera 1 (`scenes/truck_arrival_marks.mjs:64-68`)
+// Camera 1 outdoor tripod setup
 const CAM1_EYE: Point3<World> = Point3<World> { x: 9.40, y: 6.72, z: -15.80 };
 const CAM1_AIM0: Point3<World> = Point3<World> { x: 10.90, y: 1.90, z: 14.00 };
 const CAM1_FOV0: f64 = 48.0;
-const ASPECT_16_9: f64 = 16.0 / 9.0;
 
-// Act 1 timings (faithful to `xmas_card/v4` with 1.4x zippy unload)
+// Act 1 timings (seconds)
 const EXIT_CAB_SECS: f64 = 0.85;
 const UNLOAD_SECS: f64 = 2.75;
 const TIP_DROP_SECS: f64 = 0.75;
@@ -88,4 +58,5 @@ const TREE_DROP_SECS: f64 = 0.80;
 const SIGH_LOOK_SECS: f64 = 0.40;
 const SIGH_SECS: f64 = 1.00;
 const SETTLE_HOLD_SECS: f64 = 0.40;
+const FADE_IN_SECS: f64 = 0.40;
 const FADE_OUT_SECS: f64 = 0.65;

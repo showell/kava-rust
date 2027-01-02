@@ -1,17 +1,16 @@
 // Pure fractal state machine for Cat in Act 1 (`xmas_card/v4/actors/cat*.mjs`):
 // watches from interior sill, rises when Dog bolts out, gathers twist, leaps parabolically into living room.
 
-import xmas_math { clamp, lerp, smooth, approach };
+import xmas_math { clamp, lerp, ease01, approach, flight_time };
 import xmas_stage { World };
+import xmas_world_plan as plan;
 import xmas_cues { StoryEvent, emit_ev, fired };
 import xmas_actor_core { Walker, GazeTarget, FaceExpr, FaceState, heading_toward };
 import xmas_actors_types { DogState, CatState, CatGoal };
 import xmas_act1_marks as mk;
 
-// Exact v4 parabolic sill-to-living-room leap (`world/flight.mjs`): vy0 = 1.2, g = 9.8, drop = 0.9 => T = 0.56817 s.
+// Exact v4 parabolic sill-to-living-room leap (`world/flight.mjs`): vy0 = 1.2, g = 9.8, drop = -0.9.
 const _CAT_LEAP_VY0: f64 = 1.20;
-const _CAT_LEAP_G: f64 = 9.80;
-const _CAT_LEAP_T: f64 = 0.56817;
 const _CAT_LOOK_SECS: f64 = 0.35;
 const _CAT_GATHER_SECS: f64 = 0.24;
 
@@ -71,8 +70,7 @@ function step_cat(
     }
     CatGoal.GatheringTwist(u) => {
       const nu: f64 = u + dt;
-      const k: f64 = clamp(nu / _CAT_GATHER_SECS, 0.0, 1.0);
-      const h: f64 = lerp(-PI * 0.5, land_h, smooth(k));
+      const h: f64 = lerp(-PI * 0.5, land_h, ease01(nu, _CAT_GATHER_SECS));
       const nl: f64 = min(0.40, c.leap + 3.0 * dt);
       const nf: FaceState = FaceState {
         ...c.face,
@@ -98,8 +96,9 @@ function step_cat(
     }
     CatGoal.LeapingIntoRoom(u) => {
       const nu: f64 = u + dt;
-      const k: f64 = clamp(nu / _CAT_LEAP_T, 0.0, 1.0);
-      const y: f64 = max(0.0, mk.SILL_POS.y + _CAT_LEAP_VY0 * nu - 0.5 * _CAT_LEAP_G * nu * nu);
+      const leap_t: f64 = flight_time(_CAT_LEAP_VY0, -mk.SILL_POS.y, plan.GRAVITY);
+      const k: f64 = clamp(nu / leap_t, 0.0, 1.0);
+      const y: f64 = max(0.0, mk.SILL_POS.y + _CAT_LEAP_VY0 * nu - 0.5 * plan.GRAVITY * nu * nu);
       const pos: Point3<World> = Point3<World> {
         x: lerp(mk.SILL_POS.x, mk.CAT_LAND_PT.x, k),
         y: y,
@@ -111,7 +110,7 @@ function step_cat(
         head_yaw: approach(c.face.head_yaw, 0.0, 6.0 * dt),
         head_pitch: approach(c.face.head_pitch, 0.0, 6.0 * dt),
       };
-      if (nu >= _CAT_LEAP_T) {
+      if (nu >= leap_t) {
         emit_ev(next_ev, StoryEvent.CatLandedOffSill);
         return CatState {
           ...c,

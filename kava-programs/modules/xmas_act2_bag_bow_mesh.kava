@@ -1,0 +1,61 @@
+// Dynamic 3D `K3D1` emitters for Act 2's crumpled netting bag & tossed rope bow
+// (`xmas_card/v4/props/bag.mjs`, `bow.mjs`, `bow_art.mjs`).
+
+import xmas_stage { World, fwd3, rgt3 };
+import kava_mesh as gl;
+import xmas_props_types { TreeState, BagState, BowState, BowPhase };
+import xmas_v4_tree_mesh { tree_knot_world, emit_bow_loops };
+
+const _OPAQUE: u8 = 255;
+const _BAG_NET: gl.Color3 = gl.rgb(230, 224, 198);
+const _BAG_KNOT: gl.Color3 = gl.rgb(185, 178, 150);
+const _BAG_ROPE: gl.Color3 = gl.rgb(155, 122, 74);
+const _BOW_ROPE: gl.Color3 = gl.rgb(201, 164, 90);
+
+function emit_bag_world(bag: BagState): void {
+  if (not bag.active) {
+    return;
+  }
+  const f: Vec3<World> = fwd3<World>(bag.heading);
+  const r: Vec3<World> = rgt3<World>(bag.heading);
+  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
+  const c: Point3<World> = Point3<World> { x: bag.pos.x, y: 0.02, z: bag.pos.z };
+  gl.emit_frustum_band(c, c + up_w * 0.065, 0.23, 0.14, 10, _BAG_NET, 1);
+  gl.emit_cap(c + up_w * 0.065, up_w, 0.14, 10, _BAG_KNOT);
+  gl.emit_sphere(c + up_w * 0.06 + r * 0.07 - f * 0.05, 0.065, 3, 6, _BAG_NET, _OPAQUE, 0);
+  gl.emit_sphere(c + up_w * 0.05 - r * 0.09 + f * 0.06, 0.060, 3, 6, _BAG_KNOT, _OPAQUE, 0);
+  const r0: Point3<World> = c + r * 0.05 + f * 0.05 + up_w * 0.05;
+  const r1: Point3<World> = c + r * 0.25 + f * 0.18;
+  const r2: Point3<World> = c + r * 0.38 + f * 0.02;
+  const r3: Point3<World> = c + r * 0.22 - f * 0.12;
+  gl.emit_tube(r0, r1, 0.008, 4, _BAG_ROPE, 0);
+  gl.emit_tube(r1, r2, 0.008, 4, _BAG_ROPE, 0);
+  gl.emit_tube(r2, r3, 0.008, 4, _BAG_ROPE, 0);
+}
+
+function emit_bow_world(bow: BowState, tr: TreeState): void {
+  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
+  const f: Vec3<World> = fwd3<World>(bow.heading);
+  const r: Vec3<World> = rgt3<World>(bow.heading);
+  match (bow.phase) {
+    BowPhase.Hidden => {
+      return;
+    }
+    BowPhase.OnTree => {
+      return;
+    }
+    BowPhase.TiedPulled => {
+      gl.emit_tube(tree_knot_world(tr), bow.pos, 0.011, 5, _BOW_ROPE, 0);
+    }
+    BowPhase.InHand => {
+      emit_bow_loops(bow.pos, r, up_w, f);
+    }
+    BowPhase.Flying => {
+      emit_bow_loops(bow.pos, r, up_w, f);
+    }
+    BowPhase.OnFloor => {
+      const c: Point3<World> = Point3<World> { x: bow.pos.x, y: 0.024, z: bow.pos.z };
+      emit_bow_loops(c, r, f, up_w);
+    }
+  }
+}

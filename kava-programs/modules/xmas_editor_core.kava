@@ -1,0 +1,61 @@
+// Shared VideoEditor fade-in / settle-hold / fade-out state machine (`xmas_card/v4/crew/editor.mjs`),
+// reused identically across all acts while each act supplies its own `settled` predicate and invariants.
+
+import xmas_math { clamp, lerp };
+import xmas_cues { StoryEvent, emit_ev };
+import xmas_crew_types { EditorState, ActId, ScreenLayout, FadePhase };
+
+function initial_editor_for(act: ActId, fade_in_secs: f64, fade_out_secs: f64): EditorState {
+  return EditorState {
+    act: act,
+    layout: ScreenLayout.Full,
+    fade: FadePhase.FadingIn(fade_in_secs),
+    fade_in_secs: fade_in_secs,
+    fade_out_secs: fade_out_secs,
+    settle_t: 0.0,
+  };
+}
+
+function step_editor_common(
+  ed: EditorState,
+  settled: bool,
+  settle_hold_secs: f64,
+  next_act: ActId,
+  dt: f64,
+  next_ev: StoryEvent[]
+): EditorState {
+  const next_fade: FadePhase = match (ed.fade) {
+    FadePhase.FadingIn(rem) => (rem - dt <= 0.0) ? FadePhase.Clear : FadePhase.FadingIn(rem - dt),
+    FadePhase.FadingOut(el) => FadePhase.FadingOut(min(ed.fade_out_secs, el + dt)),
+    FadePhase.Clear => FadePhase.Clear,
+  };
+  if (settled) {
+    const next_st: f64 = ed.settle_t + dt;
+    if (next_st >= settle_hold_secs) {
+      const f_out: FadePhase = match (next_fade) {
+        FadePhase.FadingOut(el) => FadePhase.FadingOut(el),
+        _ => FadePhase.FadingOut(0.0),
+      };
+      const done_now: bool = match (f_out) {
+        FadePhase.FadingOut(el) => el >= ed.fade_out_secs,
+        _ => false,
+      };
+      if (done_now) {
+        emit_ev(next_ev, StoryEvent.ActDone);
+        return EditorState { ...ed, act: next_act, fade: f_out, settle_t: next_st };
+      }
+      return EditorState { ...ed, fade: f_out, settle_t: next_st };
+    }
+    return EditorState { ...ed, fade: next_fade, settle_t: next_st };
+  }
+  return EditorState { ...ed, fade: next_fade };
+}
+
+function fade_alpha_u8(ed: EditorState): u8 {
+  const a: f64 = match (ed.fade) {
+    FadePhase.Clear => 0.0,
+    FadePhase.FadingIn(rem) => clamp(rem / max(0.001, ed.fade_in_secs), 0.0, 1.0),
+    FadePhase.FadingOut(el) => clamp(el / max(0.001, ed.fade_out_secs), 0.0, 1.0),
+  };
+  return round_to_u8(lerp(0.0, 255.0, a));
+}
