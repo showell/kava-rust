@@ -9,7 +9,7 @@ function initial_editor_for(act: ActId, fade_in_secs: f64, fade_out_secs: f64): 
   return EditorState {
     act: act,
     layout: ScreenLayout.Full,
-    fade: FadePhase.FadingIn(fade_in_secs),
+    fade: if (fade_in_secs > 0.0) { FadePhase.FadingIn(fade_in_secs) } else { FadePhase.Clear },
     fade_in_secs: fade_in_secs,
     fade_out_secs: fade_out_secs,
     settle_t: 0.0,

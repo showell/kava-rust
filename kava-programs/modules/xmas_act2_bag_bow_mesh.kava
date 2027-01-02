@@ -34,27 +34,21 @@ function emit_bag_world(bag: BagState): void {
 }
 
 function emit_bow_world(bow: BowState, tr: TreeState): void {
-  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
-  const f: Vec3<World> = fwd3<World>(bow.heading);
-  const r: Vec3<World> = rgt3<World>(bow.heading);
+  const up_w = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
+  const f = fwd3<World>(bow.heading);
+  const r = rgt3<World>(bow.heading);
   match (bow.phase) {
-    BowPhase.Hidden => {
-      return;
-    }
-    BowPhase.OnTree => {
+    BowPhase.Hidden | BowPhase.OnTree => {
       return;
     }
     BowPhase.TiedPulled => {
       gl.emit_tube(tree_knot_world(tr), bow.pos, 0.011, 5, _BOW_ROPE, 0);
     }
-    BowPhase.InHand => {
-      emit_bow_loops(bow.pos, r, up_w, f);
-    }
-    BowPhase.Flying => {
+    BowPhase.InHand | BowPhase.Flying => {
       emit_bow_loops(bow.pos, r, up_w, f);
     }
     BowPhase.OnFloor => {
-      const c: Point3<World> = Point3<World> { x: bow.pos.x, y: 0.024, z: bow.pos.z };
+      const c = Point3<World> { x: bow.pos.x, y: 0.024, z: bow.pos.z };
       emit_bow_loops(c, r, f, up_w);
     }
   }

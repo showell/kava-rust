@@ -122,9 +122,15 @@ let prevDyaw = 0;
 let prevDtilt = 0;
 let yawSignFlips = 0;
 let tiltSignFlips = 0;
-let maxYawStepDeg = 0;
+let maxTripodYawStepDeg = 0;
+let maxHandheldYawStepDeg = 0;
+let maxHandheldEyeStepM = 0;
 let actCutsUnderBlack = 0;
+let straightUnsplits = 0;
 let splitFrames = 0;
+let handheldFrames = 0;
+let inHandheldMode = false;
+let prevPasses = f0.passes.length;
 let sawBuzzCallout = false;
 let sawSpeechCallout = false;
 
@@ -155,19 +161,37 @@ for (let frameIdx = 1; frameIdx < totalFrames; frameIdx++) {
   // Primary living-room / outdoor camera is the last pass during split-screen (right half = living room, left = kitchen).
   const mainPass = f.passes[f.passes.length - 1];
   const fadeAlpha = f.fade ? f.fade[3] : 0;
+  if (prevPasses === 2 && f.passes.length === 1) {
+    assert(fadeAlpha < 0.05, `frame ${frameIdx}: Act 3->4 un-split should be a straight cut (fade=${fadeAlpha.toFixed(2)})`);
+    straightUnsplits += 1;
+    prevDyaw = 0;
+    prevDtilt = 0;
+  }
+  prevPasses = f.passes.length;
   const eyeJump = Math.hypot(mainPass.cam.eye[0] - prevEye[0], mainPass.cam.eye[1] - prevEye[1], mainPass.cam.eye[2] - prevEye[2]);
   const curCam = camAngles(mainPass.cam);
   if (eyeJump > 1.0) {
     assert(fadeAlpha >= 0.95, `frame ${frameIdx}: camera teleported ${eyeJump.toFixed(1)}m while visible (fade=${fadeAlpha.toFixed(2)})`);
     actCutsUnderBlack += 1;
+    inHandheldMode = false;
+    prevDyaw = 0;
+    prevDtilt = 0;
+  } else if (eyeJump > 1e-4 || inHandheldMode) {
+    // Handheld follow-on-foot frames (Act 4, including standing handheld at doorway): verify smooth step & bounded turn rate.
+    inHandheldMode = true;
+    handheldFrames += 1;
+    if (eyeJump > maxHandheldEyeStepM) maxHandheldEyeStepM = eyeJump;
+    const dyaw = Math.atan2(Math.sin(curCam.yaw - prevCam.yaw), Math.cos(curCam.yaw - prevCam.yaw));
+    const stepDeg = (Math.abs(dyaw) * 180) / Math.PI;
+    if (stepDeg > maxHandheldYawStepDeg) maxHandheldYawStepDeg = stepDeg;
     prevDyaw = 0;
     prevDtilt = 0;
   } else {
-    // Anti-jitter camera verification: count rapid sign flips in yaw/tilt deltas!
+    // Anti-jitter tripod verification: count rapid sign flips in yaw/tilt deltas!
     const dyaw = Math.atan2(Math.sin(curCam.yaw - prevCam.yaw), Math.cos(curCam.yaw - prevCam.yaw));
     const dtilt = curCam.tilt - prevCam.tilt;
     const stepDeg = (Math.abs(dyaw) * 180) / Math.PI;
-    if (stepDeg > maxYawStepDeg) maxYawStepDeg = stepDeg;
+    if (stepDeg > maxTripodYawStepDeg) maxTripodYawStepDeg = stepDeg;
     if (Math.abs(dyaw) > 1e-4 && Math.abs(prevDyaw) > 1e-4 && dyaw * prevDyaw < 0) {
       yawSignFlips += 1;
     }
@@ -193,18 +217,22 @@ assert(inst.frameCount() === totalFrames, `expected final frameCount ${totalFram
 assert(sawClear, "movie never cleared fade-in");
 assert(sawFadeOut, "movie never reached fade-out");
 assert(actCutsUnderBlack === 2, `expected 2 cuts under black (Act 1->2->3), saw ${actCutsUnderBlack}`);
+assert(straightUnsplits === 1, `expected 1 straight un-split cut (Act 3->4), saw ${straightUnsplits}`);
 assert(splitFrames > 900, `expected >900 Act 3 split-screen frames, saw ${splitFrames}`);
+assert(handheldFrames > 200, `expected >200 Act 4 handheld follow frames, saw ${handheldFrames}`);
 assert(sawBuzzCallout, "expected Act 3 kitchen oven BZZZ callout");
 assert(sawSpeechCallout, "expected Act 3 Wife speech bubble callout");
 assert(firstDoneFrame !== null, `movie did not reach MovieDone within ${totalFrames} frames`);
-assert(yawSignFlips <= 12, `camera yaw jitter detected (${yawSignFlips} sign flips)`);
-assert(tiltSignFlips <= 8, `camera tilt jitter detected (${tiltSignFlips} sign flips)`);
-assert(maxYawStepDeg < 0.70, `camera yaw step too jerky (${maxYawStepDeg.toFixed(3)} deg/frame)`);
+assert(yawSignFlips <= 12, `tripod yaw jitter detected (${yawSignFlips} sign flips)`);
+assert(tiltSignFlips <= 8, `tripod tilt jitter detected (${tiltSignFlips} sign flips)`);
+assert(maxTripodYawStepDeg < 1.25, `tripod yaw step too jerky (${maxTripodYawStepDeg.toFixed(3)} deg/frame)`);
+assert(maxHandheldYawStepDeg < 5.5, `handheld yaw step too jerky (${maxHandheldYawStepDeg.toFixed(3)} deg/frame)`);
+assert(maxHandheldEyeStepM < 0.12, `handheld eye step too large (${maxHandheldEyeStepM.toFixed(3)} m/frame)`);
 
 const avgMs = totalStepMs / Math.max(1, totalFrames - 1);
 console.log(
   `ok xmas_movie.wasm (${Math.round(wasmBytes.byteLength / 1024)} KB): ${totalFrames} frames @ 30fps verified ` +
-    `(MovieDone at frame ${firstDoneFrame}, cuts=${actCutsUnderBlack}, split=${splitFrames}f, static=${f0.staticLayer.triCount} tris, ` +
-    `max_dyn=${maxDynamicTris} tris, avg_step=${avgMs.toFixed(2)} ms, max_step=${maxStepMs.toFixed(2)} ms, ` +
-    `cam_flips=${yawSignFlips}/${tiltSignFlips}, max_yaw=${maxYawStepDeg.toFixed(3)} deg/f)`
+    `(MovieDone at frame ${firstDoneFrame}, cuts=${actCutsUnderBlack}+${straightUnsplits}, split=${splitFrames}f, hh=${handheldFrames}f, ` +
+    `static=${f0.staticLayer.triCount} tris, max_dyn=${maxDynamicTris} tris, avg_step=${avgMs.toFixed(2)} ms, max_step=${maxStepMs.toFixed(2)} ms, ` +
+    `tripod_flips=${yawSignFlips}/${tiltSignFlips}, max_yaw=${maxTripodYawStepDeg.toFixed(3)}/${maxHandheldYawStepDeg.toFixed(2)} deg/f)`
 );

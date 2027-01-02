@@ -1,50 +1,24 @@
 // Act 2 indoor Cameraman 3-phase multi-sphere framing (`xmas_card/v4/scenes/entering_house.mjs`),
 // delegating anti-jitter tripod dynamics to shared `xmas_tripod.kava`.
 
-import xmas_math { clamp, wrap_angle };
 import xmas_stage { World };
 import xmas_world_plan as plan;
 import xmas_cues { StoryEvent, fired };
 import xmas_props_types { TreeState };
 import xmas_actors_types { HusbandState, WifeState, DogState, CatState };
 import xmas_crew_types { CameraState, CameraRigMode, ShotGoal };
-import xmas_tripod { DEG_TO_RAD, Framing, INDOOR_TRIPOD_SPEC, initial_tripod, step_tripod };
+import xmas_tripod {
+  AngBounds, Framing, INDOOR_TRIPOD_SPEC, empty_bounds, include_sphere,
+  solve_bounds_framing, initial_tripod, step_tripod,
+};
 import xmas_act2_marks as mk;
 
-record _AngBounds {
-  y_min: f64,
-  y_max: f64,
-  t_min: f64,
-  t_max: f64,
+function _add_sphere(b: AngBounds, p: Point3<World>, r: f64, ref_yaw: f64): AngBounds {
+  return include_sphere(b, mk.TRIPOD_EYE, p, r, ref_yaw, 0.5, 0.6);
 }
 
-function _include_sphere(b: _AngBounds, p: Point3<World>, r: f64, ref_yaw: f64): _AngBounds {
-  const dx: f64 = p.x - mk.TRIPOD_EYE.x;
-  const dy: f64 = p.y - mk.TRIPOD_EYE.y;
-  const dz: f64 = p.z - mk.TRIPOD_EYE.z;
-  const horiz: f64 = max(0.5, hypot(dx, dz));
-  const dist: f64 = max(0.6, hypot(horiz, dy));
-  const rel_y: f64 = wrap_angle(atan2(dx, dz) - ref_yaw);
-  const ang_y: f64 = atan2(r, horiz);
-  const tilt: f64 = atan2(dy, horiz);
-  const ang_t: f64 = atan2(r, dist);
-  return _AngBounds {
-    y_min: min(b.y_min, rel_y - ang_y),
-    y_max: max(b.y_max, rel_y + ang_y),
-    t_min: min(b.t_min, tilt - ang_t),
-    t_max: max(b.t_max, tilt + ang_t),
-  };
-}
-
-function _solve_framing(b: _AngBounds, ref_yaw: f64, min_fov: f64): Framing {
-  const yaw: f64 = wrap_angle(ref_yaw + (b.y_min + b.y_max) * 0.5);
-  const half_y: f64 = max(0.10, (b.y_max - b.y_min) * 0.5);
-  const tilt: f64 = clamp((b.t_min + b.t_max) * 0.5, -0.55, 0.25);
-  const half_t: f64 = max(0.08, (b.t_max - b.t_min) * 0.5);
-  const tan_hx: f64 = tan(min(1.25, half_y)) / 0.86;
-  const tan_hy: f64 = (tan(min(1.10, half_t)) / 0.84) * plan.ASPECT_16_9;
-  const fov_deg: f64 = clamp((2.0 * atan(max(tan_hx, tan_hy))) / DEG_TO_RAD, min_fov, 86.0);
-  return Framing { yaw: yaw, tilt: tilt, fov: fov_deg };
+function _solve_framing(b: AngBounds, ref_yaw: f64, min_fov: f64): Framing {
+  return solve_bounds_framing(b, ref_yaw, plan.ASPECT_16_9, 1.0 / 0.86, 1.0 / 0.84, -0.55, 0.25, min_fov, 86.0);
 }
 
 function initial_camera_act2(): CameraState {
@@ -71,32 +45,31 @@ function step_camera_act2(
   dt: f64,
   prev_ev: readonly StoryEvent[]
 ): CameraState {
-  const next_shot: ShotGoal = _next_shot_act2(cam.shot, prev_ev);
-  const ref_yaw: f64 = -0.85;
-  const h_c: Point3<World> = Point3<World> { x: husband.walker.pos.x, y: 1.05, z: husband.walker.pos.z };
-  const butt: Point3<World> = plan.tree_butt_pt(tree);
-  const tip: Point3<World> = plan.tree_tip_pt(tree);
+  const next_shot = _next_shot_act2(cam.shot, prev_ev);
+  const ref_yaw = -0.85;
+  const h_c = Point3<World> { x: husband.walker.pos.x, y: 1.05, z: husband.walker.pos.z };
+  const butt = plan.tree_butt_pt(tree);
+  const tip = plan.tree_tip_pt(tree);
 
-  const b0: _AngBounds = _AngBounds { y_min: 9.0, y_max: -9.0, t_min: 9.0, t_max: -9.0 };
-  const b1: _AngBounds = _include_sphere(b0, h_c, 0.95, ref_yaw);
-  const b2: _AngBounds = _include_sphere(b1, tree.pos, 0.55, ref_yaw);
-  const b3: _AngBounds = _include_sphere(b2, butt, 0.35, ref_yaw);
-  const b4: _AngBounds = if (tip.z > 16.2) { _include_sphere(b3, tip, 0.30, ref_yaw) } else { b3 };
+  const b1 = _add_sphere(empty_bounds(), h_c, 0.95, ref_yaw);
+  const b2 = _add_sphere(b1, tree.pos, 0.55, ref_yaw);
+  const b3 = _add_sphere(b2, butt, 0.35, ref_yaw);
+  const b4 = if (tip.z > 16.2) { _add_sphere(b3, tip, 0.30, ref_yaw) } else { b3 };
 
-  const dog_c: Point3<World> = Point3<World> { x: dog.walker.pos.x, y: 0.42, z: dog.walker.pos.z };
-  const cat_c: Point3<World> = Point3<World> { x: cat.walker.pos.x, y: cat.walker.pos.y + 0.25, z: cat.walker.pos.z };
-  const b5: _AngBounds = if (husband.walker.pos.z > 19.2) { _include_sphere(b4, dog_c, 0.55, ref_yaw) } else { b4 };
-  const b6: _AngBounds = if (cat.walker.pos.x > 12.25) { _include_sphere(b5, cat_c, 0.45, ref_yaw) } else { b5 };
+  const dog_c = Point3<World> { x: dog.walker.pos.x, y: 0.42, z: dog.walker.pos.z };
+  const cat_c = Point3<World> { x: cat.walker.pos.x, y: cat.walker.pos.y + 0.25, z: cat.walker.pos.z };
+  const b5 = if (husband.walker.pos.z > 19.2) { _add_sphere(b4, dog_c, 0.55, ref_yaw) } else { b4 };
+  const b6 = if (cat.walker.pos.x > 12.25) { _add_sphere(b5, cat_c, 0.45, ref_yaw) } else { b5 };
 
-  const fit: Framing = match (next_shot) {
+  const fit = match (next_shot) {
     ShotGoal.Act2WideWithWife => {
-      const wife_c: Point3<World> = Point3<World> { x: wife.walker.pos.x, y: 0.95, z: wife.walker.pos.z };
-      const b_wife: _AngBounds = if (wife.walker.pos.z < 18.0) { _include_sphere(b6, wife_c, 0.75, ref_yaw) } else { b6 };
+      const wife_c = Point3<World> { x: wife.walker.pos.x, y: 0.95, z: wife.walker.pos.z };
+      const b_wife = if (wife.walker.pos.z < 18.0) { _add_sphere(b6, wife_c, 0.75, ref_yaw) } else { b6 };
       _solve_framing(b_wife, ref_yaw, 75.0)
     }
     ShotGoal.Act2TightAction => _solve_framing(b6, ref_yaw, 54.0),
     _ => {
-      const b_job: _AngBounds = _include_sphere(_include_sphere(b6, plan.STAND_PT, 0.50, ref_yaw), plan.ORNAMENT_BOX_PT, 0.45, ref_yaw);
+      const b_job = _add_sphere(_add_sphere(b6, plan.STAND_PT, 0.50, ref_yaw), plan.ORNAMENT_BOX_PT, 0.45, ref_yaw);
       _solve_framing(b_job, ref_yaw, 54.0)
     }
   };

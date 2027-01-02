@@ -23,6 +23,8 @@ enum ShotGoal {
   Act3SplitLiving,
   Act3KitchenBowls,
   Act3KitchenOven,
+  Act4TripodTighten,
+  Act4HandheldFollow,
 }
 
 record CameraState {
@@ -41,10 +43,24 @@ record CameraState {
   shot: ShotGoal,
 }
 
+enum HandheldTrack {
+  StepAside,
+  FollowTrail(f64),
+}
+
+record HandheldState {
+  lift_t: f64,
+  track: HandheldTrack,
+  speed: f64,
+  odometer: f64,
+  prev_dist: f64,
+}
+
 enum ActId {
   Act1TruckArrival,
   Act2EnteringHouse,
   Act3Decorating,
+  Act4ToTheKitchen,
   MovieDone,
 }
 

@@ -1,0 +1,226 @@
+// Pure Act 4 Cameraman: tripod tighten -> handheld lift-off, step east of Husband, join
+// trail through arch and up the hall to the kitchen doorway, plus deterministic handheld
+// step-bob & 3-frequency tremble (`xmas_card/v4/crew/operator/{on_foot,tremble}.mjs`).
+
+import xmas_math { clamp, lerp, approach, wrap_angle };
+import xmas_stage { World };
+import xmas_world_plan as plan;
+import xmas_actor_core { sample_polyline };
+import xmas_actors_types { HusbandState, HusbandGoal, HusbandAct4Goal, WifeState };
+import xmas_crew_types { CameraState, CameraRigMode, ShotGoal, HandheldState, HandheldTrack };
+import xmas_tripod {
+  DEG_TO_RAD, TripodSpec, empty_bounds, aim_framing, include_actor_box,
+  solve_bounds_framing, step_tripod,
+};
+import xmas_act4_marks as mk;
+
+// Exact `v4/crew/tripod.mjs:52` `HANDHELD` angular/zoom limits
+const _HANDHELD_SPEC: TripodSpec = TripodSpec {
+  yaw_max: 150.0 * DEG_TO_RAD,
+  yaw_accel: 400.0 * DEG_TO_RAD,
+  tilt_max: 60.0 * DEG_TO_RAD,
+  tilt_accel: 200.0 * DEG_TO_RAD,
+  fov_max: 30.0,
+  fov_accel: 60.0,
+  tilt_min: -0.60,
+  tilt_max_lim: 0.40,
+  fov_min: 28.0,
+  fov_max_lim: mk.FOLLOW_FOV_MAX,
+};
+
+const _FOLLOW_ACCEL: f64 = 3.0;
+const _FOLLOW_DECEL: f64 = 4.0;
+const _STEP_M: f64 = 0.70;
+const _STILL_SHAKE: f64 = 0.35;
+const _WALK_REF: f64 = 1.50;
+
+record _Act4CamStep {
+  cam: CameraState,
+  hh: HandheldState,
+}
+
+// Straight-cut un-split (`to_the_kitchen_continuity.mjs:47-50`): preserves vertical half-FOV
+function unsplit_camera_act4(cam: CameraState): CameraState {
+  const tall = tan((cam.fov * 0.5) * DEG_TO_RAD) * (9.0 / 8.0);
+  const full_fov = (2.0 * atan(tall / (9.0 / 16.0))) / DEG_TO_RAD;
+  return CameraState {
+    ...cam,
+    fov: full_fov,
+    want_fov: full_fov,
+    fov_rate: 0.0,
+    aspect: plan.ASPECT_16_9,
+    mode: CameraRigMode.TripodIndoors,
+    shot: ShotGoal.Act4TripodTighten,
+  };
+}
+
+function initial_handheld_act4(cam: CameraState, h: HusbandState): HandheldState {
+  const d0 = hypot(h.walker.pos.x - cam.pos.x, h.walker.pos.z - cam.pos.z);
+  return HandheldState {
+    lift_t: 0.0,
+    track: HandheldTrack.StepAside,
+    speed: 0.0,
+    odometer: 0.0,
+    prev_dist: d0,
+  };
+}
+
+function _husband_trail_along(h: HusbandState): f64 {
+  const leg: i64 = match (h.goal) {
+    HusbandGoal.Act4(g4) => match (g4) {
+      HusbandAct4Goal.HurryToKitchen(i) => i,
+      HusbandAct4Goal.Arrived => mk.WAY_COUNT,
+    },
+    _ => mk.WAY_COUNT,
+  };
+  let acc: f64 = 0.0;
+  for (const i of range(0, mk.WAY_COUNT)) {
+    const a = mk.TRAIL_PTS[i];
+    const b = mk.TRAIL_PTS[i + 1];
+    const seg = hypot(b.x - a.x, b.z - a.z);
+    if (i < leg) {
+      acc = acc + seg;
+    } else if (i == leg) {
+      const rem = hypot(b.x - h.walker.pos.x, b.z - h.walker.pos.z);
+      acc = acc + clamp(seg - rem, 0.0, seg);
+    }
+  }
+  return acc;
+}
+
+function _step_pos_toward(cur: Point3<World>, target: Point3<World>, step_d: f64, y_out: f64): Point3<World> {
+  const dx = target.x - cur.x;
+  const dz = target.z - cur.z;
+  const d = hypot(dx, dz);
+  if (d <= 0.0001 or step_d >= d) {
+    return Point3<World> { x: target.x, y: y_out, z: target.z };
+  }
+  return Point3<World> {
+    x: cur.x + (dx / d) * step_d,
+    y: y_out,
+    z: cur.z + (dz / d) * step_d,
+  };
+}
+
+function step_camera_act4(
+  cam: CameraState,
+  hh: HandheldState,
+  husband: HusbandState,
+  wife: WifeState,
+  dt: f64
+): _Act4CamStep {
+  const h_pos = husband.walker.pos;
+  const d_now = hypot(h_pos.x - cam.pos.x, h_pos.z - cam.pos.z);
+
+  if (cam.shot == ShotGoal.Act4TripodTighten and d_now >= mk.NEAR_CAM_M) {
+    const fit = aim_framing(cam.pos, Point3<World> { x: h_pos.x, y: 1.78, z: h_pos.z }, mk.TIGHT_FOV);
+    const next_cam = step_tripod(cam, fit, 0.35, ShotGoal.Act4TripodTighten, _HANDHELD_SPEC, dt);
+    return _Act4CamStep {
+      cam: next_cam,
+      hh: HandheldState { ...hh, prev_dist: d_now },
+    };
+  }
+
+  // Handheld follow-on-foot phase (`on_foot.mjs`)
+  const lift_t = min(mk.LIFT_SECS, hh.lift_t + dt);
+  const s = lift_t / mk.LIFT_SECS;
+  const up = s * s * (3.0 - 2.0 * s);
+  const eye_y = lerp(2.00, mk.HANDHELD_Y, up);
+
+  const going = d_now > hh.prev_dist + 0.0005;
+  const track0 = match (hh.track) {
+    HandheldTrack.FollowTrail(a) => HandheldTrack.FollowTrail(a),
+    HandheldTrack.StepAside => if (going and d_now > mk.BEHIND_M and h_pos.z < 18.4) {
+      HandheldTrack.FollowTrail(mk.TRAIL_JOIN_ALONG)
+    } else {
+      HandheldTrack.StepAside
+    },
+  };
+
+  const h_along = _husband_trail_along(husband);
+  const want_sp = match (track0) {
+    HandheldTrack.FollowTrail(along) => {
+      const gap_err = h_along - along - mk.BEHIND_M;
+      const raw = clamp(husband.walker.speed + mk.CLOSING_K * gap_err, 0.0, mk.FOLLOW_PACE);
+      if (along >= mk.CAM_MAX_ALONG - 0.02) { 0.0 } else { raw }
+    }
+    HandheldTrack.StepAside => {
+      const d_aside = hypot(mk.ASIDE_PT.x - cam.pos.x, mk.ASIDE_PT.z - cam.pos.z);
+      if (d_aside < 0.05) { 0.0 } else { min(mk.STEP_ASIDE_SPEED, sqrt(2.0 * _FOLLOW_DECEL * d_aside)) }
+    }
+  };
+  const rate = if (want_sp > hh.speed) { _FOLLOW_ACCEL } else { _FOLLOW_DECEL };
+  const next_sp = approach(hh.speed, want_sp, rate * dt);
+  const step_d = next_sp * dt;
+
+  const next_track = match (track0) {
+    HandheldTrack.StepAside => HandheldTrack.StepAside,
+    HandheldTrack.FollowTrail(along) => {
+      const target_on_trail = sample_polyline(mk.TRAIL_PTS, along);
+      const d_to_trail = hypot(target_on_trail.x - cam.pos.x, target_on_trail.z - cam.pos.z);
+      if (d_to_trail > 0.12) {
+        HandheldTrack.FollowTrail(along)
+      } else {
+        const adv = min(mk.CAM_MAX_ALONG, min(max(mk.TRAIL_JOIN_ALONG, h_along - mk.MIN_GAP_M), along + step_d));
+        HandheldTrack.FollowTrail(adv)
+      }
+    }
+  };
+
+  const walk_tgt = match (next_track) {
+    HandheldTrack.StepAside => mk.ASIDE_PT,
+    HandheldTrack.FollowTrail(along) => sample_polyline(mk.TRAIL_PTS, along),
+  };
+  const next_pos = _step_pos_toward(cam.pos, walk_tgt, step_d, eye_y);
+  const moved = hypot(next_pos.x - cam.pos.x, next_pos.z - cam.pos.z);
+
+  const ref_yaw = atan2(h_pos.x - next_pos.x, h_pos.z - next_pos.z);
+  const b1 = include_actor_box(empty_bounds(), next_pos, h_pos, 0.30, 1.45, 2.10, ref_yaw);
+  const b2 = if (mk.in_kitchen(h_pos)) {
+    include_actor_box(b1, next_pos, wife.walker.pos, 0.30, 0.30, 1.85, ref_yaw)
+  } else {
+    b1
+  };
+  const fit = solve_bounds_framing(b2, ref_yaw, plan.ASPECT_16_9, 1.20, 1.20, -0.55, 0.35, mk.FOLLOW_FOV_MIN, mk.FOLLOW_FOV_MAX);
+  const moved_cam = CameraState { ...cam, pos: next_pos, mode: CameraRigMode.Handheld(up) };
+  const next_cam = step_tripod(moved_cam, fit, 0.25, ShotGoal.Act4HandheldFollow, _HANDHELD_SPEC, dt);
+  return _Act4CamStep {
+    cam: next_cam,
+    hh: HandheldState {
+      lift_t: lift_t,
+      track: next_track,
+      speed: next_sp,
+      odometer: hh.odometer + moved,
+      prev_dist: hypot(h_pos.x - next_pos.x, h_pos.z - next_pos.z),
+    },
+  };
+}
+
+function _tremble(t: f64, k0: f64): f64 {
+  const s1 = sin(2.0 * PI * 1.7 * t + k0);
+  const s2 = sin(2.0 * PI * 2.9 * t + k0 + 2.1);
+  const s3 = sin(2.0 * PI * 4.6 * t + k0 + 4.2);
+  return (s1 + s2 + s3) / 3.0;
+}
+
+// Pure handheld step-bob + 3-frequency tremble applied at render time (`crew/operator/tremble.mjs`)
+function act4_shaken_cam(cam: CameraState, hh: HandheldState, time: f64): CameraState {
+  const up = match (cam.mode) {
+    CameraRigMode.Handheld(u) => u,
+    CameraRigMode.TripodOutdoors | CameraRigMode.TripodIndoors => 0.0,
+  };
+  if (up <= 0.001) {
+    return cam;
+  }
+  const u = up * (_STILL_SHAKE + (1.0 - _STILL_SHAKE) * min(1.0, hh.speed / _WALK_REF));
+  const phase = (hh.odometer / _STEP_M) * PI;
+  const dyaw = u * (0.55 * sin(phase) + 0.30 * _tremble(time, 0.0)) * DEG_TO_RAD;
+  const dtilt = u * (0.40 * sin(2.0 * phase + 0.5) + 0.30 * _tremble(time, 1.3)) * DEG_TO_RAD;
+  const dy = -u * 0.02 * abs(sin(phase));
+  return CameraState {
+    ...cam,
+    pos: cam.pos + Vec3<World> { x: 0.0, y: dy, z: 0.0 },
+    yaw: wrap_angle(cam.yaw + dyaw),
+    tilt: cam.tilt + dtilt,
+  };
+}

@@ -2,7 +2,7 @@
 // (`xmas_card/v4/scenes/{decorating,kitchen}.mjs`), delegating fades to `xmas_editor_core.kava`.
 
 import xmas_cues { StoryEvent, fired };
-import xmas_props_types { OrnamentState, KitchenState, TinPhase, LidPhase };
+import xmas_props_types { OrnamentState, KitchenState, TinPhase, LidPhase, OvenBuzz };
 import xmas_actors_types { HusbandState, HusbandGoal, DogState };
 import xmas_crew_types { CameraState, EditorState, ActId, ScreenLayout };
 import xmas_editor_core { initial_editor_for, step_editor_common };
@@ -23,7 +23,7 @@ function step_editor_act3(
     HusbandGoal.Done => true,
     _ => false,
   };
-  const next_ed: EditorState = step_editor_common(ed, settled, mk.SETTLE_HOLD_SECS, ActId.MovieDone, dt, next_ev);
+  const next_ed = step_editor_common(ed, settled, mk.SETTLE_HOLD_SECS, ActId.Act4ToTheKitchen, dt, next_ev);
   const next_layout: ScreenLayout = if (kitchen.active) {
     ScreenLayout.SplitLeftRight(0.5)
   } else {
@@ -50,7 +50,11 @@ function verify_act3_invariants(
   if (fired(prev_ev, StoryEvent.WifeCalled)) {
     ensure orn.hung_count == mk.ORNAMENT_COUNT else "Act 3 retake failed: Wife called before Husband hung all 12 ornaments";
     ensure kitchen.oven_door <= 0.001 else "Act 3 retake failed: oven door not shut when Wife called";
-    ensure kitchen.oven_silenced else "Act 3 retake failed: oven timer still buzzing when Wife called";
+    const is_silenced = match (kitchen.oven_buzz) {
+      OvenBuzz.Silenced => true,
+      OvenBuzz.NotYet | OvenBuzz.Buzzing(_) => false,
+    };
+    ensure is_silenced else "Act 3 retake failed: oven timer still buzzing when Wife called";
   }
   if (fired(prev_ev, StoryEvent.OrnamentHung(11))) {
     ensure orn.hung_count == mk.ORNAMENT_COUNT else "Act 3 retake failed: not all 12 ornaments hung";

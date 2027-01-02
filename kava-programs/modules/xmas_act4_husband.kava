@@ -1,0 +1,110 @@
+// Pure Act 4 Husband hurry-to-kitchen state machine (`xmas_card/v4/actors/husband.mjs`,
+// `pace/follow_path.mjs`, `pace/corners.mjs`): hurries at `HASTE = 1.15` along the 7-waypoint
+// route `HUSBAND_WAY` from living room -> arch -> up hall -> kitchen doorway -> oven.
+
+import xmas_math { approach, wrap_angle };
+import xmas_stage { World };
+import xmas_world_plan as plan;
+import xmas_actor_core { Walker, Gait, heading_toward };
+import xmas_actors_types { HusbandState, HusbandGoal, HusbandAct4Goal };
+import xmas_act4_marks as mk;
+
+// Exact `v4/actors/husband/limits.mjs:14-24` scaled by `HASTE = 1.15`
+const _HURRY_GAIT: Gait = Gait {
+  max_speed: 1.50 * mk.HASTE,
+  accel: 1.84 * mk.HASTE,
+  decel: 2.53 * mk.HASTE,
+  yaw_rate: 2.40 * mk.HASTE,
+  yaw_accel: 9.20 * mk.HASTE,
+};
+
+const _LEAD_SECS: f64 = 0.15;
+const _MIN_LEAD_M: f64 = 0.35;
+const _SQUARE_FRAC: f64 = 0.30;
+const _TURN_IN_M: f64 = 0.35;
+
+function start_husband_act4(h: HusbandState): HusbandState {
+  return HusbandState {
+    ...h,
+    walker: Walker { ...h.walker, speed: 0.0, yaw_rate: 0.0 },
+    goal: HusbandGoal.Act4(HusbandAct4Goal.HurryToKitchen(0)),
+    lean: 0.0,
+    hip_y: plan.HUSBAND_HIP_Y,
+    droop: 0.0,
+  };
+}
+
+function _corner_top_speed(pos: Point3<World>, leg: i64, d_leg: f64): f64 {
+  const pace = _HURRY_GAIT.max_speed;
+  if (leg + 1 >= mk.WAY_COUNT) {
+    return min(pace, sqrt(2.0 * _HURRY_GAIT.decel * max(0.0, d_leg)));
+  }
+  const wp = mk.TRAIL_PTS[leg + 1];
+  const nxt = mk.TRAIL_PTS[leg + 2];
+  const h_in = heading_toward(pos, wp, 0.0);
+  const h_out = heading_toward(wp, nxt, h_in);
+  const turn = abs(wrap_angle(h_out - h_in));
+  const round_sp = pace * max(_SQUARE_FRAC, cos(min(turn, PI * 0.5)));
+  return min(pace, sqrt(round_sp * round_sp + 2.0 * _HURRY_GAIT.decel * max(0.0, d_leg - _TURN_IN_M)));
+}
+
+function _step_act4_goal(h: HusbandState, g4: HusbandAct4Goal, dt: f64): HusbandState {
+  match (g4) {
+    HusbandAct4Goal.HurryToKitchen(leg) => {
+      const wp = mk.TRAIL_PTS[leg + 1];
+      const d = h.walker.dist_xz(wp);
+      const is_last = leg + 1 >= mk.WAY_COUNT;
+      const lead = max(_MIN_LEAD_M, abs(h.walker.speed) * _LEAD_SECS);
+      const next_leg = if (not is_last and d < lead) { leg + 1 } else { leg };
+      const target = mk.TRAIL_PTS[next_leg + 1];
+      const d_tgt = h.walker.dist_xz(target);
+      const want_h = heading_toward(h.walker.pos, target, h.walker.heading);
+      const top_sp = _corner_top_speed(h.walker.pos, next_leg, d_tgt);
+      const at_last = next_leg + 1 >= mk.WAY_COUNT;
+      const nw = if (at_last and d_tgt <= 0.14) {
+        h.walker.settle_at(target, h.walker.heading, _HURRY_GAIT, dt)
+      } else {
+        const align = max(0.0, cos(wrap_angle(want_h - h.walker.heading)));
+        h.walker.step(top_sp * align, want_h, _HURRY_GAIT, dt)
+      };
+
+      const arrived = at_last
+        and nw.dist_xz(target) < 0.06
+        and abs(nw.speed) < 0.04;
+      const next_g = if (arrived) {
+        HusbandAct4Goal.Arrived
+      } else {
+        HusbandAct4Goal.HurryToKitchen(next_leg)
+      };
+      return HusbandState {
+        ...h,
+        walker: if (arrived) { Walker { ...nw, speed: 0.0, yaw_rate: 0.0 } } else { nw },
+        face: h.face.look_at(Point3<World> { x: target.x, y: 1.75, z: target.z }),
+        lean: approach(h.lean, 0.0, 2.5 * dt),
+        hip_y: plan.HUSBAND_HIP_Y,
+        droop: 0.0,
+        goal: HusbandGoal.Act4(next_g),
+      };
+    }
+    HusbandAct4Goal.Arrived => {
+      return HusbandState {
+        ...h,
+        walker: Walker { ...h.walker, speed: 0.0, yaw_rate: 0.0 },
+        lean: 0.0,
+        hip_y: plan.HUSBAND_HIP_Y,
+        droop: 0.0,
+      };
+    }
+  }
+}
+
+function step_husband_act4(h: HusbandState, dt: f64): HusbandState {
+  match (h.goal) {
+    HusbandGoal.Act4(g4) => {
+      return _step_act4_goal(h, g4, dt);
+    }
+    _ => {
+      return h;
+    }
+  }
+}

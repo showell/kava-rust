@@ -1,0 +1,52 @@
+// Exact Act 4 (`to-the-kitchen`) waypoints, compile-time trail geometry, and camera marks
+// (`xmas_card/v4/scenes/to_the_kitchen_marks.mjs`, `to_the_kitchen.mjs`).
+
+import xmas_stage { World };
+import xmas_world_plan as plan;
+import xmas_actor_core { polyline_len };
+import xmas_act3_marks as mk3;
+
+const FADE_OUT_SECS: f64 = 0.75;
+const SETTLE_HOLD_SECS: f64 = 1.0;
+
+// Husband hurry haste (`HASTE = 1.15`, `to_the_kitchen.mjs:47`)
+const HASTE: f64 = 1.15;
+
+// Single source of truth for Husband's Act 4 path: `ADMIRE_PT` followed by exact `v4` 7 waypoints
+// (`to_the_kitchen_marks.mjs:25-39`): living room -> arch -> hall center -> kitchen doorway -> oven.
+const TRAIL_PTS: readonly Point3<World>[] = [
+  mk3.ADMIRE_PT,
+  Point3<World> { x: 13.00, y: 0.0, z: 16.90 },
+  Point3<World> { x: 12.20, y: 0.0, z: 16.75 },
+  Point3<World> { x: 11.20, y: 0.0, z: 17.60 },
+  Point3<World> { x: 11.20, y: 0.0, z: 23.90 },
+  Point3<World> { x: 11.00, y: 0.0, z: 24.70 },
+  Point3<World> { x: 9.90, y: 0.0, z: 24.70 },
+  Point3<World> { x: 9.35, y: 0.0, z: 24.77 },
+];
+const WAY_COUNT: i64 = TRAIL_PTS.length - 1;
+
+// Compile-time polyline lengths (`const_eval`!)
+const _TRAIL_LEN: f64 = polyline_len(TRAIL_PTS);
+// Stop camera in the hall just east of kitchen doorway (`[11.01, 1.60, 24.68]`)
+const CAM_MAX_ALONG: f64 = _TRAIL_LEN - 1.68;
+// Distance along `TRAIL_PTS` to waypoint 0 (`[13.00, 16.90]`, arch entry)
+const TRAIL_JOIN_ALONG: f64 = hypot(13.00 - mk3.ADMIRE_PT.x, 16.90 - mk3.ADMIRE_PT.z);
+
+// Operator handheld follow-on-foot constants (`to_the_kitchen_marks.mjs:42`, `on_foot.mjs`)
+const NEAR_CAM_M: f64 = 3.40;
+const ASIDE_PT: Point3<World> = Point3<World> { x: 14.00, y: 1.60, z: 17.20 };
+const LIFT_SECS: f64 = 0.60;
+const HANDHELD_Y: f64 = 1.60;
+const BEHIND_M: f64 = 1.60;
+const MIN_GAP_M: f64 = 0.60;
+const STEP_ASIDE_SPEED: f64 = 1.20;
+const FOLLOW_PACE: f64 = 2.20;
+const CLOSING_K: f64 = 1.50;
+const TIGHT_FOV: f64 = 34.0;
+const FOLLOW_FOV_MIN: f64 = 45.0;
+const FOLLOW_FOV_MAX: f64 = 85.0;
+
+function in_kitchen(p: Point3<World>): bool {
+  return p.x < plan.HALL_WEST_X and p.z >= plan.KITCHEN_Z0;
+}

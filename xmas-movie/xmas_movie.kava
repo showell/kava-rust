@@ -1,9 +1,9 @@
 // Xmas Movie (`xmas_movie.kava`) — compiled-Wasm WebGL2 (`K3D1`) fractal story simulation.
-// Faithful 1:1 port of `xmas_card/v4` Acts 1–3:
+// Faithful 1:1 port of `xmas_card/v4` Acts 1–4:
 //   Act 1 (`truck-arrival`) -> 0.75 s fade -> Act 2 (`entering-house`) -> 0.75 s fade ->
-//   Act 3 (`decorating` + 50/50 split-screen `kitchen`)
+//   Act 3 (`decorating` + 50/50 split-screen `kitchen`) -> straight cut -> Act 4 (`to-the-kitchen`)
 // Pure immutable Kava (zero `mut`, zero 1-element state hacks, ONE `WorldState` record,
-// ONE `_HISTORY` array, 30 fps `DT = 1/30 s`, anti-jitter tripod easing, Director retakes).
+// ONE `_HISTORY` array, 30 fps `DT = 1/30 s`, tripod + handheld operator, Director retakes).
 
 import kava_mesh as gl;
 import xmas_stage { World };
@@ -14,7 +14,7 @@ import xmas_props_types {
   OrnamentState, KitchenState,
 };
 import xmas_actors_types { HusbandState, WifeState, DogState, CatState };
-import xmas_crew_types { CameraState, EditorState, ActId };
+import xmas_crew_types { CameraState, HandheldState, HandheldTrack, EditorState, ActId, ScreenLayout };
 import xmas_world_plan as plan;
 import xmas_tripod { camera_focal, camera_target };
 import xmas_editor_core { fade_alpha_u8 };
@@ -44,6 +44,9 @@ import xmas_act3_wife as wife3_sim;
 import xmas_act3_kitchen as kitchen3_sim;
 import xmas_act3_camera as cam3_sim;
 import xmas_act3_editor as ed3_sim;
+import xmas_act4_husband as husband4_sim;
+import xmas_act4_camera as cam4_sim;
+import xmas_act4_editor as ed4_sim;
 import xmas_yard_set { emit_act1_yard, emit_act1_firs };
 import xmas_house_set { emit_house_and_garage, emit_eaves_light_halos };
 import xmas_living_room_set { emit_living_room_shell };
@@ -65,7 +68,11 @@ import xmas_cat_mesh { emit_cat_v4 };
 const _SKY_WINTER: gl.Color3 = gl.rgb(183, 202, 220);
 const _BLACK: gl.Color3 = gl.rgb(12, 14, 18);
 const _ZERO_U8: u8 = 0;
-const _MAX_MOVIE_FRAMES: i64 = 2460;
+const _MAX_MOVIE_FRAMES: i64 = 2835;
+
+function _idle_handheld(): HandheldState {
+  return HandheldState { lift_t: 0.0, track: HandheldTrack.StepAside, speed: 0.0, odometer: 0.0, prev_dist: 0.0 };
+}
 
 function _parked_truck(): TruckState {
   return TruckState {
@@ -110,6 +117,7 @@ function _initial_world(): WorldState {
     cat: cat_sim.initial_cat(),
     cam: cam_sim.initial_camera(),
     cam2: cam3_sim.initial_cam_act3_kitchen(),
+    handheld: _idle_handheld(),
     editor: ed_sim.initial_editor(),
   };
 }
@@ -132,6 +140,7 @@ function _initial_act2_world(frame: i64, time: f64): WorldState {
     cat: cat2_sim.initial_cat_act2(),
     cam: cam2_sim.initial_camera_act2(),
     cam2: cam3_sim.initial_cam_act3_kitchen(),
+    handheld: _idle_handheld(),
     editor: ed2_sim.initial_editor_act2(),
   };
 }
@@ -161,6 +170,7 @@ function _initial_act3_world(frame: i64, time: f64): WorldState {
     cat: pets3_sim.initial_cat_act3(),
     cam: cam3_sim.initial_cam_act3_living(),
     cam2: cam3_sim.initial_cam_act3_kitchen(),
+    handheld: _idle_handheld(),
     editor: ed3_sim.initial_editor_act3(),
   };
 }
@@ -252,6 +262,20 @@ function _step_act3(w: WorldState, dt: f64): WorldState {
   swap_tick_events(_PREV_EV, _NEXT_EV, _ACT_LOG);
   ed3_sim.verify_act3_invariants(next_orn, next_kitchen, next_dog, next_cam, next_cam2, _PREV_EV);
 
+  if (next_ed.act == ActId.Act4ToTheKitchen) {
+    _reset_cues();
+    const cam4 = cam4_sim.unsplit_camera_act4(next_cam);
+    const h4 = husband4_sim.start_husband_act4(next_husband);
+    return WorldState {
+      ...w,
+      frame: w.frame + 1, time: w.time + dt,
+      ornaments: next_orn, kitchen: next_kitchen,
+      husband: h4, wife: next_wife, dog: next_dog, cat: next_cat,
+      cam: cam4, cam2: next_cam2,
+      handheld: cam4_sim.initial_handheld_act4(cam4, h4),
+      editor: ed4_sim.initial_editor_act4(),
+    };
+  }
   return WorldState {
     ...w,
     frame: w.frame + 1, time: w.time + dt,
@@ -261,16 +285,38 @@ function _step_act3(w: WorldState, dt: f64): WorldState {
   };
 }
 
+function _step_act4(w: WorldState, dt: f64): WorldState {
+  const next_husband = husband4_sim.step_husband_act4(w.husband, dt);
+  const next_wife = wife3_sim.step_wife_act3(w.wife, w.kitchen, dt, _PREV_EV, _NEXT_EV);
+  const next_kitchen = kitchen3_sim.step_kitchen_act3(w.kitchen, next_wife, dt, _PREV_EV, _NEXT_EV);
+  const next_dog = pets3_sim.step_dog_act3(w.dog, next_husband, w.ornaments, w.time + dt, dt, _PREV_EV);
+  const next_cat = pets3_sim.step_cat_act3(w.cat, next_husband, dt, _PREV_EV);
+  const cam_step = cam4_sim.step_camera_act4(w.cam, w.handheld, next_husband, next_wife, dt);
+  const next_ed = ed4_sim.step_editor_act4(w.editor, next_husband, next_wife, next_kitchen, cam_step.cam, dt, _NEXT_EV);
+
+  swap_tick_events(_PREV_EV, _NEXT_EV, _ACT_LOG);
+  ed4_sim.verify_act4_invariants(next_husband, next_dog, next_cat, cam_step.cam, cam_step.hh);
+
+  return WorldState {
+    ...w,
+    frame: w.frame + 1, time: w.time + dt,
+    kitchen: next_kitchen,
+    husband: next_husband, wife: next_wife, dog: next_dog, cat: next_cat,
+    cam: cam_step.cam, handheld: cam_step.hh, editor: next_ed,
+  };
+}
+
 function _step_world(w: WorldState, dt: f64): WorldState {
   return match (w.editor.act) {
     ActId.Act1TruckArrival => _step_act1(w, dt),
     ActId.Act2EnteringHouse => _step_act2(w, dt),
     ActId.Act3Decorating => _step_act3(w, dt),
-    ActId.MovieDone => WorldState { ...w, frame: w.frame + 1, time: w.time + dt },
+    ActId.Act4ToTheKitchen => _step_act4(w, dt),
+    ActId.MovieDone => WorldState { ...w, frame: w.frame + 1 },
   };
 }
 
-function _emit_living_room_dynamic(w: WorldState): void {
+function _emit_living_room_dynamic(w: WorldState, include_wife: bool): void {
   if (w.editor.act == ActId.Act1TruckArrival) {
     emit_act1_firs();
   }
@@ -281,7 +327,7 @@ function _emit_living_room_dynamic(w: WorldState): void {
   emit_bow_world(w.bow, w.tree);
   emit_ornaments_world(w.ornaments, w.husband);
   emit_husband_world(w.husband, w.tree, w.bow);
-  if (not w.kitchen.active) {
+  if (include_wife) {
     emit_wife_world(w.wife, w.door, w.kitchen, w.time);
   }
   emit_dog_v4(w.dog, w.time);
@@ -297,21 +343,31 @@ function _emit_living_room_dynamic(w: WorldState): void {
 
 function _emit_dynamic_frame(w: WorldState): void {
   gl.emit_bg(_SKY_WINTER);
-  if (w.kitchen.active) {
+  const is_split = match (w.editor.layout) {
+    ScreenLayout.SplitLeftRight(_) => true,
+    ScreenLayout.Full | ScreenLayout.InsetGrowing(_) => false,
+  };
+  if (is_split) {
     // Pass 1 (Left 50%): Kitchen (`kitchen`)
     gl.emit_viewport(0.0, 0.0, 0.5, 1.0);
     gl.emit_camera(w.cam2.pos, camera_target(w.cam2), camera_focal(w.cam2), 200.0, 200.0);
-    emit_kitchen_dynamic(w.kitchen, w.wife);
+    emit_kitchen_dynamic(w.kitchen, w.wife, true);
     emit_wife_world(w.wife, w.door, w.kitchen, w.time);
 
     // Pass 2 (Right 50%): Living Room (`decorating`)
     gl.emit_viewport(0.5, 0.0, 0.5, 1.0);
     gl.emit_camera(w.cam.pos, camera_target(w.cam), camera_focal(w.cam), 200.0, 200.0);
-    _emit_living_room_dynamic(w);
+    _emit_living_room_dynamic(w, false);
   } else {
+    const is_act4 = w.editor.act == ActId.Act4ToTheKitchen;
+    const show_kitchen = is_act4 or w.editor.act == ActId.MovieDone;
+    const render_cam = if (is_act4) { cam4_sim.act4_shaken_cam(w.cam, w.handheld, w.time) } else { w.cam };
     gl.emit_viewport(0.0, 0.0, 1.0, 1.0);
-    gl.emit_camera(w.cam.pos, camera_target(w.cam), camera_focal(w.cam), 200.0, 200.0);
-    _emit_living_room_dynamic(w);
+    gl.emit_camera(render_cam.pos, camera_target(render_cam), camera_focal(render_cam), 200.0, 200.0);
+    if (show_kitchen) {
+      emit_kitchen_dynamic(w.kitchen, w.wife, false);
+    }
+    _emit_living_room_dynamic(w, true);
   }
 
   const fade_a: u8 = fade_alpha_u8(w.editor);

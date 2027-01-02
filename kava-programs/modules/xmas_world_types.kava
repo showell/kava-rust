@@ -5,7 +5,7 @@
 
 import xmas_props_types { TruckState, TreeState, DoorState, BagState, BowState, OrnamentState, KitchenState };
 import xmas_actors_types { HusbandState, WifeState, DogState, CatState };
-import xmas_crew_types { CameraState, EditorState };
+import xmas_crew_types { CameraState, HandheldState, EditorState };
 
 record WorldState {
   frame: i64,
@@ -23,5 +23,6 @@ record WorldState {
   cat: CatState,
   cam: CameraState,
   cam2: CameraState,
+  handheld: HandheldState,
   editor: EditorState,
 }

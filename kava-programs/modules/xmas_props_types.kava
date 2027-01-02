@@ -72,10 +72,15 @@ record DoorState {
   angular_vel: f64,
 }
 
+enum LastHung {
+  NoneYet,
+  At(f64),
+}
+
 record OrnamentState {
   hung_count: i64,
   carrying: bool,
-  last_hung_at: f64,
+  last_hung: LastHung,
 }
 
 enum TinPhase {
@@ -104,21 +109,48 @@ enum MittsPhase {
   HeldByHusband,
 }
 
+enum OvenBuzz {
+  NotYet,
+  Buzzing(f64),
+  Silenced,
+}
+
+enum OvenSteamWindow {
+  NotOpened,
+  OpenSince(f64),
+  ClosedWindow(f64, f64),
+}
+
+enum FoodDrop {
+  InTin,
+  Falling(f64),
+  Landed,
+}
+
+enum ClothPhase {
+  Resting,
+  Wiping(f64),
+}
+
+enum SpeechPhase {
+  NotYet,
+  Speaking(f64),
+  Finished,
+}
+
 record KitchenState {
   active: bool,
   time: f64,
   fridge_door: f64,
   oven_door: f64,
   oven_timer: f64,
-  oven_buzzed_for: f64,
-  oven_silenced: bool,
-  oven_opened_at: f64,
-  oven_closed_at: f64,
+  oven_buzz: OvenBuzz,
+  steam_win: OvenSteamWindow,
   cat_bowl_fed: bool,
   tin: TinPhase,
   lid: LidPhase,
-  food_fall_t: f64,
-  cloth_angle: f64,
+  food_drop: FoodDrop,
+  cloth: ClothPhase,
   mitts: MittsPhase,
-  speech_since: f64,
+  speech: SpeechPhase,
 }

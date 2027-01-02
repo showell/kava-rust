@@ -9,7 +9,7 @@ import xmas_stage { World };
 import xmas_world_plan as plan;
 import xmas_actor_core { Walker, FaceState, FaceExpr, calm_face };
 import xmas_cues { StoryEvent, fired };
-import xmas_props_types { OrnamentState };
+import xmas_props_types { OrnamentState, LastHung };
 import xmas_actors_types { DogState, DogPosture, DogGoal, CatState, CatGoal, HusbandState };
 import xmas_act3_marks as mk;
 import xmas_act3_husband_hands { ornament_carried_pos };
@@ -68,12 +68,16 @@ function step_dog_act3(
     _ => d.goal,
   };
 
-  const gaze_tgt: Point3<World> = match (next_goal) {
+  const is_lingering = match (orn.last_hung) {
+    LastHung.NoneYet => false,
+    LastHung.At(t) => orn.hung_count > 0 and time - t < _LINGER_SECS,
+  };
+  const gaze_tgt = match (next_goal) {
     DogGoal.Act3WatchArch(rem) => if (rem <= 0.0) { plan.ARCH_FRONT_PT } else { h_face },
     DogGoal.Act3WatchHusband(rem) => if (rem <= 0.0) { h_face } else { plan.ARCH_FRONT_PT },
     _ => if (orn.carrying) {
       ornament_carried_pos(husband)
-    } else if (orn.hung_count > 0 and time - orn.last_hung_at < _LINGER_SECS) {
+    } else if (is_lingering) {
       mk.ORNAMENTS[orn.hung_count - 1].hang_pos
     } else {
       h_face
@@ -92,13 +96,12 @@ function step_dog_act3(
 }
 
 function _any_sound(prev_ev: readonly StoryEvent[]): bool {
-  for (const i: i64 of range(0, prev_ev.length)) {
-    const hit: bool = match (prev_ev[i]) {
-      StoryEvent.OrnamentHung(_) => true,
-      StoryEvent.WifeCalled => true,
+  for (const i of range(0, prev_ev.length)) {
+    const is_sound = match (prev_ev[i]) {
+      StoryEvent.OrnamentHung(_) | StoryEvent.WifeCalled => true,
       _ => false,
     };
-    if (hit) {
+    if (is_sound) {
       return true;
     }
   }
@@ -111,10 +114,10 @@ function step_cat_act3(
   dt: f64,
   prev_ev: readonly StoryEvent[]
 ): CatState {
-  const c_eye: Point3<World> = Point3<World> { x: c.walker.pos.x, y: c.walker.pos.y + 0.24, z: c.walker.pos.z };
-  const h_eye: Point3<World> = Point3<World> { x: husband.walker.pos.x, y: 1.20, z: husband.walker.pos.z };
-  const nf: FaceState = FaceState {
-    ...c.face.ease_neck(c_eye, c.walker.heading, h_eye, 1.6, -0.5, 0.9, 5.0, dt),
+  const c_eye = Point3<World> { x: c.walker.pos.x, y: c.walker.pos.y + 0.24, z: c.walker.pos.z };
+  const h_eye = Point3<World> { x: husband.walker.pos.x, y: 1.40, z: husband.walker.pos.z };
+  const nf = FaceState {
+    ...c.face.ease_neck(c_eye, c.walker.heading, h_eye, 2.0, -0.5, 0.9, 5.0, dt),
     expr: FaceExpr.Coy,
   };
   const twitch_t: f64 = match (c.goal) {

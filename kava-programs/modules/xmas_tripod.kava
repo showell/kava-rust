@@ -13,6 +13,108 @@ record Framing {
   fov: f64,
 }
 
+record AngBounds {
+  y_min: f64,
+  y_max: f64,
+  t_min: f64,
+  t_max: f64,
+}
+
+function empty_bounds(): AngBounds {
+  return AngBounds { y_min: 9.0, y_max: -9.0, t_min: 9.0, t_max: -9.0 };
+}
+
+function aim_framing(eye: Point3<World>, aim: Point3<World>, fov: f64): Framing {
+  const dx = aim.x - eye.x;
+  const dy = aim.y - eye.y;
+  const dz = aim.z - eye.z;
+  return Framing { yaw: atan2(dx, dz), tilt: atan2(dy, max(0.05, hypot(dx, dz))), fov: fov };
+}
+
+function include_sphere(
+  b: AngBounds,
+  eye: Point3<World>,
+  p: Point3<World>,
+  r: f64,
+  ref_yaw: f64,
+  min_horiz: f64,
+  min_dist: f64
+): AngBounds {
+  const dx = p.x - eye.x;
+  const dy = p.y - eye.y;
+  const dz = p.z - eye.z;
+  const horiz = max(min_horiz, hypot(dx, dz));
+  const dist = max(min_dist, hypot(horiz, dy));
+  const rel_y = wrap_angle(atan2(dx, dz) - ref_yaw);
+  const ang_y = atan2(r, horiz);
+  const tilt = atan2(dy, horiz);
+  const ang_t = atan2(r, dist);
+  return AngBounds {
+    y_min: min(b.y_min, rel_y - ang_y),
+    y_max: max(b.y_max, rel_y + ang_y),
+    t_min: min(b.t_min, tilt - ang_t),
+    t_max: max(b.t_max, tilt + ang_t),
+  };
+}
+
+// Exact `v4/crew/operator/subjects.mjs` `squareTo`: horizontal half-breadth `r`, exact vertical `[y_lo, y_hi]`.
+function include_actor_box(
+  b: AngBounds,
+  eye: Point3<World>,
+  pos: Point3<World>,
+  r: f64,
+  y_lo: f64,
+  y_hi: f64,
+  ref_yaw: f64
+): AngBounds {
+  const dx = pos.x - eye.x;
+  const dz = pos.z - eye.z;
+  const horiz = max(0.35, hypot(dx, dz));
+  const rel_y = wrap_angle(atan2(dx, dz) - ref_yaw);
+  const ang_y = atan2(r, horiz);
+  const t_lo = atan2(y_lo - eye.y, horiz);
+  const t_hi = atan2(y_hi - eye.y, horiz);
+  return AngBounds {
+    y_min: min(b.y_min, rel_y - ang_y),
+    y_max: max(b.y_max, rel_y + ang_y),
+    t_min: min(b.t_min, min(t_lo, t_hi)),
+    t_max: max(b.t_max, max(t_lo, t_hi)),
+  };
+}
+
+function solve_bounds_framing(
+  b: AngBounds,
+  ref_yaw: f64,
+  aspect: f64,
+  pad_x: f64,
+  pad_y: f64,
+  tilt_lo: f64,
+  tilt_hi: f64,
+  fov_min: f64,
+  fov_max: f64
+): Framing {
+  const yaw = wrap_angle(ref_yaw + (b.y_min + b.y_max) * 0.5);
+  const half_y = max(0.08, (b.y_max - b.y_min) * 0.5);
+  const tilt = clamp((b.t_min + b.t_max) * 0.5, tilt_lo, tilt_hi);
+  const half_t = max(0.06, (b.t_max - b.t_min) * 0.5);
+  const tan_hx = tan(min(1.25, half_y)) * pad_x;
+  const tan_hy = (tan(min(1.10, half_t)) * pad_y) * aspect;
+  const fov = clamp((2.0 * atan(max(tan_hx, tan_hy))) / DEG_TO_RAD, fov_min, fov_max);
+  return Framing { yaw: yaw, tilt: tilt, fov: fov };
+}
+
+function pt_in_frame(cam: CameraState, p: Point3<World>, margin: f64): bool {
+  const dx = p.x - cam.pos.x;
+  const dy = p.y - cam.pos.y;
+  const dz = p.z - cam.pos.z;
+  const horiz = max(0.05, hypot(dx, dz));
+  const rel_y = abs(wrap_angle(atan2(dx, dz) - cam.yaw));
+  const rel_t = abs(atan2(dy, horiz) - cam.tilt);
+  const half_h = (cam.fov * 0.5) * DEG_TO_RAD;
+  const half_v = atan(tan(half_h) / cam.aspect);
+  return rel_y <= half_h * margin and rel_t <= half_v * margin;
+}
+
 record TripodSpec {
   yaw_max: f64,
   yaw_accel: f64,
@@ -56,21 +158,17 @@ function initial_tripod(
   mode: CameraRigMode,
   shot: ShotGoal
 ): CameraState {
-  const dx: f64 = aim.x - eye.x;
-  const dy: f64 = aim.y - eye.y;
-  const dz: f64 = aim.z - eye.z;
-  const y0: f64 = atan2(dx, dz);
-  const t0: f64 = atan2(dy, hypot(dx, dz));
+  const f0 = aim_framing(eye, aim, fov);
   return CameraState {
     pos: eye,
-    yaw: y0,
-    tilt: t0,
+    yaw: f0.yaw,
+    tilt: f0.tilt,
     fov: fov,
     yaw_rate: 0.0,
     tilt_rate: 0.0,
     fov_rate: 0.0,
-    want_yaw: y0,
-    want_tilt: t0,
+    want_yaw: f0.yaw,
+    want_tilt: f0.tilt,
     want_fov: fov,
     aspect: aspect,
     mode: mode,

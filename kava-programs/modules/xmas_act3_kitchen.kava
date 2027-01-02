@@ -1,11 +1,14 @@
-// Pure Act 3 Kitchen props state machine (`xmas_card/v4/house/oven_works.mjs`, `props/*.mjs`):
+// Pure Act 3-4 Kitchen props state machine (`xmas_card/v4/house/oven_works.mjs`, `props/*.mjs`):
 // tracks fridge door, oven timer & door, steam window, cat bowl, tin/lid lifecycle, cloth,
-// oven mitts, and Wife's active speech window. Wife's own state machine lives in `xmas_act3_wife.kava`.
+// oven mitts, and Wife's active speech window via zero-sentinel domain enums.
 
 import xmas_math { clamp, lerp, ease01, ease_seg };
 import xmas_cues { StoryEvent, emit_ev, fired };
-import xmas_props_types { KitchenState, TinPhase, LidPhase, MittsPhase };
-import xmas_actors_types { WifeState, WifeGoal };
+import xmas_props_types {
+  KitchenState, TinPhase, LidPhase, MittsPhase,
+  OvenBuzz, OvenSteamWindow, FoodDrop, ClothPhase, SpeechPhase,
+};
+import xmas_actors_types { WifeState, WifeGoal, WifeAct3Goal };
 import xmas_act3_marks as mk;
 import xmas_act3_wife_hands as wh;
 
@@ -16,17 +19,176 @@ function initial_kitchen_act3(): KitchenState {
     fridge_door: mk.FRIDGE_AJAR0,
     oven_door: 0.0,
     oven_timer: mk.TIMER_SECS,
-    oven_buzzed_for: -1.0,
-    oven_silenced: false,
-    oven_opened_at: -1.0,
-    oven_closed_at: -1.0,
+    oven_buzz: OvenBuzz.NotYet,
+    steam_win: OvenSteamWindow.NotOpened,
     cat_bowl_fed: false,
     tin: TinPhase.InHandClosed,
     lid: LidPhase.OnTin,
-    food_fall_t: -1.0,
-    cloth_angle: -1.0,
+    food_drop: FoodDrop.InTin,
+    cloth: ClothPhase.Resting,
     mitts: MittsPhase.OnCounter,
-    speech_since: -1.0,
+    speech: SpeechPhase.NotYet,
+  };
+}
+
+function _oven_door_for(g3: WifeAct3Goal): f64 {
+  return match (g3) {
+    WifeAct3Goal.SeeToOven(u) => if (u < wh.O_OPEN_START) {
+      0.0
+    } else if (u <= wh.O_OPEN_END) {
+      lerp(0.0, mk.OVEN_CRACK_RAD, ease_seg(u, wh.O_OPEN_START, wh.O_OPEN_END))
+    } else if (u <= wh.O_LOOK_END) {
+      mk.OVEN_CRACK_RAD
+    } else if (u <= wh.O_SHUT_END) {
+      lerp(mk.OVEN_CRACK_RAD, 0.0, ease_seg(u, wh.O_LOOK_END, wh.O_SHUT_END))
+    } else {
+      0.0
+    },
+    _ => 0.0,
+  };
+}
+
+function _tin_for(g3: WifeAct3Goal): TinPhase {
+  // Switch tin to `HeldOpen` at `F_HOLD_END` in lockstep with `LidPhase.Peeling` (no duplicate lid!)
+  return match (g3) {
+    WifeAct3Goal.FeedCat(u) => if (u < wh.F_HOLD_END) {
+      TinPhase.InHandClosed
+    } else if (u < wh.F_SWING_END) {
+      TinPhase.HeldOpen
+    } else if (u < wh.F_UPRIGHT_END) {
+      const tip_k = if (u <= wh.F_TIP_END) {
+        ease_seg(u, wh.F_SWING_END, wh.F_TIP_END)
+      } else {
+        1.0 - ease_seg(u, wh.F_TIP_END + 0.15, wh.F_UPRIGHT_END)
+      };
+      TinPhase.Tipping(clamp(tip_k, 0.0, 1.0) * 2.3)
+    } else if (u < 5.65) {
+      TinPhase.HeldOpen
+    } else {
+      TinPhase.OnCounter
+    },
+    WifeAct3Goal.PickUpTinLid(u) => if (u < 0.55) { TinPhase.OnCounter } else { TinPhase.CarriedToBin },
+    WifeAct3Goal.WalkToBin => TinPhase.CarriedToBin,
+    WifeAct3Goal.DropInBin(u) => if (u < 0.55) {
+      TinPhase.CarriedToBin
+    } else if (u < 0.85) {
+      TinPhase.FallingInBin(u - 0.55)
+    } else {
+      TinPhase.Gone
+    },
+    _ => TinPhase.Gone,
+  };
+}
+
+function _lid_for(g3: WifeAct3Goal): LidPhase {
+  return match (g3) {
+    WifeAct3Goal.FeedCat(u) => if (u < wh.F_HOLD_END) {
+      LidPhase.OnTin
+    } else if (u < wh.F_LID_SET_END) {
+      LidPhase.Peeling(ease_seg(u, wh.F_HOLD_END, wh.F_PEEL_END))
+    } else {
+      LidPhase.OnCounter
+    },
+    WifeAct3Goal.PickUpTinLid(u) => if (u < 0.55) { LidPhase.OnCounter } else { LidPhase.CarriedToBin },
+    WifeAct3Goal.WalkToBin => LidPhase.CarriedToBin,
+    WifeAct3Goal.DropInBin(u) => if (u < 0.55) {
+      LidPhase.CarriedToBin
+    } else if (u < 0.85) {
+      LidPhase.FallingInBin(u - 0.55)
+    } else {
+      LidPhase.Gone
+    },
+    _ => LidPhase.Gone,
+  };
+}
+
+function _step_kitchen_for(k: KitchenState, g3: WifeAct3Goal, dt: f64, next_ev: StoryEvent[]): KitchenState {
+  const nt = k.time + dt;
+  const rem_timer = max(0.0, k.oven_timer - dt);
+  const just_buzzed = k.oven_timer > 0.0 and rem_timer <= 0.0;
+  if (just_buzzed) {
+    emit_ev(next_ev, StoryEvent.OvenTimerBuzzed);
+  }
+
+  const pressed_silence = match (g3) {
+    WifeAct3Goal.SeeToOven(u) => u >= wh.O_BTN_T,
+    _ => false,
+  };
+  const next_buzz = match (k.oven_buzz) {
+    OvenBuzz.Silenced => OvenBuzz.Silenced,
+    OvenBuzz.NotYet => if (pressed_silence) {
+      OvenBuzz.Silenced
+    } else if (just_buzzed) {
+      OvenBuzz.Buzzing(0.0)
+    } else {
+      OvenBuzz.NotYet
+    },
+    OvenBuzz.Buzzing(t) => if (pressed_silence) { OvenBuzz.Silenced } else { OvenBuzz.Buzzing(t + dt) },
+  };
+
+  const next_fridge = match (g3) {
+    WifeAct3Goal.FeedCat(u) => lerp(mk.FRIDGE_AJAR0, 0.0, ease01(u, wh.F_SHUT_END)),
+    _ => 0.0,
+  };
+  const next_oven = _oven_door_for(g3);
+  const next_steam = match (k.steam_win) {
+    OvenSteamWindow.NotOpened => if (next_oven > 0.02) { OvenSteamWindow.OpenSince(nt) } else { OvenSteamWindow.NotOpened },
+    OvenSteamWindow.OpenSince(t0) => if (k.oven_door > 0.01 and next_oven <= 0.01) {
+      OvenSteamWindow.ClosedWindow(t0, nt)
+    } else {
+      OvenSteamWindow.OpenSince(t0)
+    },
+    OvenSteamWindow.ClosedWindow(t0, t1) => OvenSteamWindow.ClosedWindow(t0, t1),
+  };
+
+  const next_food_drop = match (g3) {
+    WifeAct3Goal.FeedCat(u) => if (u < wh.F_TIP_END - 0.12) {
+      FoodDrop.InTin
+    } else if (u < wh.F_PLOP_T) {
+      FoodDrop.Falling(u - (wh.F_TIP_END - 0.12))
+    } else {
+      FoodDrop.Landed
+    },
+    _ => FoodDrop.Landed,
+  };
+  const next_fed = k.cat_bowl_fed or match (next_food_drop) {
+    FoodDrop.Landed => true,
+    FoodDrop.InTin | FoodDrop.Falling(_) => false,
+  };
+  const next_cloth = match (g3) {
+    WifeAct3Goal.WipeCounter(u) => ClothPhase.Wiping((2.0 * PI * u) / 0.90),
+    _ => ClothPhase.Resting,
+  };
+  const next_mitts = match (g3) {
+    WifeAct3Goal.PickUpMitts(u) => if (u >= 0.60) { MittsPhase.HeldByWife } else { MittsPhase.OnCounter },
+    WifeAct3Goal.CarryMittsReady => MittsPhase.HeldByWife,
+    _ => MittsPhase.OnCounter,
+  };
+  const is_speaking = match (g3) {
+    WifeAct3Goal.CallHusband(u) => u >= wh.CALL_START and u < wh.CALL_START + mk.SPEECH_HOLD_SECS,
+    _ => false,
+  };
+  const next_speech = match (k.speech) {
+    SpeechPhase.NotYet => if (is_speaking) { SpeechPhase.Speaking(nt) } else { SpeechPhase.NotYet },
+    SpeechPhase.Speaking(t0) => if (is_speaking) { SpeechPhase.Speaking(t0) } else { SpeechPhase.Finished },
+    SpeechPhase.Finished => SpeechPhase.Finished,
+  };
+
+  return KitchenState {
+    active: true,
+    time: nt,
+    fridge_door: next_fridge,
+    oven_door: next_oven,
+    oven_timer: rem_timer,
+    oven_buzz: next_buzz,
+    steam_win: next_steam,
+    cat_bowl_fed: next_fed,
+    tin: _tin_for(g3),
+    lid: _lid_for(g3),
+    food_drop: next_food_drop,
+    cloth: next_cloth,
+    mitts: next_mitts,
+    speech: next_speech,
   };
 }
 
@@ -43,146 +205,8 @@ function step_kitchen_act3(
     }
     return k;
   }
-  const nt: f64 = k.time + dt;
-  const rem_timer: f64 = max(0.0, k.oven_timer - dt);
-  const just_buzzed: bool = k.oven_timer > 0.0 and rem_timer <= 0.0;
-  if (just_buzzed) {
-    emit_ev(next_ev, StoryEvent.OvenTimerBuzzed);
-  }
-
-  const next_silenced: bool = k.oven_silenced or match (w.goal) {
-    WifeGoal.Act3SeeToOven(u) => u >= wh.O_BTN_T,
-    _ => false,
-  };
-  const next_buzzed_for: f64 = if (next_silenced) {
-    -1.0
-  } else if (just_buzzed) {
-    0.0
-  } else if (k.oven_buzzed_for >= 0.0) {
-    k.oven_buzzed_for + dt
-  } else {
-    -1.0
-  };
-
-  const next_fridge: f64 = match (w.goal) {
-    WifeGoal.Act3FeedCat(u) => lerp(mk.FRIDGE_AJAR0, 0.0, ease01(u, wh.F_SHUT_END)),
-    _ => 0.0,
-  };
-
-  const next_oven: f64 = match (w.goal) {
-    WifeGoal.Act3SeeToOven(u) => if (u < wh.O_OPEN_START) {
-      0.0
-    } else if (u <= wh.O_OPEN_END) {
-      lerp(0.0, mk.OVEN_CRACK_RAD, ease_seg(u, wh.O_OPEN_START, wh.O_OPEN_END))
-    } else if (u <= wh.O_LOOK_END) {
-      mk.OVEN_CRACK_RAD
-    } else if (u <= wh.O_SHUT_END) {
-      lerp(mk.OVEN_CRACK_RAD, 0.0, ease_seg(u, wh.O_LOOK_END, wh.O_SHUT_END))
-    } else {
-      0.0
-    },
-    _ => 0.0,
-  };
-
-  const next_opened_at: f64 = if (k.oven_opened_at < 0.0 and next_oven > 0.02) { nt } else { k.oven_opened_at };
-  const next_closed_at: f64 = if (k.oven_opened_at >= 0.0 and k.oven_closed_at < 0.0 and k.oven_door > 0.01 and next_oven <= 0.01) {
-    nt
-  } else {
-    k.oven_closed_at
-  };
-
-  // Switch tin to `HeldOpen` at `F_HOLD_END` in lockstep with `LidPhase.Peeling` (no duplicate lid!)
-  const next_tin: TinPhase = match (w.goal) {
-    WifeGoal.Act3FeedCat(u) => if (u < wh.F_HOLD_END) {
-      TinPhase.InHandClosed
-    } else if (u < wh.F_SWING_END) {
-      TinPhase.HeldOpen
-    } else if (u < wh.F_UPRIGHT_END) {
-      const tip_k: f64 = if (u <= wh.F_TIP_END) {
-        ease_seg(u, wh.F_SWING_END, wh.F_TIP_END)
-      } else {
-        1.0 - ease_seg(u, wh.F_TIP_END + 0.15, wh.F_UPRIGHT_END)
-      };
-      TinPhase.Tipping(clamp(tip_k, 0.0, 1.0) * 2.3)
-    } else if (u < 5.65) {
-      TinPhase.HeldOpen
-    } else {
-      TinPhase.OnCounter
-    },
-    WifeGoal.Act3PickUpTinLid(u) => if (u < 0.55) { TinPhase.OnCounter } else { TinPhase.CarriedToBin },
-    WifeGoal.Act3WalkToBin => TinPhase.CarriedToBin,
-    WifeGoal.Act3DropInBin(u) => if (u < 0.55) {
-      TinPhase.CarriedToBin
-    } else if (u < 0.85) {
-      TinPhase.FallingInBin(u - 0.55)
-    } else {
-      TinPhase.Gone
-    },
-    _ => TinPhase.Gone,
-  };
-
-  const next_lid: LidPhase = match (w.goal) {
-    WifeGoal.Act3FeedCat(u) => if (u < wh.F_HOLD_END) {
-      LidPhase.OnTin
-    } else if (u < wh.F_LID_SET_END) {
-      LidPhase.Peeling(ease_seg(u, wh.F_HOLD_END, wh.F_PEEL_END))
-    } else {
-      LidPhase.OnCounter
-    },
-    WifeGoal.Act3PickUpTinLid(u) => if (u < 0.55) { LidPhase.OnCounter } else { LidPhase.CarriedToBin },
-    WifeGoal.Act3WalkToBin => LidPhase.CarriedToBin,
-    WifeGoal.Act3DropInBin(u) => if (u < 0.55) {
-      LidPhase.CarriedToBin
-    } else if (u < 0.85) {
-      LidPhase.FallingInBin(u - 0.55)
-    } else {
-      LidPhase.Gone
-    },
-    _ => LidPhase.Gone,
-  };
-
-  const next_food_fall: f64 = match (w.goal) {
-    WifeGoal.Act3FeedCat(u) => if (u >= wh.F_TIP_END - 0.12 and u < wh.F_PLOP_T) { u - (wh.F_TIP_END - 0.12) } else { -1.0 },
-    _ => -1.0,
-  };
-  const next_fed: bool = k.cat_bowl_fed or match (w.goal) {
-    WifeGoal.Act3FeedCat(u) => u >= wh.F_PLOP_T,
-    _ => true,
-  };
-  const next_cloth: f64 = match (w.goal) {
-    WifeGoal.Act3WipeCounter(u) => (2.0 * PI * u) / 0.90,
-    _ => -1.0,
-  };
-  const next_mitts: MittsPhase = match (w.goal) {
-    WifeGoal.Act3PickUpMitts(u) => if (u >= 0.60) { MittsPhase.HeldByWife } else { MittsPhase.OnCounter },
-    WifeGoal.Act3CarryMittsReady => MittsPhase.HeldByWife,
-    _ => MittsPhase.OnCounter,
-  };
-  const next_speech: f64 = match (w.goal) {
-    WifeGoal.Act3CallHusband(u) => if (u >= wh.CALL_START and u < wh.CALL_START + mk.SPEECH_HOLD_SECS) {
-      k.speech_since < 0.0 ? nt : k.speech_since
-    } else {
-      -1.0
-    },
-    _ => -1.0,
-  };
-
-  return KitchenState {
-    active: true,
-    time: nt,
-    fridge_door: next_fridge,
-    oven_door: next_oven,
-    oven_timer: rem_timer,
-    oven_buzzed_for: next_buzzed_for,
-    oven_silenced: next_silenced,
-    oven_opened_at: next_opened_at,
-    oven_closed_at: next_closed_at,
-    cat_bowl_fed: next_fed,
-    tin: next_tin,
-    lid: next_lid,
-    food_fall_t: next_food_fall,
-    cloth_angle: next_cloth,
-    mitts: next_mitts,
-    speech_since: next_speech,
+  return match (w.goal) {
+    WifeGoal.Act3(g3) => _step_kitchen_for(k, g3, dt, next_ev),
+    _ => KitchenState { ...k, time: k.time + dt },
   };
 }

@@ -3,6 +3,21 @@
 
 import xmas_actor_core { Walker, FaceState };
 
+enum HusbandAct3Goal {
+  BendBox(i64, f64),
+  WalkTree(i64, f64),
+  HangBall(i64, f64),
+  StepBack(i64, f64),
+  Admire(f64),
+  WaitCall(f64),
+  TurnToArch(f64),
+}
+
+enum HusbandAct4Goal {
+  HurryToKitchen(i64),
+  Arrived,
+}
+
 enum HusbandGoal {
   Driving,
   ExitingCab(f64),
@@ -19,13 +34,8 @@ enum HusbandGoal {
   Act2WalkToBow(f64),
   Act2PullBow(f64),
   Act2LookOverJob(f64),
-  Act3BendBox(i64, f64),
-  Act3WalkTree(i64, f64),
-  Act3HangBall(i64, f64),
-  Act3StepBack(i64, f64),
-  Act3Admire(f64),
-  Act3WaitCall(f64),
-  Act3TurnToArch(f64),
+  Act3(HusbandAct3Goal),
+  Act4(HusbandAct4Goal),
   Done,
 }
 
@@ -36,6 +46,20 @@ record HusbandState {
   lean: f64,
   hip_y: f64,
   droop: f64,
+}
+
+enum WifeAct3Goal {
+  FeedCat(f64),
+  PickUpTinLid(f64),
+  WalkToBin,
+  DropInBin(f64),
+  WalkToWipe,
+  WipeCounter(f64),
+  WalkToOven(f64),
+  SeeToOven(f64),
+  CallHusband(f64),
+  PickUpMitts(f64),
+  CarryMittsReady,
 }
 
 enum WifeGoal {
@@ -51,17 +75,7 @@ enum WifeGoal {
   Act2WalkToDoor,
   Act2PushDoorShut(f64),
   Act2WalkBackHall,
-  Act3FeedCat(f64),
-  Act3PickUpTinLid(f64),
-  Act3WalkToBin,
-  Act3DropInBin(f64),
-  Act3WalkToWipe,
-  Act3WipeCounter(f64),
-  Act3WalkToOven(f64),
-  Act3SeeToOven(f64),
-  Act3CallHusband(f64),
-  Act3PickUpMitts(f64),
-  Act3CarryMittsReady,
+  Act3(WifeAct3Goal),
   Done,
 }
 

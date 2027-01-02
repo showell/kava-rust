@@ -4,16 +4,16 @@
 import xmas_math { clamp, ease01, ease_seg };
 import xmas_stage { World, fwd3, rgt3, lerp_pt3 };
 import xmas_world_plan as plan;
-import xmas_actors_types { HusbandState, HusbandGoal };
+import xmas_actors_types { HusbandState, HusbandGoal, HusbandAct3Goal };
 import xmas_act3_marks as mk;
 
 const BEND_SECS: f64 = 0.36;
 const HANG_SECS: f64 = 0.36;
 
 function _carry_pt(h: HusbandState): Point3<World> {
-  const fwd: Vec3<World> = fwd3<World>(h.walker.heading);
-  const rgt: Vec3<World> = rgt3<World>(h.walker.heading);
-  const sh_r: Point3<World> = plan.right_shoulder_pos(
+  const fwd = fwd3<World>(h.walker.heading);
+  const rgt = rgt3<World>(h.walker.heading);
+  const sh_r = plan.right_shoulder_pos(
     h.walker.pos, h.walker.heading, h.lean, h.hip_y, plan.HUSBAND_SH_UP, plan.HUSBAND_SH_SIDE
   );
   return sh_r + fwd * 0.32 - plan.UP_W * 0.25 - rgt * 0.12;
@@ -24,47 +24,53 @@ function _hang_hand_pt(ball_pt: Point3<World>): Point3<World> {
 }
 
 function husband_act3_right_hand(h: HusbandState): Point3<World> {
-  const rest: Point3<World> = plan.rest_hand_pos(
+  const rest = plan.rest_hand_pos(
     h.walker.pos, h.walker.heading, h.lean, h.hip_y, plan.HUSBAND_SH_UP, plan.HUSBAND_SH_SIDE, 0.768, 1.0
   );
-  const carry: Point3<World> = _carry_pt(h);
+  const carry = _carry_pt(h);
   return match (h.goal) {
-    HusbandGoal.Act3BendBox(idx, u) => {
-      const box_h: Point3<World> = _hang_hand_pt(mk.ORNAMENTS[idx].box_pos);
-      if (u <= BEND_SECS * 0.78) {
-        lerp_pt3(rest, box_h, ease01(u, BEND_SECS * 0.78))
-      } else {
-        lerp_pt3(box_h, carry, ease_seg(u, BEND_SECS * 0.78, BEND_SECS))
+    HusbandGoal.Act3(g3) => match (g3) {
+      HusbandAct3Goal.BendBox(idx, u) => {
+        const box_h = _hang_hand_pt(mk.ORNAMENTS[idx].box_pos);
+        if (u <= BEND_SECS * 0.78) {
+          lerp_pt3(rest, box_h, ease01(u, BEND_SECS * 0.78))
+        } else {
+          lerp_pt3(box_h, carry, ease_seg(u, BEND_SECS * 0.78, BEND_SECS))
+        }
       }
-    }
-    HusbandGoal.Act3WalkTree(idx, _) => {
-      const d: f64 = h.walker.dist_xz(mk.ORNAMENTS[idx].tree_stance);
-      const t_reach: f64 = clamp(1.0 - d / 0.55, 0.0, 1.0);
-      lerp_pt3(carry, _hang_hand_pt(mk.ORNAMENTS[idx].hang_pos), t_reach * 0.45)
-    }
-    HusbandGoal.Act3HangBall(idx, u) => {
-      const target_h: Point3<World> = _hang_hand_pt(mk.ORNAMENTS[idx].hang_pos);
-      const start_h: Point3<World> = lerp_pt3(carry, target_h, 0.45);
-      if (u <= HANG_SECS * 0.68) {
-        lerp_pt3(start_h, target_h, ease01(u, HANG_SECS * 0.68))
-      } else {
-        lerp_pt3(target_h, rest, ease_seg(u, HANG_SECS * 0.68, HANG_SECS))
+      HusbandAct3Goal.WalkTree(idx, _) => {
+        const d = h.walker.dist_xz(mk.ORNAMENTS[idx].tree_stance);
+        const t_reach = clamp(1.0 - d / 0.55, 0.0, 1.0);
+        lerp_pt3(carry, _hang_hand_pt(mk.ORNAMENTS[idx].hang_pos), t_reach * 0.45)
       }
-    }
+      HusbandAct3Goal.HangBall(idx, u) => {
+        const target_h = _hang_hand_pt(mk.ORNAMENTS[idx].hang_pos);
+        const start_h = lerp_pt3(carry, target_h, 0.45);
+        if (u <= HANG_SECS * 0.68) {
+          lerp_pt3(start_h, target_h, ease01(u, HANG_SECS * 0.68))
+        } else {
+          lerp_pt3(target_h, rest, ease_seg(u, HANG_SECS * 0.68, HANG_SECS))
+        }
+      }
+      HusbandAct3Goal.StepBack(_, _) | HusbandAct3Goal.Admire(_) | HusbandAct3Goal.WaitCall(_) | HusbandAct3Goal.TurnToArch(_) => rest,
+    },
     _ => rest,
   };
 }
 
 function husband_act3_holding_ball(h: HusbandState): bool {
   return match (h.goal) {
-    HusbandGoal.Act3BendBox(_, u) => u >= BEND_SECS * 0.76,
-    HusbandGoal.Act3WalkTree(_, _) => true,
-    HusbandGoal.Act3HangBall(_, u) => u < HANG_SECS * 0.68,
+    HusbandGoal.Act3(g3) => match (g3) {
+      HusbandAct3Goal.BendBox(_, u) => u >= BEND_SECS * 0.76,
+      HusbandAct3Goal.WalkTree(_, _) => true,
+      HusbandAct3Goal.HangBall(_, u) => u < HANG_SECS * 0.68,
+      HusbandAct3Goal.StepBack(_, _) | HusbandAct3Goal.Admire(_) | HusbandAct3Goal.WaitCall(_) | HusbandAct3Goal.TurnToArch(_) => false,
+    },
     _ => false,
   };
 }
 
 function ornament_carried_pos(h: HusbandState): Point3<World> {
-  const hand: Point3<World> = husband_act3_right_hand(h);
+  const hand = husband_act3_right_hand(h);
   return Point3<World> { x: hand.x, y: hand.y - mk.BALL_HAND_DROP, z: hand.z };
 }

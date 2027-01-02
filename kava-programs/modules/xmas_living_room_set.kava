@@ -87,11 +87,54 @@ function emit_living_room_shell(): void {
     Vec3<World> { x: 0.0, y: 0.0, z: -1.0 }, _SKIRTING, _OPAQUE, 0
   );
 
-  // Living room east wall & interior south wall
+  // Living room east wall & interior south wall (hall + living room, cream `_LR_WALL` facing +Z)
   gl.emit_quad(
     Point3<World> { x: rx, y: 0.012, z: f_in }, Point3<World> { x: rx, y: 0.012, z: b_in },
     Point3<World> { x: rx, y: 3.00, z: b_in }, Point3<World> { x: rx, y: 3.00, z: f_in },
     Vec3<World> { x: -1.0, y: 0.0, z: 0.0 }, _LR_WALL_SIDE, _OPAQUE, 0
+  );
+  const s_n = Vec3<World> { x: 0.0, y: 0.0, z: 1.0 };
+  // Hall south wall around front door (`x: hx0+0.06 .. DOOR_HINGE_X .. DOOR_EAST_X .. lx-0.06`)
+  gl.emit_quad(
+    Point3<World> { x: plan.DOOR_HINGE_X, y: 0.012, z: f_in }, Point3<World> { x: hx0 + 0.06, y: 0.012, z: f_in },
+    Point3<World> { x: hx0 + 0.06, y: 3.00, z: f_in }, Point3<World> { x: plan.DOOR_HINGE_X, y: 3.00, z: f_in },
+    s_n, _LR_WALL, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: plan.DOOR_EAST_X, y: plan.DOOR_HEIGHT, z: f_in }, Point3<World> { x: plan.DOOR_HINGE_X, y: plan.DOOR_HEIGHT, z: f_in },
+    Point3<World> { x: plan.DOOR_HINGE_X, y: 3.00, z: f_in }, Point3<World> { x: plan.DOOR_EAST_X, y: 3.00, z: f_in },
+    s_n, _LR_WALL, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: lx - 0.06, y: 0.012, z: f_in }, Point3<World> { x: plan.DOOR_EAST_X, y: 0.012, z: f_in },
+    Point3<World> { x: plan.DOOR_EAST_X, y: 3.00, z: f_in }, Point3<World> { x: lx - 0.06, y: 3.00, z: f_in },
+    s_n, _LR_WALL, _OPAQUE, 0
+  );
+  // Living room south wall around front window (`x: lx+0.06 .. LR_WIN_X0 .. LR_WIN_X1 .. rx`)
+  gl.emit_quad(
+    Point3<World> { x: plan.LR_WIN_X0, y: 0.012, z: f_in }, Point3<World> { x: lx + 0.06, y: 0.012, z: f_in },
+    Point3<World> { x: lx + 0.06, y: 3.00, z: f_in }, Point3<World> { x: plan.LR_WIN_X0, y: 3.00, z: f_in },
+    s_n, _LR_WALL, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: plan.LR_WIN_X1, y: 0.012, z: f_in }, Point3<World> { x: plan.LR_WIN_X0, y: 0.012, z: f_in },
+    Point3<World> { x: plan.LR_WIN_X0, y: plan.WIN_SILL_Y - 0.06, z: f_in }, Point3<World> { x: plan.LR_WIN_X1, y: plan.WIN_SILL_Y - 0.06, z: f_in },
+    s_n, _LR_WALL, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: plan.LR_WIN_X1, y: plan.WIN_TOP_Y, z: f_in }, Point3<World> { x: plan.LR_WIN_X0, y: plan.WIN_TOP_Y, z: f_in },
+    Point3<World> { x: plan.LR_WIN_X0, y: 3.00, z: f_in }, Point3<World> { x: plan.LR_WIN_X1, y: 3.00, z: f_in },
+    s_n, _LR_WALL, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: rx, y: 0.012, z: f_in }, Point3<World> { x: plan.LR_WIN_X1, y: 0.012, z: f_in },
+    Point3<World> { x: plan.LR_WIN_X1, y: 3.00, z: f_in }, Point3<World> { x: rx, y: 3.00, z: f_in },
+    s_n, _LR_WALL, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: rx, y: 0.014, z: f_in + 0.004 }, Point3<World> { x: lx + 0.06, y: 0.014, z: f_in + 0.004 },
+    Point3<World> { x: lx + 0.06, y: 0.134, z: f_in + 0.004 }, Point3<World> { x: rx, y: 0.134, z: f_in + 0.004 },
+    s_n, _SKIRTING, _OPAQUE, 0
   );
 
   // Front living-room windowsill (`y = 0.90`) + double-sided interior shade at `z = fz + 0.08` (`v4/draw/indoors.mjs:44`)

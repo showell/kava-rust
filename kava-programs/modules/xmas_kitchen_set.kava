@@ -120,15 +120,16 @@ function emit_kitchen_static(): void {
   const z0: f64 = plan.KITCHEN_Z0;
   const z1: f64 = plan.KITCHEN_Z1 - 0.065;
 
-  // Floor & ceiling
+  // Floor & ceiling extend east to `plan.KITCHEN_X1` (`10.20`) so doorway threshold meets hall flush!
+  const x_door = plan.KITCHEN_X1;
   gl.emit_quad(
-    Point3<World> { x: x0, y: 0.012, z: z0 }, Point3<World> { x: x1, y: 0.012, z: z0 },
-    Point3<World> { x: x1, y: 0.012, z: z1 }, Point3<World> { x: x0, y: 0.012, z: z1 },
+    Point3<World> { x: x0, y: 0.012, z: z0 }, Point3<World> { x: x_door, y: 0.012, z: z0 },
+    Point3<World> { x: x_door, y: 0.012, z: z1 }, Point3<World> { x: x0, y: 0.012, z: z1 },
     up_w, _K_FLOOR, _OPAQUE, 0
   );
   gl.emit_quad(
-    Point3<World> { x: x0, y: 3.00, z: z1 }, Point3<World> { x: x1, y: 3.00, z: z1 },
-    Point3<World> { x: x1, y: 3.00, z: z0 }, Point3<World> { x: x0, y: 3.00, z: z0 },
+    Point3<World> { x: x0, y: 3.00, z: z1 }, Point3<World> { x: x_door, y: 3.00, z: z1 },
+    Point3<World> { x: x_door, y: 3.00, z: z0 }, Point3<World> { x: x0, y: 3.00, z: z0 },
     dn_w, _K_CEILING, _OPAQUE, 0
   );
   // North back wall (`z = z1`), West wall (`x = x0`), South wall (`z = z0`)

@@ -1,12 +1,13 @@
-// Shared Act 3 Kitchen Wife left/right hand IK & dishcloth kinematics
+// Shared Act 3-4 Kitchen Wife left/right hand IK & dishcloth kinematics
 // (`xmas_card/v4/actors/wife/{hands,feeds_cat,wipes,sees_to_oven,calls}.mjs`),
-// consumed by both `xmas_humans_pose.kava` and `xmas_kitchen_props_mesh.kava`.
+// using pure-Kava `PointKey` + `eval_point_track` for multi-stage choreographed reaches.
 
 import xmas_math { ease01, ease_seg };
 import xmas_stage { World, fwd3, rgt3, lerp_pt3 };
 import xmas_world_plan as plan;
-import xmas_props_types { KitchenState };
-import xmas_actors_types { WifeState, WifeGoal };
+import xmas_actor_core { PointKey, eval_point_track };
+import xmas_props_types { KitchenState, ClothPhase };
+import xmas_actors_types { WifeState, WifeGoal, WifeAct3Goal };
 import xmas_act3_marks as mk;
 
 // Shared feeding & oven sub-phase timestamps (`xmas_act3_wife.kava` + `xmas_act3_kitchen.kava`)
@@ -28,155 +29,129 @@ const O_SHUT_END: f64 = 5.90;
 const O_DONE: f64 = 7.40;
 const CALL_START: f64 = 1.25;
 
-function _carry_left(w: WifeState): Point3<World> {
-  const f: Vec3<World> = fwd3<World>(w.walker.heading);
-  const r: Vec3<World> = rgt3<World>(w.walker.heading);
-  return Point3<World> { x: w.walker.pos.x, y: 0.96, z: w.walker.pos.z } + f * 0.22 - r * 0.144;
+function _carry_hand(w: WifeState, side: f64): Point3<World> {
+  const f = fwd3<World>(w.walker.heading);
+  const r = rgt3<World>(w.walker.heading);
+  return Point3<World> { x: w.walker.pos.x, y: 0.96, z: w.walker.pos.z } + f * 0.22 + r * (0.144 * side);
 }
 
-function _carry_right(w: WifeState): Point3<World> {
-  const f: Vec3<World> = fwd3<World>(w.walker.heading);
-  const r: Vec3<World> = rgt3<World>(w.walker.heading);
-  return Point3<World> { x: w.walker.pos.x, y: 0.96, z: w.walker.pos.z } + f * 0.22 + r * 0.144;
+function _ease_3pt(u: f64, p0: Point3<World>, p1: Point3<World>, p2: Point3<World>, t_mid: f64, t_end: f64): Point3<World> {
+  return if (u < t_mid) {
+    lerp_pt3(p0, p1, ease01(u, t_mid))
+  } else {
+    lerp_pt3(p1, p2, ease_seg(u, t_mid, t_end))
+  };
+}
+
+function _cupped_hand(w: WifeState, side: f64, u: f64, rest: Point3<World>): Point3<World> {
+  const f = fwd3<World>(w.walker.heading);
+  const r = rgt3<World>(w.walker.heading);
+  const cupped = Point3<World> { x: w.walker.pos.x, y: 1.37, z: w.walker.pos.z } + f * 0.18 + r * (0.075 * side);
+  const lower_t = CALL_START + mk.SPEECH_HOLD_SECS;
+  return if (u < 0.55) {
+    lerp_pt3(rest, cupped, ease01(u, 0.55))
+  } else if (u < lower_t) {
+    cupped
+  } else {
+    lerp_pt3(cupped, rest, ease_seg(u, lower_t, lower_t + 0.35))
+  };
+}
+
+function _feed_left_track(u: f64, rest_l: Point3<World>): Point3<World> {
+  const hold_top = mk.HOLD_TIN_PT + Vec3<World> { x: 0.0, y: 0.03, z: 0.0 };
+  const peel_top = mk.HOLD_TIN_PT + Vec3<World> { x: 0.0, y: 0.09, z: -0.06 };
+  const lid_set = mk.LID_COUNTER_PT + Vec3<World> { x: 0.0, y: 0.02, z: 0.0 };
+  const keys: PointKey[] = [
+    PointKey { t: F_SHUT_END, pt: mk.fridge_handle_pos(0.0) },
+    PointKey { t: F_HOLD_END, pt: hold_top },
+    PointKey { t: F_PEEL_END, pt: peel_top },
+    PointKey { t: F_LID_SET_END, pt: lid_set },
+    PointKey { t: F_SWING_END, pt: rest_l },
+  ];
+  return eval_point_track(u, keys);
+}
+
+function _feed_right_track(u: f64, carry_r: Point3<World>, rest_r: Point3<World>): Point3<World> {
+  const tin_set = mk.TIN_COUNTER_PT + Vec3<World> { x: 0.0, y: 0.03, z: 0.0 };
+  const keys: PointKey[] = [
+    PointKey { t: 0.0, pt: carry_r },
+    PointKey { t: F_SHUT_END, pt: mk.OVER_BOWL_PT },
+    PointKey { t: F_HOLD_END, pt: mk.HOLD_TIN_PT },
+    PointKey { t: F_LID_SET_END, pt: mk.HOLD_TIN_PT },
+    PointKey { t: F_SWING_END, pt: mk.OVER_BOWL_PT },
+    PointKey { t: F_UPRIGHT_END, pt: mk.OVER_BOWL_PT },
+    PointKey { t: 5.65, pt: tin_set },
+    PointKey { t: F_DONE, pt: rest_r },
+  ];
+  return eval_point_track(u, keys);
+}
+
+function _oven_right_track(u: f64, k: KitchenState, rest_r: Point3<World>): Point3<World> {
+  const grip = mk.oven_handle_grip(k.oven_door);
+  const keys: PointKey[] = [
+    PointKey { t: 0.0, pt: rest_r },
+    PointKey { t: O_BTN_T, pt: mk.OVEN_BTN_PT },
+    PointKey { t: O_OPEN_START, pt: grip },
+    PointKey { t: O_OPEN_END, pt: grip },
+    PointKey { t: O_OPEN_END + 0.35, pt: rest_r },
+    PointKey { t: O_LOOK_END - 0.35, pt: rest_r },
+    PointKey { t: O_LOOK_END, pt: grip },
+    PointKey { t: O_SHUT_END, pt: grip },
+    PointKey { t: O_DONE, pt: rest_r },
+  ];
+  return eval_point_track(u, keys);
 }
 
 function wife_act3_cloth_pos(k: KitchenState): Point3<World> {
-  if (k.cloth_angle < 0.0) {
-    return mk.CLOTH_REST_PT;
-  }
-  const orb: Point3<World> = Point3<World> {
-    x: mk.WIPE_CENTER_PT.x + cos(k.cloth_angle) * 0.08,
-    y: mk.WIPE_CENTER_PT.y,
-    z: mk.WIPE_CENTER_PT.z + sin(k.cloth_angle) * 0.056,
+  return match (k.cloth) {
+    ClothPhase.Resting => mk.CLOTH_REST_PT,
+    ClothPhase.Wiping(ang) => {
+      const orb = Point3<World> {
+        x: mk.WIPE_CENTER_PT.x + cos(ang) * 0.08,
+        y: mk.WIPE_CENTER_PT.y,
+        z: mk.WIPE_CENTER_PT.z + sin(ang) * 0.056,
+      };
+      lerp_pt3(mk.CLOTH_REST_PT, orb, ease01(ang, PI))
+    }
   };
-  // Smooth ease from rest spot into the wiping ellipse over first 0.45 s
-  return lerp_pt3(mk.CLOTH_REST_PT, orb, ease01(k.cloth_angle, PI));
 }
 
 function wife_act3_left_hand(w: WifeState, k: KitchenState): Point3<World> {
-  const f: Vec3<World> = fwd3<World>(w.walker.heading);
-  const r: Vec3<World> = rgt3<World>(w.walker.heading);
-  const rest_l: Point3<World> = plan.rest_hand_pos(
+  const rest_l = plan.rest_hand_pos(
     w.walker.pos, w.walker.heading, w.lean, w.hip_y, plan.WIFE_SH_UP, plan.WIFE_SH_SIDE, 0.50, -1.0
   );
-  const carry_l: Point3<World> = _carry_left(w);
-  const peel_top: Point3<World> = mk.HOLD_TIN_PT + Vec3<World> { x: 0.0, y: 0.09, z: -0.06 };
+  const carry_l = _carry_hand(w, -1.0);
   return match (w.goal) {
-    WifeGoal.Act3FeedCat(u) => if (u <= F_SHUT_END) {
-      mk.fridge_handle_pos(k.fridge_door)
-    } else if (u <= F_HOLD_END) {
-      lerp_pt3(mk.fridge_handle_pos(0.0), mk.HOLD_TIN_PT + Vec3<World> { x: 0.0, y: 0.03, z: 0.0 }, ease_seg(u, F_SHUT_END, F_HOLD_END))
-    } else if (u <= F_PEEL_END) {
-      lerp_pt3(mk.HOLD_TIN_PT + Vec3<World> { x: 0.0, y: 0.03, z: 0.0 }, peel_top, ease_seg(u, F_HOLD_END, F_PEEL_END))
-    } else if (u <= F_LID_SET_END) {
-      lerp_pt3(peel_top, mk.LID_COUNTER_PT + Vec3<World> { x: 0.0, y: 0.02, z: 0.0 }, ease_seg(u, F_PEEL_END, F_LID_SET_END))
-    } else if (u <= F_SWING_END) {
-      lerp_pt3(mk.LID_COUNTER_PT + Vec3<World> { x: 0.0, y: 0.02, z: 0.0 }, rest_l, ease_seg(u, F_LID_SET_END, F_SWING_END))
-    } else {
-      rest_l
+    WifeGoal.Act3(g3) => match (g3) {
+      WifeAct3Goal.FeedCat(u) => if (u <= F_SHUT_END) { mk.fridge_handle_pos(k.fridge_door) } else { _feed_left_track(u, rest_l) },
+      WifeAct3Goal.PickUpTinLid(u) => _ease_3pt(u, rest_l, mk.LID_COUNTER_PT + Vec3<World> { x: 0.0, y: 0.02, z: 0.0 }, carry_l, 0.55, 1.10),
+      WifeAct3Goal.WalkToBin | WifeAct3Goal.CarryMittsReady => carry_l,
+      WifeAct3Goal.DropInBin(u) => _ease_3pt(u, carry_l, Point3<World> { x: mk.BIN_MOUTH_PT.x, y: 0.612, z: mk.BIN_MOUTH_PT.z - 0.04 }, rest_l, 0.55, 1.10),
+      WifeAct3Goal.CallHusband(u) => _cupped_hand(w, -1.0, u, rest_l),
+      WifeAct3Goal.PickUpMitts(u) => _ease_3pt(u, rest_l, mk.MITT_L_PT + Vec3<World> { x: 0.0, y: 0.02, z: 0.0 }, carry_l, 0.60, 1.20),
+      WifeAct3Goal.WalkToWipe | WifeAct3Goal.WipeCounter(_) | WifeAct3Goal.WalkToOven(_) | WifeAct3Goal.SeeToOven(_) => rest_l,
     },
-    WifeGoal.Act3PickUpTinLid(u) => if (u < 0.55) {
-      lerp_pt3(rest_l, mk.LID_COUNTER_PT + Vec3<World> { x: 0.0, y: 0.02, z: 0.0 }, ease01(u, 0.55))
-    } else {
-      lerp_pt3(mk.LID_COUNTER_PT + Vec3<World> { x: 0.0, y: 0.02, z: 0.0 }, carry_l, ease_seg(u, 0.55, 1.10))
-    },
-    WifeGoal.Act3WalkToBin => carry_l,
-    WifeGoal.Act3DropInBin(u) => {
-      const over_l: Point3<World> = Point3<World> { x: mk.BIN_MOUTH_PT.x, y: 0.612, z: mk.BIN_MOUTH_PT.z - 0.04 };
-      if (u < 0.55) { lerp_pt3(carry_l, over_l, ease01(u, 0.55)) } else { lerp_pt3(over_l, rest_l, ease_seg(u, 0.55, 1.10)) }
-    }
-    WifeGoal.Act3CallHusband(u) => {
-      const cupped_l: Point3<World> = Point3<World> { x: w.walker.pos.x, y: 1.37, z: w.walker.pos.z } + f * 0.18 - r * 0.075;
-      const lower_t: f64 = CALL_START + mk.SPEECH_HOLD_SECS;
-      if (u < 0.55) {
-        lerp_pt3(rest_l, cupped_l, ease01(u, 0.55))
-      } else if (u < lower_t) {
-        cupped_l
-      } else {
-        lerp_pt3(cupped_l, rest_l, ease_seg(u, lower_t, lower_t + 0.35))
-      }
-    }
-    WifeGoal.Act3PickUpMitts(u) => if (u < 0.60) {
-      lerp_pt3(rest_l, mk.MITT_L_PT + Vec3<World> { x: 0.0, y: 0.02, z: 0.0 }, ease01(u, 0.60))
-    } else {
-      lerp_pt3(mk.MITT_L_PT + Vec3<World> { x: 0.0, y: 0.02, z: 0.0 }, carry_l, ease_seg(u, 0.60, 1.20))
-    },
-    WifeGoal.Act3CarryMittsReady => carry_l,
     _ => rest_l,
   };
 }
 
 function wife_act3_right_hand(w: WifeState, k: KitchenState): Point3<World> {
-  const f: Vec3<World> = fwd3<World>(w.walker.heading);
-  const r: Vec3<World> = rgt3<World>(w.walker.heading);
-  const rest_r: Point3<World> = plan.rest_hand_pos(
+  const rest_r = plan.rest_hand_pos(
     w.walker.pos, w.walker.heading, w.lean, w.hip_y, plan.WIFE_SH_UP, plan.WIFE_SH_SIDE, 0.50, 1.0
   );
-  const carry_r: Point3<World> = _carry_right(w);
+  const carry_r = _carry_hand(w, 1.0);
   return match (w.goal) {
-    WifeGoal.Act3FeedCat(u) => if (u <= F_SHUT_END) {
-      lerp_pt3(carry_r, mk.OVER_BOWL_PT, ease01(u, F_SHUT_END))
-    } else if (u <= F_HOLD_END) {
-      lerp_pt3(mk.OVER_BOWL_PT, mk.HOLD_TIN_PT, ease_seg(u, F_SHUT_END, F_HOLD_END))
-    } else if (u <= F_LID_SET_END) {
-      mk.HOLD_TIN_PT
-    } else if (u <= F_SWING_END) {
-      lerp_pt3(mk.HOLD_TIN_PT, mk.OVER_BOWL_PT, ease_seg(u, F_LID_SET_END, F_SWING_END))
-    } else if (u <= F_UPRIGHT_END) {
-      mk.OVER_BOWL_PT
-    } else if (u <= 5.65) {
-      lerp_pt3(mk.OVER_BOWL_PT, mk.TIN_COUNTER_PT + Vec3<World> { x: 0.0, y: 0.03, z: 0.0 }, ease_seg(u, F_UPRIGHT_END, 5.65))
-    } else {
-      lerp_pt3(mk.TIN_COUNTER_PT + Vec3<World> { x: 0.0, y: 0.03, z: 0.0 }, rest_r, ease_seg(u, 5.65, F_DONE))
+    WifeGoal.Act3(g3) => match (g3) {
+      WifeAct3Goal.FeedCat(u) => _feed_right_track(u, carry_r, rest_r),
+      WifeAct3Goal.PickUpTinLid(u) => _ease_3pt(u, rest_r, mk.TIN_COUNTER_PT + Vec3<World> { x: 0.0, y: 0.03, z: 0.0 }, carry_r, 0.55, 1.10),
+      WifeAct3Goal.WalkToBin | WifeAct3Goal.CarryMittsReady => carry_r,
+      WifeAct3Goal.DropInBin(u) => _ease_3pt(u, carry_r, Point3<World> { x: mk.BIN_MOUTH_PT.x, y: 0.612, z: mk.BIN_MOUTH_PT.z + 0.04 }, rest_r, 0.55, 1.10),
+      WifeAct3Goal.WipeCounter(u) => lerp_pt3(rest_r, wife_act3_cloth_pos(k) + Vec3<World> { x: 0.0, y: 0.02, z: 0.0 }, ease01(u, 0.35)),
+      WifeAct3Goal.SeeToOven(u) => _oven_right_track(u, k, rest_r),
+      WifeAct3Goal.CallHusband(u) => _cupped_hand(w, 1.0, u, rest_r),
+      WifeAct3Goal.PickUpMitts(u) => _ease_3pt(u, rest_r, mk.MITT_R_PT + Vec3<World> { x: 0.0, y: 0.02, z: 0.0 }, carry_r, 0.60, 1.20),
+      WifeAct3Goal.WalkToWipe | WifeAct3Goal.WalkToOven(_) => rest_r,
     },
-    WifeGoal.Act3PickUpTinLid(u) => if (u < 0.55) {
-      lerp_pt3(rest_r, mk.TIN_COUNTER_PT + Vec3<World> { x: 0.0, y: 0.03, z: 0.0 }, ease01(u, 0.55))
-    } else {
-      lerp_pt3(mk.TIN_COUNTER_PT + Vec3<World> { x: 0.0, y: 0.03, z: 0.0 }, carry_r, ease_seg(u, 0.55, 1.10))
-    },
-    WifeGoal.Act3WalkToBin => carry_r,
-    WifeGoal.Act3DropInBin(u) => {
-      const over_r: Point3<World> = Point3<World> { x: mk.BIN_MOUTH_PT.x, y: 0.612, z: mk.BIN_MOUTH_PT.z + 0.04 };
-      if (u < 0.55) { lerp_pt3(carry_r, over_r, ease01(u, 0.55)) } else { lerp_pt3(over_r, rest_r, ease_seg(u, 0.55, 1.10)) }
-    }
-    WifeGoal.Act3WipeCounter(u) => {
-      const cp: Point3<World> = wife_act3_cloth_pos(k) + Vec3<World> { x: 0.0, y: 0.02, z: 0.0 };
-      lerp_pt3(rest_r, cp, ease01(u, 0.35))
-    }
-    WifeGoal.Act3SeeToOven(u) => if (u <= O_BTN_T) {
-      lerp_pt3(rest_r, mk.OVEN_BTN_PT, ease01(u, O_BTN_T))
-    } else if (u <= O_OPEN_START) {
-      lerp_pt3(mk.OVEN_BTN_PT, mk.oven_handle_grip(0.0), ease_seg(u, O_BTN_T, O_OPEN_START))
-    } else if (u <= O_OPEN_END) {
-      mk.oven_handle_grip(k.oven_door)
-    } else if (u <= O_OPEN_END + 0.35) {
-      lerp_pt3(mk.oven_handle_grip(k.oven_door), rest_r, ease_seg(u, O_OPEN_END, O_OPEN_END + 0.35))
-    } else if (u <= O_LOOK_END - 0.35) {
-      rest_r
-    } else if (u <= O_LOOK_END) {
-      lerp_pt3(rest_r, mk.oven_handle_grip(k.oven_door), ease_seg(u, O_LOOK_END - 0.35, O_LOOK_END))
-    } else if (u <= O_SHUT_END) {
-      mk.oven_handle_grip(k.oven_door)
-    } else {
-      lerp_pt3(mk.oven_handle_grip(0.0), rest_r, ease_seg(u, O_SHUT_END, O_DONE))
-    },
-    WifeGoal.Act3CallHusband(u) => {
-      const cupped_r: Point3<World> = Point3<World> { x: w.walker.pos.x, y: 1.37, z: w.walker.pos.z } + f * 0.18 + r * 0.075;
-      const lower_t: f64 = CALL_START + mk.SPEECH_HOLD_SECS;
-      if (u < 0.55) {
-        lerp_pt3(rest_r, cupped_r, ease01(u, 0.55))
-      } else if (u < lower_t) {
-        cupped_r
-      } else {
-        lerp_pt3(cupped_r, rest_r, ease_seg(u, lower_t, lower_t + 0.35))
-      }
-    }
-    WifeGoal.Act3PickUpMitts(u) => if (u < 0.60) {
-      lerp_pt3(rest_r, mk.MITT_R_PT + Vec3<World> { x: 0.0, y: 0.02, z: 0.0 }, ease01(u, 0.60))
-    } else {
-      lerp_pt3(mk.MITT_R_PT + Vec3<World> { x: 0.0, y: 0.02, z: 0.0 }, carry_r, ease_seg(u, 0.60, 1.20))
-    },
-    WifeGoal.Act3CarryMittsReady => carry_r,
     _ => rest_r,
   };
 }

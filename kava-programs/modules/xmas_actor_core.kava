@@ -1,7 +1,7 @@
 // Shared actor locomotion (`Walker`, lagged-velocity Euler from xmas_card/v4/world/body.mjs),
 // polyline path sampling, head/face perception (`FaceState`), and quadruped/rig point helpers.
 
-import xmas_math { clamp, approach, wrap_angle, approach_angle };
+import xmas_math { clamp, approach, wrap_angle, approach_angle, ease_seg };
 import xmas_stage { World, fwd3, rgt3, lerp_pt3 };
 
 record Walker {
@@ -115,6 +115,26 @@ function polyline_heading(pts: readonly Point3<World>[], dist: f64, lookahead: f
   const cur: Point3<World> = sample_polyline(pts, dist);
   const ahead: Point3<World> = sample_polyline(pts, dist + lookahead);
   return heading_toward(cur, ahead, fallback);
+}
+
+record PointKey {
+  t: f64,
+  pt: Point3<World>,
+}
+
+function eval_point_track(u: f64, keys: readonly PointKey[]): Point3<World> {
+  if (keys.length == 0) {
+    return Point3<World> { x: 0.0, y: 0.0, z: 0.0 };
+  }
+  if (u <= keys[0].t) {
+    return keys[0].pt;
+  }
+  for (const i of range(1, keys.length)) {
+    if (u <= keys[i].t) {
+      return lerp_pt3(keys[i - 1].pt, keys[i].pt, ease_seg(u, keys[i - 1].t, keys[i].t));
+    }
+  }
+  return keys[keys.length - 1].pt;
 }
 
 methods Walker {

@@ -7,8 +7,8 @@ import xmas_stage { World };
 import xmas_world_plan as plan;
 
 const FADE_IN_SECS: f64 = 0.75;
-const FADE_OUT_SECS: f64 = 0.75;
-const SETTLE_HOLD_SECS: f64 = 1.0;
+const FADE_OUT_SECS: f64 = 0.0;
+const SETTLE_HOLD_SECS: f64 = 0.35;
 
 // Living room continuity marks (`decorating_continuity.mjs`)
 const TREE_UPRIGHT_POS: Point3<World> = Point3<World> {
@@ -21,6 +21,7 @@ const DOG_FACING: f64 = -0.5555;
 const CAT_ON: Point3<World> = Point3<World> { x: 13.3074, y: 0.62, z: 25.1667 };
 const CAT_FACING: f64 = 143.0 * (PI / 180.0);
 const LIVING_ACTION_PT: Point3<World> = Point3<World> { x: 16.55, y: 1.00, z: 22.90 };
+const ADMIRE_PT: Point3<World> = Point3<World> { x: 16.02, y: 0.0, z: 23.92 };
 
 // Living room & kitchen camera tripods (`decorating_marks.mjs`, `kitchen_marks.mjs`)
 const LIVING_CAM_EYE: Point3<World> = Point3<World> { x: 12.70, y: 2.00, z: 17.50 };
@@ -40,7 +41,7 @@ const BALL_HAND_DROP: f64 = BALL_RADIUS + _BALL_HOOK_LEN;
 const ORNAMENT_COUNT: i64 = 12;
 const SPLIT_BALL_IDX: i64 = 1;
 
-record OrnamentMark {
+record _OrnamentMark {
   box_pos: Point3<World>,
   hang_pos: Point3<World>,
   box_stance: Point3<World>,
@@ -48,13 +49,13 @@ record OrnamentMark {
 }
 
 // Single compile-time builder keeping box slot, tree hang target, and stances 100% locked together
-function _orn_mark(col: i64, row: i64, bearing_deg: f64, y: f64): OrnamentMark {
+function _orn_mark(col: i64, row: i64, bearing_deg: f64, y: f64): _OrnamentMark {
   const rad: f64 = (bearing_deg * PI) / 180.0;
   const f: f64 = max(0.0, min(1.0, (y - plan.STAND_PT.y) / plan.TREE_LEN));
   const r_env: f64 = plan.tree_envelope_r(f, 1.0);
   const r_hang: f64 = r_env + 0.03;
   const r_stand: f64 = r_env + 0.62;
-  return OrnamentMark {
+  return _OrnamentMark {
     box_pos: Point3<World> {
       x: 15.835 + to_f64(col) * 0.110,
       y: 0.170,
@@ -78,7 +79,7 @@ function _orn_mark(col: i64, row: i64, bearing_deg: f64, y: f64): OrnamentMark {
   };
 }
 
-const ORNAMENTS: readonly OrnamentMark[] = [
+const ORNAMENTS: readonly _OrnamentMark[] = [
   _orn_mark(0, 0, 268.0, 1.45),
   _orn_mark(1, 0, 278.0, 1.15),
   _orn_mark(2, 0, 262.0, 1.60),

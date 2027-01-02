@@ -1,0 +1,86 @@
+// Pure Act 4 VideoEditor (`to-the-kitchen`) & Director retakes
+// (`xmas_card/v4/scenes/to_the_kitchen.mjs`, `tests/to_the_kitchen.test.mjs`).
+
+import xmas_stage { World };
+import xmas_world_plan as plan;
+import xmas_cues { StoryEvent };
+import xmas_props_types { KitchenState, MittsPhase };
+import xmas_actors_types { HusbandState, HusbandGoal, HusbandAct4Goal, WifeState, WifeGoal, WifeAct3Goal, DogState, CatState };
+import xmas_crew_types { CameraState, EditorState, ActId, ScreenLayout, HandheldState, HandheldTrack };
+import xmas_tripod { pt_in_frame };
+import xmas_editor_core { initial_editor_for, step_editor_common };
+import xmas_act3_marks as mk3;
+import xmas_act4_marks as mk;
+
+function initial_editor_act4(): EditorState {
+  // Straight cut in from Act 3 (`fade_in_secs = 0.0`), 0.75 s fade out to black into Act 5
+  return initial_editor_for(ActId.Act4ToTheKitchen, 0.0, mk.FADE_OUT_SECS);
+}
+
+function _wife_visible_shins_up(cam: CameraState, wife: WifeState): bool {
+  const wp = wife.walker.pos;
+  return pt_in_frame(cam, Point3<World> { x: wp.x, y: 0.30, z: wp.z }, 0.98)
+    and pt_in_frame(cam, Point3<World> { x: wp.x, y: 1.85, z: wp.z }, 0.98);
+}
+
+function step_editor_act4(
+  ed: EditorState,
+  husband: HusbandState,
+  wife: WifeState,
+  kitchen: KitchenState,
+  cam: CameraState,
+  dt: f64,
+  next_ev: StoryEvent[]
+): EditorState {
+  const h_arrived = match (husband.goal) {
+    HusbandGoal.Act4(g4) => match (g4) {
+      HusbandAct4Goal.Arrived => true,
+      HusbandAct4Goal.HurryToKitchen(_) => false,
+    },
+    _ => false,
+  };
+  const w_ready = match (wife.goal) {
+    WifeGoal.Act3(g3) => match (g3) {
+      WifeAct3Goal.CarryMittsReady => wife.walker.dist_xz(mk3.READY_STANCE) < 0.08,
+      _ => false,
+    },
+    _ => false,
+  };
+  const mitts_held = match (kitchen.mitts) {
+    MittsPhase.HeldByWife => true,
+    MittsPhase.OnCounter | MittsPhase.OfferedByWife | MittsPhase.HeldByHusband => false,
+  };
+  const settled = h_arrived
+    and mk.in_kitchen(husband.walker.pos)
+    and w_ready
+    and mitts_held
+    and _wife_visible_shins_up(cam, wife);
+  const next_ed = step_editor_common(ed, settled, mk.SETTLE_HOLD_SECS, ActId.MovieDone, dt, next_ev);
+  return EditorState { ...next_ed, layout: ScreenLayout.Full };
+}
+
+function verify_act4_invariants(
+  husband: HusbandState,
+  dog: DogState,
+  cat: CatState,
+  cam: CameraState,
+  hh: HandheldState
+): void {
+  ensure cat.walker.dist_xz(mk3.CAT_ON) < 0.002 and abs(cat.walker.pos.y - 0.62) < 0.002
+    else "Act 4 retake failed: cat moved from armchair arm";
+  ensure dog.wag >= 0.0 and dog.wag <= 1.0
+    else "Act 4 retake failed: dog tail wag amplitude out of [0, 1]";
+  const d_ch = hypot(cam.pos.x - husband.walker.pos.x, cam.pos.z - husband.walker.pos.z);
+  ensure d_ch >= 0.55 else "Act 4 retake failed: handheld camera collided with Husband";
+  ensure cam.fov >= 32.0 and cam.fov <= 86.0 else "Act 4 camera fov out of bounds";
+  ensure cam.pos.x >= plan.HALL_WEST_X and cam.pos.x <= plan.HOUSE_X1
+    else "Act 4 camera escaped house east/west bounds";
+  const stepping_aside = match (hh.track) {
+    HandheldTrack.StepAside => true,
+    HandheldTrack.FollowTrail(_) => false,
+  };
+  if (stepping_aside and cam.pos.x > plan.HALL_ARCH_X and husband.walker.pos.z < 18.2) {
+    ensure cam.pos.x > husband.walker.pos.x
+      else "Act 4 retake failed: operator failed to stay east of Husband as he passes";
+  }
+}
