@@ -379,7 +379,7 @@ impl BlockEmitter<'_, '_> {
             Instr::ToString { dst, fmt, src } => self.emit_to_string(*dst, *fmt, *src),
             Instr::Copy { dst, src } => self.emit_copy(*dst, *src),
             Instr::LoadGlobal { dst, id } => {
-                self.buf.mov_ri64(Gpr::Rbx, global_vaddr(id.index()));
+                self.buf.mov_ri64(Gpr::Rbx, global_vaddr(*id));
                 self.buf.mov_r_mbase(Gpr::Rax, Gpr::Rbx, 0);
                 emit_store_rax(self.buf, *dst, self.alloc);
                 self.st.set_rax(*dst);
@@ -390,7 +390,7 @@ impl BlockEmitter<'_, '_> {
                     emit_load_rax(self.buf, *src, self.alloc);
                     self.st.set_rax(*src);
                 }
-                self.buf.mov_ri64(Gpr::Rbx, global_vaddr(id.index()));
+                self.buf.mov_ri64(Gpr::Rbx, global_vaddr(*id));
                 self.buf.mov_mbase_r(Gpr::Rbx, 0, Gpr::Rax);
             }
             Instr::Binary {

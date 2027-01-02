@@ -1,5 +1,6 @@
 use kava_lower::{
-    ArrayRef, Cond, FuncId, LowerArg, LowerFunc, Op, ParamSlot, Stmt, ToStringFmt, ValueFmt, Var,
+    ArrayGlobalId, ArrayRef, Cond, FuncId, LowerArg, LowerFunc, Op, ParamSlot, Stmt, ToStringFmt,
+    ValueFmt, Var,
 };
 use kava_vocab::{
     expect_prefix, f64_text, F64Op, Id, Relation, Rounding, ScalarType, Trap, DEPTH_LIMIT,
@@ -39,7 +40,7 @@ struct State<'a> {
 struct Frame<'a> {
     locals: &'a mut [u64],
     values: &'a mut [u64],
-    array_params: &'a [usize],
+    array_params: &'a [ArrayGlobalId],
     depth: u32,
 }
 
@@ -138,9 +139,9 @@ fn eval_relation(rel: Relation, ty: ScalarType, l: u64, r: u64) -> bool {
     }
 }
 
-fn resolve_array(r: ArrayRef, array_params: &[usize]) -> usize {
+fn resolve_array(r: ArrayRef, array_params: &[ArrayGlobalId]) -> ArrayGlobalId {
     match r {
-        ArrayRef::Global(id) => id.index(),
+        ArrayRef::Global(id) => id,
         ArrayRef::Param(id) => array_params[id.index()],
     }
 }
@@ -179,7 +180,7 @@ fn eval_call(
     let func = &st.funcs[func_id.index()];
     let mut callee_locals = vec![0u64; func.local_count()];
     let mut callee_values = vec![0u64; func.value_count()];
-    let mut callee_arrays = vec![0usize; func.array_param_count];
+    let mut callee_arrays = vec![ArrayGlobalId::from_index(0); func.array_param_count];
     for (slot, arg) in func.params.iter().zip(args) {
         match (slot, arg) {
             (ParamSlot::Scalar(id), LowerArg::Scalar(v)) => {
@@ -190,7 +191,7 @@ fn eval_call(
                     .ok()
                     .filter(|&h| h < st.arrays.len())
                     .ok_or(Stop::Trap(Trap::IndexOutOfBounds))?;
-                callee_arrays[id.index()] = handle;
+                callee_arrays[id.index()] = ArrayGlobalId::from_index(handle);
             }
             (ParamSlot::Scalar(_), LowerArg::ArrayHandle(_))
             | (ParamSlot::Array(_), LowerArg::Scalar(_)) => {
@@ -331,7 +332,7 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                         bounds: _,
                     } => {
                         let idx = frame.values[index.index()] as i64;
-                        let arr = &st.arrays[resolve_array(*array, frame.array_params)];
+                        let arr = &st.arrays[resolve_array(*array, frame.array_params).index()];
                         let Ok(i) = usize::try_from(idx) else {
                             return Err(Stop::Trap(Trap::IndexOutOfBounds));
                         };
@@ -341,9 +342,11 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                         arr[i]
                     }
                     Op::ArrayLen(array) => {
-                        st.arrays[resolve_array(*array, frame.array_params)].len() as u64
+                        st.arrays[resolve_array(*array, frame.array_params).index()].len() as u64
                     }
-                    Op::ArrayHandle(array) => resolve_array(*array, frame.array_params) as u64,
+                    Op::ArrayHandle(array) => {
+                        resolve_array(*array, frame.array_params).index() as u64
+                    }
                     Op::Call { func, args } => {
                         let vals = eval_call(st, *func, args, frame)?;
                         vals.first().copied().unwrap_or(0)
@@ -369,7 +372,7 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
             } => {
                 let idx = frame.values[index.index()] as i64;
                 let val = frame.values[value.index()];
-                let arr = &mut st.arrays[resolve_array(*array, frame.array_params)];
+                let arr = &mut st.arrays[resolve_array(*array, frame.array_params).index()];
                 let Ok(i) = usize::try_from(idx) else {
                     return Err(Stop::Trap(Trap::IndexOutOfBounds));
                 };
@@ -385,21 +388,21 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
             } => {
                 charge_heap(st, u64::from(elem_ty.byte_size())).map_err(Stop::Trap)?;
                 let val = frame.values[value.index()];
-                st.arrays[resolve_array(*array, frame.array_params)].push(val);
+                st.arrays[resolve_array(*array, frame.array_params).index()].push(val);
             }
             Stmt::ArrayPop {
                 array,
                 elem_ty,
                 bounds: _,
             } => {
-                let arr = &mut st.arrays[resolve_array(*array, frame.array_params)];
+                let arr = &mut st.arrays[resolve_array(*array, frame.array_params).index()];
                 if arr.pop().is_none() {
                     return Err(Stop::Trap(Trap::IndexOutOfBounds));
                 }
                 st.heap_used = st.heap_used.saturating_sub(u64::from(elem_ty.byte_size()));
             }
             Stmt::ArrayClear { array, elem_ty } => {
-                let arr = &mut st.arrays[resolve_array(*array, frame.array_params)];
+                let arr = &mut st.arrays[resolve_array(*array, frame.array_params).index()];
                 let refund = (arr.len() as u64).saturating_mul(u64::from(elem_ty.byte_size()));
                 arr.clear();
                 st.heap_used = st.heap_used.saturating_sub(refund);

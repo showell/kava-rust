@@ -215,7 +215,7 @@ fn collect_enum_to_strings(stmts: &[Stmt], used: &mut [bool]) {
     });
 }
 
-fn op_text(op: &Op, enum_str_bases: &[Option<usize>]) -> String {
+fn op_text(op: &Op, enum_str_bases: &[usize]) -> String {
     match op {
         Op::ConstBits(b) => bits(*b),
         Op::ConstString(idx) => bits(u64::from(*idx)),
@@ -234,7 +234,7 @@ fn op_text(op: &Op, enum_str_bases: &[Option<usize>]) -> String {
                 trap_args(Trap::OutOfMemory)
             ),
             ToStringFmt::Enum(idx) => {
-                let base = enum_str_bases[idx as usize].expect("enum string base allocated");
+                let base = enum_str_bases[idx as usize];
                 format!("({} + {})", bits(base as u64), temp_name(*value))
             }
         },
@@ -326,7 +326,7 @@ fn emit_stmts(
     indent: &str,
     stmts: &[Stmt],
     enum_tables: &[Vec<String>],
-    enum_str_bases: &[Option<usize>],
+    enum_str_bases: &[usize],
 ) {
     let inner = format!("{indent}  ");
     for stmt in stmts {
@@ -671,10 +671,10 @@ pub fn emit(program: &LowerProgram) -> String {
     }
     collect_enum_to_strings(&program.stmts, &mut used_enum_to_str);
     let mut static_string_count = program.strings.len();
-    let mut enum_str_bases = vec![None; program.enum_tables.len()];
+    let mut enum_str_bases = vec![0usize; program.enum_tables.len()];
     for (idx, &used) in used_enum_to_str.iter().enumerate() {
         if used {
-            enum_str_bases[idx] = Some(static_string_count);
+            enum_str_bases[idx] = static_string_count;
             static_string_count += program.enum_tables[idx].len();
         }
     }
@@ -720,8 +720,8 @@ pub fn emit(program: &LowerProgram) -> String {
         for (idx, s) in program.strings.iter().enumerate() {
             writeln!(out, "  Set_string_lit({idx}, {});", pascal_string(s)).expect("write");
         }
-        for (enum_idx, base) in enum_str_bases.iter().enumerate() {
-            if let Some(base) = base {
+        for (enum_idx, &base) in enum_str_bases.iter().enumerate() {
+            if used_enum_to_str[enum_idx] {
                 for (tag, name) in program.enum_tables[enum_idx].iter().enumerate() {
                     writeln!(
                         out,

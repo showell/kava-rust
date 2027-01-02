@@ -492,13 +492,16 @@ pub(crate) fn check_bool(
             Box::new(check_bool(left, env, expr_pos(left))?),
             Box::new(check_bool(right, env, expr_pos(right))?),
         )),
-        other => match infer_value_type(other, env)? {
-            Some(ValueType::Bool) => Ok(BoolExpr::Value(Box::new(check_val(
-                other,
-                ValueType::Bool,
-                env,
-            )?))),
-            _ => Err(Refusal::ExpectedBool { at }),
-        },
+        other => {
+            if infer_value_type(other, env)? == Some(ValueType::Bool) {
+                Ok(BoolExpr::Value(Box::new(check_val(
+                    other,
+                    ValueType::Bool,
+                    env,
+                )?)))
+            } else {
+                Err(Refusal::ExpectedBool { at })
+            }
+        }
     }
 }

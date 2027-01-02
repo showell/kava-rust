@@ -8,6 +8,8 @@ use crate::ast::{
     TypeSpec,
 };
 
+pub(crate) const MAX_EXPR_NESTING: usize = 128;
+
 #[derive(Copy, Clone, Eq, PartialEq)]
 pub(crate) enum StmtCtx {
     TopLevel,
@@ -215,22 +217,19 @@ impl<'a> Parser<'a> {
     }
 
     pub(crate) fn expect_name(&mut self, label: &'static str) -> Result<(String, Position), Refusal> {
-        match self.peek() {
-            Some(tok) => match &tok.kind {
-                Kind::Name(name) => {
-                    let out = (name.clone(), tok.at);
-                    self.pos += 1;
-                    Ok(out)
-                }
-                _ => Err(Refusal::Expected {
-                    expected: label,
-                    at: tok.at,
-                }),
-            },
-            None => Err(Refusal::Expected {
+        if let Some(Token {
+            kind: Kind::Name(name),
+            at,
+        }) = self.peek()
+        {
+            let out = (name.clone(), *at);
+            self.pos += 1;
+            Ok(out)
+        } else {
+            Err(Refusal::Expected {
                 expected: label,
-                at: self.end_at,
-            }),
+                at: self.current_at(),
+            })
         }
     }
 

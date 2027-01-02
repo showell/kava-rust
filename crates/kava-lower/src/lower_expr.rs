@@ -463,19 +463,17 @@ pub(crate) fn lower_expr(
         }
         ScalarExpr::RecordLit { record_id, fields } => {
             let layout = &ctx.tables.layouts[record_id.index()];
-            let mut result: Vec<Option<ValueId>> = vec![None; layout.leaves.len()];
+            let mut result: Vec<ValueId> = vec![ValueId::from_index(0); layout.leaves.len()];
+            let mut filled = vec![false; layout.leaves.len()];
             for (field_idx, fexpr) in fields {
                 let vals = lower_expr(fexpr, ctx, out);
                 let (start, end) = layout.field_ranges[*field_idx];
                 assert_eq!(vals.len(), end - start);
-                for (slot, val) in result[start..end].iter_mut().zip(vals) {
-                    *slot = Some(val);
-                }
+                result[start..end].copy_from_slice(&vals);
+                filled[start..end].fill(true);
             }
+            assert!(filled.iter().all(|&b| b), "all record fields initialized");
             result
-                .into_iter()
-                .map(|v| v.expect("all record fields initialized"))
-                .collect()
         }
         ScalarExpr::RecordUpdate {
             record_id,

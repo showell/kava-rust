@@ -15,11 +15,11 @@ const WARN_LOC = arg("warn_loc", 900)
 
 const SYMPTOM_CEILINGS = {
   guard_arm = 0,
-  ir_wildcard = 14,
+  ir_wildcard = 9,
   raw_int_table = 0,
   unit_primary_map = 0,
-  id_escape = 36,
-  partial_unwrap = 19,
+  id_escape = 3,
+  partial_unwrap = 12,
   param_bloat = 0,
 }
 

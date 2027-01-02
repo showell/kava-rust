@@ -5,7 +5,7 @@ use crate::ast::{
     AffineKind, Expr, ExprBlock, ExprConstBind, MatchExprArm, MatchPattern, Refusal, SpaceRef,
     VariantPattern,
 };
-use crate::parser::Parser;
+use crate::parser::{Parser, MAX_EXPR_NESTING};
 
 impl<'a> Parser<'a> {
     fn parse_variant_pattern(
@@ -180,7 +180,6 @@ impl<'a> Parser<'a> {
     }
 
     pub(crate) fn parse_if_expr(&mut self, at: Position) -> Result<Expr, Refusal> {
-        const MAX_EXPR_NESTING: usize = 128;
         if self.expr_depth >= MAX_EXPR_NESTING || self.stmt_depth >= MAX_STMT_NESTING {
             return Err(Refusal::TooDeeplyNested { at });
         }
@@ -223,7 +222,6 @@ impl<'a> Parser<'a> {
     }
 
     pub(crate) fn parse_match_expr(&mut self, at: Position) -> Result<Expr, Refusal> {
-        const MAX_EXPR_NESTING: usize = 128;
         // `emit_match_dispatch` lowers an N-variant match (up to 256) into a
         // binary tree of at most 8 nested `IfStmt`s.
         const MATCH_DISPATCH_DEPTH: usize = 8;

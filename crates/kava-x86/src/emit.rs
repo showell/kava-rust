@@ -202,21 +202,21 @@ pub(crate) fn emit_blocks(
     let arr_base_slot = layout.arr_base_slot();
     let labels: Vec<usize> = (0..blocks.len()).map(|_| buf.new_label()).collect();
     let count = blocks.len();
-    let mut loop_end: Vec<Option<usize>> = vec![None; count];
+    let mut loop_end: Vec<Option<BlockId>> = vec![None; count];
     for (id, block) in blocks.iter() {
         for succ in crate::facts::successors(&block.term) {
-            if succ.index() <= id.index() {
+            if succ <= id {
                 let entry = &mut loop_end[succ.index()];
-                *entry = Some(entry.unwrap_or(id.index()).max(id.index()));
+                *entry = Some(entry.unwrap_or(id).max(id));
             }
         }
     }
-    let mut active_region: Option<(usize, usize)> = None;
+    let mut active_region: Option<(usize, BlockId)> = None;
     for (id, block) in blocks.iter() {
         let next = (id.index() + 1 < count).then_some(BlockId::from_index(id.index() + 1));
         if active_region.is_none() {
-            if let Some(end_idx) = loop_end[id.index()] {
-                active_region = Some((buf.pos(), end_idx));
+            if let Some(end_id) = loop_end[id.index()] {
+                active_region = Some((buf.pos(), end_id));
                 buf.begin_jcc_region();
             }
         }
@@ -368,8 +368,8 @@ pub(crate) fn emit_blocks(
                 buf.emit_bytes(&[0x0f, 0x05]);
             }
         }
-        if let Some((start_pos, end_idx)) = active_region {
-            if id.index() == end_idx {
+        if let Some((start_pos, end_id)) = active_region {
+            if id == end_id {
                 buf.end_jcc_region(start_pos);
                 active_region = None;
             }

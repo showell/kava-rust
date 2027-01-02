@@ -2,7 +2,7 @@ use kava_lex::{Kind, Position, Punctuation, Token};
 use kava_vocab::{BinOp, Relation};
 
 use crate::ast::{AffineKind, Expr, Refusal};
-use crate::parser::Parser;
+use crate::parser::{Parser, MAX_EXPR_NESTING};
 
 impl<'a> Parser<'a> {
     pub(crate) fn parse_args(&mut self) -> Result<Vec<Expr>, Refusal> {
@@ -463,7 +463,6 @@ impl<'a> Parser<'a> {
     }
 
     pub(crate) fn parse_expr(&mut self) -> Result<Expr, Refusal> {
-        const MAX_EXPR_NESTING: usize = 128;
         if self.expr_depth >= MAX_EXPR_NESTING {
             return Err(Refusal::TooDeeplyNested {
                 at: self.current_at(),

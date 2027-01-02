@@ -16,7 +16,8 @@ use crate::routines::{
     F64_STATIC_LITERALS, FN_FLUSH_STDOUT, FN_TRAP_BASE, FN_USER_BASE, GLOBAL_DEPTH,
     GLOBAL_USER_BASE,
 };
-use crate::stmt::{alloc_hoist_slots, emit_stmts, DataPool, EmitCtx};
+use crate::loops::alloc_hoist_slots;
+use crate::stmt::{emit_stmts, DataPool, EmitCtx};
 use crate::string_routines::{
     build_alloc_string, build_int_to_str, build_str_concat, build_str_eq,
 };
@@ -421,7 +422,7 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     }
     code.extend_from_slice(&build_start(program, &mut data_pool, &string_addrs, strings));
 
-    let heap_start = (data_pool.end_addr().checked_add(7).expect("heap fits u32")) & !7;
+    let heap_start = u32::try_from(u64::from(data_pool.end_addr()) + 7).expect("heap fits u32") & !7;
     let initial_pages = heap_start.div_ceil(65536).max(1);
     let mut mem = Vec::new();
     leb_u32(&mut mem, 1);

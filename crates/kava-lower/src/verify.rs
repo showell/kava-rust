@@ -7,6 +7,18 @@ use crate::{
     ValueFmt, ValueId, Var,
 };
 
+fn check_id_bounds<I: Id>(ctx: &str, label: &str, id: I, count: usize) -> Result<usize, String> {
+    let i = id.index();
+    if i >= count {
+        return Err(format!("{ctx}: {label} {i} out of range (count {count})"));
+    }
+    Ok(i)
+}
+
+fn slice_get<I: Id, T>(slice: &[T], id: I) -> Option<&T> {
+    slice.get(id.index())
+}
+
 struct Scope<'a> {
     ctx: &'a str,
     program: &'a LowerProgram,
@@ -20,15 +32,7 @@ struct Scope<'a> {
 
 impl Scope<'_> {
     fn check_val(&self, v: ValueId, in_scope: &[bool]) -> Result<(), String> {
-        let i = v.index();
-        if i >= self.value_types.len() {
-            return Err(format!(
-                "{}: ValueId {} out of range (count {})",
-                self.ctx,
-                i,
-                self.value_types.len()
-            ));
-        }
+        let i = check_id_bounds(self.ctx, "ValueId", v, self.value_types.len())?;
         if !in_scope[i] {
             return Err(format!(
                 "{}: ValueId {} used before definition in dominating scope",
@@ -39,15 +43,7 @@ impl Scope<'_> {
     }
 
     fn define_val(&mut self, v: ValueId, in_scope: &mut [bool]) -> Result<(), String> {
-        let i = v.index();
-        if i >= self.value_types.len() {
-            return Err(format!(
-                "{}: defined ValueId {} out of range (count {})",
-                self.ctx,
-                i,
-                self.value_types.len()
-            ));
-        }
+        let i = check_id_bounds(self.ctx, "defined ValueId", v, self.value_types.len())?;
         if self.defined_ever[i] {
             return Err(format!(
                 "{}: ValueId {} defined more than once (SSA violated)",
@@ -62,27 +58,14 @@ impl Scope<'_> {
     fn check_var(&self, var: Var) -> Result<(), String> {
         match var {
             Var::Global(g) => {
-                if g.index() >= self.program.global_count() {
-                    return Err(format!(
-                        "{}: GlobalId {} out of range (count {})",
-                        self.ctx,
-                        g.index(),
-                        self.program.global_count()
-                    ));
-                }
+                check_id_bounds(self.ctx, "GlobalId", g, self.program.global_count())?;
             }
             Var::Local(l) => match self.local_count {
-                Some(n) if l.index() < n => {}
                 Some(n) => {
-                    return Err(format!(
-                        "{}: LocalId {} out of range (count {})",
-                        self.ctx,
-                        l.index(),
-                        n
-                    ));
+                    check_id_bounds(self.ctx, "LocalId", l, n)?;
                 }
                 None => {
-                    return Err(format!("{}: LocalId {} used in main", self.ctx, l.index()));
+                    return Err(format!("{}: {:?} used in main", self.ctx, l));
                 }
             },
         }
@@ -92,24 +75,10 @@ impl Scope<'_> {
     fn check_array(&self, array: ArrayRef) -> Result<(), String> {
         match array {
             ArrayRef::Global(id) => {
-                if id.index() >= self.program.array_count {
-                    return Err(format!(
-                        "{}: ArrayGlobalId {} out of range (count {})",
-                        self.ctx,
-                        id.index(),
-                        self.program.array_count
-                    ));
-                }
+                check_id_bounds(self.ctx, "ArrayGlobalId", id, self.program.array_count)?;
             }
             ArrayRef::Param(id) => {
-                if id.index() >= self.array_param_count {
-                    return Err(format!(
-                        "{}: ArrayParamId {} out of range (count {})",
-                        self.ctx,
-                        id.index(),
-                        self.array_param_count
-                    ));
-                }
+                check_id_bounds(self.ctx, "ArrayParamId", id, self.array_param_count)?;
             }
         }
         Ok(())
@@ -141,19 +110,13 @@ impl Scope<'_> {
         args: &[LowerArg],
         in_scope: &[bool],
     ) -> Result<&crate::LowerFunc, String> {
-        let Some(callee) = self.program.funcs.get(func.index()) else {
-            return Err(format!(
-                "{}: FuncId {} out of range (count {})",
-                self.ctx,
-                func.index(),
-                self.program.funcs.len()
-            ));
-        };
+        let fidx = check_id_bounds(self.ctx, "FuncId", func, self.program.funcs.len())?;
+        let callee = &self.program.funcs[fidx];
         if args.len() != callee.params.len() {
             return Err(format!(
                 "{}: call to func#{} has {} args, expected {}",
                 self.ctx,
-                func.index(),
+                fidx,
                 args.len(),
                 callee.params.len()
             ));
@@ -221,16 +184,13 @@ impl Scope<'_> {
                     ));
                 }
                 let expected_ty = callee.ret_tys[0];
-                if v.index() < self.value_types.len()
-                    && self.value_types[v.index()] != expected_ty
-                {
-                    return Err(format!(
-                        "{}: Op::Call dst {:?} type {:?} mismatches callee return {:?}",
-                        self.ctx,
-                        v,
-                        self.value_types[v.index()],
-                        expected_ty
-                    ));
+                if let Some(&dst_ty) = slice_get(self.value_types, v) {
+                    if dst_ty != expected_ty {
+                        return Err(format!(
+                            "{}: Op::Call dst {:?} type {:?} mismatches callee return {:?}",
+                            self.ctx, v, dst_ty, expected_ty
+                        ));
+                    }
                 }
             }
         }
@@ -491,10 +451,8 @@ pub fn verify(program: &LowerProgram) -> Result<(), String> {
         let mut in_scope = vec![false; func.value_count()];
         scope.check_stmts(&func.body, &mut in_scope, 0)?;
     }
-    let valid_funcs: std::collections::BTreeSet<crate::FuncId> =
-        (0..program.funcs.len()).map(crate::FuncId::from_index).collect();
     for (name, fid) in &program.exports {
-        if name.is_empty() || !valid_funcs.contains(fid) {
+        if name.is_empty() || slice_get(&program.funcs, *fid).is_none() {
             return Err(format!("export `{name}` references out-of-range {fid:?}"));
         }
     }
@@ -562,10 +520,8 @@ fn check_call_handle_groups(
     args: &[LowerArg],
     handles: &BTreeMap<ValueId, ArrayRef>,
 ) -> Result<(), String> {
-    let callee = lc.program.funcs.get(func.index());
-    let callee_pgroups = lc
-        .func_param_groups
-        .get(func.index())
+    let callee = slice_get(&lc.program.funcs, func);
+    let callee_pgroups = slice_get(lc.func_param_groups, func)
         .map(Vec::as_slice)
         .unwrap_or(&[]);
     let mut callee_param_len: BTreeMap<ArrayParamId, usize> = BTreeMap::new();

@@ -122,18 +122,14 @@ impl SharedTables {
     }
 
     pub(crate) fn into_program(self) -> CheckedProgram {
-        let mut funcs = Vec::with_capacity(self.func_table.len());
-        for (_, slot) in self.checked_funcs.iter() {
-            if let Some(f) = slot {
-                funcs.push(f.clone());
-            }
-        }
-        debug_assert_eq!(funcs.len(), self.func_table.len());
+        let expected_funcs = self.func_table.len();
+        let funcs: Vec<FuncDef> = self.checked_funcs.into_vec().into_iter().flatten().collect();
+        assert_eq!(funcs.len(), expected_funcs, "all reserved functions finished");
         CheckedProgram {
-            enums: self.enum_defs.iter().map(|(_, d)| d.clone()).collect(),
-            records: self.record_defs.iter().map(|(_, d)| d.clone()).collect(),
-            global_types: self.global_table.iter().map(|(_, &ty)| ty).collect(),
-            array_elem_types: self.array_table.iter().map(|(_, &ty)| ty).collect(),
+            enums: self.enum_defs.into_vec(),
+            records: self.record_defs.into_vec(),
+            global_types: self.global_table.into_vec(),
+            array_elem_types: self.array_table.into_vec(),
             funcs,
             exports: self.exports,
             stmts: self.stmts,

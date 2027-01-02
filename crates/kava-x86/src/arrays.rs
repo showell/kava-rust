@@ -15,7 +15,7 @@ pub(crate) fn emit_load_ptr_rdi(
     arr_base_slot: u32,
 ) {
     if let ArrayRef::Global(id) = array {
-        let vaddr = array_header_vaddr(global_count, id.index());
+        let vaddr = array_header_vaddr(global_count, id);
         if let Ok(addr32) = i32::try_from(vaddr) {
             buf.mov_r_mabs32(Gpr::Rdi, addr32);
             return;
@@ -34,7 +34,7 @@ pub(crate) fn emit_load_header_rbx(
 ) {
     match array {
         ArrayRef::Global(id) => {
-            buf.mov_ri64(Gpr::Rbx, array_header_vaddr(global_count, id.index()));
+            buf.mov_ri64(Gpr::Rbx, array_header_vaddr(global_count, id));
         }
         ArrayRef::Param(id) => {
             let slot = arr_base_slot + u32::try_from(id.index()).expect("id fits u32") * 8;

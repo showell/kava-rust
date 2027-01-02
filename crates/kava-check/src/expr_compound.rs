@@ -113,7 +113,24 @@ pub(crate) fn check_array_expr(
                 env,
             )?),
         }),
-        _ => Err(Refusal::ExpectedArray {
+        parse::Expr::Bool(_, _)
+        | parse::Expr::Integer(_, _)
+        | parse::Expr::F64(_, _)
+        | parse::Expr::String(_, _)
+        | parse::Expr::Negate(_, _)
+        | parse::Expr::Binary { .. }
+        | parse::Expr::Compare { .. }
+        | parse::Expr::Not(_, _)
+        | parse::Expr::And { .. }
+        | parse::Expr::Or { .. }
+        | parse::Expr::If { .. }
+        | parse::Expr::Call { .. }
+        | parse::Expr::Index { .. }
+        | parse::Expr::VariantCall { .. }
+        | parse::Expr::MethodCall { .. }
+        | parse::Expr::RecordLit { .. }
+        | parse::Expr::AffineLit { .. }
+        | parse::Expr::Match { .. } => Err(Refusal::ExpectedArray {
             name: "<expr>".to_owned(),
             at: expr_pos(expr),
         }),

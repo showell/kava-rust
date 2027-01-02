@@ -95,7 +95,7 @@ fn emit_while_loop(
             i32_load(code, 0);
             local_set(code, ptr_loc);
         }
-        debug_assert!(!needs_len || len_loc.is_some(), "allocated len local");
+        assert!(!needs_len || len_loc.is_some(), "allocated len local");
         let loaded_len = if let (true, Some(l)) = (needs_len, len_loc) {
             push_header_addr(code, u.array, ctx);
             i32_load(code, 4);

@@ -1,4 +1,5 @@
-use kava_vocab::LIMBS_OF_ANY_F64;
+use kava_lower::{ArrayGlobalId, GlobalId};
+use kava_vocab::{Id, LIMBS_OF_ANY_F64};
 
 const BASE_VADDR: u64 = 0x40_0000;
 pub(crate) const DATA_VADDR: u64 = 0x1000_0000;
@@ -48,15 +49,15 @@ pub(crate) const STDOUT_POS_VADDR: u64 = DATA_VADDR + STDOUT_POS_OFFSET;
 pub(crate) const HEAP_USED_VADDR: u64 = DATA_VADDR + HEAP_USED_OFFSET;
 pub(crate) const STDOUT_BUF_VADDR: u64 = DATA_VADDR + STDOUT_BUF_OFFSET;
 
-pub(crate) fn global_vaddr(id_index: usize) -> u64 {
-    DATA_VADDR + ARRAY_HEADERS_OFFSET + (id_index as u64) * 8
+pub(crate) fn global_vaddr(id: GlobalId) -> u64 {
+    DATA_VADDR + ARRAY_HEADERS_OFFSET + (id.index() as u64) * 8
 }
 
-pub(crate) fn array_header_vaddr(global_count: usize, id_index: usize) -> u64 {
+pub(crate) fn array_header_vaddr(global_count: usize, id: ArrayGlobalId) -> u64 {
     DATA_VADDR
         + ARRAY_HEADERS_OFFSET
         + (global_count as u64) * 8
-        + (id_index as u64) * ARRAY_HEADER_BYTES
+        + (id.index() as u64) * ARRAY_HEADER_BYTES
 }
 
 pub(crate) fn heap_start_vaddr(global_count: usize, array_count: usize) -> u64 {

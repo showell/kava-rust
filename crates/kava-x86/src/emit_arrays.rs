@@ -1,5 +1,5 @@
 use kava_lower::{ArrayGlobalId, ArrayRef};
-use kava_vocab::{Id, ScalarType, Trap, HEAP_BUDGET};
+use kava_vocab::{ScalarType, Trap, HEAP_BUDGET};
 
 use crate::arith::{emit_load_rax, emit_store_rax};
 use crate::arrays::{self, ElemAddr};
@@ -33,7 +33,7 @@ impl BlockEmitter<'_, '_> {
             self.buf.mov_ri64(Gpr::Rdi, bytes);
             self.buf.call(self.ctx.alloc_label); // rax = ptr
             self.buf
-                .mov_ri64(Gpr::Rbx, array_header_vaddr(self.ctx.global_count, id.index()));
+                .mov_ri64(Gpr::Rbx, array_header_vaddr(self.ctx.global_count, id));
             self.buf.mov_mbase_r(Gpr::Rbx, 0, Gpr::Rax);
             self.buf.emit_bytes(&[0x48, 0xc7, 0x43, 0x08]); // mov qword [rbx+8], count
             self.buf.emit_bytes(&count.to_le_bytes());
@@ -49,7 +49,7 @@ impl BlockEmitter<'_, '_> {
             }
         } else {
             self.buf
-                .mov_ri64(Gpr::Rbx, array_header_vaddr(self.ctx.global_count, id.index()));
+                .mov_ri64(Gpr::Rbx, array_header_vaddr(self.ctx.global_count, id));
             self.buf.emit_bytes(&[0x48, 0xc7, 0x03]);
             self.buf.emit_u32(0);
             self.buf.emit_bytes(&[0x48, 0xc7, 0x43, 0x08]);

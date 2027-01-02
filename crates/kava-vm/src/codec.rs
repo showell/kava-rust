@@ -78,23 +78,27 @@ fn write_usize(out: &mut Vec<u8>, value: usize) {
     write_u32(out, u32::try_from(value).expect("count/id fits u32"));
 }
 
+fn write_id<I: Id>(out: &mut Vec<u8>, id: I) {
+    write_u32(out, u32::try_from(id.index()).expect("id fits u32"));
+}
+
 fn write_u64(out: &mut Vec<u8>, value: u64) {
     out.extend_from_slice(&value.to_le_bytes());
 }
 
 fn write_val(out: &mut Vec<u8>, v: ValueId) {
-    write_usize(out, v.index());
+    write_id(out, v);
 }
 
 fn write_var(out: &mut Vec<u8>, var: Var) {
     match var {
         Var::Global(id) => {
             out.push(TAG_VAR_GLOBAL);
-            write_usize(out, id.index());
+            write_id(out, id);
         }
         Var::Local(id) => {
             out.push(TAG_VAR_LOCAL);
-            write_usize(out, id.index());
+            write_id(out, id);
         }
     }
 }
@@ -103,11 +107,11 @@ fn write_array_ref(out: &mut Vec<u8>, r: ArrayRef) {
     match r {
         ArrayRef::Global(id) => {
             out.push(TAG_ARR_GLOBAL);
-            write_usize(out, id.index());
+            write_id(out, id);
         }
         ArrayRef::Param(id) => {
             out.push(TAG_ARR_PARAM);
-            write_usize(out, id.index());
+            write_id(out, id);
         }
     }
 }
@@ -213,7 +217,7 @@ fn write_op(out: &mut Vec<u8>, op: &Op) {
         }
         Op::Call { func, args } => {
             out.push(TAG_OP_CALL);
-            write_usize(out, func.index());
+            write_id(out, *func);
             write_args(out, args);
         }
         Op::F64Binary { op, left, right } => {
@@ -286,7 +290,7 @@ fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
             } => {
                 out.push(TAG_STMT_INIT_ARRAY);
                 out.push(elem_ty.tag());
-                write_usize(out, id.index());
+                write_id(out, *id);
                 write_usize(out, elements.len());
                 for elem in elements {
                     write_val(out, *elem);
@@ -410,7 +414,7 @@ fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
             Stmt::Continue => out.push(TAG_STMT_CONTINUE),
             Stmt::CallVoid { func, args } => {
                 out.push(TAG_STMT_CALL_VOID);
-                write_usize(out, func.index());
+                write_id(out, *func);
                 write_args(out, args);
             }
             Stmt::CallMulti { dsts, func, args } => {
@@ -419,7 +423,7 @@ fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
                 for d in dsts {
                     write_val(out, *d);
                 }
-                write_usize(out, func.index());
+                write_id(out, *func);
                 write_args(out, args);
             }
             Stmt::Print {
@@ -488,11 +492,11 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
             match p {
                 ParamSlot::Scalar(id) => {
                     out.push(TAG_ARG_INT);
-                    write_usize(&mut out, id.index());
+                    write_id(&mut out, *id);
                 }
                 ParamSlot::Array(id) => {
                     out.push(TAG_ARG_ARRAY);
-                    write_usize(&mut out, id.index());
+                    write_id(&mut out, *id);
                 }
             }
         }

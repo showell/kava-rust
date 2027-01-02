@@ -1,4 +1,4 @@
-use kava_check::{EnumDef, RecordDef, ValueType};
+use kava_check::{EnumDef, EnumId, RecordDef, RecordId, ValueType};
 use kava_vocab::{Id, IntegerType, ScalarType};
 
 pub(crate) struct RecordLayout {
@@ -13,39 +13,39 @@ pub(crate) struct EnumLayout {
 }
 
 fn ensure_record_layout(
-    idx: usize,
+    id: RecordId,
     records: &[RecordDef],
     enums: &[EnumDef],
     rec_layouts: &mut [Option<RecordLayout>],
     enum_layouts: &mut [Option<EnumLayout>],
 ) {
-    if rec_layouts[idx].is_some() {
+    if rec_layouts[id.index()].is_some() {
         return;
     }
     let mut leaves = Vec::new();
-    let mut field_ranges = Vec::with_capacity(records[idx].fields.len());
-    for field in &records[idx].fields {
+    let mut field_ranges = Vec::with_capacity(records[id.index()].fields.len());
+    for field in &records[id.index()].fields {
         let start = leaves.len();
         push_scalar_types(field.ty, records, enums, rec_layouts, enum_layouts, &mut leaves);
         field_ranges.push((start, leaves.len()));
     }
-    rec_layouts[idx] = Some(RecordLayout {
+    rec_layouts[id.index()] = Some(RecordLayout {
         leaves,
         field_ranges,
     });
 }
 
 fn ensure_enum_layout(
-    idx: usize,
+    id: EnumId,
     records: &[RecordDef],
     enums: &[EnumDef],
     rec_layouts: &mut [Option<RecordLayout>],
     enum_layouts: &mut [Option<EnumLayout>],
 ) {
-    if enum_layouts[idx].is_some() {
+    if enum_layouts[id.index()].is_some() {
         return;
     }
-    let def = &enums[idx];
+    let def = &enums[id.index()];
     let mut variant_field_leaves: Vec<Vec<Vec<ScalarType>>> = Vec::with_capacity(def.variants.len());
     let mut max_counts = [0usize; 6];
     for v in &def.variants {
@@ -92,7 +92,7 @@ fn ensure_enum_layout(
         variant_field_slots.push(v_slots);
     }
 
-    enum_layouts[idx] = Some(EnumLayout {
+    enum_layouts[id.index()] = Some(EnumLayout {
         leaves,
         variant_field_slots,
     });
@@ -111,16 +111,14 @@ fn push_scalar_types(
         ValueType::Bool => out.push(ScalarType::Int(IntegerType::U8)),
         ValueType::String => out.push(ScalarType::Int(IntegerType::U64)),
         ValueType::Record(id) => {
-            let idx = id.index();
-            ensure_record_layout(idx, records, enums, rec_layouts, enum_layouts);
-            if let Some(layout) = &rec_layouts[idx] {
+            ensure_record_layout(id, records, enums, rec_layouts, enum_layouts);
+            if let Some(layout) = &rec_layouts[id.index()] {
                 out.extend_from_slice(&layout.leaves);
             }
         }
         ValueType::Enum(id) => {
-            let idx = id.index();
-            ensure_enum_layout(idx, records, enums, rec_layouts, enum_layouts);
-            if let Some(layout) = &enum_layouts[idx] {
+            ensure_enum_layout(id, records, enums, rec_layouts, enum_layouts);
+            if let Some(layout) = &enum_layouts[id.index()] {
                 out.extend_from_slice(&layout.leaves);
             }
         }
@@ -134,15 +132,27 @@ pub(crate) fn build_layouts(
     let mut rec_layouts: Vec<Option<RecordLayout>> = (0..records.len()).map(|_| None).collect();
     let mut enum_layouts: Vec<Option<EnumLayout>> = (0..enums.len()).map(|_| None).collect();
     for i in 0..records.len() {
-        ensure_record_layout(i, records, enums, &mut rec_layouts, &mut enum_layouts);
+        ensure_record_layout(
+            RecordId::from_index(i),
+            records,
+            enums,
+            &mut rec_layouts,
+            &mut enum_layouts,
+        );
     }
     for i in 0..enums.len() {
-        ensure_enum_layout(i, records, enums, &mut rec_layouts, &mut enum_layouts);
+        ensure_enum_layout(
+            EnumId::from_index(i),
+            records,
+            enums,
+            &mut rec_layouts,
+            &mut enum_layouts,
+        );
     }
     let resolved_records: Vec<RecordLayout> = rec_layouts.into_iter().flatten().collect();
     let resolved_enums: Vec<EnumLayout> = enum_layouts.into_iter().flatten().collect();
-    debug_assert_eq!(resolved_records.len(), records.len());
-    debug_assert_eq!(resolved_enums.len(), enums.len());
+    assert_eq!(resolved_records.len(), records.len());
+    assert_eq!(resolved_enums.len(), enums.len());
     (resolved_records, resolved_enums)
 }
 

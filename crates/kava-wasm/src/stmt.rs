@@ -8,10 +8,10 @@ use crate::io::{
     ExpectArgs,
 };
 use crate::leb::{call, global_get, global_set, i32_const, leb_u32, local_get, local_set, VOID};
-pub(crate) use crate::loops::alloc_hoist_slots;
 use crate::loops::{emit_while_stmt, LoopScope, WhileParts};
-use crate::op::{emit_args, emit_array_addr, emit_cond, emit_def, emit_init_array};
-pub(crate) use crate::op::push_header_addr;
+use crate::op::{
+    emit_args, emit_array_addr, emit_cond, emit_def, emit_init_array, push_header_addr,
+};
 use crate::routines::{
     emit_elem_store, FN_ARRAY_CLEAR, FN_ARRAY_POP, FN_ARRAY_PUSH, FN_FLUSH_STDOUT, FN_USER_BASE,
     GLOBAL_DEPTH, GLOBAL_USER_BASE,
@@ -34,12 +34,16 @@ impl DataPool {
         }
     }
 
+    fn cur_addr(&self) -> u32 {
+        u32::try_from(u64::from(self.base_addr) + (self.bytes.len() as u64))
+            .expect("data fits u32")
+    }
+
     pub(crate) fn push(&mut self, data: &[u8]) -> (u32, u32) {
         if let Some(&existing) = self.intern.get(data) {
             return existing;
         }
-        let offset = u32::try_from(self.bytes.len()).expect("data fits u32");
-        let addr = self.base_addr.checked_add(offset).expect("data fits u32");
+        let addr = self.cur_addr();
         let len = u32::try_from(data.len()).expect("data fits u32");
         self.bytes.extend_from_slice(data);
         self.intern.insert(data.to_vec(), (addr, len));
@@ -50,16 +54,10 @@ impl DataPool {
         if let Some(&existing) = self.intern_aligned_8.get(data) {
             return existing;
         }
-        let cur = self
-            .base_addr
-            .checked_add(u32::try_from(self.bytes.len()).expect("data fits u32"))
-            .expect("data fits u32");
+        let cur = self.cur_addr();
         let pad = (8 - (cur % 8)) % 8;
         self.bytes.resize(self.bytes.len() + pad as usize, 0);
-        let addr = self
-            .base_addr
-            .checked_add(u32::try_from(self.bytes.len()).expect("data fits u32"))
-            .expect("data fits u32");
+        let addr = self.cur_addr();
         self.bytes.extend_from_slice(data);
         self.intern_aligned_8.insert(data.to_vec(), addr);
         addr
@@ -73,8 +71,7 @@ impl DataPool {
     }
 
     pub(crate) fn end_addr(&self) -> u32 {
-        let len = u32::try_from(self.bytes.len()).expect("data fits u32");
-        self.base_addr.checked_add(len).expect("data fits u32")
+        self.cur_addr()
     }
 
     pub(crate) fn base_addr(&self) -> u32 {
