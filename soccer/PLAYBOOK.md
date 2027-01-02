@@ -5,12 +5,13 @@ Every simulation behavior in `soccer/` should trace back to these principles rat
 hardcoded choreography.
 
 ## 1. Starting Arc & Player Personalities
-- **Staggered attacking arc**: Attackers start spread in a staggered arc across the 18-yard
-  box; **nobody camps stationary on the goal line** (where any corner delivery arrives awkwardly
+- **Wide, deep staggered attacking arc**: Attackers start spread widely across the penalty
+  area (`x ~ -10..+9 m`) and deeper off the goal (`z ~ 11.6..17.4 m`) so the box has real
+  runway; **nobody camps stationary on the goal line** (where any corner delivery arrives awkwardly
   behind them).
-- **Troublemaker (`Screener`)**: Starts near the near-side 6-yard front edge, cuts across the
-  front of the goal to screen the goalkeeper and post defenders' sightlines, then loops back
-  out to a playable spot facing the corner kicker (never stuck in no-man's-land).
+- **Troublemaker (`Screener`)**: Starts wide off the near-side 6-yard corner (`z ~ 4.2 m`), cuts
+  across the front of the goal to screen the goalkeeper and post defenders' sightlines, then loops
+  back out to a playable spot facing the corner kicker (never stuck in no-man's-land).
 - **Build-driven preferred depth**:
   - Quicker attackers (`Decoy`, `FarRunner`, `EdgeHome`) prefer starting/settling **further
     from goal**, expecting to burst onto the ball.
@@ -26,6 +27,9 @@ hardcoded choreography.
     corner** (`+X`), then **dart away from the corner** (`-X`) into open grass.
   - **Big curved arcs (not loops)**: Unpartnered attackers jog a wide curved arc to relocate
     to a **new open pocket**, not back to where they started.
+  - **Attacker-initiated push-offs**: Attackers initiate physical jostling as much as defenders —
+    pushing off a tight defender nudges the defender onto his heels (breaking balance) while
+    springing the attacker in the opposite direction to create immediate separation.
   - **Late phase** (as the Taker nears the corner arc): shifts to **open-space seeking** —
     maximizing separation from defenders *and* teammates (avoiding redundant clustering) near
     each attacker's build-ideal depth from goal.
@@ -51,11 +55,11 @@ hardcoded choreography.
 ## 5. Broadcast Cameras
 - All live angles use a natural **gentle `-19°` to `-25°` TV pitch** from higher up and further
   back (never a steep `-41°` drone tilt):
-  1. **`High Corner`** *(default)*: High above/behind the corner-kick side looking diagonally
-     into the box toward the goal + end-stand; starts framed on the box jostle and **smoothly
-     zooms out** as the taker nears the arc so all 13 players (including the kicker) are on
-     screen right before the kick.
-  2. **`Main TV`**: High sideline main-stand wide match shot (pitch horizontal).
+  1. **`High Corner`** *(default)*: High on the side **opposite** the corner taker looking
+     diagonally across the box toward the goal and the far corner flag so the kick will curve
+     inward toward both the goal and the audience; starts framed on the box jostle and **smoothly
+     zooms out** as the taker nears the arc so all 13 players fit on screen.
+  2. **`Main TV`**: High midfield-side wide broadcast view looking toward the goal mouth.
   3. **`Behind Goal`**: Upper-deck high behind-the-goal tactical view.
   4. **`Star Iso (#9)`**: Dedicated tighter replay cameraman tracking `Scorer` #9.
 

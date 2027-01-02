@@ -23,8 +23,8 @@ const _NON_PAIR_MIN_GAP: f64 = 2.10;
 const _WALK_SPEED: f64 = 1.48;
 const _LURE_SPEED: f64 = 1.65;
 const _POISE_SPEED: f64 = 1.85;
-const _JOG_SPEED: f64 = 3.55;
-const _CUT_SPEED: f64 = 4.95;
+const _JOG_SPEED: f64 = 3.85;
+const _CUT_SPEED: f64 = 5.35;
 
 record StepGoal {
   want: Point2<Ground>,
@@ -155,7 +155,7 @@ function decide_goal(
     };
     const pace = match (pl.mode) {
       MoveMode.Cutter => _CUT_SPEED,
-      MoveMode.Picker => 3.95,
+      MoveMode.Picker => 4.35,
       MoveMode.CrossScreen => pl.phase_t < CROSS_SPLIT ? 3.85 : 3.25,
       MoveMode.LureDart => pl.phase_t < LURE_SPLIT ? _LURE_SPEED : _CUT_SPEED,
       MoveMode.ArcJog => _JOG_SPEED,
@@ -267,19 +267,18 @@ function decide_goal(
 
 function _initial_shove_cd(w: Who): f64 {
   return match (w) {
-    Who.Keeper => 0.85,
-    Who.ZonalA => 1.55,
-    Who.ZonalB => 2.15,
-    Who.Marker => 1.95,
-    Who.DecoyMarker => 2.65,
-    Who.EdgeAway => 3.25,
-    Who.Taker
-    | Who.Scorer
-    | Who.Decoy
-    | Who.FarRunner
-    | Who.Screener
-    | Who.EdgeHome
-    | Who.PostMan => 5.00,
+    Who.Keeper => 0.80,
+    Who.Scorer => 0.95,
+    Who.Decoy => 1.45,
+    Who.FarRunner => 2.05,
+    Who.Screener => 2.55,
+    Who.EdgeHome => 3.05,
+    Who.Marker => 1.75,
+    Who.DecoyMarker => 2.35,
+    Who.ZonalA => 1.25,
+    Who.ZonalB => 2.85,
+    Who.EdgeAway => 3.35,
+    Who.Taker | Who.PostMan => 5.00,
   };
 }
 
@@ -379,17 +378,51 @@ function step_jostle(plans: PlayerPlan[], track: Mover[], step: i64, dt: f64): i
         const push = min(_NON_PAIR_MIN_GAP - dist, 1.5 * dt);
         track[next_base + i] = Mover { ...mi, pos: mi.pos - dir * (push * 0.5) };
         track[next_base + j] = Mover { ...mj, pos: mj.pos + dir * (push * 0.5) };
-      } else if (side_of(wi) != side_of(wj) and dist < 1.55) {
+      } else if (side_of(wi) != side_of(wj) and dist < 1.58) {
         const i_to_j = yaw_to(mi.pos, mj.pos);
         const j_to_i = yaw_to(mj.pos, mi.pos);
         const pi = plans[i];
         const pj = plans[j];
 
-        if (is_zonal_or_keeper(wj) and blocks_corner_sightline(mj.pos, mi.pos)) {
+        // Attacker-initiated push-off to create separation (PLAYBOOK.md §2):
+        // Pushing off a tight defender nudges the defender onto his heels (`hesitate`)
+        // while springing the attacker in the opposite direction into open space!
+        const attacker_wants_sep = pi.mode == MoveMode.Cutter
+          or pi.mode == MoveMode.LureDart
+          or pi.mode == MoveMode.ArcJog
+          or pi.mode == MoveMode.SpaceSeek
+          or pi.mode == MoveMode.Poise;
+        if (
+          not shoved_this_step
+          and wi != Who.Taker
+          and wj != Who.Keeper
+          and attacker_wants_sep
+          and dist < 1.28
+          and mi.shove_cd <= 0.0
+          and abs(mi.shove) <= 0.05
+          and abs(mj.shove) <= 0.05
+        ) {
+          shoved_this_step = true;
+          // Attacker extends arm to push off -> springs away (`-dir`); defender rocks back onto heels (`+dir`).
+          track[next_base + i] = Mover {
+            ...mi,
+            shove: 0.90,
+            shove_yaw: i_to_j,
+            shove_cd: 2.35,
+            vel: mi.vel - dir * 1.15,
+          };
+          track[next_base + j] = Mover {
+            ...mj,
+            shove: -0.88,
+            shove_yaw: j_to_i,
+            vel: mj.vel + dir * (1.75 / bj.strength),
+          };
+          plans[j] = PlayerPlan { ...pj, hesitate: max(pj.hesitate, 0.28) };
+        } else if (is_zonal_or_keeper(wj) and blocks_corner_sightline(mj.pos, mi.pos)) {
           // PLAYBOOK §3: Zonal defender or Keeper pushes an attacker blocking his sightline!
-          if (not shoved_this_step and dist < 1.32 and mj.shove_cd <= 0.0 and abs(mj.shove) <= 0.05) {
+          if (not shoved_this_step and dist < 1.35 and mj.shove_cd <= 0.0 and abs(mj.shove) <= 0.05) {
             shoved_this_step = true;
-            track[next_base + j] = Mover { ...mj, shove: 1.0, shove_yaw: j_to_i, shove_cd: 2.15 };
+            track[next_base + j] = Mover { ...mj, shove: 1.0, shove_yaw: j_to_i, shove_cd: 2.00 };
             track[next_base + i] = Mover {
               ...mi,
               shove: -0.90,
@@ -405,12 +438,12 @@ function step_jostle(plans: PlayerPlan[], track: Mover[], step: i64, dt: f64): i
           }
         } else if (pi.mode == MoveMode.Picker and side_of(wj) == Side.Cpp and wj != Who.Keeper) {
           // Defender fighting through a live pick: brief arm push-off / screen contact!
-          if (not shoved_this_step and dist < 1.25 and mj.shove_cd <= 0.0 and abs(mj.shove) <= 0.05) {
+          if (not shoved_this_step and dist < 1.28 and mj.shove_cd <= 0.0 and abs(mj.shove) <= 0.05) {
             shoved_this_step = true;
-            track[next_base + j] = Mover { ...mj, shove: 0.90, shove_yaw: j_to_i, shove_cd: 2.15 };
+            track[next_base + j] = Mover { ...mj, shove: 0.92, shove_yaw: j_to_i, shove_cd: 1.95 };
             track[next_base + i] = Mover {
               ...mi,
-              shove: -0.75,
+              shove: -0.78,
               shove_yaw: i_to_j,
               vel: mi.vel - dir * (1.2 / bi.strength),
             };
@@ -422,19 +455,19 @@ function step_jostle(plans: PlayerPlan[], track: Mover[], step: i64, dt: f64): i
             };
           }
         } else if (is_man_marker(wj) and pj.marks == wi) {
-          if (not shoved_this_step and dist < 1.15 and mj.shove_cd <= 0.0 and abs(mj.shove) <= 0.05) {
+          if (not shoved_this_step and dist < 1.22 and mj.shove_cd <= 0.0 and abs(mj.shove) <= 0.05) {
             shoved_this_step = true;
-            track[next_base + j] = Mover { ...mj, shove: 0.82, shove_yaw: j_to_i, shove_cd: 2.50 };
+            track[next_base + j] = Mover { ...mj, shove: 0.85, shove_yaw: j_to_i, shove_cd: 2.20 };
             track[next_base + i] = Mover {
               ...mi,
-              shove: -0.65,
+              shove: -0.70,
               shove_yaw: i_to_j,
-              vel: mi.vel - dir * (0.9 / bi.strength),
+              vel: mi.vel - dir * (1.0 / bi.strength),
             };
           } else {
             track[next_base + j] = Mover {
               ...mj,
-              mark_arm: approach(mj.mark_arm, 0.80, 5.5 * dt),
+              mark_arm: approach(mj.mark_arm, 0.82, 5.5 * dt),
               shove_yaw: j_to_i,
             };
           }

@@ -18,7 +18,7 @@ import soccer_cast {
 };
 
 const _PICK_SCREEN_HOLD: f64 = 1.40;
-const _PICK_MAX_DUR: f64 = 3.20;
+const _PICK_MAX_DUR: f64 = 4.20;
 const LURE_SPLIT: f64 = 1.15;
 const _LURE_MAX_DUR: f64 = 2.95;
 const _ARC_SPLIT: f64 = 1.15;
@@ -56,8 +56,8 @@ function init_plans(plans: PlayerPlan[]): void {
         mode: MoveMode.CrossScreen,
         partner: w,
         last_partner: w,
-        dest: Point2<Ground> { x: -3.6, z: 7.5 },
-        via: Point2<Ground> { x: 0.45, z: 2.20 },
+        dest: Point2<Ground> { x: -5.2, z: 8.6 },
+        via: Point2<Ground> { x: 0.45, z: 2.25 },
         phase_t: 0.0,
         marks: w,
         hesitate: 0.0,
@@ -133,9 +133,9 @@ function _find_open_pocket(
   let min_mate: f64 = 999.0;
 
   for (const cx of range(0, cols)) {
-    const px = -8.2 + to_f64(cx) * 4.0;
+    const px = -10.5 + to_f64(cx) * 5.0;
     for (const cz of range(0, rows)) {
-      const pz = 7.0 + to_f64(cz) * 2.55;
+      const pz = 8.0 + to_f64(cz) * 2.90;
       const cand = Point2<Ground> { x: px, z: pz };
       const move_d = (cand - my_pos).length;
       if (move_d < min_move) {
@@ -204,8 +204,8 @@ function _arc_midpoint(a: Point2<Ground>, b: Point2<Ground>): Point2<Ground> {
   } else {
     perp.x <= 0.0 ? perp : -perp
   };
-  const raw = mid + outward * 2.45;
-  return Point2<Ground> { x: clamp(raw.x, -10.0, 9.5), z: clamp(raw.z, 6.2, 16.5) };
+  const raw = mid + outward * 2.65;
+  return Point2<Ground> { x: clamp(raw.x, -12.5, 11.5), z: clamp(raw.z, 7.0, 18.2) };
 }
 
 // Advances tactical modes, runs early picks/lure-darts/arcs and late open-space
@@ -377,7 +377,7 @@ function update_plans(
         const plj = plans[j];
         if (j != i and is_box_attacker(wj) and plj.mode == MoveMode.Poise and wj != pl.last_partner and wi != plj.last_partner) {
           const d = (track[base + j].pos - pos_i).length;
-          if (d < best_dist) {
+          if (d < 11.5 and d < best_dist) {
             best_dist = d;
             best_j = j;
           }
@@ -418,8 +418,8 @@ function update_plans(
       if (is_quick_attacker(wi) and def_d < 3.4) {
         // Slowly lure defender toward corner (+X), then dart away (-X) into open grass!
         const lure_pt = Point2<Ground> {
-          x: clamp(pos_i.x + 2.4, -5.5, 9.0),
-          z: clamp(pos_i.z + 0.35, 7.0, 15.2),
+          x: clamp(pos_i.x + 2.6, -7.5, 10.5),
+          z: clamp(pos_i.z + 0.40, 8.0, 17.4),
         };
         const dart_dest = _find_open_pocket(wi, lure_pt, 3.2, -0.35, plans, track, base);
         plans[i] = PlayerPlan {
@@ -576,7 +576,7 @@ function unguarded_attacker_slot(track: readonly Mover[], base: i64): i64 {
       continue;
     }
     const p = track[base + i].pos;
-    if (p.z > 13.0) {
+    if (p.z > 15.5) {
       continue;
     }
     min_def = 999.0;

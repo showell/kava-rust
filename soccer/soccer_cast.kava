@@ -160,23 +160,22 @@ function job_of(w: Who): Job {
   };
 }
 
-// Staggered attacking arc (PLAYBOOK.md §1): nobody camps stationary on the goal line;
-// Screener (troublemaker) starts near the near-side 6-yard front edge to cut across
-// the goal mouth and then loop back out into a playable spot facing the corner.
+// Wide, deep staggered attacking arc (PLAYBOOK.md §1): players start well spread in both
+// X and Z with real runway toward goal; nobody camps stationary on the goal line.
 function start_of(w: Who): Point2<Ground> {
   return match (w) {
     Who.Taker => Point2<Ground> { x: 22.6, z: 3.1 },
-    Who.Scorer => Point2<Ground> { x: -1.6, z: 10.6 },
-    Who.Decoy => Point2<Ground> { x: 5.4, z: 10.4 },
-    Who.FarRunner => Point2<Ground> { x: -6.6, z: 10.2 },
-    Who.Screener => Point2<Ground> { x: 4.8, z: 2.85 },
-    Who.EdgeHome => Point2<Ground> { x: 1.6, z: 14.8 },
-    Who.Marker => Point2<Ground> { x: -1.1, z: 9.3 },
-    Who.DecoyMarker => Point2<Ground> { x: 4.6, z: 9.1 },
+    Who.Scorer => Point2<Ground> { x: -3.0, z: 12.6 },
+    Who.Decoy => Point2<Ground> { x: 8.4, z: 12.2 },
+    Who.FarRunner => Point2<Ground> { x: -10.0, z: 11.8 },
+    Who.Screener => Point2<Ground> { x: 7.2, z: 4.2 },
+    Who.EdgeHome => Point2<Ground> { x: 3.0, z: 17.2 },
+    Who.Marker => Point2<Ground> { x: -2.2, z: 11.1 },
+    Who.DecoyMarker => Point2<Ground> { x: 7.2, z: 10.8 },
     Who.PostMan => Point2<Ground> { x: 3.45, z: 0.65 },
-    Who.ZonalA => Point2<Ground> { x: 3.2, z: 5.4 },
-    Who.ZonalB => Point2<Ground> { x: -2.5, z: 5.6 },
-    Who.EdgeAway => Point2<Ground> { x: 1.2, z: 13.4 },
+    Who.ZonalA => Point2<Ground> { x: 4.4, z: 6.0 },
+    Who.ZonalB => Point2<Ground> { x: -3.8, z: 6.2 },
+    Who.EdgeAway => Point2<Ground> { x: 2.2, z: 15.6 },
     Who.Keeper => Point2<Ground> { x: 0.0, z: 1.35 },
   };
 }
@@ -185,11 +184,11 @@ function start_of(w: Who): Point2<Ground> {
 // bigger/stronger attackers settle closer to goal; quicker attackers stay deeper to burst in.
 function preferred_depth(w: Who): f64 {
   return match (w) {
-    Who.Screener => 7.6,
-    Who.Scorer => 8.4,
-    Who.Decoy => 11.4,
-    Who.FarRunner => 11.8,
-    Who.EdgeHome => 14.2,
+    Who.Screener => 8.4,
+    Who.Scorer => 9.4,
+    Who.Decoy => 12.8,
+    Who.FarRunner => 13.4,
+    Who.EdgeHome => 16.0,
     Who.Taker
     | Who.Marker
     | Who.DecoyMarker
@@ -197,7 +196,7 @@ function preferred_depth(w: Who): f64 {
     | Who.ZonalA
     | Who.ZonalB
     | Who.EdgeAway
-    | Who.Keeper => 10.0,
+    | Who.Keeper => 11.0,
   };
 }
 

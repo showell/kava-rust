@@ -1,9 +1,9 @@
 // Four broadcast camera operators for Scene 1 (PLAYBOOK.md §5, BEHAVIOR.md §5).
 // All live angles use natural TV broadcast pitches (~ -18 to -24 deg) from realistic
-// stadium stand distances (never a steep -41 deg drone tilt):
-//   0: High Corner (default) — high behind the corner flag; starts on the box jostle
-//      and smoothly zooms out as the taker nears the arc so all 13 players fit on screen.
-//   1: Main TV — classic high sideline main-stand wide shot (pitch horizontal).
+// stadium stand distances:
+//   0: High Corner (default) — high on the side OPPOSITE the corner taker so the kick
+//      approaches both the goal and the audience; zooms out to include Taker before kick.
+//   1: Main TV — high midfield-side wide shot looking toward the goal mouth.
 //   2: Behind Goal — upper-deck high behind-the-goal tactical view.
 //   3: Star Iso (#9) — tighter dedicated replay camera tracking Scorer #9.
 
@@ -18,10 +18,10 @@ const CAM_MAIN_TV: i64 = 1;
 const CAM_BEHIND_GOAL: i64 = 2;
 const CAM_STAR_ISO: i64 = 3;
 
-const _CORNER_EYE: Point3<Pitch> = Point3<Pitch> { x: 42.0, y: 14.0, z: 25.0 };
-const _MAIN_EYE: Point3<Pitch> = Point3<Pitch> { x: -34.0, y: 14.0, z: 13.0 };
-const _GOAL_EYE: Point3<Pitch> = Point3<Pitch> { x: 0.5, y: 13.0, z: -22.0 };
-const _STAR_EYE: Point3<Pitch> = Point3<Pitch> { x: 22.0, y: 7.5, z: 22.0 };
+const _CORNER_EYE: Point3<Pitch> = Point3<Pitch> { x: -30.0, y: 15.5, z: 28.0 };
+const _MAIN_EYE: Point3<Pitch> = Point3<Pitch> { x: 0.0, y: 19.0, z: 46.0 };
+const _GOAL_EYE: Point3<Pitch> = Point3<Pitch> { x: 0.5, y: 13.5, z: -22.5 };
+const _STAR_EYE: Point3<Pitch> = Point3<Pitch> { x: -20.0, y: 7.5, z: 24.0 };
 
 const _MAX_YAW_VEL: f64 = 0.34;
 const _MAX_YAW_ACC: f64 = 0.72;
@@ -147,7 +147,7 @@ function _eye_for(mode: i64, t: f64): Point3<Pitch> {
   if (mode == CAM_HIGH_CORNER) {
     return Point3<Pitch> { x: _CORNER_EYE.x, y: _CORNER_EYE.y, z: _CORNER_EYE.z + 0.9 * sin(t * 0.24) };
   } else if (mode == CAM_MAIN_TV) {
-    return Point3<Pitch> { x: _MAIN_EYE.x, y: _MAIN_EYE.y, z: _MAIN_EYE.z + 1.0 * sin(t * 0.22) };
+    return Point3<Pitch> { x: _MAIN_EYE.x + 1.2 * sin(t * 0.22), y: _MAIN_EYE.y, z: _MAIN_EYE.z };
   } else if (mode == CAM_BEHIND_GOAL) {
     return Point3<Pitch> { x: _GOAL_EYE.x + 1.0 * sin(t * 0.25), y: _GOAL_EYE.y, z: _GOAL_EYE.z };
   } else {
