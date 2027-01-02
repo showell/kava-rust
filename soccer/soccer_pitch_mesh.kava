@@ -1,0 +1,240 @@
+// Retained static 3D pitch, markings, goal + net, corner flag, ad boards,
+// and end-stand tiers emitted once at boot in `Pitch` space (BEHAVIOR.md §1).
+
+import soccer_stage { Pitch, Frame3 };
+import soccer_mesh { Color3, rgb, emit_quad, emit_tri, emit_line, emit_box, emit_tube };
+
+const _OPAQUE: u8 = 255;
+const _LINE_Y: f64 = 0.016;
+const _LINE_HW: f64 = 0.065;
+const _POST_X: f64 = 3.66;
+const _CROSSBAR_Y: f64 = 2.44;
+const _NET_DEPTH: f64 = 2.05;
+
+function _pt(x: f64, y: f64, z: f64): Point3<Pitch> {
+  return Point3<Pitch> { x: x, y: y, z: z };
+}
+
+function _up(): Vec3<Pitch> {
+  return Vec3<Pitch> { x: 0.0, y: 1.0, z: 0.0 };
+}
+
+// Flat chalk strip from (x0, z0) to (x1, z1) at `y = _LINE_Y`.
+function _emit_chalk_seg(x0: f64, z0: f64, x1: f64, z1: f64, col: Color3): void {
+  const dx = x1 - x0;
+  const dz = z1 - z0;
+  const l = hypot(dx, dz);
+  if (l < 0.001) {
+    return;
+  }
+  const nx = (-dz / l) * _LINE_HW;
+  const nz = (dx / l) * _LINE_HW;
+  emit_quad(
+    _pt(x0 - nx, _LINE_Y, z0 - nz),
+    _pt(x0 + nx, _LINE_Y, z0 + nz),
+    _pt(x1 + nx, _LINE_Y, z1 + nz),
+    _pt(x1 - nx, _LINE_Y, z1 - nz),
+    _up(),
+    col,
+    _OPAQUE,
+    0
+  );
+}
+
+function _emit_chalk_arc(
+  cx: f64,
+  cz: f64,
+  radius: f64,
+  a0: f64,
+  a1: f64,
+  segs: i64,
+  col: Color3
+): void {
+  const nf = to_f64(segs);
+  for (const i of range(0, segs)) {
+    const t0 = a0 + ((a1 - a0) * to_f64(i)) / nf;
+    const t1 = a0 + ((a1 - a0) * to_f64(i + 1)) / nf;
+    _emit_chalk_seg(
+      cx + radius * cos(t0),
+      cz + radius * sin(t0),
+      cx + radius * cos(t1),
+      cz + radius * sin(t1),
+      col
+    );
+  }
+}
+
+function _emit_turf(): void {
+  const grass_a = rgb(58, 128, 54);
+  const grass_b = rgb(49, 114, 47);
+  const apron = rgb(42, 92, 42);
+
+  // Outer grass apron around the pitch
+  emit_quad(_pt(-44.0, -0.005, -10.0), _pt(44.0, -0.005, -10.0), _pt(44.0, -0.005, 58.0), _pt(-44.0, -0.005, 58.0), _up(), apron, _OPAQUE, 0);
+
+  // Alternating mowed stripes every 5.5 m from goal line to halfway
+  const stripes: i64 = 10;
+  for (const s of range(0, stripes)) {
+    const z0 = to_f64(s) * 5.5;
+    const z1 = min(52.5, z0 + 5.5);
+    const col = s % 2 == 0 ? grass_a : grass_b;
+    emit_quad(_pt(-34.0, 0.0, z0), _pt(34.0, 0.0, z0), _pt(34.0, 0.0, z1), _pt(-34.0, 0.0, z1), _up(), col, _OPAQUE, 0);
+  }
+}
+
+function _emit_markings(): void {
+  const chalk = rgb(242, 244, 240);
+
+  // Goal line, touchlines, halfway line
+  _emit_chalk_seg(-34.0, 0.0, 34.0, 0.0, chalk);
+  _emit_chalk_seg(-34.0, 0.0, -34.0, 52.5, chalk);
+  _emit_chalk_seg(34.0, 0.0, 34.0, 52.5, chalk);
+  _emit_chalk_seg(-34.0, 52.5, 34.0, 52.5, chalk);
+
+  // 6-yard box (x in [-9.16, 9.16], z in [0, 5.5])
+  _emit_chalk_seg(-9.16, 0.0, -9.16, 5.5, chalk);
+  _emit_chalk_seg(9.16, 0.0, 9.16, 5.5, chalk);
+  _emit_chalk_seg(-9.16, 5.5, 9.16, 5.5, chalk);
+
+  // 18-yard penalty area (x in [-20.16, 20.16], z in [0, 16.5])
+  _emit_chalk_seg(-20.16, 0.0, -20.16, 16.5, chalk);
+  _emit_chalk_seg(20.16, 0.0, 20.16, 16.5, chalk);
+  _emit_chalk_seg(-20.16, 16.5, 20.16, 16.5, chalk);
+
+  // Penalty spot at (0, 11.0)
+  emit_quad(_pt(-0.14, _LINE_Y, 10.86), _pt(0.14, _LINE_Y, 10.86), _pt(0.14, _LINE_Y, 11.14), _pt(-0.14, _LINE_Y, 11.14), _up(), chalk, _OPAQUE, 0);
+
+  // Penalty arc ("the D"): radius 9.15 m around (0, 11.0) outside z = 16.5
+  const d_segs: i64 = 18;
+  _emit_chalk_arc(0.0, 11.0, 9.15, 0.644, PI - 0.644, d_segs, chalk);
+
+  // Near & far corner arcs (r = 1.0 m)
+  const c_segs: i64 = 8;
+  _emit_chalk_arc(34.0, 0.0, 1.0, PI * 0.5, PI, c_segs, chalk);
+  _emit_chalk_arc(-34.0, 0.0, 1.0, 0.0, PI * 0.5, c_segs, chalk);
+
+  // Near corner flag pole + bright yellow pennant at (34.0, 0.0)
+  const pole_sides: i64 = 6;
+  emit_tube(_pt(34.0, 0.0, 0.0), _pt(34.0, 1.55, 0.0), 0.025, pole_sides, chalk, 0);
+  const flag_col = rgb(246, 206, 44);
+  emit_tri(
+    _pt(34.0, 1.52, 0.0),
+    _pt(34.0, 1.24, 0.0),
+    _pt(33.55, 1.38, 0.16),
+    Vec3<Pitch> { x: 0.0, y: 0.0, z: 1.0 },
+    flag_col,
+    _OPAQUE
+  );
+}
+
+function _emit_goal_and_net(): void {
+  const post_col = rgb(246, 246, 246);
+  const stanchion_col = rgb(206, 212, 218);
+  const net_col = rgb(225, 232, 236);
+  const post_sides: i64 = 10;
+
+  // Front goal posts and crossbar
+  emit_tube(_pt(-_POST_X, 0.0, 0.0), _pt(-_POST_X, _CROSSBAR_Y, 0.0), 0.06, post_sides, post_col, 1);
+  emit_tube(_pt(_POST_X, 0.0, 0.0), _pt(_POST_X, _CROSSBAR_Y, 0.0), 0.06, post_sides, post_col, 1);
+  emit_tube(_pt(-_POST_X - 0.06, _CROSSBAR_Y, 0.0), _pt(_POST_X + 0.06, _CROSSBAR_Y, 0.0), 0.06, post_sides, post_col, 1);
+
+  // Back frame stanchions
+  const z_back = -_NET_DEPTH;
+  const z_roof = -_NET_DEPTH * 0.72;
+  const st_sides: i64 = 6;
+  emit_tube(_pt(-_POST_X, 0.0, 0.0), _pt(-_POST_X, 0.0, z_back), 0.032, st_sides, stanchion_col, 0);
+  emit_tube(_pt(_POST_X, 0.0, 0.0), _pt(_POST_X, 0.0, z_back), 0.032, st_sides, stanchion_col, 0);
+  emit_tube(_pt(-_POST_X, 0.0, z_back), _pt(_POST_X, 0.0, z_back), 0.032, st_sides, stanchion_col, 0);
+  emit_tube(_pt(-_POST_X, _CROSSBAR_Y, 0.0), _pt(-_POST_X, _CROSSBAR_Y, z_roof), 0.03, st_sides, stanchion_col, 0);
+  emit_tube(_pt(_POST_X, _CROSSBAR_Y, 0.0), _pt(_POST_X, _CROSSBAR_Y, z_roof), 0.03, st_sides, stanchion_col, 0);
+  emit_tube(_pt(-_POST_X, _CROSSBAR_Y, z_roof), _pt(_POST_X, _CROSSBAR_Y, z_roof), 0.03, st_sides, stanchion_col, 0);
+  emit_tube(_pt(-_POST_X, _CROSSBAR_Y, z_roof), _pt(-_POST_X, 0.0, z_back), 0.03, st_sides, stanchion_col, 0);
+  emit_tube(_pt(_POST_X, _CROSSBAR_Y, z_roof), _pt(_POST_X, 0.0, z_back), 0.03, st_sides, stanchion_col, 0);
+
+  // Net mesh lines (back slope, roof, and left/right side panels)
+  const cols: i64 = 14;
+  for (const c of range(0, cols + 1)) {
+    const x = -_POST_X + (2.0 * _POST_X * to_f64(c)) / to_f64(cols);
+    emit_line(_pt(x, _CROSSBAR_Y, 0.0), _pt(x, _CROSSBAR_Y, z_roof), net_col);
+    emit_line(_pt(x, _CROSSBAR_Y, z_roof), _pt(x, 0.0, z_back), net_col);
+  }
+  const rows: i64 = 6;
+  for (const r of range(1, rows)) {
+    const k = to_f64(r) / to_f64(rows);
+    const y = _CROSSBAR_Y * (1.0 - k);
+    const z = z_roof + (z_back - z_roof) * k;
+    emit_line(_pt(-_POST_X, y, z), _pt(_POST_X, y, z), net_col);
+    emit_line(_pt(-_POST_X, y, 0.0), _pt(-_POST_X, y, z), net_col);
+    emit_line(_pt(_POST_X, y, 0.0), _pt(_POST_X, y, z), net_col);
+  }
+  const roof_rows: i64 = 4;
+  for (const r of range(1, roof_rows)) {
+    const z = (z_roof * to_f64(r)) / to_f64(roof_rows);
+    emit_line(_pt(-_POST_X, _CROSSBAR_Y, z), _pt(_POST_X, _CROSSBAR_Y, z), net_col);
+  }
+}
+
+function _emit_stadium_perimeter(): void {
+  const board_dark = rgb(24, 34, 58);
+  const board_kva = rgb(97, 43, 222);
+  const board_trim = rgb(216, 220, 228);
+
+  // Perimeter advertising boards behind the goal line and along touchlines
+  const panels: i64 = 12;
+  for (const i of range(0, panels)) {
+    const x0 = -36.0 + to_f64(i) * 6.0;
+    const x_mid = x0 + 3.0;
+    const col = i % 2 == 0 ? board_dark : board_kva;
+    const fr = Frame3<Pitch> {
+      origin: _pt(x_mid, 0.0, -4.4),
+      fwd: Vec3<Pitch> { x: 0.0, y: 0.0, z: 1.0 },
+      up: _up(),
+      right: Vec3<Pitch> { x: 1.0, y: 0.0, z: 0.0 },
+    };
+    emit_box(fr, 0.14, 0.0, 0.95, 2.95, col, board_dark, board_trim, board_dark);
+  }
+
+  // Far-side / touchline perimeter boards so the wide Goal Camera has clean stadium framing
+  const side_fr = Frame3<Pitch> {
+    origin: _pt(37.5, 0.0, 24.0),
+    fwd: Vec3<Pitch> { x: -1.0, y: 0.0, z: 0.0 },
+    up: _up(),
+    right: Vec3<Pitch> { x: 0.0, y: 0.0, z: 1.0 },
+  };
+  emit_box(side_fr, 0.16, 0.0, 1.0, 28.0, board_dark, board_dark, board_trim, board_dark);
+
+  const far_fr = Frame3<Pitch> {
+    origin: _pt(-37.5, 0.0, 24.0),
+    fwd: Vec3<Pitch> { x: 1.0, y: 0.0, z: 0.0 },
+    up: _up(),
+    right: Vec3<Pitch> { x: 0.0, y: 0.0, z: -1.0 },
+  };
+  emit_box(far_fr, 0.16, 0.0, 1.0, 28.0, board_dark, board_dark, board_trim, board_dark);
+
+  // Tiered KVA end-stand behind the goal (visible when orbiting around the pitch)
+  const stand_base = rgb(52, 58, 70);
+  const tier_a = rgb(97, 43, 222);
+  const tier_b = rgb(130, 87, 229);
+  const tiers: i64 = 5;
+  for (const t of range(0, tiers)) {
+    const tf = to_f64(t);
+    const z_c = -7.8 - tf * 1.65;
+    const y0 = tf * 0.95;
+    const y1 = y0 + 0.95;
+    const seat_col = t % 2 == 0 ? tier_a : tier_b;
+    const fr = Frame3<Pitch> {
+      origin: _pt(0.0, 0.0, z_c),
+      fwd: Vec3<Pitch> { x: 0.0, y: 0.0, z: 1.0 },
+      up: _up(),
+      right: Vec3<Pitch> { x: 1.0, y: 0.0, z: 0.0 },
+    };
+    emit_box(fr, 0.80, y0, y1, 34.0, seat_col, stand_base, seat_col, stand_base);
+  }
+}
+
+function emit_pitch_static(): void {
+  _emit_turf();
+  _emit_markings();
+  _emit_goal_and_net();
+  _emit_stadium_perimeter();
+}

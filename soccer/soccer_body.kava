@@ -1,0 +1,146 @@
+// Athletic body kinematics (`methods Mover`) for kava-rust soccer (BEHAVIOR.md §2).
+// Every step is linear and parameterized by `dt`:
+//   1. Head turns first toward `look` (clamped to +/-60 deg off torso).
+//   2. Torso holds an athletic open stance (`face_hint`) and twists lazily when
+//      the head nears its comfort limit (defenders never turn to face own goal).
+//   3. Feet align toward travel when moving > 0.45 m (or open stance for short
+//      defensive adjustments), and velocity splits via `dot(vel, fwd/rgt)`.
+//   4. `gait` integrates smoothly with instantaneous speed (no phase whip).
+
+import soccer_math { clamp, approach, wrap_angle, approach_angle };
+import soccer_stage { Ground, fwd2, rgt2, yaw_to };
+import soccer_types { Build };
+
+// A player's per-step physical state (13 scalar leaves -> flat SoA in Mover[]).
+// `shove` > 0 means extending arm(s) to shove; `shove` < 0 means rocking away.
+record Mover {
+  pos: Point2<Ground>,
+  vel: Vec2<Ground>,
+  feet: f64,
+  torso: f64,
+  head: f64,
+  stance: f64,
+  gait: f64,
+  shove: f64,
+  shove_yaw: f64,
+  shove_cd: f64,
+  mark_arm: f64,
+}
+
+const BODY_DRIVE: f64 = 7.5;
+const BODY_BRAKING: f64 = 5.0;
+const SIDESTEP_TOP: f64 = 3.5;
+const SIDEWAYS_DRIVE: f64 = 2.4;
+const BACKPEDAL_TOP: f64 = 3.2;
+
+// Head comfort reach (~60 deg) and top-down turn rates (under 90 deg / 0.1 s = 15.7 rad/s).
+const HEAD_MOST: f64 = PI / 3.0;
+const TORSO_TRIGGER: f64 = HEAD_MOST * 0.85;
+const HEAD_RATE: f64 = 15.0;
+const TORSO_RATE: f64 = 10.5;
+const FEET_RATE: f64 = 10.5;
+const DEFENDER_YAW_MAX: f64 = (108.0 * PI) / 180.0;
+
+const SHOVE_DECAY: f64 = 2.4;
+const MARK_ARM_RATE: f64 = 4.5;
+
+methods Mover {
+  function moved(
+    self,
+    want: Point2<Ground>,
+    look: Point2<Ground>,
+    face_hint: f64,
+    no_own_goal: bool,
+    b: Build,
+    pace_cap: f64,
+    dt: f64
+  ): Mover {
+    const gap = want - self.pos;
+    const d = gap.length;
+
+    // 1. Head leads toward `look`; torso eases toward `face_hint` unless head needs
+    //    extra twist, and defenders never face their own goal (|yaw| <= 108 deg).
+    const look_yaw = yaw_to(self.pos, look);
+    const head0 = approach_angle(self.head, look_yaw, HEAD_RATE * dt);
+    const raw_torso_goal = if (abs(wrap_angle(head0 - face_hint)) > TORSO_TRIGGER) {
+      wrap_angle(head0 - (wrap_angle(head0 - face_hint) > 0.0 ? TORSO_TRIGGER : -TORSO_TRIGGER))
+    } else {
+      face_hint
+    };
+    const torso_goal = no_own_goal
+      ? clamp(wrap_angle(raw_torso_goal), -DEFENDER_YAW_MAX, DEFENDER_YAW_MAX)
+      : raw_torso_goal;
+    // Defenders turn across +Z (facing the pitch), never spinning through +/-180 (own goal).
+    const torso = no_own_goal
+      ? approach(self.torso, torso_goal, TORSO_RATE * dt)
+      : approach_angle(self.torso, torso_goal, TORSO_RATE * dt);
+    const head = wrap_angle(torso + clamp(wrap_angle(head0 - torso), -HEAD_MOST, HEAD_MOST));
+
+    // 2. Feet align toward travel when moving > 0.45 m, unless that would force
+    //    a defender to face his own goal (short back/side steps keep him open).
+    const travel_yaw = d > 0.01 ? yaw_to(self.pos, want) : torso;
+    const raw_feet_goal = if (d > 0.45) { travel_yaw } else { torso };
+    const feet_goal = no_own_goal
+      ? clamp(wrap_angle(raw_feet_goal), -DEFENDER_YAW_MAX, DEFENDER_YAW_MAX)
+      : raw_feet_goal;
+    const feet = no_own_goal
+      ? approach(self.feet, feet_goal, FEET_RATE * dt)
+      : approach_angle(self.feet, feet_goal, FEET_RATE * dt);
+
+    // 3. Linear velocity update in the feet frame (`dot(vel, fwd)` & `dot(vel, rgt)`).
+    const max_speed = min(b.top_speed, pace_cap);
+    const want_speed = min(max_speed, sqrt(2.0 * 0.78 * BODY_BRAKING * d));
+    const want_v = if (d > 0.002) {
+      gap * (want_speed / d)
+    } else {
+      Vec2<Ground> { x: 0.0, z: 0.0 }
+    };
+
+    const fwd = fwd2(feet);
+    const rgt = rgt2(feet);
+    const along0 = dot(self.vel, fwd);
+    const across0 = dot(self.vel, rgt);
+    const raw_along = dot(want_v, fwd);
+    // Avoid sustained backward walking: non-defenders turn face-first when d > 0.45 m.
+    const min_along = if (no_own_goal) {
+      -BACKPEDAL_TOP
+    } else if (d > 0.45) {
+      0.0
+    } else {
+      -0.8
+    };
+    const along_want = clamp(raw_along, min_along, max_speed);
+    const across_want = clamp(dot(want_v, rgt), -SIDESTEP_TOP, SIDESTEP_TOP);
+
+    const drive = BODY_DRIVE * max(0.0, 1.0 - max(0.0, along0) / max(b.top_speed, 0.5));
+    const along_rate = if (along_want > along0 and along_want > 0.0) {
+      drive
+    } else {
+      BODY_BRAKING
+    };
+    const along = approach(along0, along_want, along_rate * dt);
+    const across = approach(across0, across_want, SIDEWAYS_DRIVE * dt);
+    const vel = fwd * along + rgt * across;
+
+    const next_pos = self.pos + vel * dt;
+    const pos = Point2<Ground> {
+      x: clamp(next_pos.x, -33.5, 33.8),
+      z: max(0.35, next_pos.z),
+    };
+    const move_blend = clamp(vel.length / 2.2, 0.0, 1.0);
+
+    return Mover {
+      ...self,
+      pos: pos,
+      vel: vel,
+      feet: feet,
+      torso: torso,
+      head: head,
+      stance: self.stance + dt / b.rhythm,
+      gait: self.gait + dt * (0.75 + 1.55 * move_blend) / b.rhythm,
+      shove: approach(self.shove, 0.0, SHOVE_DECAY * dt),
+      shove_cd: max(0.0, self.shove_cd - dt),
+      mark_arm: approach(self.mark_arm, 0.0, MARK_ARM_RATE * dt),
+    };
+  }
+}

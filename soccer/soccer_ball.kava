@@ -1,0 +1,95 @@
+// Soccer ball physics (`methods Ball`) and realistic paneled ball rendering.
+// The ball never makes decisions; it either rides in the taker's hands during
+// the walk-up or obeys gravity, quadratic air drag, and Magnus sidespin curl.
+
+import soccer_stage { Pitch, Frame3, unit3 };
+import soccer_mesh { rgb, emit_sphere, emit_cap };
+
+const BALL_RADIUS: f64 = 0.115;
+const _GRAVITY: f64 = 9.81;
+const _DRAG: f64 = 0.012;
+const _MAGNUS: f64 = 0.85;
+const _OPAQUE: u8 = 255;
+
+record Ball {
+  pos: Point3<Pitch>,
+  vel: Vec3<Pitch>,
+  spin: f64,
+  roll: f64,
+  carried: bool,
+}
+
+methods Ball {
+  function flown(self, dt: f64): Ball {
+    if (self.carried) {
+      return self;
+    }
+    const speed = self.vel.length;
+    const drag = self.vel * (-_DRAG * speed);
+    const curl = Vec3<Pitch> { x: self.vel.z, y: 0.0, z: -self.vel.x }
+      * ((self.spin * _MAGNUS) / max(speed, 0.1));
+    const fall = Vec3<Pitch> { x: 0.0, y: -_GRAVITY, z: 0.0 };
+    const next_vel = self.vel + (drag + curl + fall) * dt;
+    const raw_pos = self.pos + next_vel * dt;
+    const landed_y = max(BALL_RADIUS, raw_pos.y);
+    const next_pos = Point3<Pitch> { x: raw_pos.x, y: landed_y, z: raw_pos.z };
+    const spin_step = (abs(self.spin) * 8.0 + speed * 2.5) * dt;
+    return Ball {
+      ...self,
+      pos: next_pos,
+      vel: next_vel,
+      roll: self.roll + spin_step,
+    };
+  }
+
+  function carried_at(self, hand_center: Point3<Pitch>, walk_spin: f64): Ball {
+    return Ball {
+      pos: hand_center,
+      vel: Vec3<Pitch> { x: 0.0, y: 0.0, z: 0.0 },
+      spin: 0.0,
+      roll: self.roll + walk_spin,
+      carried: true,
+    };
+  }
+}
+
+// Draws a classic white-and-black paneled soccer ball (12 icosahedron pentagon
+// patches rotated smoothly with `ball.roll` so spin reads clearly).
+function emit_soccer_ball(ball: Ball): void {
+  const white = rgb(244, 244, 240);
+  const black = rgb(24, 26, 30);
+  const stacks: i64 = 6;
+  const slices: i64 = 10;
+  emit_sphere(ball.pos, BALL_RADIUS, stacks, slices, white, _OPAQUE, 1);
+
+  const ca = cos(ball.roll);
+  const sa = sin(ball.roll);
+  const fr = Frame3<Pitch> {
+    origin: ball.pos,
+    fwd: Vec3<Pitch> { x: ca, y: 0.0, z: sa },
+    up: Vec3<Pitch> { x: 0.0, y: 1.0, z: 0.0 },
+    right: Vec3<Pitch> { x: -sa, y: 0.0, z: ca },
+  };
+
+  const patch_r = BALL_RADIUS * 0.42;
+  const patch_d = BALL_RADIUS * 1.02;
+  const pent_sides: i64 = 5;
+  const lat = 0.4636476; // atan(0.5): icosahedron upper/lower ring latitude
+  const cl = cos(lat);
+  const sl = sin(lat);
+
+  // North and south polar pentagons
+  emit_cap(fr.at(0.0, patch_d, 0.0), fr.up, patch_r, pent_sides, black);
+  emit_cap(fr.at(0.0, -patch_d, 0.0), -fr.up, patch_r, pent_sides, black);
+
+  // Five upper-ring and five lower-ring pentagons (offset by 36 deg)
+  for (const k of range(0, pent_sides)) {
+    const a_hi = (2.0 * PI * to_f64(k)) / 5.0;
+    const d_hi = unit3(fr.fwd * (cl * cos(a_hi)) + fr.up * sl + fr.right * (cl * sin(a_hi)));
+    emit_cap(ball.pos + d_hi * patch_d, d_hi, patch_r, pent_sides, black);
+
+    const a_lo = a_hi + PI / 5.0;
+    const d_lo = unit3(fr.fwd * (cl * cos(a_lo)) - fr.up * sl + fr.right * (cl * sin(a_lo)));
+    emit_cap(ball.pos + d_lo * patch_d, d_lo, patch_r, pent_sides, black);
+  }
+}

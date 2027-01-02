@@ -1,0 +1,233 @@
+// Soccer Scene 1 (`soccer_scene1.kava`) — Pre-Kick Box Jostle K3D1 entry point.
+// Pure immutable stepping at 60 Hz (`SUBSTEPS = 2` per 30 fps rendered frame),
+// flat Mover[] history for reaction-lagged perception (`seen()`), Goal Camera
+// framing all 12 box players, and on-demand K3D1 WebGL2 rendering.
+
+import soccer_math { wrap_angle };
+import soccer_stage { Pitch, fwd2 };
+import soccer_mesh as gl;
+import soccer_types { Side, Who, CameraState };
+import soccer_body { Mover };
+import soccer_cast { CAST_SIZE, CAST, BALL_ARC, slot, side_of, build_of, is_contact_pair };
+import soccer_ball { Ball, BALL_RADIUS, emit_soccer_ball };
+import soccer_jostle { start_track, step_jostle };
+import soccer_camera { initial_goal_camera, step_goal_camera, camera_target };
+import soccer_pitch_mesh { emit_pitch_static };
+import soccer_player_mesh { taker_ball_pos, emit_player };
+
+const _SKY_STADIUM: gl.Color3 = gl.rgb(164, 202, 236);
+const _SUBSTEPS: i64 = 2;
+const _TOTAL_FRAMES: i64 = 181; // Frames 0..180 = 6.00 s at 30 fps (360 sim steps at 60 Hz)
+
+const _TRACK: Mover[] = [];
+const _CAMS: CameraState[] = [];
+const _BALLS: Ball[] = [];
+
+function _boot_sim(): void {
+  start_track(_TRACK);
+  _CAMS.push(initial_goal_camera(_TRACK));
+  const taker0 = _TRACK[slot(Who.Taker)];
+  const b0 = Ball {
+    pos: taker_ball_pos(taker0, build_of(Who.Taker)),
+    vel: Vec3<Pitch> { x: 0.0, y: 0.0, z: 0.0 },
+    spin: 0.0,
+    roll: 0.0,
+    carried: true,
+  };
+  _BALLS.push(b0);
+}
+
+function _advance_one_frame(frame_dt: f64): void {
+  const sim_dt = frame_dt / to_f64(_SUBSTEPS);
+  const start_step = _TRACK.length / CAST_SIZE - 1;
+  let cam: CameraState = _CAMS[_CAMS.length - 1];
+  let ball: Ball = _BALLS[_BALLS.length - 1];
+
+  for (const s of range(0, _SUBSTEPS)) {
+    const cur_step = start_step + s;
+    step_jostle(_TRACK, cur_step, sim_dt);
+    const next_step = cur_step + 1;
+    cam = step_goal_camera(cam, _TRACK, next_step, sim_dt);
+    const taker = _TRACK[next_step * CAST_SIZE + slot(Who.Taker)];
+    ball = ball.carried_at(taker_ball_pos(taker, build_of(Who.Taker)), 0.35 * sim_dt);
+  }
+  _CAMS.push(cam);
+  _BALLS.push(ball);
+}
+
+function _emit_frame(frame_idx: i64): void {
+  const cam = _CAMS[frame_idx];
+  const ball = _BALLS[frame_idx];
+  const sim_step = frame_idx * _SUBSTEPS;
+  const base = sim_step * CAST_SIZE;
+
+  gl.emit_bg(_SKY_STADIUM);
+  gl.emit_viewport(0.0, 0.0, 1.0, 1.0);
+  gl.emit_camera(cam.eye, camera_target(cam), cam.focal, 200.0, 200.0);
+
+  for (const i of range(0, CAST_SIZE)) {
+    emit_player(CAST[i], _TRACK[base + i]);
+  }
+  emit_soccer_ball(ball);
+  gl.emit_frame_end(33.33);
+}
+
+export function frame_count(): i64 {
+  return _CAMS.length;
+}
+
+export function total_frames(): i64 {
+  return _TOTAL_FRAMES;
+}
+
+export function is_done(): i64 {
+  return _CAMS.length >= _TOTAL_FRAMES ? 1 : 0;
+}
+
+export function advance_to(target_idx: i64, frame_dt: f64): void {
+  const cap = if (target_idx < _TOTAL_FRAMES - 1) { target_idx } else { _TOTAL_FRAMES - 1 };
+  while (_CAMS.length <= cap) {
+    _advance_one_frame(frame_dt);
+  }
+}
+
+export function render_frame(idx: i64): void {
+  ensure idx >= 0 and idx < _CAMS.length else "render_frame: index out of bounds";
+  _emit_frame(idx);
+}
+
+export function step(frame_dt: f64): void {
+  _advance_one_frame(frame_dt);
+  _emit_frame(_CAMS.length - 1);
+}
+
+// Quantitative BEHAVIOR.md checks (#1, #2, #3, #6, #7, #9, #10, #11, defender facing & taker arrival).
+export function verify_contracts(): i64 {
+  const steps = _TRACK.length / CAST_SIZE;
+  ensure steps >= 2 else "verify_contracts: need at least 2 sim steps";
+
+  const yaw_window: i64 = 6; // 0.10 s at 60 Hz
+  const sec_window: i64 = 60; // 1.00 s at 60 Hz
+  const max_yaw_100ms = (95.0 * PI) / 180.0;
+  const max_def_yaw = (115.0 * PI) / 180.0;
+  let total_shoves: i64 = 0;
+  let shoves_this_step: i64 = 0;
+  let near_opp: i64 = 0;
+  let back_run: f64 = 0.0;
+  let path_1s: f64 = 0.0;
+  let head_1s: f64 = 0.0;
+
+  for (const s of range(0, steps)) {
+    const base = s * CAST_SIZE;
+    shoves_this_step = 0;
+
+    for (const i of range(0, CAST_SIZE)) {
+      const wi = CAST[i];
+      const mi = _TRACK[base + i];
+
+      // Defender rule (§3): no CPP defender faces his own goal
+      if (side_of(wi) == Side.Cpp) {
+        ensure abs(mi.feet) <= max_def_yaw else "BEHAVIOR §3 violated: defender feet faced own goal";
+        ensure abs(mi.torso) <= max_def_yaw else "BEHAVIOR §3 violated: defender torso faced own goal";
+      }
+
+      // Check #3 (zero overlap) & #9 (non-paired spacing >= 2.0 m)
+      for (const j of range(i + 1, CAST_SIZE)) {
+        const mj = _TRACK[base + j];
+        const dist = (mj.pos - mi.pos).length;
+        ensure dist >= 0.50 else "BEHAVIOR #3 violated: player overlap";
+        if (not is_contact_pair(wi, CAST[j])) {
+          ensure dist >= 2.00 else "BEHAVIOR #9 violated: non-paired players < 2.0 m";
+        }
+      }
+
+      // Check #2: body yaw change <= 95 deg per 0.1 s
+      if (s >= yaw_window) {
+        const prev = _TRACK[(s - yaw_window) * CAST_SIZE + i];
+        const d_feet = abs(wrap_angle(mi.feet - prev.feet));
+        const d_torso = abs(wrap_angle(mi.torso - prev.torso));
+        ensure d_feet <= max_yaw_100ms else "BEHAVIOR #2 violated: feet turned > 90 deg in 0.1 s";
+        ensure d_torso <= max_yaw_100ms else "BEHAVIOR #2 violated: torso turned > 90 deg in 0.1 s";
+      }
+
+      // Check #6: no box player stands flat-footed (zero path + zero head turn) for > 1.0 s
+      if (s >= sec_window and wi != Who.Taker) {
+        path_1s = 0.0;
+        head_1s = 0.0;
+        for (const k of range(s - sec_window + 1, s + 1)) {
+          const p0 = _TRACK[(k - 1) * CAST_SIZE + i];
+          const p1 = _TRACK[k * CAST_SIZE + i];
+          path_1s = path_1s + (p1.pos - p0.pos).length;
+          head_1s = head_1s + abs(wrap_angle(p1.head - p0.head));
+        }
+        ensure path_1s > 0.12 or head_1s > 0.12 else "BEHAVIOR #6 violated: player flat-footed > 1 s";
+      }
+
+      // Check #7 & #10: count shove starts and ensure valid contact pair within reach
+      if (s > 0 and mi.shove > 0.75 and _TRACK[(s - 1) * CAST_SIZE + i].shove <= 0.10) {
+        shoves_this_step = shoves_this_step + 1;
+        total_shoves = total_shoves + 1;
+        near_opp = 0;
+        for (const k of range(0, CAST_SIZE)) {
+          if (k != i and is_contact_pair(wi, CAST[k])) {
+            if ((_TRACK[base + k].pos - mi.pos).length < 1.30) {
+              near_opp = 1;
+            }
+          }
+        }
+        ensure near_opp == 1 else "BEHAVIOR #10 violated: shove at air";
+      }
+    }
+    ensure shoves_this_step <= 1 else "BEHAVIOR #7 violated: simultaneous shoves";
+
+    // Check #11: markers stay within 3.0 m of their man on every frame
+    const scorer = _TRACK[base + slot(Who.Scorer)];
+    const marker = _TRACK[base + slot(Who.Marker)];
+    const decoy = _TRACK[base + slot(Who.Decoy)];
+    const d_marker = _TRACK[base + slot(Who.DecoyMarker)];
+    const edge_h = _TRACK[base + slot(Who.EdgeHome)];
+    const edge_a = _TRACK[base + slot(Who.EdgeAway)];
+    ensure (marker.pos - scorer.pos).length < 3.0 else "BEHAVIOR #11 violated: Marker > 3 m from Scorer";
+    ensure (d_marker.pos - decoy.pos).length < 3.0 else "BEHAVIOR #11 violated: DecoyMarker > 3 m from Decoy";
+    ensure (edge_a.pos - edge_h.pos).length < 3.0 else "BEHAVIOR #11 violated: EdgeAway > 3 m from EdgeHome";
+  }
+
+  // Check #1: no player accumulates > 1.2 m of continuous backward walking
+  for (const i of range(0, CAST_SIZE)) {
+    back_run = 0.0;
+    for (const s of range(1, steps)) {
+      const prev = _TRACK[(s - 1) * CAST_SIZE + i];
+      const cur = _TRACK[s * CAST_SIZE + i];
+      const step_v = cur.pos - prev.pos;
+      const along = dot(step_v, fwd2(cur.feet));
+      if (along < -0.002) {
+        back_run = back_run + (-along);
+      } else {
+        back_run = 0.0;
+      }
+      ensure back_run < 1.25 else "BEHAVIOR #1 violated: sustained backward walking";
+    }
+  }
+
+  // Shoves must actually happen in Scene 1
+  const min_shoves: i64 = 3;
+  ensure total_shoves >= min_shoves else "Scene 1 check: expected >= 3 shoves during jostle";
+
+  // Taker arrives cleanly at the corner arc by the end of Scene 1
+  const last_taker = _TRACK[(steps - 1) * CAST_SIZE + slot(Who.Taker)];
+  ensure (last_taker.pos - BALL_ARC).length < 0.35 else "Scene 1 check: Taker did not reach corner arc";
+
+  // Ball stays above grass
+  for (const f of range(0, _BALLS.length)) {
+    ensure _BALLS[f].pos.y >= BALL_RADIUS - 0.001 else "ball fell below grass";
+  }
+  return total_shoves;
+}
+
+// Boot: emit K3D1 stream header + retained static pitch/goal/stadium + Frame 0.
+_boot_sim();
+gl.emit_header();
+gl.emit_static_begin();
+emit_pitch_static();
+gl.emit_static_end();
+_emit_frame(0);

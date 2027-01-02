@@ -1,0 +1,266 @@
+// Articulated 3D soccer player rig in `Pitch` space (BEHAVIOR.md §2).
+// Separates `feet`, `torso`, and `head` frames so the lazy top-down twist is
+// clearly readable, uses 2-bone IK for legs and arms, draws each player's kit,
+// skin shade, hair/bald/goatee look, readable back jersey numbers, and smooth
+// marking-hand & shove animations.
+
+import soccer_math { clamp, smooth, wrap_angle };
+import soccer_stage {
+  Pitch, Frame3, fwd3, ground_pt3, frame_from_yaw, clamp_reach, two_bone
+};
+import soccer_mesh {
+  Color3, rgb, emit_tube, emit_frustum_band, emit_sphere, emit_ellipsoid, emit_box
+};
+import soccer_types { Who, HairStyle, Build, Look, Kit };
+import soccer_body { Mover };
+import soccer_cast { build_of, look_of, kit_of, skin_color, hair_color_rgb };
+
+const _OPAQUE: u8 = 255;
+const _LIMB_SIDES: i64 = 7;
+const _BOOT_COL: Color3 = rgb(24, 24, 28);
+const _EYE_COL: Color3 = rgb(24, 24, 28);
+const _NUM_WHITE: Color3 = rgb(244, 244, 240);
+const _NUM_DARK: Color3 = rgb(24, 26, 30);
+
+function _pelvis_height(m: Mover, b: Build): f64 {
+  const h = b.height;
+  const move_blend = clamp(m.vel.length / 2.2, 0.0, 1.0);
+  const gait_s = sin(2.0 * PI * m.gait);
+  const knee_bounce = 0.022 * abs(sin(2.0 * PI * m.stance)) + 0.026 * move_blend * abs(gait_s);
+  return 0.90 * h - 0.028 * (1.0 - move_blend) - knee_bounce;
+}
+
+// World position where the Taker carries the soccer ball in both hands,
+// synchronized with his pelvis bounce.
+function taker_ball_pos(m: Mover, b: Build): Point3<Pitch> {
+  const h = b.height;
+  const tor_fr = frame_from_yaw(ground_pt3(m.pos, _pelvis_height(m, b)), m.torso);
+  return tor_fr.at(0.32, 0.24 * h, 0.0);
+}
+
+function _emit_leg(
+  hip: Point3<Pitch>,
+  foot: Point3<Pitch>,
+  knee_hint: Vec3<Pitch>,
+  l_bone: f64,
+  shorts_col: Color3,
+  skin: Color3,
+  sock_col: Color3
+): void {
+  const end = clamp_reach(hip, foot, 2.0 * l_bone - 0.015);
+  const knee = two_bone(hip, end, l_bone, l_bone, knee_hint);
+
+  const mid_thigh = hip + (knee - hip) * 0.56;
+  emit_frustum_band(hip, mid_thigh, 0.088, 0.076, _LIMB_SIDES, shorts_col, 1);
+  emit_frustum_band(mid_thigh, knee, 0.072, 0.056, _LIMB_SIDES, skin, 1);
+  emit_sphere(knee, 0.055, 4, 6, skin, _OPAQUE, 0);
+
+  const sock_top = knee + (end - knee) * 0.22;
+  emit_frustum_band(knee, sock_top, 0.055, 0.052, _LIMB_SIDES, skin, 1);
+  emit_frustum_band(sock_top, end, 0.054, 0.040, _LIMB_SIDES, sock_col, 1);
+  emit_sphere(end, 0.055, 4, 6, _BOOT_COL, _OPAQUE, 1);
+}
+
+function _emit_arm(
+  shoulder: Point3<Pitch>,
+  hand: Point3<Pitch>,
+  elbow_hint: Vec3<Pitch>,
+  l_bone: f64,
+  shirt_col: Color3,
+  skin: Color3,
+  kit: Kit
+): void {
+  const end = clamp_reach(shoulder, hand, 2.0 * l_bone - 0.012);
+  const elbow = two_bone(shoulder, end, l_bone, l_bone, elbow_hint);
+
+  const sleeve_end = shoulder + (elbow - shoulder) * 0.62;
+  emit_frustum_band(shoulder, sleeve_end, 0.058, 0.050, _LIMB_SIDES, shirt_col, 1);
+  emit_frustum_band(sleeve_end, elbow, 0.045, 0.040, _LIMB_SIDES, skin, 1);
+  emit_frustum_band(elbow, end, 0.040, 0.030, _LIMB_SIDES, skin, 1);
+
+  const hand_col = kit.has_gloves ? kit.glove_col : skin;
+  const hand_r = kit.has_gloves ? 0.056 : 0.040;
+  emit_sphere(end, hand_r, 4, 6, hand_col, _OPAQUE, 1);
+}
+
+// 7-segment stroke digit rendered cleanly on the back of a jersey (looking from behind).
+function _emit_digit(torso_fr: Frame3<Pitch>, y_mid: f64, side_off: f64, d: i64, col: Color3): void {
+  const b_fr = Frame3<Pitch> { ...torso_fr, origin: torso_fr.at(-0.142, y_mid, side_off) };
+  const hw = 0.028;
+  const hh = 0.058;
+  const th = 0.010;
+  const dp = 0.008;
+
+  // Segment masks: top, mid, bot, top-left (in back view = +right), top-right (-right), bot-left, bot-right
+  const has_top = d == 0 or d == 2 or d == 3 or d == 5 or d == 6 or d == 7 or d == 8 or d == 9;
+  const has_mid = d == 2 or d == 3 or d == 4 or d == 5 or d == 6 or d == 8 or d == 9;
+  const has_bot = d == 0 or d == 2 or d == 3 or d == 5 or d == 6 or d == 8 or d == 9;
+  const has_tl = d == 0 or d == 4 or d == 5 or d == 6 or d == 8 or d == 9;
+  const has_tr = d == 0 or d == 1 or d == 2 or d == 3 or d == 4 or d == 7 or d == 8 or d == 9;
+  const has_bl = d == 0 or d == 2 or d == 6 or d == 8;
+  const has_br = d == 0 or d == 1 or d == 3 or d == 4 or d == 5 or d == 6 or d == 7 or d == 8 or d == 9;
+
+  if (has_top) {
+    emit_box(b_fr, dp, hh - th, hh + th, hw, col, col, col, col);
+  }
+  if (has_mid) {
+    emit_box(b_fr, dp, -th, th, hw, col, col, col, col);
+  }
+  if (has_bot) {
+    emit_box(b_fr, dp, -hh - th, -hh + th, hw, col, col, col, col);
+  }
+  if (has_tl) {
+    const f_tl = Frame3<Pitch> { ...b_fr, origin: b_fr.at(0.0, 0.0, hw - th) };
+    emit_box(f_tl, dp, 0.0, hh + th, th, col, col, col, col);
+  }
+  if (has_tr) {
+    const f_tr = Frame3<Pitch> { ...b_fr, origin: b_fr.at(0.0, 0.0, -hw + th) };
+    emit_box(f_tr, dp, 0.0, hh + th, th, col, col, col, col);
+  }
+  if (has_bl) {
+    const f_bl = Frame3<Pitch> { ...b_fr, origin: b_fr.at(0.0, 0.0, hw - th) };
+    emit_box(f_bl, dp, -hh - th, 0.0, th, col, col, col, col);
+  }
+  if (has_br) {
+    const f_br = Frame3<Pitch> { ...b_fr, origin: b_fr.at(0.0, 0.0, -hw + th) };
+    emit_box(f_br, dp, -hh - th, 0.0, th, col, col, col, col);
+  }
+}
+
+function _emit_jersey_number(torso_fr: Frame3<Pitch>, y_mid: f64, num: i64, col: Color3): void {
+  const ten: i64 = 10;
+  if (num >= ten) {
+    // Two-digit number (e.g. No. 11 Decoy): tens on viewer's left (+right in back view)
+    _emit_digit(torso_fr, y_mid, 0.036, num / ten, col);
+    _emit_digit(torso_fr, y_mid, -0.036, num % ten, col);
+  } else {
+    _emit_digit(torso_fr, y_mid, 0.0, num, col);
+  }
+}
+
+function _emit_head_and_hair(head_fr: Frame3<Pitch>, look: Look, skin: Color3): void {
+  const hair_col = hair_color_rgb(look.hair_color);
+  emit_ellipsoid(head_fr, 0.105, 0.118, 0.095, 5, 8, skin, 1);
+
+  emit_sphere(head_fr.at(0.095, 0.015, -0.034), 0.014, 3, 5, _EYE_COL, _OPAQUE, 0);
+  emit_sphere(head_fr.at(0.095, 0.015, 0.034), 0.014, 3, 5, _EYE_COL, _OPAQUE, 0);
+  emit_sphere(head_fr.at(0.108, -0.008, 0.0), 0.015, 3, 5, skin, _OPAQUE, 0);
+
+  match (look.hair_style) {
+    // kava-wart: empty `{}` match arm is refused, so use `return;` for Bald.
+    HairStyle.Bald => {
+      return;
+    }
+    HairStyle.Crop => {
+      const cap_fr = Frame3<Pitch> { ...head_fr, origin: head_fr.at(-0.016, 0.042, 0.0) };
+      emit_ellipsoid(cap_fr, 0.098, 0.088, 0.096, 4, 8, hair_col, 1);
+    }
+    HairStyle.Afro => {
+      const afro_fr = Frame3<Pitch> { ...head_fr, origin: head_fr.at(-0.018, 0.055, 0.0) };
+      emit_ellipsoid(afro_fr, 0.138, 0.125, 0.135, 5, 8, hair_col, 1);
+    }
+    HairStyle.BaldGoatee => {
+      // Scorer No. 9: bald dome + dark goatee around chin/jaw (BEHAVIOR.md §2)
+      const chin_fr = Frame3<Pitch> { ...head_fr, origin: head_fr.at(0.072, -0.068, 0.0) };
+      emit_ellipsoid(chin_fr, 0.044, 0.048, 0.048, 4, 6, hair_col, 0);
+    }
+  }
+}
+
+function emit_player(w: Who, m: Mover): void {
+  const b = build_of(w);
+  const look = look_of(w);
+  const kit = kit_of(w);
+  const skin = skin_color(look.shade);
+  const h = b.height;
+
+  const speed = m.vel.length;
+  const move_blend = clamp(speed / 2.2, 0.0, 1.0);
+  const gait_s = sin(2.0 * PI * m.gait);
+  const weight_shift = 0.045 * sin(2.0 * PI * m.stance) * (1.0 - move_blend * 0.6);
+
+  const pelvis_y = _pelvis_height(m, b);
+  const rock_lean = if (m.shove < -0.02) { m.shove * 0.12 } else { 0.0 };
+  const rock_dir = fwd3<Pitch>(m.shove_yaw);
+  const stance_fr = frame_from_yaw(ground_pt3(m.pos, pelvis_y), m.feet);
+  // Shift pelvis laterally over planted feet (feet stay grounded on the grass!)
+  const base_pelvis = stance_fr.origin + stance_fr.right * weight_shift + rock_dir * rock_lean;
+
+  // 1. Feet / pelvis frame
+  const feet_fr = frame_from_yaw(base_pelvis, m.feet);
+  const leg_bone = 0.465 * h;
+  const stride_len = (0.04 + 0.34 * move_blend) * h;
+  const lift_h = 0.02 + 0.12 * move_blend;
+
+  const l_hip = feet_fr.at(0.0, -0.04 * h, -0.105);
+  const r_hip = feet_fr.at(0.0, -0.04 * h, 0.105);
+
+  const l_step = gait_s * stride_len;
+  const r_step = -gait_s * stride_len;
+  const l_lift = max(0.0, gait_s) * lift_h;
+  const r_lift = max(0.0, -gait_s) * lift_h;
+
+  const l_foot = ground_pt3(m.pos, 0.07 + l_lift) + stance_fr.fwd * l_step - stance_fr.right * 0.14;
+  const r_foot = ground_pt3(m.pos, 0.07 + r_lift) + stance_fr.fwd * r_step + stance_fr.right * 0.14;
+
+  const knee_hint = feet_fr.fwd + Vec3<Pitch> { x: 0.0, y: 0.15, z: 0.0 };
+  _emit_leg(l_hip, l_foot, knee_hint, leg_bone, kit.shorts, skin, kit.socks);
+  _emit_leg(r_hip, r_foot, knee_hint, leg_bone, kit.shorts, skin, kit.socks);
+
+  emit_ellipsoid(feet_fr, 0.125, 0.125, 0.175, 4, 8, kit.shorts, 1);
+
+  // 2. Torso frame (twisted independently by `m.torso`)
+  const torso_fr = frame_from_yaw(base_pelvis, m.torso);
+  const waist_fr = Frame3<Pitch> { ...torso_fr, origin: torso_fr.at(0.0, 0.19 * h, 0.0) };
+  const chest_fr = Frame3<Pitch> { ...torso_fr, origin: torso_fr.at(0.01, 0.39 * h, 0.0) };
+  emit_ellipsoid(waist_fr, 0.115, 0.155 * h, 0.165, 4, 8, kit.shirt, 1);
+  emit_ellipsoid(chest_fr, 0.135, 0.165 * h, 0.205, 5, 8, kit.shirt, 1);
+
+  const num_col = w == Who.Keeper ? _NUM_DARK : _NUM_WHITE;
+  _emit_jersey_number(torso_fr, 0.36 * h, look.number, num_col);
+
+  // Neck + 3. Head frame (twisted independently by `m.head`)
+  const neck_base = torso_fr.at(0.0, 0.51 * h, 0.0);
+  const neck_top = torso_fr.at(0.0, 0.60 * h, 0.0);
+  emit_tube(neck_base, neck_top, 0.052, 6, skin, 0);
+  const head_fr = frame_from_yaw(neck_top + Vec3<Pitch> { x: 0.0, y: 0.10, z: 0.0 }, m.head);
+  _emit_head_and_hair(head_fr, look, skin);
+
+  // 4. Arms (2-bone IK): smooth lerp toward shove/marking targets (zero armpit pop!)
+  const arm_bone = 0.295 * h;
+  const l_sh = torso_fr.at(0.0, 0.47 * h, -0.22);
+  const r_sh = torso_fr.at(0.0, 0.47 * h, 0.22);
+  const l_elb_hint = -torso_fr.fwd * 0.65 - torso_fr.right * 0.75 - torso_fr.up * 0.2;
+  const r_elb_hint = -torso_fr.fwd * 0.65 + torso_fr.right * 0.75 - torso_fr.up * 0.2;
+
+  if (w == Who.Taker) {
+    const bp = taker_ball_pos(m, b);
+    const l_hand = bp - torso_fr.right * 0.115;
+    const r_hand = bp + torso_fr.right * 0.115;
+    _emit_arm(l_sh, l_hand, l_elb_hint, arm_bone, kit.shirt, skin, kit);
+    _emit_arm(r_sh, r_hand, r_elb_hint, arm_bone, kit.shirt, skin, kit);
+  } else {
+    const arm_swing = 0.12 + 0.18 * move_blend;
+    const bal_out = if (m.shove < -0.02) { abs(m.shove) * 0.24 } else { 0.0 };
+    const base_l = torso_fr.at(0.10 - gait_s * arm_swing, 0.12 * h + bal_out * 0.4, -0.27 - bal_out);
+    const base_r = torso_fr.at(0.10 + gait_s * arm_swing, 0.12 * h + bal_out * 0.4, 0.27 + bal_out);
+
+    const reach_dir = fwd3<Pitch>(m.shove_yaw);
+    const rel_shove = wrap_angle(m.shove_yaw - m.torso);
+    const shove_k = smooth(clamp(m.shove, 0.0, 1.0));
+    const mark_k = smooth(clamp(m.mark_arm, 0.0, 1.0));
+
+    const l_shove_tgt = l_sh + reach_dir * 0.46 + Vec3<Pitch> { x: 0.0, y: -0.08, z: 0.0 };
+    const r_shove_tgt = r_sh + reach_dir * 0.48 + Vec3<Pitch> { x: 0.0, y: -0.08, z: 0.0 };
+    const l_mark_tgt = l_sh + reach_dir * 0.36 + Vec3<Pitch> { x: 0.0, y: -0.15, z: 0.0 };
+    const r_mark_tgt = r_sh + reach_dir * 0.36 + Vec3<Pitch> { x: 0.0, y: -0.15, z: 0.0 };
+
+    const l_marked = rel_shove < 0.0 ? base_l + (l_mark_tgt - base_l) * mark_k : base_l;
+    const r_marked = rel_shove >= 0.0 ? base_r + (r_mark_tgt - base_r) * mark_k : base_r;
+    const l_hand = w == Who.Keeper ? l_marked + (l_shove_tgt - l_marked) * shove_k : l_marked;
+    const r_hand = r_marked + (r_shove_tgt - r_marked) * shove_k;
+
+    _emit_arm(l_sh, l_hand, l_elb_hint, arm_bone, kit.shirt, skin, kit);
+    _emit_arm(r_sh, r_hand, r_elb_hint, arm_bone, kit.shirt, skin, kit);
+  }
+}

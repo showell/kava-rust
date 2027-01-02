@@ -1,0 +1,69 @@
+-- budget: steps=20000000 arena_bytes=268435456 programs=50
+-- soccer/build.shale: compiles soccer/soccer_scene1.kava to standalone Wasm,
+-- assembles target/soccer-site/ reusing browser-playground's shared WebGL2
+-- K3D1 decoder/renderer/loader, embeds read-only Kava sources, and runs
+-- Node.js frame & BEHAVIOR.md contract verification.
+
+const SITE = "target/soccer-site"
+const RUST_ENV = {
+  CARGO_HOME = real("cargo:"),
+  RUSTUP_HOME = real("rustup:"),
+}
+const RUSTUP = real("cargo:bin/rustup")
+
+const build_cli = must(run(
+  {RUSTUP, "run", "stable", "cargo", "build", "--offline", "-p", "kava-cli", "--release"},
+  {timeout_ms = 120000, tail = 40, env = RUST_ENV}
+))
+const cli_bin = "target/release/kava-rust"
+print("ok cargo build kava-cli release (" .. build_cli.ms .. " ms)")
+
+if exists(SITE) then remove_tree(SITE) end
+mkdir(SITE)
+
+const wasm_out = SITE .. "/soccer_scene1.wasm"
+const compiled = must(run(
+  {cli_bin, "--module-dir", "soccer", "wasm", "soccer/soccer_scene1.kava", wasm_out},
+  {timeout_ms = 60000, tail = 40, want = "soccer: compile soccer_scene1.kava to standalone Wasm"}
+))
+print("ok kava-rust wasm soccer_scene1.kava (" .. compiled.ms .. " ms, " .. #read(wasm_out) .. " bytes)")
+
+for f in {"index.html", "viewer.js"} do
+  copy("soccer/" .. f, SITE .. "/" .. f)
+end
+for f in {"loader.mjs", "k3d_decoder.mjs", "webgl_renderer.mjs"} do
+  copy("browser-playground/" .. f, SITE .. "/" .. f)
+end
+
+const SOURCE_LIST = {
+  { label = "soccer_scene1.kava", role = "Scene 1 entry point, 60 Hz stepper & BEHAVIOR.md checks", path = "soccer/soccer_scene1.kava" },
+  { label = "soccer_types.kava", role = "Core domain types (Who, Build, Look, Job, Mover, CameraState)", path = "soccer/soccer_types.kava" },
+  { label = "soccer_cast.kava", role = "All 13 players: builds, looks, roles, starting spots & kits", path = "soccer/soccer_cast.kava" },
+  { label = "soccer_body.kava", role = "Mover.moved: lazy top-down twist, Vec2/dot drive & lateral limits", path = "soccer/soccer_body.kava" },
+  { label = "soccer_jostle.kava", role = "Emergent reaction-lagged jostle, solid bodies & shoves", path = "soccer/soccer_jostle.kava" },
+  { label = "soccer_ball.kava", role = "Ball physics (drag + Magnus curl) & paneled 3D soccer ball", path = "soccer/soccer_ball.kava" },
+  { label = "soccer_camera.kava", role = "Goal Camera auto-framing all box players smoothly", path = "soccer/soccer_camera.kava" },
+  { label = "soccer_pitch_mesh.kava", role = "Retained static pitch, markings, goal, net & stadium perimeter", path = "soccer/soccer_pitch_mesh.kava" },
+  { label = "soccer_player_mesh.kava", role = "Articulated 3D player rig (feet/torso/head yaws, 2-bone IK, looks)", path = "soccer/soccer_player_mesh.kava" },
+  { label = "soccer_stage.kava", role = "Pitch & Ground(x, z) spaces, Frame3 & 2-bone IK", path = "soccer/soccer_stage.kava" },
+  { label = "soccer_mesh.kava", role = "K3D1 binary 3D mesh protocol emitter in Pitch space", path = "soccer/soccer_mesh.kava" },
+  { label = "soccer_math.kava", role = "Scalar math, easing & angle-wrapping helpers", path = "soccer/soccer_math.kava" },
+}
+
+local entries = {}
+for item in SOURCE_LIST do
+  push(
+    entries,
+    "  { label: " .. json_write(item.label)
+      .. ", role: " .. json_write(item.role)
+      .. ", source: " .. json_write(read(item.path)) .. " },"
+  )
+end
+create(SITE .. "/sources.js", "export const SOURCES = [\n" .. join(entries, "\n") .. "\n];\n")
+
+const verify = must(run(
+  {"node", real("soccer/verify_under_node.mjs"), real(SITE)},
+  {timeout_ms = 60000, whole = 65536, want = "soccer: verify Scene 1 Wasm frames and BEHAVIOR.md contracts under Node.js"}
+))
+print(trim(verify.out))
+print("ok assembled " .. SITE .. "/")

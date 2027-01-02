@@ -1,0 +1,399 @@
+// Pure-Kava binary 3D mesh emitter (`K3D1` protocol) for Soccer in `Pitch` space.
+// Forked from `kava_mesh.kava` and upgraded to modern Kava local `const` inference
+// plus oriented ellipsoid emission for athletic human silhouettes.
+
+import soccer_stage { Pitch, Frame3, unit3 };
+
+const _TWO_PI: f64 = 2.0 * PI;
+const _ZERO_U8: u8 = 0;
+const _ZERO_U32: u32 = 0;
+const _OPAQUE: u8 = 255;
+
+const _MAGIC_K: u8 = 75;
+const _MAGIC_3: u8 = 51;
+const _MAGIC_D: u8 = 68;
+const _MAGIC_1: u8 = 49;
+
+const _TAG_CAMERA: u8 = 1;
+const _TAG_BG: u8 = 2;
+const _TAG_VIEWPORT: u8 = 3;
+const _TAG_FADE: u8 = 4;
+const _TAG_TRI_FLAT: u8 = 16;
+const _TAG_TRI_FLAT_OUT: u8 = 17;
+const _TAG_QUAD_FLAT: u8 = 20;
+const _TAG_QUAD_FLAT_OUT: u8 = 21;
+const _TAG_QUAD_SMOOTH: u8 = 22;
+const _TAG_QUAD_SMOOTH_OUT: u8 = 23;
+const _TAG_CREASE: u8 = 32;
+const _TAG_STATIC_BEGIN: u8 = 64;
+const _TAG_STATIC_END: u8 = 65;
+const _TAG_FRAME_END: u8 = 127;
+
+record Color3 {
+  r: u8,
+  g: u8,
+  b: u8,
+}
+
+function rgb(r: u8, g: u8, b: u8): Color3 {
+  return Color3 { r: r, g: g, b: b };
+}
+
+function _write_pt(p: Point3<Pitch>): void {
+  write_f32(p.x);
+  write_f32(p.y);
+  write_f32(p.z);
+}
+
+function _write_vec(v: Vec3<Pitch>): void {
+  write_f32(v.x);
+  write_f32(v.y);
+  write_f32(v.z);
+}
+
+function _write_rgba(c: Color3, alpha: u8): void {
+  write_u8(c.r);
+  write_u8(c.g);
+  write_u8(c.b);
+  write_u8(alpha);
+}
+
+function emit_header(): void {
+  write_u8(_MAGIC_K);
+  write_u8(_MAGIC_3);
+  write_u8(_MAGIC_D);
+  write_u8(_MAGIC_1);
+  write_u32(_ZERO_U32);
+}
+
+function emit_camera(eye: Point3<Pitch>, target: Point3<Pitch>, focal: f64, cx: f64, cy: f64): void {
+  write_u8(_TAG_CAMERA);
+  _write_pt(eye);
+  _write_pt(target);
+  write_f32(focal);
+  write_f32(cx);
+  write_f32(cy);
+}
+
+function emit_bg(c: Color3): void {
+  write_u8(_TAG_BG);
+  _write_rgba(c, _ZERO_U8);
+}
+
+function emit_viewport(x: f64, y: f64, w: f64, h: f64): void {
+  write_u8(_TAG_VIEWPORT);
+  write_f32(x);
+  write_f32(y);
+  write_f32(w);
+  write_f32(h);
+}
+
+function emit_fade(c: Color3, alpha: u8): void {
+  write_u8(_TAG_FADE);
+  _write_rgba(c, alpha);
+}
+
+function emit_static_begin(): void {
+  write_u8(_TAG_STATIC_BEGIN);
+}
+
+function emit_static_end(): void {
+  write_u8(_TAG_STATIC_END);
+}
+
+function emit_line(a: Point3<Pitch>, b: Point3<Pitch>, col: Color3): void {
+  write_u8(_TAG_CREASE);
+  _write_pt(a);
+  _write_pt(b);
+  _write_rgba(col, _ZERO_U8);
+}
+
+function emit_frame_end(duration_ms: f64): void {
+  write_u8(_TAG_FRAME_END);
+  write_f32(duration_ms);
+  write_flush();
+}
+
+function _emit_tri(
+  a: Point3<Pitch>,
+  b: Point3<Pitch>,
+  c: Point3<Pitch>,
+  normal: Vec3<Pitch>,
+  col: Color3,
+  alpha: u8,
+  outline: i64
+): void {
+  const n = unit3(normal);
+  write_u8(outline == 1 ? _TAG_TRI_FLAT_OUT : _TAG_TRI_FLAT);
+  _write_pt(a);
+  _write_pt(b);
+  _write_pt(c);
+  _write_vec(n);
+  _write_rgba(col, alpha);
+}
+
+function emit_tri(
+  a: Point3<Pitch>,
+  b: Point3<Pitch>,
+  c: Point3<Pitch>,
+  normal: Vec3<Pitch>,
+  col: Color3,
+  alpha: u8
+): void {
+  _emit_tri(a, b, c, normal, col, alpha, 0);
+}
+
+function emit_quad(
+  a: Point3<Pitch>,
+  b: Point3<Pitch>,
+  c: Point3<Pitch>,
+  d: Point3<Pitch>,
+  normal: Vec3<Pitch>,
+  col: Color3,
+  alpha: u8,
+  outline: i64
+): void {
+  const n = unit3(normal);
+  write_u8(outline == 1 ? _TAG_QUAD_FLAT_OUT : _TAG_QUAD_FLAT);
+  _write_pt(a);
+  _write_pt(b);
+  _write_pt(c);
+  _write_pt(d);
+  _write_vec(n);
+  _write_rgba(col, alpha);
+}
+
+function _emit_smooth_quad(
+  a: Point3<Pitch>,
+  na: Vec3<Pitch>,
+  b: Point3<Pitch>,
+  nb: Vec3<Pitch>,
+  c: Point3<Pitch>,
+  nc: Vec3<Pitch>,
+  d: Point3<Pitch>,
+  nd: Vec3<Pitch>,
+  col: Color3,
+  alpha: u8,
+  outline: i64
+): void {
+  write_u8(outline == 1 ? _TAG_QUAD_SMOOTH_OUT : _TAG_QUAD_SMOOTH);
+  _write_pt(a);
+  _write_vec(na);
+  _write_pt(b);
+  _write_vec(nb);
+  _write_pt(c);
+  _write_vec(nc);
+  _write_pt(d);
+  _write_vec(nd);
+  _write_rgba(col, alpha);
+}
+
+function emit_box(
+  fr: Frame3<Pitch>,
+  hd: f64,
+  u0: f64,
+  u1: f64,
+  hw: f64,
+  front_col: Color3,
+  side_col: Color3,
+  top_col: Color3,
+  back_col: Color3
+): void {
+  const c000 = fr.at(-hd, u0, -hw);
+  const c100 = fr.at(hd, u0, -hw);
+  const c110 = fr.at(hd, u1, -hw);
+  const c010 = fr.at(-hd, u1, -hw);
+  const c001 = fr.at(-hd, u0, hw);
+  const c101 = fr.at(hd, u0, hw);
+  const c111 = fr.at(hd, u1, hw);
+  const c011 = fr.at(-hd, u1, hw);
+
+  emit_quad(c000, c100, c101, c001, -fr.up, back_col, _OPAQUE, 0);
+  emit_quad(c000, c010, c011, c001, -fr.fwd, back_col, _OPAQUE, 0);
+  emit_quad(c000, c100, c110, c010, -fr.right, side_col, _OPAQUE, 0);
+  emit_quad(c001, c101, c111, c011, fr.right, side_col, _OPAQUE, 0);
+  emit_quad(c010, c110, c111, c011, fr.up, top_col, _OPAQUE, 0);
+  emit_quad(c100, c110, c111, c101, fr.fwd, front_col, _OPAQUE, 0);
+}
+
+function _perp_u(axis: Vec3<Pitch>): Vec3<Pitch> {
+  const ref_v = abs(axis.y) < 0.9
+    ? Vec3<Pitch> { x: 0.0, y: 1.0, z: 0.0 }
+    : Vec3<Pitch> { x: 1.0, y: 0.0, z: 0.0 };
+  return unit3(cross(ref_v, axis));
+}
+
+function emit_tube(
+  a: Point3<Pitch>,
+  b: Point3<Pitch>,
+  radius: f64,
+  sides: i64,
+  base_col: Color3,
+  outlined: i64
+): void {
+  const diff = b - a;
+  if (diff.length < 0.0001) {
+    return;
+  }
+  const axis = unit3(diff);
+  const u = _perp_u(axis);
+  const v = cross(axis, u);
+  const nf = to_f64(sides);
+
+  for (const i of range(0, sides)) {
+    const t0 = (_TWO_PI * to_f64(i)) / nf;
+    const t1 = (_TWO_PI * to_f64(i + 1)) / nf;
+    const n0 = u * cos(t0) + v * sin(t0);
+    const n1 = u * cos(t1) + v * sin(t1);
+    const a0 = a + n0 * radius;
+    const a1 = a + n1 * radius;
+    const b0 = b + n0 * radius;
+    const b1 = b + n1 * radius;
+    _emit_smooth_quad(a0, n0, a1, n1, b1, n1, b0, n0, base_col, _OPAQUE, outlined);
+    _emit_tri(a, a1, a0, -axis, base_col, _OPAQUE, outlined);
+    _emit_tri(b, b0, b1, axis, base_col, _OPAQUE, outlined);
+  }
+}
+
+function emit_frustum_band(
+  a: Point3<Pitch>,
+  b: Point3<Pitch>,
+  r_a: f64,
+  r_b: f64,
+  sides: i64,
+  base_col: Color3,
+  outlined: i64
+): void {
+  const diff = b - a;
+  if (diff.length < 0.0001) {
+    return;
+  }
+  const len = diff.length;
+  const axis = diff / len;
+  const u = _perp_u(axis);
+  const v = cross(axis, u);
+  const slope = (r_a - r_b) / len;
+  const nf = to_f64(sides);
+
+  for (const i of range(0, sides)) {
+    const t0 = (_TWO_PI * to_f64(i)) / nf;
+    const t1 = (_TWO_PI * to_f64(i + 1)) / nf;
+    const rad0 = u * cos(t0) + v * sin(t0);
+    const rad1 = u * cos(t1) + v * sin(t1);
+    const n0 = unit3(rad0 + axis * slope);
+    const n1 = unit3(rad1 + axis * slope);
+    _emit_smooth_quad(
+      a + rad0 * r_a, n0,
+      a + rad1 * r_a, n1,
+      b + rad1 * r_b, n1,
+      b + rad0 * r_b, n0,
+      base_col,
+      _OPAQUE,
+      outlined
+    );
+  }
+}
+
+function emit_sphere(
+  center: Point3<Pitch>,
+  radius: f64,
+  stacks: i64,
+  slices: i64,
+  base_col: Color3,
+  alpha: u8,
+  outlined: i64
+): void {
+  const st_f = to_f64(stacks);
+  const sl_f = to_f64(slices);
+  for (const j of range(0, stacks)) {
+    const phi0 = (PI * to_f64(j)) / st_f - PI * 0.5;
+    const phi1 = (PI * to_f64(j + 1)) / st_f - PI * 0.5;
+    const cp0 = cos(phi0);
+    const sp0 = sin(phi0);
+    const cp1 = cos(phi1);
+    const sp1 = sin(phi1);
+    for (const i of range(0, slices)) {
+      const th0 = (_TWO_PI * to_f64(i)) / sl_f;
+      const th1 = (_TWO_PI * to_f64(i + 1)) / sl_f;
+      const n00 = Vec3<Pitch> { x: cp0 * cos(th0), y: sp0, z: cp0 * sin(th0) };
+      const n01 = Vec3<Pitch> { x: cp0 * cos(th1), y: sp0, z: cp0 * sin(th1) };
+      const n11 = Vec3<Pitch> { x: cp1 * cos(th1), y: sp1, z: cp1 * sin(th1) };
+      const n10 = Vec3<Pitch> { x: cp1 * cos(th0), y: sp1, z: cp1 * sin(th0) };
+      _emit_smooth_quad(
+        center + n00 * radius, n00,
+        center + n01 * radius, n01,
+        center + n11 * radius, n11,
+        center + n10 * radius, n10,
+        base_col,
+        alpha,
+        outlined
+      );
+    }
+  }
+}
+
+// Oriented smooth-normal ellipsoid in `fr` with semi-axes `(rf, ru, rs)` along `(fwd, up, right)`.
+function emit_ellipsoid(
+  fr: Frame3<Pitch>,
+  rf: f64,
+  ru: f64,
+  rs: f64,
+  stacks: i64,
+  slices: i64,
+  col: Color3,
+  outlined: i64
+): void {
+  const st_f = to_f64(stacks);
+  const sl_f = to_f64(slices);
+  for (const j of range(0, stacks)) {
+    const phi0 = (PI * to_f64(j)) / st_f - PI * 0.5;
+    const phi1 = (PI * to_f64(j + 1)) / st_f - PI * 0.5;
+    const cp0 = cos(phi0);
+    const sp0 = sin(phi0);
+    const cp1 = cos(phi1);
+    const sp1 = sin(phi1);
+    for (const i of range(0, slices)) {
+      const th0 = (_TWO_PI * to_f64(i)) / sl_f;
+      const th1 = (_TWO_PI * to_f64(i + 1)) / sl_f;
+      const c0 = cos(th0);
+      const s0 = sin(th0);
+      const c1 = cos(th1);
+      const s1 = sin(th1);
+
+      const p00 = fr.at(cp0 * c0 * rf, sp0 * ru, cp0 * s0 * rs);
+      const p01 = fr.at(cp0 * c1 * rf, sp0 * ru, cp0 * s1 * rs);
+      const p11 = fr.at(cp1 * c1 * rf, sp1 * ru, cp1 * s1 * rs);
+      const p10 = fr.at(cp1 * c0 * rf, sp1 * ru, cp1 * s0 * rs);
+
+      const n00 = unit3(fr.fwd * (cp0 * c0 / rf) + fr.up * (sp0 / ru) + fr.right * (cp0 * s0 / rs));
+      const n01 = unit3(fr.fwd * (cp0 * c1 / rf) + fr.up * (sp0 / ru) + fr.right * (cp0 * s1 / rs));
+      const n11 = unit3(fr.fwd * (cp1 * c1 / rf) + fr.up * (sp1 / ru) + fr.right * (cp1 * s1 / rs));
+      const n10 = unit3(fr.fwd * (cp1 * c0 / rf) + fr.up * (sp1 / ru) + fr.right * (cp1 * s0 / rs));
+
+      _emit_smooth_quad(p00, n00, p01, n01, p11, n11, p10, n10, col, _OPAQUE, outlined);
+    }
+  }
+}
+
+function emit_cap(
+  center: Point3<Pitch>,
+  normal: Vec3<Pitch>,
+  radius: f64,
+  sides: i64,
+  base_col: Color3
+): void {
+  if (radius <= 0.001) {
+    return;
+  }
+  const axis = unit3(normal);
+  const u = _perp_u(axis);
+  const v = cross(axis, u);
+  const nf = to_f64(sides);
+  for (const i of range(0, sides)) {
+    const t0 = (_TWO_PI * to_f64(i)) / nf;
+    const t1 = (_TWO_PI * to_f64(i + 1)) / nf;
+    const p0 = center + (u * cos(t0) + v * sin(t0)) * radius;
+    const p1 = center + (u * cos(t1) + v * sin(t1)) * radius;
+    _emit_tri(center, p0, p1, axis, base_col, _OPAQUE, 0);
+  }
+}

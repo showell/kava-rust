@@ -1,0 +1,337 @@
+// Emergent pre-kick box jostling for all 13 players (BEHAVIOR.md §2–§3).
+// Zero cueing: every player perceives the pitch `build.reaction` seconds ago
+// via `seen()`, computes his own micro-adjustment with an open athletic stance,
+// and then resolves solid bodies, 2 m spacing, marking hands, and staggered shoves.
+
+import soccer_math { clamp, approach, wrap_angle, frac01 };
+import soccer_stage { Ground, unit2, yaw_to };
+import soccer_types { Side, Who, Job };
+import soccer_body { Mover };
+import soccer_cast {
+  CAST_SIZE, CAST, GOAL_MIDDLE, BALL_ARC, slot, side_of, build_of, job_of, start_of,
+  is_contact_pair
+};
+
+const _BODY_MIN_GAP: f64 = 0.56;
+const _NON_PAIR_MIN_GAP: f64 = 2.15;
+const _WALK_SPEED: f64 = 1.55;
+const _JOG_SPEED: f64 = 3.20;
+const _DART_SPEED: f64 = 4.60;
+
+record StepGoal {
+  want: Point2<Ground>,
+  look: Point2<Ground>,
+  face_hint: f64,
+  pace_cap: f64,
+}
+
+// Perception is a read of the past: where `who` stood `build(seer).reaction` ago.
+function seen(track: readonly Mover[], step: i64, seer: Who, who: Who, dt: f64): Mover {
+  const b = build_of(seer);
+  const lag = truncate_to_i64(b.reaction / dt);
+  const then = if (step > lag) { step - lag } else { 0 };
+  return track[then * CAST_SIZE + slot(who)];
+}
+
+// Distance-dependent marking cushion: loose (several feet, ~0.95-1.38 m) when far
+// from goal so defenders aren't gullible to quick attackers; tighter near the 6-yard box.
+function _marking_cushion(man_pos: Point2<Ground>): f64 {
+  const d_goal = (man_pos - GOAL_MIDDLE).length;
+  return clamp(0.66 + (d_goal - 5.5) * 0.065, 0.66, 1.38);
+}
+
+// Goal-side shading point for a marker: between his man and the goal mouth,
+// shaded slightly toward the corner arc.
+function _goal_side_point(man_pos: Point2<Ground>): Point2<Ground> {
+  const to_goal = unit2(GOAL_MIDDLE - man_pos);
+  const to_ball = unit2(BALL_ARC - man_pos);
+  const shade = unit2(to_goal * 0.88 + to_ball * 0.12);
+  return man_pos + shade * _marking_cushion(man_pos);
+}
+
+// Open defensive torso stance: angled midway between the corner arc and the
+// attacker/box so the defender watches both with head-only glances (never own goal).
+function _open_def_yaw(pos: Point2<Ground>, threat: Point2<Ground>): f64 {
+  const y_ball = yaw_to(pos, BALL_ARC);
+  const y_man = yaw_to(pos, threat);
+  const mid = wrap_angle(y_man + 0.5 * wrap_angle(y_ball - y_man));
+  return clamp(mid, -1.75, 1.75);
+}
+
+// Emergent feint pocket for Scorer and Decoy: probe left/right and occasionally
+// lean slightly into their marker to win half a yard (BEHAVIOR.md §3).
+function _attacker_feint(
+  home: Point2<Ground>,
+  marker_pos: Point2<Ground>,
+  cyc: f64,
+  x_amp: f64,
+  z_amp: f64
+): Point2<Ground> {
+  const wave = sin(2.0 * PI * cyc);
+  const probe = sin(4.0 * PI * cyc);
+  const marker_dx = marker_pos.x - home.x;
+  const dodge_x = if (abs(marker_dx) < 0.35) {
+    wave * x_amp
+  } else if (marker_dx > 0.0) {
+    wave * x_amp - 0.32
+  } else {
+    wave * x_amp + 0.32
+  };
+  // Brief lean-in toward marker on the check-in beat so contact/shoves happen naturally
+  const lean_in = if (cyc > 0.48 and cyc < 0.64) { -0.42 } else { 0.0 };
+  const dz = z_amp * (0.65 * cos(2.0 * PI * cyc) + 0.35 * probe) + lean_in;
+  return Point2<Ground> { x: home.x + dodge_x, z: max(4.2, home.z + dz) };
+}
+
+function decide_goal(track: readonly Mover[], step: i64, who: Who, dt: f64): StepGoal {
+  const t = to_f64(step) * dt;
+  const b = build_of(who);
+  const home = start_of(who);
+  const me = track[step * CAST_SIZE + slot(who)];
+  // Distinct per-player phase offset so no two players move in lockstep on frame 1 (Check #7)
+  const phase_off = to_f64(slot(who)) * 0.273;
+  const cyc = frac01(t / b.rhythm + phase_off);
+  const sway = sin(2.0 * PI * cyc);
+  const sway2 = cos(2.0 * PI * cyc);
+
+  return match (job_of(who)) {
+    Job.TakesCorner => {
+      const to_arc = BALL_ARC - me.pos;
+      const travel_yaw = to_arc.length > 0.25 ? yaw_to(me.pos, BALL_ARC) : yaw_to(BALL_ARC, GOAL_MIDDLE);
+      // Glance over left shoulder toward box within +/-50 deg of travel (no 180 deg twist!)
+      const glance_yaw = if (cyc < 0.35 and to_arc.length > 0.25) {
+        wrap_angle(travel_yaw - 0.80)
+      } else {
+        travel_yaw
+      };
+      const look = me.pos + Vec2<Ground> { x: sin(glance_yaw) * 6.0, z: cos(glance_yaw) * 6.0 };
+      StepGoal { want: BALL_ARC, look: look, face_hint: travel_yaw, pace_cap: _WALK_SPEED }
+    },
+    Job.Heads => {
+      const m = seen(track, step, who, Who.Marker, dt);
+      const want = _attacker_feint(home, m.pos, cyc, 0.82, 0.55);
+      const look = if (cyc > 0.72) { m.pos } else { BALL_ARC };
+      const face = _open_def_yaw(me.pos, BALL_ARC);
+      StepGoal { want: want, look: look, face_hint: face, pace_cap: _DART_SPEED }
+    },
+    Job.Decoys => {
+      const m = seen(track, step, who, Who.DecoyMarker, dt);
+      const want = _attacker_feint(home, m.pos, cyc, 0.78, 0.52);
+      const look = if (cyc > 0.74) { m.pos } else { BALL_ARC };
+      const face = _open_def_yaw(me.pos, BALL_ARC);
+      StepGoal { want: want, look: look, face_hint: face, pace_cap: _DART_SPEED }
+    },
+    Job.FarRun => {
+      // Gradually drifts inward from wide of far post toward Marker's pick lane.
+      const drift_k = clamp(t / 6.0, 0.0, 1.0);
+      const m = seen(track, step, who, Who.Marker, dt);
+      const want = Point2<Ground> {
+        x: home.x + drift_k * 2.2 + 0.42 * sway,
+        z: home.z + drift_k * 0.55 + 0.30 * sway2,
+      };
+      const look = if (cyc < 0.30) { m.pos } else { BALL_ARC };
+      StepGoal { want: want, look: look, face_hint: yaw_to(me.pos, BALL_ARC), pace_cap: _JOG_SPEED }
+    },
+    Job.Screens => {
+      // Stands a tight stride in front of Keeper, stepping back into his sightline after shoves.
+      const gk = seen(track, step, who, Who.Keeper, dt);
+      const to_ball = unit2(BALL_ARC - gk.pos);
+      const want = Point2<Ground> {
+        x: gk.pos.x + to_ball.x * 0.42 + 0.22 * sway,
+        z: gk.pos.z + 0.72 + 0.10 * sway2,
+      };
+      const look = if (cyc < 0.26) { gk.pos } else { BALL_ARC };
+      StepGoal { want: want, look: look, face_hint: yaw_to(me.pos, BALL_ARC), pace_cap: _JOG_SPEED }
+    },
+    Job.EdgeAttack => {
+      // Light lateral & forward-facing ready-stance shift near the D (no backward walk).
+      const want = Point2<Ground> { x: home.x + 0.34 * sway, z: home.z + 0.28 * sway2 };
+      StepGoal { want: want, look: BALL_ARC, face_hint: 0.95, pace_cap: _JOG_SPEED }
+    },
+    Job.Marks(man) => {
+      const m = seen(track, step, who, man, dt);
+      const want = _goal_side_point(m.pos);
+      const look = if (cyc < 0.32) { m.pos } else { BALL_ARC };
+      const face = _open_def_yaw(me.pos, m.pos);
+      StepGoal { want: want, look: look, face_hint: face, pace_cap: _DART_SPEED }
+    },
+    Job.EdgeDefend(man) => {
+      const m = seen(track, step, who, man, dt);
+      const want = _goal_side_point(m.pos);
+      const look = if (cyc < 0.30) { m.pos } else { BALL_ARC };
+      const face = _open_def_yaw(me.pos, m.pos);
+      StepGoal { want: want, look: look, face_hint: face, pace_cap: _JOG_SPEED }
+    },
+    Job.PostGuard => {
+      const decoy = seen(track, step, who, Who.Decoy, dt);
+      const want = Point2<Ground> { x: home.x - 0.16 + 0.12 * sway, z: home.z + 0.16 * sway2 };
+      const look = if (cyc < 0.30) { decoy.pos } else { BALL_ARC };
+      const face = _open_def_yaw(me.pos, decoy.pos);
+      StepGoal { want: want, look: look, face_hint: face, pace_cap: _JOG_SPEED }
+    },
+    Job.Zones(zone) => {
+      const scorer = seen(track, step, who, Who.Scorer, dt);
+      const decoy = seen(track, step, who, Who.Decoy, dt);
+      const d_s = (scorer.pos - zone).length;
+      const d_d = (decoy.pos - zone).length;
+      const threat = if (d_s < d_d) { scorer.pos } else { decoy.pos };
+      const to_threat = unit2(threat - zone);
+      const lean = if (min(d_s, d_d) < 4.5) { 0.35 } else { 0.15 };
+      const want = zone + to_threat * lean + Vec2<Ground> { x: 0.24 * sway, z: 0.20 * sway2 };
+      const look = if (cyc < 0.34) { threat } else { BALL_ARC };
+      const face = _open_def_yaw(me.pos, threat);
+      StepGoal { want: want, look: look, face_hint: face, pace_cap: _JOG_SPEED }
+    },
+    Job.Keeps => {
+      const scr = seen(track, step, who, Who.Screener, dt);
+      const peek_x = if (scr.pos.x > 0.0) { -0.35 } else { 0.35 };
+      const want = Point2<Ground> {
+        x: clamp(peek_x + 0.20 * sway, -0.95, 0.95),
+        z: home.z + 0.12 * sway2,
+      };
+      const look = if (cyc < 0.36) { scr.pos } else { BALL_ARC };
+      const face = _open_def_yaw(me.pos, scr.pos);
+      StepGoal { want: want, look: look, face_hint: face, pace_cap: _JOG_SPEED }
+    },
+  };
+}
+
+function _initial_shove_cd(w: Who): f64 {
+  // Staggered initial cooldowns so shoves fire at distinct frames (Check #7).
+  return match (w) {
+    Who.Keeper => 0.85,
+    Who.Scorer => 1.55,
+    Who.Decoy => 2.25,
+    Who.Marker => 3.05,
+    Who.DecoyMarker => 3.85,
+    Who.Taker
+    | Who.FarRunner
+    | Who.Screener
+    | Who.EdgeHome
+    | Who.PostMan
+    | Who.ZonalA
+    | Who.ZonalB
+    | Who.EdgeAway => 4.50,
+  };
+}
+
+function start_track(track: Mover[]): void {
+  for (const i of range(0, CAST_SIZE)) {
+    const w = CAST[i];
+    const p = start_of(w);
+    const face = if (w == Who.Taker) {
+      yaw_to(p, BALL_ARC)
+    } else if (side_of(w) == Side.Cpp) {
+      clamp(yaw_to(p, BALL_ARC) * 0.65, -1.35, 1.35)
+    } else {
+      yaw_to(p, BALL_ARC)
+    };
+    track.push(Mover {
+      pos: p,
+      vel: Vec2<Ground> { x: 0.0, z: 0.0 },
+      feet: face,
+      torso: face,
+      head: face,
+      stance: to_f64(i) * 0.37,
+      gait: to_f64(i) * 0.37,
+      shove: 0.0,
+      shove_yaw: face,
+      shove_cd: _initial_shove_cd(w),
+      mark_arm: 0.0,
+    });
+  }
+}
+
+function step_jostle(track: Mover[], step: i64, dt: f64): void {
+  const next_base = (step + 1) * CAST_SIZE;
+
+  // Pass 1: emergent perception + linear body step for each of the 13 players.
+  for (const i of range(0, CAST_SIZE)) {
+    const w = CAST[i];
+    const me = track[step * CAST_SIZE + i];
+    const g = decide_goal(track, step, w, dt);
+    const no_own_goal = side_of(w) == Side.Cpp;
+    track.push(me.moved(g.want, g.look, g.face_hint, no_own_goal, build_of(w), g.pace_cap, dt));
+  }
+
+  // Pass 2: solid bodies, non-paired 2 m spacing, marking hands, and staggered shoves.
+  for (const i of range(0, CAST_SIZE)) {
+    const wi = CAST[i];
+    const bi = build_of(wi);
+    for (const j of range(i + 1, CAST_SIZE)) {
+      const wj = CAST[j];
+      const bj = build_of(wj);
+      const mi = track[next_base + i];
+      const mj = track[next_base + j];
+      const diff = mj.pos - mi.pos;
+      const dist = diff.length;
+      const dir = if (dist > 0.0001) { diff / dist } else { Vec2<Ground> { x: 1.0, z: 0.0 } };
+
+      if (dist < _BODY_MIN_GAP) {
+        const pen = _BODY_MIN_GAP - dist;
+        const tot_s = bi.strength + bj.strength;
+        const share_i = bj.strength / tot_s;
+        const share_j = bi.strength / tot_s;
+        track[next_base + i] = Mover {
+          ...mi,
+          pos: mi.pos - dir * (pen * share_i),
+          vel: mi.vel - dir * (pen * share_i * 2.5),
+        };
+        track[next_base + j] = Mover {
+          ...mj,
+          pos: mj.pos + dir * (pen * share_j),
+          vel: mj.vel + dir * (pen * share_j * 2.5),
+        };
+      } else if (not is_contact_pair(wi, wj) and dist < _NON_PAIR_MIN_GAP) {
+        const push = min(_NON_PAIR_MIN_GAP - dist, 1.6 * dt);
+        track[next_base + i] = Mover { ...mi, pos: mi.pos - dir * (push * 0.5) };
+        track[next_base + j] = Mover { ...mj, pos: mj.pos + dir * (push * 0.5) };
+      } else if (is_contact_pair(wi, wj) and dist < 1.50) {
+        const i_to_j = yaw_to(mi.pos, mj.pos);
+        const j_to_i = yaw_to(mj.pos, mi.pos);
+
+        if (wi == Who.Screener and wj == Who.Keeper) {
+          if (dist < 1.20 and mj.shove_cd <= 0.0 and abs(mj.shove) <= 0.05) {
+            track[next_base + j] = Mover { ...mj, shove: 1.0, shove_yaw: j_to_i, shove_cd: 2.15 };
+            track[next_base + i] = Mover {
+              ...mi,
+              shove: -0.95,
+              shove_yaw: i_to_j,
+              vel: mi.vel - dir * (2.1 / bi.strength),
+            };
+          } else {
+            track[next_base + j] = Mover {
+              ...mj,
+              mark_arm: approach(mj.mark_arm, 0.75, 6.0 * dt),
+              shove_yaw: j_to_i,
+            };
+          }
+        } else if ((wi == Who.Scorer and wj == Who.Marker) or (wi == Who.Decoy and wj == Who.DecoyMarker)) {
+          const marked_j = Mover {
+            ...mj,
+            mark_arm: approach(mj.mark_arm, 0.85, 6.0 * dt),
+            shove_yaw: j_to_i,
+          };
+          if (dist < 1.18 and mi.shove_cd <= 0.0 and abs(mi.shove) <= 0.05) {
+            const cd = wi == Who.Scorer ? 2.45 : 2.75;
+            track[next_base + i] = Mover { ...mi, shove: 0.90, shove_yaw: i_to_j, shove_cd: cd };
+            track[next_base + j] = Mover {
+              ...marked_j,
+              shove: -0.80,
+              shove_yaw: j_to_i,
+              vel: marked_j.vel + dir * (1.35 / bj.strength),
+            };
+          } else {
+            track[next_base + j] = marked_j;
+          }
+        } else if (wi == Who.EdgeHome and wj == Who.EdgeAway) {
+          track[next_base + j] = Mover {
+            ...mj,
+            mark_arm: approach(mj.mark_arm, 0.55, 4.5 * dt),
+            shove_yaw: j_to_i,
+          };
+        }
+      }
+    }
+  }
+}

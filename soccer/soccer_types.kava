@@ -1,0 +1,95 @@
+// Core domain types for kava-rust soccer (BEHAVIOR.md sections 1, 2, 3 & 5).
+
+import soccer_stage { Pitch, Ground };
+import soccer_mesh { Color3 };
+
+enum Side {
+  Kva,
+  Cpp,
+}
+
+enum Who {
+  Taker,
+  Scorer,
+  Decoy,
+  FarRunner,
+  Screener,
+  EdgeHome,
+  Marker,
+  DecoyMarker,
+  PostMan,
+  ZonalA,
+  ZonalB,
+  EdgeAway,
+  Keeper,
+}
+
+enum Shade {
+  Fair,
+  Brown,
+  Dark,
+}
+
+enum HairStyle {
+  Bald,
+  Crop,
+  Afro,
+  // Bald head with a dark goatee — Scorer No. 9 only (BEHAVIOR.md §2).
+  BaldGoatee,
+}
+
+enum HairColor {
+  Black,
+  DarkBrown,
+  Blond,
+}
+
+// What varies from man to man, independent of his role at this corner.
+record Build {
+  top_speed: f64,
+  reaction: f64,
+  rhythm: f64,
+  strength: f64,
+  height: f64,
+}
+
+record Look {
+  shade: Shade,
+  hair_style: HairStyle,
+  hair_color: HairColor,
+  number: i64,
+}
+
+record Kit {
+  shirt: Color3,
+  shorts: Color3,
+  socks: Color3,
+  has_gloves: bool,
+  glove_col: Color3,
+}
+
+// Role at this corner kick (BEHAVIOR.md §3).
+enum Job {
+  TakesCorner,
+  Heads,
+  Decoys,
+  FarRun,
+  Screens,
+  EdgeAttack,
+  Marks(Who),
+  PostGuard,
+  Zones(Point2<Ground>),
+  EdgeDefend(Who),
+  Keeps,
+}
+
+// Smooth broadcast camera state with operator rate/acceleration limits.
+record CameraState {
+  eye: Point3<Pitch>,
+  yaw: f64,
+  tilt: f64,
+  focal: f64,
+  yaw_vel: f64,
+  tilt_vel: f64,
+  focal_vel: f64,
+}

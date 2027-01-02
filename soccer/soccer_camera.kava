@@ -1,0 +1,144 @@
+// Goal Camera operator for Scene 1 (BEHAVIOR.md §5 & Check #33).
+// High behind the net, looking over the crossbar out across the penalty box,
+// smoothly panning, tilting, and zooming within operator rate/accel limits to
+// keep all box players on screen at the same time.
+
+import soccer_math { clamp, approach, wrap_angle };
+import soccer_stage { Pitch, ground_pt3 };
+import soccer_types { Who, CameraState };
+import soccer_body { Mover };
+import soccer_cast { CAST_SIZE, CAST };
+
+// High behind the net, looking cleanly OVER the 2.44 m crossbar so Keeper,
+// PostMan, and Screener are completely unobstructed while the crossbar rim
+// anchors the bottom edge of the Goal Camera frame.
+const _CAM_EYE: Point3<Pitch> = Point3<Pitch> { x: 0.35, y: 6.20, z: -0.85 };
+const _MAX_YAW_VEL: f64 = 0.28;
+const _MAX_YAW_ACC: f64 = 0.55;
+const _MAX_TILT_VEL: f64 = 0.20;
+const _MAX_TILT_ACC: f64 = 0.45;
+const _MAX_FOCAL_VEL: f64 = 24.0;
+const _MAX_FOCAL_ACC: f64 = 48.0;
+
+// 16:9 viewport matches WebGL2 renderer: half-width at focal `f` is `200 * (16/9) / f`.
+const _ASPECT: f64 = 16.0 / 9.0;
+const _HALF_PX: f64 = 200.0;
+const _FOCAL_MIN: f64 = 210.0;
+const _FOCAL_MAX: f64 = 420.0;
+
+function _braking_vel(err: f64, max_v: f64, max_a: f64): f64 {
+  const d = abs(err);
+  if (d < 0.0001) {
+    return 0.0;
+  }
+  const v = min(max_v, sqrt(2.0 * 0.7 * max_a * d));
+  return err > 0.0 ? v : -v;
+}
+
+record _FrameTarget {
+  yaw: f64,
+  tilt: f64,
+  focal: f64,
+}
+
+// Compute desired (yaw, tilt, focal) from `eye` so all 12 box players
+// fit comfortably on screen with headroom and lateral breathing room.
+function _frame_box_players(track: readonly Mover[], step: i64, eye: Point3<Pitch>): _FrameTarget {
+  const base = step * CAST_SIZE;
+  // kava-wart: `let` requires explicit types (local inference applies to `const` only).
+  let min_y: f64 = 10.0;
+  let max_y: f64 = -10.0;
+  let min_t: f64 = 10.0;
+  let max_t: f64 = -10.0;
+
+  for (const i of range(0, CAST_SIZE)) {
+    // Taker walks in from the far corner arc (x ~ 25..33 m); frame the 12 box players cleanly.
+    if (CAST[i] == Who.Taker) {
+      continue;
+    }
+    const m = track[base + i];
+    const foot_pt = ground_pt3(m.pos, 0.0);
+    const head_pt = ground_pt3(m.pos, 2.05);
+
+    const vf = foot_pt - eye;
+    const vh = head_pt - eye;
+    const horiz = max(0.5, hypot(vf.x, vf.z));
+    const y_ang = atan2(vf.x, vf.z);
+    const t_lo = atan2(vf.y, horiz);
+    const t_hi = atan2(vh.y, horiz);
+
+    if (y_ang < min_y) {
+      min_y = y_ang;
+    }
+    if (y_ang > max_y) {
+      max_y = y_ang;
+    }
+    if (t_lo < min_t) {
+      min_t = t_lo;
+    }
+    if (t_hi > max_t) {
+      max_t = t_hi;
+    }
+  }
+
+  const mid_yaw = 0.5 * (min_y + max_y);
+  const mid_tilt = 0.5 * (min_t + max_t) + 0.01;
+  const half_h = max(0.16, 0.5 * (max_y - min_y) + 0.06);
+  const half_v = max(0.11, 0.5 * (max_t - min_t) + 0.05);
+
+  // Focal that keeps all 12 box players filling ~88% of viewport without double-padding.
+  const f_horiz = (_HALF_PX * _ASPECT * 0.88) / max(0.12, tan(half_h));
+  const f_vert = (_HALF_PX * 0.88) / max(0.10, tan(half_v));
+  const focal = clamp(min(f_horiz, f_vert), _FOCAL_MIN, _FOCAL_MAX);
+
+  return _FrameTarget { yaw: mid_yaw, tilt: mid_tilt, focal: focal };
+}
+
+function initial_goal_camera(track: readonly Mover[]): CameraState {
+  const tgt = _frame_box_players(track, 0, _CAM_EYE);
+  return CameraState {
+    eye: _CAM_EYE,
+    yaw: tgt.yaw,
+    tilt: tgt.tilt,
+    focal: tgt.focal,
+    yaw_vel: 0.0,
+    tilt_vel: 0.0,
+    focal_vel: 0.0,
+  };
+}
+
+function step_goal_camera(cam: CameraState, track: readonly Mover[], step: i64, dt: f64): CameraState {
+  // Subtle operator drift across behind the net while keeping all box players framed.
+  const t = to_f64(step) * dt;
+  const drift_x = 0.35 + 0.55 * sin(t * 0.35);
+  const next_eye = Point3<Pitch> { x: drift_x, y: _CAM_EYE.y, z: _CAM_EYE.z };
+
+  const tgt = _frame_box_players(track, step, next_eye);
+  const y_err = wrap_angle(tgt.yaw - cam.yaw);
+  const t_err = tgt.tilt - cam.tilt;
+  const f_err = tgt.focal - cam.focal;
+
+  const yv = approach(cam.yaw_vel, _braking_vel(y_err, _MAX_YAW_VEL, _MAX_YAW_ACC), _MAX_YAW_ACC * dt);
+  const tv = approach(cam.tilt_vel, _braking_vel(t_err, _MAX_TILT_VEL, _MAX_TILT_ACC), _MAX_TILT_ACC * dt);
+  const fv = approach(cam.focal_vel, _braking_vel(f_err, _MAX_FOCAL_VEL, _MAX_FOCAL_ACC), _MAX_FOCAL_ACC * dt);
+
+  return CameraState {
+    eye: next_eye,
+    yaw: wrap_angle(cam.yaw + yv * dt),
+    tilt: clamp(cam.tilt + tv * dt, -0.55, 0.25),
+    focal: clamp(cam.focal + fv * dt, _FOCAL_MIN, _FOCAL_MAX),
+    yaw_vel: yv,
+    tilt_vel: tv,
+    focal_vel: fv,
+  };
+}
+
+function camera_target(cam: CameraState): Point3<Pitch> {
+  const ct = cos(cam.tilt);
+  const dir = Vec3<Pitch> {
+    x: ct * sin(cam.yaw),
+    y: sin(cam.tilt),
+    z: ct * cos(cam.yaw),
+  };
+  return cam.eye + dir * 12.0;
+}

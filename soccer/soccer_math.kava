@@ -1,0 +1,46 @@
+// Scalar math & easing helpers for kava-rust soccer (forked from xmas_math,
+// updated to modern Kava local `const` inference).
+
+function clamp(v: f64, lo: f64, hi: f64): f64 {
+  return max(lo, min(hi, v));
+}
+
+function sign_f64(v: f64): f64 {
+  return if (v > 0.0) {
+    1.0
+  } else if (v < 0.0) {
+    -1.0
+  } else {
+    0.0
+  };
+}
+
+function lerp(a: f64, b: f64, t: f64): f64 {
+  return a + (b - a) * t;
+}
+
+function smooth(t: f64): f64 {
+  const u = clamp(t, 0.0, 1.0);
+  return u * u * (3.0 - 2.0 * u);
+}
+
+function approach(cur: f64, target: f64, max_step: f64): f64 {
+  const d = target - cur;
+  if (abs(d) <= max_step) {
+    return target;
+  }
+  return cur + (d > 0.0 ? max_step : -max_step);
+}
+
+function wrap_angle(a: f64): f64 {
+  return atan2(sin(a), cos(a));
+}
+
+function approach_angle(cur: f64, target: f64, max_step: f64): f64 {
+  return wrap_angle(cur + clamp(wrap_angle(target - cur), -max_step, max_step));
+}
+
+function frac01(x: f64): f64 {
+  const f = x - to_f64(truncate_to_i64(x));
+  return f < 0.0 ? f + 1.0 : f;
+}

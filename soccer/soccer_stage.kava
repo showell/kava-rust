@@ -1,0 +1,94 @@
+// Nominal affine spaces & 2D/3D kinematics for kava-rust soccer.
+//   - `Pitch`: 3D meters (x along goal line, y up, z out from goal line)
+//   - `Ground(x, z)`: 2D pitch plane (kava-wart: Point2 requires named axes)
+
+space Pitch;
+space Ground(x, z);
+
+record Frame3<space S> {
+  origin: Point3<S>,
+  fwd: Vec3<S>,
+  up: Vec3<S>,
+  right: Vec3<S>,
+}
+
+methods Frame3<space S> {
+  function at(self, f: f64, u: f64, s: f64): Point3<S> {
+    return self.origin + self.fwd * f + self.up * u + self.right * s;
+  }
+}
+
+function unit3<space S>(v: Vec3<S>): Vec3<S> {
+  const l = v.length;
+  return l > 0.000001 ? v / l : Vec3<S> { x: 0.0, y: 1.0, z: 0.0 };
+}
+
+function unit2(v: Vec2<Ground>): Vec2<Ground> {
+  const l = v.length;
+  return l > 0.000001 ? v / l : Vec2<Ground> { x: 0.0, z: 1.0 };
+}
+
+function fwd2(yaw: f64): Vec2<Ground> {
+  return Vec2<Ground> { x: sin(yaw), z: cos(yaw) };
+}
+
+function rgt2(yaw: f64): Vec2<Ground> {
+  return Vec2<Ground> { x: cos(yaw), z: -sin(yaw) };
+}
+
+function fwd3<space S>(yaw: f64): Vec3<S> {
+  return Vec3<S> { x: sin(yaw), y: 0.0, z: cos(yaw) };
+}
+
+function rgt3<space S>(yaw: f64): Vec3<S> {
+  return Vec3<S> { x: cos(yaw), y: 0.0, z: -sin(yaw) };
+}
+
+function yaw_to(from: Point2<Ground>, to: Point2<Ground>): f64 {
+  const d = to - from;
+  return atan2(d.x, d.z);
+}
+
+function ground_pt3(p: Point2<Ground>, y: f64): Point3<Pitch> {
+  return Point3<Pitch> { x: p.x, y: y, z: p.z };
+}
+
+function frame_from_yaw(origin: Point3<Pitch>, yaw: f64): Frame3<Pitch> {
+  return Frame3<Pitch> {
+    origin: origin,
+    fwd: fwd3<Pitch>(yaw),
+    up: Vec3<Pitch> { x: 0.0, y: 1.0, z: 0.0 },
+    right: rgt3<Pitch>(yaw),
+  };
+}
+
+function clamp_reach<space S>(root: Point3<S>, target: Point3<S>, max_d: f64): Point3<S> {
+  const v = target - root;
+  const d = v.length;
+  if (d <= max_d) {
+    return target;
+  }
+  return root + (v / d) * max_d;
+}
+
+function two_bone<space S>(
+  root: Point3<S>,
+  end: Point3<S>,
+  l1: f64,
+  l2: f64,
+  hint: Vec3<S>
+): Point3<S> {
+  const v = end - root;
+  const d = v.length;
+  ensure d <= l1 + l2 + 0.001 else "limb end past reach";
+  ensure d >= abs(l1 - l2) - 0.001 else "limb end inside inner reach";
+  const ds = max(d, 0.001);
+  const dc = min(ds, l1 + l2 - 0.0001);
+  const a = (dc * dc + l1 * l1 - l2 * l2) / (2.0 * dc);
+  const h = sqrt(max(0.0, l1 * l1 - a * a));
+  const n = v / ds;
+  const q = hint - n * dot(hint, n);
+  const ql = q.length;
+  const p = ql > 0.000001 ? q / ql : unit3(cross(n, Vec3<S> { x: 0.0, y: 1.0, z: 0.0 }));
+  return root + n * a + p * h;
+}
