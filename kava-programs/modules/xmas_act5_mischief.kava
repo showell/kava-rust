@@ -181,14 +181,20 @@ function _step_cat_act5_goal(
     CatAct5Goal.ProwlToTree(u) => {
       const nu = u + dt;
       const d = c.walker.dist_xz(mk.CAT_AT_TREE);
-      const step_d = min(d, _PROWL_SPEED * dt);
+      // Freeze briefly halfway across to check the arch and dog, and pulse speed smoothly as he inches forward!
+      const checking_arch = nu >= 6.40 and nu < 7.20;
+      const checking_dog = nu >= 7.20 and nu < 8.00;
+      const paused_check = checking_arch or checking_dog;
+      const inch_pulse = 1.0 + 0.28 * cos(4.0 * PI * (c.walker.odometer / 0.22));
+      const want_sp = if (paused_check) { 0.0 } else { (_PROWL_SPEED * 1.12) * inch_pulse };
+      const cur_sp = approach(c.walker.speed, want_sp, 0.90 * dt);
+      const step_d = min(d, cur_sp * dt);
       const want_h = heading_toward(c.walker.pos, mk.CAT_AT_TREE, c.walker.heading);
       const nh = approach_angle(c.walker.heading, want_h, 3.5 * dt);
       const np = step_xz_toward(c.walker.pos, mk.CAT_AT_TREE, step_d, 0.0);
-      // Halfway glance back at the arch and dog before locking onto `TOP_BALL_PT`
-      const gaze = if (nu >= 5.5 and nu < 6.7) {
+      const gaze = if (checking_arch) {
         mk.ARCH_LOOK_PT
-      } else if (nu >= 6.7 and nu < 7.8) {
+      } else if (checking_dog) {
         mk.DOG_LOOK_PT
       } else {
         mk.TOP_BALL_PT
@@ -197,7 +203,7 @@ function _step_cat_act5_goal(
       const arrived = d <= 0.012;
       return CatState {
         ...c,
-        walker: c.walker.place(np, nh, arrived ? 0.0 : _PROWL_SPEED, step_d),
+        walker: c.walker.place(np, nh, arrived ? 0.0 : cur_sp, step_d),
         face: nf,
         rise: 1.0,
         leap: 0.0,
@@ -213,11 +219,10 @@ function _step_cat_act5_goal(
       }
       const ball_h = heading_toward(mk.CAT_AT_TREE, mk.TOP_BALL_PT, c.walker.heading);
       const nh = approach_angle(c.walker.heading, ball_h, 4.0 * dt);
-      const wiggle = 0.04 * sin(nu * 14.0);
       const nf = c.face.ease_neck(c_eye, nh, mk.TOP_BALL_PT, 2.0, -0.5, 0.9, 6.0, dt);
       return CatState {
         ...c,
-        walker: c.walker.place(mk.CAT_AT_TREE, nh + wiggle, 0.0, 0.0),
+        walker: c.walker.place(mk.CAT_AT_TREE, nh, 0.0, 0.0),
         face: nf,
         rise: 1.0,
         leap: 0.0,

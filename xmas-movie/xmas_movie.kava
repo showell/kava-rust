@@ -75,7 +75,7 @@ import xmas_cat_mesh { emit_cat_v4 };
 const _SKY_WINTER: gl.Color3 = gl.rgb(183, 202, 220);
 const _BLACK: gl.Color3 = gl.rgb(12, 14, 18);
 const _ZERO_U8: u8 = 0;
-const _MAX_MOVIE_FRAMES: i64 = 3716;
+const _MAX_MOVIE_FRAMES: i64 = 3735;
 
 function _idle_handheld(): HandheldState {
   return HandheldState { lift_t: 0.0, track: HandheldTrack.StepAside, speed: 0.0, odometer: 0.0, prev_dist: 0.0 };
