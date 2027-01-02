@@ -184,11 +184,11 @@ export function verify_contracts(): i64 {
         ensure abs(mi.torso) <= max_def_yaw else "BEHAVIOR §3 violated: defender torso faced own goal";
       }
 
-      // Check #3: zero player overlap anywhere on the pitch
+      // Check #3: real shoulder/chest contact (~0.42 m) is allowed; prevent true torso interpenetration (< 0.38 m)
       for (const j of range(i + 1, CAST_SIZE)) {
         const mj = _TRACK[base + j];
         const dist = (mj.pos - mi.pos).length;
-        ensure dist >= 0.50 else "BEHAVIOR #3 violated: player overlap";
+        ensure dist >= 0.38 else "BEHAVIOR #3 violated: player torso interpenetration";
       }
 
       // Check #2: body yaw change <= 95 deg per 0.1 s
@@ -213,14 +213,14 @@ export function verify_contracts(): i64 {
         ensure path_1s > 0.10 or head_1s > 0.10 else "BEHAVIOR #6 violated: player flat-footed > 1 s";
       }
 
-      // Check #7 & #10: count shove starts and ensure opponent is within arm's reach
+      // Check #7 & #10: count shove starts and ensure opponent is within real hand-to-body reach (< 1.05 m)
       if (s > 0 and mi.shove > 0.75 and _TRACK[(s - 1) * CAST_SIZE + i].shove <= 0.10) {
         shoves_this_step = shoves_this_step + 1;
         total_shoves = total_shoves + 1;
         near_opp = 0;
         for (const k of range(0, CAST_SIZE)) {
           if (side_of(CAST[k]) != side_of(wi)) {
-            if ((_TRACK[base + k].pos - mi.pos).length < 1.35) {
+            if ((_TRACK[base + k].pos - mi.pos).length < 1.05) {
               near_opp = 1;
             }
           }

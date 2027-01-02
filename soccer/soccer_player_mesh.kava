@@ -272,12 +272,15 @@ function emit_player(w: Who, m: Mover, prev_m: Mover, accel_dt: f64): void {
   const head_fr = frame_from_yaw(neck_top + Vec3<Pitch> { x: 0.0, y: 0.10, z: 0.0 }, m.head);
   _emit_head_and_hair(head_fr, look, skin);
 
-  // 4. Arms (2-bone IK): athletic elbow-bent running pump + balanced outriggers on sharp cuts!
+  // 4. Arms (2-bone IK): elbows tucked cleanly in a backward/forward sagittal plane when
+  //    running (never awkwardly bowed sideways!); full hand-to-chest extension on push-offs.
   const arm_bone = 0.295 * h;
   const l_sh = torso_fr.at(0.0, 0.47 * h, -0.22);
   const r_sh = torso_fr.at(0.0, 0.47 * h, 0.22);
-  const l_elb_hint = -torso_fr.fwd * 0.70 - torso_fr.right * 0.70 - torso_fr.up * 0.25;
-  const r_elb_hint = -torso_fr.fwd * 0.70 + torso_fr.right * 0.70 - torso_fr.up * 0.25;
+  const recoil_flare = if (m.shove < -0.04) { abs(m.shove) * 0.35 } else { 0.0 };
+  const elb_side = 0.07 + recoil_flare;
+  const l_elb_hint = -torso_fr.fwd * 0.92 - torso_fr.right * elb_side - torso_fr.up * 0.36;
+  const r_elb_hint = -torso_fr.fwd * 0.92 + torso_fr.right * elb_side - torso_fr.up * 0.36;
 
   if (w == Who.Taker) {
     const bp = taker_ball_pos(m, b);
@@ -286,27 +289,34 @@ function emit_player(w: Who, m: Mover, prev_m: Mover, accel_dt: f64): void {
     _emit_arm(l_sh, l_hand, l_elb_hint, arm_bone, kit.shirt, skin, kit);
     _emit_arm(r_sh, r_hand, r_elb_hint, arm_bone, kit.shirt, skin, kit);
   } else {
-    const arm_swing = 0.10 + 0.22 * move_blend;
-    const cut_bal = abs(bank_lean) * 0.45;
-    const bal_out = (if (m.shove < -0.02) { abs(m.shove) * 0.24 } else { 0.0 }) + cut_bal;
-    const hand_y = (0.14 + 0.09 * move_blend) * h;
-    const base_l = torso_fr.at(0.14 - gait_s * arm_swing, hand_y + max(0.0, -gait_s) * 0.06 * move_blend + bal_out * 0.35, -0.27 - bal_out);
-    const base_r = torso_fr.at(0.14 + gait_s * arm_swing, hand_y + max(0.0, gait_s) * 0.06 * move_blend + bal_out * 0.35, 0.27 + bal_out);
+    // Sagittal backward/forward swing opposite the legs; hands stay right beside the ribcage!
+    const arm_swing = 0.08 + 0.28 * move_blend;
+    const bal_out = if (m.shove < -0.04) { abs(m.shove) * 0.22 } else { 0.0 };
+    const hand_lat = 0.235 - 0.025 * move_blend + bal_out;
+    const l_fwd = 0.10 - gait_s * arm_swing;
+    const r_fwd = 0.10 + gait_s * arm_swing;
+    const l_y = (0.14 + 0.12 * move_blend) * h + max(0.0, -gait_s) * 0.10 * move_blend * h + bal_out * 0.35;
+    const r_y = (0.14 + 0.12 * move_blend) * h + max(0.0, gait_s) * 0.10 * move_blend * h + bal_out * 0.35;
+    const base_l = torso_fr.at(l_fwd, l_y, -hand_lat);
+    const base_r = torso_fr.at(r_fwd, r_y, hand_lat);
 
     const reach_dir = fwd3<Pitch>(m.shove_yaw);
     const rel_shove = wrap_angle(m.shove_yaw - m.torso);
     const shove_k = smooth(clamp(m.shove, 0.0, 1.0));
     const mark_k = smooth(clamp(m.mark_arm, 0.0, 1.0));
 
-    const l_shove_tgt = l_sh + reach_dir * 0.46 + Vec3<Pitch> { x: 0.0, y: -0.08, z: 0.0 };
-    const r_shove_tgt = r_sh + reach_dir * 0.48 + Vec3<Pitch> { x: 0.0, y: -0.08, z: 0.0 };
-    const l_mark_tgt = l_sh + reach_dir * 0.36 + Vec3<Pitch> { x: 0.0, y: -0.15, z: 0.0 };
-    const r_mark_tgt = r_sh + reach_dir * 0.36 + Vec3<Pitch> { x: 0.0, y: -0.15, z: 0.0 };
+    // Full arm extension at chest/shoulder height (`0.55 m`) so push-offs visibly connect!
+    const l_shove_tgt = l_sh + reach_dir * 0.55 + Vec3<Pitch> { x: 0.0, y: -0.03, z: 0.0 };
+    const r_shove_tgt = r_sh + reach_dir * 0.55 + Vec3<Pitch> { x: 0.0, y: -0.03, z: 0.0 };
+    const l_mark_tgt = l_sh + reach_dir * 0.42 + Vec3<Pitch> { x: 0.0, y: -0.10, z: 0.0 };
+    const r_mark_tgt = r_sh + reach_dir * 0.42 + Vec3<Pitch> { x: 0.0, y: -0.10, z: 0.0 };
 
     const l_marked = rel_shove < 0.0 ? base_l + (l_mark_tgt - base_l) * mark_k : base_l;
     const r_marked = rel_shove >= 0.0 ? base_r + (r_mark_tgt - base_r) * mark_k : base_r;
-    const l_shoved = w == Who.Keeper ? l_marked + (l_shove_tgt - l_marked) * shove_k : l_marked;
-    const r_shoved = r_marked + (r_shove_tgt - r_marked) * shove_k;
+    // Two-handed chest push-off when squaring up (`|rel_shove| < 0.75`), lead arm when angled!
+    const two_hand = abs(rel_shove) < 0.75 or w == Who.Keeper;
+    const l_shoved = (two_hand or rel_shove < 0.0) ? l_marked + (l_shove_tgt - l_marked) * shove_k : l_marked;
+    const r_shoved = (two_hand or rel_shove >= 0.0) ? r_marked + (r_shove_tgt - r_marked) * shove_k : r_marked;
 
     // Pointing alert gesture: keeper or zonal defender extends arm straight toward an unguarded attacker.
     const point_k = smooth(clamp(m.point_arm, 0.0, 1.0));

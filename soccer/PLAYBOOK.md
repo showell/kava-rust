@@ -29,9 +29,12 @@ hardcoded choreography.
     corner** (`+X`), then **dart away from the corner** (`-X`) into open grass.
   - **Big curved arcs (not loops)**: Unpartnered attackers jog a wide curved arc to relocate
     to a **new open pocket**, not back to where they started.
-  - **Attacker-initiated push-offs**: Attackers initiate physical jostling as much as defenders —
-    pushing off a tight defender nudges the defender onto his heels (breaking balance) while
-    springing the attacker in the opposite direction to create immediate separation.
+  - **Real physical contact & push-offs (no invisible force-field)**: Players are allowed real
+    shoulder-to-shoulder and chest-to-back contact (`~0.42 m` center-to-center; only true torso
+    interpenetration `< 0.38 m` is prevented). When within genuine arm's reach (`<= 0.96 m`), the
+    stronger or more alert player uses hands/arms to push off his opponent's chest or shoulder —
+    simultaneously rocking the opponent backward onto his heels AND launching himself in the
+    opposite direction for escape momentum.
   - **Velocity-aware perception**: Players perceive both where other players are and **which way
     they are moving** (`seen(...).vel`). Pickers lead a moving defender's path to intercept and
     sneaky-nudge him rather than treating him as a stationary cone; teammates sidestep each
@@ -55,6 +58,13 @@ hardcoded choreography.
 - **Pointing alert & defensive scramble**: If an attacker slips free / goes unguarded (e.g. after
   a clean pick), the goalkeeper or `ZonalA` points directly at him, looks straight at him, and
   `ZonalA` steps out goal-side to shrink the lane while the beaten marker recovers.
+
+- **Athletic motion & arm swing**:
+  - Players lean forward into accelerations/sprints and bank laterally into turns, with a bent-knee
+    athletic stance and heel-kick stride recovery.
+  - When moving forward, **arms swing cleanly in a backward/forward (sagittal) plane** beside the
+    ribcage — elbows stay tucked rather than bowing awkwardly outward sideways (arms only flare
+    slightly when genuinely knocked off balance).
 
 ## 4. Asymmetric Head Survey
 - **Attackers**: Even while jogging wide arcs away from goal, attackers keep their head scanning
