@@ -87,7 +87,7 @@ function step_dog_act3(
     face: nf,
     posture: DogPosture.Lying(1.0, 0.0),
     goal: next_goal,
-    wag: d.wag + dt * 1.4,
+    wag: 0.25,
   };
 }
 

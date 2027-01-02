@@ -2,7 +2,7 @@
 // Uses `_DogRig` methods to bundle pose blending, spine hinging, and limb emission with zero
 // multi-parameter state threading.
 
-import xmas_math { lerp };
+import xmas_math { clamp, lerp };
 import xmas_stage { World, fwd3, rgt3 };
 import xmas_actor_core { local_pt, head_pt, hinged_pt };
 import kava_mesh as gl;
@@ -174,7 +174,7 @@ function emit_dog_v4(d: DogState, time: f64): void {
   rig._emit_hind_leg(-1.0, hind_apart);
   rig._emit_hind_leg(1.0, hind_apart);
 
-  const wag_sin: f64 = d.wag * sin(time * 14.0) * 0.08;
+  const wag_sin: f64 = clamp(d.wag, 0.0, 1.0) * sin(time * 14.0) * 0.08;
   const t0: Point3<World> = rig._base_pt(rig._mix(-0.29, -0.28, -0.28, -0.22), rig._mix(0.45, 0.13, 0.13, 0.09), 0.0);
   const t1: Point3<World> = rig._base_pt(rig._mix(-0.42, -0.42, -0.42, -0.36), rig._mix(0.48, 0.06, 0.06, 0.03), wag_sin);
   const t2: Point3<World> = rig._base_pt(rig._mix(-0.50, -0.53, -0.53, -0.45), rig._mix(0.43, 0.03, 0.03, 0.02), wag_sin * 2.0);

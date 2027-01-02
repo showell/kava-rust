@@ -250,7 +250,7 @@ function _step_act3(w: WorldState, dt: f64): WorldState {
   const next_ed: EditorState = ed3_sim.step_editor_act3(w.editor, next_husband, next_kitchen, dt, _NEXT_EV);
 
   swap_tick_events(_PREV_EV, _NEXT_EV, _ACT_LOG);
-  ed3_sim.verify_act3_invariants(next_orn, next_kitchen, next_cam, next_cam2, _PREV_EV);
+  ed3_sim.verify_act3_invariants(next_orn, next_kitchen, next_dog, next_cam, next_cam2, _PREV_EV);
 
   return WorldState {
     ...w,

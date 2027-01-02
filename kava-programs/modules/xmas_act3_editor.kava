@@ -3,7 +3,7 @@
 
 import xmas_cues { StoryEvent, fired };
 import xmas_props_types { OrnamentState, KitchenState, TinPhase, LidPhase };
-import xmas_actors_types { HusbandState, HusbandGoal };
+import xmas_actors_types { HusbandState, HusbandGoal, DogState };
 import xmas_crew_types { CameraState, EditorState, ActId, ScreenLayout };
 import xmas_editor_core { initial_editor_for, step_editor_common };
 import xmas_act3_marks as mk;
@@ -35,10 +35,12 @@ function step_editor_act3(
 function verify_act3_invariants(
   orn: OrnamentState,
   kitchen: KitchenState,
+  dog: DogState,
   cam: CameraState,
   cam2: CameraState,
   prev_ev: readonly StoryEvent[]
 ): void {
+  ensure dog.wag >= 0.0 and dog.wag <= 1.0 else "Act 3 retake failed: dog tail wag amplitude out of [0, 1]";
   if (fired(prev_ev, StoryEvent.OvenTimerBuzzed)) {
     ensure kitchen.cat_bowl_fed else "Act 3 retake failed: cat bowl not fed before oven timer buzzed";
     const tin_gone: bool = match (kitchen.tin) { TinPhase.Gone => true, _ => false };
