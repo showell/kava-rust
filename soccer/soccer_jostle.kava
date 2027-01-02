@@ -228,13 +228,30 @@ function decide_goal(
     },
     Job.Zones(zone) => {
       // Holds zone poised; active head swivel scanning corner + box traffic.
-      const threat = _nearest_box_attacker(zone, plans, track, step, who, dt);
+      // If a dangerous attacker slips wide open nearby, step out decisively goal-side
+      // to shrink his lane and look straight at him while alerting teammates!
+      const base = step * CAST_SIZE;
+      const open_idx = unguarded_attacker_slot(track, base);
+      const has_open_near = open_idx >= 0 and (track[base + open_idx].pos - zone).length < 10.5;
+      const threat = if (has_open_near) {
+        seen(track, step, who, CAST[open_idx], dt).pos
+      } else {
+        _nearest_box_attacker(zone, plans, track, step, who, dt)
+      };
       const d_t = (threat - zone).length;
       const to_t = unit2(threat - zone);
-      const lean = if (d_t < 3.6) { 0.45 } else { 0.14 };
+      const lean = if (has_open_near) {
+        min(3.4, d_t * 0.42)
+      } else if (d_t < 3.6) {
+        0.45
+      } else {
+        0.14
+      };
       const want = zone + to_t * lean + Vec2<Ground> { x: 0.14 * sway, z: 0.12 * sway2 };
       const scan_far = Point2<Ground> { x: zone.x - 5.0, z: zone.z + 4.5 };
-      const look = if (cyc < 0.44) {
+      const look = if (me.point_arm > 0.20 or has_open_near) {
+        cyc < 0.28 ? BALL_ARC : threat
+      } else if (cyc < 0.44) {
         BALL_ARC
       } else if (cyc < 0.76) {
         threat
@@ -242,7 +259,7 @@ function decide_goal(
         scan_far
       };
       const face = _open_def_yaw(me.pos, threat);
-      StepGoal { want: want, look: look, face_hint: face, pace_cap: _JOG_SPEED }
+      StepGoal { want: want, look: look, face_hint: face, pace_cap: has_open_near ? 3.85 : _JOG_SPEED }
     },
     Job.Keeps => {
       // Holds goal mouth, steps slightly forward to clear sightline blockers, scans often.

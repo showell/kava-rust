@@ -30,6 +30,10 @@ hardcoded choreography.
   - **Attacker-initiated push-offs**: Attackers initiate physical jostling as much as defenders —
     pushing off a tight defender nudges the defender onto his heels (breaking balance) while
     springing the attacker in the opposite direction to create immediate separation.
+  - **Hold wide-open gold (don't run back into traffic)**: If an attacker breaks wide open
+    (`>= 3.2 m` from the nearest defender in a prime attacking zone), he **owns and holds that
+    pocket** poised for the delivery rather than abandoning it to run back into a crowd — only
+    relocating again if a defender actually notices him and closes him down.
   - **Late phase** (as the Taker nears the corner arc): shifts to **open-space seeking** —
     maximizing separation from defenders *and* teammates (avoiding redundant clustering) near
     each attacker's build-ideal depth from goal.
@@ -41,9 +45,11 @@ hardcoded choreography.
 - **Zonal defenders & Keeper**: Hold their zones and scan actively with their heads.
 - **Sightline push**: If an attacker steps into a zonal defender's or keeper's sightline to
   the corner, they push him out of the way.
-- **Pointing alert**: If a quick attacker slips free / goes unguarded (e.g. after a botched
-  switch), the goalkeeper or a zonal defender points directly at the open attacker to alert
-  teammates.
+- **Pointing alert & defensive scramble**: If a quick attacker slips free / goes unguarded
+  (e.g. after a botched switch), the goalkeeper or nearest zonal defender points directly at
+  him, looks straight at him, and nearby defenders react after a brief recognition delay —
+  zonal defenders step out goal-side to shrink the lane and an alerted defender scrambles to
+  pick him up.
 
 ## 4. Asymmetric Head Survey
 - **Attackers**: Mostly probe for open space and pick partners, with occasional glances toward

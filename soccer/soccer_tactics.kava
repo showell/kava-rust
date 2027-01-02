@@ -82,6 +82,34 @@ function init_plans(plans: PlayerPlan[]): void {
   }
 }
 
+function _nearest_def_dist(pos: Point2<Ground>, track: readonly Mover[], base: i64): f64 {
+  let best: f64 = 999.0;
+  for (const k of range(0, CAST_SIZE)) {
+    const wk = CAST[k];
+    if (side_of(wk) == Side.Cpp and wk != Who.Keeper and wk != Who.PostMan) {
+      const d = (track[base + k].pos - pos).length;
+      if (d < best) {
+        best = d;
+      }
+    }
+  }
+  return best;
+}
+
+function _nearest_mate_dist(who: Who, pos: Point2<Ground>, track: readonly Mover[], base: i64): f64 {
+  let best: f64 = 999.0;
+  for (const k of range(0, CAST_SIZE)) {
+    const wk = CAST[k];
+    if (wk != who and wk != Who.Taker and side_of(wk) == Side.Kva) {
+      const d = (track[base + k].pos - pos).length;
+      if (d < best) {
+        best = d;
+      }
+    }
+  }
+  return best;
+}
+
 // Finds the defender currently guarding `attacker` (or nearest outfield CPP defender).
 function _defender_for(
   plans: readonly PlayerPlan[],
@@ -208,6 +236,38 @@ function _arc_midpoint(a: Point2<Ground>, b: Point2<Ground>): Point2<Ground> {
   return Point2<Ground> { x: clamp(raw.x, -12.5, 11.5), z: clamp(raw.z, 7.0, 18.2) };
 }
 
+// Returns the slot index of the most dangerous unguarded box attacker (no outfield CPP
+// defender within 2.65 m, once the Taker has walked closer than 9.2 m from the corner arc)
+// so the nearest eligible Keeper/Zonal defender can point him out, or -1.
+function unguarded_attacker_slot(track: readonly Mover[], base: i64): i64 {
+  const taker_dist = (track[base + slot(Who.Taker)].pos - BALL_ARC).length;
+  if (taker_dist > 9.2) {
+    return -1;
+  }
+  let best_i: i64 = -1;
+  let best_score: f64 = -999.0;
+
+  for (const i of range(0, CAST_SIZE)) {
+    const wi = CAST[i];
+    if (not is_box_attacker(wi)) {
+      continue;
+    }
+    const p = track[base + i].pos;
+    if (p.z > 15.5) {
+      continue;
+    }
+    const min_def = _nearest_def_dist(p, track, base);
+    if (min_def > 2.65) {
+      const score = min_def - p.z * 0.25;
+      if (score > best_score) {
+        best_score = score;
+        best_i = i;
+      }
+    }
+  }
+  return best_i;
+}
+
 // Advances tactical modes, runs early picks/lure-darts/arcs and late open-space
 // positioning, and handles beaten-screen defensive pickups. Returns completed pick swaps.
 function update_plans(
@@ -220,6 +280,9 @@ function update_plans(
   const taker_dist = (track[base + slot(Who.Taker)].pos - BALL_ARC).length;
   const early_phase = taker_dist > 4.2;
   let completed: i64 = 0;
+  let already_marked: bool = false;
+  let best_mk: i64 = -1;
+  let best_mk_d: f64 = 999.0;
 
   // 1. Tick timers for all players.
   for (const i of range(0, CAST_SIZE)) {
@@ -339,14 +402,14 @@ function update_plans(
         }
       }
       MoveMode.SpaceSeek => {
-        // Re-evaluate open pocket gently if a defender closes tight after settling
-        if (pl.phase_t >= 1.65) {
-          const def_p = _defender_for(plans, track, base, wi, my_pos);
-          if ((def_p - my_pos).length < 1.85) {
-            const fresh = _find_open_pocket(wi, my_pos, 1.5, 0.0, plans, track, base);
+        // Hold golden open space! Only relocate if a defender actually closes within 2.35 m.
+        if (pl.phase_t >= 1.20) {
+          const def_d = _nearest_def_dist(my_pos, track, base);
+          if (def_d < 2.35) {
+            const fresh = _find_open_pocket(wi, my_pos, 2.2, 0.0, plans, track, base);
             plans[i] = PlayerPlan { ...pl, home: fresh, dest: fresh, phase_t: 0.0 };
           } else {
-            plans[i] = PlayerPlan { ...pl, home: my_pos, phase_t: 0.40 };
+            plans[i] = PlayerPlan { ...pl, home: my_pos, dest: my_pos, phase_t: 0.40 };
           }
         }
       }
@@ -367,6 +430,28 @@ function update_plans(
       continue;
     }
     const pos_i = track[base + i].pos;
+    const my_def_d = _nearest_def_dist(pos_i, track, base);
+    const my_mate_d = _nearest_mate_dist(wi, pos_i, track, base);
+
+    // PLAYBOOK §2: Never abandon wide-open gold to jog back into a crowd!
+    // If already wide open in a prime attacking zone (after at least one early move or late phase),
+    // own and hold this pocket poised for the delivery until a defender closes you down.
+    const wide_open_gold = my_def_d >= 3.20
+      and my_mate_d >= 2.80
+      and pos_i.z >= 7.0
+      and pos_i.z <= 15.8
+      and (pl.picks_done >= 1 or not early_phase);
+    if (wide_open_gold) {
+      plans[i] = PlayerPlan {
+        ...pl,
+        home: pos_i,
+        mode: MoveMode.SpaceSeek,
+        dest: pos_i,
+        via: pos_i,
+        phase_t: 0.0,
+      };
+      continue;
+    }
 
     if (early_phase and pl.picks_done < 1) {
       // Early buildup: look for nearest idle teammate who is NOT `last_partner`.
@@ -505,6 +590,47 @@ function update_plans(
     }
   }
 
+  // 5. Defensive recognition & scramble onto a dangerously wide-open attacker (PLAYBOOK.md §3):
+  //    If an attacker has been left completely unguarded (> 4.2 m from every defender in the box)
+  //    and a man-marker has finished his brief disorientation (`switch_cd < 2.2`, ~1.6 s after
+  //    the botched pick), the closest non-busy man-marker scrambles over to pick him up!
+  const open_idx = unguarded_attacker_slot(track, base);
+  if (open_idx >= 0) {
+    const open_w = CAST[open_idx];
+    const open_p = track[base + open_idx].pos;
+    const open_def_d = _nearest_def_dist(open_p, track, base);
+    if (open_def_d > 4.20) {
+      already_marked = false;
+      for (const j of range(0, CAST_SIZE)) {
+        if (is_man_marker(CAST[j]) and plans[j].marks == open_w) {
+          already_marked = true;
+        }
+      }
+      if (not already_marked) {
+        best_mk = -1;
+        best_mk_d = 999.0;
+        for (const j of range(0, CAST_SIZE)) {
+          const wj = CAST[j];
+          // Only scramble once the marker has had ~1.5 s to notice the blown assignment
+          if (is_man_marker(wj) and plans[j].switch_cd < 2.30 and plans[j].hesitate <= 0.0) {
+            const d = (track[base + j].pos - open_p).length;
+            if (d < best_mk_d) {
+              best_mk_d = d;
+              best_mk = j;
+            }
+          }
+        }
+        if (best_mk >= 0) {
+          plans[best_mk] = PlayerPlan {
+            ...plans[best_mk],
+            marks: open_w,
+            switch_cd: 3.50,
+          };
+        }
+      }
+    }
+  }
+
   return completed;
 }
 
@@ -556,47 +682,4 @@ function blocks_corner_sightline(def_pos: Point2<Ground>, att_pos: Point2<Ground
   const to_att = rel / d;
   const to_corner = unit2(BALL_ARC - def_pos);
   return dot(to_att, to_corner) > 0.45;
-}
-
-// Returns the slot index of the most dangerous unguarded box attacker (no outfield CPP
-// defender within 2.65 m, once the Taker has walked closer than 9.2 m from the corner arc)
-// so the nearest eligible Keeper/Zonal defender can point him out, or -1.
-function unguarded_attacker_slot(track: readonly Mover[], base: i64): i64 {
-  const taker_dist = (track[base + slot(Who.Taker)].pos - BALL_ARC).length;
-  if (taker_dist > 9.2) {
-    return -1;
-  }
-  let best_i: i64 = -1;
-  let best_score: f64 = -999.0;
-  let min_def: f64 = 999.0;
-
-  for (const i of range(0, CAST_SIZE)) {
-    const wi = CAST[i];
-    if (not is_box_attacker(wi)) {
-      continue;
-    }
-    const p = track[base + i].pos;
-    if (p.z > 15.5) {
-      continue;
-    }
-    min_def = 999.0;
-    for (const j of range(0, CAST_SIZE)) {
-      const wj = CAST[j];
-      if (side_of(wj) == Side.Cpp and wj != Who.Keeper and wj != Who.PostMan) {
-        const d = (track[base + j].pos - p).length;
-        if (d < min_def) {
-          min_def = d;
-        }
-      }
-    }
-    if (min_def > 2.65) {
-      // Prioritize unguarded attackers closest to goal (highest scoring threat).
-      const score = min_def - p.z * 0.25;
-      if (score > best_score) {
-        best_score = score;
-        best_i = i;
-      }
-    }
-  }
-  return best_i;
 }
