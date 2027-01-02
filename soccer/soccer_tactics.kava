@@ -209,20 +209,58 @@ function _find_open_pocket(
   return best_pt;
 }
 
-// Screen spot between Cutter's defender and the exchange lane so Picker obstructs
-// the chase lane cleanly while leaving the pitch-outward side open for the Cutter.
+// Returns slot index of the man-marker currently guarding `attacker`, or -1.
+function marker_of(plans: readonly PlayerPlan[], attacker: Who): i64 {
+  for (const i of range(0, CAST_SIZE)) {
+    if (is_man_marker(CAST[i]) and plans[i].marks == attacker) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+// Finds the defender Mover currently guarding `attacker` (or nearest outfield CPP defender).
+function _defender_mover_for(
+  plans: readonly PlayerPlan[],
+  track: readonly Mover[],
+  base: i64,
+  attacker: Who,
+  fallback: Point2<Ground>
+): Mover {
+  const mk = marker_of(plans, attacker);
+  if (mk >= 0) {
+    return track[base + mk];
+  }
+  let best_d: f64 = 999.0;
+  let best_i: i64 = slot(Who.ZonalA);
+  for (const i of range(0, CAST_SIZE)) {
+    const w = CAST[i];
+    if (side_of(w) == Side.Cpp and w != Who.Keeper) {
+      const p = track[base + i].pos;
+      const d = (p - fallback).length;
+      if (d < best_d) {
+        best_d = d;
+        best_i = i;
+      }
+    }
+  }
+  return track[base + best_i];
+}
+
+// Screen spot leading a moving defender along `def_m.vel` onto his chase shoulder
+// so the Picker actively blocks the defender's path instead of treating him as stationary!
 function _compute_screen_point(
   cutter_pos: Point2<Ground>,
   picker_pos: Point2<Ground>,
-  def_pos: Point2<Ground>
+  def_m: Mover
 ): Point2<Ground> {
-  const mid = cutter_pos + (picker_pos - cutter_pos) * 0.45;
-  const to_def = def_pos - mid;
-  const d = to_def.length;
-  const toward_def = d > 0.05 ? unit2(to_def) : unit2(GOAL_MIDDLE - mid);
-  const shift = min(d * 0.55, 0.95);
-  const raw = mid + toward_def * shift;
-  return Point2<Ground> { x: raw.x, z: max(4.2, raw.z) };
+  const lead_t = clamp((def_m.pos - picker_pos).length / 7.5, 0.08, 0.42);
+  const pred_def = def_m.pos + def_m.vel * lead_t;
+  const to_lane = picker_pos - pred_def;
+  const d = to_lane.length;
+  const shoulder_dir = d > 0.05 ? unit2(to_lane) : unit2(cutter_pos - pred_def);
+  const raw = pred_def + shoulder_dir * 0.50;
+  return Point2<Ground> { x: clamp(raw.x, -12.0, 11.0), z: max(4.2, raw.z) };
 }
 
 // Curved arc waypoint bowed outward away from goal so an unpartnered attacker jogs
@@ -477,11 +515,13 @@ function update_plans(
         const pos_j = track[base + best_j].pos;
         const home_i = pl.home;
         const home_j = plans[best_j].home;
-        const def_p = _defender_for(plans, track, base, wi, pos_i);
-        const scr = _compute_screen_point(pos_i, pos_j, def_p);
+        // Initiator `i` spots teammate `best_j` tightly marked -> `i` plays Picker,
+        // leading `best_j`'s moving defender along his velocity to intercept & nudge him!
+        const def_m = _defender_mover_for(plans, track, base, wj, pos_j);
+        const scr = _compute_screen_point(pos_j, pos_i, def_m);
         plans[i] = PlayerPlan {
           ...pl,
-          mode: MoveMode.Cutter,
+          mode: MoveMode.Picker,
           partner: wj,
           dest: home_j,
           via: scr,
@@ -489,7 +529,7 @@ function update_plans(
         };
         plans[best_j] = PlayerPlan {
           ...plans[best_j],
-          mode: MoveMode.Picker,
+          mode: MoveMode.Cutter,
           partner: wi,
           dest: home_i,
           via: scr,
@@ -656,7 +696,9 @@ function active_move_target(
       partner_passed ? pl.dest : pl.via
     },
     MoveMode.Cutter => {
-      if (pl.phase_t < 0.85) {
+      // Curl widely around the open (pitch-outward) side of the Picker's screen with
+      // >= 1.85 m lateral clearance so Cutter and Picker NEVER obstruct each other!
+      if (pl.phase_t < 0.95) {
         const chord = unit2(pl.dest - pl.via);
         const perp = Vec2<Ground> { x: -chord.z, z: chord.x };
         const open_dir = if (abs(perp.z) > 0.08) {
@@ -664,7 +706,7 @@ function active_move_target(
         } else {
           perp.x >= 0.0 ? perp : -perp
         };
-        pl.via + open_dir * 1.15
+        pl.via + open_dir * 1.85
       } else {
         pl.dest
       }

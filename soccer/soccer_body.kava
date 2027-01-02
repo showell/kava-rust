@@ -30,18 +30,20 @@ record Mover {
   point_yaw: f64,
 }
 
-const BODY_DRIVE: f64 = 7.5;
-const BODY_BRAKING: f64 = 5.0;
-const SIDESTEP_TOP: f64 = 3.5;
-const SIDEWAYS_DRIVE: f64 = 2.4;
-const BACKPEDAL_TOP: f64 = 3.2;
+const BODY_DRIVE: f64 = 11.2;
+const BODY_BRAKING: f64 = 8.5;
+const SIDESTEP_TOP: f64 = 3.8;
+const SIDEWAYS_DRIVE: f64 = 4.5;
+const LATERAL_GRIP: f64 = 9.5;
+const BACKPEDAL_TOP: f64 = 3.4;
 
-// Head comfort reach (~60 deg) and top-down turn rates (under 90 deg / 0.1 s = 15.7 rad/s).
-const HEAD_MOST: f64 = PI / 3.0;
+// Anatomical limits: head +/-58 deg off torso, torso +/-46 deg off feet (never >90 deg waist twist!).
+const HEAD_MOST: f64 = (58.0 * PI) / 180.0;
+const TORSO_MOST: f64 = (46.0 * PI) / 180.0;
 const TORSO_TRIGGER: f64 = HEAD_MOST * 0.85;
 const HEAD_RATE: f64 = 15.0;
-const TORSO_RATE: f64 = 10.5;
-const FEET_RATE: f64 = 10.5;
+const TORSO_RATE: f64 = 11.5;
+const FEET_RATE: f64 = 11.5;
 const DEFENDER_YAW_MAX: f64 = (108.0 * PI) / 180.0;
 
 const SHOVE_DECAY: f64 = 2.4;
@@ -62,8 +64,27 @@ methods Mover {
     const gap = want - self.pos;
     const d = gap.length;
 
-    // 1. Head leads toward `look`; torso eases toward `face_hint` unless head needs
-    //    extra twist, and defenders never face their own goal (|yaw| <= 108 deg).
+    // 1. Feet align toward travel when moving (or velocity while decelerating > 0.9 m/s so
+    //    players never crab-slide sideways with feet rotated 160 deg from their momentum).
+    const speed0 = self.vel.length;
+    const travel_yaw = d > 0.05 ? yaw_to(self.pos, want) : self.feet;
+    const vel_yaw = speed0 > 0.20 ? atan2(self.vel.x, self.vel.z) : travel_yaw;
+    const raw_feet_goal = if (d > 0.45) {
+      travel_yaw
+    } else if (not no_own_goal and speed0 > 0.90) {
+      vel_yaw
+    } else {
+      face_hint
+    };
+    const feet_goal = no_own_goal
+      ? clamp(wrap_angle(raw_feet_goal), -DEFENDER_YAW_MAX, DEFENDER_YAW_MAX)
+      : raw_feet_goal;
+    const feet = no_own_goal
+      ? approach(self.feet, feet_goal, FEET_RATE * dt)
+      : approach_angle(self.feet, feet_goal, FEET_RATE * dt);
+
+    // 2. Head leads toward `look`; torso eases toward `face_hint` (or twists lazily with head)
+    //    but is ALWAYS anatomically clamped within +/-46 deg of `feet` (no Exorcist waist twist!).
     const look_yaw = yaw_to(self.pos, look);
     const head0 = approach_angle(self.head, look_yaw, HEAD_RATE * dt);
     const raw_torso_goal = if (abs(wrap_angle(head0 - face_hint)) > TORSO_TRIGGER) {
@@ -71,25 +92,18 @@ methods Mover {
     } else {
       face_hint
     };
+    const spine_clamped = wrap_angle(feet + clamp(wrap_angle(raw_torso_goal - feet), -TORSO_MOST, TORSO_MOST));
     const torso_goal = no_own_goal
-      ? clamp(wrap_angle(raw_torso_goal), -DEFENDER_YAW_MAX, DEFENDER_YAW_MAX)
-      : raw_torso_goal;
+      ? clamp(wrap_angle(spine_clamped), -DEFENDER_YAW_MAX, DEFENDER_YAW_MAX)
+      : spine_clamped;
     // Defenders turn across +Z (facing the pitch), never spinning through +/-180 (own goal).
-    const torso = no_own_goal
+    const torso_raw = no_own_goal
       ? approach(self.torso, torso_goal, TORSO_RATE * dt)
       : approach_angle(self.torso, torso_goal, TORSO_RATE * dt);
+    const torso = no_own_goal
+      ? clamp(wrap_angle(feet + clamp(wrap_angle(torso_raw - feet), -TORSO_MOST, TORSO_MOST)), -DEFENDER_YAW_MAX, DEFENDER_YAW_MAX)
+      : wrap_angle(feet + clamp(wrap_angle(torso_raw - feet), -TORSO_MOST, TORSO_MOST));
     const head = wrap_angle(torso + clamp(wrap_angle(head0 - torso), -HEAD_MOST, HEAD_MOST));
-
-    // 2. Feet align toward travel when moving > 0.45 m, unless that would force
-    //    a defender to face his own goal (short back/side steps keep him open).
-    const travel_yaw = d > 0.01 ? yaw_to(self.pos, want) : torso;
-    const raw_feet_goal = if (d > 0.45) { travel_yaw } else { torso };
-    const feet_goal = no_own_goal
-      ? clamp(wrap_angle(raw_feet_goal), -DEFENDER_YAW_MAX, DEFENDER_YAW_MAX)
-      : raw_feet_goal;
-    const feet = no_own_goal
-      ? approach(self.feet, feet_goal, FEET_RATE * dt)
-      : approach_angle(self.feet, feet_goal, FEET_RATE * dt);
 
     // 3. Linear velocity update in the feet frame (`dot(vel, fwd)` & `dot(vel, rgt)`).
     const max_speed = min(b.top_speed, pace_cap);
@@ -123,7 +137,13 @@ methods Mover {
       BODY_BRAKING
     };
     const along = approach(along0, along_want, along_rate * dt);
-    const across = approach(across0, across_want, SIDEWAYS_DRIVE * dt);
+    // Cleat lateral traction: cutting/canceling sideways drift grips much harder than sidestepping.
+    const across_rate = if (abs(across_want) < abs(across0) or across_want * across0 < 0.0) {
+      LATERAL_GRIP
+    } else {
+      SIDEWAYS_DRIVE
+    };
+    const across = approach(across0, across_want, across_rate * dt);
     const vel = fwd * along + rgt * across;
 
     const next_pos = self.pos + vel * dt;

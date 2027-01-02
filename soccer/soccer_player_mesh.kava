@@ -6,7 +6,8 @@
 
 import soccer_math { clamp, smooth, wrap_angle };
 import soccer_stage {
-  Pitch, Frame3, fwd3, ground_pt3, frame_from_yaw, clamp_reach, two_bone
+  Pitch, Ground, Frame3, fwd2, rgt2, fwd3, unit3, ground_pt3, frame_from_yaw, tilted_frame,
+  clamp_reach, two_bone
 };
 import soccer_mesh {
   Color3, rgb, emit_tube, emit_frustum_band, emit_sphere, emit_ellipsoid, emit_box
@@ -24,10 +25,13 @@ const _NUM_DARK: Color3 = rgb(24, 26, 30);
 
 function _pelvis_height(m: Mover, b: Build): f64 {
   const h = b.height;
-  const move_blend = clamp(m.vel.length / 2.2, 0.0, 1.0);
+  const move_blend = clamp(m.vel.length / 2.6, 0.0, 1.0);
   const gait_s = sin(2.0 * PI * m.gait);
-  const knee_bounce = 0.022 * abs(sin(2.0 * PI * m.stance)) + 0.026 * move_blend * abs(gait_s);
-  return 0.90 * h - 0.028 * (1.0 - move_blend) - knee_bounce;
+  // Athletic knee-bend crouch: lower center of gravity (~0.855*h) when poised/cutting
+  // so legs stay athletically flexed instead of locked straight sticks.
+  const ready_crouch = 0.036 * (1.0 - move_blend * 0.45);
+  const knee_bounce = 0.018 * abs(sin(2.0 * PI * m.stance)) + 0.030 * move_blend * abs(gait_s);
+  return 0.865 * h - ready_crouch - knee_bounce;
 }
 
 // World position where the Taker carries the soccer ball in both hands,
@@ -167,7 +171,7 @@ function _emit_head_and_hair(head_fr: Frame3<Pitch>, look: Look, skin: Color3): 
   }
 }
 
-function emit_player(w: Who, m: Mover): void {
+function emit_player(w: Who, m: Mover, prev_m: Mover, accel_dt: f64): void {
   const b = build_of(w);
   const look = look_of(w);
   const kit = kit_of(w);
@@ -175,42 +179,84 @@ function emit_player(w: Who, m: Mover): void {
   const h = b.height;
 
   const speed = m.vel.length;
-  const move_blend = clamp(speed / 2.2, 0.0, 1.0);
-  const gait_s = sin(2.0 * PI * m.gait);
-  const weight_shift = 0.045 * sin(2.0 * PI * m.stance) * (1.0 - move_blend * 0.6);
+  const move_blend = clamp(speed / 2.6, 0.0, 1.0);
+  const phase_l = 2.0 * PI * m.gait;
+  const phase_r = phase_l + PI;
+  const gait_s = sin(phase_l);
+  const weight_shift = 0.038 * sin(2.0 * PI * m.stance) * (1.0 - move_blend * 0.7);
 
-  const pelvis_y = _pelvis_height(m, b);
+  // Dynamic acceleration lean: lean forward into sprints/accelerations and bank laterally
+  // into sharp turns so the center of mass stays athletically balanced over planted feet!
+  const acc = accel_dt > 0.001
+    ? (m.vel - prev_m.vel) / accel_dt
+    : Vec2<Ground> { x: 0.0, z: 0.0 };
+  const f2 = fwd2(m.feet);
+  const r2 = rgt2(m.feet);
+  const along = dot(m.vel, f2);
+  const across = dot(m.vel, r2);
+  const acc_fwd = clamp(dot(acc, f2), -10.0, 11.0);
+  const acc_rgt = clamp(dot(acc, r2), -10.0, 10.0);
+
+  const fwd_lean = 0.055 + clamp(max(0.0, along) * 0.024 + acc_fwd * 0.017, -0.09, 0.23);
+  const bank_lean = clamp(acc_rgt * 0.024 + across * 0.020, -0.28, 0.28);
+
+  // Express world lean vector in torso frame so forward/bank lean stays world-true even when torso twists!
+  const t_f2 = fwd2(m.torso);
+  const t_r2 = rgt2(m.torso);
+  const world_lean = f2 * fwd_lean + r2 * bank_lean;
+  const torso_fwd_lean = clamp(dot(world_lean, t_f2), -0.22, 0.28);
+  const torso_bank_lean = clamp(dot(world_lean, t_r2), -0.28, 0.28);
+
+  const pelvis_y = _pelvis_height(m, b) - abs(bank_lean) * 0.14 * h;
   const rock_lean = if (m.shove < -0.02) { m.shove * 0.12 } else { 0.0 };
   const rock_dir = fwd3<Pitch>(m.shove_yaw);
   const stance_fr = frame_from_yaw(ground_pt3(m.pos, pelvis_y), m.feet);
-  // Shift pelvis laterally over planted feet (feet stay grounded on the grass!)
-  const base_pelvis = stance_fr.origin + stance_fr.right * weight_shift + rock_dir * rock_lean;
+  const bank_shift = bank_lean * 0.16;
+  const base_pelvis = stance_fr.origin
+    + stance_fr.right * (weight_shift + bank_shift)
+    + stance_fr.fwd * (fwd_lean * 0.12)
+    + rock_dir * rock_lean;
 
-  // 1. Feet / pelvis frame
-  const feet_fr = frame_from_yaw(base_pelvis, m.feet);
+  // 1. Feet / pelvis frame (athletic stance width + velocity-aligned stride + swing heel-kick!)
+  const feet_fr = tilted_frame(base_pelvis, m.feet, fwd_lean * 0.45, bank_lean * 0.65);
   const leg_bone = 0.465 * h;
-  const stride_len = (0.04 + 0.34 * move_blend) * h;
-  const lift_h = 0.02 + 0.12 * move_blend;
+  const stance_hw = 0.175 - 0.048 * move_blend;
+  const stride_len = (0.045 + 0.30 * move_blend) * h;
+
+  // Blend stride direction smoothly toward actual velocity so diagonal cuts don't crab-step
+  const vel_3d = Vec3<Pitch> { x: m.vel.x, y: 0.0, z: m.vel.z };
+  const vel_align = clamp((speed - 0.35) / 1.5, 0.0, 0.80);
+  const stride_dir = speed > 0.35
+    ? unit3(stance_fr.fwd * (1.0 - vel_align) + unit3(vel_3d) * vel_align)
+    : stance_fr.fwd;
 
   const l_hip = feet_fr.at(0.0, -0.04 * h, -0.105);
   const r_hip = feet_fr.at(0.0, -0.04 * h, 0.105);
 
-  const l_step = gait_s * stride_len;
-  const r_step = -gait_s * stride_len;
-  const l_lift = max(0.0, gait_s) * lift_h;
-  const r_lift = max(0.0, -gait_s) * lift_h;
+  // Bipedal stance vs swing cycle: planted foot stays on grass pushing back (`cos < 0`);
+  // recovering foot folds cleanly with heel lift (`cos > 0`) instead of dragging stiffly!
+  const l_s = sin(phase_l);
+  const l_c = cos(phase_l);
+  const r_s = sin(phase_r);
+  const r_c = cos(phase_r);
 
-  const l_foot = ground_pt3(m.pos, 0.07 + l_lift) + stance_fr.fwd * l_step - stance_fr.right * 0.14;
-  const r_foot = ground_pt3(m.pos, 0.07 + r_lift) + stance_fr.fwd * r_step + stance_fr.right * 0.14;
+  const l_step = l_s * stride_len;
+  const r_step = r_s * stride_len;
+  const l_lift = max(0.0, l_c) * (0.03 + 0.21 * move_blend) * h + max(0.0, -l_s - 0.45) * 0.12 * move_blend * h;
+  const r_lift = max(0.0, r_c) * (0.03 + 0.21 * move_blend) * h + max(0.0, -r_s - 0.45) * 0.12 * move_blend * h;
 
-  const knee_hint = feet_fr.fwd + Vec3<Pitch> { x: 0.0, y: 0.15, z: 0.0 };
-  _emit_leg(l_hip, l_foot, knee_hint, leg_bone, kit.shorts, skin, kit.socks);
-  _emit_leg(r_hip, r_foot, knee_hint, leg_bone, kit.shorts, skin, kit.socks);
+  const l_foot = ground_pt3(m.pos, 0.068 + l_lift) + stride_dir * l_step - stance_fr.right * stance_hw;
+  const r_foot = ground_pt3(m.pos, 0.068 + r_lift) + stride_dir * r_step + stance_fr.right * stance_hw;
+
+  const l_knee_hint = stride_dir * 0.85 - stance_fr.right * 0.18 + Vec3<Pitch> { x: 0.0, y: 0.22, z: 0.0 };
+  const r_knee_hint = stride_dir * 0.85 + stance_fr.right * 0.18 + Vec3<Pitch> { x: 0.0, y: 0.22, z: 0.0 };
+  _emit_leg(l_hip, l_foot, l_knee_hint, leg_bone, kit.shorts, skin, kit.socks);
+  _emit_leg(r_hip, r_foot, r_knee_hint, leg_bone, kit.shorts, skin, kit.socks);
 
   emit_ellipsoid(feet_fr, 0.125, 0.125, 0.175, 4, 8, kit.shorts, 1);
 
-  // 2. Torso frame (twisted independently by `m.torso`)
-  const torso_fr = frame_from_yaw(base_pelvis, m.torso);
+  // 2. Torso frame (twisted by `m.torso` AND dynamically leaned into acceleration & turns!)
+  const torso_fr = tilted_frame(base_pelvis, m.torso, torso_fwd_lean, torso_bank_lean);
   const waist_fr = Frame3<Pitch> { ...torso_fr, origin: torso_fr.at(0.0, 0.19 * h, 0.0) };
   const chest_fr = Frame3<Pitch> { ...torso_fr, origin: torso_fr.at(0.01, 0.39 * h, 0.0) };
   emit_ellipsoid(waist_fr, 0.115, 0.155 * h, 0.165, 4, 8, kit.shirt, 1);
@@ -219,19 +265,19 @@ function emit_player(w: Who, m: Mover): void {
   const num_col = w == Who.Keeper ? _NUM_DARK : _NUM_WHITE;
   _emit_jersey_number(torso_fr, 0.36 * h, look.number, num_col);
 
-  // Neck + 3. Head frame (twisted independently by `m.head`)
+  // Neck + 3. Head frame (twisted independently by `m.head`, kept mostly level with horizon)
   const neck_base = torso_fr.at(0.0, 0.51 * h, 0.0);
   const neck_top = torso_fr.at(0.0, 0.60 * h, 0.0);
   emit_tube(neck_base, neck_top, 0.052, 6, skin, 0);
   const head_fr = frame_from_yaw(neck_top + Vec3<Pitch> { x: 0.0, y: 0.10, z: 0.0 }, m.head);
   _emit_head_and_hair(head_fr, look, skin);
 
-  // 4. Arms (2-bone IK): smooth lerp toward shove/marking targets (zero armpit pop!)
+  // 4. Arms (2-bone IK): athletic elbow-bent running pump + balanced outriggers on sharp cuts!
   const arm_bone = 0.295 * h;
   const l_sh = torso_fr.at(0.0, 0.47 * h, -0.22);
   const r_sh = torso_fr.at(0.0, 0.47 * h, 0.22);
-  const l_elb_hint = -torso_fr.fwd * 0.65 - torso_fr.right * 0.75 - torso_fr.up * 0.2;
-  const r_elb_hint = -torso_fr.fwd * 0.65 + torso_fr.right * 0.75 - torso_fr.up * 0.2;
+  const l_elb_hint = -torso_fr.fwd * 0.70 - torso_fr.right * 0.70 - torso_fr.up * 0.25;
+  const r_elb_hint = -torso_fr.fwd * 0.70 + torso_fr.right * 0.70 - torso_fr.up * 0.25;
 
   if (w == Who.Taker) {
     const bp = taker_ball_pos(m, b);
@@ -240,10 +286,12 @@ function emit_player(w: Who, m: Mover): void {
     _emit_arm(l_sh, l_hand, l_elb_hint, arm_bone, kit.shirt, skin, kit);
     _emit_arm(r_sh, r_hand, r_elb_hint, arm_bone, kit.shirt, skin, kit);
   } else {
-    const arm_swing = 0.12 + 0.18 * move_blend;
-    const bal_out = if (m.shove < -0.02) { abs(m.shove) * 0.24 } else { 0.0 };
-    const base_l = torso_fr.at(0.10 - gait_s * arm_swing, 0.12 * h + bal_out * 0.4, -0.27 - bal_out);
-    const base_r = torso_fr.at(0.10 + gait_s * arm_swing, 0.12 * h + bal_out * 0.4, 0.27 + bal_out);
+    const arm_swing = 0.10 + 0.22 * move_blend;
+    const cut_bal = abs(bank_lean) * 0.45;
+    const bal_out = (if (m.shove < -0.02) { abs(m.shove) * 0.24 } else { 0.0 }) + cut_bal;
+    const hand_y = (0.14 + 0.09 * move_blend) * h;
+    const base_l = torso_fr.at(0.14 - gait_s * arm_swing, hand_y + max(0.0, -gait_s) * 0.06 * move_blend + bal_out * 0.35, -0.27 - bal_out);
+    const base_r = torso_fr.at(0.14 + gait_s * arm_swing, hand_y + max(0.0, gait_s) * 0.06 * move_blend + bal_out * 0.35, 0.27 + bal_out);
 
     const reach_dir = fwd3<Pitch>(m.shove_yaw);
     const rel_shove = wrap_angle(m.shove_yaw - m.torso);

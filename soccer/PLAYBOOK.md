@@ -32,6 +32,10 @@ hardcoded choreography.
   - **Attacker-initiated push-offs**: Attackers initiate physical jostling as much as defenders —
     pushing off a tight defender nudges the defender onto his heels (breaking balance) while
     springing the attacker in the opposite direction to create immediate separation.
+  - **Velocity-aware perception**: Players perceive both where other players are and **which way
+    they are moving** (`seen(...).vel`). Pickers lead a moving defender's path to intercept and
+    sneaky-nudge him rather than treating him as a stationary cone; teammates sidestep each
+    other's predicted path; defenders anticipate their mark's direction slightly.
   - **Hold wide-open gold (don't run back into traffic)**: If an attacker breaks wide open
     (`>= 3.2 m` from the nearest defender in a prime attacking zone), he **owns and holds that
     pocket** poised for the delivery rather than abandoning it to run back into a crowd — only

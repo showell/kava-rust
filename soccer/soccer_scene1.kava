@@ -96,13 +96,17 @@ function _emit_frame(frame_idx: i64): void {
   const ball = _BALLS[frame_idx];
   const sim_step = frame_idx * _SUBSTEPS;
   const base = sim_step * CAST_SIZE;
+  const lookback: i64 = 3;
+  const prev_step = if (sim_step >= lookback) { sim_step - lookback } else { 0 };
+  const prev_base = prev_step * CAST_SIZE;
+  const accel_dt = to_f64(sim_step - prev_step) * (1.0 / 60.0);
 
   gl.emit_bg(_SKY_STADIUM);
   gl.emit_viewport(0.0, 0.0, 1.0, 1.0);
   gl.emit_camera(cam.eye, camera_target(cam), cam.focal, 200.0, 200.0);
 
   for (const i of range(0, CAST_SIZE)) {
-    emit_player(CAST[i], _TRACK[base + i]);
+    emit_player(CAST[i], _TRACK[base + i], _TRACK[prev_base + i], accel_dt);
   }
   emit_soccer_ball(ball);
   gl.emit_frame_end(33.33);
