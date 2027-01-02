@@ -1,0 +1,42 @@
+// Exercises OR-patterns (`A | B => ...`) in both `match` statements and `match`
+// expressions, including unit variants and wildcard-payload variants.
+
+enum Action {
+  Idle,
+  Walk(f64),
+  Carry(f64, i64),
+  Sprint(f64),
+  Done,
+}
+
+function classify(a: Action): string {
+  return match (a) {
+    Action.Idle | Action.Done => "still",
+    Action.Walk(_) | Action.Carry(_, _) => {
+      const tag = "moving";
+      tag
+    }
+    Action.Sprint(v) => v > 5.0 ? "fast" : "brisk",
+  };
+}
+
+function score(a: Action): i64 {
+  match (a) {
+    Action.Idle | Action.Done => {
+      return 0;
+    }
+    Action.Walk(_) | Action.Carry(_, _) | Action.Sprint(_) => {
+      const base: i64 = 10;
+      return base;
+    }
+  }
+}
+
+print_line(classify(Action.Idle));
+print_line(classify(Action.Walk(1.5)));
+print_line(classify(Action.Carry(1.0, 2)));
+print_line(classify(Action.Sprint(6.0)));
+print_line(classify(Action.Done));
+print_line(score(Action.Idle));
+print_line(score(Action.Carry(2.0, 3)));
+print_line(score(Action.Sprint(2.0)));

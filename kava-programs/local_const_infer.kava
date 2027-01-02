@@ -1,0 +1,47 @@
+// Exercises local `const x = expr;` type inference inside function bodies,
+// blocks, loops, match arms, and `if`/`match` expression blocks.
+
+space World;
+
+record Pair {
+  a: f64,
+  b: i64,
+}
+
+enum Mode {
+  Fast(f64),
+  Slow,
+}
+
+function compute(m: Mode, xs: readonly f64[]): f64 {
+  const n = xs.length;
+  const p = Point3<World> { x: 1.0, y: 2.0, z: 3.0 };
+  const v = Vec3<World> { x: 0.5, y: 1.0, z: -0.5 };
+  const q = p + v;
+  const pair = Pair { a: q.x + q.y, b: n };
+  const flag = pair.b > 1;
+  const bonus = if (flag) {
+    const first = xs[0];
+    const scaled = first * 2.0;
+    scaled + 1.0
+  } else {
+    0.0
+  };
+  const mode_val = match (m) {
+    Mode.Fast(k) => {
+      const doubled = k * 2.0;
+      doubled
+    }
+    Mode.Slow => 0.5,
+  };
+  let acc: f64 = 0.0;
+  for (const i of range(0, n)) {
+    const elem = xs[i];
+    acc = acc + elem;
+  }
+  return pair.a + bonus + mode_val + acc;
+}
+
+const DATA: readonly f64[] = [1.5, 2.5];
+print_line(compute(Mode.Fast(3.0), DATA));
+print_line(compute(Mode.Slow, DATA));

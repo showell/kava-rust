@@ -3,6 +3,7 @@ use kava_vocab::{BinOp, Relation, MAX_STMT_NESTING};
 
 use crate::ast::{
     AffineKind, Expr, ExprBlock, ExprConstBind, MatchExprArm, MatchPattern, Refusal, SpaceRef,
+    VariantPattern,
 };
 use crate::parser::Parser;
 
@@ -148,20 +149,11 @@ impl<'a> Parser<'a> {
         }
     }
 
-    pub(crate) fn parse_match_arm_head(&mut self) -> Result<MatchPattern, Refusal> {
-        let (first, first_at) = self.expect_name("an enum name or `_`")?;
-        if first == "_"
-            && !matches!(
-                self.peek(),
-                Some(Token {
-                    kind: Kind::Punctuation(Punctuation::Dot),
-                    ..
-                })
-            )
-        {
-            self.expect_punct(Punctuation::FatArrow, "`=>`")?;
-            return Ok(MatchPattern::Wildcard { at: first_at });
-        }
+    fn parse_variant_pattern(
+        &mut self,
+        first: String,
+        first_at: Position,
+    ) -> Result<VariantPattern, Refusal> {
         self.expect_punct(Punctuation::Dot, "`.`")?;
         let (second, second_at) = self.expect_name("a variant name")?;
         let (module, enum_name, enum_at, variant, variant_at) = if matches!(
@@ -213,8 +205,7 @@ impl<'a> Parser<'a> {
             }
             self.expect_punct(Punctuation::CloseParen, "`)`")?;
         }
-        self.expect_punct(Punctuation::FatArrow, "`=>`")?;
-        Ok(MatchPattern::Variant {
+        Ok(VariantPattern {
             module,
             enum_name,
             enum_at,
@@ -222,6 +213,56 @@ impl<'a> Parser<'a> {
             variant_at,
             bindings,
         })
+    }
+
+    pub(crate) fn parse_match_arm_head(&mut self) -> Result<MatchPattern, Refusal> {
+        let (first, first_at) = self.expect_name("an enum name or `_`")?;
+        if first == "_"
+            && !matches!(
+                self.peek(),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::Dot),
+                    ..
+                })
+            )
+        {
+            if matches!(
+                self.peek(),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::Pipe),
+                    ..
+                })
+            ) {
+                return Err(Refusal::WildcardInOrPattern { at: first_at });
+            }
+            self.expect_punct(Punctuation::FatArrow, "`=>`")?;
+            return Ok(MatchPattern::Wildcard { at: first_at });
+        }
+        let mut pats = vec![self.parse_variant_pattern(first, first_at)?];
+        while matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::Pipe),
+                ..
+            })
+        ) {
+            self.pos += 1;
+            let (next_first, next_at) = self.expect_name("an enum variant")?;
+            if next_first == "_"
+                && !matches!(
+                    self.peek(),
+                    Some(Token {
+                        kind: Kind::Punctuation(Punctuation::Dot),
+                        ..
+                    })
+                )
+            {
+                return Err(Refusal::WildcardInOrPattern { at: next_at });
+            }
+            pats.push(self.parse_variant_pattern(next_first, next_at)?);
+        }
+        self.expect_punct(Punctuation::FatArrow, "`=>`")?;
+        Ok(MatchPattern::Variants(pats))
     }
 
     fn parse_expr_block(&mut self) -> Result<ExprBlock, Refusal> {
@@ -237,8 +278,18 @@ impl<'a> Parser<'a> {
         ) {
             self.pos += 1;
             let (name, name_at) = self.expect_name("a name after `const`")?;
-            self.expect_punct(Punctuation::Colon, "`:`")?;
-            let ty = self.expect_type_name()?;
+            let ty = if matches!(
+                self.peek(),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::Colon),
+                    ..
+                })
+            ) {
+                self.pos += 1;
+                Some(self.expect_type_name()?)
+            } else {
+                None
+            };
             self.expect_punct(Punctuation::Equals, "`=`")?;
             let value = self.parse_expr()?;
             self.expect_punct(Punctuation::Semicolon, "`;`")?;

@@ -3,7 +3,7 @@ use kava_vocab::{Id, IntegerType, ScalarType};
 
 use crate::affine::infer_binary_type;
 use crate::builtins::infer_builtin_call;
-use crate::env::{ensure_fresh_name, is_print_builtin, ExprBuiltin, ExprEnv, StmtBuiltin};
+use crate::env::{ensure_fresh_name, expr_pos, is_print_builtin, ExprBuiltin, ExprEnv, StmtBuiltin};
 use crate::generics::resolve_generic_call;
 use crate::ir::{MatchBindId, ValueType};
 use crate::match_expr::infer_match_expr_type;
@@ -42,7 +42,14 @@ pub(crate) fn infer_expr_block_type(
                 tables: env.tables,
             };
             ensure_fresh_name(&bind.name, bind.name_at, &child_env, env.allow_lib_public)?;
-            child_env.resolve_type(&bind.ty)?
+            match &bind.ty {
+                Some(ty) => child_env.resolve_type(ty)?,
+                None => infer_value_type(&bind.value, &mut child_env)?.ok_or_else(|| {
+                    Refusal::UntypedLiteral {
+                        at: expr_pos(&bind.value),
+                    }
+                })?,
+            }
         };
         child_binds.insert(bind.name.clone(), (MatchBindId::from_index(next_id), bty));
         next_id += 1;

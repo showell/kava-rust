@@ -37,6 +37,7 @@ pub enum Punctuation {
     CloseBracket,
     Dot,
     DotDotDot,
+    Pipe,
 }
 
 impl Punctuation {
@@ -67,6 +68,7 @@ impl Punctuation {
             Punctuation::CloseBracket => "]",
             Punctuation::Dot => ".",
             Punctuation::DotDotDot => "...",
+            Punctuation::Pipe => "|",
         }
     }
 }
@@ -237,6 +239,7 @@ pub struct Tokens {
 pub enum Refusal {
     UnexpectedCharacter(u8, Position),
     UnexpectedDoubleDot(Position),
+    UnexpectedDoublePipe(Position),
     IntegerTooLarge(Position),
     LeadingZero(Position),
     F64TooLarge(Position),
@@ -274,6 +277,10 @@ impl Refusal {
             ),
             Refusal::UnexpectedDoubleDot(at) => refused_at(
                 "unexpected `..`; use `...` for record update or `.` for field access",
+                at,
+            ),
+            Refusal::UnexpectedDoublePipe(at) => refused_at(
+                "unexpected `||`; use `or` for logical disjunction",
                 at,
             ),
             Refusal::IntegerTooLarge(at) => refused_at(
@@ -527,6 +534,12 @@ pub fn run(source: &[u8]) -> Result<Tokens, Refusal> {
             }
             (b']', _) => {
                 tokens.push(Token { kind: Kind::Punctuation(Punctuation::CloseBracket), at });
+                i += 1;
+                column += 1;
+            }
+            (b'|', Some(b'|')) => return Err(Refusal::UnexpectedDoublePipe(at)),
+            (b'|', _) => {
+                tokens.push(Token { kind: Kind::Punctuation(Punctuation::Pipe), at });
                 i += 1;
                 column += 1;
             }

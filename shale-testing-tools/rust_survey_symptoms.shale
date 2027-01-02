@@ -28,7 +28,7 @@
 --   `write!`/`writeln!` or `try_from`.
 -- - `param_bloat`: function/method with >= 7 non-self parameters or `#[allow(clippy::too_many_arguments)]`.
 --
--- budget: steps=200000000 arena_bytes=536870912 output_bytes=2000000
+-- budget: steps=200000000 arena_bytes=1073741824 output_bytes=2000000
 
 const SELF_TEST = arg("self_test", "") == "1"
 const INCLUDE_TESTS = arg("tests", "0") == "1"

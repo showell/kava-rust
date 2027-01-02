@@ -139,6 +139,7 @@ pub enum Refusal {
     MatchMissingVariant { enum_name: String, variant: String, at: Position },
     MatchWildcardNotLast { at: Position },
     MatchRedundantWildcard { enum_name: String, at: Position },
+    OrPatternBinding { name: String, at: Position },
     ArrayWhereScalar { name: String, at: Position },
     EnumAsValue { name: String, at: Position },
     RecordAsValue { name: String, at: Position },
@@ -607,6 +608,10 @@ impl Refusal {
             ),
             Refusal::MatchRedundantWildcard { enum_name, at } => format!(
                 "kava: refused: wildcard `match` arm `_` is redundant because all variants of `{enum_name}` are already handled (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::OrPatternBinding { name, at } => format!(
+                "kava: refused: match OR-pattern `|` cannot bind payload variable `{name}`; use `_` or split into separate arms (line {}, column {})\n",
                 at.line, at.column
             ),
             Refusal::ArrayWhereScalar { name, at } => format!(

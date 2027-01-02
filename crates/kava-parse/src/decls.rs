@@ -1,8 +1,8 @@
 use kava_lex::{Kind, Position, Punctuation, Token};
 
 use crate::ast::{
-    EnumDef, EnumVariantDef, ImportDecl, ImportItem, ImportKind, MethodDef, MethodsDef, Param,
-    RecordDef, RecordFieldDef, Refusal, SpaceAxes, SpaceDef, SpaceRef,
+    EnumDef, EnumVariantDef, Expr, ImportDecl, ImportItem, ImportKind, MethodDef, MethodsDef,
+    Param, RecordDef, RecordFieldDef, Refusal, SpaceAxes, SpaceDef, SpaceRef, Stmt, TypeSpec,
 };
 use crate::parser::{Parser, StmtCtx};
 
@@ -578,6 +578,95 @@ impl<'a> Parser<'a> {
             kind,
             at,
         })
+    }
+
+    pub(crate) fn parse_array_lit(&mut self) -> Result<Vec<Expr>, Refusal> {
+        self.expect_punct(Punctuation::OpenBracket, "`[`")?;
+        let mut elements = Vec::new();
+        while !matches!(
+            self.peek(),
+            Some(Token {
+                kind: Kind::Punctuation(Punctuation::CloseBracket),
+                ..
+            })
+        ) {
+            elements.push(self.parse_expr()?);
+            if matches!(
+                self.peek(),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::Comma),
+                    ..
+                })
+            ) {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+        self.expect_punct(Punctuation::CloseBracket, "`]`")?;
+        Ok(elements)
+    }
+
+    pub(crate) fn parse_const_stmt(&mut self, ctx: StmtCtx) -> Result<Stmt, Refusal> {
+        self.pos += 1;
+        let (name, name_at) = self.expect_name("a name after `const`")?;
+        if ctx != StmtCtx::TopLevel
+            && matches!(
+                self.peek(),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::Equals),
+                    ..
+                })
+            )
+        {
+            self.pos += 1;
+            if matches!(
+                self.peek(),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::OpenBracket),
+                    ..
+                })
+            ) {
+                return Err(Refusal::UntypedArrayConst { at: name_at });
+            }
+            let value = self.parse_expr()?;
+            self.expect_punct(Punctuation::Semicolon, "`;`")?;
+            return Ok(Stmt::Const {
+                name,
+                name_at,
+                ty: None,
+                value,
+            });
+        }
+        self.expect_punct(Punctuation::Colon, "`:`")?;
+        match self.expect_type_spec()? {
+            TypeSpec::Single(ty) => {
+                self.expect_punct(Punctuation::Equals, "`=`")?;
+                let value = self.parse_expr()?;
+                self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                Ok(Stmt::Const {
+                    name,
+                    name_at,
+                    ty: Some(ty),
+                    value,
+                })
+            }
+            TypeSpec::Array {
+                elem: elem_ty,
+                readonly,
+            } => {
+                self.expect_punct(Punctuation::Equals, "`=`")?;
+                let elements = self.parse_array_lit()?;
+                self.expect_punct(Punctuation::Semicolon, "`;`")?;
+                Ok(Stmt::ConstArray {
+                    name,
+                    name_at,
+                    elem_ty,
+                    readonly,
+                    elements,
+                })
+            }
+        }
     }
 }
 

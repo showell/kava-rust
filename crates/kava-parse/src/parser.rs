@@ -205,33 +205,6 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_array_lit(&mut self) -> Result<Vec<Expr>, Refusal> {
-        self.expect_punct(Punctuation::OpenBracket, "`[`")?;
-        let mut elements = Vec::new();
-        while !matches!(
-            self.peek(),
-            Some(Token {
-                kind: Kind::Punctuation(Punctuation::CloseBracket),
-                ..
-            })
-        ) {
-            elements.push(self.parse_expr()?);
-            if matches!(
-                self.peek(),
-                Some(Token {
-                    kind: Kind::Punctuation(Punctuation::Comma),
-                    ..
-                })
-            ) {
-                self.pos += 1;
-            } else {
-                break;
-            }
-        }
-        self.expect_punct(Punctuation::CloseBracket, "`]`")?;
-        Ok(elements)
-    }
-
     pub(crate) fn expect_return_type(&mut self) -> Result<ReturnType, Refusal> {
         if matches!(self.peek(), Some(Token { kind: Kind::Void, .. })) {
             self.pos += 1;
@@ -434,40 +407,6 @@ impl<'a> Parser<'a> {
             body,
             end_at,
         })
-    }
-
-    fn parse_const_stmt(&mut self) -> Result<Stmt, Refusal> {
-        self.pos += 1;
-        let (name, name_at) = self.expect_name("a name after `const`")?;
-        self.expect_punct(Punctuation::Colon, "`:`")?;
-        match self.expect_type_spec()? {
-            TypeSpec::Single(ty) => {
-                self.expect_punct(Punctuation::Equals, "`=`")?;
-                let value = self.parse_expr()?;
-                self.expect_punct(Punctuation::Semicolon, "`;`")?;
-                Ok(Stmt::Const {
-                    name,
-                    name_at,
-                    ty,
-                    value,
-                })
-            }
-            TypeSpec::Array {
-                elem: elem_ty,
-                readonly,
-            } => {
-                self.expect_punct(Punctuation::Equals, "`=`")?;
-                let elements = self.parse_array_lit()?;
-                self.expect_punct(Punctuation::Semicolon, "`;`")?;
-                Ok(Stmt::ConstArray {
-                    name,
-                    name_at,
-                    elem_ty,
-                    readonly,
-                    elements,
-                })
-            }
-        }
     }
 
     fn parse_let_stmt(&mut self, ctx: StmtCtx, at: Position) -> Result<Stmt, Refusal> {
@@ -896,7 +835,7 @@ impl<'a> Parser<'a> {
 
     fn parse_stmt(&mut self, ctx: StmtCtx) -> Result<Stmt, Refusal> {
         match self.peek() {
-            Some(tok) if tok.kind == Kind::Const => self.parse_const_stmt(),
+            Some(tok) if tok.kind == Kind::Const => self.parse_const_stmt(ctx),
             Some(tok) if tok.kind == Kind::Let => self.parse_let_stmt(ctx, tok.at),
             Some(tok) if tok.kind == Kind::Expect => self.parse_expect_stmt(tok.at),
             Some(tok) if tok.kind == Kind::Ensure => self.parse_ensure_stmt(tok.at),

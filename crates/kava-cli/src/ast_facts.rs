@@ -314,20 +314,16 @@ impl Collector {
 
     fn visit_match_pattern<'a>(&mut self, pattern: &kava_parse::MatchPattern, outer: &Scope<'a>) -> Scope<'a> {
         let mut inner = outer.clone();
-        if let kava_parse::MatchPattern::Variant {
-            module,
-            enum_name,
-            bindings,
-            ..
-        } = pattern
-        {
-            match module {
-                Some((m, _)) => self.note_qualified(m, enum_name),
-                None => self.note_type_bare(enum_name, outer),
-            }
-            for (b, _) in bindings {
-                if b != "_" {
-                    inner.locals.insert(b.clone());
+        if let kava_parse::MatchPattern::Variants(pats) = pattern {
+            for pat in pats {
+                match &pat.module {
+                    Some((m, _)) => self.note_qualified(m, &pat.enum_name),
+                    None => self.note_type_bare(&pat.enum_name, outer),
+                }
+                for (b, _) in &pat.bindings {
+                    if b != "_" {
+                        inner.locals.insert(b.clone());
+                    }
                 }
             }
         }
@@ -337,7 +333,9 @@ impl Collector {
     fn visit_expr_block(&mut self, block: &kava_parse::ExprBlock, scope: &Scope<'_>) {
         let mut child = scope.clone();
         for b in &block.binds {
-            self.visit_type_name(&b.ty, &child);
+            if let Some(t) = &b.ty {
+                self.visit_type_name(t, &child);
+            }
             self.visit_expr(&b.value, &child);
             child.locals.insert(b.name.clone());
         }
@@ -362,7 +360,16 @@ impl Collector {
 
     fn visit_stmt(&mut self, stmt: &Stmt, scope: &mut Scope<'_>, is_local_scope: bool) {
         match stmt {
-            Stmt::Const { name, ty, value, .. } | Stmt::Let { name, ty, value, .. } => {
+            Stmt::Const { name, ty, value, .. } => {
+                if let Some(t) = ty {
+                    self.visit_type_name(t, scope);
+                }
+                self.visit_expr(value, scope);
+                if is_local_scope {
+                    scope.locals.insert(name.clone());
+                }
+            }
+            Stmt::Let { name, ty, value, .. } => {
                 self.visit_type_name(ty, scope);
                 self.visit_expr(value, scope);
                 if is_local_scope {

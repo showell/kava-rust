@@ -1,0 +1,6 @@
+function f(): i64 {
+  const x = 42;
+  return x;
+}
+
+print_line(f());

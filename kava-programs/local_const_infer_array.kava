@@ -1,0 +1,6 @@
+function f(): void {
+  const xs = [1.0, 2.0];
+  print_line(xs[0]);
+}
+
+f();

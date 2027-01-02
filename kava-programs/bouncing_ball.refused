@@ -1,1 +1,1 @@
-kava: refused: the character `|` is not in kava (line 19, column 23)
+kava: refused: unexpected `||`; use `or` for logical disjunction (line 19, column 23)

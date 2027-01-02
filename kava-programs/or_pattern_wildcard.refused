@@ -1,0 +1,1 @@
+kava: refused: wildcard `_` cannot be combined with `|` in a match arm (line 8, column 11)

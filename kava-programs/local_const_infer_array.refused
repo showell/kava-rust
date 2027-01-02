@@ -1,0 +1,1 @@
+kava: refused: array declarations must specify an explicit element type like `const xs: f64[] = [...]` (line 2, column 9)

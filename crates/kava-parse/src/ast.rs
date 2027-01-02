@@ -112,7 +112,7 @@ pub enum ReturnType {
 pub struct ExprConstBind {
     pub name: String,
     pub name_at: Position,
-    pub ty: TypeName,
+    pub ty: Option<TypeName>,
     pub value: Expr,
 }
 
@@ -229,15 +229,18 @@ pub enum Expr {
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
+pub struct VariantPattern {
+    pub module: Option<(String, Position)>,
+    pub enum_name: String,
+    pub enum_at: Position,
+    pub variant: String,
+    pub variant_at: Position,
+    pub bindings: Vec<(String, Position)>,
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
 pub enum MatchPattern {
-    Variant {
-        module: Option<(String, Position)>,
-        enum_name: String,
-        enum_at: Position,
-        variant: String,
-        variant_at: Position,
-        bindings: Vec<(String, Position)>,
-    },
+    Variants(Vec<VariantPattern>),
     Wildcard {
         at: Position,
     },
@@ -340,7 +343,7 @@ pub enum Stmt {
     Const {
         name: String,
         name_at: Position,
-        ty: TypeName,
+        ty: Option<TypeName>,
         value: Expr,
     },
     ConstArray {
@@ -473,6 +476,8 @@ pub enum Refusal {
     EmptySpaceParams { at: Position },
     ExportNotFunction { at: Position },
     ReadonlyNonArray { at: Position },
+    WildcardInOrPattern { at: Position },
+    UntypedArrayConst { at: Position },
 }
 
 impl Refusal {
@@ -556,6 +561,14 @@ impl Refusal {
             ),
             Refusal::ReadonlyNonArray { at } => format!(
                 "kava: refused: `readonly` is only allowed on array types like `readonly f64[]` (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::WildcardInOrPattern { at } => format!(
+                "kava: refused: wildcard `_` cannot be combined with `|` in a match arm (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::UntypedArrayConst { at } => format!(
+                "kava: refused: array declarations must specify an explicit element type like `const xs: f64[] = [...]` (line {}, column {})\n",
                 at.line, at.column
             ),
         }

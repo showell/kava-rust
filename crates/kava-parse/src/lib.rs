@@ -9,7 +9,7 @@ pub use ast::{
     AffineKind, EnumDef, EnumVariantDef, Expr, ExprBlock, ExprConstBind, FuncDef, ImportDecl,
     ImportItem, ImportKind, MatchArm, MatchExprArm, MatchPattern, MethodDef, MethodsDef, Param,
     Program, RecordDef, RecordFieldDef, Refusal, ReturnType, SpaceAxes, SpaceDef, SpaceRef, Stmt,
-    TopItem, TypeName, TypeSpec,
+    TopItem, TypeName, TypeSpec, VariantPattern,
 };
 use kava_lex::Tokens;
 
@@ -175,8 +175,10 @@ match (f) {
                 if arms.len() == 2
                     && matches!(
                         &arms[0].pattern,
-                        MatchPattern::Variant { module: Some((m, _)), enum_name, .. }
-                            if m == "cam" && enum_name == "FeetSpec"
+                        MatchPattern::Variants(pats)
+                            if pats.len() == 1
+                                && matches!(&pats[0].module, Some((m, _)) if m == "cam")
+                                && pats[0].enum_name == "FeetSpec"
                     )
         ));
 

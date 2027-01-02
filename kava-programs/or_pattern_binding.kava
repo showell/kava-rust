@@ -1,0 +1,12 @@
+enum E {
+  A(i64),
+  B(i64),
+}
+
+function f(e: E): i64 {
+  return match (e) {
+    E.A(x) | E.B(x) => x,
+  };
+}
+
+print_line(f(E.A(1)));
