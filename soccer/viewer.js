@@ -17,6 +17,8 @@ const simReset = document.getElementById("sim-reset");
 const simFrame = document.getElementById("sim-frame");
 const orbitReset = document.getElementById("orbit-reset");
 const camButtons = Array.from(document.querySelectorAll(".cam-btn"));
+const toggleSource = document.getElementById("toggle-source");
+const sourceDrawer = document.getElementById("source-drawer");
 const stageMetrics = document.getElementById("stage-metrics");
 const errorBox = document.getElementById("error-box");
 const sourceSelect = document.getElementById("source-select");
@@ -223,6 +225,14 @@ for (const btn of camButtons) {
     }
   });
 }
+
+toggleSource.addEventListener("click", () => {
+  toggleSource.blur();
+  const show = sourceDrawer.hidden;
+  sourceDrawer.hidden = !show;
+  toggleSource.textContent = show ? "Hide Source" : "Kava Source";
+  if (show) sourceDrawer.scrollIntoView({ behavior: "smooth", block: "nearest" });
+});
 
 window.addEventListener("keydown", (e) => {
   if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;

@@ -74,7 +74,7 @@ function _frame_group(
     }
     const m = track[base + i];
     const foot_pt = ground_pt3(m.pos, 0.0);
-    const head_pt = ground_pt3(m.pos, 2.05);
+    const head_pt = ground_pt3(m.pos, 2.45);
 
     const vf = foot_pt - eye;
     const vh = head_pt - eye;
@@ -132,7 +132,7 @@ function _target_high_corner(track: readonly Mover[], step: i64, eye: Point3<Pit
 function _target_star_iso(track: readonly Mover[], step: i64, eye: Point3<Pitch>): _FrameTarget {
   const base = step * CAST_SIZE;
   const sc = track[base + slot(Who.Scorer)];
-  const focus = ground_pt3(sc.pos, 1.15);
+  const focus = ground_pt3(sc.pos, 1.35);
   const v = focus - eye;
   const horiz = max(0.5, hypot(v.x, v.z));
   const yaw = atan2(v.x, v.z);

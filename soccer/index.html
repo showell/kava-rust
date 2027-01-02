@@ -6,76 +6,69 @@
 <title>kava-rust: Soccer Scene 1 — Pre-Kick Box Jostle</title>
 <style>
   body { font-family: system-ui, sans-serif; margin: 0; background: #f8f6f1; color: #1e242c; }
-  .page { max-width: 1440px; margin: 0 auto; padding: 10px 16px 14px; box-sizing: border-box; }
-  .header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 6px; }
-  h1 { font-size: 1.2rem; margin: 0; }
-  .sub { color: #475569; font-size: 0.85rem; margin: 0; }
+  .page { max-width: 1480px; margin: 0 auto; padding: 8px 14px 12px; box-sizing: border-box; }
+  .header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 0 0 6px; }
+  h1 { font-size: 1.08rem; margin: 0; }
+  .sub { color: #475569; font-size: 0.82rem; margin: 0; }
   .sub a { color: #1d4ed8; text-decoration: none; }
   .sub a:hover { text-decoration: underline; }
-  .cols { display: flex; gap: 16px; flex-wrap: wrap; align-items: stretch; }
-  .stage-col { flex: 1 1 640px; min-width: 0; display: flex; flex-direction: column; }
-  .source-col { flex: 1 1 440px; min-width: 0; display: flex; flex-direction: column; }
-  .sim-bar { display: flex; gap: 6px; align-items: center; margin: 0 0 6px; font-size: 0.84rem; color: #475569; flex-wrap: wrap; }
-  .cam-bar { display: flex; gap: 6px; align-items: center; margin: 0 0 6px; font-size: 0.82rem; color: #475569; flex-wrap: wrap; }
+  .controls { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 0 0 6px; font-size: 0.82rem; color: #475569; }
+  .sim-bar, .cam-bar { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
   .cam-btn { background: #fff; border: 1px solid #cbd5e1; border-radius: 4px; cursor: pointer; }
   .cam-btn.active { background: #1e293b; color: #fff; border-color: #1e293b; }
-  button, select { font-size: 0.86rem; padding: 4px 10px; }
-  .sim-bar input[type=range] { flex: 1 1 140px; max-width: 220px; }
-  #sim-frame { font-family: ui-monospace, monospace; color: #0f172a; }
-  .stage-wrap { position: relative; width: 100%; max-width: 720px; aspect-ratio: 16 / 9; }
+  button, select { font-size: 0.83rem; padding: 3px 9px; }
+  .sim-bar input[type=range] { width: 170px; }
+  #sim-frame { font-family: ui-monospace, monospace; color: #0f172a; min-width: 148px; }
+  .stage-wrap { position: relative; width: min(100%, calc((100dvh - 122px) * 16 / 9)); max-width: 1380px; margin: 0 auto; aspect-ratio: 16 / 9; }
   canvas#canvas { width: 100%; height: 100%; border: 1px solid #cbd5e1; border-radius: 5px; background: #a4caec; cursor: grab; touch-action: none; display: block; box-sizing: border-box; }
   canvas#canvas:active { cursor: grabbing; }
-  .metrics { font-family: ui-monospace, monospace; font-size: 0.78rem; color: #475569; margin: 6px 0 0; }
+  .metrics { font-family: ui-monospace, monospace; font-size: 0.76rem; color: #475569; margin: 5px 0 0; text-align: center; }
+  .source-drawer { margin: 12px auto 0; max-width: 1380px; }
+  .source-drawer[hidden] { display: none; }
   .source-bar { display: flex; gap: 8px; align-items: center; margin: 0 0 6px; flex-wrap: wrap; }
   .source-bar span { font-size: 0.8rem; color: #475569; }
-  pre#source-view { font-family: ui-monospace, monospace; font-size: 0.82rem; line-height: 1.42; margin: 0; padding: 0.65rem; border: 1px solid #cbd5e1; border-radius: 5px; background: #fff; overflow: auto; white-space: pre; flex: 1 1 420px; min-height: 360px; box-sizing: border-box; }
+  pre#source-view { font-family: ui-monospace, monospace; font-size: 0.82rem; line-height: 1.42; margin: 0; padding: 0.65rem; border: 1px solid #cbd5e1; border-radius: 5px; background: #fff; overflow: auto; white-space: pre; height: 420px; box-sizing: border-box; }
   .error-box { font-family: ui-monospace, monospace; font-size: 0.84rem; color: #991b1b; background: #fef2f2; border: 1px solid #fecaca; border-radius: 4px; padding: 8px 10px; margin: 6px 0 0; white-space: pre-wrap; }
   .error-box[hidden] { display: none; }
-  @media (min-width: 1040px) {
-    .page { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
-    .cols { flex: 1 1 0; flex-wrap: nowrap; min-height: 0; }
-    pre#source-view { flex: 1 1 0; height: 0; min-height: 0; }
-  }
 </style>
 </head>
 <body>
 <div class="page">
   <div class="header">
-    <h1>Soccer Scene 1 &mdash; Pre-Kick Box Jostle (KVA vs CPP, compiled Wasm + WebGL2)</h1>
-    <p class="sub">Emergent 60 Hz sim (30 fps playback) &middot; Space = Play/Pause, Left/Right = Step, Drag = Orbit &middot; <a href="../xmas-movie/">Xmas Movie</a> &middot; <a href="../playground/">Playground</a></p>
+    <h1>Soccer Scene 1 &mdash; Pre-Kick Box Jostle (17 Players, Kava Wasm + WebGL2)</h1>
+    <p class="sub">Space = Play/Pause, Left/Right = Step, Drag = Orbit &middot; <a href="../xmas-movie/">Xmas Movie</a> &middot; <a href="../playground/">Playground</a></p>
   </div>
-  <div class="cols">
-    <div class="stage-col">
-      <div class="sim-bar">
-        <button id="sim-play" type="button" title="Play or pause (Space)">Pause</button>
-        <button id="sim-prev" type="button" title="Previous frame (Left Arrow)">&lt;</button>
-        <button id="sim-next" type="button" title="Next frame (Right Arrow)">&gt;</button>
-        <input id="sim-scrub" type="range" min="0" max="0" value="0" aria-label="Frame scrubber">
-        <button id="sim-reset" type="button" title="Reset to frame 1 (paused)">Reset</button>
-        <strong id="sim-frame">Frame 1</strong>
-        <button id="orbit-reset" type="button" title="Snap back to active broadcast camera">Reset View</button>
-      </div>
-      <div class="cam-bar" role="group" aria-label="Broadcast cameras">
-        <span>Camera:</span>
-        <button class="cam-btn active" data-cam="0" type="button" title="High opposite the corner taker so the kick approaches goal and audience; zooms out before the kick">High Corner</button>
-        <button class="cam-btn" data-cam="1" type="button" title="High midfield-side wide broadcast view looking toward the goal">Main TV</button>
-        <button class="cam-btn" data-cam="2" type="button" title="Upper-deck behind-the-goal tactical view">Behind Goal</button>
-        <button class="cam-btn" data-cam="3" type="button" title="Tighter replay camera tracking Scorer #9">Star Iso (#9)</button>
-      </div>
-      <div class="stage-wrap">
-        <canvas id="canvas" width="720" height="405"></canvas>
-      </div>
-      <p class="metrics" id="stage-metrics">loading soccer_scene1.wasm&hellip;</p>
-      <div class="error-box" id="error-box" hidden></div>
+  <div class="controls">
+    <div class="sim-bar">
+      <button id="sim-play" type="button" title="Play or pause (Space)">Pause</button>
+      <button id="sim-prev" type="button" title="Previous frame (Left Arrow)">&lt;</button>
+      <button id="sim-next" type="button" title="Next frame (Right Arrow)">&gt;</button>
+      <input id="sim-scrub" type="range" min="0" max="0" value="0" aria-label="Frame scrubber">
+      <button id="sim-reset" type="button" title="Reset to frame 1 (paused)">Reset</button>
+      <strong id="sim-frame">Frame 1</strong>
+      <button id="orbit-reset" type="button" title="Snap back to active broadcast camera">Reset View</button>
     </div>
-    <div class="source-col">
-      <div class="source-bar">
-        <strong>Kava Source</strong>
-        <select id="source-select" aria-label="Select Kava module"></select>
-        <span id="source-info"></span>
-      </div>
-      <pre id="source-view"></pre>
+    <div class="cam-bar" role="group" aria-label="Broadcast cameras">
+      <span>Camera:</span>
+      <button class="cam-btn active" data-cam="0" type="button" title="High opposite the corner taker so the kick approaches goal and audience; zooms out before the kick">High Corner</button>
+      <button class="cam-btn" data-cam="1" type="button" title="High midfield-side wide broadcast view looking toward the goal">Main TV</button>
+      <button class="cam-btn" data-cam="2" type="button" title="Upper-deck behind-the-goal tactical view">Behind Goal</button>
+      <button class="cam-btn" data-cam="3" type="button" title="Tighter replay camera tracking Scorer #9">Star Iso (#9)</button>
+      <button id="toggle-source" type="button" title="Show or hide Kava source modules">Kava Source</button>
     </div>
+  </div>
+  <div class="stage-wrap">
+    <canvas id="canvas" width="1280" height="720"></canvas>
+  </div>
+  <p class="metrics" id="stage-metrics">loading soccer_scene1.wasm&hellip;</p>
+  <div class="error-box" id="error-box" hidden></div>
+  <div class="source-drawer" id="source-drawer" hidden>
+    <div class="source-bar">
+      <strong>Kava Source</strong>
+      <select id="source-select" aria-label="Select Kava module"></select>
+      <span id="source-info"></span>
+    </div>
+    <pre id="source-view"></pre>
   </div>
 </div>
 <script type="module" src="viewer.js"></script>

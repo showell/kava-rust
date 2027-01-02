@@ -18,8 +18,8 @@ import soccer_tactics {
   blocks_corner_sightline, unguarded_attacker_slot
 };
 
-const _BODY_MIN_GAP: f64 = 0.42;
-const _NON_PAIR_MIN_GAP: f64 = 2.00;
+const _BODY_MIN_GAP: f64 = 0.50;
+const _NON_PAIR_MIN_GAP: f64 = 2.05;
 const _WALK_SPEED: f64 = 1.48;
 const _LURE_SPEED: f64 = 1.85;
 const _POISE_SPEED: f64 = 2.10;
@@ -41,11 +41,10 @@ function seen(track: readonly Mover[], step: i64, seer: Who, who: Who, dt: f64):
   return track[then * CAST_SIZE + slot(who)];
 }
 
-// Tight contact marking cushion: right up on the attacker's hip/back (~0.48 m near goal,
-// ~0.76 m deeper) so players genuinely battle body-to-body within true hand-push reach!
+// Tight contact marking cushion scaled for 1.22x players (~0.54 m near goal, ~0.84 m deeper).
 function _marking_cushion(man_pos: Point2<Ground>): f64 {
   const d_goal = (man_pos - GOAL_MIDDLE).length;
-  return clamp(0.48 + (d_goal - 6.0) * 0.028, 0.48, 0.76);
+  return clamp(0.54 + (d_goal - 6.0) * 0.030, 0.54, 0.84);
 }
 
 function _goal_side_point(man_pos: Point2<Ground>): Point2<Ground> {
@@ -519,65 +518,66 @@ function step_jostle(plans: PlayerPlan[], track: Mover[], step: i64, dt: f64): i
         if (
           not shoved_this_step
           and pick_nudge_ready
-          and dist < 0.80
+          and dist < 0.88
           and mi.shove_cd <= 0.0
           and abs(mi.shove) <= 0.05
           and abs(mj.shove) <= 0.05
         ) {
           shoved_this_step = true;
-          // Picker slams cleanly into the moving defender's shoulder/chest -> big stagger!
+          // 3-phase push-off starts at close contact; Phase 2 in `soccer_body` drives the
+          // continuous acceleration as both arms extend cleanly into the defender's chest!
           track[next_base + i] = Mover {
             ...mi,
             shove: 1.00,
             shove_yaw: i_to_j,
-            shove_cd: 2.00,
-            vel: mi.vel - dir * (1.20 * i_edge),
+            shove_cd: 2.05,
+            vel: mi.vel - dir * (0.45 * i_edge),
           };
           track[next_base + j] = Mover {
             ...mj,
             shove: -1.00,
             shove_yaw: j_to_i,
-            vel: dir * (3.85 * i_edge),
+            vel: dir * (1.25 * i_edge),
           };
-          plans[j] = PlayerPlan { ...pj, hesitate: max(pj.hesitate, 0.65) };
+          plans[j] = PlayerPlan { ...pj, hesitate: max(pj.hesitate, 0.68) };
         } else if (
           not shoved_this_step
           and wi != Who.Taker
           and wj != Who.Keeper
           and attacker_wants_sep
-          and dist < 0.78
+          and dist < 0.88
           and mi.shove_cd <= 0.0
           and abs(mi.shove) <= 0.05
           and abs(mj.shove) <= 0.05
           and (i_power >= j_power * 0.88 or mj.shove_cd > 0.0)
         ) {
           shoved_this_step = true;
-          // Attacker pushes HARD off the defender's chest: nearly knocks defender over (`3.6 m/s`
-          // backward stumble) AND launches himself off in the opposite direction (`-dir * 3.1 m/s`)!
+          // Attacker plants hands on defender's chest, then extends to launch away while
+          // driving defender backward onto his heels!
           track[next_base + i] = Mover {
             ...mi,
             shove: 1.00,
             shove_yaw: i_to_j,
             shove_cd: 2.25,
-            vel: mi.vel - dir * (3.10 * i_edge),
+            vel: mi.vel - dir * (1.15 * i_edge),
           };
           track[next_base + j] = Mover {
             ...mj,
             shove: -1.00,
             shove_yaw: j_to_i,
-            vel: dir * (3.65 * i_edge),
+            vel: dir * (1.20 * i_edge),
           };
-          plans[j] = PlayerPlan { ...pj, hesitate: max(pj.hesitate, 0.62) };
+          plans[j] = PlayerPlan { ...pj, hesitate: max(pj.hesitate, 0.65) };
         } else if (is_zonal_or_keeper(wj) and blocks_corner_sightline(mj.pos, mi.pos)) {
-          // PLAYBOOK §3: Zonal sweeper or Keeper shoves an attacker blocking his sightline!
-          if (not shoved_this_step and dist < 0.82 and mj.shove_cd <= 0.0 and abs(mj.shove) <= 0.05 and abs(mi.shove) <= 0.05) {
+          // PLAYBOOK §3: Zonal sweeper or Keeper pushes an attacker blocking his sightline!
+          if (not shoved_this_step and dist < 0.90 and mj.shove_cd <= 0.0 and abs(mj.shove) <= 0.05 and abs(mi.shove) <= 0.05) {
             shoved_this_step = true;
             track[next_base + j] = Mover { ...mj, shove: 1.00, shove_yaw: j_to_i, shove_cd: 2.05 };
             track[next_base + i] = Mover {
               ...mi,
               shove: -1.00,
               shove_yaw: i_to_j,
-              vel: -dir * (3.60 * j_edge),
+              vel: -dir * (1.25 * j_edge),
             };
           } else {
             track[next_base + j] = Mover {
@@ -587,21 +587,21 @@ function step_jostle(plans: PlayerPlan[], track: Mover[], step: i64, dt: f64): i
             };
           }
         } else if (pi.mode == MoveMode.Picker and side_of(wj) == Side.Cpp and wj != Who.Keeper) {
-          // Defender blasts through a live pick by shoving off the Picker's chest!
-          if (not shoved_this_step and dist < 0.78 and mj.shove_cd <= 0.0 and abs(mj.shove) <= 0.05 and abs(mi.shove) <= 0.05) {
+          // Defender pushes off a live Picker's chest/shoulder!
+          if (not shoved_this_step and dist < 0.88 and mj.shove_cd <= 0.0 and abs(mj.shove) <= 0.05 and abs(mi.shove) <= 0.05) {
             shoved_this_step = true;
             track[next_base + j] = Mover {
               ...mj,
               shove: 1.00,
               shove_yaw: j_to_i,
               shove_cd: 2.05,
-              vel: mj.vel + dir * (2.40 * j_edge),
+              vel: mj.vel + dir * (0.85 * j_edge),
             };
             track[next_base + i] = Mover {
               ...mi,
-              shove: -0.95,
+              shove: -0.98,
               shove_yaw: i_to_j,
-              vel: -dir * (3.20 * j_edge),
+              vel: -dir * (1.15 * j_edge),
             };
           } else {
             track[next_base + j] = Mover {
@@ -611,23 +611,22 @@ function step_jostle(plans: PlayerPlan[], track: Mover[], step: i64, dt: f64): i
             };
           }
         } else if (is_man_marker(wj) and pj.marks == wi) {
-          if (not shoved_this_step and dist < 0.78 and mj.shove_cd <= 0.0 and abs(mj.shove) <= 0.05 and abs(mi.shove) <= 0.05) {
+          if (not shoved_this_step and dist < 0.88 and mj.shove_cd <= 0.0 and abs(mj.shove) <= 0.05 and abs(mi.shove) <= 0.05) {
             shoved_this_step = true;
             track[next_base + j] = Mover {
               ...mj,
-              shove: 0.96,
+              shove: 0.98,
               shove_yaw: j_to_i,
               shove_cd: 2.25,
-              vel: mj.vel + dir * (1.80 * j_edge),
+              vel: mj.vel + dir * (0.65 * j_edge),
             };
             track[next_base + i] = Mover {
               ...mi,
-              shove: -0.95,
+              shove: -0.98,
               shove_yaw: i_to_j,
-              vel: -dir * (3.30 * j_edge),
+              vel: -dir * (1.15 * j_edge),
             };
-          } else if (dist < 0.95) {
-            // Tight hand-on-chest / hip feel right at contact distance
+          } else if (dist < 1.02) {
             track[next_base + j] = Mover {
               ...mj,
               mark_arm: approach(mj.mark_arm, 0.88, 6.0 * dt),

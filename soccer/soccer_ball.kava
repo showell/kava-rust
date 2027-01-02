@@ -5,7 +5,7 @@
 import soccer_stage { Pitch, Frame3, unit3 };
 import soccer_mesh { rgb, emit_sphere, emit_cap };
 
-const BALL_RADIUS: f64 = 0.115;
+const BALL_RADIUS: f64 = 0.140;
 const _GRAVITY: f64 = 9.81;
 const _DRAG: f64 = 0.012;
 const _MAGNUS: f64 = 0.85;

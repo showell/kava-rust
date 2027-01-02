@@ -46,7 +46,7 @@ const TORSO_RATE: f64 = 11.5;
 const FEET_RATE: f64 = 11.5;
 const DEFENDER_YAW_MAX: f64 = (108.0 * PI) / 180.0;
 
-const SHOVE_DECAY: f64 = 1.35;
+const SHOVE_DECAY: f64 = 1.32;
 const MARK_ARM_RATE: f64 = 4.5;
 const POINT_ARM_RATE: f64 = 3.2;
 
@@ -148,11 +148,20 @@ methods Mover {
       SIDEWAYS_DRIVE
     };
     const across = approach(across0, across_want, across_rate * dt);
-    // While knocked off-balance (`self.shove < -0.15`), momentum carries the stumble naturally
-    // before the player regains traction and brakes back into his stance.
+    // Distributed contact-then-extend push-off physics (NOT an instant 1-frame punch!):
+    // - Phase 1 (`|shove| > 0.78`): hands plant onto opponent's chest/shoulder at close contact.
+    // - Phase 2 (`|shove| in [0.42, 0.78]`): arms smoothly extend, applying continuous opposing
+    //   force so the victim is driven smoothly backward as the hands extend while the pusher
+    //   springs cleanly away for escape momentum!
+    const shove_dir = fwd2(self.shove_yaw);
     const vel = if (self.shove < -0.15) {
-      const stumble_drag = max(0.0, 1.0 - 2.6 * dt);
-      self.vel * stumble_drag
+      const stumble_drag = max(0.0, 1.0 - 2.4 * dt);
+      const push_acc = if (self.shove > -0.82 and self.shove < -0.40) { 12.5 * dt } else { 0.0 };
+      self.vel * stumble_drag - shove_dir * push_acc
+    } else if (self.shove > 0.40 and self.shove < 0.80) {
+      // Pusher springs off in the opposite direction (`-shove_dir`) while arms extend!
+      const base_v = fwd * along + rgt * across;
+      base_v - shove_dir * (5.2 * dt)
     } else {
       fwd * along + rgt * across
     };
