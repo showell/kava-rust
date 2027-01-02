@@ -9,7 +9,7 @@ import soccer_stage { Pitch, fwd2 };
 import soccer_mesh as gl;
 import soccer_types { Side, Who, PlayerPlan, CameraState };
 import soccer_body { Mover };
-import soccer_cast { CAST_SIZE, CAST, BALL_ARC, slot, side_of, build_of };
+import soccer_cast { CAST_SIZE, CAST, BALL_ARC, slot, side_of, build_of, is_man_marker };
 import soccer_ball { Ball, BALL_RADIUS, emit_soccer_ball };
 import soccer_tactics { init_plans };
 import soccer_jostle { start_track, step_jostle };
@@ -249,10 +249,15 @@ export function verify_contracts(): i64 {
   ensure _STATE[0] >= min_picks else "Scene 1 check: expected >= 2 completed pick exchanges";
   const min_shoves: i64 = 3;
   ensure total_shoves >= min_shoves else "Scene 1 check: expected >= 3 shoves during jostle";
-  const mk_a = _PLANS[slot(Who.Marker)].marks;
-  const mk_b = _PLANS[slot(Who.DecoyMarker)].marks;
-  const mk_c = _PLANS[slot(Who.EdgeAway)].marks;
-  ensure mk_a != mk_b and mk_a != mk_c and mk_b != mk_c else "Scene 1 check: duplicate defensive marks";
+  for (const i of range(0, CAST_SIZE)) {
+    if (is_man_marker(CAST[i])) {
+      for (const j of range(i + 1, CAST_SIZE)) {
+        if (is_man_marker(CAST[j])) {
+          ensure _PLANS[i].marks != _PLANS[j].marks else "Scene 1 check: duplicate defensive marks";
+        }
+      }
+    }
+  }
 
   // Taker arrives cleanly at the corner arc by the end of Scene 1
   const last_taker = _TRACK[(steps - 1) * CAST_SIZE + slot(Who.Taker)];

@@ -1,14 +1,14 @@
-// Single source of truth for the 13-player corner-kick cast (BEHAVIOR.md §1–§3).
-// Starting spots keep attackers spread out and distant defenders loosely goal-side
-// ("within several feet", tightening up as attackers drive closer to goal).
+// Single source of truth for the 17-player corner-kick cast (8 KVA vs 9 CPP).
+// All 7 box attackers start in a wide, deep staggered arc; all 7 outfield defenders
+// except the lone central zonal sweeper (`ZonalA`) and `Keeper` play man-to-man.
 
 import soccer_stage { Ground };
 import soccer_mesh { Color3, rgb };
 import soccer_types { Side, Who, Shade, HairStyle, HairColor, Build, Look, Kit, Job };
 
-const CAST_SIZE: i64 = 13;
+const CAST_SIZE: i64 = 17;
 
-// kava-wart: unit enums don't index arrays directly, so `CAST` + `slot(w)` map `Who <-> 0..13`.
+// kava-wart: unit enums don't index arrays directly, so `CAST` + `slot(w)` map `Who <-> 0..17`.
 const CAST: readonly Who[] = [
   Who.Taker,
   Who.Scorer,
@@ -16,12 +16,16 @@ const CAST: readonly Who[] = [
   Who.FarRunner,
   Who.Screener,
   Who.EdgeHome,
+  Who.NearThreat,
+  Who.BackPost,
   Who.Marker,
   Who.DecoyMarker,
-  Who.PostMan,
-  Who.ZonalA,
-  Who.ZonalB,
+  Who.FarMarker,
+  Who.ScreenMarker,
   Who.EdgeAway,
+  Who.NearMarker,
+  Who.BackMarker,
+  Who.ZonalA,
   Who.Keeper,
 ];
 
@@ -36,25 +40,38 @@ function slot(w: Who): i64 {
     Who.FarRunner => 3,
     Who.Screener => 4,
     Who.EdgeHome => 5,
-    Who.Marker => 6,
-    Who.DecoyMarker => 7,
-    Who.PostMan => 8,
-    Who.ZonalA => 9,
-    Who.ZonalB => 10,
-    Who.EdgeAway => 11,
-    Who.Keeper => 12,
+    Who.NearThreat => 6,
+    Who.BackPost => 7,
+    Who.Marker => 8,
+    Who.DecoyMarker => 9,
+    Who.FarMarker => 10,
+    Who.ScreenMarker => 11,
+    Who.EdgeAway => 12,
+    Who.NearMarker => 13,
+    Who.BackMarker => 14,
+    Who.ZonalA => 15,
+    Who.Keeper => 16,
   };
 }
 
 function side_of(w: Who): Side {
   return match (w) {
-    Who.Taker | Who.Scorer | Who.Decoy | Who.FarRunner | Who.Screener | Who.EdgeHome => Side.Kva,
+    Who.Taker
+    | Who.Scorer
+    | Who.Decoy
+    | Who.FarRunner
+    | Who.Screener
+    | Who.EdgeHome
+    | Who.NearThreat
+    | Who.BackPost => Side.Kva,
     Who.Marker
     | Who.DecoyMarker
-    | Who.PostMan
-    | Who.ZonalA
-    | Who.ZonalB
+    | Who.FarMarker
+    | Who.ScreenMarker
     | Who.EdgeAway
+    | Who.NearMarker
+    | Who.BackMarker
+    | Who.ZonalA
     | Who.Keeper => Side.Cpp,
   };
 }
@@ -62,23 +79,27 @@ function side_of(w: Who): Side {
 function build_of(w: Who): Build {
   return match (w) {
     Who.Taker => Build { top_speed: 8.5, reaction: 0.26, rhythm: 1.45, strength: 0.90, height: 0.97 },
-    Who.Scorer => Build { top_speed: 8.5, reaction: 0.20, rhythm: 1.32, strength: 1.05, height: 1.00 },
-    Who.Decoy => Build { top_speed: 8.6, reaction: 0.24, rhythm: 1.16, strength: 0.96, height: 1.03 },
-    Who.FarRunner => Build { top_speed: 8.5, reaction: 0.27, rhythm: 1.54, strength: 0.94, height: 0.95 },
+    Who.Scorer => Build { top_speed: 8.5, reaction: 0.20, rhythm: 1.32, strength: 1.08, height: 1.01 },
+    Who.Decoy => Build { top_speed: 8.7, reaction: 0.24, rhythm: 1.16, strength: 0.96, height: 1.02 },
+    Who.FarRunner => Build { top_speed: 8.6, reaction: 0.27, rhythm: 1.54, strength: 0.94, height: 0.95 },
     Who.Screener => Build { top_speed: 8.3, reaction: 0.30, rhythm: 1.68, strength: 1.25, height: 1.06 },
-    Who.EdgeHome => Build { top_speed: 8.8, reaction: 0.32, rhythm: 1.82, strength: 0.95, height: 0.98 },
-    Who.Marker => Build { top_speed: 8.1, reaction: 0.23, rhythm: 1.62, strength: 1.22, height: 1.05 },
+    Who.EdgeHome => Build { top_speed: 8.8, reaction: 0.31, rhythm: 1.82, strength: 0.95, height: 0.98 },
+    Who.NearThreat => Build { top_speed: 8.6, reaction: 0.22, rhythm: 1.26, strength: 1.02, height: 0.99 },
+    Who.BackPost => Build { top_speed: 8.4, reaction: 0.25, rhythm: 1.60, strength: 1.14, height: 1.04 },
+    Who.Marker => Build { top_speed: 8.1, reaction: 0.23, rhythm: 1.62, strength: 1.20, height: 1.05 },
     Who.DecoyMarker => Build { top_speed: 8.2, reaction: 0.25, rhythm: 1.48, strength: 1.04, height: 0.96 },
-    Who.PostMan => Build { top_speed: 8.1, reaction: 0.29, rhythm: 1.76, strength: 1.00, height: 0.94 },
+    Who.FarMarker => Build { top_speed: 8.2, reaction: 0.26, rhythm: 1.86, strength: 1.08, height: 1.01 },
+    Who.ScreenMarker => Build { top_speed: 8.1, reaction: 0.28, rhythm: 1.74, strength: 1.15, height: 1.00 },
+    Who.EdgeAway => Build { top_speed: 8.7, reaction: 0.30, rhythm: 1.72, strength: 0.98, height: 0.97 },
+    Who.NearMarker => Build { top_speed: 8.2, reaction: 0.24, rhythm: 1.56, strength: 1.06, height: 0.99 },
+    Who.BackMarker => Build { top_speed: 8.1, reaction: 0.27, rhythm: 1.92, strength: 1.12, height: 1.03 },
     Who.ZonalA => Build { top_speed: 8.1, reaction: 0.22, rhythm: 1.94, strength: 1.18, height: 1.04 },
-    Who.ZonalB => Build { top_speed: 8.1, reaction: 0.28, rhythm: 2.08, strength: 1.15, height: 1.02 },
-    Who.EdgeAway => Build { top_speed: 8.8, reaction: 0.31, rhythm: 1.72, strength: 0.98, height: 0.97 },
     Who.Keeper => Build { top_speed: 8.0, reaction: 0.25, rhythm: 1.40, strength: 1.16, height: 1.06 },
   };
 }
 
-// Every man on each side differs in shade or hair, both sides have all three
-// skin shades, and only Scorer No. 9 has a beard (bald with a dark goatee).
+// Distinct looks across both sides; all three skin shades on both teams,
+// and only Scorer No. 9 has a beard (bald with dark goatee).
 function look_of(w: Who): Look {
   return match (w) {
     Who.Taker => Look { shade: Shade.Fair, hair_style: HairStyle.Crop, hair_color: HairColor.DarkBrown, number: 7 },
@@ -87,12 +108,16 @@ function look_of(w: Who): Look {
     Who.FarRunner => Look { shade: Shade.Brown, hair_style: HairStyle.Crop, hair_color: HairColor.Black, number: 8 },
     Who.Screener => Look { shade: Shade.Dark, hair_style: HairStyle.Afro, hair_color: HairColor.Black, number: 5 },
     Who.EdgeHome => Look { shade: Shade.Brown, hair_style: HairStyle.Bald, hair_color: HairColor.Black, number: 6 },
+    Who.NearThreat => Look { shade: Shade.Fair, hair_style: HairStyle.Crop, hair_color: HairColor.Blond, number: 10 },
+    Who.BackPost => Look { shade: Shade.Dark, hair_style: HairStyle.Crop, hair_color: HairColor.Black, number: 14 },
     Who.Marker => Look { shade: Shade.Dark, hair_style: HairStyle.Bald, hair_color: HairColor.Black, number: 4 },
     Who.DecoyMarker => Look { shade: Shade.Fair, hair_style: HairStyle.Crop, hair_color: HairColor.DarkBrown, number: 3 },
-    Who.PostMan => Look { shade: Shade.Brown, hair_style: HairStyle.Bald, hair_color: HairColor.Black, number: 2 },
-    Who.ZonalA => Look { shade: Shade.Fair, hair_style: HairStyle.Bald, hair_color: HairColor.Black, number: 5 },
-    Who.ZonalB => Look { shade: Shade.Dark, hair_style: HairStyle.Crop, hair_color: HairColor.Black, number: 6 },
+    Who.FarMarker => Look { shade: Shade.Dark, hair_style: HairStyle.Crop, hair_color: HairColor.Black, number: 6 },
+    Who.ScreenMarker => Look { shade: Shade.Brown, hair_style: HairStyle.Bald, hair_color: HairColor.Black, number: 2 },
     Who.EdgeAway => Look { shade: Shade.Brown, hair_style: HairStyle.Afro, hair_color: HairColor.Black, number: 8 },
+    Who.NearMarker => Look { shade: Shade.Brown, hair_style: HairStyle.Crop, hair_color: HairColor.DarkBrown, number: 12 },
+    Who.BackMarker => Look { shade: Shade.Fair, hair_style: HairStyle.Afro, hair_color: HairColor.DarkBrown, number: 15 },
+    Who.ZonalA => Look { shade: Shade.Fair, hair_style: HairStyle.Bald, hair_color: HairColor.Black, number: 5 },
     Who.Keeper => Look { shade: Shade.Fair, hair_style: HairStyle.Crop, hair_color: HairColor.Blond, number: 1 },
   };
 }
@@ -149,33 +174,39 @@ function job_of(w: Who): Job {
     Who.Decoy => Job.Decoys,
     Who.FarRunner => Job.FarRun,
     Who.Screener => Job.Screens,
-    Who.EdgeHome => Job.EdgeAttack,
+    Who.EdgeHome | Who.NearThreat | Who.BackPost => Job.EdgeAttack,
     Who.Marker => Job.Marks(Who.Scorer),
     Who.DecoyMarker => Job.Marks(Who.Decoy),
-    Who.PostMan => Job.PostGuard,
-    Who.ZonalA => Job.Zones(Point2<Ground> { x: 3.1, z: 5.4 }),
-    Who.ZonalB => Job.Zones(Point2<Ground> { x: -2.4, z: 5.5 }),
-    Who.EdgeAway => Job.EdgeDefend(Who.EdgeHome),
+    Who.FarMarker => Job.Marks(Who.FarRunner),
+    Who.ScreenMarker => Job.Marks(Who.Screener),
+    Who.EdgeAway => Job.Marks(Who.EdgeHome),
+    Who.NearMarker => Job.Marks(Who.NearThreat),
+    Who.BackMarker => Job.Marks(Who.BackPost),
+    Who.ZonalA => Job.Zones(Point2<Ground> { x: 0.6, z: 5.5 }),
     Who.Keeper => Job.Keeps,
   };
 }
 
-// Wide, deep staggered attacking arc (PLAYBOOK.md §1): players start well spread in both
-// X and Z with real runway toward goal; nobody camps stationary on the goal line.
+// Wide, deep staggered attacking arc (PLAYBOOK.md §1): 7 box attackers with real runway,
+// paired with 7 dedicated man-markers plus 1 central zonal sweeper (`ZonalA`) and `Keeper`.
 function start_of(w: Who): Point2<Ground> {
   return match (w) {
     Who.Taker => Point2<Ground> { x: 22.6, z: 3.1 },
-    Who.Scorer => Point2<Ground> { x: -3.0, z: 12.6 },
-    Who.Decoy => Point2<Ground> { x: 8.4, z: 12.2 },
-    Who.FarRunner => Point2<Ground> { x: -10.0, z: 11.8 },
-    Who.Screener => Point2<Ground> { x: 7.2, z: 4.2 },
-    Who.EdgeHome => Point2<Ground> { x: 3.0, z: 17.2 },
-    Who.Marker => Point2<Ground> { x: -2.2, z: 11.1 },
-    Who.DecoyMarker => Point2<Ground> { x: 7.2, z: 10.8 },
-    Who.PostMan => Point2<Ground> { x: 3.45, z: 0.65 },
-    Who.ZonalA => Point2<Ground> { x: 4.4, z: 6.0 },
-    Who.ZonalB => Point2<Ground> { x: -3.8, z: 6.2 },
-    Who.EdgeAway => Point2<Ground> { x: 2.2, z: 15.6 },
+    Who.Scorer => Point2<Ground> { x: -3.2, z: 12.6 },
+    Who.Decoy => Point2<Ground> { x: 8.8, z: 12.4 },
+    Who.FarRunner => Point2<Ground> { x: -10.4, z: 11.6 },
+    Who.Screener => Point2<Ground> { x: 7.4, z: 4.4 },
+    Who.EdgeHome => Point2<Ground> { x: 3.8, z: 17.6 },
+    Who.NearThreat => Point2<Ground> { x: 3.0, z: 9.8 },
+    Who.BackPost => Point2<Ground> { x: -6.8, z: 16.4 },
+    Who.Marker => Point2<Ground> { x: -2.4, z: 11.1 },
+    Who.DecoyMarker => Point2<Ground> { x: 7.7, z: 11.0 },
+    Who.FarMarker => Point2<Ground> { x: -9.0, z: 10.2 },
+    Who.ScreenMarker => Point2<Ground> { x: 6.2, z: 3.7 },
+    Who.EdgeAway => Point2<Ground> { x: 3.0, z: 16.0 },
+    Who.NearMarker => Point2<Ground> { x: 2.3, z: 8.6 },
+    Who.BackMarker => Point2<Ground> { x: -5.8, z: 14.9 },
+    Who.ZonalA => Point2<Ground> { x: 0.6, z: 5.5 },
     Who.Keeper => Point2<Ground> { x: 0.0, z: 1.35 },
   };
 }
@@ -184,18 +215,22 @@ function start_of(w: Who): Point2<Ground> {
 // bigger/stronger attackers settle closer to goal; quicker attackers stay deeper to burst in.
 function preferred_depth(w: Who): f64 {
   return match (w) {
-    Who.Screener => 8.4,
-    Who.Scorer => 9.4,
-    Who.Decoy => 12.8,
+    Who.Screener => 8.2,
+    Who.NearThreat => 8.8,
+    Who.Scorer => 9.6,
+    Who.Decoy => 12.6,
     Who.FarRunner => 13.4,
-    Who.EdgeHome => 16.0,
+    Who.BackPost => 14.0,
+    Who.EdgeHome => 16.2,
     Who.Taker
     | Who.Marker
     | Who.DecoyMarker
-    | Who.PostMan
-    | Who.ZonalA
-    | Who.ZonalB
+    | Who.FarMarker
+    | Who.ScreenMarker
     | Who.EdgeAway
+    | Who.NearMarker
+    | Who.BackMarker
+    | Who.ZonalA
     | Who.Keeper => 11.0,
   };
 }
@@ -203,61 +238,84 @@ function preferred_depth(w: Who): f64 {
 // Box attackers participating in picks, lure-and-darts, arcs, and open-space seeking.
 function is_box_attacker(w: Who): bool {
   return match (w) {
-    Who.Scorer | Who.Decoy | Who.FarRunner | Who.EdgeHome | Who.Screener => true,
+    Who.Scorer
+    | Who.Decoy
+    | Who.FarRunner
+    | Who.EdgeHome
+    | Who.Screener
+    | Who.NearThreat
+    | Who.BackPost => true,
     Who.Taker
     | Who.Marker
     | Who.DecoyMarker
-    | Who.PostMan
-    | Who.ZonalA
-    | Who.ZonalB
+    | Who.FarMarker
+    | Who.ScreenMarker
     | Who.EdgeAway
+    | Who.NearMarker
+    | Who.BackMarker
+    | Who.ZonalA
     | Who.Keeper => false,
   };
 }
 
 // Quick attackers who prefer bursts/lure-and-darts from deeper space.
 function is_quick_attacker(w: Who): bool {
-  return w == Who.Decoy or w == Who.FarRunner or w == Who.EdgeHome;
+  return w == Who.Decoy or w == Who.FarRunner or w == Who.EdgeHome or w == Who.NearThreat;
 }
 
-// Initial man-to-man marking assignment (can switch dynamically after a pick!).
+// Initial man-to-man marking assignment for all 7 man-markers.
 function initial_mark_of(w: Who): Who {
   return match (w) {
     Who.Marker => Who.Scorer,
     Who.DecoyMarker => Who.Decoy,
+    Who.FarMarker => Who.FarRunner,
+    Who.ScreenMarker => Who.Screener,
     Who.EdgeAway => Who.EdgeHome,
+    Who.NearMarker => Who.NearThreat,
+    Who.BackMarker => Who.BackPost,
     Who.Taker
     | Who.Scorer
     | Who.Decoy
     | Who.FarRunner
     | Who.Screener
     | Who.EdgeHome
-    | Who.PostMan
+    | Who.NearThreat
+    | Who.BackPost
     | Who.ZonalA
-    | Who.ZonalB
     | Who.Keeper => w,
   };
 }
 
 function is_man_marker(w: Who): bool {
-  return w == Who.Marker or w == Who.DecoyMarker or w == Who.EdgeAway;
+  return match (w) {
+    Who.Marker
+    | Who.DecoyMarker
+    | Who.FarMarker
+    | Who.ScreenMarker
+    | Who.EdgeAway
+    | Who.NearMarker
+    | Who.BackMarker => true,
+    Who.Taker
+    | Who.Scorer
+    | Who.Decoy
+    | Who.FarRunner
+    | Who.Screener
+    | Who.EdgeHome
+    | Who.NearThreat
+    | Who.BackPost
+    | Who.ZonalA
+    | Who.Keeper => false,
+  };
 }
 
 function is_zonal_or_keeper(w: Who): bool {
-  return w == Who.Keeper or w == Who.ZonalA or w == Who.ZonalB;
+  return w == Who.Keeper or w == Who.ZonalA;
 }
 
-// True for fixed close-contact matchups allowed inside 2.0 m even while idle
-// (BEHAVIOR.md Check #9; dynamic marks and active picks are also allowed in soccer_jostle).
+// True for fixed close-contact matchups allowed inside 2.0 m even while idle.
 function is_contact_pair(a: Who, b: Who): bool {
-  return (a == Who.Scorer and b == Who.Marker)
-    or (a == Who.Marker and b == Who.Scorer)
-    or (a == Who.Decoy and b == Who.DecoyMarker)
-    or (a == Who.DecoyMarker and b == Who.Decoy)
-    or (a == Who.Screener and b == Who.Keeper)
+  return (a == Who.Screener and b == Who.Keeper)
     or (a == Who.Keeper and b == Who.Screener)
-    or (a == Who.FarRunner and b == Who.Marker)
-    or (a == Who.Marker and b == Who.FarRunner)
-    or (a == Who.EdgeHome and b == Who.EdgeAway)
-    or (a == Who.EdgeAway and b == Who.EdgeHome);
+    or (is_man_marker(a) and initial_mark_of(a) == b)
+    or (is_man_marker(b) and initial_mark_of(b) == a);
 }

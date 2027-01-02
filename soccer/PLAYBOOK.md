@@ -5,13 +5,15 @@ Every simulation behavior in `soccer/` should trace back to these principles rat
 hardcoded choreography.
 
 ## 1. Starting Arc & Player Personalities
+- **17-player corner setup (8 KVA vs 9 CPP)**: 7 box attackers + corner taker vs 7 man-to-man
+  markers + 1 lone central zonal sweeper (`ZonalA`) + goalkeeper (`Keeper`).
 - **Wide, deep staggered attacking arc**: Attackers start spread widely across the penalty
-  area (`x ~ -10..+9 m`) and deeper off the goal (`z ~ 11.6..17.4 m`) so the box has real
+  area (`x ~ -10.4..+8.8 m`) and deeper off the goal (`z ~ 9.8..17.6 m`) so the box has real
   runway; **nobody camps stationary on the goal line** (where any corner delivery arrives awkwardly
   behind them).
-- **Troublemaker (`Screener`)**: Starts wide off the near-side 6-yard corner (`z ~ 4.2 m`), cuts
-  across the front of the goal to screen the goalkeeper and post defenders' sightlines, then loops
-  back out to a playable spot facing the corner kicker (never stuck in no-man's-land).
+- **Troublemaker (`Screener`)**: Starts wide off the near-side 6-yard corner (`z ~ 4.4 m`), cuts
+  across the front of the goal to screen the goalkeeper and central zonal sweeper's sightlines,
+  then loops back out to a playable spot facing the corner kicker (never stuck in no-man's-land).
 - **Build-driven preferred depth**:
   - Quicker attackers (`Decoy`, `FarRunner`, `EdgeHome`) prefer starting/settling **further
     from goal**, expecting to burst onto the ball.
@@ -42,18 +44,18 @@ hardcoded choreography.
 - **Man-markers try NOT to switch**: Defenders fight through screens to stick with their
   original mark. Only when genuinely beaten by a clean pick do they quickly pick up **somebody**
   (usually the picker who screened them), creating organic botched-switch moments.
-- **Zonal defenders & Keeper**: Hold their zones and scan actively with their heads.
-- **Sightline push**: If an attacker steps into a zonal defender's or keeper's sightline to
-  the corner, they push him out of the way.
-- **Pointing alert & defensive scramble**: If a quick attacker slips free / goes unguarded
-  (e.g. after a botched switch), the goalkeeper or nearest zonal defender points directly at
-  him, looks straight at him, and nearby defenders react after a brief recognition delay —
-  zonal defenders step out goal-side to shrink the lane and an alerted defender scrambles to
-  pick him up.
+- **Lone central zonal sweeper (`ZonalA`) & Keeper**: Hold the 6-yard zone / goal mouth and scan
+  actively with their heads.
+- **Sightline push**: If an attacker steps into `ZonalA` or the keeper's sightline to the corner,
+  they push him out of the way.
+- **Pointing alert & defensive scramble**: If an attacker slips free / goes unguarded (e.g. after
+  a clean pick), the goalkeeper or `ZonalA` points directly at him, looks straight at him, and
+  `ZonalA` steps out goal-side to shrink the lane while the beaten marker recovers.
 
 ## 4. Asymmetric Head Survey
-- **Attackers**: Mostly probe for open space and pick partners, with occasional glances toward
-  the corner.
+- **Attackers**: Even while jogging wide arcs away from goal, attackers keep their head scanning
+  the **live penalty box, open pockets, partners, and corner** — never staring away into empty
+  midfield or letting a dummy look target twist their feet/torso toward the goal line.
 - **Defenders**: Focus on the closest man with more frequent glances toward the corner/ball so
   they are never surprised by a quick delivery; when not in full chase, keep their head on a
   swivel.
@@ -64,7 +66,7 @@ hardcoded choreography.
   1. **`High Corner`** *(default)*: High on the side **opposite** the corner taker looking
      diagonally across the box toward the goal and the far corner flag so the kick will curve
      inward toward both the goal and the audience; starts framed on the box jostle and **smoothly
-     zooms out** as the taker nears the arc so all 13 players fit on screen.
+     zooms out** as the taker nears the arc so all 17 players fit on screen.
   2. **`Main TV`**: High midfield-side wide broadcast view looking toward the goal mouth.
   3. **`Behind Goal`**: Upper-deck high behind-the-goal tactical view.
   4. **`Star Iso (#9)`**: Dedicated tighter replay cameraman tracking `Scorer` #9.

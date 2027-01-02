@@ -29,17 +29,21 @@ const _CROSS_MAX_DUR: f64 = 3.60;
 function _initial_cd(w: Who): f64 {
   return match (w) {
     Who.Scorer => 0.45,
-    Who.Decoy => 1.00,
-    Who.FarRunner => 2.15,
-    Who.EdgeHome => 2.55,
+    Who.Decoy => 0.95,
+    Who.NearThreat => 1.50,
+    Who.FarRunner => 2.05,
+    Who.BackPost => 2.40,
+    Who.EdgeHome => 2.75,
     Who.Screener => 0.0,
     Who.Taker
     | Who.Marker
     | Who.DecoyMarker
-    | Who.PostMan
-    | Who.ZonalA
-    | Who.ZonalB
+    | Who.FarMarker
+    | Who.ScreenMarker
     | Who.EdgeAway
+    | Who.NearMarker
+    | Who.BackMarker
+    | Who.ZonalA
     | Who.Keeper => 99.0,
   };
 }
@@ -86,7 +90,7 @@ function _nearest_def_dist(pos: Point2<Ground>, track: readonly Mover[], base: i
   let best: f64 = 999.0;
   for (const k of range(0, CAST_SIZE)) {
     const wk = CAST[k];
-    if (side_of(wk) == Side.Cpp and wk != Who.Keeper and wk != Who.PostMan) {
+    if (side_of(wk) == Side.Cpp and wk != Who.Keeper) {
       const d = (track[base + k].pos - pos).length;
       if (d < best) {
         best = d;
@@ -574,12 +578,12 @@ function update_plans(
               plans[i] = PlayerPlan { ...plans[i], marks: picker_w, hesitate: 0.34, switch_cd: 3.80 };
             } else if (plans[picker_marker].switch_cd <= 0.0) {
               const d2_pos = track[base + picker_marker].pos;
-              if ((d2_pos - man_pos).length < d_man) {
+              if ((d2_pos - man_pos).length < d_man + 0.5) {
                 plans[i] = PlayerPlan { ...plans[i], marks: picker_w, hesitate: 0.32, switch_cd: 3.80 };
                 plans[picker_marker] = PlayerPlan {
                   ...plans[picker_marker],
                   marks: man,
-                  hesitate: 0.32,
+                  hesitate: 0.38,
                   switch_cd: 3.80,
                 };
               }

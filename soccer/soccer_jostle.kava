@@ -125,6 +125,45 @@ function _nearest_box_attacker(
   return best_pos;
 }
 
+// Computes a realistic box-facing scan point for an attacker so his head ALWAYS surveys
+// the live penalty box, open pockets, or corner — never staring away into empty midfield,
+// and when `keep_stance` is true, clamped inside `+/-46 deg` of `face_hint` (< TORSO_TRIGGER)
+// so head scans never drag a settled attacker's torso or feet backward toward the goal line.
+function _attacker_scan_point(
+  me_pos: Point2<Ground>,
+  cyc: f64,
+  face_hint: f64,
+  keep_stance: bool,
+  plans: readonly PlayerPlan[],
+  track: readonly Mover[],
+  step: i64,
+  who: Who,
+  dt: f64
+): Point2<Ground> {
+  const pl = plans[slot(who)];
+  const raw_pt = if (cyc > 0.72) {
+    BALL_ARC
+  } else if (pl.mode == MoveMode.Picker or pl.mode == MoveMode.Cutter) {
+    seen(track, step, who, pl.partner, dt).pos
+  } else if (cyc < 0.36) {
+    Point2<Ground> {
+      x: clamp(me_pos.x * 0.25 + 2.5, -4.0, 6.0),
+      z: clamp(me_pos.z * 0.55 + 3.0, 6.0, 11.5),
+    }
+  } else {
+    Point2<Ground> {
+      x: max(me_pos.x + 5.0, 5.5),
+      z: clamp(me_pos.z - 2.0, 5.5, 11.0),
+    }
+  };
+  if (not keep_stance) {
+    return raw_pt;
+  }
+  const raw_yaw = yaw_to(me_pos, raw_pt);
+  const clamped_yaw = wrap_angle(face_hint + clamp(wrap_angle(raw_yaw - face_hint), -0.80, 0.80));
+  return me_pos + Vec2<Ground> { x: sin(clamped_yaw) * 8.0, z: cos(clamped_yaw) * 8.0 };
+}
+
 function decide_goal(
   plans: readonly PlayerPlan[],
   track: readonly Mover[],
@@ -142,12 +181,12 @@ function decide_goal(
   const sway = sin(2.0 * PI * cyc);
   const sway2 = cos(2.0 * PI * cyc);
 
-  // Active box attacker modes (PLAYBOOK.md §1–§2 & §4: mostly probe space/partner, occasional corner glance).
+  // Active box attacker modes (PLAYBOOK.md §1–§2 & §4): body moves along the route while
+  // head ALWAYS scans the live box, open pockets, partners, and corner (never empty midfield!).
   if (side_of(who) == Side.Kva and who != Who.Taker and pl.mode != MoveMode.Poise) {
     const partner_pos = seen(track, step, who, pl.partner, dt).pos;
     const raw_want = active_move_target(pl, partner_pos);
     const settled_space = pl.mode == MoveMode.SpaceSeek and (raw_want - me.pos).length <= 0.65;
-    // Keep settled SpaceSeek attackers poised & alert (never rigid statues!).
     const want = if (settled_space) {
       Point2<Ground> { x: raw_want.x + 0.16 * sway, z: raw_want.z + 0.14 * sway2 }
     } else {
@@ -159,21 +198,13 @@ function decide_goal(
       MoveMode.CrossScreen => pl.phase_t < CROSS_SPLIT ? 3.85 : 3.25,
       MoveMode.LureDart => pl.phase_t < LURE_SPLIT ? _LURE_SPEED : _CUT_SPEED,
       MoveMode.ArcJog => _JOG_SPEED,
-      MoveMode.SpaceSeek => settled_space ? _POISE_SPEED : 2.55,
+      MoveMode.SpaceSeek => settled_space ? _POISE_SPEED : 2.65,
       MoveMode.Poise => _POISE_SPEED,
     };
-    const probe_pt = Point2<Ground> { x: me.pos.x - 3.0 * sway, z: max(6.0, me.pos.z - 1.5) };
-    // Attackers probe space/partner (~74% of the time) with occasional corner glances (~26%).
-    const look = if (cyc > 0.74) {
-      BALL_ARC
-    } else if (pl.mode == MoveMode.Picker or pl.mode == MoveMode.Cutter) {
-      partner_pos
-    } else if (not settled_space and (want - me.pos).length > 0.65) {
-      want
-    } else {
-      probe_pt
-    };
-    const face = (want - me.pos).length > 0.50 ? yaw_to(me.pos, want) : yaw_to(me.pos, BALL_ARC);
+    const face = (not settled_space and (want - me.pos).length > 0.55)
+      ? yaw_to(me.pos, want)
+      : yaw_to(me.pos, BALL_ARC);
+    const look = _attacker_scan_point(me.pos, cyc, face, settled_space, plans, track, step, who, dt);
     return StepGoal { want: want, look: look, face_hint: face, pace_cap: pace };
   }
 
@@ -190,14 +221,13 @@ function decide_goal(
       StepGoal { want: BALL_ARC, look: look, face_hint: travel_yaw, pace_cap: _WALK_SPEED }
     },
     Job.Heads | Job.Decoys | Job.FarRun | Job.EdgeAttack | Job.Screens => {
-      // Poised attacker scanning open space & partners, facing generally toward the corner kicker.
+      // Poised attacker scanning the live box & corner, body open toward the corner kicker.
       const want = Point2<Ground> { x: pl.home.x + 0.16 * sway, z: pl.home.z + 0.14 * sway2 };
-      const probe_pt = Point2<Ground> { x: pl.home.x - 3.0 * sway, z: max(6.0, pl.home.z - 1.5) };
-      const look = if (cyc < 0.30) { BALL_ARC } else { probe_pt };
       const corner_yaw = yaw_to(me.pos, BALL_ARC);
+      const look = _attacker_scan_point(me.pos, cyc, corner_yaw, true, plans, track, step, who, dt);
       StepGoal { want: want, look: look, face_hint: corner_yaw, pace_cap: _POISE_SPEED }
     },
-    Job.Marks(_) | Job.EdgeDefend(_) => {
+    Job.Marks(_) => {
       // Man-marker focuses on his mark + frequent corner glances; head on a swivel when not in full chase.
       const man = pl.marks;
       const m = seen(track, step, who, man, dt);
@@ -218,21 +248,12 @@ function decide_goal(
       const face = _open_def_yaw(me.pos, m.pos);
       StepGoal { want: want, look: look, face_hint: face, pace_cap: pace }
     },
-    Job.PostGuard => {
-      const threat = _nearest_box_attacker(pl.home, plans, track, step, who, dt);
-      const want = Point2<Ground> { x: pl.home.x - 0.12 + 0.10 * sway, z: pl.home.z + 0.10 * sway2 };
-      // Head on a swivel between corner arc and nearby attackers cutting across goal
-      const look = if (cyc < 0.48) { BALL_ARC } else { threat };
-      const face = _open_def_yaw(me.pos, threat);
-      StepGoal { want: want, look: look, face_hint: face, pace_cap: _JOG_SPEED }
-    },
     Job.Zones(zone) => {
-      // Holds zone poised; active head swivel scanning corner + box traffic.
-      // If a dangerous attacker slips wide open nearby, step out decisively goal-side
-      // to shrink his lane and look straight at him while alerting teammates!
+      // Lone central zonal sweeper: holds heart of 6-yard box, scans actively, and steps
+      // out decisively goal-side if any attacker slips wide open nearby.
       const base = step * CAST_SIZE;
       const open_idx = unguarded_attacker_slot(track, base);
-      const has_open_near = open_idx >= 0 and (track[base + open_idx].pos - zone).length < 10.5;
+      const has_open_near = open_idx >= 0 and (track[base + open_idx].pos - zone).length < 11.5;
       const threat = if (has_open_near) {
         seen(track, step, who, CAST[open_idx], dt).pos
       } else {
@@ -241,11 +262,11 @@ function decide_goal(
       const d_t = (threat - zone).length;
       const to_t = unit2(threat - zone);
       const lean = if (has_open_near) {
-        min(3.4, d_t * 0.42)
-      } else if (d_t < 3.6) {
-        0.45
+        min(3.5, d_t * 0.42)
+      } else if (d_t < 3.8) {
+        0.55
       } else {
-        0.14
+        0.16
       };
       const want = zone + to_t * lean + Vec2<Ground> { x: 0.14 * sway, z: 0.12 * sway2 };
       const scan_far = Point2<Ground> { x: zone.x - 5.0, z: zone.z + 4.5 };
@@ -259,7 +280,7 @@ function decide_goal(
         scan_far
       };
       const face = _open_def_yaw(me.pos, threat);
-      StepGoal { want: want, look: look, face_hint: face, pace_cap: has_open_near ? 3.85 : _JOG_SPEED }
+      StepGoal { want: want, look: look, face_hint: face, pace_cap: has_open_near ? 4.35 : _JOG_SPEED }
     },
     Job.Keeps => {
       // Holds goal mouth, steps slightly forward to clear sightline blockers, scans often.
@@ -286,16 +307,21 @@ function _initial_shove_cd(w: Who): f64 {
   return match (w) {
     Who.Keeper => 0.80,
     Who.Scorer => 0.95,
-    Who.Decoy => 1.45,
-    Who.FarRunner => 2.05,
-    Who.Screener => 2.55,
+    Who.NearThreat => 1.20,
+    Who.Decoy => 1.50,
+    Who.FarRunner => 1.95,
+    Who.BackPost => 2.30,
+    Who.Screener => 2.65,
     Who.EdgeHome => 3.05,
+    Who.ZonalA => 1.35,
     Who.Marker => 1.75,
-    Who.DecoyMarker => 2.35,
-    Who.ZonalA => 1.25,
-    Who.ZonalB => 2.85,
-    Who.EdgeAway => 3.35,
-    Who.Taker | Who.PostMan => 5.00,
+    Who.NearMarker => 2.15,
+    Who.DecoyMarker => 2.50,
+    Who.FarMarker => 2.85,
+    Who.ScreenMarker => 3.15,
+    Who.BackMarker => 3.45,
+    Who.EdgeAway => 3.75,
+    Who.Taker => 5.00,
   };
 }
 
@@ -347,7 +373,7 @@ function step_jostle(plans: PlayerPlan[], track: Mover[], step: i64, dt: f64): i
   const completed = update_plans(plans, track, step, dt);
   const next_base = (step + 1) * CAST_SIZE;
 
-  // Pass 1: emergent perception + linear body step for all 13 players.
+  // Pass 1: emergent perception + linear body step for all 17 players.
   for (const i of range(0, CAST_SIZE)) {
     const w = CAST[i];
     const me = track[step * CAST_SIZE + i];
