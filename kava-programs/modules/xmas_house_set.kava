@@ -61,8 +61,8 @@ function emit_house_and_garage(): void {
   gl.emit_line(Point3<World> { x: plan.HOUSE_X0, y: 0.0, z: f0 }, Point3<World> { x: plan.HOUSE_X0, y: eaves, z: f0 }, _WALL_INK);
   gl.emit_line(Point3<World> { x: plan.HOUSE_X1, y: 0.0, z: f0 }, Point3<World> { x: plan.HOUSE_X1, y: eaves, z: f0 }, _WALL_INK);
 
-  // Side & rear walls (`b0..b1`, split around north living-room window)
-  emit_box_bounds(plan.HOUSE_X0, plan.HOUSE_X0 + wt, 0.0, eaves, f1, b0, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 0);
+  // Side & rear walls (`b0..b1`, west wall centered on `HOUSE_X0` = `6.14..6.26` matching `v4/house/slabs.mjs`)
+  emit_box_bounds(plan.HOUSE_X0 - 0.06, plan.HOUSE_X0 + 0.06, 0.0, eaves, f1, b0, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 0);
   emit_box_bounds(plan.HOUSE_X1 - wt, plan.HOUSE_X1, 0.0, eaves, f1, b0, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 0);
   emit_box_bounds(plan.HOUSE_X0, plan.NORTH_WIN_X0, 0.0, eaves, b0, b1, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 0);
   emit_box_bounds(plan.NORTH_WIN_X0, plan.NORTH_WIN_X1, 0.0, plan.WIN_SILL_Y, b0, b1, _WALL_SIDE, _WALL_SIDE, _WALL_SIDE, 0);

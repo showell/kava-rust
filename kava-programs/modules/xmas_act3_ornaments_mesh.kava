@@ -1,0 +1,59 @@
+// Dynamic 3D `K3D1` emitter for the 12 glass Christmas ornaments (`xmas_card/v4/props/ornament.mjs`).
+// In Acts 1-2 all 12 rest inside the ornament box; in Act 3 each ball moves cleanly from
+// box -> carried by Husband's right hand -> hung on the tree rim.
+
+import xmas_stage { World };
+import kava_mesh as gl;
+import xmas_props_types { OrnamentState };
+import xmas_actors_types { HusbandState };
+import xmas_act3_marks as mk;
+import xmas_act3_husband_hands { ornament_carried_pos };
+
+const _OPAQUE: u8 = 255;
+const _HOOK_SILVER: gl.Color3 = gl.rgb(212, 218, 224);
+const _SPEC_WHITE: gl.Color3 = gl.rgb(252, 252, 255);
+
+// Exact 12 ornament colors (`v4/props/ornament.mjs:15`, including story-critical pink & orange!)
+const _ORNAMENT_COLORS: readonly gl.Color3[] = [
+  gl.rgb(192, 57, 43),
+  gl.rgb(212, 172, 13),
+  gl.rgb(46, 134, 193),
+  gl.rgb(244, 166, 198),
+  gl.rgb(39, 174, 96),
+  gl.rgb(192, 57, 43),
+  gl.rgb(142, 68, 173),
+  gl.rgb(212, 172, 13),
+  gl.rgb(46, 134, 193),
+  gl.rgb(230, 126, 34),
+  gl.rgb(39, 174, 96),
+  gl.rgb(189, 195, 199),
+];
+
+function _emit_ball(c: Point3<World>, col: gl.Color3, with_hook: bool): void {
+  gl.emit_sphere(c, mk.BALL_RADIUS, 4, 8, col, _OPAQUE, 0);
+  gl.emit_sphere(
+    Point3<World> { x: c.x - 0.014, y: c.y + 0.018, z: c.z - 0.032 },
+    0.012, 2, 4, _SPEC_WHITE, _OPAQUE, 0
+  );
+  if (with_hook) {
+    gl.emit_tube(
+      Point3<World> { x: c.x, y: c.y + mk.BALL_RADIUS * 0.9, z: c.z },
+      Point3<World> { x: c.x, y: c.y + mk.BALL_HAND_DROP, z: c.z },
+      0.005, 4, _HOOK_SILVER, 0
+    );
+  }
+}
+
+function emit_ornaments_world(orn: OrnamentState, husband: HusbandState): void {
+  const carried_pt: Point3<World> = ornament_carried_pos(husband);
+  for (const i: i64 of range(0, mk.ORNAMENT_COUNT)) {
+    const col: gl.Color3 = _ORNAMENT_COLORS[i];
+    if (i < orn.hung_count) {
+      _emit_ball(mk.ORNAMENTS[i].hang_pos, col, true);
+    } else if (orn.carrying and i == orn.hung_count) {
+      _emit_ball(carried_pt, col, true);
+    } else {
+      _emit_ball(mk.ORNAMENTS[i].box_pos, col, false);
+    }
+  }
+}

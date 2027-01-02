@@ -48,8 +48,10 @@ function emit_living_room_shell(): void {
     dn_w, _CEILING, _OPAQUE, 0
   );
 
-  // Hall west wall (`x = 10.20`), hall back wall, hall/LR partition (`x = 12.20`) with arch `z: 16.06..17.60, y: 0..2.3`
-  emit_box_bounds(hx0 - 0.06, hx0 + 0.06, 0.012, 3.00, f_in, b_in, _LR_WALL_SIDE, _LR_WALL_SIDE, _LR_WALL_SIDE, 0);
+  // Hall west wall (`x = 10.20`) with kitchen doorway `z: 24.10..25.30, y: 0..2.20`, hall back wall, hall/LR partition
+  emit_box_bounds(hx0 - 0.06, hx0 + 0.06, 0.012, 3.00, f_in, plan.KITCHEN_DOOR_Z0, _LR_WALL_SIDE, _LR_WALL_SIDE, _LR_WALL_SIDE, 0);
+  emit_box_bounds(hx0 - 0.06, hx0 + 0.06, plan.KITCHEN_DOOR_H, 3.00, plan.KITCHEN_DOOR_Z0, plan.KITCHEN_DOOR_Z1, _LR_WALL_SIDE, _LR_WALL_SIDE, _LR_WALL_SIDE, 0);
+  emit_box_bounds(hx0 - 0.06, hx0 + 0.06, 0.012, 3.00, plan.KITCHEN_DOOR_Z1, b_in, _LR_WALL_SIDE, _LR_WALL_SIDE, _LR_WALL_SIDE, 0);
   gl.emit_quad(
     Point3<World> { x: hx0, y: 0.012, z: b_in }, Point3<World> { x: lx, y: 0.012, z: b_in },
     Point3<World> { x: lx, y: 3.00, z: b_in }, Point3<World> { x: hx0, y: 3.00, z: b_in },

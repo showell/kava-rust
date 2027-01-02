@@ -7,7 +7,6 @@ import kava_mesh as gl;
 import xmas_arch_mesh { emit_box_bounds };
 
 const _OPAQUE: u8 = 255;
-const _FOUR: i64 = 4;
 const _EIGHT: i64 = 8;
 
 const _RUG_BORDER: gl.Color3 = gl.rgb(216, 194, 154);
@@ -28,24 +27,8 @@ const _CHAIR_INK: gl.Color3 = gl.rgb(68, 28, 28);
 const _TABLE_TOP: gl.Color3 = gl.rgb(110, 74, 44);
 const _TABLE_LEG: gl.Color3 = gl.rgb(90, 58, 34);
 
-// Exact 12 ornament colors (`v4/props/ornament.mjs:15`, including story-critical pink & orange!)
-const ORNAMENT_COLORS: gl.Color3[] = [
-  gl.rgb(192, 57, 43),
-  gl.rgb(212, 172, 13),
-  gl.rgb(46, 134, 193),
-  gl.rgb(244, 166, 198),
-  gl.rgb(39, 174, 96),
-  gl.rgb(192, 57, 43),
-  gl.rgb(142, 68, 173),
-  gl.rgb(212, 172, 13),
-  gl.rgb(46, 134, 193),
-  gl.rgb(230, 126, 34),
-  gl.rgb(39, 174, 96),
-  gl.rgb(189, 195, 199),
-];
-
 // 8 muted book-spine colors (`v4/furniture/bookshelf.mjs:12`)
-const _BOOK_COLS: gl.Color3[] = [
+const _BOOK_COLS: readonly gl.Color3[] = [
   gl.rgb(163, 59, 47),
   gl.rgb(47, 93, 138),
   gl.rgb(217, 180, 74),
@@ -129,16 +112,15 @@ function _emit_bookshelf(): void {
 
 function _emit_ornament_box(): void {
   const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
-  emit_box_bounds(15.75, 16.25, 0.014, 0.20, 20.72, 21.08, _BOX_CARD, _BOX_CARD, _BOX_IN, 1);
-  for (const r: i64 of range(0, 3)) {
-    for (const c: i64 of range(0, 4)) {
-      const bx: f64 = 15.83 + to_f64(c) * 0.112;
-      const bz: f64 = 20.795 + to_f64(r) * 0.105;
-      gl.emit_sphere(Point3<World> { x: bx, y: 0.215, z: bz }, 0.045, 3, 6, ORNAMENT_COLORS[r * _FOUR + c], _OPAQUE, 0);
-    }
-  }
+  // Open-top hollow cardboard box (4 walls + recessed dark interior floor at `y = 0.120`)
+  // so all 12 dynamic glass balls (`y = 0.170, r = 0.045`) sit cleanly visible inside!
+  emit_box_bounds(15.75, 16.25, 0.014, 0.120, 20.72, 21.08, _BOX_CARD, _BOX_CARD, _BOX_IN, 0);
+  emit_box_bounds(15.75, 16.25, 0.120, 0.200, 20.72, 20.735, _BOX_CARD, _BOX_CARD, _BOX_CARD, 1);
+  emit_box_bounds(15.75, 16.25, 0.120, 0.200, 21.065, 21.08, _BOX_CARD, _BOX_CARD, _BOX_CARD, 1);
+  emit_box_bounds(15.75, 15.765, 0.120, 0.200, 20.735, 21.065, _BOX_CARD, _BOX_CARD, _BOX_CARD, 1);
+  emit_box_bounds(16.235, 16.25, 0.120, 0.200, 20.735, 21.065, _BOX_CARD, _BOX_CARD, _BOX_CARD, 1);
   // 5-pointed gold star lying atop the ornaments (`v4/furniture/ornament_box.mjs:40`)
-  const sc: Point3<World> = Point3<World> { x: 16.00, y: 0.268, z: 20.90 };
+  const sc: Point3<World> = Point3<World> { x: 16.00, y: 0.228, z: 20.90 };
   for (const i: i64 of range(0, 10)) {
     const a0: f64 = (to_f64(i) * PI) / 5.0 - PI * 0.5;
     const a1: f64 = (to_f64(i + 1) * PI) / 5.0 - PI * 0.5;

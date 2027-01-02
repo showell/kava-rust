@@ -184,6 +184,35 @@ methods Walker {
     const face_h: f64 = heading_toward(self.pos, target, self.heading);
     return Walker { ...self, heading: approach_angle(self.heading, face_h, max_rate * dt) };
   }
+
+  function walk_or_settle(self, target: Point3<World>, face_h: f64, brake_k: f64, gait: Gait, dt: f64): Walker {
+    const d: f64 = self.dist_xz(target);
+    return if (d <= 0.10) {
+      self.settle_at(target, face_h, gait, dt)
+    } else {
+      self.step_toward(target, d, brake_k, true, gait, dt)
+    };
+  }
+
+  function step_brisk(self, target: Point3<World>, face_end: f64, gait: Gait, dt: f64): Walker {
+    const dx: f64 = target.x - self.pos.x;
+    const dz: f64 = target.z - self.pos.z;
+    const d: f64 = hypot(dx, dz);
+    if (d <= 0.08) {
+      return self.settle_at(target, face_end, gait, dt);
+    }
+    const want_sp: f64 = min(gait.max_speed, sqrt(20.0 * d));
+    const sp: f64 = approach(self.speed, want_sp, 11.0 * dt);
+    const step_d: f64 = min(d, sp * dt);
+    const np: Point3<World> = Point3<World> {
+      x: self.pos.x + (dx / d) * step_d,
+      y: 0.0,
+      z: self.pos.z + (dz / d) * step_d,
+    };
+    const want_h: f64 = if (d < 0.50) { face_end } else { atan2(dx, dz) };
+    const nh: f64 = approach_angle(self.heading, want_h, gait.yaw_rate * dt);
+    return self.place(np, nh, sp, step_d);
+  }
 }
 
 methods FaceState {

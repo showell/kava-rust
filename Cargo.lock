@@ -38,6 +38,8 @@ name = "kava-lower"
 version = "0.1.0"
 dependencies = [
  "kava-check",
+ "kava-lex",
+ "kava-parse",
  "kava-vocab",
 ]
 

@@ -1,0 +1,72 @@
+// Pure Act 3 indoor Cameramen for Living Room (`decorating`) and split-screen Kitchen (`kitchen`)
+// (`xmas_card/v4/scenes/{decorating,kitchen}.mjs`), delegating tripod physics to `xmas_tripod.kava`.
+
+import xmas_world_plan as plan;
+import xmas_cues { StoryEvent, fired };
+import xmas_crew_types { CameraState, CameraRigMode, ShotGoal };
+import xmas_tripod { Framing, TripodSpec, INDOOR_TRIPOD_SPEC, initial_tripod, step_tripod };
+import xmas_act3_marks as mk;
+
+const _ACT3_INDOOR_SPEC: TripodSpec = TripodSpec { ...INDOOR_TRIPOD_SPEC, fov_max_lim: 80.0 };
+
+// Exact `v4` settled aim angles (`decorating.mjs:89-95`, `kitchen.mjs:88-95`):
+// - Living full (`62°`, 16:9): keeps Husband, Tree, Box, Dog, Cat (`yaw = 0.487`)
+// - Living split (`44°`, 8:9 right half): keeps Husband, Tree, Box, Dog and pans Cat out (`yaw = 0.680`)
+// - Kitchen bowls (`50°`, 8:9 left half): frames Wife + fridge + bowls + bin (`yaw = 0.275`)
+// - Kitchen oven (`50°`, 8:9 left half): pans east on `OvenTimerBuzzed` to Wife + oven + steam (`yaw = 0.520`)
+const _LIVING_FULL_FIT: Framing = Framing { yaw: 0.487, tilt: -0.150, fov: mk.LIVING_FOV_FULL };
+const _LIVING_SPLIT_FIT: Framing = Framing { yaw: 0.680, tilt: -0.150, fov: mk.LIVING_FOV_SPLIT };
+const _KITCHEN_BOWLS_FIT: Framing = Framing { yaw: 0.275, tilt: -0.255, fov: mk.KITCHEN_FOV_WORK };
+const _KITCHEN_OVEN_FIT: Framing = Framing { yaw: 0.520, tilt: -0.255, fov: mk.KITCHEN_FOV_WORK };
+
+function initial_cam_act3_living(): CameraState {
+  return initial_tripod(
+    mk.LIVING_CAM_EYE, mk.LIVING_CAM_AIM0, mk.LIVING_FOV_FULL,
+    plan.ASPECT_16_9, CameraRigMode.TripodIndoors, ShotGoal.Act3FullLiving
+  );
+}
+
+function initial_cam_act3_kitchen(): CameraState {
+  return initial_tripod(
+    mk.KITCHEN_CAM_EYE, mk.KITCHEN_CAM_AIM0, mk.KITCHEN_FOV0,
+    plan.ASPECT_HALF_8_9, CameraRigMode.TripodIndoors, ShotGoal.Act3KitchenBowls
+  );
+}
+
+function step_cam_act3_living(
+  cam: CameraState,
+  split_active: bool,
+  dt: f64,
+  prev_ev: readonly StoryEvent[]
+): CameraState {
+  const is_split: bool = split_active or fired(prev_ev, StoryEvent.SplitKitchen);
+  const next_shot: ShotGoal = if (is_split) { ShotGoal.Act3SplitLiving } else { ShotGoal.Act3FullLiving };
+  const c0: CameraState = CameraState {
+    ...cam,
+    aspect: if (is_split) { plan.ASPECT_HALF_8_9 } else { plan.ASPECT_16_9 },
+  };
+  const fit: Framing = if (is_split) { _LIVING_SPLIT_FIT } else { _LIVING_FULL_FIT };
+  const ease_s: f64 = if (is_split) { 1.0 } else { 0.6 };
+  return step_tripod(c0, fit, ease_s, next_shot, _ACT3_INDOOR_SPEC, dt);
+}
+
+function step_cam_act3_kitchen(
+  cam2: CameraState,
+  kitchen_active: bool,
+  dt: f64,
+  prev_ev: readonly StoryEvent[]
+): CameraState {
+  if (not kitchen_active) {
+    return cam2;
+  }
+  const next_shot: ShotGoal = if (fired(prev_ev, StoryEvent.OvenTimerBuzzed)) {
+    ShotGoal.Act3KitchenOven
+  } else {
+    cam2.shot
+  };
+  const fit: Framing = match (next_shot) {
+    ShotGoal.Act3KitchenOven => _KITCHEN_OVEN_FIT,
+    _ => _KITCHEN_BOWLS_FIT,
+  };
+  return step_tripod(cam2, fit, 0.8, next_shot, _ACT3_INDOOR_SPEC, dt);
+}

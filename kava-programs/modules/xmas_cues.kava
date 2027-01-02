@@ -26,6 +26,7 @@ enum StoryEvent {
   SplitKitchen,
   OvenTimerBuzzed,
   WifeCalled,
+  HusbandTurnsToGo,
   HusbandReachedKitchen,
   OvenOpenedBare,
   HusbandCaughtSelf,
@@ -46,7 +47,7 @@ function emit_ev(next_ev: StoryEvent[], ev: StoryEvent): void {
   next_ev.push(ev);
 }
 
-function fired(prev_ev: StoryEvent[], want: StoryEvent): bool {
+function fired(prev_ev: readonly StoryEvent[], want: StoryEvent): bool {
   for (const i: i64 of range(0, prev_ev.length)) {
     if (prev_ev[i] == want) {
       return true;
@@ -55,14 +56,14 @@ function fired(prev_ev: StoryEvent[], want: StoryEvent): bool {
   return false;
 }
 
-function step_cue_delay(rem: f64, prev_ev: StoryEvent[], trigger: StoryEvent, delay: f64, dt: f64): CueDelay {
+function step_cue_delay(rem: f64, prev_ev: readonly StoryEvent[], trigger: StoryEvent, delay: f64, dt: f64): CueDelay {
   if (rem < 0.0) {
     return if (fired(prev_ev, trigger)) { CueDelay.Counting(delay) } else { CueDelay.Waiting };
   }
   return if (rem - dt <= 0.0) { CueDelay.Ready } else { CueDelay.Counting(rem - dt) };
 }
 
-function occurred(act_log: StoryEvent[], want: StoryEvent): bool {
+function occurred(act_log: readonly StoryEvent[], want: StoryEvent): bool {
   for (const i: i64 of range(0, act_log.length)) {
     if (act_log[i] == want) {
       return true;

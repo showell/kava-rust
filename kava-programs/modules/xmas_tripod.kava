@@ -26,6 +26,19 @@ record TripodSpec {
   fov_max_lim: f64,
 }
 
+const INDOOR_TRIPOD_SPEC: TripodSpec = TripodSpec {
+  yaw_max: 18.0 * DEG_TO_RAD,
+  yaw_accel: 24.0 * DEG_TO_RAD,
+  tilt_max: 10.0 * DEG_TO_RAD,
+  tilt_accel: 14.0 * DEG_TO_RAD,
+  fov_max: 14.0,
+  fov_accel: 14.0,
+  tilt_min: -0.55,
+  tilt_max_lim: 0.25,
+  fov_min: 38.0,
+  fov_max_lim: 88.0,
+};
+
 function _rate_toward(gap: f64, top: f64, accel: f64, dt: f64): f64 {
   const ag: f64 = abs(gap);
   if (ag < 0.000001) {

@@ -1,15 +1,36 @@
-// Act 1 & Act 2 pose / hand-target dispatch for Husband and Wife robots, delegating
-// 3D body geometry to `xmas_humans_mesh.kava` and sharing plan/knob/timing constants.
+// Acts 1-3 pose & hand-target dispatch for Husband and Wife robots, delegating 3D body
+// geometry to `xmas_humans_mesh.kava` and sharing plan/knob/ornament/kitchen kinematics.
 
 import xmas_math { ease01, ease_seg };
 import xmas_stage { World, fwd3, rgt3, lerp_pt3 };
 import xmas_world_plan as plan;
-import xmas_props_types { DoorState, TreeState, BowState };
+import xmas_actor_core { FaceExpr };
+import xmas_props_types { DoorState, TreeState, BowState, KitchenState };
 import xmas_actors_types { HusbandState, HusbandGoal, WifeState, WifeGoal };
 import xmas_v4_tree_mesh { tree_knot_world };
 import xmas_humans_mesh { emit_husband_robot, emit_wife_robot, RobotPose, HandTarget };
 import xmas_act1_marks as mk;
 import xmas_act2_marks as mk2;
+import xmas_act3_husband_hands { husband_act3_right_hand };
+import xmas_act3_wife_hands { wife_act3_left_hand, wife_act3_right_hand };
+
+function _husband_act3_elbow_hint(
+  hand_y: f64,
+  sh_y: f64,
+  hip_y: f64,
+  fwd: Vec3<World>,
+  rgt: Vec3<World>,
+  up_w: Vec3<World>
+): Vec3<World> {
+  // Exact `v4/actors/husband/decorate/arm.mjs:15-19` high/low/mid elbow clearance rule
+  return if (hand_y > sh_y - 0.15) {
+    rgt * 0.60 - fwd * 0.35 + up_w * 0.25
+  } else if (hand_y < hip_y) {
+    rgt * 0.60 - fwd * 0.35 - up_w * 0.30
+  } else {
+    rgt * 0.20 - fwd * 0.50 - up_w * 0.50
+  };
+}
 
 function emit_husband_world(h: HusbandState, tree: TreeState, bow: BowState): void {
   const driving: bool = match (h.goal) {
@@ -27,11 +48,11 @@ function emit_husband_world(h: HusbandState, tree: TreeState, bow: BowState): vo
 
   const fwd: Vec3<World> = fwd3<World>(h.walker.heading);
   const rgt: Vec3<World> = rgt3<World>(h.walker.heading);
-  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
   const sh_r: Point3<World> = plan.right_shoulder_pos(h.walker.pos, h.walker.heading, h.lean, h.hip_y, plan.HUSBAND_SH_UP, plan.HUSBAND_SH_SIDE);
   const knot_top: Point3<World> = tree_knot_world(tree) + Vec3<World> { x: 0.0, y: plan.TREE_ON_TOP, z: 0.0 };
-  const hang_r: Point3<World> = sh_r - up_w * (0.96 * 0.80) + fwd * 0.06 + rgt * 0.03;
+  const hang_r: Point3<World> = plan.rest_hand_pos(h.walker.pos, h.walker.heading, h.lean, h.hip_y, plan.HUSBAND_SH_UP, plan.HUSBAND_SH_SIDE, 0.96 * 0.80, 1.0);
   const release_r: Point3<World> = mk2.bow_release_pt(tree);
+  const act3_r: Point3<World> = husband_act3_right_hand(h);
 
   const left_h: HandTarget = match (h.goal) {
     HusbandGoal.UnloadingTree(u) => u < mk.UNLOAD_SECS * 0.5 ? HandTarget.Reach(rail_brace) : HandTarget.Swing,
@@ -43,9 +64,9 @@ function emit_husband_world(h: HusbandState, tree: TreeState, bow: BowState): vo
     HusbandGoal.DraggingToLawn(_) => HandTarget.Reach(butt_grip),
     HusbandGoal.Act2DragIn(_) => HandTarget.Reach(butt_grip),
     HusbandGoal.Act2SetDown(u) => if (u < 0.20) {
-      HandTarget.Reach(butt_grip + up_w * (0.10 * (u / 0.20)))
+      HandTarget.Reach(butt_grip + plan.UP_W * (0.10 * (u / 0.20)))
     } else if (u < 0.55) {
-      HandTarget.Reach(lerp_pt3(butt_grip + up_w * 0.10, hang_r, ease_seg(u, 0.20, 0.55)))
+      HandTarget.Reach(lerp_pt3(butt_grip + plan.UP_W * 0.10, hang_r, ease_seg(u, 0.20, 0.55)))
     } else {
       HandTarget.Swing
     },
@@ -60,31 +81,45 @@ function emit_husband_world(h: HusbandState, tree: TreeState, bow: BowState): vo
     } else {
       HandTarget.Swing
     },
+    HusbandGoal.Act3BendBox(_, _) => HandTarget.Reach(act3_r),
+    HusbandGoal.Act3WalkTree(_, _) => HandTarget.Reach(act3_r),
+    HusbandGoal.Act3HangBall(_, _) => HandTarget.Reach(act3_r),
     _ => HandTarget.Swing,
   };
   const r_hint: Vec3<World> = match (h.goal) {
-    HusbandGoal.Act2PullBow(_) => rgt * 0.6 - fwd * 0.6 + up_w * 0.3,
-    _ => -fwd * 0.6 + rgt * 0.6 - up_w * 0.4,
+    HusbandGoal.Act2PullBow(_) => rgt * 0.6 - fwd * 0.6 + plan.UP_W * 0.3,
+    HusbandGoal.Act3BendBox(_, _) => _husband_act3_elbow_hint(act3_r.y, sh_r.y, h.hip_y, fwd, rgt, plan.UP_W),
+    HusbandGoal.Act3WalkTree(_, _) => _husband_act3_elbow_hint(act3_r.y, sh_r.y, h.hip_y, fwd, rgt, plan.UP_W),
+    HusbandGoal.Act3HangBall(_, _) => _husband_act3_elbow_hint(act3_r.y, sh_r.y, h.hip_y, fwd, rgt, plan.UP_W),
+    _ => -fwd * 0.6 + rgt * 0.6 - plan.UP_W * 0.4,
   };
   emit_husband_robot(RobotPose {
     walker: h.walker, face: h.face, lean: h.lean, hip_y: h.hip_y, droop: h.droop,
-    left_hand: left_h, right_hand: right_h, right_hint: r_hint, fore_a: 0.48,
+    left_hand: left_h, right_hand: right_h, right_hint: r_hint, fore_a: 0.48, mouth_open: 0.0,
   });
 }
 
-function emit_wife_world(w: WifeState, door: DoorState): void {
+function emit_wife_world(w: WifeState, door: DoorState, kitchen: KitchenState, time: f64): void {
   const knob: Point3<World> = plan.door_knob_pos(door.angle, -1.0, 0.055);
   const push_knob: Point3<World> = plan.door_knob_pos(door.angle, 1.0, 0.055);
   const fwd: Vec3<World> = fwd3<World>(w.walker.heading);
   const rgt: Vec3<World> = rgt3<World>(w.walker.heading);
-  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
-  const sh_r: Point3<World> = plan.right_shoulder_pos(w.walker.pos, w.walker.heading, w.lean, w.hip_y, plan.WIFE_SH_UP, plan.WIFE_SH_SIDE);
-  const hang_r: Point3<World> = sh_r - up_w * (0.624 * 0.80) + fwd * 0.06 + rgt * 0.03;
-  const tucked_l: Point3<World> = w.walker.pos + up_w * 0.72 + fwd * 0.16 - rgt * 0.04;
+  const hang_r: Point3<World> = plan.rest_hand_pos(w.walker.pos, w.walker.heading, w.lean, w.hip_y, plan.WIFE_SH_UP, plan.WIFE_SH_SIDE, 0.624 * 0.80, 1.0);
+  const tucked_l: Point3<World> = w.walker.pos + plan.UP_W * 0.72 + fwd * 0.16 - rgt * 0.04;
   const near_jamb: bool = abs(w.walker.pos.z - plan.HOUSE_FRONT_Z) < 0.65;
+  const kl: Point3<World> = wife_act3_left_hand(w, kitchen);
+  const kr: Point3<World> = wife_act3_right_hand(w, kitchen);
+
   const left_h: HandTarget = match (w.goal) {
     WifeGoal.SteppingOut(_) => if (near_jamb) { HandTarget.Reach(tucked_l) } else { HandTarget.Swing },
     WifeGoal.SteppingBack(_) => if (near_jamb) { HandTarget.Reach(tucked_l) } else { HandTarget.Swing },
+    WifeGoal.Act3FeedCat(_) => HandTarget.Reach(kl),
+    WifeGoal.Act3PickUpTinLid(_) => HandTarget.Reach(kl),
+    WifeGoal.Act3WalkToBin => HandTarget.Reach(kl),
+    WifeGoal.Act3DropInBin(_) => HandTarget.Reach(kl),
+    WifeGoal.Act3CallHusband(_) => HandTarget.Reach(kl),
+    WifeGoal.Act3PickUpMitts(_) => HandTarget.Reach(kl),
+    WifeGoal.Act3CarryMittsReady => HandTarget.Reach(kl),
     _ => HandTarget.Swing,
   };
   const right_h: HandTarget = match (w.goal) {
@@ -99,19 +134,33 @@ function emit_wife_world(w: WifeState, door: DoorState): void {
     } else {
       HandTarget.Swing
     },
+    WifeGoal.Act3FeedCat(_) => HandTarget.Reach(kr),
+    WifeGoal.Act3PickUpTinLid(_) => HandTarget.Reach(kr),
+    WifeGoal.Act3WalkToBin => HandTarget.Reach(kr),
+    WifeGoal.Act3DropInBin(_) => HandTarget.Reach(kr),
+    WifeGoal.Act3WipeCounter(_) => HandTarget.Reach(kr),
+    WifeGoal.Act3SeeToOven(_) => HandTarget.Reach(kr),
+    WifeGoal.Act3CallHusband(_) => HandTarget.Reach(kr),
+    WifeGoal.Act3PickUpMitts(_) => HandTarget.Reach(kr),
+    WifeGoal.Act3CarryMittsReady => HandTarget.Reach(kr),
     _ => HandTarget.Swing,
   };
   const r_hint: Vec3<World> = match (w.goal) {
-    WifeGoal.Act2PushDoorShut(_) => -up_w,
-    _ => -fwd * 0.6 + rgt * 0.6 - up_w * 0.4,
+    WifeGoal.Act2PushDoorShut(_) => -plan.UP_W,
+    WifeGoal.Act3CallHusband(_) => rgt * 0.7 - plan.UP_W * 0.6,
+    _ => -fwd * 0.6 + rgt * 0.6 - plan.UP_W * 0.4,
   };
   const fore_a: f64 = match (w.goal) {
     WifeGoal.FlickingDoor(_) => 0.405,
     WifeGoal.ClosingDoor(_) => 0.405,
     _ => 0.312,
   };
+  const mouth_open: f64 = match (w.face.expr) {
+    FaceExpr.Calling => abs(sin(PI * 4.0 * time)),
+    _ => 0.0,
+  };
   emit_wife_robot(RobotPose {
     walker: w.walker, face: w.face, lean: w.lean, hip_y: w.hip_y, droop: 0.0,
-    left_hand: left_h, right_hand: right_h, right_hint: r_hint, fore_a: fore_a,
+    left_hand: left_h, right_hand: right_h, right_hint: r_hint, fore_a: fore_a, mouth_open: mouth_open,
   });
 }

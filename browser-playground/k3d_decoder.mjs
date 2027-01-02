@@ -23,6 +23,7 @@ const TAG_QUAD_SMOOTH = 0x16;
 const TAG_QUAD_SMOOTH_OUT = 0x17;
 const TAG_CREASE = 0x20;
 const TAG_PUFF = 0x30;
+const TAG_CALLOUT = 0x34;
 const TAG_STATIC_BEGIN = 0x40;
 const TAG_STATIC_END = 0x41;
 const TAG_FRAME_END = 0x7f;
@@ -218,6 +219,7 @@ export function parseK3D1Records(bytes, startOffset, state) {
   let bg = state.bg;
   let passes = [];
   let cur = newPassAcc([0, 0, 1, 1], cam, bg);
+  let callouts = [];
   let fade = null;
   let inStatic = false;
   let staticAcc = null;
@@ -405,6 +407,23 @@ export function parseK3D1Records(bytes, startOffset, state) {
         a: bytes[pos + 19] / 255,
       });
       pos += 20;
+    } else if (tag === TAG_CALLOUT) {
+      if (inStatic) {
+        throw new Error(`K3D1: CALLOUT not allowed inside STATIC block at byte ${pos - 1}`);
+      }
+      need(20, tag);
+      callouts.push({
+        passIdx: passes.length,
+        kind: bytes[pos],
+        msgId: bytes[pos + 1],
+        anchor: [
+          dv.getFloat32(pos + 4, true),
+          dv.getFloat32(pos + 8, true),
+          dv.getFloat32(pos + 12, true),
+        ],
+        phase: dv.getFloat32(pos + 16, true),
+      });
+      pos += 20;
     } else if (tag === TAG_FRAME_END) {
       if (inStatic) {
         throw new Error(`K3D1: unclosed STATIC_BEGIN before FRAME_END at byte ${pos - 1}`);
@@ -436,6 +455,7 @@ export function parseK3D1Records(bytes, startOffset, state) {
         creaseVerts: p0.creaseVerts,
         puffs: p0.puffs,
         passes,
+        callouts,
         staticLayer: state.staticLayer,
         fade,
         triCount,
@@ -445,6 +465,7 @@ export function parseK3D1Records(bytes, startOffset, state) {
       });
       passes = [];
       cur = newPassAcc([0, 0, 1, 1], cam, bg);
+      callouts = [];
       fade = null;
     } else {
       throw new Error(`K3D1: unknown record tag 0x${tag.toString(16)} at byte ${pos - 1}`);

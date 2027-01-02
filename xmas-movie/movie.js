@@ -10,6 +10,12 @@ import { SOURCES } from "./sources.js";
 const STEP_DT = 1 / 30;
 
 const canvas = document.getElementById("canvas");
+const overlay = document.getElementById("overlay");
+const overlayCtx = overlay ? overlay.getContext("2d") : null;
+
+const SPEECH_TEXTS = {
+  1: "Honey, please come help me take the turkey out of the oven!",
+};
 const simPlay = document.getElementById("sim-play");
 const simPrev = document.getElementById("sim-prev");
 const simNext = document.getElementById("sim-next");
@@ -51,6 +57,133 @@ function syncCanvasDpr() {
     canvas.width = w;
     canvas.height = h;
   }
+  if (overlay && (overlay.width !== w || overlay.height !== h)) {
+    overlay.width = w;
+    overlay.height = h;
+  }
+}
+
+function projectToOverlay(pt, pass, cw, ch, oyaw, opitch) {
+  const cam = pass.cam;
+  const vp = pass.viewport || [0, 0, 1, 1];
+  const vx = vp[0] * cw;
+  const vy = vp[1] * ch;
+  const vw = vp[2] * cw;
+  const vh = vp[3] * ch;
+  const aspect = vw / Math.max(1, vh);
+  let dx = cam.eye[0] - cam.target[0];
+  let dy = cam.eye[1] - cam.target[1];
+  let dz = cam.eye[2] - cam.target[2];
+  const dist = Math.max(0.05, Math.hypot(dx, dy, dz));
+  let yaw = Math.atan2(dx, dz) + oyaw;
+  let pitch = Math.max(-0.25, Math.min(1.35, Math.asin(Math.max(-1, Math.min(1, dy / dist))) + opitch));
+  const eye = [
+    cam.target[0] + dist * Math.cos(pitch) * Math.sin(yaw),
+    cam.target[1] + dist * Math.sin(pitch),
+    cam.target[2] + dist * Math.cos(pitch) * Math.cos(yaw),
+  ];
+  let fx = cam.target[0] - eye[0], fy = cam.target[1] - eye[1], fz = cam.target[2] - eye[2];
+  const fl = Math.max(1e-6, Math.hypot(fx, fy, fz));
+  fx /= fl; fy /= fl; fz /= fl;
+  let rx = fz, ry = 0, rz = -fx;
+  const rl = Math.max(1e-6, Math.hypot(rx, ry, rz));
+  rx /= rl; rz /= rl;
+  // Match WebGL2 `up = cross(fwd, right)` (`webgl_renderer.mjs:445`) so +Y is screen-up!
+  const ux = fy * rz - fz * ry, uy = fz * rx - fx * rz, uz = fx * ry - fy * rx;
+  const px = pt[0] - eye[0], py = pt[1] - eye[1], pz = pt[2] - eye[2];
+  const camX = px * rx + py * ry + pz * rz;
+  const camY = px * ux + py * uy + pz * uz;
+  const camZ = px * fx + py * fy + pz * fz;
+  if (camZ <= 0.15) return null;
+  const ndcX = (camX * cam.focal + camZ * (cam.cx - 200)) / (200 * aspect * camZ);
+  const ndcY = (camY * cam.focal + camZ * (200 - cam.cy)) / (200 * camZ);
+  return { x: vx + (ndcX * 0.5 + 0.5) * vw, y: vy + (0.5 - ndcY * 0.5) * vh };
+}
+
+function drawOverlay(frame) {
+  if (!overlayCtx || !overlay) return;
+  const cw = overlay.width;
+  const ch = overlay.height;
+  const dpr = cw / Math.max(1, canvas.clientWidth || 720);
+  overlayCtx.clearRect(0, 0, cw, ch);
+  const passes = frame.passes && frame.passes.length > 0 ? frame.passes : [frame];
+  const fadeA = frame.fade ? frame.fade[3] : 0;
+  if (fadeA > 0.99) return;
+  overlayCtx.save();
+  overlayCtx.globalAlpha = Math.max(0, 1 - fadeA);
+
+  // Crisp 2px dark center divider for 50/50 split-screen (`xmas_card/v4/draw/split.mjs:58`)
+  if (passes.length > 1) {
+    overlayCtx.fillStyle = "#111";
+    const barW = Math.max(2, Math.round(2 * dpr));
+    overlayCtx.fillRect(Math.round(cw * 0.5 - barW * 0.5), 0, barW, ch);
+  }
+
+  for (const co of frame.callouts || []) {
+    const pass = passes[co.passIdx] || passes[0];
+    const p = projectToOverlay(co.anchor, pass, cw, ch, orbitYaw, orbitPitch);
+    if (!p) continue;
+    if (co.kind === 1) {
+      // Shaking red/white-outlined "BZZZ" alert above oven timer (`v4/draw/kitchen.mjs:75-86`)
+      const shakeX = Math.sin(co.phase * 58) * 3.5 * dpr;
+      const shakeY = Math.cos(co.phase * 47) * 2.0 * dpr;
+      const x = p.x + shakeX;
+      const y = p.y - 16 * dpr + shakeY;
+      overlayCtx.font = `900 ${Math.round(17 * dpr)}px system-ui, sans-serif`;
+      overlayCtx.textAlign = "center";
+      overlayCtx.textBaseline = "middle";
+      overlayCtx.lineWidth = Math.max(3, 4.5 * dpr);
+      overlayCtx.strokeStyle = "#fff";
+      overlayCtx.strokeText("BZZZ", x, y);
+      overlayCtx.fillStyle = "#e11d2a";
+      overlayCtx.fillText("BZZZ", x, y);
+    } else if (co.kind === 2) {
+      // Centered split-straddling speech bubble (`v4/draw/speech.mjs:15-38`)
+      const text = SPEECH_TEXTS[co.msgId] || "";
+      if (!text) continue;
+      const fontSize = Math.round(15 * dpr);
+      overlayCtx.font = `600 ${fontSize}px system-ui, sans-serif`;
+      const padX = 16 * dpr;
+      const padY = 10 * dpr;
+      const tw = overlayCtx.measureText(text).width;
+      const bw = Math.min(cw - 24 * dpr, tw + padX * 2);
+      const bh = fontSize + padY * 2;
+      const bx = (cw - bw) * 0.5;
+      const by = 16 * dpr;
+      const r = 12 * dpr;
+      const tipX = Math.max(24 * dpr, Math.min(cw - 24 * dpr, p.x));
+      const tipY = Math.max(by + bh + 12 * dpr, Math.min(ch - 20 * dpr, p.y - 8 * dpr));
+      const baseX = Math.max(bx + r + 18 * dpr, Math.min(bx + bw - r - 18 * dpr, tipX));
+
+      overlayCtx.beginPath();
+      overlayCtx.roundRect(bx, by, bw, bh, r);
+      overlayCtx.fillStyle = "#fffef9";
+      overlayCtx.fill();
+      overlayCtx.lineWidth = Math.max(1.5, 2.2 * dpr);
+      overlayCtx.strokeStyle = "#2b2b2b";
+      overlayCtx.stroke();
+
+      // Tail pointing down-left toward Wife's head
+      overlayCtx.beginPath();
+      overlayCtx.moveTo(baseX - 9 * dpr, by + bh - 1);
+      overlayCtx.lineTo(tipX, tipY);
+      overlayCtx.lineTo(baseX + 9 * dpr, by + bh - 1);
+      overlayCtx.closePath();
+      overlayCtx.fillStyle = "#fffef9";
+      overlayCtx.fill();
+      overlayCtx.beginPath();
+      overlayCtx.moveTo(baseX - 9 * dpr, by + bh);
+      overlayCtx.lineTo(tipX, tipY);
+      overlayCtx.lineTo(baseX + 9 * dpr, by + bh);
+      overlayCtx.stroke();
+
+      overlayCtx.fillStyle = "#1e242c";
+      overlayCtx.textAlign = "center";
+      overlayCtx.textBaseline = "middle";
+      overlayCtx.fillText(text, bx + bw * 0.5, by + bh * 0.5 + 0.5 * dpr, bw - padX);
+    }
+  }
+  overlayCtx.restore();
 }
 
 let glRenderer = null;
@@ -111,6 +244,7 @@ function drawCurrent() {
     showCreases: true,
     shadeMode: 0,
   });
+  drawOverlay(frame);
   simScrub.max = String(Math.max(0, maxFrames - 1));
   simScrub.value = String(curPos);
   simFrame.textContent = `Frame ${curPos + 1} / ${maxFrames}`;

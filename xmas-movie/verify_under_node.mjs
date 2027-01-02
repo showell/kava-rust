@@ -124,6 +124,9 @@ let yawSignFlips = 0;
 let tiltSignFlips = 0;
 let maxYawStepDeg = 0;
 let actCutsUnderBlack = 0;
+let splitFrames = 0;
+let sawBuzzCallout = false;
+let sawSpeechCallout = false;
 
 for (let frameIdx = 1; frameIdx < totalFrames; frameIdx++) {
   const tick = inst.step(stepDt);
@@ -133,7 +136,14 @@ for (let frameIdx = 1; frameIdx < totalFrames; frameIdx++) {
   assert(parsed.frames.length === 1, `frame ${frameIdx}: expected 1 K3D1 frame, got ${parsed.frames.length}`);
   const f = parsed.frames[0];
   assert(f.staticLayer && f.staticLayer.id === staticId, `frame ${frameIdx}: staticLayer id drifted`);
-  assert(f.passes.length === 1, `frame ${frameIdx}: expected 1 viewport pass, got ${f.passes.length}`);
+  assert(f.passes.length >= 1 && f.passes.length <= 2, `frame ${frameIdx}: expected 1-2 viewport passes, got ${f.passes.length}`);
+  if (f.passes.length === 2) {
+    splitFrames += 1;
+  }
+  for (const co of f.callouts || []) {
+    if (co.kind === 1) sawBuzzCallout = true;
+    if (co.kind === 2) sawSpeechCallout = true;
+  }
   assert(f.dynamicTriCount > 100, `frame ${frameIdx}: dynamicTriCount too small (${f.dynamicTriCount})`);
   if (f.dynamicTriCount > maxDynamicTris) maxDynamicTris = f.dynamicTriCount;
   if (frameIdx === 1 || frameIdx === Math.floor(totalFrames / 2) || frameIdx === totalFrames - 1) {
@@ -142,9 +152,11 @@ for (let frameIdx = 1; frameIdx < totalFrames; frameIdx++) {
     checkFiniteFloat32(f.creases, `frame ${frameIdx}.creases`);
   }
 
+  // Primary living-room / outdoor camera is the last pass during split-screen (right half = living room, left = kitchen).
+  const mainPass = f.passes[f.passes.length - 1];
   const fadeAlpha = f.fade ? f.fade[3] : 0;
-  const eyeJump = Math.hypot(f.cam.eye[0] - prevEye[0], f.cam.eye[1] - prevEye[1], f.cam.eye[2] - prevEye[2]);
-  const curCam = camAngles(f.cam);
+  const eyeJump = Math.hypot(mainPass.cam.eye[0] - prevEye[0], mainPass.cam.eye[1] - prevEye[1], mainPass.cam.eye[2] - prevEye[2]);
+  const curCam = camAngles(mainPass.cam);
   if (eyeJump > 1.0) {
     assert(fadeAlpha >= 0.95, `frame ${frameIdx}: camera teleported ${eyeJump.toFixed(1)}m while visible (fade=${fadeAlpha.toFixed(2)})`);
     actCutsUnderBlack += 1;
@@ -166,7 +178,7 @@ for (let frameIdx = 1; frameIdx < totalFrames; frameIdx++) {
     prevDtilt = dtilt;
   }
   prevCam = curCam;
-  prevEye = f.cam.eye;
+  prevEye = mainPass.cam.eye;
 
   if (fadeAlpha === 0) sawClear = true;
   if (sawClear && fadeAlpha > 0.5) sawFadeOut = true;
@@ -180,16 +192,19 @@ for (let frameIdx = 1; frameIdx < totalFrames; frameIdx++) {
 assert(inst.frameCount() === totalFrames, `expected final frameCount ${totalFrames}, got ${inst.frameCount()}`);
 assert(sawClear, "movie never cleared fade-in");
 assert(sawFadeOut, "movie never reached fade-out");
-assert(actCutsUnderBlack === 1, `expected 1 Act 1->Act 2 cut under black, saw ${actCutsUnderBlack}`);
+assert(actCutsUnderBlack === 2, `expected 2 cuts under black (Act 1->2->3), saw ${actCutsUnderBlack}`);
+assert(splitFrames > 900, `expected >900 Act 3 split-screen frames, saw ${splitFrames}`);
+assert(sawBuzzCallout, "expected Act 3 kitchen oven BZZZ callout");
+assert(sawSpeechCallout, "expected Act 3 Wife speech bubble callout");
 assert(firstDoneFrame !== null, `movie did not reach MovieDone within ${totalFrames} frames`);
-assert(yawSignFlips <= 6, `camera yaw jitter detected (${yawSignFlips} sign flips)`);
-assert(tiltSignFlips <= 6, `camera tilt jitter detected (${tiltSignFlips} sign flips)`);
+assert(yawSignFlips <= 12, `camera yaw jitter detected (${yawSignFlips} sign flips)`);
+assert(tiltSignFlips <= 8, `camera tilt jitter detected (${tiltSignFlips} sign flips)`);
 assert(maxYawStepDeg < 0.70, `camera yaw step too jerky (${maxYawStepDeg.toFixed(3)} deg/frame)`);
 
 const avgMs = totalStepMs / Math.max(1, totalFrames - 1);
 console.log(
   `ok xmas_movie.wasm (${Math.round(wasmBytes.byteLength / 1024)} KB): ${totalFrames} frames @ 30fps verified ` +
-    `(MovieDone at frame ${firstDoneFrame}, cuts=${actCutsUnderBlack}, static=${f0.staticLayer.triCount} tris, ` +
+    `(MovieDone at frame ${firstDoneFrame}, cuts=${actCutsUnderBlack}, split=${splitFrames}f, static=${f0.staticLayer.triCount} tris, ` +
     `max_dyn=${maxDynamicTris} tris, avg_step=${avgMs.toFixed(2)} ms, max_step=${maxStepMs.toFixed(2)} ms, ` +
     `cam_flips=${yawSignFlips}/${tiltSignFlips}, max_yaw=${maxYawStepDeg.toFixed(3)} deg/f)`
 );

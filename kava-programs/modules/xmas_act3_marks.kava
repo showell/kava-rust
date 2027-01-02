@@ -1,0 +1,147 @@
+// Exact Act 3 (`decorating` + split-screen `kitchen`) declarative marks & compile-time tables
+// (`xmas_card/v4/scenes/{decorating_marks,decorating_continuity,kitchen_marks}.mjs`).
+// All 12 ornament box slots, tree hang targets, and Husband stances are computed together
+// at compile time via `const_eval` from shared `plan.tree_envelope_r`.
+
+import xmas_stage { World };
+import xmas_world_plan as plan;
+
+const FADE_IN_SECS: f64 = 0.75;
+const FADE_OUT_SECS: f64 = 0.75;
+const SETTLE_HOLD_SECS: f64 = 1.0;
+
+// Living room continuity marks (`decorating_continuity.mjs`)
+const TREE_UPRIGHT_POS: Point3<World> = Point3<World> {
+  x: plan.STAND_PT.x,
+  y: plan.STAND_PT.y + plan.TREE_HALF,
+  z: plan.STAND_PT.z,
+};
+const DOG_AT: Point3<World> = Point3<World> { x: 17.45, y: 0.0, z: 21.45 };
+const DOG_FACING: f64 = -0.5555;
+const CAT_ON: Point3<World> = Point3<World> { x: 13.3074, y: 0.62, z: 25.1667 };
+const CAT_FACING: f64 = 143.0 * (PI / 180.0);
+const LIVING_ACTION_PT: Point3<World> = Point3<World> { x: 16.55, y: 1.00, z: 22.90 };
+
+// Living room & kitchen camera tripods (`decorating_marks.mjs`, `kitchen_marks.mjs`)
+const LIVING_CAM_EYE: Point3<World> = Point3<World> { x: 12.70, y: 2.00, z: 17.50 };
+const LIVING_CAM_AIM0: Point3<World> = LIVING_ACTION_PT;
+const LIVING_FOV_FULL: f64 = 62.0;
+const LIVING_FOV_SPLIT: f64 = 44.0;
+
+const KITCHEN_CAM_EYE: Point3<World> = Point3<World> { x: 6.80, y: 1.90, z: 21.45 };
+const KITCHEN_CAM_AIM0: Point3<World> = Point3<World> { x: 8.15, y: 0.80, z: 25.18 };
+const KITCHEN_FOV0: f64 = 58.0;
+const KITCHEN_FOV_WORK: f64 = 50.0;
+
+// Ornament dimensions (`props/ornament.mjs`)
+const BALL_RADIUS: f64 = 0.045;
+const _BALL_HOOK_LEN: f64 = 0.05;
+const BALL_HAND_DROP: f64 = BALL_RADIUS + _BALL_HOOK_LEN;
+const ORNAMENT_COUNT: i64 = 12;
+const SPLIT_BALL_IDX: i64 = 1;
+
+record OrnamentMark {
+  box_pos: Point3<World>,
+  hang_pos: Point3<World>,
+  box_stance: Point3<World>,
+  tree_stance: Point3<World>,
+}
+
+// Single compile-time builder keeping box slot, tree hang target, and stances 100% locked together
+function _orn_mark(col: i64, row: i64, bearing_deg: f64, y: f64): OrnamentMark {
+  const rad: f64 = (bearing_deg * PI) / 180.0;
+  const f: f64 = max(0.0, min(1.0, (y - plan.STAND_PT.y) / plan.TREE_LEN));
+  const r_env: f64 = plan.tree_envelope_r(f, 1.0);
+  const r_hang: f64 = r_env + 0.03;
+  const r_stand: f64 = r_env + 0.62;
+  return OrnamentMark {
+    box_pos: Point3<World> {
+      x: 15.835 + to_f64(col) * 0.110,
+      y: 0.170,
+      z: 20.805 + to_f64(row) * 0.095,
+    },
+    hang_pos: Point3<World> {
+      x: plan.STAND_PT.x + sin(rad) * r_hang,
+      y: y,
+      z: plan.STAND_PT.z + cos(rad) * r_hang,
+    },
+    box_stance: Point3<World> {
+      x: 15.83 + to_f64(col) * 0.075,
+      y: 0.0,
+      z: 21.445,
+    },
+    tree_stance: Point3<World> {
+      x: plan.STAND_PT.x + sin(rad) * r_stand,
+      y: 0.0,
+      z: plan.STAND_PT.z + cos(rad) * r_stand,
+    },
+  };
+}
+
+const ORNAMENTS: readonly OrnamentMark[] = [
+  _orn_mark(0, 0, 268.0, 1.45),
+  _orn_mark(1, 0, 278.0, 1.15),
+  _orn_mark(2, 0, 262.0, 1.60),
+  _orn_mark(3, 0, 192.0, 1.00),
+  _orn_mark(0, 1, 192.0, 0.70),
+  _orn_mark(1, 1, 216.0, 0.85),
+  _orn_mark(2, 1, 192.0, 1.30),
+  _orn_mark(3, 1, 204.0, 1.55),
+  _orn_mark(0, 2, 264.0, 1.00),
+  _orn_mark(1, 2, 228.0, 1.15),
+  _orn_mark(2, 2, 240.0, 0.70),
+  _orn_mark(3, 2, 228.0, 1.45),
+];
+
+// Kitchen marks & timing (`scenes/kitchen_marks.mjs`, `house/oven_works.mjs`)
+const TIMER_SECS: f64 = 19.5;
+const FRIDGE_AJAR0: f64 = 0.15;
+const OVEN_CRACK_RAD: f64 = 0.40;
+const SPEECH_HOLD_SECS: f64 = 4.1;
+
+const FEEDING_STANCE: Point3<World> = Point3<World> { x: 7.55, y: 0.0, z: 24.848 };
+const FEEDING_FACING: f64 = 0.20;
+const BIN_STANCE: Point3<World> = Point3<World> { x: 6.982, y: 0.0, z: 24.516 };
+const BIN_FACING: f64 = -1.2168;
+const BIN_MOUTH_PT: Point3<World> = Point3<World> { x: 6.43, y: 0.42, z: 24.72 };
+const WIPE_STANCE: Point3<World> = Point3<World> { x: 8.00, y: 0.0, z: 24.776 };
+const WIPE_CENTER_PT: Point3<World> = Point3<World> { x: 8.10, y: 0.795, z: 25.38 };
+const CLOTH_REST_PT: Point3<World> = Point3<World> { x: 8.30, y: 0.795, z: 25.38 };
+const OVEN_STANCE: Point3<World> = Point3<World> { x: 8.57, y: 0.0, z: 24.79 };
+const OVEN_FACING: f64 = 0.30;
+const CALLING_FACING: f64 = 1.5579;
+const MITTS_STANCE: Point3<World> = Point3<World> { x: 8.76, y: 0.0, z: 24.776 };
+const READY_STANCE: Point3<World> = Point3<World> { x: 8.82, y: 0.0, z: 23.89 };
+const READY_FACING: f64 = 1.1825;
+
+const DOG_BOWL_PT: Point3<World> = Point3<World> { x: 7.40, y: plan.COUNTER_Y, z: 25.44 };
+const CAT_BOWL_PT: Point3<World> = Point3<World> { x: 7.80, y: plan.COUNTER_Y, z: 25.40 };
+const OVER_BOWL_PT: Point3<World> = Point3<World> { x: 7.80, y: 0.982, z: 25.37 };
+const HOLD_TIN_PT: Point3<World> = Point3<World> { x: 7.60, y: 0.912, z: 25.32 };
+const LID_COUNTER_PT: Point3<World> = Point3<World> { x: 7.20, y: plan.COUNTER_Y + 0.004, z: 25.38 };
+const TIN_COUNTER_PT: Point3<World> = Point3<World> { x: 8.00, y: plan.COUNTER_Y + 0.001, z: 25.38 };
+const OVEN_BTN_PT: Point3<World> = Point3<World> { x: 9.05, y: 0.702, z: 25.315 };
+const OVEN_DISPLAY_PT: Point3<World> = Point3<World> { x: 9.41, y: 0.822, z: 25.315 };
+const MITT_L_PT: Point3<World> = Point3<World> { x: 8.68, y: plan.COUNTER_Y + 0.002, z: 25.40 };
+const MITT_R_PT: Point3<World> = Point3<World> { x: 8.84, y: plan.COUNTER_Y + 0.002, z: 25.40 };
+
+// Exact world positions for moving fridge door handle & oven door west grip (`v4/furniture/{fridge,oven}.mjs`)
+function fridge_handle_pos(door_rad: f64): Point3<World> {
+  const along: f64 = 0.67;
+  const out: f64 = 0.055;
+  return Point3<World> {
+    x: plan.FRIDGE_HINGE_X + cos(door_rad) * along - sin(door_rad) * out,
+    y: 0.90,
+    z: plan.FRIDGE_HINGE_Z - sin(door_rad) * along - cos(door_rad) * out,
+  };
+}
+
+function oven_handle_grip(door_rad: f64): Point3<World> {
+  const h_along: f64 = plan.OVEN_DOOR_TALL;
+  const h_off: f64 = 0.10;
+  return Point3<World> {
+    x: plan.OVEN_CENTER_X - 0.28,
+    y: plan.OVEN_HINGE_Y + cos(door_rad) * h_along - sin(door_rad) * h_off,
+    z: plan.OVEN_FRONT_Z - sin(door_rad) * h_along - cos(door_rad) * h_off,
+  };
+}

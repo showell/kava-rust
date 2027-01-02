@@ -71,3 +71,54 @@ record DoorState {
   angle: f64,
   angular_vel: f64,
 }
+
+record OrnamentState {
+  hung_count: i64,
+  carrying: bool,
+  last_hung_at: f64,
+}
+
+enum TinPhase {
+  InHandClosed,
+  HeldOpen,
+  Tipping(f64),
+  OnCounter,
+  CarriedToBin,
+  FallingInBin(f64),
+  Gone,
+}
+
+enum LidPhase {
+  OnTin,
+  Peeling(f64),
+  OnCounter,
+  CarriedToBin,
+  FallingInBin(f64),
+  Gone,
+}
+
+enum MittsPhase {
+  OnCounter,
+  HeldByWife,
+  OfferedByWife,
+  HeldByHusband,
+}
+
+record KitchenState {
+  active: bool,
+  time: f64,
+  fridge_door: f64,
+  oven_door: f64,
+  oven_timer: f64,
+  oven_buzzed_for: f64,
+  oven_silenced: bool,
+  oven_opened_at: f64,
+  oven_closed_at: f64,
+  cat_bowl_fed: bool,
+  tin: TinPhase,
+  lid: LidPhase,
+  food_fall_t: f64,
+  cloth_angle: f64,
+  mitts: MittsPhase,
+  speech_since: f64,
+}

@@ -3,7 +3,7 @@
 // composes them (~128 leaves <= 256 limit) so the entire simulation runs as a single
 // pure transition `step_world(w: WorldState, ...): WorldState` on one `_HISTORY: WorldState[]`.
 
-import xmas_props_types { TruckState, TreeState, DoorState, BagState, BowState };
+import xmas_props_types { TruckState, TreeState, DoorState, BagState, BowState, OrnamentState, KitchenState };
 import xmas_actors_types { HusbandState, WifeState, DogState, CatState };
 import xmas_crew_types { CameraState, EditorState };
 
@@ -15,10 +15,13 @@ record WorldState {
   bag: BagState,
   bow: BowState,
   door: DoorState,
+  ornaments: OrnamentState,
+  kitchen: KitchenState,
   husband: HusbandState,
   wife: WifeState,
   dog: DogState,
   cat: CatState,
   cam: CameraState,
+  cam2: CameraState,
   editor: EditorState,
 }

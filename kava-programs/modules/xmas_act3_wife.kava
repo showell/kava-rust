@@ -1,0 +1,183 @@
+// Pure Act 3 Wife kitchen state machine (`xmas_card/v4/actors/wife/*.mjs`):
+// feeds cat -> picks up lid & tin -> throws away in bin -> wipes counter -> hears oven timer
+// buzz -> silences timer, cracks oven, checks steam, shuts oven -> calls Husband -> grabs mitts.
+
+import xmas_math { approach, approach_angle, wrap_angle };
+import xmas_stage { World };
+import xmas_world_plan as plan;
+import xmas_actor_core { Walker, Gait, FaceState, FaceExpr, calm_face };
+import xmas_cues { StoryEvent, emit_ev, fired };
+import xmas_props_types { KitchenState };
+import xmas_actors_types { WifeState, WifeGoal };
+import xmas_act3_marks as mk;
+import xmas_act3_wife_hands as wh;
+
+const _W_GAIT: Gait = Gait { max_speed: 1.08, accel: 1.4, decel: 2.0, yaw_rate: 2.4, yaw_accel: 8.0 };
+
+function initial_wife_act3(): WifeState {
+  return WifeState {
+    walker: Walker { pos: mk.FEEDING_STANCE, heading: mk.FEEDING_FACING, speed: 0.0, yaw_rate: 0.0, odometer: 0.0 },
+    face: calm_face().look_at(mk.CAT_BOWL_PT),
+    goal: WifeGoal.Act3FeedCat(0.0),
+    lean: 0.0,
+    hip_y: plan.WIFE_HIP_Y,
+  };
+}
+
+function _step_walk_to(
+  w: WifeState,
+  target: Point3<World>,
+  face_h: f64,
+  gaze: Point3<World>,
+  next_goal: WifeGoal,
+  cur_goal: WifeGoal,
+  timed_out: bool,
+  dt: f64
+): WifeState {
+  const nw: Walker = w.walker.walk_or_settle(target, face_h, 3.0, _W_GAIT, dt);
+  const done: bool = nw.is_settled(target, face_h, 0.04, 0.10, 0.10) or timed_out;
+  return WifeState {
+    ...w,
+    walker: nw,
+    face: w.face.look_at(gaze),
+    lean: approach(w.lean, 0.0, 1.0 * dt),
+    goal: if (done) { next_goal } else { cur_goal },
+  };
+}
+
+function step_wife_act3(
+  w: WifeState,
+  k: KitchenState,
+  dt: f64,
+  prev_ev: readonly StoryEvent[],
+  next_ev: StoryEvent[]
+): WifeState {
+  if (not k.active) {
+    return w;
+  }
+  match (w.goal) {
+    WifeGoal.Act3FeedCat(u) => {
+      const nu: f64 = u + dt;
+      const gaze: Point3<World> = if (nu > wh.F_SHUT_END and nu <= wh.F_LID_SET_END) {
+        mk.HOLD_TIN_PT
+      } else {
+        mk.CAT_BOWL_PT
+      };
+      return WifeState {
+        ...w,
+        walker: w.walker.settle_at(mk.FEEDING_STANCE, mk.FEEDING_FACING, _W_GAIT, dt),
+        face: FaceState { ...w.face.look_at(gaze), expr: FaceExpr.Calm },
+        lean: approach(w.lean, 0.10, 0.8 * dt),
+        goal: if (nu >= wh.F_DONE) { WifeGoal.Act3PickUpTinLid(0.0) } else { WifeGoal.Act3FeedCat(nu) },
+      };
+    }
+    WifeGoal.Act3PickUpTinLid(u) => {
+      const nu: f64 = u + dt;
+      return WifeState {
+        ...w,
+        walker: w.walker.settle_at(mk.FEEDING_STANCE, mk.FEEDING_FACING, _W_GAIT, dt),
+        face: w.face.look_at(mk.TIN_COUNTER_PT),
+        lean: approach(w.lean, 0.08, 0.8 * dt),
+        goal: if (nu >= 1.10) { WifeGoal.Act3WalkToBin } else { WifeGoal.Act3PickUpTinLid(nu) },
+      };
+    }
+    WifeGoal.Act3WalkToBin => {
+      return _step_walk_to(w, mk.BIN_STANCE, mk.BIN_FACING, mk.BIN_MOUTH_PT, WifeGoal.Act3DropInBin(0.0), WifeGoal.Act3WalkToBin, false, dt);
+    }
+    WifeGoal.Act3DropInBin(u) => {
+      const nu: f64 = u + dt;
+      return WifeState {
+        ...w,
+        walker: w.walker.settle_at(mk.BIN_STANCE, mk.BIN_FACING, _W_GAIT, dt),
+        face: w.face.look_at(mk.BIN_MOUTH_PT),
+        lean: approach(w.lean, u < 0.65 ? 0.18 : 0.0, 1.2 * dt),
+        goal: if (nu >= 1.15) { WifeGoal.Act3WalkToWipe } else { WifeGoal.Act3DropInBin(nu) },
+      };
+    }
+    WifeGoal.Act3WalkToWipe => {
+      return _step_walk_to(w, mk.WIPE_STANCE, 0.0, mk.WIPE_CENTER_PT, WifeGoal.Act3WipeCounter(0.0), WifeGoal.Act3WalkToWipe, false, dt);
+    }
+    WifeGoal.Act3WipeCounter(u) => {
+      const nu: f64 = u + dt;
+      const buzzed: bool = fired(prev_ev, StoryEvent.OvenTimerBuzzed) or k.oven_buzzed_for >= 0.30;
+      return WifeState {
+        ...w,
+        walker: w.walker.settle_at(mk.WIPE_STANCE, 0.0, _W_GAIT, dt),
+        face: w.face.look_at(buzzed ? mk.OVEN_DISPLAY_PT : mk.WIPE_CENTER_PT),
+        lean: approach(w.lean, 0.10, 0.8 * dt),
+        goal: if (buzzed) { WifeGoal.Act3WalkToOven(0.0) } else { WifeGoal.Act3WipeCounter(nu) },
+      };
+    }
+    WifeGoal.Act3WalkToOven(u) => {
+      const nu: f64 = u + dt;
+      return _step_walk_to(w, mk.OVEN_STANCE, mk.OVEN_FACING, mk.OVEN_DISPLAY_PT, WifeGoal.Act3SeeToOven(0.0), WifeGoal.Act3WalkToOven(nu), nu > 4.0, dt);
+    }
+    WifeGoal.Act3SeeToOven(u) => {
+      const nu: f64 = u + dt;
+      const looking_steam: bool = nu >= wh.O_OPEN_END and nu <= wh.O_LOOK_END;
+      const want_lean: f64 = if (nu >= wh.O_OPEN_START and nu <= wh.O_OPEN_END) {
+        0.18
+      } else if (looking_steam) {
+        0.04
+      } else if (nu > wh.O_LOOK_END and nu <= wh.O_SHUT_END) {
+        0.18
+      } else {
+        0.06
+      };
+      const look_pt: Point3<World> = if (looking_steam) {
+        Point3<World> { x: plan.OVEN_CENTER_X, y: 0.95, z: 25.18 }
+      } else {
+        mk.OVEN_DISPLAY_PT
+      };
+      return WifeState {
+        ...w,
+        walker: w.walker.settle_at(mk.OVEN_STANCE, mk.OVEN_FACING, _W_GAIT, dt),
+        face: w.face.look_at(look_pt),
+        lean: approach(w.lean, want_lean, 1.2 * dt),
+        goal: if (nu >= wh.O_DONE) { WifeGoal.Act3CallHusband(0.0) } else { WifeGoal.Act3SeeToOven(nu) },
+      };
+    }
+    WifeGoal.Act3CallHusband(u) => {
+      const nu: f64 = u + dt;
+      const nh: f64 = approach_angle(w.walker.heading, mk.CALLING_FACING, 2.4 * dt);
+      const nw: Walker = Walker { ...w.walker, pos: mk.OVEN_STANCE, heading: nh, speed: 0.0, yaw_rate: 0.0 };
+      const turned: bool = abs(wrap_angle(mk.CALLING_FACING - nh)) < 0.06;
+      if (u < wh.CALL_START and nu >= wh.CALL_START) {
+        emit_ev(next_ev, StoryEvent.WifeCalled);
+      }
+      const speaking: bool = nu >= wh.CALL_START and nu < wh.CALL_START + mk.SPEECH_HOLD_SECS;
+      const expr: FaceExpr = if (speaking) { FaceExpr.Calling } else { FaceExpr.Calm };
+      const done: bool = turned and nu >= wh.CALL_START + mk.SPEECH_HOLD_SECS + 0.35;
+      return WifeState {
+        ...w,
+        walker: nw,
+        face: FaceState { ...w.face.look_at(plan.STAND_PT), expr: expr },
+        lean: approach(w.lean, 0.0, 1.5 * dt),
+        goal: if (done) { WifeGoal.Act3PickUpMitts(0.0) } else { WifeGoal.Act3CallHusband(nu) },
+      };
+    }
+    WifeGoal.Act3PickUpMitts(u) => {
+      const nu: f64 = u + dt;
+      return WifeState {
+        ...w,
+        walker: w.walker.settle_at(mk.MITTS_STANCE, 0.0, _W_GAIT, dt),
+        face: FaceState { ...w.face.look_at(mk.MITT_L_PT), expr: FaceExpr.Calm },
+        lean: approach(w.lean, 0.08, 1.0 * dt),
+        goal: if (nu >= 1.20) { WifeGoal.Act3CarryMittsReady } else { WifeGoal.Act3PickUpMitts(nu) },
+      };
+    }
+    WifeGoal.Act3CarryMittsReady => {
+      const nw: Walker = w.walker.walk_or_settle(mk.READY_STANCE, mk.READY_FACING, 3.0, _W_GAIT, dt);
+      return WifeState {
+        ...w,
+        walker: nw,
+        face: FaceState { ...w.face.look_at(plan.STAND_PT), expr: FaceExpr.Calm },
+        lean: approach(w.lean, 0.0, 1.0 * dt),
+        goal: WifeGoal.Act3CarryMittsReady,
+      };
+    }
+    _ => {
+      return w;
+    }
+  }
+}

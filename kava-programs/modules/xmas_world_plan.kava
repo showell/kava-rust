@@ -6,7 +6,9 @@ import xmas_stage { World, fwd3, rgt3 };
 import xmas_props_types { TreeState };
 
 const ASPECT_16_9: f64 = 16.0 / 9.0;
+const ASPECT_HALF_8_9: f64 = 8.0 / 9.0;
 const GRAVITY: f64 = 9.8;
+const UP_W: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
 
 // Lot, street, garage & ranch house plan (`world/plan.mjs`, `house/house.mjs`)
 const NORTH_LANE_Z: f64 = 2.0;
@@ -30,6 +32,24 @@ const DOOR_STOP_RAD: f64 = 95.0 * (PI / 180.0);
 const HALL_WEST_X: f64 = 10.2;
 const HALL_ARCH_X: f64 = 12.2;
 const HALL_ARCH_Z: f64 = 17.6;
+const ARCH_FRONT_PT: Point3<World> = Point3<World> { x: 12.20, y: 1.0, z: 16.55 };
+
+// Kitchen room & north-wall fixture plan (`house/kitchen.mjs`, `furniture/{fridge,counter,oven}.mjs`)
+const KITCHEN_X0: f64 = 6.20;
+const KITCHEN_X1: f64 = 10.20;
+const KITCHEN_Z0: f64 = 21.00;
+const KITCHEN_Z1: f64 = 26.00;
+const KITCHEN_DOOR_Z0: f64 = 24.10;
+const KITCHEN_DOOR_Z1: f64 = 25.30;
+const KITCHEN_DOOR_H: f64 = 2.20;
+const _COOK_SCALE: f64 = 1.20;
+const COUNTER_Y: f64 = 0.66 * _COOK_SCALE;
+const FRIDGE_HINGE_X: f64 = 6.28;
+const FRIDGE_HINGE_Z: f64 = 25.22;
+const OVEN_CENTER_X: f64 = 9.29;
+const OVEN_FRONT_Z: f64 = 25.32;
+const OVEN_HINGE_Y: f64 = 0.07 * _COOK_SCALE;
+const OVEN_DOOR_TALL: f64 = 0.44 * _COOK_SCALE;
 
 // Front & north living-room windows
 const LR_WIN_X0: f64 = 14.4;
@@ -89,6 +109,12 @@ function tree_tip_pt(tr: TreeState): Point3<World> {
   return _tree_point_at(tr, TREE_LEN);
 }
 
+function tree_envelope_r(f: f64, spread: f64): f64 {
+  const base_tap: f64 = f < 0.08 ? (0.70 + 3.75 * f) : 1.0;
+  const cone: f64 = 75.0 * pow(max(0.001, 1.0 - f), 0.95) * base_tap;
+  return (cone / 100.0) * 1.35 * spread;
+}
+
 function right_shoulder_pos(
   hips: Point3<World>,
   heading: f64,
@@ -99,7 +125,22 @@ function right_shoulder_pos(
 ): Point3<World> {
   const fwd: Vec3<World> = fwd3<World>(heading);
   const rgt: Vec3<World> = rgt3<World>(heading);
-  const up_w: Vec3<World> = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
-  const t_up: Vec3<World> = fwd * sin(lean) + up_w * cos(lean);
+  const t_up: Vec3<World> = fwd * sin(lean) + UP_W * cos(lean);
   return Point3<World> { x: hips.x, y: hip_y, z: hips.z } + t_up * sh_up + rgt * sh_side;
+}
+
+function rest_hand_pos(
+  hips: Point3<World>,
+  heading: f64,
+  lean: f64,
+  hip_y: f64,
+  sh_up: f64,
+  sh_side: f64,
+  drop: f64,
+  side_sign: f64
+): Point3<World> {
+  const fwd: Vec3<World> = fwd3<World>(heading);
+  const rgt: Vec3<World> = rgt3<World>(heading);
+  const sh: Point3<World> = right_shoulder_pos(hips, heading, lean, hip_y, sh_up, sh_side * side_sign);
+  return sh - UP_W * drop + fwd * 0.06 + rgt * (0.03 * side_sign);
 }

@@ -33,7 +33,7 @@ function step_editor_act2(
     _ => false,
   };
   const settled: bool = h_done and w_done and d_done and c_done and t_done;
-  return step_editor_common(ed, settled, mk.SETTLE_HOLD_SECS, ActId.MovieDone, dt, next_ev);
+  return step_editor_common(ed, settled, mk.SETTLE_HOLD_SECS, ActId.Act3Decorating, dt, next_ev);
 }
 
 function verify_act2_invariants(

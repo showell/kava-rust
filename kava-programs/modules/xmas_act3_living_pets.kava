@@ -1,0 +1,133 @@
+// Pure Act 3 living-room Dog & Cat state machines (`xmas_card/v4/actors/{dog,cat}/watches.mjs`):
+// - Dog stays lying at `DOG_AT = [17.45, 21.45]`, tracking held ornament / lingering 0.4 s
+//   on just-hung ornament / Husband's face -> snapping to arch +0.3 s after `WifeCalled` ->
+//   returning to Husband +0.3 s after `HusbandTurnsToGo`.
+// - Cat stays perched coyly on armchair left arm `CAT_ON = [13.3074, 0.62, 25.1667]`,
+//   tracking Husband and twitching ears/tail whenever an ornament rustles or Wife calls.
+
+import xmas_stage { World };
+import xmas_world_plan as plan;
+import xmas_actor_core { Walker, FaceState, FaceExpr, calm_face };
+import xmas_cues { StoryEvent, fired };
+import xmas_props_types { OrnamentState };
+import xmas_actors_types { DogState, DogPosture, DogGoal, CatState, CatGoal, HusbandState };
+import xmas_act3_marks as mk;
+import xmas_act3_husband_hands { ornament_carried_pos };
+
+const _LINGER_SECS: f64 = 0.40;
+const _REACT_SECS: f64 = 0.30;
+const _TWITCH_SECS: f64 = 0.50;
+
+function initial_dog_act3(): DogState {
+  return DogState {
+    walker: Walker { pos: mk.DOG_AT, heading: mk.DOG_FACING, speed: 0.0, yaw_rate: 0.0, odometer: 0.0 },
+    face: calm_face().look_at(mk.LIVING_ACTION_PT),
+    posture: DogPosture.Lying(1.0, 0.0),
+    goal: DogGoal.Act3WatchAction,
+    bend: 0.0,
+    wag: 0.0,
+  };
+}
+
+function initial_cat_act3(): CatState {
+  return CatState {
+    walker: Walker { pos: mk.CAT_ON, heading: mk.CAT_FACING, speed: 0.0, yaw_rate: 0.0, odometer: 0.0 },
+    face: FaceState { ...calm_face(), expr: FaceExpr.Coy },
+    goal: CatGoal.Act3CoyArmchair(0.0),
+    rise: 0.0,
+    leap: 0.0,
+    ears_pricked: false,
+  };
+}
+
+function step_dog_act3(
+  d: DogState,
+  husband: HusbandState,
+  orn: OrnamentState,
+  time: f64,
+  dt: f64,
+  prev_ev: readonly StoryEvent[]
+): DogState {
+  const d_eye: Point3<World> = Point3<World> { x: d.walker.pos.x, y: 0.38, z: d.walker.pos.z };
+  const h_face: Point3<World> = Point3<World> { x: husband.walker.pos.x, y: husband.hip_y + 0.56, z: husband.walker.pos.z };
+
+  const next_goal: DogGoal = match (d.goal) {
+    DogGoal.Act3WatchAction => if (fired(prev_ev, StoryEvent.WifeCalled)) {
+      DogGoal.Act3WatchArch(_REACT_SECS)
+    } else {
+      DogGoal.Act3WatchAction
+    },
+    DogGoal.Act3WatchArch(rem) => {
+      if (fired(prev_ev, StoryEvent.HusbandTurnsToGo)) {
+        DogGoal.Act3WatchHusband(_REACT_SECS)
+      } else {
+        DogGoal.Act3WatchArch(max(0.0, rem - dt))
+      }
+    }
+    DogGoal.Act3WatchHusband(rem) => DogGoal.Act3WatchHusband(max(0.0, rem - dt)),
+    _ => d.goal,
+  };
+
+  const gaze_tgt: Point3<World> = match (next_goal) {
+    DogGoal.Act3WatchArch(rem) => if (rem <= 0.0) { plan.ARCH_FRONT_PT } else { h_face },
+    DogGoal.Act3WatchHusband(rem) => if (rem <= 0.0) { h_face } else { plan.ARCH_FRONT_PT },
+    _ => if (orn.carrying) {
+      ornament_carried_pos(husband)
+    } else if (orn.hung_count > 0 and time - orn.last_hung_at < _LINGER_SECS) {
+      mk.ORNAMENTS[orn.hung_count - 1].hang_pos
+    } else {
+      h_face
+    },
+  };
+
+  const nf: FaceState = d.face.ease_neck(d_eye, d.walker.heading, gaze_tgt, 0.95, -0.35, 0.65, 4.0, dt);
+  return DogState {
+    ...d,
+    walker: Walker { ...d.walker, pos: mk.DOG_AT, heading: mk.DOG_FACING, speed: 0.0, yaw_rate: 0.0 },
+    face: nf,
+    posture: DogPosture.Lying(1.0, 0.0),
+    goal: next_goal,
+    wag: d.wag + dt * 1.4,
+  };
+}
+
+function _any_sound(prev_ev: readonly StoryEvent[]): bool {
+  for (const i: i64 of range(0, prev_ev.length)) {
+    const hit: bool = match (prev_ev[i]) {
+      StoryEvent.OrnamentHung(_) => true,
+      StoryEvent.WifeCalled => true,
+      _ => false,
+    };
+    if (hit) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function step_cat_act3(
+  c: CatState,
+  husband: HusbandState,
+  dt: f64,
+  prev_ev: readonly StoryEvent[]
+): CatState {
+  const c_eye: Point3<World> = Point3<World> { x: c.walker.pos.x, y: c.walker.pos.y + 0.24, z: c.walker.pos.z };
+  const h_eye: Point3<World> = Point3<World> { x: husband.walker.pos.x, y: 1.20, z: husband.walker.pos.z };
+  const nf: FaceState = FaceState {
+    ...c.face.ease_neck(c_eye, c.walker.heading, h_eye, 1.6, -0.5, 0.9, 5.0, dt),
+    expr: FaceExpr.Coy,
+  };
+  const twitch_t: f64 = match (c.goal) {
+    CatGoal.Act3CoyArmchair(rem) => if (_any_sound(prev_ev)) { _TWITCH_SECS } else { max(0.0, rem - dt) },
+    _ => 0.0,
+  };
+  return CatState {
+    ...c,
+    walker: Walker { ...c.walker, pos: mk.CAT_ON, heading: mk.CAT_FACING, speed: 0.0, yaw_rate: 0.0 },
+    face: nf,
+    goal: CatGoal.Act3CoyArmchair(twitch_t),
+    rise: 0.0,
+    leap: 0.0,
+    ears_pricked: twitch_t > 0.0,
+  };
+}

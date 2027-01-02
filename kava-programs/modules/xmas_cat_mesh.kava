@@ -2,9 +2,9 @@
 // charcoal fur, pink nose, proud yellow-green eyes with vertical slit pupils, live head yaw+nod,
 // full 3-pt front & 4-pt hind legs, pointed ears, and lie/arch/crouch/stretch pose blending.
 
-import xmas_math { lerp };
+import xmas_math { lerp, frac01 };
 import xmas_stage { World, fwd3 };
-import xmas_actor_core { local_pt, head_pt };
+import xmas_actor_core { FaceExpr, local_pt, head_pt };
 import kava_mesh as gl;
 import xmas_actors_types { CatState };
 
@@ -92,12 +92,27 @@ function emit_cat_v4(c: CatState, time: f64): void {
   gl.emit_sphere(head_pt(p_piv, head_h, head_p, 0.082, 0.012, 0.0), 0.026, 3, 6, _CAT_FUR, _OPAQUE, 1);
   gl.emit_sphere(head_pt(p_piv, head_h, head_p, 0.107, 0.020, 0.0), 0.009, 3, 6, _CAT_NOSE, _OPAQUE, 0);
 
-  gl.emit_sphere(head_pt(p_piv, head_h, head_p, 0.081, 0.047, -0.028), 0.012, 3, 6, _CAT_EYE, _OPAQUE, 0);
-  gl.emit_sphere(head_pt(p_piv, head_h, head_p, 0.081, 0.047, 0.028), 0.012, 3, 6, _CAT_EYE, _OPAQUE, 0);
-  gl.emit_tube(head_pt(p_piv, head_h, head_p, 0.092, 0.039, -0.030), head_pt(p_piv, head_h, head_p, 0.092, 0.055, -0.030), 0.0035, 5, _CAT_PUPIL, 0);
-  gl.emit_tube(head_pt(p_piv, head_h, head_p, 0.092, 0.039, 0.030), head_pt(p_piv, head_h, head_p, 0.092, 0.055, 0.030), 0.0035, 5, _CAT_PUPIL, 0);
+  const is_coy: bool = match (c.face.expr) { FaceExpr.Coy => true, _ => false };
+  const blink_t: f64 = frac01(time / 5.3) * 5.3;
+  const blinking: bool = is_coy and blink_t > 4.6 and blink_t < 5.0;
+  if (blinking) {
+    gl.emit_line(head_pt(p_piv, head_h, head_p, 0.088, 0.047, -0.038), head_pt(p_piv, head_h, head_p, 0.088, 0.047, -0.018), _CAT_PUPIL);
+    gl.emit_line(head_pt(p_piv, head_h, head_p, 0.088, 0.047, 0.018), head_pt(p_piv, head_h, head_p, 0.088, 0.047, 0.038), _CAT_PUPIL);
+  } else {
+    gl.emit_sphere(head_pt(p_piv, head_h, head_p, 0.081, 0.047, -0.028), 0.012, 3, 6, _CAT_EYE, _OPAQUE, 0);
+    gl.emit_sphere(head_pt(p_piv, head_h, head_p, 0.081, 0.047, 0.028), 0.012, 3, 6, _CAT_EYE, _OPAQUE, 0);
+    gl.emit_tube(head_pt(p_piv, head_h, head_p, 0.092, 0.039, -0.030), head_pt(p_piv, head_h, head_p, 0.092, 0.055, -0.030), 0.0035, 5, _CAT_PUPIL, 0);
+    gl.emit_tube(head_pt(p_piv, head_h, head_p, 0.092, 0.039, 0.030), head_pt(p_piv, head_h, head_p, 0.092, 0.055, 0.030), 0.0035, 5, _CAT_PUPIL, 0);
+  }
 
-  const flick: f64 = if (c.ears_pricked) { 0.012 } else { 0.006 * (0.5 + 0.5 * sin(time * 1.7)) };
+  const coy_ear_t: f64 = frac01(time / 3.7) * 3.7;
+  const flick: f64 = if (c.ears_pricked) {
+    0.012
+  } else if (is_coy) {
+    if (coy_ear_t < 0.25) { 0.011 } else if (coy_ear_t < 0.50) { 0.0 } else { 0.005 }
+  } else {
+    0.006 * (0.5 + 0.5 * sin(time * 1.7))
+  };
   gl.emit_quad(
     head_pt(p_piv, head_h, head_p, 0.050, 0.065, -0.022), head_pt(p_piv, head_h, head_p, 0.000, 0.066, -0.045),
     head_pt(p_piv, head_h, head_p, 0.022, 0.114, -(0.040 + flick)), head_pt(p_piv, head_h, head_p, 0.022, 0.114, -(0.040 + flick)),

@@ -1,0 +1,231 @@
+// Pure Act 3 Husband decorating & turn-to-arch state machine (`xmas_card/v4/actors/husband/decorate/*.mjs`).
+// Right-hand & ornament-carry kinematics live in `xmas_act3_husband_hands.kava`.
+
+import xmas_math { lerp, ease01, ease_seg, approach, wrap_angle };
+import xmas_stage { World };
+import xmas_world_plan as plan;
+import xmas_actor_core { Walker, Gait, calm_face, heading_toward };
+import xmas_cues { StoryEvent, CueDelay, emit_ev, occurred, step_cue_delay };
+import xmas_props_types { OrnamentState };
+import xmas_actors_types { HusbandState, HusbandGoal };
+import xmas_act3_marks as mk;
+import xmas_act3_husband_hands as hh;
+
+const _ADMIRE_SECS: f64 = 1.20;
+const _CALL_REACT_SECS: f64 = 0.50;
+const _BOX_LEAN: f64 = 0.72;
+const _BOX_HIP_Y: f64 = 0.78;
+
+const _WALK_GAIT: Gait = Gait { max_speed: 3.15, accel: 8.0, decel: 9.0, yaw_rate: 8.5, yaw_accel: 28.0 };
+const _TURN_GAIT: Gait = Gait { max_speed: 0.0, accel: 1.6, decel: 2.2, yaw_rate: 2.4, yaw_accel: 8.0 };
+
+function initial_ornaments_act3(): OrnamentState {
+  return OrnamentState { hung_count: 0, carrying: false, last_hung_at: -10.0 };
+}
+
+function initial_husband_act3(): HusbandState {
+  return HusbandState {
+    walker: Walker { pos: mk.ORNAMENTS[0].box_stance, heading: 3.1311, speed: 0.0, yaw_rate: 0.0, odometer: 0.0 },
+    face: calm_face().look_at(mk.ORNAMENTS[0].box_pos),
+    goal: HusbandGoal.Act3BendBox(0, 0.0),
+    lean: 0.0,
+    hip_y: plan.HUSBAND_HIP_Y,
+    droop: 0.0,
+  };
+}
+
+function _hang_lean_for(y: f64): f64 {
+  return if (y < 0.85) { 0.42 } else if (y < 1.15) { 0.22 } else { 0.10 };
+}
+
+function _hang_hip_for(y: f64): f64 {
+  return if (y < 0.85) { 0.88 } else { plan.HUSBAND_HIP_Y };
+}
+
+function step_husband_act3(
+  h: HusbandState,
+  dt: f64,
+  prev_ev: readonly StoryEvent[],
+  act_log: readonly StoryEvent[],
+  next_ev: StoryEvent[]
+): HusbandState {
+  match (h.goal) {
+    HusbandGoal.Act3BendBox(idx, u) => {
+      const nu: f64 = u + dt;
+      const orn: mk.OrnamentMark = mk.ORNAMENTS[idx];
+      const face_box: f64 = heading_toward(h.walker.pos, orn.box_pos, PI);
+      const nw: Walker = h.walker.settle_at(orn.box_stance, face_box, _WALK_GAIT, dt);
+      const bend_k: f64 = if (nu <= hh.BEND_SECS * 0.78) {
+        ease01(nu, hh.BEND_SECS * 0.78)
+      } else {
+        1.0 - ease_seg(nu, hh.BEND_SECS * 0.78, hh.BEND_SECS)
+      };
+      const look_pt: Point3<World> = if (nu >= hh.BEND_SECS * 0.78) { orn.hang_pos } else { orn.box_pos };
+      return HusbandState {
+        ...h,
+        walker: nw,
+        face: h.face.look_at(look_pt),
+        lean: lerp(0.0, _BOX_LEAN, bend_k),
+        hip_y: lerp(plan.HUSBAND_HIP_Y, _BOX_HIP_Y, bend_k),
+        goal: if (nu >= hh.BEND_SECS) { HusbandGoal.Act3WalkTree(idx, 0.0) } else { HusbandGoal.Act3BendBox(idx, nu) },
+      };
+    }
+    HusbandGoal.Act3WalkTree(idx, u) => {
+      const nu: f64 = u + dt;
+      const orn: mk.OrnamentMark = mk.ORNAMENTS[idx];
+      const face_tree: f64 = heading_toward(orn.tree_stance, orn.hang_pos, 0.0);
+      const nw: Walker = h.walker.step_brisk(orn.tree_stance, face_tree, _WALK_GAIT, dt);
+      const arrived: bool = nw.is_settled(orn.tree_stance, face_tree, 0.09, 0.24, 0.55) or nu > 1.5;
+      const want_lean: f64 = if (nw.dist_xz(orn.tree_stance) < 0.35) { _hang_lean_for(orn.hang_pos.y) * 0.5 } else { 0.0 };
+      return HusbandState {
+        ...h,
+        walker: nw,
+        face: h.face.look_at(orn.hang_pos),
+        lean: approach(h.lean, want_lean, 2.8 * dt),
+        hip_y: approach(h.hip_y, plan.HUSBAND_HIP_Y, 0.9 * dt),
+        goal: if (arrived) { HusbandGoal.Act3HangBall(idx, 0.0) } else { HusbandGoal.Act3WalkTree(idx, nu) },
+      };
+    }
+    HusbandGoal.Act3HangBall(idx, u) => {
+      const nu: f64 = u + dt;
+      const release_t: f64 = hh.HANG_SECS * 0.68;
+      if (u < release_t and nu >= release_t) {
+        emit_ev(next_ev, StoryEvent.OrnamentHung(idx));
+      }
+      const orn: mk.OrnamentMark = mk.ORNAMENTS[idx];
+      const face_tree: f64 = heading_toward(h.walker.pos, orn.hang_pos, h.walker.heading);
+      const nw: Walker = h.walker.settle_at(orn.tree_stance, face_tree, _WALK_GAIT, dt);
+      const k: f64 = if (nu <= release_t) {
+        ease01(nu, release_t)
+      } else {
+        1.0 - ease_seg(nu, release_t, hh.HANG_SECS)
+      };
+      const next_g: HusbandGoal = if (nu >= hh.HANG_SECS) {
+        if (idx + 1 < mk.ORNAMENT_COUNT) {
+          HusbandGoal.Act3StepBack(idx + 1, 0.0)
+        } else {
+          HusbandGoal.Act3Admire(0.0)
+        }
+      } else {
+        HusbandGoal.Act3HangBall(idx, nu)
+      };
+      return HusbandState {
+        ...h,
+        walker: nw,
+        face: h.face.look_at(orn.hang_pos),
+        lean: lerp(0.0, _hang_lean_for(orn.hang_pos.y), k),
+        hip_y: lerp(plan.HUSBAND_HIP_Y, _hang_hip_for(orn.hang_pos.y), k),
+        goal: next_g,
+      };
+    }
+    HusbandGoal.Act3StepBack(next_idx, u) => {
+      const nu: f64 = u + dt;
+      if (next_idx == mk.SPLIT_BALL_IDX + 1 and u < 0.28 and nu >= 0.28) {
+        emit_ev(next_ev, StoryEvent.SplitKitchen);
+      }
+      const orn: mk.OrnamentMark = mk.ORNAMENTS[next_idx];
+      const face_box: f64 = heading_toward(orn.box_stance, orn.box_pos, PI);
+      const nw: Walker = h.walker.step_brisk(orn.box_stance, face_box, _WALK_GAIT, dt);
+      const arrived: bool = nw.is_settled(orn.box_stance, face_box, 0.09, 0.24, 0.55) or nu > 1.5;
+      return HusbandState {
+        ...h,
+        walker: nw,
+        face: h.face.look_at(orn.box_pos),
+        lean: approach(h.lean, 0.0, 2.8 * dt),
+        hip_y: approach(h.hip_y, plan.HUSBAND_HIP_Y, 0.9 * dt),
+        goal: if (arrived) { HusbandGoal.Act3BendBox(next_idx, 0.0) } else { HusbandGoal.Act3StepBack(next_idx, nu) },
+      };
+    }
+    HusbandGoal.Act3Admire(u) => {
+      const nu: f64 = u + dt;
+      const admire_pt: Point3<World> = Point3<World> { x: 16.02, y: 0.0, z: 23.92 };
+      const face_tree: f64 = heading_toward(admire_pt, plan.STAND_PT, 0.55);
+      const nw: Walker = h.walker.walk_or_settle(admire_pt, face_tree, 5.0, _WALK_GAIT, dt);
+      return HusbandState {
+        ...h,
+        walker: nw,
+        face: h.face.look_at(mk.TREE_UPRIGHT_POS),
+        lean: approach(h.lean, 0.0, 2.0 * dt),
+        hip_y: approach(h.hip_y, plan.HUSBAND_HIP_Y, 0.8 * dt),
+        goal: if (nu >= _ADMIRE_SECS) { HusbandGoal.Act3WaitCall(-1.0) } else { HusbandGoal.Act3Admire(nu) },
+      };
+    }
+    HusbandGoal.Act3WaitCall(rem) => {
+      const already_called: bool = occurred(act_log, StoryEvent.WifeCalled);
+      const delay: CueDelay = if (rem < 0.0 and already_called) {
+        CueDelay.Counting(_CALL_REACT_SECS)
+      } else {
+        step_cue_delay(rem, prev_ev, StoryEvent.WifeCalled, _CALL_REACT_SECS, dt)
+      };
+      const next_g: HusbandGoal = match (delay) {
+        CueDelay.Waiting => HusbandGoal.Act3WaitCall(-1.0),
+        CueDelay.Counting(r) => HusbandGoal.Act3WaitCall(r),
+        CueDelay.Ready => HusbandGoal.Act3TurnToArch(0.0),
+      };
+      if (match (delay) { CueDelay.Ready => true, _ => false }) {
+        emit_ev(next_ev, StoryEvent.HusbandTurnsToGo);
+      }
+      return HusbandState {
+        ...h,
+        walker: Walker { ...h.walker, speed: 0.0, yaw_rate: 0.0 },
+        face: h.face.look_at(mk.TREE_UPRIGHT_POS),
+        lean: approach(h.lean, 0.0, 2.0 * dt),
+        hip_y: plan.HUSBAND_HIP_Y,
+        goal: next_g,
+      };
+    }
+    HusbandGoal.Act3TurnToArch(u) => {
+      const nu: f64 = u + dt;
+      const arch_h: f64 = heading_toward(h.walker.pos, plan.ARCH_FRONT_PT, -2.674);
+      const nw: Walker = h.walker.step(0.0, arch_h, _TURN_GAIT, dt);
+      const err: f64 = abs(wrap_angle(arch_h - nw.heading));
+      const nl: f64 = approach(h.lean, 0.0, 2.5 * dt);
+      const done: bool = (err < 0.03 and abs(nl) < 0.01) or nu > 2.2;
+      const final_w: Walker = if (done) { Walker { ...nw, heading: arch_h, speed: 0.0, yaw_rate: 0.0 } } else { nw };
+      return HusbandState {
+        ...h,
+        walker: final_w,
+        face: h.face.look_at(plan.ARCH_FRONT_PT),
+        lean: nl,
+        hip_y: plan.HUSBAND_HIP_Y,
+        goal: if (done) { HusbandGoal.Done } else { HusbandGoal.Act3TurnToArch(nu) },
+      };
+    }
+    _ => {
+      return HusbandState {
+        ...h,
+        walker: Walker { ...h.walker, speed: 0.0, yaw_rate: 0.0 },
+        lean: approach(h.lean, 0.0, 2.0 * dt),
+      };
+    }
+  }
+}
+
+function _hung_idx_in(evs: readonly StoryEvent[]): i64 {
+  for (const i: i64 of range(0, evs.length)) {
+    const hit: i64 = match (evs[i]) {
+      StoryEvent.OrnamentHung(idx) => idx,
+      _ => -1,
+    };
+    if (hit >= 0) {
+      return hit;
+    }
+  }
+  return -1;
+}
+
+function step_ornaments_act3(
+  orn: OrnamentState,
+  h: HusbandState,
+  time: f64,
+  next_ev: readonly StoryEvent[]
+): OrnamentState {
+  const idx: i64 = _hung_idx_in(next_ev);
+  const hung: i64 = if (idx + 1 > orn.hung_count) { idx + 1 } else { orn.hung_count };
+  const last_t: f64 = if (idx >= 0) { time } else { orn.last_hung_at };
+  return OrnamentState {
+    hung_count: hung,
+    carrying: hh.husband_act3_holding_ball(h) and hung < mk.ORNAMENT_COUNT,
+    last_hung_at: last_t,
+  };
+}

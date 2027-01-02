@@ -1,0 +1,60 @@
+// Pure Act 3 VideoEditor (`decorating` + split-screen `kitchen`) & Director retakes
+// (`xmas_card/v4/scenes/{decorating,kitchen}.mjs`), delegating fades to `xmas_editor_core.kava`.
+
+import xmas_cues { StoryEvent, fired };
+import xmas_props_types { OrnamentState, KitchenState, TinPhase, LidPhase };
+import xmas_actors_types { HusbandState, HusbandGoal };
+import xmas_crew_types { CameraState, EditorState, ActId, ScreenLayout };
+import xmas_editor_core { initial_editor_for, step_editor_common };
+import xmas_act3_marks as mk;
+
+function initial_editor_act3(): EditorState {
+  return initial_editor_for(ActId.Act3Decorating, mk.FADE_IN_SECS, mk.FADE_OUT_SECS);
+}
+
+function step_editor_act3(
+  ed: EditorState,
+  husband: HusbandState,
+  kitchen: KitchenState,
+  dt: f64,
+  next_ev: StoryEvent[]
+): EditorState {
+  const settled: bool = match (husband.goal) {
+    HusbandGoal.Done => true,
+    _ => false,
+  };
+  const next_ed: EditorState = step_editor_common(ed, settled, mk.SETTLE_HOLD_SECS, ActId.MovieDone, dt, next_ev);
+  const next_layout: ScreenLayout = if (kitchen.active) {
+    ScreenLayout.SplitLeftRight(0.5)
+  } else {
+    ScreenLayout.Full
+  };
+  return EditorState { ...next_ed, layout: next_layout };
+}
+
+function verify_act3_invariants(
+  orn: OrnamentState,
+  kitchen: KitchenState,
+  cam: CameraState,
+  cam2: CameraState,
+  prev_ev: readonly StoryEvent[]
+): void {
+  if (fired(prev_ev, StoryEvent.OvenTimerBuzzed)) {
+    ensure kitchen.cat_bowl_fed else "Act 3 retake failed: cat bowl not fed before oven timer buzzed";
+    const tin_gone: bool = match (kitchen.tin) { TinPhase.Gone => true, _ => false };
+    const lid_gone: bool = match (kitchen.lid) { LidPhase.Gone => true, _ => false };
+    ensure tin_gone and lid_gone else "Act 3 retake failed: tin and lid not in bin before oven timer buzzed";
+  }
+  if (fired(prev_ev, StoryEvent.WifeCalled)) {
+    ensure orn.hung_count == mk.ORNAMENT_COUNT else "Act 3 retake failed: Wife called before Husband hung all 12 ornaments";
+    ensure kitchen.oven_door <= 0.001 else "Act 3 retake failed: oven door not shut when Wife called";
+    ensure kitchen.oven_silenced else "Act 3 retake failed: oven timer still buzzing when Wife called";
+  }
+  if (fired(prev_ev, StoryEvent.OrnamentHung(11))) {
+    ensure orn.hung_count == mk.ORNAMENT_COUNT else "Act 3 retake failed: not all 12 ornaments hung";
+  }
+  ensure cam.fov >= 38.0 and cam.fov <= 80.0 else "Act 3 living camera fov out of bounds";
+  if (kitchen.active) {
+    ensure cam2.fov >= 40.0 and cam2.fov <= 68.0 else "Act 3 kitchen camera fov out of bounds";
+  }
+}

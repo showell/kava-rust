@@ -42,19 +42,13 @@ function _tree_spread_at(form: TreeForm, f: f64): f64 {
   };
 }
 
-function _tree_envelope_r(f: f64, spread: f64): f64 {
-  const base_tap: f64 = f < 0.08 ? (0.70 + 3.75 * f) : 1.0;
-  const cone: f64 = 75.0 * pow(max(0.001, 1.0 - f), 0.95) * base_tap;
-  return (cone / 100.0) * 1.35 * spread;
-}
-
 function _tree_tier_r(f: f64, spread: f64): f64 {
-  return _tree_envelope_r(f, spread) * (0.76 + 0.24 * frac01(f * 7.0));
+  return plan.tree_envelope_r(f, spread) * (0.76 + 0.24 * frac01(f * 7.0));
 }
 
 function tree_radius_at(form: TreeForm, station: f64): f64 {
   const f: f64 = clamp(station / plan.TREE_LEN, 0.0, 1.0);
-  return _tree_envelope_r(f, _tree_spread_at(form, f));
+  return plan.tree_envelope_r(f, _tree_spread_at(form, f));
 }
 
 function tree_knot_world(tr: TreeState): Point3<World> {

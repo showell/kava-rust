@@ -17,6 +17,7 @@
 //   0x17 QUAD_SMOOTH_OUT same + inverted-hull outline pass
 //   0x20 CREASE         a(3xf32) b(3xf32) r g b width_q4 (4xu8)
 //   0x30 PUFF           center(3xf32) radius(f32) rgba (4xu8)
+//   0x34 CALLOUT        kind(u8) msg_id(u8) pad(2xu8) anchor(3xf32) phase(f32)
 //   0x40 STATIC_BEGIN   (0 bytes) begin retained World-space static geometry
 //   0x41 STATIC_END     (0 bytes) seal retained static geometry until next STATIC_BEGIN
 //   0x7F FRAME_END      duration_ms(f32) + write_flush()
@@ -45,6 +46,7 @@ const _TAG_QUAD_SMOOTH: u8 = 22;
 const _TAG_QUAD_SMOOTH_OUT: u8 = 23;
 const _TAG_CREASE: u8 = 32;
 const _TAG_PUFF: u8 = 48;
+const _TAG_CALLOUT: u8 = 52;
 const _TAG_STATIC_BEGIN: u8 = 64;
 const _TAG_STATIC_END: u8 = 65;
 const _TAG_FRAME_END: u8 = 127;
@@ -111,6 +113,18 @@ function emit_viewport(x: f64, y: f64, w: f64, h: f64): void {
 function emit_fade(c: Color3, alpha: u8): void {
   write_u8(_TAG_FADE);
   _write_rgba(c, alpha);
+}
+
+// 2D screen-space callout anchored at a 3D World point in the active viewport pass
+// (`kind = 1` shaking "BZZZ" alert; `kind = 2` centered speech bubble with tail to anchor).
+function emit_callout(kind: u8, msg_id: u8, anchor: Point3<World>, phase: f64): void {
+  write_u8(_TAG_CALLOUT);
+  write_u8(kind);
+  write_u8(msg_id);
+  write_u8(_ZERO_U8);
+  write_u8(_ZERO_U8);
+  _write_pt(anchor);
+  write_f32(phase);
 }
 
 function emit_static_begin(): void {
