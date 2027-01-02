@@ -1,10 +1,47 @@
-use kava_vocab::{Id, IntegerType, ScalarType};
+use kava_vocab::{Id, IntegerType, PrimaryMap, ScalarType};
 
 use crate::inline::inline_small_funcs;
 use crate::{
     ArrayGlobalId, ArrayParamId, ArrayRef, BoundsCheck, Cond, FuncId, LocalId, LowerArg,
-    LowerFunc, LowerProgram, Op, ParamSlot, Stmt, ValueId, Var,
+    LowerFunc, LowerParam, LowerProgram, Op, Stmt, ValueId, Var,
 };
+
+fn empty_func(
+    params: Vec<LowerParam>,
+    local_types: Vec<ScalarType>,
+    array_param_count: usize,
+    ret_tys: Vec<ScalarType>,
+    value_types: Vec<ScalarType>,
+    body: Vec<Stmt>,
+) -> LowerFunc {
+    LowerFunc {
+        params,
+        local_types,
+        array_param_count,
+        ret_tys,
+        value_types,
+        slot_local_words: PrimaryMap::new(),
+        slot_param_words: PrimaryMap::new(),
+        slot_array_param_layouts: PrimaryMap::new(),
+        ret_slot_words: None,
+        body,
+    }
+}
+
+fn empty_prog(global_types: Vec<ScalarType>, array_count: usize, funcs: Vec<LowerFunc>) -> LowerProgram {
+    LowerProgram {
+        enum_tables: vec![],
+        strings: vec![],
+        global_types,
+        array_count,
+        slot_global_words: PrimaryMap::new(),
+        slot_array_layouts: PrimaryMap::new(),
+        funcs,
+        exports: vec![],
+        main_value_types: vec![],
+        stmts: vec![],
+    }
+}
 
 #[test]
 fn inlines_acyclic_helper_with_array_substitution() {
@@ -15,13 +52,13 @@ fn inlines_acyclic_helper_with_array_substitution() {
     let u64_ty = ScalarType::Int(IntegerType::U64);
 
     // func 0: fn load0(a: f64[]): f64 { return a[0]; }
-    let f0 = LowerFunc {
-        params: vec![ParamSlot::Array(p_arr)],
-        local_types: vec![],
-        array_param_count: 1,
-        ret_tys: vec![f64_ty],
-        value_types: vec![i64_ty, f64_ty],
-        body: vec![
+    let f0 = empty_func(
+        vec![LowerParam::Array(p_arr)],
+        vec![],
+        1,
+        vec![f64_ty],
+        vec![i64_ty, f64_ty],
+        vec![
             Stmt::Def(ValueId::from_index(0), Op::ConstBits(0)),
             Stmt::Def(
                 ValueId::from_index(1),
@@ -34,15 +71,15 @@ fn inlines_acyclic_helper_with_array_substitution() {
             ),
             Stmt::Return(vec![ValueId::from_index(1)]),
         ],
-    };
+    );
     // func 1: fn caller(): f64 { return load0(g_arr); }
-    let f1 = LowerFunc {
-        params: vec![],
-        local_types: vec![],
-        array_param_count: 0,
-        ret_tys: vec![f64_ty],
-        value_types: vec![u64_ty, f64_ty],
-        body: vec![
+    let f1 = empty_func(
+        vec![],
+        vec![],
+        0,
+        vec![f64_ty],
+        vec![u64_ty, f64_ty],
+        vec![
             Stmt::Def(
                 ValueId::from_index(0),
                 Op::ArrayHandle(ArrayRef::Global(g_arr)),
@@ -56,17 +93,8 @@ fn inlines_acyclic_helper_with_array_substitution() {
             ),
             Stmt::Return(vec![ValueId::from_index(1)]),
         ],
-    };
-    let mut prog = LowerProgram {
-        enum_tables: vec![],
-        strings: vec![],
-        global_types: vec![],
-        array_count: 1,
-        funcs: vec![f0, f1],
-        exports: vec![],
-        main_value_types: vec![],
-        stmts: vec![],
-    };
+    );
+    let mut prog = empty_prog(vec![], 1, vec![f0, f1]);
     inline_small_funcs(&mut prog);
     // Caller now reads `ArrayRef::Global(g_arr)` directly with no `Op::Call`.
     assert!(prog.funcs[1]
@@ -89,22 +117,15 @@ fn inlines_acyclic_helper_with_array_substitution() {
 fn skips_inlining_into_recursive_caller() {
     let i64_ty = ScalarType::Int(IntegerType::I64);
     // func 0: leaf
-    let leaf = LowerFunc {
-        params: vec![],
-        local_types: vec![],
-        array_param_count: 0,
-        ret_tys: vec![],
-        value_types: vec![],
-        body: vec![],
-    };
+    let leaf = empty_func(vec![], vec![], 0, vec![], vec![], vec![]);
     // func 1: recursive, calls leaf and self
-    let rec = LowerFunc {
-        params: vec![],
-        local_types: vec![],
-        array_param_count: 0,
-        ret_tys: vec![],
-        value_types: vec![],
-        body: vec![
+    let rec = empty_func(
+        vec![],
+        vec![],
+        0,
+        vec![],
+        vec![],
+        vec![
             Stmt::CallVoid {
                 func: FuncId::from_index(0),
                 args: vec![],
@@ -114,17 +135,8 @@ fn skips_inlining_into_recursive_caller() {
                 args: vec![],
             },
         ],
-    };
-    let mut prog = LowerProgram {
-        enum_tables: vec![],
-        strings: vec![],
-        global_types: vec![i64_ty],
-        array_count: 0,
-        funcs: vec![leaf, rec],
-        exports: vec![],
-        main_value_types: vec![],
-        stmts: vec![],
-    };
+    );
+    let mut prog = empty_prog(vec![i64_ty], 0, vec![leaf, rec]);
     inline_small_funcs(&mut prog);
     // Call to leaf inside recursive func must remain intact for DEPTH_LIMIT.
     assert!(matches!(
@@ -138,26 +150,26 @@ fn inlines_multi_return_with_duplicate_return_values_preserving_ssa() {
     let f64_ty = ScalarType::F64;
     let x_local = LocalId::from_index(0);
     // func 0: dup(x) -> (x, x)
-    let dup = LowerFunc {
-        params: vec![ParamSlot::Scalar(x_local)],
-        local_types: vec![f64_ty],
-        array_param_count: 0,
-        ret_tys: vec![f64_ty, f64_ty],
-        value_types: vec![f64_ty],
-        body: vec![
+    let dup = empty_func(
+        vec![LowerParam::Scalar(x_local)],
+        vec![f64_ty],
+        0,
+        vec![f64_ty, f64_ty],
+        vec![f64_ty],
+        vec![
             Stmt::Def(ValueId::from_index(0), Op::LoadVar(Var::Local(x_local))),
             Stmt::Return(vec![ValueId::from_index(0), ValueId::from_index(0)]),
         ],
-    };
+    );
     // func 1: caller(a) -> dup(a)
     let a_local = LocalId::from_index(0);
-    let caller = LowerFunc {
-        params: vec![ParamSlot::Scalar(a_local)],
-        local_types: vec![f64_ty],
-        array_param_count: 0,
-        ret_tys: vec![f64_ty, f64_ty],
-        value_types: vec![f64_ty, f64_ty, f64_ty],
-        body: vec![
+    let caller = empty_func(
+        vec![LowerParam::Scalar(a_local)],
+        vec![f64_ty],
+        0,
+        vec![f64_ty, f64_ty],
+        vec![f64_ty, f64_ty, f64_ty],
+        vec![
             Stmt::Def(ValueId::from_index(0), Op::LoadVar(Var::Local(a_local))),
             Stmt::CallMulti {
                 dsts: vec![ValueId::from_index(1), ValueId::from_index(2)],
@@ -166,17 +178,8 @@ fn inlines_multi_return_with_duplicate_return_values_preserving_ssa() {
             },
             Stmt::Return(vec![ValueId::from_index(1), ValueId::from_index(2)]),
         ],
-    };
-    let mut prog = LowerProgram {
-        enum_tables: vec![],
-        strings: vec![],
-        global_types: vec![],
-        array_count: 0,
-        funcs: vec![dup, caller],
-        exports: vec![],
-        main_value_types: vec![],
-        stmts: vec![],
-    };
+    );
+    let mut prog = empty_prog(vec![], 0, vec![dup, caller]);
     inline_small_funcs(&mut prog);
     assert!(prog.funcs[1]
         .body
@@ -190,13 +193,13 @@ fn inlines_acyclic_branch_returns_preserving_ssa() {
     let f64_ty = ScalarType::F64;
     let x_local = LocalId::from_index(0);
     // func 0: fn clamp_pair(x: f64) -> (f64, f64) { if x == 0.0 { return (0.0, 1.0); } return (x, x); }
-    let clamp_pair = LowerFunc {
-        params: vec![ParamSlot::Scalar(x_local)],
-        local_types: vec![f64_ty],
-        array_param_count: 0,
-        ret_tys: vec![f64_ty, f64_ty],
-        value_types: vec![f64_ty, f64_ty, f64_ty, f64_ty],
-        body: vec![
+    let clamp_pair = empty_func(
+        vec![LowerParam::Scalar(x_local)],
+        vec![f64_ty],
+        0,
+        vec![f64_ty, f64_ty],
+        vec![f64_ty, f64_ty, f64_ty, f64_ty],
+        vec![
             Stmt::Def(ValueId::from_index(0), Op::LoadVar(Var::Local(x_local))),
             Stmt::Def(ValueId::from_index(1), Op::ConstBits(0.0f64.to_bits())),
             Stmt::IfStmt {
@@ -215,15 +218,15 @@ fn inlines_acyclic_branch_returns_preserving_ssa() {
             Stmt::Def(ValueId::from_index(3), Op::LoadVar(Var::Local(x_local))),
             Stmt::Return(vec![ValueId::from_index(3), ValueId::from_index(3)]),
         ],
-    };
+    );
     let a_local = LocalId::from_index(0);
-    let caller = LowerFunc {
-        params: vec![ParamSlot::Scalar(a_local)],
-        local_types: vec![f64_ty],
-        array_param_count: 0,
-        ret_tys: vec![f64_ty, f64_ty],
-        value_types: vec![f64_ty, f64_ty, f64_ty],
-        body: vec![
+    let caller = empty_func(
+        vec![LowerParam::Scalar(a_local)],
+        vec![f64_ty],
+        0,
+        vec![f64_ty, f64_ty],
+        vec![f64_ty, f64_ty, f64_ty],
+        vec![
             Stmt::Def(ValueId::from_index(0), Op::LoadVar(Var::Local(a_local))),
             Stmt::CallMulti {
                 dsts: vec![ValueId::from_index(1), ValueId::from_index(2)],
@@ -232,17 +235,8 @@ fn inlines_acyclic_branch_returns_preserving_ssa() {
             },
             Stmt::Return(vec![ValueId::from_index(1), ValueId::from_index(2)]),
         ],
-    };
-    let mut prog = LowerProgram {
-        enum_tables: vec![],
-        strings: vec![],
-        global_types: vec![],
-        array_count: 0,
-        funcs: vec![clamp_pair, caller],
-        exports: vec![],
-        main_value_types: vec![],
-        stmts: vec![],
-    };
+    );
+    let mut prog = empty_prog(vec![], 0, vec![clamp_pair, caller]);
     inline_small_funcs(&mut prog);
     assert!(prog.funcs[1]
         .body
@@ -258,13 +252,13 @@ fn inlines_void_early_return_and_multi_arm_branch_call_multi() {
     let f64_ty = ScalarType::F64;
     // func 0: void fn maybe_print(x: i64) { if x == 0 { return; } print_line(x); }
     let x_local = LocalId::from_index(0);
-    let maybe_print = LowerFunc {
-        params: vec![ParamSlot::Scalar(x_local)],
-        local_types: vec![i64_ty],
-        array_param_count: 0,
-        ret_tys: vec![],
-        value_types: vec![i64_ty, i64_ty],
-        body: vec![
+    let maybe_print = empty_func(
+        vec![LowerParam::Scalar(x_local)],
+        vec![i64_ty],
+        0,
+        vec![],
+        vec![i64_ty, i64_ty],
+        vec![
             Stmt::Def(ValueId::from_index(0), Op::LoadVar(Var::Local(x_local))),
             Stmt::Def(ValueId::from_index(1), Op::ConstBits(0)),
             Stmt::IfStmt {
@@ -283,16 +277,16 @@ fn inlines_void_early_return_and_multi_arm_branch_call_multi() {
                 newline: true,
             },
         ],
-    };
+    );
     // func 1: match-shaped 3-arm multi-return returning (u8, f64)
     let tag_local = LocalId::from_index(0);
-    let classify_shape = LowerFunc {
-        params: vec![ParamSlot::Scalar(tag_local)],
-        local_types: vec![u8_ty],
-        array_param_count: 0,
-        ret_tys: vec![u8_ty, f64_ty],
-        value_types: vec![u8_ty, u8_ty, f64_ty, u8_ty, f64_ty, u8_ty, f64_ty],
-        body: vec![
+    let classify_shape = empty_func(
+        vec![LowerParam::Scalar(tag_local)],
+        vec![u8_ty],
+        0,
+        vec![u8_ty, f64_ty],
+        vec![u8_ty, u8_ty, f64_ty, u8_ty, f64_ty, u8_ty, f64_ty],
+        vec![
             Stmt::Def(ValueId::from_index(0), Op::LoadVar(Var::Local(tag_local))),
             Stmt::Def(ValueId::from_index(1), Op::ConstBits(0)),
             Stmt::IfStmt {
@@ -328,14 +322,14 @@ fn inlines_void_early_return_and_multi_arm_branch_call_multi() {
                 ],
             },
         ],
-    };
-    let caller = LowerFunc {
-        params: vec![],
-        local_types: vec![],
-        array_param_count: 0,
-        ret_tys: vec![u8_ty, f64_ty],
-        value_types: vec![i64_ty, u8_ty, u8_ty, f64_ty],
-        body: vec![
+    );
+    let caller = empty_func(
+        vec![],
+        vec![],
+        0,
+        vec![u8_ty, f64_ty],
+        vec![i64_ty, u8_ty, u8_ty, f64_ty],
+        vec![
             Stmt::Def(ValueId::from_index(0), Op::ConstBits(5)),
             Stmt::CallVoid {
                 func: FuncId::from_index(0),
@@ -349,17 +343,8 @@ fn inlines_void_early_return_and_multi_arm_branch_call_multi() {
             },
             Stmt::Return(vec![ValueId::from_index(2), ValueId::from_index(3)]),
         ],
-    };
-    let mut prog = LowerProgram {
-        enum_tables: vec![],
-        strings: vec![],
-        global_types: vec![],
-        array_count: 0,
-        funcs: vec![maybe_print, classify_shape, caller],
-        exports: vec![],
-        main_value_types: vec![],
-        stmts: vec![],
-    };
+    );
+    let mut prog = empty_prog(vec![], 0, vec![maybe_print, classify_shape, caller]);
     inline_small_funcs(&mut prog);
     assert!(prog.funcs[2]
         .body
@@ -391,14 +376,14 @@ fn skips_inlining_when_branch_guards_would_exceed_max_stmt_nesting() {
         });
     }
     callee_body.push(Stmt::Return(vec![ValueId::from_index(0)]));
-    let callee = LowerFunc {
-        params: vec![ParamSlot::Scalar(x_local)],
-        local_types: vec![i64_ty],
-        array_param_count: 0,
-        ret_tys: vec![i64_ty],
-        value_types: callee_values,
-        body: callee_body,
-    };
+    let callee = empty_func(
+        vec![LowerParam::Scalar(x_local)],
+        vec![i64_ty],
+        0,
+        vec![i64_ty],
+        callee_values,
+        callee_body,
+    );
 
     // Caller nests the call 180 levels deep: 180 + 85 = 265 > MAX_STMT_NESTING (256).
     let v_arg = ValueId::from_index(0);
@@ -429,25 +414,16 @@ fn skips_inlining_when_branch_guards_would_exceed_max_stmt_nesting() {
     caller_body.extend(nested);
     caller_body.push(Stmt::Return(vec![v_arg]));
 
-    let caller = LowerFunc {
-        params: vec![],
-        local_types: vec![],
-        array_param_count: 0,
-        ret_tys: vec![i64_ty],
-        value_types: vec![i64_ty, i64_ty],
-        body: caller_body,
-    };
+    let caller = empty_func(
+        vec![],
+        vec![],
+        0,
+        vec![i64_ty],
+        vec![i64_ty, i64_ty],
+        caller_body,
+    );
 
-    let mut prog = LowerProgram {
-        enum_tables: vec![],
-        strings: vec![],
-        global_types: vec![],
-        array_count: 0,
-        funcs: vec![callee, caller],
-        exports: vec![],
-        main_value_types: vec![],
-        stmts: vec![],
-    };
+    let mut prog = empty_prog(vec![], 0, vec![callee, caller]);
     inline_small_funcs(&mut prog);
     crate::verify::verify(&prog).expect("nesting limit preserved by inliner");
 }

@@ -1,5 +1,6 @@
 use kava_lower::{
-    ArrayGlobalId, ArrayRef, BoundsCheck, Cond, LoopGuard, LowerArg, Op, ToStringFmt, ValueId, Var,
+    ArrayGlobalId, ArrayRef, BoundsCheck, Cond, LoopGuard, LowerArg, Op, SlotArrayRef, SlotRef,
+    ToStringFmt, ValueId, Var,
 };
 use kava_vocab::{F64Op, Id, Rounding, ScalarType, Trap, HEAP_BUDGET, I64_MIN_F64, I64_UPPER_F64};
 
@@ -10,10 +11,73 @@ use crate::leb::{
 };
 use crate::routines::{
     emit_elem_load, emit_elem_store, emit_trap_call, i32_load, ARRAY_HEADERS_BASE,
-    ARRAY_HEADER_BYTES, FN_ALLOC_BYTES, FN_F64_TO_STR, FN_INT_TO_STR, FN_STR_CONCAT, FN_STR_EQ,
-    FN_USER_BASE, GLOBAL_HEAP_USED, GLOBAL_USER_BASE,
+    ARRAY_HEADER_BYTES, FN_ALLOC_BYTES, FN_F64_TO_STR, FN_INT_TO_STR, FN_SLOT_ARRAY_ADDR,
+    FN_STR_CONCAT, FN_STR_EQ, FN_USER_BASE, GLOBAL_HEAP_USED, GLOBAL_USER_BASE,
 };
 use crate::stmt::EmitCtx;
+
+pub(crate) fn push_slot_addr(code: &mut Vec<u8>, slot: SlotRef, word_off: u32, ctx: &EmitCtx<'_>) {
+    let off_bytes = word_off * 8;
+    match slot {
+        SlotRef::Global(sg) => {
+            i32_const(code, *ctx.slot_global_addrs.get(sg) + off_bytes);
+        }
+        SlotRef::Local(sl) => {
+            local_get(code, ctx.slot_fp_local);
+            let total_off = *ctx.slot_local_offsets.get(sl) + off_bytes;
+            if total_off > 0 {
+                i32_const(code, total_off);
+                code.push(0x6a); // i32.add
+            }
+        }
+        SlotRef::Param(sp) => {
+            local_get(code, *ctx.slot_param_locals.get(sp));
+            if off_bytes > 0 {
+                i32_const(code, off_bytes);
+                code.push(0x6a); // i32.add
+            }
+        }
+        SlotRef::Ret => {
+            local_get(code, ctx.sret_local);
+            if off_bytes > 0 {
+                i32_const(code, off_bytes);
+                code.push(0x6a); // i32.add
+            }
+        }
+    }
+}
+
+pub(crate) fn push_slot_array_header_addr(
+    code: &mut Vec<u8>,
+    array: SlotArrayRef,
+    ctx: &EmitCtx<'_>,
+) {
+    match array {
+        SlotArrayRef::Global(id) => {
+            i32_const(
+                code,
+                ctx.slot_array_headers_base
+                    + u32::try_from(id.index()).expect("id fits u32") * ARRAY_HEADER_BYTES,
+            );
+        }
+        SlotArrayRef::Param(id) => {
+            local_get(code, *ctx.slot_array_param_locals.get(id));
+            code.push(0xa7); // i32.wrap_i64
+        }
+    }
+}
+
+pub(crate) fn emit_slot_word_load(code: &mut Vec<u8>, is_f64: bool) {
+    code.push(if is_f64 { 0x2b } else { 0x29 }); // f64.load / i64.load
+    leb_u32(code, 3);
+    leb_u32(code, 0);
+}
+
+pub(crate) fn emit_slot_word_store(code: &mut Vec<u8>, is_f64: bool) {
+    code.push(if is_f64 { 0x39 } else { 0x37 }); // f64.store / i64.store
+    leb_u32(code, 3);
+    leb_u32(code, 0);
+}
 
 pub(crate) fn push_header_addr(code: &mut Vec<u8>, array: ArrayRef, ctx: &EmitCtx<'_>) {
     match array {
@@ -78,9 +142,14 @@ pub(crate) fn emit_array_addr(
 
 pub(crate) fn emit_args(code: &mut Vec<u8>, args: &[LowerArg], ctx: &EmitCtx<'_>) {
     for arg in args {
-        match arg {
-            LowerArg::Scalar(v) | LowerArg::ArrayHandle(v) => {
-                local_get(code, ctx.val_loc(*v));
+        match *arg {
+            LowerArg::Scalar(v)
+            | LowerArg::ArrayHandle(v)
+            | LowerArg::SlotArrayHandle(v) => {
+                local_get(code, ctx.val_loc(v));
+            }
+            LowerArg::Slot { slot, offset } => {
+                push_slot_addr(code, slot, offset, ctx);
             }
         }
     }
@@ -296,6 +365,42 @@ pub(crate) fn emit_def(
         }
         Op::ArrayHandle(array) => {
             push_header_addr(code, *array, ctx);
+            code.push(0xad); // i64.extend_i32_u
+            local_set(code, dst);
+        }
+        Op::SlotGetWord { src, offset, ty } => {
+            push_slot_addr(code, *src, *offset, ctx);
+            emit_slot_word_load(code, ty.is_f64());
+            local_set(code, dst);
+        }
+        Op::SlotArrayGetWord {
+            array,
+            layout,
+            index,
+            word_offset,
+            ty,
+            bounds,
+        } => {
+            push_slot_array_header_addr(code, *array, ctx);
+            i32_const(code, layout.elem_words);
+            local_get(code, ctx.val_loc(*index));
+            i32_const(code, u32::from(*bounds == BoundsCheck::Checked));
+            call(code, FN_SLOT_ARRAY_ADDR);
+            if *word_offset > 0 {
+                i32_const(code, word_offset * 8);
+                code.push(0x6a); // i32.add
+            }
+            emit_slot_word_load(code, ty.is_f64());
+            local_set(code, dst);
+        }
+        Op::SlotArrayLen(array) => {
+            push_slot_array_header_addr(code, *array, ctx);
+            i32_load(code, 4);
+            code.push(0xad); // i64.extend_i32_u
+            local_set(code, dst);
+        }
+        Op::SlotArrayHandle(array) => {
+            push_slot_array_header_addr(code, *array, ctx);
             code.push(0xad); // i64.extend_i32_u
             local_set(code, dst);
         }

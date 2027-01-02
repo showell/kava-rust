@@ -74,7 +74,10 @@ impl LivenessWalk {
     fn record_args(&mut self, args: &[LowerArg], pos: u32) {
         for a in args {
             match *a {
-                LowerArg::Scalar(v) | LowerArg::ArrayHandle(v) => self.record_use(v, pos),
+                LowerArg::Scalar(v)
+                | LowerArg::ArrayHandle(v)
+                | LowerArg::SlotArrayHandle(v) => self.record_use(v, pos),
+                LowerArg::Slot { .. } => {}
             }
         }
     }
@@ -85,7 +88,10 @@ impl LivenessWalk {
             | Op::ConstString(_)
             | Op::LoadVar(_)
             | Op::ArrayLen(_)
-            | Op::ArrayHandle(_) => {}
+            | Op::ArrayHandle(_)
+            | Op::SlotGetWord { .. }
+            | Op::SlotArrayLen(_)
+            | Op::SlotArrayHandle(_) => {}
             Op::StringLen(v)
             | Op::ToString { value: v, .. }
             | Op::F64Negate(v)
@@ -93,7 +99,8 @@ impl LivenessWalk {
             | Op::ToF64 { value: v, .. }
             | Op::RoundToI64 { value: v, .. }
             | Op::RoundToU8 { value: v }
-            | Op::ArrayGet { index: v, .. } => self.record_use(*v, pos),
+            | Op::ArrayGet { index: v, .. }
+            | Op::SlotArrayGetWord { index: v, .. } => self.record_use(*v, pos),
             Op::StringConcat { left, right }
             | Op::Binary { left, right, .. }
             | Op::F64Binary { left, right, .. } => {
@@ -127,15 +134,26 @@ impl LivenessWalk {
                 | Stmt::Fail { msg: value, .. }
                 | Stmt::StoreVar(_, value)
                 | Stmt::Print { value, .. }
-                | Stmt::WriteBin { value, .. } => {
+                | Stmt::WriteBin { value, .. }
+                | Stmt::SlotSetWord { value, .. } => {
                     let t = self.bump();
                     self.record_use(*value, t);
+                }
+                Stmt::SlotArrayGet { index, .. } | Stmt::SlotArraySet { index, .. } => {
+                    let t = self.bump();
+                    self.record_use(*index, t);
                 }
                 Stmt::ArrayPop { .. }
                 | Stmt::ArrayClear { .. }
                 | Stmt::Break
                 | Stmt::Continue
-                | Stmt::WriteFlush => {}
+                | Stmt::WriteFlush
+                | Stmt::SlotCopy { .. }
+                | Stmt::SlotZero { .. }
+                | Stmt::InitSlotArray { .. }
+                | Stmt::SlotArrayPush { .. }
+                | Stmt::SlotArrayPop { .. }
+                | Stmt::SlotArrayClear { .. } => {}
                 Stmt::Expect { left, right, .. } => {
                     let t = self.bump();
                     self.record_use(*left, t);
@@ -154,7 +172,7 @@ impl LivenessWalk {
                         self.record_use(v, t);
                     }
                 }
-                Stmt::CallVoid { args, .. } => {
+                Stmt::CallVoid { args, .. } | Stmt::CallSlot { args, .. } => {
                     let t = self.bump();
                     self.record_args(args, t);
                 }

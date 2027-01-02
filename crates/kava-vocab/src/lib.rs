@@ -43,6 +43,10 @@ impl<K: Id, V> PrimaryMap<K, V> {
         &self.items[key.index()]
     }
 
+    pub fn as_slice(&self) -> &[V] {
+        &self.items
+    }
+
     pub fn get_mut(&mut self, key: K) -> &mut V {
         &mut self.items[key.index()]
     }
@@ -69,6 +73,10 @@ impl<K: Id, V> Default for PrimaryMap<K, V> {
 /// plus every heap-allocated string's `STRING_HEADER_BYTES + byte_len`),
 /// enforced identically on all four backends.
 pub const HEAP_BUDGET: u64 = 64 * 1024 * 1024;
+
+/// Shared call-stack shadow buffer budget for `Slot(N)` aggregate locals (`4 MiB` = 524,288 words),
+/// enforced identically across VM, Wasm, x86, and Pascal with `Trap::CallTooDeep`.
+pub const SLOT_STACK_BYTES: u64 = 4 * 1024 * 1024;
 
 /// Maximum structured statement nesting depth accepted by the IR verifier,
 /// inliner, and `.kvm` decoder.

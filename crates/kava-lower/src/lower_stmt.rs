@@ -2,11 +2,15 @@ use kava_check::{PrintableType, Stmt as CheckedStmt};
 use kava_vocab::{BinOp, FailKind, Id, IntegerType, PrimaryMap, Relation, ScalarType};
 
 use crate::cond::lower_cond;
-use crate::layout::leaf_scalar_types;
+use crate::layout::{is_slot_type, leaf_scalar_types, type_word_count, EnumLayout};
 use crate::lower_expr::{lower_args, lower_expr, lower_val};
+use crate::lower_slot::{
+    emit_slot_get_flat, expr_contains_call, expr_may_read_slot_var, lower_into_slot,
+    lower_to_owned_slot_ref, lower_to_slot_ref,
+};
 use crate::{
-    ArrayRef, BoundsCheck, Cond, LoopFacts, LowerCtx, Op, OverflowCheck, Stmt, ValueFmt, ValueId,
-    Var, VarFrame,
+    ArrayRef, BoundsCheck, Cond, LoopFacts, LowerCtx, LoweredArray, LoweredSlotVar, Op,
+    OverflowCheck, SlotArrayRef, SlotRef, Stmt, ValueFmt, ValueId, Var, VarFrame,
 };
 
 fn lower_value_fmt(ty: PrintableType, ctx: &mut LowerCtx<'_, '_>) -> ValueFmt {
@@ -129,62 +133,139 @@ pub(crate) fn lower_stmts(
 ) {
     for stmt in stmts_in {
         match stmt {
-            CheckedStmt::Bind(var, expr) | CheckedStmt::Assign(var, expr) => {
-                let vals = lower_expr(expr, ctx, out);
-                let slots = ctx.tables.var_slots(*var);
-                assert_eq!(vals.len(), slots.len());
-                for (slot, val) in slots.into_iter().zip(vals) {
-                    out.push(Stmt::StoreVar(slot, val));
+            CheckedStmt::Bind(var, expr) => match ctx.tables.slot_var(*var) {
+                LoweredSlotVar::Slot(dst) => {
+                    let words =
+                        type_word_count(expr.ty(), ctx.tables.layouts, ctx.tables.enum_layouts);
+                    if matches!(var, Var::Global(_)) && expr_contains_call(expr) {
+                        let tmp = ctx.frame.mint_slot(words);
+                        lower_into_slot(expr, tmp, 0, ctx, out);
+                        out.push(Stmt::SlotCopy {
+                            dst,
+                            dst_off: 0,
+                            src: tmp,
+                            src_off: 0,
+                            len: words,
+                        });
+                    } else {
+                        lower_into_slot(expr, dst, 0, ctx, out);
+                    }
                 }
-            }
+                LoweredSlotVar::Flat => {
+                    let vals = lower_expr(expr, ctx, out);
+                    let slots = ctx.tables.var_slots(*var);
+                    assert_eq!(vals.len(), slots.len());
+                    for (slot, val) in slots.into_iter().zip(vals) {
+                        out.push(Stmt::StoreVar(slot, val));
+                    }
+                }
+            },
+            CheckedStmt::Assign(var, expr) => match ctx.tables.slot_var(*var) {
+                LoweredSlotVar::Slot(dst) => {
+                    let words =
+                        type_word_count(expr.ty(), ctx.tables.layouts, ctx.tables.enum_layouts);
+                    if expr_may_read_slot_var(expr, *var) {
+                        let tmp = ctx.frame.mint_slot(words);
+                        lower_into_slot(expr, tmp, 0, ctx, out);
+                        out.push(Stmt::SlotCopy {
+                            dst,
+                            dst_off: 0,
+                            src: tmp,
+                            src_off: 0,
+                            len: words,
+                        });
+                    } else {
+                        lower_into_slot(expr, dst, 0, ctx, out);
+                    }
+                }
+                LoweredSlotVar::Flat => {
+                    let vals = lower_expr(expr, ctx, out);
+                    let slots = ctx.tables.var_slots(*var);
+                    assert_eq!(vals.len(), slots.len());
+                    for (slot, val) in slots.into_iter().zip(vals) {
+                        out.push(Stmt::StoreVar(slot, val));
+                    }
+                }
+            },
             CheckedStmt::InitArray {
                 id,
                 elem_ty,
                 elements,
-            } => {
-                let slots = ctx.tables.array_slots(ArrayRef::Global(*id));
-                let leaf_tys =
-                    leaf_scalar_types(*elem_ty, ctx.tables.layouts, ctx.tables.enum_layouts);
-                assert_eq!(slots.len(), leaf_tys.len());
-                let mut columns: Vec<Vec<ValueId>> = (0..leaf_tys.len())
-                    .map(|_| Vec::with_capacity(elements.len()))
-                    .collect();
-                for e in elements {
-                    let vals = lower_expr(e, ctx, out);
-                    assert_eq!(vals.len(), leaf_tys.len());
-                    for (col, val) in columns.iter_mut().zip(vals) {
-                        col.push(val);
+            } => match ctx.tables.lowered_array(ArrayRef::Global(*id)) {
+                LoweredArray::Slot(sarr, layout) => {
+                    let SlotArrayRef::Global(sgid) = sarr else {
+                        unreachable!("InitArray only targets global arrays");
+                    };
+                    // Evaluate all elements before clearing/initializing so a recursive
+                    // element expression cannot wipe earlier elements of a local array.
+                    let mut staged = Vec::with_capacity(elements.len());
+                    for e in elements {
+                        let tmp = ctx.frame.mint_slot(layout.elem_words);
+                        lower_into_slot(e, tmp, 0, ctx, out);
+                        staged.push(tmp);
                     }
-                }
-                if matches!(ctx.frame, VarFrame::Local(_)) {
-                    for (&slot, &sty) in slots.iter().zip(&leaf_tys) {
-                        out.push(Stmt::ArrayClear {
-                            array: slot,
-                            elem_ty: sty,
+                    if matches!(ctx.frame, VarFrame::Local(_, _)) {
+                        out.push(Stmt::SlotArrayClear {
+                            array: SlotArrayRef::Global(sgid),
+                            layout,
+                        });
+                    } else {
+                        out.push(Stmt::InitSlotArray { id: sgid, layout });
+                    }
+                    for tmp in staged {
+                        out.push(Stmt::SlotArrayPush {
+                            array: SlotArrayRef::Global(sgid),
+                            layout,
+                            src: tmp,
+                            src_off: 0,
                         });
                     }
-                    for elem_i in 0..elements.len() {
-                        for ((&slot, &sty), col) in slots.iter().zip(&leaf_tys).zip(&columns) {
-                            out.push(Stmt::ArrayPush {
+                }
+                LoweredArray::Flat(slots) => {
+                    let leaf_tys =
+                        leaf_scalar_types(*elem_ty, ctx.tables.layouts, ctx.tables.enum_layouts);
+                    assert_eq!(slots.len(), leaf_tys.len());
+                    let mut columns: Vec<Vec<ValueId>> = (0..leaf_tys.len())
+                        .map(|_| Vec::with_capacity(elements.len()))
+                        .collect();
+                    for e in elements {
+                        let vals = lower_expr(e, ctx, out);
+                        assert_eq!(vals.len(), leaf_tys.len());
+                        for (col, val) in columns.iter_mut().zip(vals) {
+                            col.push(val);
+                        }
+                    }
+                    if matches!(ctx.frame, VarFrame::Local(_, _)) {
+                        for (&slot, &sty) in slots.iter().zip(&leaf_tys) {
+                            out.push(Stmt::ArrayClear {
                                 array: slot,
                                 elem_ty: sty,
-                                value: col[elem_i],
+                            });
+                        }
+                        for elem_i in 0..elements.len() {
+                            for ((&slot, &sty), col) in slots.iter().zip(&leaf_tys).zip(&columns) {
+                                out.push(Stmt::ArrayPush {
+                                    array: slot,
+                                    elem_ty: sty,
+                                    value: col[elem_i],
+                                });
+                            }
+                        }
+                    } else {
+                        for ((slot, sty), col_elems) in slots.into_iter().zip(leaf_tys).zip(columns)
+                        {
+                            let ArrayRef::Global(gid) = slot else {
+                                unreachable!("InitArray only targets global arrays");
+                            };
+                            out.push(Stmt::InitArray {
+                                id: gid,
+                                elem_ty: sty,
+                                elements: col_elems,
                             });
                         }
                     }
-                } else {
-                    for ((slot, sty), col_elems) in slots.into_iter().zip(leaf_tys).zip(columns) {
-                        let ArrayRef::Global(gid) = slot else {
-                            unreachable!("InitArray only targets global arrays");
-                        };
-                        out.push(Stmt::InitArray {
-                            id: gid,
-                            elem_ty: sty,
-                            elements: col_elems,
-                        });
-                    }
                 }
-            }
+            },
             CheckedStmt::ArraySet {
                 array,
                 elem_ty,
@@ -192,76 +273,118 @@ pub(crate) fn lower_stmts(
                 value,
             } => {
                 let idx = lower_val(index, ctx, out);
-                let vals = lower_expr(value, ctx, out);
-                let slots = ctx.tables.array_slots(*array);
-                let leaf_tys =
-                    leaf_scalar_types(*elem_ty, ctx.tables.layouts, ctx.tables.enum_layouts);
-                assert_eq!(vals.len(), slots.len());
-                assert_eq!(vals.len(), leaf_tys.len());
-                for (col_i, ((slot, sty), val)) in
-                    slots.into_iter().zip(leaf_tys).zip(vals).enumerate()
-                {
-                    out.push(Stmt::ArraySet {
-                        array: slot,
-                        elem_ty: sty,
-                        index: idx,
-                        value: val,
-                        bounds: if col_i == 0 {
-                            BoundsCheck::Checked
-                        } else {
-                            BoundsCheck::Proven
-                        },
-                    });
+                match ctx.tables.lowered_array(*array) {
+                    LoweredArray::Slot(sarr, layout) => {
+                        let (src, src_off) = lower_to_slot_ref(value, ctx, out);
+                        out.push(Stmt::SlotArraySet {
+                            array: sarr,
+                            layout,
+                            index: idx,
+                            src,
+                            src_off,
+                            bounds: BoundsCheck::Checked,
+                        });
+                    }
+                    LoweredArray::Flat(slots) => {
+                        let vals = lower_expr(value, ctx, out);
+                        let leaf_tys = leaf_scalar_types(
+                            *elem_ty,
+                            ctx.tables.layouts,
+                            ctx.tables.enum_layouts,
+                        );
+                        assert_eq!(vals.len(), slots.len());
+                        assert_eq!(vals.len(), leaf_tys.len());
+                        for (col_i, ((slot, sty), val)) in
+                            slots.into_iter().zip(leaf_tys).zip(vals).enumerate()
+                        {
+                            out.push(Stmt::ArraySet {
+                                array: slot,
+                                elem_ty: sty,
+                                index: idx,
+                                value: val,
+                                bounds: if col_i == 0 {
+                                    BoundsCheck::Checked
+                                } else {
+                                    BoundsCheck::Proven
+                                },
+                            });
+                        }
+                    }
                 }
             }
             CheckedStmt::ArrayPush {
                 array,
                 elem_ty,
                 value,
-            } => {
-                let vals = lower_expr(value, ctx, out);
-                let slots = ctx.tables.array_slots(*array);
-                let leaf_tys =
-                    leaf_scalar_types(*elem_ty, ctx.tables.layouts, ctx.tables.enum_layouts);
-                assert_eq!(vals.len(), slots.len());
-                assert_eq!(vals.len(), leaf_tys.len());
-                for ((slot, sty), val) in slots.into_iter().zip(leaf_tys).zip(vals) {
-                    out.push(Stmt::ArrayPush {
-                        array: slot,
-                        elem_ty: sty,
-                        value: val,
+            } => match ctx.tables.lowered_array(*array) {
+                LoweredArray::Slot(sarr, layout) => {
+                    let (src, src_off) = lower_to_slot_ref(value, ctx, out);
+                    out.push(Stmt::SlotArrayPush {
+                        array: sarr,
+                        layout,
+                        src,
+                        src_off,
                     });
                 }
-            }
-            CheckedStmt::ArrayPop { array, elem_ty } => {
-                let slots = ctx.tables.array_slots(*array);
-                let leaf_tys =
-                    leaf_scalar_types(*elem_ty, ctx.tables.layouts, ctx.tables.enum_layouts);
-                assert_eq!(slots.len(), leaf_tys.len());
-                for (col_i, (slot, sty)) in slots.into_iter().zip(leaf_tys).enumerate() {
-                    out.push(Stmt::ArrayPop {
-                        array: slot,
-                        elem_ty: sty,
-                        bounds: if col_i == 0 {
-                            BoundsCheck::Checked
-                        } else {
-                            BoundsCheck::Proven
-                        },
+                LoweredArray::Flat(slots) => {
+                    let vals = lower_expr(value, ctx, out);
+                    let leaf_tys =
+                        leaf_scalar_types(*elem_ty, ctx.tables.layouts, ctx.tables.enum_layouts);
+                    assert_eq!(vals.len(), slots.len());
+                    assert_eq!(vals.len(), leaf_tys.len());
+                    for ((slot, sty), val) in slots.into_iter().zip(leaf_tys).zip(vals) {
+                        out.push(Stmt::ArrayPush {
+                            array: slot,
+                            elem_ty: sty,
+                            value: val,
+                        });
+                    }
+                }
+            },
+            CheckedStmt::ArrayPop { array, elem_ty } => match ctx.tables.lowered_array(*array) {
+                LoweredArray::Slot(sarr, layout) => {
+                    out.push(Stmt::SlotArrayPop {
+                        array: sarr,
+                        layout,
+                        bounds: BoundsCheck::Checked,
                     });
                 }
-            }
-            CheckedStmt::ArrayClear { array, elem_ty } => {
-                let slots = ctx.tables.array_slots(*array);
-                let leaf_tys =
-                    leaf_scalar_types(*elem_ty, ctx.tables.layouts, ctx.tables.enum_layouts);
-                assert_eq!(slots.len(), leaf_tys.len());
-                for (slot, sty) in slots.into_iter().zip(leaf_tys) {
-                    out.push(Stmt::ArrayClear {
-                        array: slot,
-                        elem_ty: sty,
+                LoweredArray::Flat(slots) => {
+                    let leaf_tys =
+                        leaf_scalar_types(*elem_ty, ctx.tables.layouts, ctx.tables.enum_layouts);
+                    assert_eq!(slots.len(), leaf_tys.len());
+                    for (col_i, (slot, sty)) in slots.into_iter().zip(leaf_tys).enumerate() {
+                        out.push(Stmt::ArrayPop {
+                            array: slot,
+                            elem_ty: sty,
+                            bounds: if col_i == 0 {
+                                BoundsCheck::Checked
+                            } else {
+                                BoundsCheck::Proven
+                            },
+                        });
+                    }
+                }
+            },
+            CheckedStmt::ArrayClear { array, elem_ty } => match ctx.tables.lowered_array(*array) {
+                LoweredArray::Slot(sarr, layout) => {
+                    out.push(Stmt::SlotArrayClear {
+                        array: sarr,
+                        layout,
                     });
                 }
-            }
+                LoweredArray::Flat(slots) => {
+                    let leaf_tys =
+                        leaf_scalar_types(*elem_ty, ctx.tables.layouts, ctx.tables.enum_layouts);
+                    assert_eq!(slots.len(), leaf_tys.len());
+                    for (slot, sty) in slots.into_iter().zip(leaf_tys) {
+                        out.push(Stmt::ArrayClear {
+                            array: slot,
+                            elem_ty: sty,
+                        });
+                    }
+                }
+            },
             CheckedStmt::While { cond, body } => {
                 let mut cond_stmts = Vec::new();
                 let lowered_cond = lower_cond(cond, ctx, &mut cond_stmts);
@@ -336,29 +459,91 @@ pub(crate) fn lower_stmts(
                 enum_id,
                 scrutinee,
                 arms,
-            } => {
-                let scrut_vals = lower_expr(scrutinee, ctx, out);
-                let scrut_tag = scrut_vals[0];
-                let enum_layout = &ctx.tables.enum_layouts[enum_id.index()];
-                let mut lowered_arms: Vec<Vec<Stmt>> = Vec::with_capacity(arms.len());
-                for (tag, arm) in arms.iter().enumerate() {
-                    let mut body = Vec::new();
-                    let field_slots = &enum_layout.variant_field_slots[tag];
-                    assert_eq!(arm.bindings.len(), field_slots.len());
-                    for (&binding_opt, slots) in arm.bindings.iter().zip(field_slots) {
-                        if let Some(binding_var) = binding_opt {
-                            let var_slots = ctx.tables.var_slots(binding_var);
-                            assert_eq!(var_slots.len(), slots.len());
-                            for (vslot, &enum_slot) in var_slots.into_iter().zip(slots) {
-                                body.push(Stmt::StoreVar(vslot, scrut_vals[enum_slot]));
+            } => match ctx.tables.enum_layouts[enum_id.index()].clone() {
+                EnumLayout::Flat {
+                    variant_field_slots,
+                    ..
+                } => {
+                    let scrut_vals = lower_expr(scrutinee, ctx, out);
+                    let scrut_tag = scrut_vals[0];
+                    let mut lowered_arms: Vec<Vec<Stmt>> = Vec::with_capacity(arms.len());
+                    for (tag, arm) in arms.iter().enumerate() {
+                        let mut body = Vec::new();
+                        let field_slots = &variant_field_slots[tag];
+                        assert_eq!(arm.bindings.len(), field_slots.len());
+                        for (&binding_opt, slots) in arm.bindings.iter().zip(field_slots) {
+                            if let Some(binding_var) = binding_opt {
+                                let var_slots = ctx.tables.var_slots(binding_var);
+                                assert_eq!(var_slots.len(), slots.len());
+                                for (vslot, &enum_slot) in var_slots.into_iter().zip(slots) {
+                                    body.push(Stmt::StoreVar(vslot, scrut_vals[enum_slot]));
+                                }
                             }
                         }
+                        lower_stmts(&arm.body, ctx, &mut body);
+                        lowered_arms.push(body);
                     }
-                    lower_stmts(&arm.body, ctx, &mut body);
-                    lowered_arms.push(body);
+                    emit_match_dispatch(scrut_tag, lowered_arms, ctx.values, out);
                 }
-                emit_match_dispatch(scrut_tag, lowered_arms, ctx.values, out);
-            }
+                EnumLayout::Slot {
+                    variant_field_ranges,
+                    ..
+                } => {
+                    let (scrut_slot, scrut_off) = lower_to_owned_slot_ref(scrutinee, ctx, out);
+                    let u8_ty = ScalarType::Int(IntegerType::U8);
+                    let scrut_tag = ctx.values.push(u8_ty);
+                    out.push(Stmt::Def(
+                        scrut_tag,
+                        Op::SlotGetWord {
+                            src: scrut_slot,
+                            offset: scrut_off,
+                            ty: u8_ty,
+                        },
+                    ));
+                    let mut lowered_arms: Vec<Vec<Stmt>> = Vec::with_capacity(arms.len());
+                    for (tag, arm) in arms.iter().enumerate() {
+                        let mut body = Vec::new();
+                        let ranges = &variant_field_ranges[tag];
+                        let field_tys =
+                            ctx.tables.enums[enum_id.index()].variants[tag].fields.clone();
+                        for ((&binding_opt, &(f_start, f_end)), fty) in
+                            arm.bindings.iter().zip(ranges).zip(&field_tys)
+                        {
+                            if let Some(binding_var) = binding_opt {
+                                if is_slot_type(*fty, ctx.tables.layouts, ctx.tables.enum_layouts) {
+                                    let LoweredSlotVar::Slot(dst) = ctx.tables.slot_var(binding_var)
+                                    else {
+                                        unreachable!("slot binding var expected");
+                                    };
+                                    body.push(Stmt::SlotCopy {
+                                        dst,
+                                        dst_off: 0,
+                                        src: scrut_slot,
+                                        src_off: scrut_off + f_start,
+                                        len: f_end - f_start,
+                                    });
+                                } else {
+                                    let vals = emit_slot_get_flat(
+                                        scrut_slot,
+                                        scrut_off + f_start,
+                                        *fty,
+                                        ctx,
+                                        &mut body,
+                                    );
+                                    let var_slots = ctx.tables.var_slots(binding_var);
+                                    assert_eq!(var_slots.len(), vals.len());
+                                    for (vslot, val) in var_slots.into_iter().zip(vals) {
+                                        body.push(Stmt::StoreVar(vslot, val));
+                                    }
+                                }
+                            }
+                        }
+                        lower_stmts(&arm.body, ctx, &mut body);
+                        lowered_arms.push(body);
+                    }
+                    emit_match_dispatch(scrut_tag, lowered_arms, ctx.values, out);
+                }
+            },
             CheckedStmt::Expect {
                 rel,
                 ty,
@@ -411,13 +596,30 @@ pub(crate) fn lower_stmts(
             }
             CheckedStmt::Return(expr) => {
                 let vals = match expr {
-                    Some(e) => lower_expr(e, ctx, out),
+                    Some(e) => {
+                        if is_slot_type(
+                            e.ty(),
+                            ctx.tables.layouts,
+                            ctx.tables.enum_layouts,
+                        ) {
+                            lower_into_slot(e, SlotRef::Ret, 0, ctx, out);
+                            Vec::new()
+                        } else {
+                            lower_expr(e, ctx, out)
+                        }
+                    }
                     None => Vec::new(),
                 };
                 for &(gid, sty) in ctx.local_array_clears {
                     out.push(Stmt::ArrayClear {
                         array: ArrayRef::Global(gid),
                         elem_ty: sty,
+                    });
+                }
+                for &(sid, layout) in ctx.local_slot_array_clears {
+                    out.push(Stmt::SlotArrayClear {
+                        array: SlotArrayRef::Global(sid),
+                        layout,
                     });
                 }
                 out.push(Stmt::Return(vals));

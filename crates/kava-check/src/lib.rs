@@ -715,21 +715,24 @@ match (k) {
     }
 
     #[test]
-    fn record_leaf_limit_256_ok_and_257_refused() {
+    fn record_leaf_limit_2048_ok_and_2049_refused() {
         let base = "record R4 { a: i64, b: i64, c: i64, d: i64 }\n\
                     record R16 { a: R4, b: R4, c: R4, d: R4 }\n\
                     record R64 { a: R16, b: R16, c: R16, d: R16 }\n\
-                    record R256 { a: R64, b: R64, c: R64, d: R64 }\n";
+                    record R256 { a: R64, b: R64, c: R64, d: R64 }\n\
+                    record R1024 { a: R256, b: R256, c: R256, d: R256 }\n\
+                    record R2048 { a: R1024, b: R1024 }\n";
         let ok_src = format!("{base}const x: i64 = 1;\nprint_line(x);\n");
         let prog_ok = parse::run(&kava_lex::run(ok_src.as_bytes()).unwrap()).unwrap();
         assert!(run(&prog_ok).is_ok());
 
-        let bad_src =
-            format!("{base}record R257 {{ big: R256, extra: i64 }}\nconst x: i64 = 1;\nprint_line(x);\n");
+        let bad_src = format!(
+            "{base}record R2049 {{ big: R2048, extra: i64 }}\nconst x: i64 = 1;\nprint_line(x);\n"
+        );
         let prog_bad = parse::run(&kava_lex::run(bad_src.as_bytes()).unwrap()).unwrap();
         assert!(matches!(
             run(&prog_bad),
-            Err(Refusal::RecordTooLarge { name, leaves: 257, limit: 256, .. }) if name == "R257"
+            Err(Refusal::RecordTooLarge { name, leaves: 2049, limit: 2048, .. }) if name == "R2049"
         ));
     }
 

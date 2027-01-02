@@ -1,12 +1,14 @@
-use kava_vocab::{Trap, DEPTH_LIMIT, HEAP_BUDGET, STRING_HEADER_BYTES};
+use kava_lower::{SlotGlobalId, SlotLocalId};
+use kava_vocab::{PrimaryMap, Trap, DEPTH_LIMIT, HEAP_BUDGET, SLOT_STACK_BYTES, STRING_HEADER_BYTES};
 
 use crate::arith::emit_store_rax;
 use crate::arrays;
 use crate::elf::{
-    heap_start_vaddr, DATA_VADDR, HEAP_USED_VADDR, STDOUT_BUF_CAP, STDOUT_BUF_VADDR,
-    STDOUT_POS_VADDR,
+    slot_globals_base_vaddr, DATA_VADDR, HEAP_USED_VADDR, SLOT_SP_VADDR, STDOUT_BUF_CAP,
+    STDOUT_BUF_VADDR, STDOUT_POS_VADDR,
 };
-use crate::emit::{emit_blocks, emit_write_literal, DataBlobs, EmitCtx};
+use crate::emit::{emit_blocks, emit_write_literal, DataBlobs, EmitBlocksSpec, EmitCtx};
+use crate::emit_slots::{emit_slot_array_push_body, emit_slot_copy_body, SlotFuncMeta};
 use crate::encode::{Cc, CodeBuf};
 use crate::f64;
 use crate::f64_print;
@@ -400,6 +402,8 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
     let f64_to_str = buf.new_label();
     let alloc_label = buf.new_label();
     let push_label = buf.new_label();
+    let slot_copy_label = buf.new_label();
+    let slot_array_push_label = buf.new_label();
     let trap_labels: Vec<usize> = Trap::ALL.iter().map(|_| buf.new_label()).collect();
     let mut data_blobs = DataBlobs::default();
     let string_labels: Vec<usize> = program
@@ -407,10 +411,31 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
         .iter()
         .map(|s| data_blobs.intern_string(&mut buf, s))
         .collect();
+
+    let mut slot_global_vaddrs: PrimaryMap<SlotGlobalId, u64> = PrimaryMap::new();
+    let mut cur_vaddr = slot_globals_base_vaddr(
+        program.global_count,
+        program.array_count,
+        program.slot_array_count,
+    );
+    for (_, &words) in program.slot_global_words.iter() {
+        slot_global_vaddrs.push(cur_vaddr);
+        cur_vaddr += u64::from(words) * 8;
+    }
+    let slot_stack_base = cur_vaddr;
+    let slot_stack_top = if program.uses_slot_stack {
+        slot_stack_base + SLOT_STACK_BYTES
+    } else {
+        slot_stack_base
+    };
+    let heap_start = slot_stack_top;
+
     let mut ctx = EmitCtx {
         enum_tables: &program.enum_tables,
         string_labels: &string_labels,
         global_count: program.global_count,
+        array_count: program.array_count,
+        slot_global_vaddrs: &slot_global_vaddrs,
         func_labels: &func_labels,
         flush_stdout,
         write_bytes,
@@ -424,24 +449,41 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
         f64_to_str,
         alloc_label,
         push_label,
+        slot_copy_label,
+        slot_array_push_label,
         trap_labels: &trap_labels,
         data_blobs,
     };
 
     buf.emit_bytes(&[0x45, 0x31, 0xff]); // xor r15d, r15d (depth = 0)
     buf.mov_ri64(Gpr::Rcx, DATA_VADDR);
-    buf.mov_ri64(Gpr::Rax, heap_start_vaddr(program.global_count, program.array_count));
+    buf.mov_ri64(Gpr::Rax, heap_start);
     buf.mov_mbase_r(Gpr::Rcx, 0, Gpr::Rax);
+    if program.uses_slot_stack {
+        buf.mov_ri64(Gpr::Rcx, SLOT_SP_VADDR);
+        buf.mov_ri64(Gpr::Rax, slot_stack_top);
+        buf.mov_mbase_r(Gpr::Rcx, 0, Gpr::Rax);
+    }
     buf.mov_rr(Gpr::Rbp, Gpr::Rsp);
     buf.emit_bytes(&[0x48, 0x81, 0xec]);
     buf.emit_u32(program.main_layout.frame_bytes());
     let empty_alloc = RegAlloc::empty();
+    let empty_slot_locals: PrimaryMap<SlotLocalId, u32> = PrimaryMap::new();
+    let main_slot_meta = SlotFuncMeta {
+        slot_local_offsets: &empty_slot_locals,
+        slot_frame_bytes: 0,
+        slot_fp_disp: 0,
+        ret_slot_disp: 0,
+    };
     emit_blocks(
         &mut buf,
-        &program.main_blocks,
-        program.main_layout,
-        0,
-        &empty_alloc,
+        EmitBlocksSpec {
+            blocks: &program.main_blocks,
+            layout: program.main_layout,
+            n_params: 0,
+            slot_meta: main_slot_meta,
+            alloc: &empty_alloc,
+        },
         &mut ctx,
     );
 
@@ -459,7 +501,38 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
         for &reg in alloc.used_regs() {
             buf.push_r(reg.gpr()); // push r12..r14 (below frame_bytes)
         }
+        let slot_fp_disp = func
+            .layout
+            .slot_fp()
+            .map_or(0, |s| -i32::try_from(s.offset_bytes()).expect("slot fits i32"));
+        let ret_slot_disp = func
+            .layout
+            .ret_slot_ptr()
+            .map_or(0, |s| -i32::try_from(s.offset_bytes()).expect("slot fits i32"));
+        if func.slot_frame_bytes > 0 {
+            buf.mov_ri64(Gpr::Rcx, SLOT_SP_VADDR);
+            buf.mov_r_mbase(Gpr::Rax, Gpr::Rcx, 0);
+            buf.mov_ri64(Gpr::Rdx, slot_stack_base + func.slot_frame_bytes);
+            buf.cmp_rr(Gpr::Rax, Gpr::Rdx);
+            buf.jcc(Cc::B, trap_labels[Trap::CallTooDeep.index()]);
+            buf.mov_ri64(Gpr::Rdx, func.slot_frame_bytes);
+            buf.emit_bytes(&[0x48, 0x29, 0xd0]); // sub rax, rdx
+            buf.mov_mbase_r(Gpr::Rcx, 0, Gpr::Rax);
+            buf.mov_mbase_r(Gpr::Rbp, slot_fp_disp, Gpr::Rax);
+            // Zero-initialize local slot frame.
+            buf.mov_rr(Gpr::Rdi, Gpr::Rax);
+            buf.emit_bytes(&[0x31, 0xc0]); // xor eax, eax
+            buf.mov_ri64(Gpr::Rcx, func.slot_frame_bytes / 8);
+            buf.emit_bytes(&[0xfc]); // cld
+            buf.emit_bytes(&[0xf3, 0x48, 0xab]); // rep stosq
+        }
         let n_params = func.param_slots.len();
+        if func.has_ret_slot {
+            let ret_ptr_off =
+                i32::try_from(16 + n_params * 8).expect("ret_ptr offset fits i32");
+            buf.mov_r_mbase(Gpr::Rax, Gpr::Rbp, ret_ptr_off);
+            buf.mov_mbase_r(Gpr::Rbp, ret_slot_disp, Gpr::Rax);
+        }
         for (p, &dst_slot) in func.param_slots.iter().enumerate() {
             let src_off = i32::try_from(16 + (n_params - 1 - p) * 8).expect("param off fits i32");
             if let Some(xr) = alloc.xmm_of(dst_slot) {
@@ -470,13 +543,22 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
                 emit_store_rax(&mut buf, dst_slot, &alloc);
             }
         }
+        let slot_meta = SlotFuncMeta {
+            slot_local_offsets: &func.slot_local_offsets,
+            slot_frame_bytes: func.slot_frame_bytes,
+            slot_fp_disp,
+            ret_slot_disp,
+        };
 
         emit_blocks(
             &mut buf,
-            &func.blocks,
-            func.layout,
-            n_params,
-            &alloc,
+            EmitBlocksSpec {
+                blocks: &func.blocks,
+                layout: func.layout,
+                n_params,
+                slot_meta,
+                alloc: &alloc,
+            },
             &mut ctx,
         );
     }
@@ -530,6 +612,12 @@ pub(crate) fn encode(program: &Program) -> Vec<u8> {
     buf.bind_label(push_label);
     arrays::emit_push_body(&mut buf, trap_labels[Trap::OutOfMemory.index()]);
     buf.emit_bytes(&[0xc3]);
+
+    buf.bind_label(slot_copy_label);
+    emit_slot_copy_body(&mut buf);
+
+    buf.bind_label(slot_array_push_label);
+    emit_slot_array_push_body(&mut buf, trap_labels[Trap::OutOfMemory.index()]);
 
     for trap in Trap::ALL {
         assert!(!trap.text().is_empty());

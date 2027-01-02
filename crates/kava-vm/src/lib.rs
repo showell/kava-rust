@@ -3,6 +3,7 @@
 mod codec;
 mod decode;
 mod exec;
+mod exec_slots;
 mod validate;
 
 pub use codec::DecodeError;
@@ -35,21 +36,21 @@ mod tests {
 
     #[test]
     fn rejects_untrusted_huge_counts_without_oom() {
-        // MAGIC + current VERSION + enums=0 + strings=0 + globals=0 + arrays=0 + func_count=u32::MAX
+        // MAGIC + current VERSION + enums=0 + strings=0 + globals=0 + arrays=0 + slot_globals=0 + slot_arrays=0 + func_count=u32::MAX
         let mut bad = header_v_current();
-        for _ in 0..4 {
+        for _ in 0..6 {
             bad.extend_from_slice(&0u32.to_le_bytes());
         }
         bad.extend_from_slice(&u32::MAX.to_le_bytes());
         let err = execute(&bad, &mut |_| {}).unwrap_err();
-        // 4 (MAGIC) + 1 (VERSION) + 4*4 (enums/strings/globals/arrays) = byte 21 (func_count).
-        assert_eq!(err, DecodeError { at_byte: 21 });
+        // 4 (MAGIC) + 1 (VERSION) + 6*4 = byte 29 (func_count).
+        assert_eq!(err, DecodeError { at_byte: 29 });
     }
 
     #[test]
     fn round_trips_scalar_types_without_fabrication() {
-        use kava_lower::{LowerFunc, LowerProgram, Op, ParamSlot, Stmt, ValueId};
-        use kava_vocab::{Id, ScalarType};
+        use kava_lower::{LowerFunc, LowerParam, LowerProgram, Op, Stmt, ValueId};
+        use kava_vocab::{Id, PrimaryMap, ScalarType};
 
         let prog = LowerProgram {
             enum_tables: vec![],
@@ -60,12 +61,18 @@ mod tests {
                 ScalarType::Int(IntegerType::U32),
             ],
             array_count: 1,
+            slot_global_words: PrimaryMap::new(),
+            slot_array_layouts: PrimaryMap::new(),
             funcs: vec![LowerFunc {
-                params: vec![ParamSlot::Scalar(kava_lower::LocalId::from_index(0))],
+                params: vec![LowerParam::Scalar(kava_lower::LocalId::from_index(0))],
                 local_types: vec![ScalarType::F64, ScalarType::Int(IntegerType::I32)],
                 array_param_count: 0,
                 ret_tys: vec![ScalarType::F64],
                 value_types: vec![ScalarType::F64],
+                slot_local_words: PrimaryMap::new(),
+                slot_param_words: PrimaryMap::new(),
+                slot_array_param_layouts: PrimaryMap::new(),
+                ret_slot_words: None,
                 body: vec![
                     Stmt::Def(ValueId::from_index(0), Op::ConstBits(1.5f64.to_bits())),
                     Stmt::Return(vec![ValueId::from_index(0)]),
@@ -107,6 +114,8 @@ mod tests {
             strings: vec![],
             global_types: vec![],
             array_count: 0,
+            slot_global_words: kava_vocab::PrimaryMap::new(),
+            slot_array_layouts: kava_vocab::PrimaryMap::new(),
             funcs: vec![],
             exports: vec![],
             main_value_types: vec![],
@@ -126,6 +135,8 @@ mod tests {
             strings: vec![],
             global_types: vec![],
             array_count: 0,
+            slot_global_words: kava_vocab::PrimaryMap::new(),
+            slot_array_layouts: kava_vocab::PrimaryMap::new(),
             funcs: vec![],
             exports: vec![],
             main_value_types: vec![ScalarType::F64],
@@ -158,12 +169,18 @@ mod tests {
             strings: vec![],
             global_types: vec![],
             array_count: 0,
+            slot_global_words: kava_vocab::PrimaryMap::new(),
+            slot_array_layouts: kava_vocab::PrimaryMap::new(),
             funcs: vec![LowerFunc {
                 params: vec![],
                 local_types: vec![],
                 array_param_count: 0,
                 ret_tys: vec![ScalarType::Int(IntegerType::I64)],
                 value_types: vec![ScalarType::Int(IntegerType::I64)],
+                slot_local_words: kava_vocab::PrimaryMap::new(),
+                slot_param_words: kava_vocab::PrimaryMap::new(),
+                slot_array_param_layouts: kava_vocab::PrimaryMap::new(),
+                ret_slot_words: None,
                 body: vec![
                     Stmt::Def(ValueId::from_index(0), Op::ConstBits((-1i64) as u64)),
                     Stmt::Return(vec![ValueId::from_index(0)]),
@@ -193,6 +210,8 @@ mod tests {
             strings: vec![],
             global_types: vec![],
             array_count: 0,
+            slot_global_words: kava_vocab::PrimaryMap::new(),
+            slot_array_layouts: kava_vocab::PrimaryMap::new(),
             funcs: vec![],
             exports: vec![],
             main_value_types: vec![ScalarType::Int(IntegerType::U8)],
@@ -211,6 +230,8 @@ mod tests {
             strings: vec![],
             global_types: vec![],
             array_count: 0,
+            slot_global_words: kava_vocab::PrimaryMap::new(),
+            slot_array_layouts: kava_vocab::PrimaryMap::new(),
             funcs: vec![],
             exports: vec![],
             main_value_types: vec![ScalarType::Int(IntegerType::I32)],
@@ -233,6 +254,8 @@ mod tests {
             strings: vec![],
             global_types: vec![],
             array_count: 0,
+            slot_global_words: kava_vocab::PrimaryMap::new(),
+            slot_array_layouts: kava_vocab::PrimaryMap::new(),
             funcs: vec![],
             exports: vec![],
             main_value_types: vec![],
@@ -247,6 +270,8 @@ mod tests {
             strings: vec![],
             global_types: vec![],
             array_count: 0,
+            slot_global_words: kava_vocab::PrimaryMap::new(),
+            slot_array_layouts: kava_vocab::PrimaryMap::new(),
             funcs: vec![],
             exports: vec![],
             main_value_types: vec![],
@@ -262,6 +287,8 @@ mod tests {
             strings: vec!["ok".to_owned()],
             global_types: vec![],
             array_count: 0,
+            slot_global_words: kava_vocab::PrimaryMap::new(),
+            slot_array_layouts: kava_vocab::PrimaryMap::new(),
             funcs: vec![],
             exports: vec![],
             main_value_types: vec![ScalarType::Int(IntegerType::U64)],
@@ -277,6 +304,8 @@ mod tests {
             strings: vec!["a".to_owned()],
             global_types: vec![],
             array_count: 0,
+            slot_global_words: kava_vocab::PrimaryMap::new(),
+            slot_array_layouts: kava_vocab::PrimaryMap::new(),
             funcs: vec![],
             exports: vec![],
             main_value_types: vec![ScalarType::Int(IntegerType::U64)],
@@ -320,6 +349,8 @@ mod tests {
             strings: vec![],
             global_types: vec![],
             array_count: 0,
+            slot_global_words: kava_vocab::PrimaryMap::new(),
+            slot_array_layouts: kava_vocab::PrimaryMap::new(),
             funcs: vec![],
             exports: vec![],
             main_value_types: vec![],
@@ -338,6 +369,8 @@ mod tests {
             strings: vec![],
             global_types: vec![],
             array_count: 0,
+            slot_global_words: kava_vocab::PrimaryMap::new(),
+            slot_array_layouts: kava_vocab::PrimaryMap::new(),
             funcs: vec![],
             exports: vec![],
             main_value_types: vec![],
@@ -356,6 +389,8 @@ mod tests {
             strings: vec![],
             global_types: vec![],
             array_count: 0,
+            slot_global_words: kava_vocab::PrimaryMap::new(),
+            slot_array_layouts: kava_vocab::PrimaryMap::new(),
             funcs: vec![],
             exports: vec![],
             main_value_types: vec![],
@@ -374,12 +409,18 @@ mod tests {
             strings: vec![],
             global_types: vec![],
             array_count: 0,
+            slot_global_words: kava_vocab::PrimaryMap::new(),
+            slot_array_layouts: kava_vocab::PrimaryMap::new(),
             funcs: vec![LowerFunc {
                 params: vec![],
                 local_types: vec![],
                 array_param_count: 0,
                 ret_tys: vec![ScalarType::F64],
                 value_types: vec![ScalarType::F64],
+                slot_local_words: kava_vocab::PrimaryMap::new(),
+                slot_param_words: kava_vocab::PrimaryMap::new(),
+                slot_array_param_layouts: kava_vocab::PrimaryMap::new(),
+                ret_slot_words: None,
                 body: vec![
                     Stmt::Def(ValueId::from_index(0), Op::ConstBits(1.0f64.to_bits())),
                     Stmt::Return(vec![ValueId::from_index(0)]),
@@ -412,6 +453,8 @@ mod tests {
             strings: vec![],
             global_types: vec![],
             array_count: 0,
+            slot_global_words: kava_vocab::PrimaryMap::new(),
+            slot_array_layouts: kava_vocab::PrimaryMap::new(),
             funcs: vec![],
             exports: vec![],
             main_value_types: vec![ScalarType::Int(IntegerType::U8)],
@@ -435,6 +478,8 @@ mod tests {
             strings: vec!["only".to_owned()],
             global_types: vec![],
             array_count: 0,
+            slot_global_words: kava_vocab::PrimaryMap::new(),
+            slot_array_layouts: kava_vocab::PrimaryMap::new(),
             funcs: vec![],
             exports: vec![],
             main_value_types: vec![ScalarType::Int(IntegerType::U64)],
@@ -459,12 +504,18 @@ mod tests {
             strings: vec![],
             global_types: vec![],
             array_count: 0,
+            slot_global_words: kava_vocab::PrimaryMap::new(),
+            slot_array_layouts: kava_vocab::PrimaryMap::new(),
             funcs: vec![kava_lower::LowerFunc {
                 params: vec![],
                 local_types: vec![],
                 array_param_count: 0,
                 ret_tys: vec![ScalarType::Int(IntegerType::I64)],
                 value_types: vec![],
+                slot_local_words: kava_vocab::PrimaryMap::new(),
+                slot_param_words: kava_vocab::PrimaryMap::new(),
+                slot_array_param_layouts: kava_vocab::PrimaryMap::new(),
+                ret_slot_words: None,
                 body: vec![],
             }],
             exports: vec![],

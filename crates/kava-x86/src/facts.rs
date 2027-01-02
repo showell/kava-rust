@@ -295,6 +295,7 @@ fn clobbers_caller_saved(instr: &Instr) -> bool {
     match instr {
         Instr::Call { .. }
         | Instr::CallMulti { .. }
+        | Instr::CallSlot { .. }
         | Instr::ArrayPush { .. }
         | Instr::ArrayClear { .. }
         | Instr::StringConcat { .. }
@@ -304,7 +305,14 @@ fn clobbers_caller_saved(instr: &Instr) -> bool {
         | Instr::WriteBin { .. }
         | Instr::WriteFlush
         | Instr::Expect { .. }
-        | Instr::InitArray { .. } => true,
+        | Instr::InitArray { .. }
+        | Instr::SlotCopy { .. }
+        | Instr::SlotZero { .. }
+        | Instr::InitSlotArray { .. }
+        | Instr::SlotArrayGet { .. }
+        | Instr::SlotArraySet { .. }
+        | Instr::SlotArrayPush { .. }
+        | Instr::SlotArrayClear { .. } => true,
         Instr::Binary {
             op,
             ty,
@@ -335,7 +343,13 @@ fn clobbers_caller_saved(instr: &Instr) -> bool {
         | Instr::ArrayLen { .. }
         | Instr::ArrayHandle { .. }
         | Instr::ArraySet { .. }
-        | Instr::ArrayPop { .. } => false,
+        | Instr::ArrayPop { .. }
+        | Instr::SlotGetWord { .. }
+        | Instr::SlotSetWord { .. }
+        | Instr::SlotArrayGetWord { .. }
+        | Instr::SlotArrayLen { .. }
+        | Instr::SlotArrayHandle { .. }
+        | Instr::SlotArrayPop { .. } => false,
     }
 }
 
@@ -434,8 +448,22 @@ pub(crate) fn collect_facts(
                 | Instr::CallMulti { .. }
                 | Instr::CallPrint { .. }
                 | Instr::Line { .. }
-        | Instr::WriteBin { .. }
-        | Instr::WriteFlush => {}
+                | Instr::WriteBin { .. }
+                | Instr::WriteFlush
+                | Instr::SlotGetWord { .. }
+                | Instr::SlotArrayGetWord { .. }
+                | Instr::SlotArrayLen { .. }
+                | Instr::SlotArrayHandle { .. }
+                | Instr::SlotCopy { .. }
+                | Instr::SlotSetWord { .. }
+                | Instr::SlotZero { .. }
+                | Instr::InitSlotArray { .. }
+                | Instr::SlotArrayGet { .. }
+                | Instr::SlotArraySet { .. }
+                | Instr::SlotArrayPush { .. }
+                | Instr::SlotArrayPop { .. }
+                | Instr::SlotArrayClear { .. }
+                | Instr::CallSlot { .. } => {}
             }
             visit_instr_slots(instr, |s, _is_def| {
                 let e = &mut slot_scores[s.slot_index()];
@@ -476,7 +504,10 @@ pub(crate) fn collect_facts(
             for &d in &defs {
                 live.remove(d);
             }
-            if matches!(instr, Instr::Call { .. } | Instr::CallMulti { .. }) {
+            if matches!(
+                instr,
+                Instr::Call { .. } | Instr::CallMulti { .. } | Instr::CallSlot { .. }
+            ) {
                 live_across_call.union_with(&live);
             }
             if matches!(instr, Instr::RoundToI64 { .. } | Instr::RoundToU8 { .. }) {

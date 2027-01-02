@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use kava_vocab::Id;
 
 use crate::{
-    visit_stmts, ArrayGlobalId, ArrayParamId, ArrayRef, FuncId, LowerArg, LowerFunc, LowerProgram,
-    Op, ParamSlot, Stmt, ValueId,
+    visit_stmts, ArrayGlobalId, ArrayParamId, ArrayRef, FuncId, LowerArg, LowerFunc, LowerParam,
+    LowerProgram, Op, Stmt, ValueId,
 };
 
 fn record_forwarded_params(
@@ -16,7 +16,7 @@ fn record_forwarded_params(
 ) {
     let callee = &funcs[func.index()];
     for (arg, slot) in args.iter().zip(&callee.params) {
-        if let (LowerArg::ArrayHandle(v), ParamSlot::Array(callee_pid)) = (arg, slot) {
+        if let (LowerArg::ArrayHandle(v), LowerParam::Array(callee_pid)) = (arg, slot) {
             if let Some(ps) = param_handles.get(v) {
                 for &p in ps {
                     forwarded.push((p, func, *callee_pid));
@@ -42,7 +42,9 @@ fn collect_param_resizes(
                     record_forwarded_params(*func, args, funcs, param_handles, forwarded);
                 }
             }
-            Stmt::CallVoid { func, args } | Stmt::CallMulti { func, args, .. } => {
+            Stmt::CallVoid { func, args }
+            | Stmt::CallMulti { func, args, .. }
+            | Stmt::CallSlot { func, args, .. } => {
                 record_forwarded_params(*func, args, funcs, param_handles, forwarded);
             }
             Stmt::ArrayPush { array, .. }
@@ -102,7 +104,16 @@ fn collect_param_resizes(
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::WriteBin { .. }
-            | Stmt::WriteFlush => {}
+            | Stmt::WriteFlush
+            | Stmt::SlotCopy { .. }
+            | Stmt::SlotSetWord { .. }
+            | Stmt::SlotZero { .. }
+            | Stmt::InitSlotArray { .. }
+            | Stmt::SlotArrayGet { .. }
+            | Stmt::SlotArraySet { .. }
+            | Stmt::SlotArrayPush { .. }
+            | Stmt::SlotArrayPop { .. }
+            | Stmt::SlotArrayClear { .. } => {}
         }
     }
 }
@@ -158,8 +169,8 @@ fn record_call_escapes(func: FuncId, args: &[LowerArg], scan: &mut EscapeScan<'_
             if let Some(gs) = scan.handle_of.get(v) {
                 scan.escaping.extend(gs.iter().copied());
                 let resizes = match slot {
-                    ParamSlot::Array(pid) => scan.resizing_params.contains(&(func, *pid)),
-                    ParamSlot::Scalar(_) => true,
+                    LowerParam::Array(pid) => scan.resizing_params.contains(&(func, *pid)),
+                    LowerParam::Scalar(_) | LowerParam::Slot(_) | LowerParam::SlotArray(_) => true,
                 };
                 if resizes {
                     scan.grows.extend(gs.iter().copied());
@@ -179,7 +190,9 @@ fn collect_escaping_handles_in_stmts(stmts: &[Stmt], scan: &mut EscapeScan<'_>) 
                     record_call_escapes(*func, args, scan);
                 }
             }
-            Stmt::CallVoid { func, args } | Stmt::CallMulti { func, args, .. } => {
+            Stmt::CallVoid { func, args }
+            | Stmt::CallMulti { func, args, .. }
+            | Stmt::CallSlot { func, args, .. } => {
                 record_call_escapes(*func, args, scan);
             }
             Stmt::ArrayPush { array, .. }
@@ -240,7 +253,16 @@ fn collect_escaping_handles_in_stmts(stmts: &[Stmt], scan: &mut EscapeScan<'_>) 
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::WriteBin { .. }
-            | Stmt::WriteFlush => {}
+            | Stmt::WriteFlush
+            | Stmt::SlotCopy { .. }
+            | Stmt::SlotSetWord { .. }
+            | Stmt::SlotZero { .. }
+            | Stmt::InitSlotArray { .. }
+            | Stmt::SlotArrayGet { .. }
+            | Stmt::SlotArraySet { .. }
+            | Stmt::SlotArrayPush { .. }
+            | Stmt::SlotArrayPop { .. }
+            | Stmt::SlotArrayClear { .. } => {}
         }
     }
 }
@@ -303,10 +325,20 @@ pub(crate) fn analyze_global_arrays(
             | Stmt::Continue
             | Stmt::CallVoid { .. }
             | Stmt::CallMulti { .. }
+            | Stmt::CallSlot { .. }
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::WriteBin { .. }
-            | Stmt::WriteFlush => {}
+            | Stmt::WriteFlush
+            | Stmt::SlotCopy { .. }
+            | Stmt::SlotSetWord { .. }
+            | Stmt::SlotZero { .. }
+            | Stmt::InitSlotArray { .. }
+            | Stmt::SlotArrayGet { .. }
+            | Stmt::SlotArraySet { .. }
+            | Stmt::SlotArrayPush { .. }
+            | Stmt::SlotArrayPop { .. }
+            | Stmt::SlotArrayClear { .. } => {}
         }
     }
     for func in &program.funcs {

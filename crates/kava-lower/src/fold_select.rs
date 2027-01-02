@@ -203,7 +203,8 @@ fn fold_select_block(stmts: &mut [Stmt], value_types: &mut Vec<ScalarType>) {
             }
             Stmt::Def(_, Op::Call { .. })
             | Stmt::CallVoid { .. }
-            | Stmt::CallMulti { .. } => {
+            | Stmt::CallMulti { .. }
+            | Stmt::CallSlot { .. } => {
                 const_selects.retain(|_, (c, _, _)| {
                     let (left, right) = c.operands();
                     !matches!(load_of.get(&left), Some(Var::Global(_)))
@@ -231,7 +232,16 @@ fn fold_select_block(stmts: &mut [Stmt], value_types: &mut Vec<ScalarType>) {
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::WriteBin { .. }
-            | Stmt::WriteFlush => {}
+            | Stmt::WriteFlush
+            | Stmt::SlotCopy { .. }
+            | Stmt::SlotSetWord { .. }
+            | Stmt::SlotZero { .. }
+            | Stmt::InitSlotArray { .. }
+            | Stmt::SlotArrayGet { .. }
+            | Stmt::SlotArraySet { .. }
+            | Stmt::SlotArrayPush { .. }
+            | Stmt::SlotArrayPop { .. }
+            | Stmt::SlotArrayClear { .. } => {}
         }
     }
 }
@@ -274,6 +284,8 @@ mod tests {
             strings: vec![],
             global_types: vec![],
             array_count: 0,
+            slot_global_words: kava_vocab::PrimaryMap::new(),
+            slot_array_layouts: kava_vocab::PrimaryMap::new(),
             funcs: vec![],
             exports: vec![],
             main_value_types: vec![ScalarType::Int(IntegerType::U32); 9],

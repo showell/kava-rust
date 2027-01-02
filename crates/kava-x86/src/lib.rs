@@ -6,6 +6,7 @@ mod elf;
 mod emit;
 mod emit_arrays;
 mod emit_instr;
+mod emit_slots;
 mod encode;
 mod f64;
 mod f64_print;
@@ -38,6 +39,8 @@ mod tests {
             strings: vec![],
             global_types: vec![],
             array_count: 0,
+            slot_global_words: kava_vocab::PrimaryMap::new(),
+            slot_array_layouts: kava_vocab::PrimaryMap::new(),
             funcs: vec![],
             exports: vec![],
             main_value_types: vec![ScalarType::Int(IntegerType::I64)],

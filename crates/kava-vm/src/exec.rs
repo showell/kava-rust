@@ -1,13 +1,19 @@
 use kava_lower::{
-    ArrayGlobalId, ArrayRef, Cond, FuncId, LowerArg, LowerFunc, Op, ParamSlot, Stmt, ToStringFmt,
-    ValueFmt, Var,
+    ArrayGlobalId, ArrayRef, Cond, FuncId, LowerArg, LowerFunc, LowerParam, Op, SlotArrayGlobalId,
+    SlotGlobalId, SlotLocalId, Stmt, ToStringFmt, ValueFmt, Var,
 };
 use kava_vocab::{
-    expect_prefix, f64_text, F64Op, Id, Relation, Rounding, ScalarType, Trap, DEPTH_LIMIT,
-    HEAP_BUDGET, I64_MIN_F64, I64_UPPER_F64, LINE_PREFIX, STRING_HEADER_BYTES,
+    expect_prefix, f64_text, F64Op, Id, PrimaryMap, Relation, Rounding, ScalarType, Trap,
+    DEPTH_LIMIT, HEAP_BUDGET, I64_MIN_F64, I64_UPPER_F64, LINE_PREFIX, STRING_HEADER_BYTES,
 };
 
 use crate::codec::{decode, DecodeError};
+use crate::exec_slots::{
+    copy_slot_words, exec_init_slot_array, exec_slot_array_clear, exec_slot_array_get,
+    exec_slot_array_get_word, exec_slot_array_pop, exec_slot_array_push, exec_slot_array_set,
+    read_slot_word, resolve_slot, resolve_slot_array, write_slot_word, zero_slot_words, SlotAddr,
+    SlotArrayData, SlotArrayGetOp, SlotArraySetOp, SlotOrigin, MAX_SLOT_STACK_WORDS,
+};
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum Outcome {
@@ -17,7 +23,7 @@ pub enum Outcome {
     Broken(String),
 }
 
-enum Stop {
+pub(crate) enum Stop {
     Trap(Trap),
     ExpectFailed(String),
     Broken(String),
@@ -26,25 +32,36 @@ enum Stop {
     Continue,
 }
 
-struct State<'a> {
+pub(crate) struct State<'a> {
     enum_tables: &'a [Vec<String>],
     enum_string_handles: Vec<Vec<u64>>,
     strings: Vec<String>,
     funcs: &'a [LowerFunc],
     globals: Vec<u64>,
     arrays: Vec<Vec<u64>>,
-    heap_used: u64,
+    pub(crate) slot_globals: Vec<u64>,
+    pub(crate) slot_global_offsets: PrimaryMap<SlotGlobalId, usize>,
+    func_slot_local_offsets: Vec<PrimaryMap<SlotLocalId, usize>>,
+    func_slot_frame_words: Vec<usize>,
+    pub(crate) slot_stack: Vec<u64>,
+    pub(crate) slot_arrays: Vec<SlotArrayData>,
+    pub(crate) heap_used: u64,
     emit: &'a mut dyn FnMut(&[u8]),
 }
 
-struct Frame<'a> {
+pub(crate) struct Frame<'a> {
     locals: &'a mut [u64],
-    values: &'a mut [u64],
+    pub(crate) values: &'a mut [u64],
     array_params: &'a [ArrayGlobalId],
+    pub(crate) slot_frame_base: usize,
+    pub(crate) slot_local_offsets: Option<&'a PrimaryMap<SlotLocalId, usize>>,
+    pub(crate) slot_params: &'a [SlotAddr],
+    pub(crate) slot_array_params: &'a [SlotArrayGlobalId],
+    pub(crate) ret_slot: Option<SlotAddr>,
     depth: u32,
 }
 
-fn charge_heap(st: &mut State<'_>, bytes: u64) -> Result<(), Trap> {
+pub(crate) fn charge_heap(st: &mut State<'_>, bytes: u64) -> Result<(), Trap> {
     if bytes > HEAP_BUDGET || st.heap_used > HEAP_BUDGET - bytes {
         return Err(Trap::OutOfMemory);
     }
@@ -171,6 +188,7 @@ fn eval_call(
     st: &mut State<'_>,
     func_id: FuncId,
     args: &[LowerArg],
+    ret_slot: Option<SlotAddr>,
     caller: &Frame<'_>,
 ) -> Result<Vec<u64>, Stop> {
     let next_depth = caller.depth + 1;
@@ -178,23 +196,72 @@ fn eval_call(
         return Err(Stop::Trap(Trap::CallTooDeep));
     }
     let func = &st.funcs[func_id.index()];
+    let frame_words = st.func_slot_frame_words[func_id.index()];
+    let prev_stack_len = st.slot_stack.len();
+    if prev_stack_len.saturating_add(frame_words) > MAX_SLOT_STACK_WORDS {
+        return Err(Stop::Trap(Trap::CallTooDeep));
+    }
     let mut callee_locals = vec![0u64; func.local_count()];
     let mut callee_values = vec![0u64; func.value_count()];
     let mut callee_arrays = vec![ArrayGlobalId::from_index(0); func.array_param_count];
+    let mut callee_slot_params = vec![
+        SlotAddr {
+            origin: SlotOrigin::Global,
+            word_base: 0,
+        };
+        func.slot_param_words.len()
+    ];
+    let mut callee_slot_arrays =
+        vec![SlotArrayGlobalId::from_index(0); func.slot_array_param_layouts.len()];
     for (slot, arg) in func.params.iter().zip(args) {
         match (slot, arg) {
-            (ParamSlot::Scalar(id), LowerArg::Scalar(v)) => {
+            (LowerParam::Scalar(id), LowerArg::Scalar(v)) => {
                 callee_locals[id.index()] = caller.values[v.index()];
             }
-            (ParamSlot::Array(id), LowerArg::ArrayHandle(v)) => {
+            (LowerParam::Array(id), LowerArg::ArrayHandle(v)) => {
                 let handle = usize::try_from(caller.values[v.index()])
                     .ok()
                     .filter(|&h| h < st.arrays.len())
                     .ok_or(Stop::Trap(Trap::IndexOutOfBounds))?;
                 callee_arrays[id.index()] = ArrayGlobalId::from_index(handle);
             }
-            (ParamSlot::Scalar(_), LowerArg::ArrayHandle(_))
-            | (ParamSlot::Array(_), LowerArg::Scalar(_)) => {
+            (LowerParam::Slot(sp), LowerArg::Slot { slot: src, offset }) => {
+                let base = resolve_slot(*src, caller, st)?;
+                callee_slot_params[sp.index()] = SlotAddr {
+                    origin: base.origin,
+                    word_base: base.word_base + (*offset as usize),
+                };
+            }
+            (LowerParam::SlotArray(sap), LowerArg::SlotArrayHandle(v)) => {
+                let handle = usize::try_from(caller.values[v.index()])
+                    .ok()
+                    .filter(|&h| h < st.slot_arrays.len())
+                    .ok_or(Stop::Trap(Trap::IndexOutOfBounds))?;
+                let expected_layout = *func.slot_array_param_layouts.get(*sap);
+                if st.slot_arrays[handle].layout != expected_layout {
+                    return Err(Stop::Broken(format!(
+                        "slot array handle {handle} layout mismatches param in function {}",
+                        func_id.index()
+                    )));
+                }
+                callee_slot_arrays[sap.index()] = SlotArrayGlobalId::from_index(handle);
+            }
+            (
+                LowerParam::Scalar(_),
+                LowerArg::ArrayHandle(_) | LowerArg::Slot { .. } | LowerArg::SlotArrayHandle(_),
+            )
+            | (
+                LowerParam::Array(_),
+                LowerArg::Scalar(_) | LowerArg::Slot { .. } | LowerArg::SlotArrayHandle(_),
+            )
+            | (
+                LowerParam::Slot(_),
+                LowerArg::Scalar(_) | LowerArg::ArrayHandle(_) | LowerArg::SlotArrayHandle(_),
+            )
+            | (
+                LowerParam::SlotArray(_),
+                LowerArg::Scalar(_) | LowerArg::ArrayHandle(_) | LowerArg::Slot { .. },
+            ) => {
                 return Err(Stop::Broken(format!(
                     "mismatched param/arg kind calling function {}",
                     func_id.index()
@@ -202,15 +269,26 @@ fn eval_call(
             }
         }
     }
+    st.slot_stack.resize(prev_stack_len + frame_words, 0);
+    let local_offsets = st.func_slot_local_offsets[func_id.index()].clone();
     let mut callee_frame = Frame {
         locals: &mut callee_locals,
         values: &mut callee_values,
         array_params: &callee_arrays,
+        slot_frame_base: prev_stack_len,
+        slot_local_offsets: Some(&local_offsets),
+        slot_params: &callee_slot_params,
+        slot_array_params: &callee_slot_arrays,
+        ret_slot,
         depth: next_depth,
     };
-    match exec_stmts(st, &func.body, &mut callee_frame) {
+    let res = exec_stmts(st, &st.funcs[func_id.index()].body, &mut callee_frame);
+    st.slot_stack.truncate(prev_stack_len);
+    match res {
         Ok(()) => {
-            if func.ret_tys.is_empty() {
+            if st.funcs[func_id.index()].ret_tys.is_empty()
+                && st.funcs[func_id.index()].ret_slot_words.is_none()
+            {
                 Ok(Vec::new())
             } else {
                 Err(Stop::Broken(format!(
@@ -347,8 +425,51 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                     Op::ArrayHandle(array) => {
                         resolve_array(*array, frame.array_params).index() as u64
                     }
+                    Op::SlotGetWord { src, offset, ty } => {
+                        let addr = resolve_slot(*src, frame, st)?;
+                        let bits = read_slot_word(st, addr, *offset);
+                        if !crate::validate::fits_scalar_bits(*ty, bits) {
+                            return Err(Stop::Broken(format!(
+                                "slot word bits {bits} invalid for type {}",
+                                ty.as_str()
+                            )));
+                        }
+                        bits
+                    }
+                    Op::SlotArrayGetWord {
+                        array,
+                        layout,
+                        index,
+                        word_offset,
+                        ty,
+                        ..
+                    } => {
+                        let bits = exec_slot_array_get_word(
+                            st,
+                            frame,
+                            *array,
+                            *layout,
+                            *index,
+                            *word_offset,
+                        )?;
+                        if !crate::validate::fits_scalar_bits(*ty, bits) {
+                            return Err(Stop::Broken(format!(
+                                "slot array word bits {bits} invalid for type {}",
+                                ty.as_str()
+                            )));
+                        }
+                        bits
+                    }
+                    Op::SlotArrayLen(array) => {
+                        let sid = resolve_slot_array(*array, frame.slot_array_params);
+                        let arr = &st.slot_arrays[sid.index()];
+                        (arr.words.len() / (arr.layout.elem_words as usize)) as u64
+                    }
+                    Op::SlotArrayHandle(array) => {
+                        resolve_slot_array(*array, frame.slot_array_params).index() as u64
+                    }
                     Op::Call { func, args } => {
-                        let vals = eval_call(st, *func, args, frame)?;
+                        let vals = eval_call(st, *func, args, None, frame)?;
                         vals.first().copied().unwrap_or(0)
                     }
                 };
@@ -506,10 +627,10 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
             Stmt::Break => return Err(Stop::Break),
             Stmt::Continue => return Err(Stop::Continue),
             Stmt::CallVoid { func, args } => {
-                let _ = eval_call(st, *func, args, frame)?;
+                let _ = eval_call(st, *func, args, None, frame)?;
             }
             Stmt::CallMulti { dsts, func, args } => {
-                let vals = eval_call(st, *func, args, frame)?;
+                let vals = eval_call(st, *func, args, None, frame)?;
                 if vals.len() != dsts.len() {
                     return Err(Stop::Broken(format!(
                         "multi-value call expected {} results, got {}",
@@ -553,6 +674,92 @@ fn exec_stmts(st: &mut State<'_>, stmts: &[Stmt], frame: &mut Frame<'_>) -> Resu
                 }
             }
             Stmt::WriteFlush => {}
+            Stmt::SlotCopy {
+                dst,
+                dst_off,
+                src,
+                src_off,
+                len,
+            } => {
+                let d_addr = resolve_slot(*dst, frame, st)?;
+                let s_addr = resolve_slot(*src, frame, st)?;
+                copy_slot_words(st, d_addr, *dst_off, s_addr, *src_off, *len);
+            }
+            Stmt::SlotSetWord { dst, offset, value } => {
+                let d_addr = resolve_slot(*dst, frame, st)?;
+                let bits = frame.values[value.index()];
+                write_slot_word(st, d_addr, *offset, bits);
+            }
+            Stmt::SlotZero { dst, offset, len } => {
+                let d_addr = resolve_slot(*dst, frame, st)?;
+                zero_slot_words(st, d_addr, *offset, *len);
+            }
+            Stmt::InitSlotArray { id, layout } => exec_init_slot_array(st, *id, *layout),
+            Stmt::SlotArrayGet {
+                array,
+                layout,
+                index,
+                src_off,
+                dst,
+                dst_off,
+                len,
+                ..
+            } => exec_slot_array_get(
+                st,
+                frame,
+                SlotArrayGetOp {
+                    array: *array,
+                    layout: *layout,
+                    index: *index,
+                    src_off: *src_off,
+                    dst: *dst,
+                    dst_off: *dst_off,
+                    len: *len,
+                },
+            )?,
+            Stmt::SlotArraySet {
+                array,
+                layout,
+                index,
+                src,
+                src_off,
+                ..
+            } => exec_slot_array_set(
+                st,
+                frame,
+                SlotArraySetOp {
+                    array: *array,
+                    layout: *layout,
+                    index: *index,
+                    src: *src,
+                    src_off: *src_off,
+                },
+            )?,
+            Stmt::SlotArrayPush {
+                array,
+                layout,
+                src,
+                src_off,
+            } => exec_slot_array_push(st, frame, *array, *layout, *src, *src_off)?,
+            Stmt::SlotArrayPop { array, layout, .. } => {
+                exec_slot_array_pop(st, frame, *array, *layout)?;
+            }
+            Stmt::SlotArrayClear { array, layout } => {
+                exec_slot_array_clear(st, frame, *array, *layout);
+            }
+            Stmt::CallSlot {
+                func,
+                args,
+                ret_dst,
+                ret_dst_off,
+            } => {
+                let base = resolve_slot(*ret_dst, frame, st)?;
+                let ret_addr = SlotAddr {
+                    origin: base.origin,
+                    word_base: base.word_base + (*ret_dst_off as usize),
+                };
+                let _ = eval_call(st, *func, args, Some(ret_addr), frame)?;
+            }
         }
     }
     Ok(())
@@ -571,6 +778,32 @@ pub(crate) fn execute(bytes: &[u8], emit: &mut dyn FnMut(&[u8])) -> Result<Outco
         }
         enum_string_handles.push(handles);
     }
+    let mut slot_global_offsets: PrimaryMap<SlotGlobalId, usize> = PrimaryMap::new();
+    let mut total_slot_global_words = 0usize;
+    for (_, &words) in program.slot_global_words.iter() {
+        slot_global_offsets.push(total_slot_global_words);
+        total_slot_global_words += words as usize;
+    }
+    let mut func_slot_local_offsets = Vec::with_capacity(program.funcs.len());
+    let mut func_slot_frame_words = Vec::with_capacity(program.funcs.len());
+    for func in &program.funcs {
+        let mut offsets: PrimaryMap<SlotLocalId, usize> = PrimaryMap::new();
+        let mut cur = 0usize;
+        for (_, &words) in func.slot_local_words.iter() {
+            offsets.push(cur);
+            cur += words as usize;
+        }
+        func_slot_local_offsets.push(offsets);
+        func_slot_frame_words.push(cur);
+    }
+    let slot_arrays = program
+        .slot_array_layouts
+        .iter()
+        .map(|(_, &layout)| SlotArrayData {
+            layout,
+            words: Vec::new(),
+        })
+        .collect();
     let mut st = State {
         enum_tables: &program.enum_tables,
         enum_string_handles,
@@ -578,6 +811,12 @@ pub(crate) fn execute(bytes: &[u8], emit: &mut dyn FnMut(&[u8])) -> Result<Outco
         funcs: &program.funcs,
         globals: vec![0u64; program.global_count()],
         arrays: vec![Vec::new(); program.array_count],
+        slot_globals: vec![0u64; total_slot_global_words],
+        slot_global_offsets,
+        func_slot_local_offsets,
+        func_slot_frame_words,
+        slot_stack: Vec::new(),
+        slot_arrays,
         heap_used: 0,
         emit,
     };
@@ -586,6 +825,11 @@ pub(crate) fn execute(bytes: &[u8], emit: &mut dyn FnMut(&[u8])) -> Result<Outco
         locals: &mut [],
         values: &mut main_values,
         array_params: &[],
+        slot_frame_base: 0,
+        slot_local_offsets: None,
+        slot_params: &[],
+        slot_array_params: &[],
+        ret_slot: None,
         depth: 0,
     };
     match exec_stmts(&mut st, &program.stmts, &mut frame) {

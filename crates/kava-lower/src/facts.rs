@@ -142,7 +142,9 @@ fn summarize_loop(cond_stmts: &[Stmt], body: &[Stmt]) -> Option<(Vec<LoopArrayUs
                 can_grow = true;
                 pure_body = false;
             }
-            Op::StringConcat { .. } | Op::ToString { .. } => {
+            Op::StringConcat { .. }
+            | Op::ToString { .. }
+            | Op::SlotArrayGetWord { .. } => {
                 pure_body = false;
             }
             Op::ConstBits(_)
@@ -156,7 +158,10 @@ fn summarize_loop(cond_stmts: &[Stmt], body: &[Stmt]) -> Option<(Vec<LoopArrayUs
             | Op::ToF64 { .. }
             | Op::RoundToI64 { .. }
             | Op::RoundToU8 { .. }
-            | Op::ArrayHandle(_) => {}
+            | Op::ArrayHandle(_)
+            | Op::SlotGetWord { .. }
+            | Op::SlotArrayLen(_)
+            | Op::SlotArrayHandle(_) => {}
         },
         Stmt::ArraySet { array, bounds, .. } => {
             let entry = arrays.entry(*array).or_insert(false);
@@ -169,7 +174,12 @@ fn summarize_loop(cond_stmts: &[Stmt], body: &[Stmt]) -> Option<(Vec<LoopArrayUs
         | Stmt::ArrayPop { .. }
         | Stmt::ArrayClear { .. }
         | Stmt::CallVoid { .. }
-        | Stmt::CallMulti { .. } => {
+        | Stmt::CallMulti { .. }
+        | Stmt::InitSlotArray { .. }
+        | Stmt::SlotArrayPush { .. }
+        | Stmt::SlotArrayPop { .. }
+        | Stmt::SlotArrayClear { .. }
+        | Stmt::CallSlot { .. } => {
             can_grow = true;
             pure_body = false;
         }
@@ -178,13 +188,18 @@ fn summarize_loop(cond_stmts: &[Stmt], body: &[Stmt]) -> Option<(Vec<LoopArrayUs
         | Stmt::Print { .. }
         | Stmt::Line { .. }
         | Stmt::WriteBin { .. }
-        | Stmt::WriteFlush => {
+        | Stmt::WriteFlush
+        | Stmt::SlotCopy { .. }
+        | Stmt::SlotZero { .. }
+        | Stmt::SlotArrayGet { .. }
+        | Stmt::SlotArraySet { .. } => {
             pure_body = false;
         }
         Stmt::IfElse { .. }
         | Stmt::IfStmt { .. }
         | Stmt::While { .. }
         | Stmt::StoreVar(_, _)
+        | Stmt::SlotSetWord { .. }
         | Stmt::Return(_)
         | Stmt::Break
         | Stmt::Continue => {}
@@ -251,7 +266,17 @@ fn scan_guarded_arrays(
         | Stmt::Print { .. }
         | Stmt::Line { .. }
         | Stmt::WriteBin { .. }
-        | Stmt::WriteFlush => {}
+        | Stmt::WriteFlush
+        | Stmt::SlotCopy { .. }
+        | Stmt::SlotSetWord { .. }
+        | Stmt::SlotZero { .. }
+        | Stmt::InitSlotArray { .. }
+        | Stmt::SlotArrayGet { .. }
+        | Stmt::SlotArraySet { .. }
+        | Stmt::SlotArrayPush { .. }
+        | Stmt::SlotArrayPop { .. }
+        | Stmt::SlotArrayClear { .. }
+        | Stmt::CallSlot { .. } => {}
     });
 }
 

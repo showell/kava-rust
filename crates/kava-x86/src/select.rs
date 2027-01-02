@@ -1,12 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use kava_lower::{
-    visit_stmts, Cond, LocalId, LoopGuard, LowerArg, LowerProgram, Op, OverflowCheck, ParamSlot,
-    Stmt, ValueId, Var,
+    visit_stmts, Cond, LocalId, LoopGuard, LowerArg, LowerParam, LowerProgram, Op, OverflowCheck,
+    SlotLocalId, Stmt, ValueId, Var,
 };
 use kava_vocab::{BinOp, Id, IntegerType, PrimaryMap, Relation, ScalarType};
 
-use crate::ir::{Block, BlockId, Func, Instr, Program, Rhs, Term};
+use crate::ir::{Block, BlockId, CallArg, Func, Instr, Program, Rhs, Term};
 use crate::loops::{select_while, HoistState};
 use crate::regs::{FrameLayout, FrameSlot};
 
@@ -136,10 +136,13 @@ fn max_multi_ret_in_stmts(stmts: &[Stmt]) -> usize {
     best
 }
 
-fn select_args(args: &[LowerArg], layout: FrameLayout) -> Vec<FrameSlot> {
+fn select_args(args: &[LowerArg], layout: FrameLayout) -> Vec<CallArg> {
     args.iter()
-        .map(|arg| match arg {
-            LowerArg::Scalar(v) | LowerArg::ArrayHandle(v) => layout.value(*v),
+        .map(|arg| match *arg {
+            LowerArg::Scalar(v)
+            | LowerArg::ArrayHandle(v)
+            | LowerArg::SlotArrayHandle(v) => CallArg::Value(layout.value(v)),
+            LowerArg::Slot { slot, offset } => CallArg::SlotPtr { slot, offset },
         })
         .collect()
 }
@@ -313,6 +316,36 @@ pub(crate) fn select_stmts(stmts: &[Stmt], ctx: &mut SelectCtx<'_>, scope: Selec
                     }
                     Op::ArrayHandle(array) => {
                         ctx.b.push(Instr::ArrayHandle { dst, array: *array });
+                    }
+                    Op::SlotGetWord { src, offset, .. } => {
+                        ctx.b.push(Instr::SlotGetWord {
+                            dst,
+                            src: *src,
+                            offset: *offset,
+                        });
+                    }
+                    Op::SlotArrayGetWord {
+                        array,
+                        layout: sl_layout,
+                        index,
+                        word_offset,
+                        bounds,
+                        ..
+                    } => {
+                        ctx.b.push(Instr::SlotArrayGetWord {
+                            dst: Some(dst),
+                            array: *array,
+                            layout: *sl_layout,
+                            idx: layout.value(*index),
+                            word_offset: *word_offset,
+                            bounds: *bounds,
+                        });
+                    }
+                    Op::SlotArrayLen(array) => {
+                        ctx.b.push(Instr::SlotArrayLen { dst, array: *array });
+                    }
+                    Op::SlotArrayHandle(array) => {
+                        ctx.b.push(Instr::SlotArrayHandle { dst, array: *array });
                     }
                     Op::Call { func, args } => {
                         ctx.b.push(Instr::Call {
@@ -603,6 +636,45 @@ pub(crate) fn select_stmts(stmts: &[Stmt], ctx: &mut SelectCtx<'_>, scope: Selec
             Stmt::WriteFlush => {
                 ctx.b.push(Instr::WriteFlush);
             }
+            Stmt::SlotCopy { dst, dst_off, src, src_off, len } => {
+                ctx.b.push(Instr::SlotCopy { dst: *dst, dst_off: *dst_off, src: *src, src_off: *src_off, len: *len });
+            }
+            Stmt::SlotSetWord { dst, offset, value } => {
+                ctx.b.push(Instr::SlotSetWord { dst: *dst, offset: *offset, val: layout.value(*value) });
+            }
+            Stmt::SlotZero { dst, offset, len } => {
+                ctx.b.push(Instr::SlotZero { dst: *dst, offset: *offset, len: *len });
+            }
+            Stmt::InitSlotArray { id, layout: sl_layout } => {
+                ctx.b.push(Instr::InitSlotArray { id: *id, layout: *sl_layout });
+            }
+            Stmt::SlotArrayGet { array, layout: sl_layout, index, src_off, dst, dst_off, len, bounds } => {
+                ctx.b.push(Instr::SlotArrayGet {
+                    array: *array, layout: *sl_layout, idx: layout.value(*index),
+                    src_off: *src_off, dst: *dst, dst_off: *dst_off, len: *len, bounds: *bounds,
+                });
+            }
+            Stmt::SlotArraySet { array, layout: sl_layout, index, src, src_off, bounds } => {
+                ctx.b.push(Instr::SlotArraySet {
+                    array: *array, layout: *sl_layout, idx: layout.value(*index),
+                    src: *src, src_off: *src_off, bounds: *bounds,
+                });
+            }
+            Stmt::SlotArrayPush { array, layout: sl_layout, src, src_off } => {
+                ctx.b.push(Instr::SlotArrayPush { array: *array, layout: *sl_layout, src: *src, src_off: *src_off });
+            }
+            Stmt::SlotArrayPop { array, layout: sl_layout, bounds } => {
+                ctx.b.push(Instr::SlotArrayPop { array: *array, layout: *sl_layout, bounds: *bounds });
+            }
+            Stmt::SlotArrayClear { array, layout: sl_layout } => {
+                ctx.b.push(Instr::SlotArrayClear { array: *array, layout: *sl_layout });
+            }
+            Stmt::CallSlot { func, args, ret_dst, ret_dst_off } => {
+                ctx.b.push(Instr::CallSlot {
+                    func: *func, args: select_args(args, layout),
+                    ret_dst: *ret_dst, ret_dst_off: *ret_dst_off,
+                });
+            }
         }
     }
 }
@@ -610,20 +682,48 @@ pub(crate) fn select_stmts(stmts: &[Stmt], ctx: &mut SelectCtx<'_>, scope: Selec
 pub(crate) fn select(program: &LowerProgram) -> Program {
     let mut funcs = Vec::with_capacity(program.funcs.len());
     for func in &program.funcs {
-        let layout = FrameLayout::for_func(
-            func.local_count(),
-            func.array_param_count,
-            func.value_count(),
-            max_multi_ret_in_stmts(&func.body),
-        );
+        let mut slot_local_offsets: PrimaryMap<SlotLocalId, u32> = PrimaryMap::new();
+        let mut slot_frame_bytes = 0u64;
+        for (_, &words) in func.slot_local_words.iter() {
+            slot_local_offsets.push(u32::try_from(slot_frame_bytes).expect("slot offset fits u32"));
+            slot_frame_bytes += u64::from(words) * 8;
+        }
+        let has_slot_frame = slot_frame_bytes > 0;
+        let has_ret_slot = func.ret_slot_words.is_some();
+        let layout = FrameLayout::for_func_with_slots(&crate::regs::FuncFrameSpec {
+            local_count: func.local_count(),
+            array_param_count: func.array_param_count,
+            slot_param_count: func.slot_param_words.len(),
+            slot_array_param_count: func.slot_array_param_layouts.len(),
+            has_slot_frame,
+            has_ret_slot,
+            value_count: func.value_count(),
+            max_multi_ret: max_multi_ret_in_stmts(&func.body),
+        });
         let mut array_param_slots = BTreeSet::new();
+        if let Some(fp) = layout.slot_fp() {
+            array_param_slots.insert(fp);
+        }
+        if let Some(rp) = layout.ret_slot_ptr() {
+            array_param_slots.insert(rp);
+        }
         let param_slots = func
             .params
             .iter()
-            .map(|p| match p {
-                ParamSlot::Scalar(id) => layout.local(*id),
-                ParamSlot::Array(id) => {
-                    let s = layout.array_param(*id);
+            .map(|p| match *p {
+                LowerParam::Scalar(id) => layout.local(id),
+                LowerParam::Array(id) => {
+                    let s = layout.array_param(id);
+                    array_param_slots.insert(s);
+                    s
+                }
+                LowerParam::Slot(id) => {
+                    let s = layout.slot_param(id);
+                    array_param_slots.insert(s);
+                    s
+                }
+                LowerParam::SlotArray(id) => {
+                    let s = layout.slot_array_param(id);
                     array_param_slots.insert(s);
                     s
                 }
@@ -665,6 +765,9 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
             param_slots,
             array_param_slots,
             f64_slots,
+            slot_local_offsets,
+            slot_frame_bytes,
+            has_ret_slot,
             layout,
             blocks,
         });
@@ -707,6 +810,9 @@ pub(crate) fn select(program: &LowerProgram) -> Program {
         strings: program.strings.clone(),
         global_count: program.global_count(),
         array_count: program.array_count,
+        slot_array_count: program.slot_array_layouts.len(),
+        slot_global_words: program.slot_global_words.clone(),
+        uses_slot_stack: program.uses_slot_stack(),
         funcs,
         main_layout,
         main_blocks,

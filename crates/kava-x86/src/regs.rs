@@ -1,4 +1,4 @@
-use kava_lower::{ArrayParamId, ValueId, LocalId};
+use kava_lower::{ArrayParamId, LocalId, SlotArrayParamId, SlotParamId, ValueId};
 use kava_vocab::Id;
 
 /// Byte offset below `rbp` for an 8-byte stack slot (always a positive multiple of 8).
@@ -230,11 +230,27 @@ impl RegAlloc {
     }
 }
 
-/// Typed stack-frame layout separating locals, array-param header pointers,
-/// SSA temporaries, and a contiguous multi-return scratch buffer.
+pub(crate) struct FuncFrameSpec {
+    pub(crate) local_count: usize,
+    pub(crate) array_param_count: usize,
+    pub(crate) slot_param_count: usize,
+    pub(crate) slot_array_param_count: usize,
+    pub(crate) has_slot_frame: bool,
+    pub(crate) has_ret_slot: bool,
+    pub(crate) value_count: usize,
+    pub(crate) max_multi_ret: usize,
+}
+
+/// Typed stack-frame layout separating locals, array/slot parameter pointers,
+/// shadow frame pointer, hidden `sret` pointer, SSA temporaries, and a
+/// contiguous multi-return scratch buffer.
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub(crate) struct FrameLayout {
     arr_base: usize,
+    slot_param_base: usize,
+    slot_arr_param_base: usize,
+    slot_fp_idx: Option<usize>,
+    ret_slot_ptr_idx: Option<usize>,
     val_base: usize,
     ret_base: usize,
     max_multi_ret: usize,
@@ -242,27 +258,69 @@ pub(crate) struct FrameLayout {
 }
 
 impl FrameLayout {
+    #[cfg(test)]
     pub(crate) fn for_func(
         local_count: usize,
         array_param_count: usize,
         value_count: usize,
         max_multi_ret: usize,
     ) -> Self {
-        let arr_base = local_count;
-        let val_base = local_count + array_param_count;
-        let ret_base = val_base + value_count;
+        Self::for_func_with_slots(&FuncFrameSpec {
+            local_count,
+            array_param_count,
+            slot_param_count: 0,
+            slot_array_param_count: 0,
+            has_slot_frame: false,
+            has_ret_slot: false,
+            value_count,
+            max_multi_ret,
+        })
+    }
+
+    pub(crate) fn for_func_with_slots(spec: &FuncFrameSpec) -> Self {
+        let mut cursor = spec.local_count;
+        let arr_base = cursor;
+        cursor += spec.array_param_count;
+        let slot_param_base = cursor;
+        cursor += spec.slot_param_count;
+        let slot_arr_param_base = cursor;
+        cursor += spec.slot_array_param_count;
+        let slot_fp_idx = if spec.has_slot_frame {
+            let idx = cursor;
+            cursor += 1;
+            Some(idx)
+        } else {
+            None
+        };
+        let ret_slot_ptr_idx = if spec.has_ret_slot {
+            let idx = cursor;
+            cursor += 1;
+            Some(idx)
+        } else {
+            None
+        };
+        let val_base = cursor;
+        let ret_base = val_base + spec.value_count;
         Self {
             arr_base,
+            slot_param_base,
+            slot_arr_param_base,
+            slot_fp_idx,
+            ret_slot_ptr_idx,
             val_base,
             ret_base,
-            max_multi_ret,
-            total_slots: ret_base + max_multi_ret,
+            max_multi_ret: spec.max_multi_ret,
+            total_slots: ret_base + spec.max_multi_ret,
         }
     }
 
     pub(crate) fn for_main(value_count: usize, max_multi_ret: usize) -> Self {
         Self {
             arr_base: 0,
+            slot_param_base: 0,
+            slot_arr_param_base: 0,
+            slot_fp_idx: None,
+            ret_slot_ptr_idx: None,
             val_base: 0,
             ret_base: value_count,
             max_multi_ret,
@@ -276,6 +334,22 @@ impl FrameLayout {
 
     pub(crate) fn array_param(self, id: ArrayParamId) -> FrameSlot {
         FrameSlot::from_index(self.arr_base + id.index())
+    }
+
+    pub(crate) fn slot_param(self, id: SlotParamId) -> FrameSlot {
+        FrameSlot::from_index(self.slot_param_base + id.index())
+    }
+
+    pub(crate) fn slot_array_param(self, id: SlotArrayParamId) -> FrameSlot {
+        FrameSlot::from_index(self.slot_arr_param_base + id.index())
+    }
+
+    pub(crate) fn slot_fp(self) -> Option<FrameSlot> {
+        self.slot_fp_idx.map(FrameSlot::from_index)
+    }
+
+    pub(crate) fn ret_slot_ptr(self) -> Option<FrameSlot> {
+        self.ret_slot_ptr_idx.map(FrameSlot::from_index)
     }
 
     pub(crate) fn value(self, id: ValueId) -> FrameSlot {

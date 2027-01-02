@@ -1,20 +1,27 @@
 use std::collections::BTreeMap;
 
-use kava_lower::{ArrayRef, BoundsCheck, LoopGuard, Op, OverflowCheck, Stmt, ValueId, Var};
-use kava_vocab::{BinOp, Id, ScalarType};
+use kava_lower::{
+    ArrayRef, BoundsCheck, LoopGuard, Op, OverflowCheck, SlotArrayParamId, SlotArrayRef,
+    SlotGlobalId, SlotLocalId, SlotParamId, Stmt, ValueId, Var,
+};
+use kava_vocab::{BinOp, Id, PrimaryMap, ScalarType};
 
 use crate::io::{
     emit_draw_line, emit_expect, emit_fail, emit_print_value, emit_write_bin, emit_write_flush,
     ExpectArgs,
 };
-use crate::leb::{call, global_get, global_set, i32_const, leb_u32, local_get, local_set, VOID};
+use crate::leb::{
+    call, global_get, global_set, i32_const, i32_store, leb_u32, local_get, local_set, VOID,
+};
 use crate::loops::{emit_while_stmt, LoopScope, WhileParts};
 use crate::op::{
-    emit_args, emit_array_addr, emit_cond, emit_def, emit_init_array, push_header_addr,
+    emit_args, emit_array_addr, emit_cond, emit_def, emit_init_array, emit_slot_word_store,
+    push_header_addr, push_slot_addr, push_slot_array_header_addr,
 };
 use crate::routines::{
-    emit_elem_store, FN_ARRAY_CLEAR, FN_ARRAY_POP, FN_ARRAY_PUSH, FN_FLUSH_STDOUT, FN_USER_BASE,
-    GLOBAL_DEPTH, GLOBAL_USER_BASE,
+    emit_elem_store, FN_ARRAY_CLEAR, FN_ARRAY_POP, FN_ARRAY_PUSH, FN_FLUSH_STDOUT,
+    FN_SLOT_ARRAY_ADDR, FN_SLOT_ARRAY_PUSH, FN_USER_BASE, GLOBAL_DEPTH, GLOBAL_SP,
+    GLOBAL_USER_BASE,
 };
 
 pub(crate) struct DataPool {
@@ -89,6 +96,14 @@ pub(crate) struct EmitCtx<'a> {
     pub(crate) init_ptr_tmp: u32,
     pub(crate) array_param_locals: Vec<u32>,
     pub(crate) local_var_locals: Vec<u32>,
+    pub(crate) slot_global_addrs: &'a PrimaryMap<SlotGlobalId, u32>,
+    pub(crate) slot_array_headers_base: u32,
+    pub(crate) slot_local_offsets: PrimaryMap<SlotLocalId, u32>,
+    pub(crate) slot_param_locals: PrimaryMap<SlotParamId, u32>,
+    pub(crate) slot_array_param_locals: PrimaryMap<SlotArrayParamId, u32>,
+    pub(crate) slot_fp_local: u32,
+    pub(crate) sret_local: u32,
+    pub(crate) slot_frame_bytes: u32,
     pub(crate) hoist_slots: BTreeMap<ArrayRef, (u32, Option<u32>)>,
     pub(crate) active_hoists: BTreeMap<ArrayRef, (u32, Option<u32>)>,
     pub(crate) index_vars: BTreeMap<ValueId, Var>,
@@ -312,6 +327,12 @@ pub(crate) fn emit_stmts_with(
                 i32_const(code, 1);
                 code.push(0x6b);
                 global_set(code, GLOBAL_DEPTH);
+                if ctx.slot_frame_bytes > 0 {
+                    global_get(code, GLOBAL_SP);
+                    i32_const(code, ctx.slot_frame_bytes);
+                    code.push(0x6a); // i32.add
+                    global_set(code, GLOBAL_SP);
+                }
                 if ctx.flush_on_return {
                     call(code, FN_FLUSH_STDOUT);
                 }
@@ -357,6 +378,121 @@ pub(crate) fn emit_stmts_with(
             Stmt::Line { x1, y1, x2, y2 } => emit_draw_line(code, [*x1, *y1, *x2, *y2], ctx),
             Stmt::WriteBin { kind, value } => emit_write_bin(code, *kind, *value, ctx),
             Stmt::WriteFlush => emit_write_flush(code),
+            Stmt::SlotCopy {
+                dst,
+                dst_off,
+                src,
+                src_off,
+                len,
+            } => {
+                push_slot_addr(code, *dst, *dst_off, ctx);
+                push_slot_addr(code, *src, *src_off, ctx);
+                i32_const(code, len * 8);
+                code.extend_from_slice(&[0xfc, 0x0a, 0x00, 0x00]); // memory.copy
+            }
+            Stmt::SlotSetWord { dst, offset, value } => {
+                push_slot_addr(code, *dst, *offset, ctx);
+                local_get(code, ctx.val_loc(*value));
+                emit_slot_word_store(code, ctx.val_is_f64(*value));
+            }
+            Stmt::SlotZero { dst, offset, len } => {
+                push_slot_addr(code, *dst, *offset, ctx);
+                i32_const(code, 0);
+                i32_const(code, len * 8);
+                code.extend_from_slice(&[0xfc, 0x0b, 0x00]); // memory.fill
+            }
+            Stmt::InitSlotArray { id, layout } => {
+                let hdr = SlotArrayRef::Global(*id);
+                push_slot_array_header_addr(code, hdr, ctx);
+                i32_const(code, layout.elem_byte_size);
+                call(code, FN_ARRAY_CLEAR);
+                push_slot_array_header_addr(code, hdr, ctx);
+                i32_const(code, 0);
+                i32_store(code, 0);
+                push_slot_array_header_addr(code, hdr, ctx);
+                i32_const(code, 0);
+                i32_store(code, 8);
+            }
+            Stmt::SlotArrayGet {
+                array,
+                layout,
+                index,
+                src_off,
+                dst,
+                dst_off,
+                len,
+                bounds,
+            } => {
+                push_slot_addr(code, *dst, *dst_off, ctx);
+                push_slot_array_header_addr(code, *array, ctx);
+                i32_const(code, layout.elem_words);
+                local_get(code, ctx.val_loc(*index));
+                i32_const(code, u32::from(*bounds == BoundsCheck::Checked));
+                call(code, FN_SLOT_ARRAY_ADDR);
+                if *src_off > 0 {
+                    i32_const(code, src_off * 8);
+                    code.push(0x6a); // i32.add
+                }
+                i32_const(code, len * 8);
+                code.extend_from_slice(&[0xfc, 0x0a, 0x00, 0x00]); // memory.copy
+            }
+            Stmt::SlotArraySet {
+                array,
+                layout,
+                index,
+                src,
+                src_off,
+                bounds,
+            } => {
+                push_slot_array_header_addr(code, *array, ctx);
+                i32_const(code, layout.elem_words);
+                local_get(code, ctx.val_loc(*index));
+                i32_const(code, u32::from(*bounds == BoundsCheck::Checked));
+                call(code, FN_SLOT_ARRAY_ADDR);
+                push_slot_addr(code, *src, *src_off, ctx);
+                i32_const(code, layout.elem_words * 8);
+                code.extend_from_slice(&[0xfc, 0x0a, 0x00, 0x00]); // memory.copy
+            }
+            Stmt::SlotArrayPush {
+                array,
+                layout,
+                src,
+                src_off,
+            } => {
+                push_slot_array_header_addr(code, *array, ctx);
+                i32_const(code, layout.elem_words);
+                i32_const(code, layout.elem_byte_size);
+                push_slot_addr(code, *src, *src_off, ctx);
+                call(code, FN_SLOT_ARRAY_PUSH);
+            }
+            Stmt::SlotArrayPop {
+                array,
+                layout,
+                bounds,
+            } => {
+                push_slot_array_header_addr(code, *array, ctx);
+                i32_const(code, layout.elem_byte_size);
+                i32_const(code, u32::from(*bounds == BoundsCheck::Checked));
+                call(code, FN_ARRAY_POP);
+            }
+            Stmt::SlotArrayClear { array, layout } => {
+                push_slot_array_header_addr(code, *array, ctx);
+                i32_const(code, layout.elem_byte_size);
+                call(code, FN_ARRAY_CLEAR);
+            }
+            Stmt::CallSlot {
+                func,
+                args,
+                ret_dst,
+                ret_dst_off,
+            } => {
+                emit_args(code, args, ctx);
+                push_slot_addr(code, *ret_dst, *ret_dst_off, ctx);
+                call(
+                    code,
+                    FN_USER_BASE + u32::try_from(func.index()).expect("func id fits u32"),
+                );
+            }
         }
     }
 }

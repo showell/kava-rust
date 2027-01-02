@@ -1,0 +1,44 @@
+// Proves all 4 backends enforce the 4 MiB SLOT_STACK_BYTES shadow-stack ceiling
+// deterministically with Trap::CallTooDeep well before DEPTH_LIMIT (10,000) and
+// without native stack overflow / SIGSEGV.
+
+record C16 {
+  a0: i64, a1: i64, a2: i64, a3: i64, a4: i64, a5: i64, a6: i64, a7: i64,
+  a8: i64, a9: i64, a10: i64, a11: i64, a12: i64, a13: i64, a14: i64, a15: i64,
+}
+
+record C64 {
+  q0: C16, q1: C16, q2: C16, q3: C16,
+}
+
+record C512 {
+  b0: C64, b1: C64, b2: C64, b3: C64,
+  b4: C64, b5: C64, b6: C64, b7: C64,
+}
+
+const ZERO16: C16 = C16 {
+  a0: 0, a1: 0, a2: 0, a3: 0, a4: 0, a5: 0, a6: 0, a7: 0,
+  a8: 0, a9: 0, a10: 0, a11: 0, a12: 0, a13: 0, a14: 0, a15: 0,
+};
+const ZERO64: C64 = C64 { q0: ZERO16, q1: ZERO16, q2: ZERO16, q3: ZERO16 };
+const ZERO512: C512 = C512 {
+  b0: ZERO64, b1: ZERO64, b2: ZERO64, b3: ZERO64,
+  b4: ZERO64, b5: ZERO64, b6: ZERO64, b7: ZERO64,
+};
+
+function dive(n: i64, seed: i64): i64 {
+  const buf: C512 = C512 {
+    ...ZERO512,
+    b0: C64 {
+      ...ZERO64,
+      q0: C16 { ...ZERO16, a0: seed },
+    },
+  };
+  if (n <= 0) {
+    return buf.b0.q0.a0;
+  }
+  return dive(n - 1, buf.b0.q0.a0 + 1);
+}
+
+print_line(dive(200, 7));
+print_line(dive(2000, 1));

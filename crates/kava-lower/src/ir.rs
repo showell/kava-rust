@@ -1,8 +1,11 @@
 use std::collections::BTreeSet;
 
-use kava_vocab::{BinOp, F64Op, FailKind, Id, IntegerType, Relation, Rounding, ScalarType};
+use kava_vocab::{BinOp, F64Op, FailKind, Id, IntegerType, PrimaryMap, Relation, Rounding, ScalarType};
 
-use crate::{ArrayGlobalId, ArrayRef, FuncId, LoopFacts, ParamSlot, Var};
+use crate::{
+    ArrayGlobalId, ArrayRef, FuncId, LoopFacts, LowerParam, SlotArrayGlobalId, SlotArrayLayout,
+    SlotArrayParamId, SlotArrayRef, SlotGlobalId, SlotLocalId, SlotParamId, SlotRef, Var,
+};
 
 /// Whether an array access still needs a runtime bounds check or has been
 /// proven in range (`0 <= index < array.length`) by `kava-lower`.
@@ -78,6 +81,12 @@ impl ValueFmt {
 pub enum LowerArg {
     Scalar(ValueId),
     ArrayHandle(ValueId),
+    /// Read-only slice into an existing `Slot(N)` (`offset + callee_param_words <= slot_words`).
+    Slot {
+        slot: SlotRef,
+        offset: u32,
+    },
+    SlotArrayHandle(ValueId),
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -127,6 +136,21 @@ pub enum Op {
     },
     ArrayLen(ArrayRef),
     ArrayHandle(ArrayRef),
+    SlotGetWord {
+        src: SlotRef,
+        offset: u32,
+        ty: ScalarType,
+    },
+    SlotArrayGetWord {
+        array: SlotArrayRef,
+        layout: SlotArrayLayout,
+        index: ValueId,
+        word_offset: u32,
+        ty: ScalarType,
+        bounds: BoundsCheck,
+    },
+    SlotArrayLen(SlotArrayRef),
+    SlotArrayHandle(SlotArrayRef),
     Call {
         func: FuncId,
         args: Vec<LowerArg>,
@@ -247,15 +271,81 @@ pub enum Stmt {
         value: ValueId,
     },
     WriteFlush,
+    /// Copies `len` 64-bit words from `src[src_off..+len]` to `dst[dst_off..+len]` (`memmove` safe).
+    SlotCopy {
+        dst: SlotRef,
+        dst_off: u32,
+        src: SlotRef,
+        src_off: u32,
+        len: u32,
+    },
+    SlotSetWord {
+        dst: SlotRef,
+        offset: u32,
+        value: ValueId,
+    },
+    SlotZero {
+        dst: SlotRef,
+        offset: u32,
+        len: u32,
+    },
+    InitSlotArray {
+        id: SlotArrayGlobalId,
+        layout: SlotArrayLayout,
+    },
+    SlotArrayGet {
+        array: SlotArrayRef,
+        layout: SlotArrayLayout,
+        index: ValueId,
+        src_off: u32,
+        dst: SlotRef,
+        dst_off: u32,
+        len: u32,
+        bounds: BoundsCheck,
+    },
+    SlotArraySet {
+        array: SlotArrayRef,
+        layout: SlotArrayLayout,
+        index: ValueId,
+        src: SlotRef,
+        src_off: u32,
+        bounds: BoundsCheck,
+    },
+    SlotArrayPush {
+        array: SlotArrayRef,
+        layout: SlotArrayLayout,
+        src: SlotRef,
+        src_off: u32,
+    },
+    SlotArrayPop {
+        array: SlotArrayRef,
+        layout: SlotArrayLayout,
+        bounds: BoundsCheck,
+    },
+    SlotArrayClear {
+        array: SlotArrayRef,
+        layout: SlotArrayLayout,
+    },
+    CallSlot {
+        func: FuncId,
+        args: Vec<LowerArg>,
+        ret_dst: SlotRef,
+        ret_dst_off: u32,
+    },
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct LowerFunc {
-    pub params: Vec<ParamSlot>,
+    pub params: Vec<LowerParam>,
     pub local_types: Vec<ScalarType>,
     pub array_param_count: usize,
     pub ret_tys: Vec<ScalarType>,
     pub value_types: Vec<ScalarType>,
+    pub slot_local_words: PrimaryMap<SlotLocalId, u32>,
+    pub slot_param_words: PrimaryMap<SlotParamId, u32>,
+    pub slot_array_param_layouts: PrimaryMap<SlotArrayParamId, SlotArrayLayout>,
+    /// Mutually exclusive with `!ret_tys.is_empty()`.
+    pub ret_slot_words: Option<u32>,
     pub body: Vec<Stmt>,
 }
 
@@ -267,6 +357,17 @@ impl LowerFunc {
     pub fn value_count(&self) -> usize {
         self.value_types.len()
     }
+
+    pub fn slot_frame_words(&self) -> u64 {
+        self.slot_local_words.iter().map(|(_, &w)| u64::from(w)).sum()
+    }
+
+    pub fn uses_slots(&self) -> bool {
+        !self.slot_local_words.is_empty()
+            || !self.slot_param_words.is_empty()
+            || !self.slot_array_param_layouts.is_empty()
+            || self.ret_slot_words.is_some()
+    }
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -275,6 +376,8 @@ pub struct LowerProgram {
     pub strings: Vec<String>,
     pub global_types: Vec<ScalarType>,
     pub array_count: usize,
+    pub slot_global_words: PrimaryMap<SlotGlobalId, u32>,
+    pub slot_array_layouts: PrimaryMap<SlotArrayGlobalId, SlotArrayLayout>,
     pub funcs: Vec<LowerFunc>,
     pub exports: Vec<(String, FuncId)>,
     pub main_value_types: Vec<ScalarType>,
@@ -288,6 +391,16 @@ impl LowerProgram {
 
     pub fn main_value_count(&self) -> usize {
         self.main_value_types.len()
+    }
+
+    pub fn uses_slot_stack(&self) -> bool {
+        self.funcs.iter().any(|f| !f.slot_local_words.is_empty())
+    }
+
+    pub fn uses_slots(&self) -> bool {
+        !self.slot_global_words.is_empty()
+            || !self.slot_array_layouts.is_empty()
+            || self.funcs.iter().any(LowerFunc::uses_slots)
     }
 }
 
@@ -333,13 +446,23 @@ pub fn visit_stmts(stmts: &[Stmt], f: &mut impl FnMut(&Stmt)) {
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::WriteBin { .. }
-        | Stmt::WriteFlush => {}
+            | Stmt::WriteFlush
+            | Stmt::SlotCopy { .. }
+            | Stmt::SlotSetWord { .. }
+            | Stmt::SlotZero { .. }
+            | Stmt::InitSlotArray { .. }
+            | Stmt::SlotArrayGet { .. }
+            | Stmt::SlotArraySet { .. }
+            | Stmt::SlotArrayPush { .. }
+            | Stmt::SlotArrayPop { .. }
+            | Stmt::SlotArrayClear { .. }
+            | Stmt::CallSlot { .. } => {}
         }
     }
 }
 
 /// Collects every `Var` written by `Stmt::StoreVar` anywhere inside `stmts`,
-/// and sets `*has_call = true` if any `Op::Call`, `Stmt::CallVoid`, or `Stmt::CallMulti` appears.
+/// and sets `*has_call = true` if any call (`Op::Call`, `CallVoid`, `CallMulti`, `CallSlot`) appears.
 pub(crate) fn collect_mutations(
     stmts: &[Stmt],
     mutated: &mut BTreeSet<Var>,
@@ -349,7 +472,10 @@ pub(crate) fn collect_mutations(
         Stmt::StoreVar(v, _) => {
             mutated.insert(*v);
         }
-        Stmt::Def(_, Op::Call { .. }) | Stmt::CallVoid { .. } | Stmt::CallMulti { .. } => {
+        Stmt::Def(_, Op::Call { .. })
+        | Stmt::CallVoid { .. }
+        | Stmt::CallMulti { .. }
+        | Stmt::CallSlot { .. } => {
             *has_call = true;
         }
         Stmt::Def(_, _)
@@ -369,6 +495,15 @@ pub(crate) fn collect_mutations(
         | Stmt::Print { .. }
         | Stmt::Line { .. }
         | Stmt::WriteBin { .. }
-        | Stmt::WriteFlush => {}
+        | Stmt::WriteFlush
+        | Stmt::SlotCopy { .. }
+        | Stmt::SlotSetWord { .. }
+        | Stmt::SlotZero { .. }
+        | Stmt::InitSlotArray { .. }
+        | Stmt::SlotArrayGet { .. }
+        | Stmt::SlotArraySet { .. }
+        | Stmt::SlotArrayPush { .. }
+        | Stmt::SlotArrayPop { .. }
+        | Stmt::SlotArrayClear { .. } => {}
     });
 }

@@ -10,14 +10,16 @@ use crate::arith::{
 use crate::arrays::{self, ArrFrame, ElemAddr};
 use crate::elf::global_vaddr;
 use crate::emit::{emit_print_rax, emit_write_literal, BlockState, EmitCtx};
+use crate::emit_slots::{SlotArrayGetArgs, SlotFuncMeta};
 use crate::encode::{Cc, CodeBuf};
 use crate::f64;
-use crate::ir::{Instr, Rhs};
+use crate::ir::{CallArg, Instr, Rhs};
 use crate::regs::{FrameLayout, FrameSlot, Gpr, RegAlloc};
 
 pub(crate) struct BlockEmitter<'a, 'b> {
     pub(crate) buf: &'a mut CodeBuf,
     pub(crate) layout: FrameLayout,
+    pub(crate) slot_meta: SlotFuncMeta<'a>,
     pub(crate) alloc: &'a RegAlloc,
     pub(crate) ctx: &'a mut EmitCtx<'b>,
     pub(crate) arr_frame: ArrFrame,
@@ -221,22 +223,30 @@ impl BlockEmitter<'_, '_> {
         self.st.clobber_all();
     }
 
-    fn emit_push_args(&mut self, arg_slots: &[FrameSlot]) {
-        for slot in arg_slots {
-            if let Some(reg) = self.alloc.home_of(*slot) {
-                self.buf.push_r(reg.gpr());
-            } else if let Some(xr) = self.alloc.xmm_of(*slot) {
-                self.buf.movq_r_xmm(Gpr::Rax, xr);
-                self.buf.push_r(Gpr::Rax);
-            } else {
-                let disp = -i32::try_from(slot.offset_bytes()).expect("slot fits i32");
-                self.buf.emit_bytes(&[0xff, 0xb5]); // push qword [rbp - slot]
-                self.buf.emit_bytes(&disp.to_le_bytes());
+    pub(crate) fn emit_push_args(&mut self, arg_slots: &[CallArg]) {
+        for arg in arg_slots {
+            match *arg {
+                CallArg::Value(slot) => {
+                    if let Some(reg) = self.alloc.home_of(slot) {
+                        self.buf.push_r(reg.gpr());
+                    } else if let Some(xr) = self.alloc.xmm_of(slot) {
+                        self.buf.movq_r_xmm(Gpr::Rax, xr);
+                        self.buf.push_r(Gpr::Rax);
+                    } else {
+                        let disp = -i32::try_from(slot.offset_bytes()).expect("slot fits i32");
+                        self.buf.emit_bytes(&[0xff, 0xb5]); // push qword [rbp - slot]
+                        self.buf.emit_bytes(&disp.to_le_bytes());
+                    }
+                }
+                CallArg::SlotPtr { slot, offset } => {
+                    self.emit_slot_addr(Gpr::Rax, slot, offset);
+                    self.buf.push_r(Gpr::Rax);
+                }
             }
         }
     }
 
-    fn emit_call(&mut self, dst: Option<FrameSlot>, func: FuncId, arg_slots: &[FrameSlot]) {
+    fn emit_call(&mut self, dst: Option<FrameSlot>, func: FuncId, arg_slots: &[CallArg]) {
         self.emit_push_args(arg_slots);
         self.buf.call(self.ctx.func_labels[func.index()]);
         if !arg_slots.is_empty() {
@@ -255,7 +265,7 @@ impl BlockEmitter<'_, '_> {
         &mut self,
         dsts: &[Option<FrameSlot>],
         func: FuncId,
-        arg_slots: &[FrameSlot],
+        arg_slots: &[CallArg],
     ) {
         let ret_disp = self.layout.ret_buf_disp();
         // Push hidden return-buffer pointer FIRST so existing params stay at
@@ -595,6 +605,82 @@ impl BlockEmitter<'_, '_> {
             Instr::Line { x1, y1, x2, y2 } => self.emit_draw_line([*x1, *y1, *x2, *y2]),
             Instr::WriteBin { kind, val } => self.emit_write_bin(*kind, *val),
             Instr::WriteFlush => self.emit_write_flush(),
+            Instr::SlotGetWord { dst, src, offset } => {
+                self.emit_slot_get_word(*dst, *src, *offset);
+            }
+            Instr::SlotArrayGetWord {
+                dst,
+                array,
+                layout,
+                idx,
+                word_offset,
+                bounds,
+            } => {
+                self.emit_slot_array_get_word(*dst, *array, *layout, *idx, *word_offset, *bounds);
+            }
+            Instr::SlotArrayLen { dst, array } => self.emit_slot_array_len(*dst, *array),
+            Instr::SlotArrayHandle { dst, array } => self.emit_slot_array_handle(*dst, *array),
+            Instr::SlotCopy {
+                dst,
+                dst_off,
+                src,
+                src_off,
+                len,
+            } => self.emit_slot_copy(*dst, *dst_off, *src, *src_off, *len),
+            Instr::SlotSetWord { dst, offset, val } => {
+                self.emit_slot_set_word(*dst, *offset, *val);
+            }
+            Instr::SlotZero { dst, offset, len } => self.emit_slot_zero(*dst, *offset, *len),
+            Instr::InitSlotArray { id, layout } => self.emit_init_slot_array(*id, *layout),
+            Instr::SlotArrayGet {
+                array,
+                layout,
+                idx,
+                src_off,
+                dst,
+                dst_off,
+                len,
+                bounds,
+            } => {
+                self.emit_slot_array_get(SlotArrayGetArgs {
+                    array: *array,
+                    sa_layout: *layout,
+                    idx: *idx,
+                    src_off: *src_off,
+                    dst: *dst,
+                    dst_off: *dst_off,
+                    len: *len,
+                    bounds: *bounds,
+                });
+            }
+            Instr::SlotArraySet {
+                array,
+                layout,
+                idx,
+                src,
+                src_off,
+                bounds,
+            } => {
+                self.emit_slot_array_set(*array, *layout, *idx, *src, *src_off, *bounds);
+            }
+            Instr::SlotArrayPush {
+                array,
+                layout,
+                src,
+                src_off,
+            } => self.emit_slot_array_push(*array, *layout, *src, *src_off),
+            Instr::SlotArrayPop {
+                array,
+                layout,
+                bounds,
+            } => self.emit_slot_array_pop(*array, *layout, *bounds),
+            Instr::SlotArrayClear { array, layout } => self.emit_slot_array_clear(*array, *layout),
+            Instr::CallSlot {
+                func,
+                args,
+                ret_dst,
+                ret_dst_off,
+            } => self.emit_call_slot(*func, args, *ret_dst, *ret_dst_off),
         }
     }
 }
@@ -603,6 +689,7 @@ pub(crate) fn emit_instrs(
     buf: &mut CodeBuf,
     instrs: &[Instr],
     layout: FrameLayout,
+    slot_meta: SlotFuncMeta<'_>,
     alloc: &RegAlloc,
     ctx: &mut EmitCtx<'_>,
 ) -> BlockState {
@@ -614,6 +701,7 @@ pub(crate) fn emit_instrs(
     let mut emitter = BlockEmitter {
         buf,
         layout,
+        slot_meta,
         alloc,
         ctx,
         arr_frame,

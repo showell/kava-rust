@@ -1,13 +1,13 @@
 use kava_lower::{
-    ArrayRef, Cond, LowerArg, LowerProgram, Op, ParamSlot, Stmt, ToStringFmt, ValueFmt, ValueId,
-    Var,
+    ArrayRef, Cond, LowerArg, LowerParam, LowerProgram, Op, SlotArrayLayout, SlotArrayRef, SlotRef,
+    Stmt, ToStringFmt, ValueFmt, ValueId, Var,
 };
 use kava_vocab::{Id, ScalarType};
 
 pub(crate) use crate::decode::decode;
 
 pub(crate) const MAGIC: &[u8; 4] = b"KRVM";
-pub(crate) const VERSION: u8 = 22;
+pub(crate) const VERSION: u8 = 23;
 
 pub(crate) const TAG_FMT_SCALAR: u8 = 1;
 pub(crate) const TAG_FMT_ENUM: u8 = 2;
@@ -24,6 +24,16 @@ pub(crate) const TAG_ARR_PARAM: u8 = 2;
 
 pub(crate) const TAG_ARG_INT: u8 = 1;
 pub(crate) const TAG_ARG_ARRAY: u8 = 2;
+pub(crate) const TAG_ARG_SLOT: u8 = 3;
+pub(crate) const TAG_ARG_SLOT_ARRAY: u8 = 4;
+
+pub(crate) const TAG_SLOT_GLOBAL: u8 = 1;
+pub(crate) const TAG_SLOT_LOCAL: u8 = 2;
+pub(crate) const TAG_SLOT_PARAM: u8 = 3;
+pub(crate) const TAG_SLOT_RET: u8 = 4;
+
+pub(crate) const TAG_SLOT_ARR_GLOBAL: u8 = 1;
+pub(crate) const TAG_SLOT_ARR_PARAM: u8 = 2;
 
 pub(crate) const TAG_OP_CONST: u8 = 1;
 pub(crate) const TAG_OP_LOAD_VAR: u8 = 2;
@@ -42,6 +52,10 @@ pub(crate) const TAG_OP_STRING_CONCAT: u8 = 14;
 pub(crate) const TAG_OP_STRING_LEN: u8 = 15;
 pub(crate) const TAG_OP_TO_STRING: u8 = 16;
 pub(crate) const TAG_OP_ROUND_TO_U8: u8 = 17;
+pub(crate) const TAG_OP_SLOT_GET_WORD: u8 = 18;
+pub(crate) const TAG_OP_SLOT_ARRAY_GET_WORD: u8 = 19;
+pub(crate) const TAG_OP_SLOT_ARRAY_LEN: u8 = 20;
+pub(crate) const TAG_OP_SLOT_ARRAY_HANDLE: u8 = 21;
 
 pub(crate) const TAG_STMT_DEF: u8 = 1;
 pub(crate) const TAG_STMT_INIT_ARRAY: u8 = 2;
@@ -64,6 +78,16 @@ pub(crate) const TAG_STMT_CONTINUE: u8 = 20;
 pub(crate) const TAG_STMT_FAIL: u8 = 25;
 pub(crate) const TAG_STMT_WRITE_BIN: u8 = 26;
 pub(crate) const TAG_STMT_WRITE_FLUSH: u8 = 27;
+pub(crate) const TAG_STMT_SLOT_COPY: u8 = 28;
+pub(crate) const TAG_STMT_SLOT_SET_WORD: u8 = 29;
+pub(crate) const TAG_STMT_SLOT_ZERO: u8 = 30;
+pub(crate) const TAG_STMT_INIT_SLOT_ARRAY: u8 = 31;
+pub(crate) const TAG_STMT_SLOT_ARRAY_GET: u8 = 32;
+pub(crate) const TAG_STMT_SLOT_ARRAY_SET: u8 = 33;
+pub(crate) const TAG_STMT_SLOT_ARRAY_PUSH: u8 = 34;
+pub(crate) const TAG_STMT_SLOT_ARRAY_POP: u8 = 35;
+pub(crate) const TAG_STMT_SLOT_ARRAY_CLEAR: u8 = 36;
+pub(crate) const TAG_STMT_CALL_SLOT: u8 = 37;
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub struct DecodeError {
@@ -116,6 +140,44 @@ fn write_array_ref(out: &mut Vec<u8>, r: ArrayRef) {
     }
 }
 
+fn write_slot_ref(out: &mut Vec<u8>, slot: SlotRef) {
+    match slot {
+        SlotRef::Global(id) => {
+            out.push(TAG_SLOT_GLOBAL);
+            write_id(out, id);
+        }
+        SlotRef::Local(id) => {
+            out.push(TAG_SLOT_LOCAL);
+            write_id(out, id);
+        }
+        SlotRef::Param(id) => {
+            out.push(TAG_SLOT_PARAM);
+            write_id(out, id);
+        }
+        SlotRef::Ret => {
+            out.push(TAG_SLOT_RET);
+        }
+    }
+}
+
+fn write_slot_array_ref(out: &mut Vec<u8>, r: SlotArrayRef) {
+    match r {
+        SlotArrayRef::Global(id) => {
+            out.push(TAG_SLOT_ARR_GLOBAL);
+            write_id(out, id);
+        }
+        SlotArrayRef::Param(id) => {
+            out.push(TAG_SLOT_ARR_PARAM);
+            write_id(out, id);
+        }
+    }
+}
+
+fn write_slot_layout(out: &mut Vec<u8>, layout: SlotArrayLayout) {
+    write_u32(out, layout.elem_words);
+    write_u32(out, layout.elem_byte_size);
+}
+
 fn write_args(out: &mut Vec<u8>, args: &[LowerArg]) {
     write_usize(out, args.len());
     for arg in args {
@@ -126,6 +188,15 @@ fn write_args(out: &mut Vec<u8>, args: &[LowerArg]) {
             }
             LowerArg::ArrayHandle(v) => {
                 out.push(TAG_ARG_ARRAY);
+                write_val(out, *v);
+            }
+            LowerArg::Slot { slot, offset } => {
+                out.push(TAG_ARG_SLOT);
+                write_slot_ref(out, *slot);
+                write_u32(out, *offset);
+            }
+            LowerArg::SlotArrayHandle(v) => {
+                out.push(TAG_ARG_SLOT_ARRAY);
                 write_val(out, *v);
             }
         }
@@ -247,6 +318,35 @@ fn write_op(out: &mut Vec<u8>, op: &Op) {
         Op::RoundToU8 { value } => {
             out.push(TAG_OP_ROUND_TO_U8);
             write_val(out, *value);
+        }
+        Op::SlotGetWord { src, offset, ty } => {
+            out.push(TAG_OP_SLOT_GET_WORD);
+            write_slot_ref(out, *src);
+            write_u32(out, *offset);
+            out.push(ty.tag());
+        }
+        Op::SlotArrayGetWord {
+            array,
+            layout,
+            index,
+            word_offset,
+            ty,
+            bounds: _,
+        } => {
+            out.push(TAG_OP_SLOT_ARRAY_GET_WORD);
+            write_slot_array_ref(out, *array);
+            write_slot_layout(out, *layout);
+            write_val(out, *index);
+            write_u32(out, *word_offset);
+            out.push(ty.tag());
+        }
+        Op::SlotArrayLen(array) => {
+            out.push(TAG_OP_SLOT_ARRAY_LEN);
+            write_slot_array_ref(out, *array);
+        }
+        Op::SlotArrayHandle(array) => {
+            out.push(TAG_OP_SLOT_ARRAY_HANDLE);
+            write_slot_array_ref(out, *array);
         }
     }
 }
@@ -451,6 +551,109 @@ fn write_stmts(out: &mut Vec<u8>, stmts: &[Stmt]) {
             Stmt::WriteFlush => {
                 out.push(TAG_STMT_WRITE_FLUSH);
             }
+            Stmt::SlotCopy {
+                dst,
+                dst_off,
+                src,
+                src_off,
+                len,
+            } => {
+                out.push(TAG_STMT_SLOT_COPY);
+                write_slot_ref(out, *dst);
+                write_u32(out, *dst_off);
+                write_slot_ref(out, *src);
+                write_u32(out, *src_off);
+                write_u32(out, *len);
+            }
+            Stmt::SlotSetWord { dst, offset, value } => {
+                out.push(TAG_STMT_SLOT_SET_WORD);
+                write_slot_ref(out, *dst);
+                write_u32(out, *offset);
+                write_val(out, *value);
+            }
+            Stmt::SlotZero { dst, offset, len } => {
+                out.push(TAG_STMT_SLOT_ZERO);
+                write_slot_ref(out, *dst);
+                write_u32(out, *offset);
+                write_u32(out, *len);
+            }
+            Stmt::InitSlotArray { id, layout } => {
+                out.push(TAG_STMT_INIT_SLOT_ARRAY);
+                write_id(out, *id);
+                write_slot_layout(out, *layout);
+            }
+            Stmt::SlotArrayGet {
+                array,
+                layout,
+                index,
+                src_off,
+                dst,
+                dst_off,
+                len,
+                bounds: _,
+            } => {
+                out.push(TAG_STMT_SLOT_ARRAY_GET);
+                write_slot_array_ref(out, *array);
+                write_slot_layout(out, *layout);
+                write_val(out, *index);
+                write_u32(out, *src_off);
+                write_slot_ref(out, *dst);
+                write_u32(out, *dst_off);
+                write_u32(out, *len);
+            }
+            Stmt::SlotArraySet {
+                array,
+                layout,
+                index,
+                src,
+                src_off,
+                bounds: _,
+            } => {
+                out.push(TAG_STMT_SLOT_ARRAY_SET);
+                write_slot_array_ref(out, *array);
+                write_slot_layout(out, *layout);
+                write_val(out, *index);
+                write_slot_ref(out, *src);
+                write_u32(out, *src_off);
+            }
+            Stmt::SlotArrayPush {
+                array,
+                layout,
+                src,
+                src_off,
+            } => {
+                out.push(TAG_STMT_SLOT_ARRAY_PUSH);
+                write_slot_array_ref(out, *array);
+                write_slot_layout(out, *layout);
+                write_slot_ref(out, *src);
+                write_u32(out, *src_off);
+            }
+            Stmt::SlotArrayPop {
+                array,
+                layout,
+                bounds: _,
+            } => {
+                out.push(TAG_STMT_SLOT_ARRAY_POP);
+                write_slot_array_ref(out, *array);
+                write_slot_layout(out, *layout);
+            }
+            Stmt::SlotArrayClear { array, layout } => {
+                out.push(TAG_STMT_SLOT_ARRAY_CLEAR);
+                write_slot_array_ref(out, *array);
+                write_slot_layout(out, *layout);
+            }
+            Stmt::CallSlot {
+                func,
+                args,
+                ret_dst,
+                ret_dst_off,
+            } => {
+                out.push(TAG_STMT_CALL_SLOT);
+                write_id(out, *func);
+                write_args(out, args);
+                write_slot_ref(out, *ret_dst);
+                write_u32(out, *ret_dst_off);
+            }
         }
     }
 }
@@ -481,21 +684,50 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     }
     write_scalar_types(&mut out, &program.global_types);
     write_usize(&mut out, program.array_count);
+    write_usize(&mut out, program.slot_global_words.len());
+    for (_, &words) in program.slot_global_words.iter() {
+        write_u32(&mut out, words);
+    }
+    write_usize(&mut out, program.slot_array_layouts.len());
+    for (_, &layout) in program.slot_array_layouts.iter() {
+        write_slot_layout(&mut out, layout);
+    }
     write_usize(&mut out, program.funcs.len());
     for func in &program.funcs {
         write_scalar_types(&mut out, &func.local_types);
         write_usize(&mut out, func.array_param_count);
         write_scalar_types(&mut out, &func.value_types);
         write_scalar_types(&mut out, &func.ret_tys);
+        write_usize(&mut out, func.slot_local_words.len());
+        for (_, &words) in func.slot_local_words.iter() {
+            write_u32(&mut out, words);
+        }
+        write_usize(&mut out, func.slot_param_words.len());
+        for (_, &words) in func.slot_param_words.iter() {
+            write_u32(&mut out, words);
+        }
+        write_usize(&mut out, func.slot_array_param_layouts.len());
+        for (_, &layout) in func.slot_array_param_layouts.iter() {
+            write_slot_layout(&mut out, layout);
+        }
+        write_u32(&mut out, func.ret_slot_words.unwrap_or(0));
         write_usize(&mut out, func.params.len());
         for p in &func.params {
             match p {
-                ParamSlot::Scalar(id) => {
+                LowerParam::Scalar(id) => {
                     out.push(TAG_ARG_INT);
                     write_id(&mut out, *id);
                 }
-                ParamSlot::Array(id) => {
+                LowerParam::Array(id) => {
                     out.push(TAG_ARG_ARRAY);
+                    write_id(&mut out, *id);
+                }
+                LowerParam::Slot(id) => {
+                    out.push(TAG_ARG_SLOT);
+                    write_id(&mut out, *id);
+                }
+                LowerParam::SlotArray(id) => {
+                    out.push(TAG_ARG_SLOT_ARRAY);
                     write_id(&mut out, *id);
                 }
             }

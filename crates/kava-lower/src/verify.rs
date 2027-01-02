@@ -1,10 +1,8 @@
-use std::collections::BTreeMap;
-
-use kava_vocab::{Id, MAX_STMT_NESTING};
+use kava_vocab::{Id, PrimaryMap, HEAP_BUDGET, MAX_STMT_NESTING, SLOT_STACK_BYTES};
 
 use crate::{
-    ArrayGlobalId, ArrayParamId, ArrayRef, BoundsCheck, Cond, LowerArg, LowerProgram, Op, Stmt,
-    ValueFmt, ValueId, Var,
+    ArrayRef, Cond, LowerArg, LowerParam, LowerProgram, Op, SlotArrayLayout, SlotArrayParamId,
+    SlotArrayRef, SlotLocalId, SlotParamId, SlotRef, Stmt, ValueFmt, ValueId, Var,
 };
 
 fn check_id_bounds<I: Id>(ctx: &str, label: &str, id: I, count: usize) -> Result<usize, String> {
@@ -15,8 +13,78 @@ fn check_id_bounds<I: Id>(ctx: &str, label: &str, id: I, count: usize) -> Result
     Ok(i)
 }
 
-fn slice_get<I: Id, T>(slice: &[T], id: I) -> Option<&T> {
+pub(crate) fn slice_get<I: Id, T>(slice: &[T], id: I) -> Option<&T> {
     slice.get(id.index())
+}
+
+enum SlotStmtRef<'a> {
+    Copy {
+        dst: SlotRef,
+        dst_off: u32,
+        src: SlotRef,
+        src_off: u32,
+        len: u32,
+    },
+    SetWord {
+        dst: SlotRef,
+        offset: u32,
+        value: ValueId,
+    },
+    Zero {
+        dst: SlotRef,
+        offset: u32,
+        len: u32,
+    },
+    InitArray {
+        id: crate::SlotArrayGlobalId,
+        layout: SlotArrayLayout,
+    },
+    ArrayGet {
+        array: SlotArrayRef,
+        layout: SlotArrayLayout,
+        index: ValueId,
+        src_off: u32,
+        dst: SlotRef,
+        dst_off: u32,
+        len: u32,
+    },
+    ArraySet {
+        array: SlotArrayRef,
+        layout: SlotArrayLayout,
+        index: ValueId,
+        src: SlotRef,
+        src_off: u32,
+    },
+    ArrayPush {
+        array: SlotArrayRef,
+        layout: SlotArrayLayout,
+        src: SlotRef,
+        src_off: u32,
+    },
+    ArrayPopOrClear {
+        array: SlotArrayRef,
+        layout: SlotArrayLayout,
+    },
+    CallSlot {
+        func: crate::FuncId,
+        args: &'a [LowerArg],
+        ret_dst: SlotRef,
+        ret_dst_off: u32,
+    },
+}
+
+fn check_layout(ctx: &str, label: &str, layout: SlotArrayLayout) -> Result<(), String> {
+    if layout.elem_words == 0 {
+        return Err(format!("{ctx}: {label} has elem_words == 0"));
+    }
+    let max_bytes = u64::from(layout.elem_words) * 8;
+    if layout.elem_byte_size < layout.elem_words || u64::from(layout.elem_byte_size) > max_bytes {
+        return Err(format!(
+            "{ctx}: {label} has invalid elem_byte_size {} for elem_words {}",
+            layout.elem_byte_size, layout.elem_words
+        ));
+    }
+    Ok(())
 }
 
 struct Scope<'a> {
@@ -24,6 +92,10 @@ struct Scope<'a> {
     program: &'a LowerProgram,
     local_count: Option<usize>,
     array_param_count: usize,
+    slot_local_words: Option<&'a PrimaryMap<SlotLocalId, u32>>,
+    slot_param_words: Option<&'a PrimaryMap<SlotParamId, u32>>,
+    slot_array_param_layouts: Option<&'a PrimaryMap<SlotArrayParamId, SlotArrayLayout>>,
+    ret_slot_words: Option<u32>,
     ret_tys: Option<&'a [kava_vocab::ScalarType]>,
     value_types: &'a [kava_vocab::ScalarType],
     defined_ever: Vec<bool>,
@@ -84,6 +156,77 @@ impl Scope<'_> {
         Ok(())
     }
 
+    fn slot_words(&self, slot: SlotRef, write: bool) -> Result<u32, String> {
+        match slot {
+            SlotRef::Global(sg) => slice_get(self.program.slot_global_words.as_slice(), sg)
+                .copied()
+                .ok_or_else(|| format!("{}: {:?} out of range", self.ctx, sg)),
+            SlotRef::Local(sl) => self
+                .slot_local_words
+                .and_then(|m| slice_get(m.as_slice(), sl).copied())
+                .ok_or_else(|| format!("{}: {:?} invalid or used in main", self.ctx, sl)),
+            SlotRef::Param(sp) => {
+                if write {
+                    return Err(format!("{}: cannot write read-only {:?}", self.ctx, sp));
+                }
+                self.slot_param_words
+                    .and_then(|m| slice_get(m.as_slice(), sp).copied())
+                    .ok_or_else(|| format!("{}: {:?} invalid or used in main", self.ctx, sp))
+            }
+            SlotRef::Ret => {
+                if !write {
+                    return Err(format!("{}: cannot read write-only SlotRef::Ret", self.ctx));
+                }
+                self.ret_slot_words
+                    .ok_or_else(|| format!("{}: SlotRef::Ret used without ret_slot_words", self.ctx))
+            }
+        }
+    }
+
+    fn check_slot_range(
+        &self,
+        slot: SlotRef,
+        offset: u32,
+        len: u32,
+        write: bool,
+    ) -> Result<(), String> {
+        let total = self.slot_words(slot, write)?;
+        match offset.checked_add(len) {
+            Some(end) if end <= total => Ok(()),
+            _ => Err(format!(
+                "{}: slot range [{offset}..+{len}) out of bounds for {:?} (words {total})",
+                self.ctx, slot
+            )),
+        }
+    }
+
+    fn slot_array_layout(&self, array: SlotArrayRef) -> Result<SlotArrayLayout, String> {
+        match array {
+            SlotArrayRef::Global(id) => slice_get(self.program.slot_array_layouts.as_slice(), id)
+                .copied()
+                .ok_or_else(|| format!("{}: {:?} out of range", self.ctx, id)),
+            SlotArrayRef::Param(id) => self
+                .slot_array_param_layouts
+                .and_then(|m| slice_get(m.as_slice(), id).copied())
+                .ok_or_else(|| format!("{}: {:?} invalid or used in main", self.ctx, id)),
+        }
+    }
+
+    fn check_slot_array(
+        &self,
+        array: SlotArrayRef,
+        layout: SlotArrayLayout,
+    ) -> Result<(), String> {
+        let declared = self.slot_array_layout(array)?;
+        if declared != layout {
+            return Err(format!(
+                "{}: {:?} layout {:?} mismatches declared {:?}",
+                self.ctx, array, layout, declared
+            ));
+        }
+        Ok(())
+    }
+
     fn check_fmt(&self, fmt: ValueFmt) -> Result<(), String> {
         if let ValueFmt::Enum(idx) = fmt {
             if (idx as usize) >= self.program.enum_tables.len() {
@@ -121,9 +264,40 @@ impl Scope<'_> {
                 callee.params.len()
             ));
         }
-        for arg in args {
-            match *arg {
-                LowerArg::Scalar(v) | LowerArg::ArrayHandle(v) => self.check_val(v, in_scope)?,
+        for (param, arg) in callee.params.iter().zip(args.iter()) {
+            match (*param, *arg) {
+                (LowerParam::Scalar(_), LowerArg::Scalar(v))
+                | (LowerParam::Array(_), LowerArg::ArrayHandle(v))
+                | (LowerParam::SlotArray(_), LowerArg::SlotArrayHandle(v)) => {
+                    self.check_val(v, in_scope)?;
+                }
+                (LowerParam::Slot(sp), LowerArg::Slot { slot, offset }) => {
+                    let words = *callee.slot_param_words.get(sp);
+                    self.check_slot_range(slot, offset, words, false)?;
+                }
+                (
+                    LowerParam::Scalar(_),
+                    LowerArg::ArrayHandle(_)
+                    | LowerArg::Slot { .. }
+                    | LowerArg::SlotArrayHandle(_),
+                )
+                | (
+                    LowerParam::Array(_),
+                    LowerArg::Scalar(_) | LowerArg::Slot { .. } | LowerArg::SlotArrayHandle(_),
+                )
+                | (
+                    LowerParam::Slot(_),
+                    LowerArg::Scalar(_) | LowerArg::ArrayHandle(_) | LowerArg::SlotArrayHandle(_),
+                )
+                | (
+                    LowerParam::SlotArray(_),
+                    LowerArg::Scalar(_) | LowerArg::ArrayHandle(_) | LowerArg::Slot { .. },
+                ) => {
+                    return Err(format!(
+                        "{}: call to func#{} arg {:?} mismatches param {:?}",
+                        self.ctx, fidx, arg, param
+                    ));
+                }
             }
         }
         Ok(callee)
@@ -173,14 +347,37 @@ impl Scope<'_> {
             Op::ArrayLen(array) | Op::ArrayHandle(array) => {
                 self.check_array(*array)?;
             }
+            Op::SlotGetWord { src, offset, .. } => {
+                self.check_slot_range(*src, *offset, 1, false)?;
+            }
+            Op::SlotArrayGetWord {
+                array,
+                layout,
+                index,
+                word_offset,
+                ..
+            } => {
+                self.check_slot_array(*array, *layout)?;
+                self.check_val(*index, in_scope)?;
+                if *word_offset >= layout.elem_words {
+                    return Err(format!(
+                        "{}: SlotArrayGetWord word_offset {} >= elem_words {}",
+                        self.ctx, word_offset, layout.elem_words
+                    ));
+                }
+            }
+            Op::SlotArrayLen(array) | Op::SlotArrayHandle(array) => {
+                self.slot_array_layout(*array)?;
+            }
             Op::Call { func, args } => {
                 let callee = self.check_call_args(*func, args, in_scope)?;
-                if callee.ret_tys.len() != 1 {
+                if callee.ret_slot_words.is_some() || callee.ret_tys.len() != 1 {
                     return Err(format!(
-                        "{}: Op::Call to func#{} expects 1 return value, got {}",
+                        "{}: Op::Call to func#{} expects 1 scalar return value, got {} (ret_slot={:?})",
                         self.ctx,
                         func.index(),
-                        callee.ret_tys.len()
+                        callee.ret_tys.len(),
+                        callee.ret_slot_words
                     ));
                 }
                 let expected_ty = callee.ret_tys[0];
@@ -235,9 +432,9 @@ impl Scope<'_> {
         in_scope: &mut [bool],
     ) -> Result<(), String> {
         let callee = self.check_call_args(func, args, in_scope)?;
-        if callee.ret_tys.len() < 2 {
+        if callee.ret_slot_words.is_some() || callee.ret_tys.len() < 2 {
             return Err(format!(
-                "{}: CallMulti to func#{} expects >= 2 returns, got {}",
+                "{}: CallMulti to func#{} expects >= 2 scalar returns, got {}",
                 self.ctx,
                 func.index(),
                 callee.ret_tys.len()
@@ -265,6 +462,116 @@ impl Scope<'_> {
             }
         }
         Ok(())
+    }
+
+    #[inline(never)]
+    fn check_call_slot(
+        &self,
+        func: crate::FuncId,
+        args: &[LowerArg],
+        ret_dst: SlotRef,
+        ret_dst_off: u32,
+        in_scope: &[bool],
+    ) -> Result<(), String> {
+        let callee = self.check_call_args(func, args, in_scope)?;
+        let Some(ret_w) = callee.ret_slot_words else {
+            return Err(format!(
+                "{}: CallSlot to func#{} requires ret_slot_words",
+                self.ctx,
+                func.index()
+            ));
+        };
+        self.check_slot_range(ret_dst, ret_dst_off, ret_w, true)?;
+        let ret_end = ret_dst_off + ret_w;
+        for (param, arg) in callee.params.iter().zip(args.iter()) {
+            if let (LowerParam::Slot(sp), LowerArg::Slot { slot, offset }) = (*param, *arg) {
+                if slot == ret_dst {
+                    let arg_end = offset + *callee.slot_param_words.get(sp);
+                    if offset < ret_end && ret_dst_off < arg_end {
+                        return Err(format!(
+                            "{}: CallSlot to func#{} aliases ret_dst {:?}[{ret_dst_off}..{ret_end}) with arg [{offset}..{arg_end})",
+                            self.ctx,
+                            func.index(),
+                            ret_dst
+                        ));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[inline(never)]
+    fn check_slot_stmt(&self, stmt: SlotStmtRef<'_>, in_scope: &[bool]) -> Result<(), String> {
+        match stmt {
+            SlotStmtRef::Copy {
+                dst,
+                dst_off,
+                src,
+                src_off,
+                len,
+            } => {
+                self.check_slot_range(dst, dst_off, len, true)?;
+                self.check_slot_range(src, src_off, len, false)
+            }
+            SlotStmtRef::SetWord { dst, offset, value } => {
+                self.check_slot_range(dst, offset, 1, true)?;
+                self.check_val(value, in_scope)
+            }
+            SlotStmtRef::Zero { dst, offset, len } => self.check_slot_range(dst, offset, len, true),
+            SlotStmtRef::InitArray { id, layout } => {
+                self.check_slot_array(SlotArrayRef::Global(id), layout)
+            }
+            SlotStmtRef::ArrayGet {
+                array,
+                layout,
+                index,
+                src_off,
+                dst,
+                dst_off,
+                len,
+            } => {
+                self.check_slot_array(array, layout)?;
+                self.check_val(index, in_scope)?;
+                match src_off.checked_add(len) {
+                    Some(end) if end <= layout.elem_words => {}
+                    _ => {
+                        return Err(format!(
+                            "{}: SlotArrayGet slice [{src_off}..+{len}) exceeds elem_words {}",
+                            self.ctx, layout.elem_words
+                        ));
+                    }
+                }
+                self.check_slot_range(dst, dst_off, len, true)
+            }
+            SlotStmtRef::ArraySet {
+                array,
+                layout,
+                index,
+                src,
+                src_off,
+            } => {
+                self.check_slot_array(array, layout)?;
+                self.check_val(index, in_scope)?;
+                self.check_slot_range(src, src_off, layout.elem_words, false)
+            }
+            SlotStmtRef::ArrayPush {
+                array,
+                layout,
+                src,
+                src_off,
+            } => {
+                self.check_slot_array(array, layout)?;
+                self.check_slot_range(src, src_off, layout.elem_words, false)
+            }
+            SlotStmtRef::ArrayPopOrClear { array, layout } => self.check_slot_array(array, layout),
+            SlotStmtRef::CallSlot {
+                func,
+                args,
+                ret_dst,
+                ret_dst_off,
+            } => self.check_call_slot(func, args, ret_dst, ret_dst_off, in_scope),
+        }
     }
 
     fn check_stmts(
@@ -342,7 +649,6 @@ impl Scope<'_> {
                     body,
                     ..
                 } => {
-                    // `cond_stmts` runs on every iteration before `cond` and dominates `body`.
                     let prev_loop = self.in_loop;
                     self.in_loop = false;
                     let mut cond_scope = in_scope.to_vec();
@@ -389,12 +695,11 @@ impl Scope<'_> {
                 }
                 Stmt::CallVoid { func, args } => {
                     let callee = self.check_call_args(*func, args, in_scope)?;
-                    if !callee.ret_tys.is_empty() {
+                    if !callee.ret_tys.is_empty() || callee.ret_slot_words.is_some() {
                         return Err(format!(
-                            "{}: CallVoid to func#{} expects void callee, got {} returns",
+                            "{}: CallVoid to func#{} expects void callee",
                             self.ctx,
-                            func.index(),
-                            callee.ret_tys.len()
+                            func.index()
                         ));
                     }
                 }
@@ -425,24 +730,122 @@ impl Scope<'_> {
                     }
                 }
                 Stmt::WriteFlush => {}
+                Stmt::SlotCopy { dst, dst_off, src, src_off, len } => {
+                    self.check_slot_stmt(SlotStmtRef::Copy { dst: *dst, dst_off: *dst_off, src: *src, src_off: *src_off, len: *len }, in_scope)?;
+                }
+                Stmt::SlotSetWord { dst, offset, value } => {
+                    self.check_slot_stmt(SlotStmtRef::SetWord { dst: *dst, offset: *offset, value: *value }, in_scope)?;
+                }
+                Stmt::SlotZero { dst, offset, len } => {
+                    self.check_slot_stmt(SlotStmtRef::Zero { dst: *dst, offset: *offset, len: *len }, in_scope)?;
+                }
+                Stmt::InitSlotArray { id, layout } => {
+                    self.check_slot_stmt(SlotStmtRef::InitArray { id: *id, layout: *layout }, in_scope)?;
+                }
+                Stmt::SlotArrayGet { array, layout, index, src_off, dst, dst_off, len, .. } => {
+                    self.check_slot_stmt(SlotStmtRef::ArrayGet { array: *array, layout: *layout, index: *index, src_off: *src_off, dst: *dst, dst_off: *dst_off, len: *len }, in_scope)?;
+                }
+                Stmt::SlotArraySet { array, layout, index, src, src_off, .. } => {
+                    self.check_slot_stmt(SlotStmtRef::ArraySet { array: *array, layout: *layout, index: *index, src: *src, src_off: *src_off }, in_scope)?;
+                }
+                Stmt::SlotArrayPush { array, layout, src, src_off } => {
+                    self.check_slot_stmt(SlotStmtRef::ArrayPush { array: *array, layout: *layout, src: *src, src_off: *src_off }, in_scope)?;
+                }
+                Stmt::SlotArrayPop { array, layout, .. }
+                | Stmt::SlotArrayClear { array, layout } => {
+                    self.check_slot_stmt(SlotStmtRef::ArrayPopOrClear { array: *array, layout: *layout }, in_scope)?;
+                }
+                Stmt::CallSlot { func, args, ret_dst, ret_dst_off } => {
+                    self.check_slot_stmt(SlotStmtRef::CallSlot { func: *func, args, ret_dst: *ret_dst, ret_dst_off: *ret_dst_off }, in_scope)?;
+                }
             }
         }
         Ok(())
     }
 }
 
-/// Verifies structural and SSA invariants of a `LowerProgram`:
-/// every `ValueId` is defined at most once across each function/`main` and only
-/// read in a scope dominated by its definition, and all variable, array,
-/// function, string, and enum-table indices are in bounds.
+/// Verifies structural, SSA, and `Slot(N)` / `SlotArray` invariants of a `LowerProgram`.
 pub fn verify(program: &LowerProgram) -> Result<(), String> {
+    let mut total_slot_global_words = 0u64;
+    for (sg, &words) in program.slot_global_words.iter() {
+        if words == 0 {
+            return Err(format!("main: {:?} has 0 words", sg));
+        }
+        total_slot_global_words = total_slot_global_words.saturating_add(u64::from(words));
+    }
+    if total_slot_global_words.saturating_mul(8) > HEAP_BUDGET {
+        return Err(format!(
+            "main: total slot globals ({total_slot_global_words} words) exceed HEAP_BUDGET"
+        ));
+    }
+    for (sa, &layout) in program.slot_array_layouts.iter() {
+        check_layout("main", &format!("{sa:?}"), layout)?;
+    }
+
     for (idx, func) in program.funcs.iter().enumerate() {
         let ctx = format!("func#{idx}");
+        if !func.ret_tys.is_empty() && func.ret_slot_words.is_some() {
+            return Err(format!("{ctx}: ret_tys and ret_slot_words are both set"));
+        }
+        if let Some(rw) = func.ret_slot_words {
+            if rw == 0 || u64::from(rw).saturating_mul(8) > SLOT_STACK_BYTES {
+                return Err(format!("{ctx}: invalid ret_slot_words {rw}"));
+            }
+        }
+        for (sl, &words) in func.slot_local_words.iter() {
+            if words == 0 {
+                return Err(format!("{ctx}: {:?} has 0 words", sl));
+            }
+        }
+        if func.slot_frame_words().saturating_mul(8) > u64::from(SLOT_STACK_BYTES) {
+            return Err(format!(
+                "{ctx}: slot frame ({} words) exceeds SLOT_STACK_BYTES",
+                func.slot_frame_words()
+            ));
+        }
+        for (sp, &words) in func.slot_param_words.iter() {
+            if words == 0 {
+                return Err(format!("{ctx}: {:?} has 0 words", sp));
+            }
+        }
+        for (sap, &layout) in func.slot_array_param_layouts.iter() {
+            check_layout(&ctx, &format!("{sap:?}"), layout)?;
+        }
+        for &p in &func.params {
+            match p {
+                LowerParam::Scalar(lid) => {
+                    check_id_bounds(&ctx, "param LocalId", lid, func.local_count())?;
+                }
+                LowerParam::Array(aid) => {
+                    check_id_bounds(&ctx, "param ArrayParamId", aid, func.array_param_count)?;
+                }
+                LowerParam::Slot(sp) => {
+                    check_id_bounds(
+                        &ctx,
+                        "param SlotParamId",
+                        sp,
+                        func.slot_param_words.len(),
+                    )?;
+                }
+                LowerParam::SlotArray(sap) => {
+                    check_id_bounds(
+                        &ctx,
+                        "param SlotArrayParamId",
+                        sap,
+                        func.slot_array_param_layouts.len(),
+                    )?;
+                }
+            }
+        }
         let mut scope = Scope {
             ctx: &ctx,
             program,
             local_count: Some(func.local_count()),
             array_param_count: func.array_param_count,
+            slot_local_words: Some(&func.slot_local_words),
+            slot_param_words: Some(&func.slot_param_words),
+            slot_array_param_layouts: Some(&func.slot_array_param_layouts),
+            ret_slot_words: func.ret_slot_words,
             ret_tys: Some(&func.ret_tys),
             value_types: &func.value_types,
             defined_ever: vec![false; func.value_count()],
@@ -461,6 +864,10 @@ pub fn verify(program: &LowerProgram) -> Result<(), String> {
         program,
         local_count: None,
         array_param_count: 0,
+        slot_local_words: None,
+        slot_param_words: None,
+        slot_array_param_layouts: None,
+        ret_slot_words: None,
         ret_tys: None,
         value_types: &program.main_value_types,
         defined_ever: vec![false; program.main_value_count()],
@@ -468,291 +875,4 @@ pub fn verify(program: &LowerProgram) -> Result<(), String> {
     };
     let mut in_scope = vec![false; program.main_value_count()];
     main_scope.check_stmts(&program.stmts, &mut in_scope, 0)
-}
-
-#[derive(Copy, Clone, Eq, PartialEq)]
-enum MutKind {
-    Init(usize),
-    Push,
-    Pop,
-    Clear,
-}
-
-fn mut_op_info(stmt: &Stmt) -> Option<(MutKind, ArrayRef, Option<BoundsCheck>)> {
-    match stmt {
-        Stmt::InitArray { id, elements, .. } => {
-            Some((MutKind::Init(elements.len()), ArrayRef::Global(*id), None))
-        }
-        Stmt::ArrayPush { array, .. } => Some((MutKind::Push, *array, None)),
-        Stmt::ArrayPop { array, bounds, .. } => Some((MutKind::Pop, *array, Some(*bounds))),
-        Stmt::ArrayClear { array, .. } => Some((MutKind::Clear, *array, None)),
-        Stmt::Def(_, _)
-        | Stmt::ArraySet { .. }
-        | Stmt::IfElse { .. }
-        | Stmt::IfStmt { .. }
-        | Stmt::While { .. }
-        | Stmt::Expect { .. }
-        | Stmt::Fail { .. }
-        | Stmt::StoreVar(_, _)
-        | Stmt::Return(_)
-        | Stmt::Break
-        | Stmt::Continue
-        | Stmt::CallVoid { .. }
-        | Stmt::CallMulti { .. }
-        | Stmt::Print { .. }
-        | Stmt::Line { .. }
-        | Stmt::WriteBin { .. }
-        | Stmt::WriteFlush => None,
-    }
-}
-
-struct LockstepCtx<'a> {
-    ctx: &'a str,
-    program: &'a LowerProgram,
-    func_param_groups: &'a [Vec<Vec<ArrayParamId>>],
-    groups: &'a [Vec<ArrayRef>],
-    lookup: &'a BTreeMap<ArrayRef, (usize, usize)>,
-}
-
-fn check_call_handle_groups(
-    lc: &LockstepCtx<'_>,
-    func: crate::FuncId,
-    args: &[LowerArg],
-    handles: &BTreeMap<ValueId, ArrayRef>,
-) -> Result<(), String> {
-    let callee = slice_get(&lc.program.funcs, func);
-    let callee_pgroups = slice_get(lc.func_param_groups, func)
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
-    let mut callee_param_len: BTreeMap<ArrayParamId, usize> = BTreeMap::new();
-    for g in callee_pgroups {
-        if let Some(&first) = g.first() {
-            callee_param_len.insert(first, g.len());
-        }
-    }
-
-    let mut j = 0;
-    while j < args.len() {
-        let expected_callee_len = callee
-            .and_then(|c| c.params.get(j))
-            .and_then(|p| match *p {
-                crate::ParamSlot::Array(pid) => Some(callee_param_len.get(&pid).copied().unwrap_or(1)),
-                crate::ParamSlot::Scalar(_) => None,
-            });
-        if let LowerArg::ArrayHandle(v) = args[j] {
-            if let Some(&arr) = handles.get(&v) {
-                let caller_group = lc.lookup.get(&arr).copied();
-                let caller_len = caller_group.map_or(1, |(gidx, _)| lc.groups[gidx].len());
-                if let Some(k) = expected_callee_len {
-                    if caller_len != k {
-                        return Err(format!(
-                            "{}: SoA lockstep violated: call passes {caller_len}-column handle {arr:?} to {k}-column param",
-                            lc.ctx
-                        ));
-                    }
-                }
-                if let Some((gidx, col)) = caller_group {
-                    let cols = &lc.groups[gidx];
-                    if col != 0 {
-                        return Err(format!(
-                            "{}: SoA lockstep violated: call passes non-leading column handle {arr:?} without column 0",
-                            lc.ctx
-                        ));
-                    }
-                    if j + cols.len() > args.len() {
-                        return Err(format!(
-                            "{}: SoA lockstep violated: call passes truncated column handles starting at {arr:?}",
-                            lc.ctx
-                        ));
-                    }
-                    for (c, &expected_arr) in cols.iter().enumerate() {
-                        let LowerArg::ArrayHandle(av) = args[j + c] else {
-                            return Err(format!(
-                                "{}: SoA lockstep violated: expected ArrayHandle for {expected_arr:?} at arg column {c}",
-                                lc.ctx
-                            ));
-                        };
-                        if handles.get(&av) != Some(&expected_arr) {
-                            return Err(format!(
-                                "{}: SoA lockstep violated: call arg column {c} expected {expected_arr:?}, got {:?}",
-                                lc.ctx,
-                                handles.get(&av)
-                            ));
-                        }
-                    }
-                    j += cols.len();
-                    continue;
-                }
-            }
-        }
-        j += 1;
-    }
-    Ok(())
-}
-
-fn check_lockstep_stmts(
-    lc: &LockstepCtx<'_>,
-    stmts: &[Stmt],
-    handles: &mut BTreeMap<ValueId, ArrayRef>,
-) -> Result<(), String> {
-    let mut i = 0;
-    while i < stmts.len() {
-        if let Some((kind, arr, bounds)) = mut_op_info(&stmts[i]) {
-            if let Some(&(gidx, col)) = lc.lookup.get(&arr) {
-                let cols = &lc.groups[gidx];
-                if col != 0 {
-                    return Err(format!(
-                        "{}: SoA lockstep violated: non-leading column {arr:?} mutated without column 0",
-                        lc.ctx
-                    ));
-                }
-                if kind == MutKind::Pop && bounds != Some(BoundsCheck::Checked) {
-                    return Err(format!(
-                        "{}: SoA lockstep violated: leading column {arr:?} ArrayPop must be Checked",
-                        lc.ctx
-                    ));
-                }
-                if i + cols.len() > stmts.len() {
-                    return Err(format!(
-                        "{}: SoA lockstep violated: truncated column mutation at {arr:?}",
-                        lc.ctx
-                    ));
-                }
-                for (c, &expected_arr) in cols.iter().enumerate() {
-                    let Some((k2, a2, _)) = mut_op_info(&stmts[i + c]) else {
-                        return Err(format!(
-                            "{}: SoA lockstep violated: missing column {c} mutation for {expected_arr:?}",
-                            lc.ctx
-                        ));
-                    };
-                    if k2 != kind || a2 != expected_arr {
-                        return Err(format!(
-                            "{}: SoA lockstep violated: expected {expected_arr:?} at column {c}, got {a2:?}",
-                            lc.ctx
-                        ));
-                    }
-                }
-                i += cols.len();
-                continue;
-            }
-            if kind == MutKind::Pop && bounds == Some(BoundsCheck::Proven) {
-                return Err(format!(
-                    "{}: single-column ArrayPop on {arr:?} cannot be BoundsCheck::Proven",
-                    lc.ctx
-                ));
-            }
-        }
-        match &stmts[i] {
-            Stmt::Def(v, Op::ArrayHandle(arr)) => {
-                handles.insert(*v, *arr);
-            }
-            Stmt::Def(_, Op::Call { func, args })
-            | Stmt::CallVoid { func, args }
-            | Stmt::CallMulti { func, args, .. } => {
-                check_call_handle_groups(lc, *func, args, handles)?;
-            }
-            Stmt::IfElse {
-                then_stmts,
-                else_stmts,
-                ..
-            }
-            | Stmt::IfStmt {
-                then_stmts,
-                else_stmts,
-                ..
-            } => {
-                let mut then_handles = handles.clone();
-                check_lockstep_stmts(lc, then_stmts, &mut then_handles)?;
-                let mut else_handles = handles.clone();
-                check_lockstep_stmts(lc, else_stmts, &mut else_handles)?;
-            }
-            Stmt::While {
-                cond_stmts, body, ..
-            } => {
-                let mut cond_handles = handles.clone();
-                check_lockstep_stmts(lc, cond_stmts, &mut cond_handles)?;
-                let mut body_handles = cond_handles;
-                check_lockstep_stmts(lc, body, &mut body_handles)?;
-            }
-            Stmt::Def(_, _)
-            | Stmt::InitArray { .. }
-            | Stmt::ArraySet { .. }
-            | Stmt::ArrayPush { .. }
-            | Stmt::ArrayPop { .. }
-            | Stmt::ArrayClear { .. }
-            | Stmt::Expect { .. }
-        | Stmt::Fail { .. }
-            | Stmt::StoreVar(_, _)
-            | Stmt::Return(_)
-            | Stmt::Break
-            | Stmt::Continue
-            | Stmt::Print { .. }
-            | Stmt::Line { .. }
-            | Stmt::WriteBin { .. }
-            | Stmt::WriteFlush => {}
-        }
-        i += 1;
-    }
-    Ok(())
-}
-
-/// Verifies that every multi-column SoA `Record[]`/`Enum[]` array group keeps
-/// all length-mutating operations (`InitArray`, `ArrayPush`, `ArrayPop`,
-/// `ArrayClear`) and `ArrayHandle` call arguments in strict adjacent lockstep,
-/// justifying `BoundsCheck::Proven` on trailing SoA columns after column 0 is checked.
-pub(crate) fn verify_soa_lockstep(
-    program: &LowerProgram,
-    global_groups: &[Vec<ArrayGlobalId>],
-    func_param_groups: &[Vec<Vec<ArrayParamId>>],
-) -> Result<(), String> {
-    let build_lookup = |param_groups: &[Vec<ArrayParamId>]| {
-        let mut groups: Vec<Vec<ArrayRef>> = Vec::new();
-        let mut lookup: BTreeMap<ArrayRef, (usize, usize)> = BTreeMap::new();
-        for g in global_groups {
-            if g.len() >= 2 {
-                let gidx = groups.len();
-                let refs: Vec<ArrayRef> = g.iter().map(|&id| ArrayRef::Global(id)).collect();
-                for (c, &r) in refs.iter().enumerate() {
-                    lookup.insert(r, (gidx, c));
-                }
-                groups.push(refs);
-            }
-        }
-        for g in param_groups {
-            if g.len() >= 2 {
-                let gidx = groups.len();
-                let refs: Vec<ArrayRef> = g.iter().map(|&id| ArrayRef::Param(id)).collect();
-                for (c, &r) in refs.iter().enumerate() {
-                    lookup.insert(r, (gidx, c));
-                }
-                groups.push(refs);
-            }
-        }
-        (groups, lookup)
-    };
-
-    for (idx, func) in program.funcs.iter().enumerate() {
-        let pgroups = func_param_groups.get(idx).map(Vec::as_slice).unwrap_or(&[]);
-        let (groups, lookup) = build_lookup(pgroups);
-        let ctx = format!("func#{idx}");
-        let lc = LockstepCtx {
-            ctx: &ctx,
-            program,
-            func_param_groups,
-            groups: &groups,
-            lookup: &lookup,
-        };
-        let mut handles = BTreeMap::new();
-        check_lockstep_stmts(&lc, &func.body, &mut handles)?;
-    }
-    let (groups, lookup) = build_lookup(&[]);
-    let lc = LockstepCtx {
-        ctx: "main",
-        program,
-        func_param_groups,
-        groups: &groups,
-        lookup: &lookup,
-    };
-    let mut handles = BTreeMap::new();
-    check_lockstep_stmts(&lc, &program.stmts, &mut handles)
 }

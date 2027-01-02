@@ -1,12 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use kava_vocab::{Id, ScalarType, DEPTH_LIMIT, MAX_STMT_NESTING};
+use kava_vocab::{Id, PrimaryMap, ScalarType, DEPTH_LIMIT, MAX_STMT_NESTING};
 
 use crate::inline_remap::{contains_return, Remap};
 use crate::ir::visit_stmts;
 use crate::{
-    ArrayRef, FuncId, LocalId, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, ValueId,
-    Var, VarFrame,
+    ArrayRef, FuncId, LocalId, LowerArg, LowerFunc, LowerParam, LowerProgram, Op, SlotLocalId,
+    Stmt, ValueId, Var, VarFrame,
 };
 
 const TINY_CALLEE_STMTS: usize = 16;
@@ -25,6 +25,7 @@ fn is_straight_line_leaf(stmts: &[Stmt]) -> bool {
         | Stmt::Def(_, Op::Call { .. })
         | Stmt::CallVoid { .. }
         | Stmt::CallMulti { .. }
+        | Stmt::CallSlot { .. }
         | Stmt::Print { .. }
         | Stmt::Line { .. }
         | Stmt::WriteBin { .. }
@@ -42,7 +43,16 @@ fn is_straight_line_leaf(stmts: &[Stmt]) -> bool {
         | Stmt::StoreVar(_, _)
         | Stmt::Return(_)
         | Stmt::Break
-        | Stmt::Continue => {}
+        | Stmt::Continue
+        | Stmt::SlotCopy { .. }
+        | Stmt::SlotSetWord { .. }
+        | Stmt::SlotZero { .. }
+        | Stmt::InitSlotArray { .. }
+        | Stmt::SlotArrayGet { .. }
+        | Stmt::SlotArraySet { .. }
+        | Stmt::SlotArrayPush { .. }
+        | Stmt::SlotArrayPop { .. }
+        | Stmt::SlotArrayClear { .. } => {}
     });
     ok
 }
@@ -86,8 +96,18 @@ pub(crate) fn stmt_nesting_depth(stmts: &[Stmt]) -> usize {
             | Stmt::CallMulti { .. }
             | Stmt::Print { .. }
             | Stmt::Line { .. }
-        | Stmt::WriteBin { .. }
-        | Stmt::WriteFlush => 0,
+            | Stmt::WriteBin { .. }
+            | Stmt::WriteFlush
+            | Stmt::SlotCopy { .. }
+            | Stmt::SlotSetWord { .. }
+            | Stmt::SlotZero { .. }
+            | Stmt::InitSlotArray { .. }
+            | Stmt::SlotArrayGet { .. }
+            | Stmt::SlotArraySet { .. }
+            | Stmt::SlotArrayPush { .. }
+            | Stmt::SlotArrayPop { .. }
+            | Stmt::SlotArrayClear { .. }
+            | Stmt::CallSlot { .. } => 0,
         };
         max_d = max_d.max(d);
     }
@@ -163,8 +183,18 @@ pub(crate) fn inlined_branch_return_depth(stmts: &[Stmt]) -> usize {
             | Stmt::CallMulti { .. }
             | Stmt::Print { .. }
             | Stmt::Line { .. }
-        | Stmt::WriteBin { .. }
-        | Stmt::WriteFlush => {}
+            | Stmt::WriteBin { .. }
+            | Stmt::WriteFlush
+            | Stmt::SlotCopy { .. }
+            | Stmt::SlotSetWord { .. }
+            | Stmt::SlotZero { .. }
+            | Stmt::InitSlotArray { .. }
+            | Stmt::SlotArrayGet { .. }
+            | Stmt::SlotArraySet { .. }
+            | Stmt::SlotArrayPush { .. }
+            | Stmt::SlotArrayPop { .. }
+            | Stmt::SlotArrayClear { .. }
+            | Stmt::CallSlot { .. } => {}
         }
     }
     max_d
@@ -174,7 +204,8 @@ fn collect_calls(stmts: &[Stmt], out: &mut BTreeSet<FuncId>) {
     visit_stmts(stmts, &mut |s| match s {
         Stmt::Def(_, Op::Call { func, .. })
         | Stmt::CallVoid { func, .. }
-        | Stmt::CallMulti { func, .. } => {
+        | Stmt::CallMulti { func, .. }
+        | Stmt::CallSlot { func, .. } => {
             out.insert(*func);
         }
         Stmt::Def(_, _)
@@ -195,7 +226,16 @@ fn collect_calls(stmts: &[Stmt], out: &mut BTreeSet<FuncId>) {
         | Stmt::Print { .. }
         | Stmt::Line { .. }
         | Stmt::WriteBin { .. }
-        | Stmt::WriteFlush => {}
+        | Stmt::WriteFlush
+        | Stmt::SlotCopy { .. }
+        | Stmt::SlotSetWord { .. }
+        | Stmt::SlotZero { .. }
+        | Stmt::InitSlotArray { .. }
+        | Stmt::SlotArrayGet { .. }
+        | Stmt::SlotArraySet { .. }
+        | Stmt::SlotArrayPush { .. }
+        | Stmt::SlotArrayPop { .. }
+        | Stmt::SlotArrayClear { .. } => {}
     });
 }
 
@@ -228,8 +268,18 @@ fn always_returns_in_block(stmts: &[Stmt]) -> bool {
             | Stmt::CallMulti { .. }
             | Stmt::Print { .. }
             | Stmt::Line { .. }
-        | Stmt::WriteBin { .. }
-        | Stmt::WriteFlush => {}
+            | Stmt::WriteBin { .. }
+            | Stmt::WriteFlush
+            | Stmt::SlotCopy { .. }
+            | Stmt::SlotSetWord { .. }
+            | Stmt::SlotZero { .. }
+            | Stmt::InitSlotArray { .. }
+            | Stmt::SlotArrayGet { .. }
+            | Stmt::SlotArraySet { .. }
+            | Stmt::SlotArrayPush { .. }
+            | Stmt::SlotArrayPop { .. }
+            | Stmt::SlotArrayClear { .. }
+            | Stmt::CallSlot { .. } => {}
         }
     }
     false
@@ -308,8 +358,18 @@ pub(crate) fn can_inline_branch_returns(stmts: &[Stmt], expected_ret_len: usize)
             | Stmt::CallMulti { .. }
             | Stmt::Print { .. }
             | Stmt::Line { .. }
-        | Stmt::WriteBin { .. }
-        | Stmt::WriteFlush => {}
+            | Stmt::WriteBin { .. }
+            | Stmt::WriteFlush
+            | Stmt::SlotCopy { .. }
+            | Stmt::SlotSetWord { .. }
+            | Stmt::SlotZero { .. }
+            | Stmt::InitSlotArray { .. }
+            | Stmt::SlotArrayGet { .. }
+            | Stmt::SlotArraySet { .. }
+            | Stmt::SlotArrayPush { .. }
+            | Stmt::SlotArrayPop { .. }
+            | Stmt::SlotArrayClear { .. }
+            | Stmt::CallSlot { .. } => {}
         }
     }
     false
@@ -357,6 +417,7 @@ struct CallerCtx<'a> {
     call_counts: &'a [usize],
     caller_id: FuncId,
     local_types: Vec<ScalarType>,
+    slot_local_words: PrimaryMap<SlotLocalId, u32>,
     value_types: Vec<ScalarType>,
     size: usize,
     depth: usize,
@@ -487,6 +548,9 @@ fn try_inline_call(
     out: &mut Vec<Stmt>,
 ) -> bool {
     let callee = &caller.funcs[callee_id.index()];
+    if callee.uses_slots() {
+        return false;
+    }
     let callee_size = stmt_count(&callee.body);
     let call_count = caller.call_counts[callee_id.index()].max(1);
     let within_budget = if callee_size <= TINY_CALLEE_STMTS
@@ -532,15 +596,17 @@ fn try_inline_call(
     let mut arr_map: Vec<Option<ArrayRef>> = vec![None; callee.array_param_count];
     for (param, arg) in callee.params.iter().zip(args.iter()) {
         match (*param, *arg) {
-            (ParamSlot::Scalar(lid), LowerArg::Scalar(v)) => scalar_binds.push((lid, v)),
-            (ParamSlot::Array(aid), LowerArg::ArrayHandle(v)) => {
+            (LowerParam::Scalar(lid), LowerArg::Scalar(v)) => scalar_binds.push((lid, v)),
+            (LowerParam::Array(aid), LowerArg::ArrayHandle(v)) => {
                 let Some(&arr_ref) = array_handles.get(&v) else {
                     return false;
                 };
                 arr_map[aid.index()] = Some(arr_ref);
             }
-            (ParamSlot::Scalar(_), LowerArg::ArrayHandle(_))
-            | (ParamSlot::Array(_), LowerArg::Scalar(_)) => return false,
+            (LowerParam::Scalar(_), _)
+            | (LowerParam::Array(_), _)
+            | (LowerParam::Slot(_), _)
+            | (LowerParam::SlotArray(_), _) => return false,
         }
     }
     let arr_map: Vec<ArrayRef> = match arr_map.into_iter().collect::<Option<Vec<_>>>() {
@@ -549,7 +615,7 @@ fn try_inline_call(
     };
 
     let mut target = InlineTarget {
-        frame: VarFrame::Local(&mut caller.local_types),
+        frame: VarFrame::Local(&mut caller.local_types, &mut caller.slot_local_words),
         value_types: &mut caller.value_types,
         size: &mut caller.size,
         out,
@@ -729,7 +795,8 @@ pub(crate) fn inline_small_funcs(program: &mut LowerProgram) {
         visit_stmts(stmts, &mut |stmt| match stmt {
             Stmt::Def(_, Op::Call { func, .. })
             | Stmt::CallVoid { func, .. }
-            | Stmt::CallMulti { func, .. } => {
+            | Stmt::CallMulti { func, .. }
+            | Stmt::CallSlot { func, .. } => {
                 call_counts[func.index()] += 1;
             }
             Stmt::Def(_, _)
@@ -748,9 +815,18 @@ pub(crate) fn inline_small_funcs(program: &mut LowerProgram) {
             | Stmt::Continue
             | Stmt::Print { .. }
             | Stmt::Line { .. }
-        | Stmt::WriteBin { .. }
-        | Stmt::WriteFlush
-            | Stmt::Fail { .. } => {}
+            | Stmt::WriteBin { .. }
+            | Stmt::WriteFlush
+            | Stmt::Fail { .. }
+            | Stmt::SlotCopy { .. }
+            | Stmt::SlotSetWord { .. }
+            | Stmt::SlotZero { .. }
+            | Stmt::InitSlotArray { .. }
+            | Stmt::SlotArrayGet { .. }
+            | Stmt::SlotArraySet { .. }
+            | Stmt::SlotArrayPush { .. }
+            | Stmt::SlotArrayPop { .. }
+            | Stmt::SlotArrayClear { .. } => {}
         });
     };
     for func in &program.funcs {
@@ -766,6 +842,7 @@ pub(crate) fn inline_small_funcs(program: &mut LowerProgram) {
             call_counts: &call_counts,
             caller_id: func_id,
             local_types: program.funcs[func_id.index()].local_types.clone(),
+            slot_local_words: program.funcs[func_id.index()].slot_local_words.clone(),
             value_types: program.funcs[func_id.index()].value_types.clone(),
             size: stmt_count(&body),
             depth: 0,
@@ -775,11 +852,13 @@ pub(crate) fn inline_small_funcs(program: &mut LowerProgram) {
         let new_body = inline_stmts(body, &mut handles, &mut caller);
         let CallerCtx {
             local_types,
+            slot_local_words,
             value_types,
             ..
         } = caller;
         let func = &mut program.funcs[func_id.index()];
         func.local_types = local_types;
+        func.slot_local_words = slot_local_words;
         func.value_types = value_types;
         func.body = new_body;
     }

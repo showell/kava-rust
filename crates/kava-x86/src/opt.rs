@@ -106,7 +106,21 @@ pub(crate) fn optimize_blocks(blocks: &mut PrimaryMap<BlockId, Block>) {
                 | Instr::CallPrint { .. }
                 | Instr::Line { .. }
                 | Instr::WriteBin { .. }
-                | Instr::WriteFlush => {
+                | Instr::WriteFlush
+                | Instr::SlotGetWord { .. }
+                | Instr::SlotArrayGetWord { .. }
+                | Instr::SlotArrayLen { .. }
+                | Instr::SlotArrayHandle { .. }
+                | Instr::SlotCopy { .. }
+                | Instr::SlotSetWord { .. }
+                | Instr::SlotZero { .. }
+                | Instr::InitSlotArray { .. }
+                | Instr::SlotArrayGet { .. }
+                | Instr::SlotArraySet { .. }
+                | Instr::SlotArrayPush { .. }
+                | Instr::SlotArrayPop { .. }
+                | Instr::SlotArrayClear { .. }
+                | Instr::CallSlot { .. } => {
                     instr.rewrite_uses(
                         |s| *s = resolve_copy(&copies, *s),
                         |r| *r = resolve_rhs(&copies, &imms, *r, true),
@@ -179,8 +193,10 @@ pub(crate) fn optimize_blocks(blocks: &mut PrimaryMap<BlockId, Block>) {
                         new_dsts.push(None);
                     }
                 }
-                for &arg in arg_slots {
-                    live.insert(arg);
+                for arg in arg_slots {
+                    if let crate::ir::CallArg::Value(s) = *arg {
+                        live.insert(s);
+                    }
                 }
                 rev.push(Instr::CallMulti {
                     dsts: new_dsts,
@@ -462,6 +478,9 @@ mod tests {
             param_slots: vec![f_keep, f_tmp, i_slot],
             array_param_slots: BTreeSet::new(),
             f64_slots: [f_keep, f_tmp].into_iter().collect(),
+            slot_local_offsets: PrimaryMap::new(),
+            slot_frame_bytes: 0,
+            has_ret_slot: false,
             layout: FrameLayout::for_func(3, 0, 0, 0),
             blocks,
         };
@@ -504,6 +523,9 @@ mod tests {
             param_slots: vec![a, b],
             array_param_slots: BTreeSet::new(),
             f64_slots: [a, b, out].into_iter().collect(),
+            slot_local_offsets: PrimaryMap::new(),
+            slot_frame_bytes: 0,
+            has_ret_slot: false,
             layout: FrameLayout::for_func(3, 0, 0, 0),
             blocks,
         };
@@ -537,6 +559,9 @@ mod tests {
             param_slots: vec![],
             array_param_slots: BTreeSet::new(),
             f64_slots,
+            slot_local_offsets: PrimaryMap::new(),
+            slot_frame_bytes: 0,
+            has_ret_slot: false,
             layout: FrameLayout::for_func(0, 0, 70, 70),
             blocks,
         };
@@ -585,6 +610,9 @@ mod tests {
             param_slots: vec![],
             array_param_slots: BTreeSet::new(),
             f64_slots,
+            slot_local_offsets: PrimaryMap::new(),
+            slot_frame_bytes: 0,
+            has_ret_slot: false,
             layout: FrameLayout::for_func(0, 0, 16, 16),
             blocks,
         };
@@ -628,6 +656,9 @@ mod tests {
             param_slots: vec![],
             array_param_slots: BTreeSet::new(),
             f64_slots,
+            slot_local_offsets: PrimaryMap::new(),
+            slot_frame_bytes: 0,
+            has_ret_slot: false,
             layout: FrameLayout::for_func(0, 0, 16, 16),
             blocks,
         };

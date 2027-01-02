@@ -1,11 +1,13 @@
 use std::collections::BTreeMap;
 
-use kava_lower::ValueFmt;
+use kava_lower::{SlotGlobalId, ValueFmt};
 use kava_vocab::{Id, IntegerType, PrimaryMap, ScalarType, FAILURE_STATUS};
 
 use crate::arith::{emit_branch_if_false, emit_load_rax, emit_load_rcx, CmpSpec};
 use crate::arrays;
+use crate::elf::SLOT_SP_VADDR;
 use crate::emit_instr::emit_instrs;
+use crate::emit_slots::SlotFuncMeta;
 use crate::encode::{Cc, CodeBuf};
 use crate::ir::{Block, BlockId, Rhs, Term};
 use crate::regs::{FrameLayout, FrameSlot, Gpr, RegAlloc};
@@ -106,6 +108,8 @@ pub(crate) struct EmitCtx<'a> {
     pub(crate) enum_tables: &'a [Vec<String>],
     pub(crate) string_labels: &'a [usize],
     pub(crate) global_count: usize,
+    pub(crate) array_count: usize,
+    pub(crate) slot_global_vaddrs: &'a PrimaryMap<SlotGlobalId, u64>,
     pub(crate) func_labels: &'a [usize],
     pub(crate) flush_stdout: usize,
     pub(crate) write_bytes: usize,
@@ -119,6 +123,8 @@ pub(crate) struct EmitCtx<'a> {
     pub(crate) f64_to_str: usize,
     pub(crate) alloc_label: usize,
     pub(crate) push_label: usize,
+    pub(crate) slot_copy_label: usize,
+    pub(crate) slot_array_push_label: usize,
     pub(crate) trap_labels: &'a [usize],
     pub(crate) data_blobs: DataBlobs,
 }
@@ -191,14 +197,24 @@ pub(crate) fn emit_write_literal(
     buf.call(write_bytes);
 }
 
+pub(crate) struct EmitBlocksSpec<'a> {
+    pub(crate) blocks: &'a PrimaryMap<BlockId, Block>,
+    pub(crate) layout: FrameLayout,
+    pub(crate) n_params: usize,
+    pub(crate) slot_meta: SlotFuncMeta<'a>,
+    pub(crate) alloc: &'a RegAlloc,
+}
+
 pub(crate) fn emit_blocks(
     buf: &mut CodeBuf,
-    blocks: &PrimaryMap<BlockId, Block>,
-    layout: FrameLayout,
-    n_params: usize,
-    alloc: &RegAlloc,
+    spec: EmitBlocksSpec<'_>,
     ctx: &mut EmitCtx<'_>,
 ) {
+    let blocks = spec.blocks;
+    let layout = spec.layout;
+    let n_params = spec.n_params;
+    let slot_meta = spec.slot_meta;
+    let alloc = spec.alloc;
     let arr_base_slot = layout.arr_base_slot();
     let labels: Vec<usize> = (0..blocks.len()).map(|_| buf.new_label()).collect();
     let count = blocks.len();
@@ -221,7 +237,7 @@ pub(crate) fn emit_blocks(
             }
         }
         buf.bind_label(labels[id.index()]);
-        let st = emit_instrs(buf, &block.instrs, layout, alloc, ctx);
+        let st = emit_instrs(buf, &block.instrs, layout, slot_meta, alloc, ctx);
         match &block.term {
             Term::Jump(target) => {
                 if next != Some(*target) {
@@ -304,6 +320,11 @@ pub(crate) fn emit_blocks(
                 }
             }
             Term::Return(slot) => {
+                if slot_meta.slot_frame_bytes > 0 {
+                    buf.mov_ri64(Gpr::Rcx, SLOT_SP_VADDR);
+                    buf.mov_ri64(Gpr::Rdx, slot_meta.slot_frame_bytes);
+                    buf.emit_bytes(&[0x48, 0x01, 0x11]); // add qword [rcx], rdx
+                }
                 if let Some(s) = slot {
                     if st.rax_if_holds(*s).is_none() {
                         emit_load_rax(buf, *s, alloc);
@@ -318,6 +339,11 @@ pub(crate) fn emit_blocks(
                 buf.emit_bytes(&[0xc3]); // ret
             }
             Term::ReturnMulti(slots) => {
+                if slot_meta.slot_frame_bytes > 0 {
+                    buf.mov_ri64(Gpr::Rcx, SLOT_SP_VADDR);
+                    buf.mov_ri64(Gpr::Rdx, slot_meta.slot_frame_bytes);
+                    buf.emit_bytes(&[0x48, 0x01, 0x11]); // add qword [rcx], rdx
+                }
                 let ret_ptr_off =
                     i32::try_from(16 + n_params * 8).expect("ret_ptr offset fits i32");
                 buf.mov_r_mbase(Gpr::Rbx, Gpr::Rbp, ret_ptr_off);

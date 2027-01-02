@@ -1,0 +1,33 @@
+// Proves all 4 backends charge exact `elem_byte_size` (256 bytes, NOT
+// `elem_words * 8 = 2048` bytes) against `HEAP_BUDGET` (64 MiB = 67,108,864 B):
+// 262,144 elements fit exactly, and the 262,145th triggers Trap::OutOfMemory.
+
+record B16 {
+  a0: u8, a1: u8, a2: u8, a3: u8, a4: u8, a5: u8, a6: u8, a7: u8,
+  a8: u8, a9: u8, a10: u8, a11: u8, a12: u8, a13: u8, a14: u8, a15: u8,
+}
+
+record B64 {
+  q0: B16, q1: B16, q2: B16, q3: B16,
+}
+
+record B256 {
+  c0: B64, c1: B64, c2: B64, c3: B64,
+}
+
+const Z16: B16 = B16 {
+  a0: 1, a1: 2, a2: 3, a3: 4, a4: 5, a5: 6, a6: 7, a7: 8,
+  a8: 9, a9: 10, a10: 11, a11: 12, a12: 13, a13: 14, a14: 15, a15: 16,
+};
+const Z64: B64 = B64 { q0: Z16, q1: Z16, q2: Z16, q3: Z16 };
+const Z256: B256 = B256 { c0: Z64, c1: Z64, c2: Z64, c3: Z64 };
+
+const EXACT_LIMIT: i64 = 262144;
+const arr: B256[] = [];
+for (const i of range(0, EXACT_LIMIT)) {
+  if (i >= 0) {
+    arr.push(Z256);
+  }
+}
+print_line(arr.length);
+arr.push(Z256);

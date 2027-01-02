@@ -1,22 +1,26 @@
 use std::collections::BTreeMap;
 
-use kava_lower::{ArrayRef, LowerFunc, LowerProgram, ParamSlot, Stmt};
-use kava_vocab::{Id, Relation, ScalarType, Trap, DEPTH_LIMIT, LINE_PREFIX};
+use kava_lower::{
+    ArrayRef, LowerFunc, LowerParam, LowerProgram, SlotArrayParamId, SlotGlobalId, SlotLocalId,
+    SlotParamId, Stmt,
+};
+use kava_vocab::{Id, PrimaryMap, Relation, ScalarType, Trap, DEPTH_LIMIT, LINE_PREFIX, SLOT_STACK_BYTES};
 
 use crate::f64_print::{build_f64_to_str, build_format_f64, build_print_f64};
 use crate::leb::{
     call, encode_func_body, f64_const, global_get, global_set, i32_const, i64_const, leb_u32,
-    write_name, write_section, SEC_CODE, SEC_DATA, SEC_EXPORT, SEC_FUNCTION, SEC_GLOBAL,
-    SEC_IMPORT, SEC_MEMORY, SEC_TYPE, VAL_F64, VAL_I32, VAL_I64, VOID, WASM_MAGIC,
+    local_get, local_set, write_name, write_section, SEC_CODE, SEC_DATA, SEC_EXPORT, SEC_FUNCTION,
+    SEC_GLOBAL, SEC_IMPORT, SEC_MEMORY, SEC_TYPE, VAL_F64, VAL_I32, VAL_I64, VOID, WASM_MAGIC,
 };
 use crate::locals::allocate_value_slots;
 use crate::routines::{
     build_alloc_bytes, build_array_clear, build_array_pop, build_array_push, build_flush_stdout,
     build_print_fn, build_print_str, build_trap_fn, build_write_bin_int, build_write_bytes,
     emit_trap_call, fn_trap, trap_msg_addr, ARRAY_HEADERS_BASE, ARRAY_HEADER_BYTES,
-    F64_STATIC_LITERALS, FN_FLUSH_STDOUT, FN_TRAP_BASE, FN_USER_BASE, GLOBAL_DEPTH,
+    F64_STATIC_LITERALS, FN_FLUSH_STDOUT, FN_TRAP_BASE, FN_USER_BASE, GLOBAL_DEPTH, GLOBAL_SP,
     GLOBAL_USER_BASE,
 };
+use crate::slot_routines::{build_slot_array_addr, build_slot_array_push};
 use crate::loops::alloc_hoist_slots;
 use crate::stmt::{emit_stmts, DataPool, EmitCtx};
 use crate::string_routines::{
@@ -62,13 +66,19 @@ fn func_return_wasm_types(func: &LowerFunc) -> Vec<u8> {
 }
 
 fn func_param_wasm_types(func: &LowerFunc) -> Vec<u8> {
-    func.params
+    let mut tys: Vec<u8> = func
+        .params
         .iter()
         .map(|p| match p {
-            ParamSlot::Scalar(id) => wasm_val_type(func.local_types[id.index()]),
-            ParamSlot::Array(_) => VAL_I64,
+            LowerParam::Scalar(id) => wasm_val_type(func.local_types[id.index()]),
+            LowerParam::Array(_) | LowerParam::SlotArray(_) => VAL_I64,
+            LowerParam::Slot(_) => VAL_I32,
         })
-        .collect()
+        .collect();
+    if func.ret_slot_words.is_some() {
+        tys.push(VAL_I32);
+    }
+    tys
 }
 
 #[derive(Copy, Clone)]
@@ -79,44 +89,91 @@ struct SharedStrings {
     space: (u32, u32),
 }
 
+struct SlotMemLayout<'a> {
+    slot_global_addrs: &'a PrimaryMap<SlotGlobalId, u32>,
+    slot_array_headers_base: u32,
+    shadow_base: u32,
+}
+
 struct LocalLayout {
     val_locals: Vec<u32>,
     local_var_locals: Vec<u32>,
     array_param_locals: Vec<u32>,
+    slot_param_locals: PrimaryMap<SlotParamId, u32>,
+    slot_array_param_locals: PrimaryMap<SlotArrayParamId, u32>,
+    slot_local_offsets: PrimaryMap<SlotLocalId, u32>,
+    slot_fp_local: Option<u32>,
+    sret_local: Option<u32>,
+    slot_frame_bytes: u32,
     init_ptr_tmp: u32,
     hoist_slots: BTreeMap<ArrayRef, (u32, Option<u32>)>,
     groups: Vec<(u32, u8)>,
 }
 
+struct ModuleEmitEnv<'a> {
+    slot_mem: SlotMemLayout<'a>,
+    enum_tables: &'a [Vec<String>],
+    string_addrs: &'a [u32],
+    strings: SharedStrings,
+}
+
+struct FuncLayoutSpec<'a> {
+    params: &'a [LowerParam],
+    local_types: &'a [ScalarType],
+    array_param_count: usize,
+    slot_local_words: &'a PrimaryMap<SlotLocalId, u32>,
+    slot_param_count: usize,
+    slot_array_param_count: usize,
+    has_ret_slot: bool,
+    value_types: &'a [ScalarType],
+    stmts: &'a [Stmt],
+}
+
 impl LocalLayout {
-    fn allocate(
-        params: &[ParamSlot],
-        local_types: &[ScalarType],
-        array_param_count: usize,
-        value_types: &[ScalarType],
-        stmts: &[Stmt],
-    ) -> Self {
-        let mut local_var_locals = vec![0u32; local_types.len()];
-        let mut array_param_locals = vec![0u32; array_param_count];
-        let mut is_param_local = vec![false; local_types.len()];
-        for (pos, p) in params.iter().enumerate() {
+    fn allocate(spec: &FuncLayoutSpec<'_>) -> Self {
+        let mut local_var_locals = vec![0u32; spec.local_types.len()];
+        let mut array_param_locals = vec![0u32; spec.array_param_count];
+        let mut slot_param_locals: PrimaryMap<SlotParamId, u32> = PrimaryMap::new();
+        for _ in 0..spec.slot_param_count {
+            slot_param_locals.push(0);
+        }
+        let mut slot_array_param_locals: PrimaryMap<SlotArrayParamId, u32> = PrimaryMap::new();
+        for _ in 0..spec.slot_array_param_count {
+            slot_array_param_locals.push(0);
+        }
+        let mut is_param_local = vec![false; spec.local_types.len()];
+        for (pos, p) in spec.params.iter().enumerate() {
             let widx = u32::try_from(pos).expect("param fits u32");
-            match p {
-                ParamSlot::Scalar(id) => {
+            match *p {
+                LowerParam::Scalar(id) => {
                     local_var_locals[id.index()] = widx;
                     is_param_local[id.index()] = true;
                 }
-                ParamSlot::Array(id) => array_param_locals[id.index()] = widx,
+                LowerParam::Array(id) => array_param_locals[id.index()] = widx,
+                LowerParam::Slot(id) => *slot_param_locals.get_mut(id) = widx,
+                LowerParam::SlotArray(id) => *slot_array_param_locals.get_mut(id) = widx,
             }
         }
+        let sret_local = spec
+            .has_ret_slot
+            .then(|| u32::try_from(spec.params.len()).expect("sret fits u32"));
+        let param_total = spec.params.len() + usize::from(spec.has_ret_slot);
 
-        let mut next_local = u32::try_from(params.len()).expect("params fit u32");
-        let val_slots = allocate_value_slots(value_types, stmts);
-        let mut val_locals = vec![u32::MAX; value_types.len()];
+        let mut slot_local_offsets: PrimaryMap<SlotLocalId, u32> = PrimaryMap::new();
+        let mut slot_frame_bytes = 0u32;
+        for (_, &words) in spec.slot_local_words.iter() {
+            slot_local_offsets.push(slot_frame_bytes);
+            slot_frame_bytes = u32::try_from(u64::from(slot_frame_bytes) + u64::from(words) * 8)
+                .expect("slot frame bytes fit u32");
+        }
+
+        let mut next_local = u32::try_from(param_total).expect("params fit u32");
+        let val_slots = allocate_value_slots(spec.value_types, spec.stmts);
+        let mut val_locals = vec![u32::MAX; spec.value_types.len()];
 
         // Group extra locals by Wasm type: VAL_I64, then VAL_F64, then VAL_I32.
         let i64_start = next_local;
-        for (i, &ty) in local_types.iter().enumerate() {
+        for (i, &ty) in spec.local_types.iter().enumerate() {
             if !is_param_local[i] && !ty.is_f64() {
                 local_var_locals[i] = next_local;
                 next_local += 1;
@@ -127,7 +184,7 @@ impl LocalLayout {
         let n_i64 = next_local - i64_start;
 
         let f64_start = next_local;
-        for (i, &ty) in local_types.iter().enumerate() {
+        for (i, &ty) in spec.local_types.iter().enumerate() {
             if !is_param_local[i] && ty.is_f64() {
                 local_var_locals[i] = next_local;
                 next_local += 1;
@@ -137,7 +194,7 @@ impl LocalLayout {
         next_local += val_slots.f64_count;
         let n_f64 = next_local - f64_start;
 
-        for (i, (&ty, &slot)) in value_types.iter().zip(&val_slots.slot_of).enumerate() {
+        for (i, (&ty, &slot)) in spec.value_types.iter().zip(&val_slots.slot_of).enumerate() {
             if slot != u32::MAX {
                 val_locals[i] = if ty.is_f64() {
                     f64_val_base + slot
@@ -148,8 +205,16 @@ impl LocalLayout {
         }
 
         let init_ptr_tmp = next_local;
-        let (hoist_slots, hoist_i32) = alloc_hoist_slots(stmts, init_ptr_tmp + 1);
-        let n_i32 = 1 + hoist_i32;
+        let mut i32_cursor = init_ptr_tmp + 1;
+        let slot_fp_local = if slot_frame_bytes > 0 {
+            let loc = i32_cursor;
+            i32_cursor += 1;
+            Some(loc)
+        } else {
+            None
+        };
+        let (hoist_slots, hoist_i32) = alloc_hoist_slots(spec.stmts, i32_cursor);
+        let n_i32 = (i32_cursor - init_ptr_tmp) + hoist_i32;
 
         let mut groups = Vec::new();
         if n_i64 > 0 {
@@ -166,6 +231,12 @@ impl LocalLayout {
             val_locals,
             local_var_locals,
             array_param_locals,
+            slot_param_locals,
+            slot_array_param_locals,
+            slot_local_offsets,
+            slot_fp_local,
+            sret_local,
+            slot_frame_bytes,
             init_ptr_tmp,
             hoist_slots,
             groups,
@@ -175,10 +246,8 @@ impl LocalLayout {
     fn into_ctx<'a>(
         self,
         val_types: &'a [ScalarType],
+        env: &ModuleEmitEnv<'a>,
         data: &'a mut DataPool,
-        enum_tables: &'a [Vec<String>],
-        string_addrs: &'a [u32],
-        strings: SharedStrings,
         flush_on_return: bool,
     ) -> (EmitCtx<'a>, Vec<(u32, u8)>) {
         let ctx = EmitCtx {
@@ -187,16 +256,24 @@ impl LocalLayout {
             init_ptr_tmp: self.init_ptr_tmp,
             array_param_locals: self.array_param_locals,
             local_var_locals: self.local_var_locals,
+            slot_global_addrs: env.slot_mem.slot_global_addrs,
+            slot_array_headers_base: env.slot_mem.slot_array_headers_base,
+            slot_local_offsets: self.slot_local_offsets,
+            slot_param_locals: self.slot_param_locals,
+            slot_array_param_locals: self.slot_array_param_locals,
+            slot_fp_local: self.slot_fp_local.unwrap_or(0),
+            sret_local: self.sret_local.unwrap_or(0),
+            slot_frame_bytes: self.slot_frame_bytes,
             hoist_slots: self.hoist_slots,
             active_hoists: BTreeMap::new(),
             index_vars: BTreeMap::new(),
             data,
-            enum_tables,
-            string_addrs,
-            expect_mids: strings.expect_mids,
-            newline: strings.newline,
-            line_prefix: strings.line_prefix,
-            space: strings.space,
+            enum_tables: env.enum_tables,
+            string_addrs: env.string_addrs,
+            expect_mids: env.strings.expect_mids,
+            newline: env.strings.newline,
+            line_prefix: env.strings.line_prefix,
+            space: env.strings.space,
             flush_on_return,
         };
         (ctx, self.groups)
@@ -209,28 +286,25 @@ fn count_declared_locals(groups: &[(u32, u8)]) -> usize {
 
 fn build_user_func(
     func: &LowerFunc,
+    env: &ModuleEmitEnv<'_>,
     data: &mut DataPool,
-    enum_tables: &[Vec<String>],
-    string_addrs: &[u32],
-    strings: SharedStrings,
     is_exported: bool,
 ) -> (Vec<u8>, usize) {
-    let layout = LocalLayout::allocate(
-        &func.params,
-        &func.local_types,
-        func.array_param_count,
-        &func.value_types,
-        &func.body,
-    );
+    let layout = LocalLayout::allocate(&FuncLayoutSpec {
+        params: &func.params,
+        local_types: &func.local_types,
+        array_param_count: func.array_param_count,
+        slot_local_words: &func.slot_local_words,
+        slot_param_count: func.slot_param_words.len(),
+        slot_array_param_count: func.slot_array_param_layouts.len(),
+        has_ret_slot: func.ret_slot_words.is_some(),
+        value_types: &func.value_types,
+        stmts: &func.body,
+    });
     let declared_locals = count_declared_locals(&layout.groups);
-    let (mut ctx, groups) = layout.into_ctx(
-        &func.value_types,
-        data,
-        enum_tables,
-        string_addrs,
-        strings,
-        is_exported,
-    );
+    let frame_bytes = layout.slot_frame_bytes;
+    let slot_fp_local = layout.slot_fp_local;
+    let (mut ctx, groups) = layout.into_ctx(&func.value_types, env, data, is_exported);
 
     let mut code = Vec::new();
     global_get(&mut code, GLOBAL_DEPTH);
@@ -245,15 +319,46 @@ fn build_user_func(
     emit_trap_call(&mut code, Trap::CallTooDeep);
     code.push(0x0b);
 
+    if let Some(fp) = slot_fp_local {
+        // Guard shadow stack overflow: `(GLOBAL_SP - shadow_base) < frame_bytes` -> CallTooDeep.
+        global_get(&mut code, GLOBAL_SP);
+        i32_const(&mut code, env.slot_mem.shadow_base);
+        code.push(0x6b); // i32.sub
+        i32_const(&mut code, frame_bytes);
+        code.push(0x49); // i32.lt_u
+        code.push(0x04);
+        code.push(VOID);
+        emit_trap_call(&mut code, Trap::CallTooDeep);
+        code.push(0x0b);
+
+        global_get(&mut code, GLOBAL_SP);
+        i32_const(&mut code, frame_bytes);
+        code.push(0x6b); // i32.sub
+        local_set(&mut code, fp);
+        local_get(&mut code, fp);
+        global_set(&mut code, GLOBAL_SP);
+        // Zero-initialize local slot frame.
+        local_get(&mut code, fp);
+        i32_const(&mut code, 0);
+        i32_const(&mut code, frame_bytes);
+        code.extend_from_slice(&[0xfc, 0x0b, 0x00]); // memory.fill
+    }
+
     emit_stmts(&mut code, &func.body, &mut ctx);
 
-    if !func.ret_tys.is_empty() {
+    if !func.ret_tys.is_empty() || func.ret_slot_words.is_some() {
         code.push(0x00);
     } else {
         global_get(&mut code, GLOBAL_DEPTH);
         i32_const(&mut code, 1);
         code.push(0x6b);
         global_set(&mut code, GLOBAL_DEPTH);
+        if frame_bytes > 0 {
+            global_get(&mut code, GLOBAL_SP);
+            i32_const(&mut code, frame_bytes);
+            code.push(0x6a); // i32.add
+            global_set(&mut code, GLOBAL_SP);
+        }
         if is_exported {
             call(&mut code, FN_FLUSH_STDOUT);
         }
@@ -264,20 +369,23 @@ fn build_user_func(
 
 fn build_start(
     program: &LowerProgram,
+    env: &ModuleEmitEnv<'_>,
     data: &mut DataPool,
-    string_addrs: &[u32],
-    strings: SharedStrings,
 ) -> (Vec<u8>, usize) {
-    let layout = LocalLayout::allocate(&[], &[], 0, &program.main_value_types, &program.stmts);
+    let empty_slots: PrimaryMap<SlotLocalId, u32> = PrimaryMap::new();
+    let layout = LocalLayout::allocate(&FuncLayoutSpec {
+        params: &[],
+        local_types: &[],
+        array_param_count: 0,
+        slot_local_words: &empty_slots,
+        slot_param_count: 0,
+        slot_array_param_count: 0,
+        has_ret_slot: false,
+        value_types: &program.main_value_types,
+        stmts: &program.stmts,
+    });
     let declared_locals = count_declared_locals(&layout.groups);
-    let (mut ctx, groups) = layout.into_ctx(
-        &program.main_value_types,
-        data,
-        &program.enum_tables,
-        string_addrs,
-        strings,
-        false,
-    );
+    let (mut ctx, groups) = layout.into_ctx(&program.main_value_types, env, data, false);
     let mut code = Vec::new();
     emit_stmts(&mut code, &program.stmts, &mut ctx);
     call(&mut code, FN_FLUSH_STDOUT);
@@ -294,9 +402,34 @@ fn push_data_segment(data: &mut Vec<u8>, addr: u32, bytes: &[u8]) {
 
 pub(crate) fn emit_with_stats(program: &LowerProgram) -> (Vec<u8>, WasmStats) {
     let mut out = Vec::from(WASM_MAGIC);
-    let data_base = ARRAY_HEADERS_BASE
+    let slot_array_headers_base = ARRAY_HEADERS_BASE
         + u32::try_from(program.array_count).expect("arrays fit u32") * ARRAY_HEADER_BYTES;
-    let mut data_pool = DataPool::new(data_base);
+    let slot_globals_start = (slot_array_headers_base
+        + u32::try_from(program.slot_array_layouts.len()).expect("slot arrays fit u32")
+            * ARRAY_HEADER_BYTES
+        + 7)
+        & !7;
+    let mut slot_global_addrs: PrimaryMap<SlotGlobalId, u32> = PrimaryMap::new();
+    let mut cur_addr = slot_globals_start;
+    for (_, &words) in program.slot_global_words.iter() {
+        slot_global_addrs.push(cur_addr);
+        cur_addr = u32::try_from(u64::from(cur_addr) + u64::from(words) * 8)
+            .expect("slot globals fit u32");
+    }
+    let shadow_base = cur_addr;
+    let shadow_size: u32 = if program.uses_slot_stack() {
+        u32::try_from(SLOT_STACK_BYTES).expect("SLOT_STACK_BYTES fits u32")
+    } else {
+        0
+    };
+    let shadow_top =
+        u32::try_from(u64::from(shadow_base) + u64::from(shadow_size)).expect("shadow stack fits u32");
+    let slot_mem = SlotMemLayout {
+        slot_global_addrs: &slot_global_addrs,
+        slot_array_headers_base,
+        shadow_base,
+    };
+    let mut data_pool = DataPool::new(shadow_top);
     let strings = SharedStrings {
         expect_mids: Relation::ALL.map(|rel| data_pool.push(rel.expect_middle().as_bytes())),
         newline: data_pool.push(b"\n"),
@@ -308,23 +441,31 @@ pub(crate) fn emit_with_stats(program: &LowerProgram) -> (Vec<u8>, WasmStats) {
         .iter()
         .map(|s| data_pool.push_length_prefixed(s))
         .collect();
+    let emit_env = ModuleEmitEnv {
+        slot_mem,
+        enum_tables: &program.enum_tables,
+        string_addrs: &string_addrs,
+        strings,
+    };
 
     // Fixed types:
-    //   0: fd_write     (i32,i32,i32,i32)->i32
-    //   1: proc_exit    (i32)->()
-    //   2: ()->()       [traps, _start]
-    //   3: write_bytes  (i32,i32,i32)->()
-    //   4: print        (i64,i32,i32)->()
-    //   5: alloc_bytes  (i32)->i32
-    //   6: array_push   (i32,i32,i64)->()
-    //   7: str_eq       (i64,i64)->i32
-    //   8: format_f64   (i64)->()
-    //   9: alloc_string (i32,i32)->i64
-    //  10: str_concat   (i64,i64)->i64
-    //  11: int_to_str   (i64,i32)->i64
-    //  12: f64_to_str   (i64)->i64
-    //  13: array_clear  (i32,i32)->()
-    const FIRST_USER_TYPE: u32 = 14;
+    //   0: fd_write        (i32,i32,i32,i32)->i32
+    //   1: proc_exit       (i32)->()
+    //   2: ()->()          [traps, _start]
+    //   3: write_bytes     (i32,i32,i32)->()
+    //   4: print           (i64,i32,i32)->()
+    //   5: alloc_bytes     (i32)->i32
+    //   6: array_push      (i32,i32,i64)->()
+    //   7: str_eq          (i64,i64)->i32
+    //   8: format_f64      (i64)->()
+    //   9: alloc_string    (i32,i32)->i64
+    //  10: str_concat      (i64,i64)->i64
+    //  11: int_to_str      (i64,i32)->i64
+    //  12: f64_to_str      (i64)->i64
+    //  13: array_clear     (i32,i32)->()
+    //  14: slot_array_push (i32,i32,i32,i32)->()
+    //  15: slot_array_addr (i32,i32,i64,i32)->i32
+    const FIRST_USER_TYPE: u32 = 16;
     let mut sigs: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
     let mut user_type_indices: Vec<u32> = Vec::with_capacity(program.funcs.len());
     for func in &program.funcs {
@@ -358,6 +499,8 @@ pub(crate) fn emit_with_stats(program: &LowerProgram) -> (Vec<u8>, WasmStats) {
     types.extend_from_slice(&[0x60, 2, VAL_I64, VAL_I32, 1, VAL_I64]);
     types.extend_from_slice(&[0x60, 1, VAL_I64, 1, VAL_I64]);
     types.extend_from_slice(&[0x60, 2, VAL_I32, VAL_I32, 0]);
+    types.extend_from_slice(&[0x60, 4, VAL_I32, VAL_I32, VAL_I32, VAL_I32, 0]);
+    types.extend_from_slice(&[0x60, 4, VAL_I32, VAL_I32, VAL_I64, VAL_I32, 1, VAL_I32]);
     for (param_tys, ret_tys) in &sigs {
         types.push(0x60);
         leb_u32(
@@ -383,7 +526,7 @@ pub(crate) fn emit_with_stats(program: &LowerProgram) -> (Vec<u8>, WasmStats) {
     imports.extend_from_slice(&[0x00, 1]);
     write_section(&mut out, SEC_IMPORT, &imports);
 
-    let defined_count = Trap::ALL.len() + 18 + program.funcs.len() + 1;
+    let defined_count = Trap::ALL.len() + 20 + program.funcs.len() + 1;
     let mut funcs = Vec::new();
     leb_u32(
         &mut funcs,
@@ -410,6 +553,8 @@ pub(crate) fn emit_with_stats(program: &LowerProgram) -> (Vec<u8>, WasmStats) {
     funcs.push(2); // flush_stdout
     funcs.push(8); // write_u8
     funcs.push(8); // write_u32
+    funcs.push(14); // slot_array_push
+    funcs.push(15); // slot_array_addr
     for &tidx in &user_type_indices {
         leb_u32(&mut funcs, tidx);
     }
@@ -444,23 +589,18 @@ pub(crate) fn emit_with_stats(program: &LowerProgram) -> (Vec<u8>, WasmStats) {
     code.extend_from_slice(&build_flush_stdout());
     code.extend_from_slice(&build_write_bin_int(1));
     code.extend_from_slice(&build_write_bin_int(4));
+    code.extend_from_slice(&build_slot_array_push());
+    code.extend_from_slice(&build_slot_array_addr());
     let runtime_code_bytes = code.len();
     let mut func_stats = Vec::with_capacity(program.funcs.len());
     for (idx, func) in program.funcs.iter().enumerate() {
         let cur_id = kava_lower::FuncId::from_index(idx);
         let is_exported = program.exports.iter().any(|(_, fid)| *fid == cur_id);
-        let (body, declared_locals) = build_user_func(
-            func,
-            &mut data_pool,
-            &program.enum_tables,
-            &string_addrs,
-            strings,
-            is_exported,
-        );
+        let (body, declared_locals) = build_user_func(func, &emit_env, &mut data_pool, is_exported);
         func_stats.push(FuncWasmStats {
             index: idx,
             body_bytes: body.len(),
-            params: func.params.len(),
+            params: func.params.len() + usize::from(func.ret_slot_words.is_some()),
             returns: func.ret_tys.len(),
             local_vars: func.local_types.len(),
             ssa_values: func.value_types.len(),
@@ -468,7 +608,7 @@ pub(crate) fn emit_with_stats(program: &LowerProgram) -> (Vec<u8>, WasmStats) {
         });
         code.extend_from_slice(&body);
     }
-    let (start_body, start_wasm_locals) = build_start(program, &mut data_pool, &string_addrs, strings);
+    let (start_body, start_wasm_locals) = build_start(program, &emit_env, &mut data_pool);
     let start_bytes = start_body.len();
     code.extend_from_slice(&start_body);
 
@@ -504,6 +644,11 @@ pub(crate) fn emit_with_stats(program: &LowerProgram) -> (Vec<u8>, WasmStats) {
     globals.push(VAL_I32);
     globals.push(0x01);
     i32_const(&mut globals, 0);
+    globals.push(0x0b);
+    // Global 4: slot shadow stack pointer (i32)
+    globals.push(VAL_I32);
+    globals.push(0x01);
+    i32_const(&mut globals, shadow_top);
     globals.push(0x0b);
     for &ty in &program.global_types {
         if ty.is_f64() {

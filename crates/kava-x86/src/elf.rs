@@ -1,4 +1,4 @@
-use kava_lower::{ArrayGlobalId, GlobalId};
+use kava_lower::{ArrayGlobalId, GlobalId, SlotArrayGlobalId};
 use kava_vocab::{Id, LIMBS_OF_ANY_F64};
 
 const BASE_VADDR: u64 = 0x40_0000;
@@ -14,14 +14,16 @@ pub(crate) const HEADERS_SIZE: usize = (EHDR_SIZE + PHDR_SIZE * 2) as usize; // 
 //   +1024..+1824:  f64 printer digits buffer (4 * LIMBS_OF_ANY_F64 bytes, 1 B/digit)
 //   +3072..+3104:  f64 printer kept[0..17]
 //   +3104..+3168:  f64 printer formatted output buffer
+//   +4072..+4080:  slot shadow stack pointer (u64)
 //   +4080..+4088:  buffered stdout write cursor (u64)
 //   +4088..+4096:  logical heap_used byte counter (u64)
 //   +4096..+12288: buffered stdout staging buffer (8 KiB)
-//   +12288..:      scalar globals (8 B each), array headers (24 B each), then heap
+//   +12288..:      scalar globals, array headers, slot array headers, slot globals, shadow stack, heap
 pub(crate) const F64_LIMBS_OFFSET: u64 = 8;
 pub(crate) const F64_DIGITS_OFFSET: u64 = 1024;
 pub(crate) const F64_KEPT_OFFSET: u64 = 3072;
 pub(crate) const F64_OUT_OFFSET: u64 = 3104;
+pub(crate) const SLOT_SP_OFFSET: u64 = 4072;
 pub(crate) const STDOUT_POS_OFFSET: u64 = 4080;
 pub(crate) const HEAP_USED_OFFSET: u64 = 4088;
 pub(crate) const STDOUT_BUF_OFFSET: u64 = 4096;
@@ -35,7 +37,8 @@ const _: () = {
     assert!(F64_LIMBS_OFFSET + limbs_bytes <= F64_DIGITS_OFFSET);
     assert!(F64_DIGITS_OFFSET + digits_bytes <= F64_KEPT_OFFSET);
     assert!(F64_KEPT_OFFSET + 32 <= F64_OUT_OFFSET);
-    assert!(F64_OUT_OFFSET + 64 <= STDOUT_POS_OFFSET);
+    assert!(F64_OUT_OFFSET + 64 <= SLOT_SP_OFFSET);
+    assert!(SLOT_SP_OFFSET + 8 == STDOUT_POS_OFFSET);
     assert!(STDOUT_POS_OFFSET + 8 == HEAP_USED_OFFSET);
     assert!(HEAP_USED_OFFSET + 8 == STDOUT_BUF_OFFSET);
     assert!(STDOUT_BUF_OFFSET + STDOUT_BUF_CAP == ARRAY_HEADERS_OFFSET);
@@ -45,6 +48,7 @@ pub(crate) const F64_LIMBS_VADDR: u64 = DATA_VADDR + F64_LIMBS_OFFSET;
 pub(crate) const F64_DIGITS_VADDR: u64 = DATA_VADDR + F64_DIGITS_OFFSET;
 pub(crate) const F64_KEPT_VADDR: u64 = DATA_VADDR + F64_KEPT_OFFSET;
 pub(crate) const F64_OUT_VADDR: u64 = DATA_VADDR + F64_OUT_OFFSET;
+pub(crate) const SLOT_SP_VADDR: u64 = DATA_VADDR + SLOT_SP_OFFSET;
 pub(crate) const STDOUT_POS_VADDR: u64 = DATA_VADDR + STDOUT_POS_OFFSET;
 pub(crate) const HEAP_USED_VADDR: u64 = DATA_VADDR + HEAP_USED_OFFSET;
 pub(crate) const STDOUT_BUF_VADDR: u64 = DATA_VADDR + STDOUT_BUF_OFFSET;
@@ -60,11 +64,28 @@ pub(crate) fn array_header_vaddr(global_count: usize, id: ArrayGlobalId) -> u64 
         + (id.index() as u64) * ARRAY_HEADER_BYTES
 }
 
-pub(crate) fn heap_start_vaddr(global_count: usize, array_count: usize) -> u64 {
+pub(crate) fn slot_array_header_vaddr(
+    global_count: usize,
+    array_count: usize,
+    id: SlotArrayGlobalId,
+) -> u64 {
     DATA_VADDR
         + ARRAY_HEADERS_OFFSET
         + (global_count as u64) * 8
         + (array_count as u64) * ARRAY_HEADER_BYTES
+        + (id.index() as u64) * ARRAY_HEADER_BYTES
+}
+
+pub(crate) fn slot_globals_base_vaddr(
+    global_count: usize,
+    array_count: usize,
+    slot_array_count: usize,
+) -> u64 {
+    DATA_VADDR
+        + ARRAY_HEADERS_OFFSET
+        + (global_count as u64) * 8
+        + (array_count as u64) * ARRAY_HEADER_BYTES
+        + (slot_array_count as u64) * ARRAY_HEADER_BYTES
 }
 
 pub(crate) fn wrap_executable(code: &[u8]) -> Vec<u8> {

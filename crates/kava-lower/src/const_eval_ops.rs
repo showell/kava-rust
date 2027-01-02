@@ -1,6 +1,6 @@
 use kava_vocab::{f64_text, IntegerType, Relation, ScalarType, Trap};
 
-use crate::{ArrayGlobalId, ToStringFmt};
+use crate::{ArrayGlobalId, SlotArrayGlobalId, ToStringFmt};
 
 pub(crate) const CONST_EVAL_STEP_BUDGET: u64 = 10_000_000;
 pub(crate) const MAX_FOLDED_STRING_BYTES: usize = 256;
@@ -34,6 +34,20 @@ pub(crate) enum EvalVal {
     Bits(u64),
     Str(u32),
     Array(ArrayGlobalId),
+    SlotArray(SlotArrayGlobalId),
+}
+
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub(crate) struct SlotWord {
+    pub(crate) val: EvalVal,
+    pub(crate) is_f64: bool,
+}
+
+impl SlotWord {
+    pub(crate) const ZERO: Self = Self {
+        val: EvalVal::Bits(0),
+        is_f64: false,
+    };
 }
 
 pub(crate) enum EvalAbort {
@@ -157,6 +171,17 @@ pub(crate) fn check_output_foldable(
             }
             Ok(())
         }
-        EvalVal::Array(_) => Err(EvalAbort::Impure("array handle as scalar constant")),
+        EvalVal::Array(_) | EvalVal::SlotArray(_) => {
+            Err(EvalAbort::Impure("array handle as scalar constant"))
+        }
     }
+}
+
+pub(crate) fn check_slot_word_foldable(w: SlotWord, strings: &[String]) -> Result<(), EvalAbort> {
+    let ty = if w.is_f64 {
+        ScalarType::F64
+    } else {
+        ScalarType::Int(IntegerType::U64)
+    };
+    check_output_foldable(ty, w.val, strings)
 }

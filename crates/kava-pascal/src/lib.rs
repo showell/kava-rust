@@ -1,15 +1,19 @@
 #![deny(dead_code, unused, unreachable_patterns)]
 
+mod slot;
+
 use std::fmt::Write as _;
 
 use kava_lower::{
-    visit_stmts, ArrayRef, Cond, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt,
-    ToStringFmt, ValueFmt, ValueId, Var,
+    visit_stmts, ArrayRef, Cond, LowerFunc, LowerParam, LowerProgram, Op, Stmt, ToStringFmt,
+    ValueFmt, ValueId, Var,
 };
 use kava_vocab::{
-    expect_prefix, BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType, DEPTH_LIMIT,
-    FAILURE_STATUS, HEAP_BUDGET, LIMBS_OF_ANY_F64, Trap,
+    expect_prefix, BinOp, F64Op, Id, IntegerType, Relation, Rounding, ScalarType, Trap,
+    DEPTH_LIMIT, FAILURE_STATUS, HEAP_BUDGET, LIMBS_OF_ANY_F64, SLOT_STACK_BYTES,
 };
+
+use crate::slot::{arg_text, emit_slot_stmt, slot_arr_and_off, slot_array_ref};
 
 fn pascal_string_chunk(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() + 8);
@@ -56,11 +60,11 @@ fn pascal_string(s: &str) -> String {
         .join(" + ")
 }
 
-fn bits(v: u64) -> String {
+pub(crate) fn bits(v: u64) -> String {
     format!("Int64(${v:016X})")
 }
 
-fn temp_name(v: ValueId) -> String {
+pub(crate) fn temp_name(v: ValueId) -> String {
     format!("t{}", v.index())
 }
 
@@ -78,17 +82,11 @@ fn array_ref(r: ArrayRef) -> String {
     }
 }
 
-fn arg_text(arg: &LowerArg) -> String {
-    match arg {
-        LowerArg::Scalar(v) | LowerArg::ArrayHandle(v) => temp_name(*v),
-    }
-}
-
-fn func_name(index: usize) -> String {
+pub(crate) fn func_name(index: usize) -> String {
     format!("f{index}")
 }
 
-fn trap_args(trap: Trap) -> String {
+pub(crate) fn trap_args(trap: Trap) -> String {
     format!("{}, {}", pascal_string(trap.text()), trap.status())
 }
 
@@ -280,6 +278,23 @@ fn op_text(op: &Op, enum_str_bases: &[usize]) -> String {
         ),
         Op::ArrayLen(array) => format!("Length({})", array_ref(*array)),
         Op::ArrayHandle(array) => array_ref(*array),
+        Op::SlotGetWord { src, offset, .. } => {
+            let (arr, off) = slot_arr_and_off(*src, *offset);
+            format!("{arr}[{off}]")
+        }
+        Op::SlotArrayGetWord {
+            array,
+            index,
+            word_offset,
+            ..
+        } => format!(
+            "Slot_array_get_word({}, {}, {word_offset}, {})",
+            slot_array_ref(*array),
+            temp_name(*index),
+            trap_args(Trap::IndexOutOfBounds)
+        ),
+        Op::SlotArrayLen(array) => format!("Slot_array_length({})", slot_array_ref(*array)),
+        Op::SlotArrayHandle(array) => slot_array_ref(*array),
         Op::Call { func, args } => {
             let rendered: Vec<String> = args.iter().map(arg_text).collect();
             format!("{}({})", func_name(func.index()), rendered.join(", "))
@@ -321,12 +336,21 @@ fn emit_enum_text(
     writeln!(out, "{indent}end;").expect("write");
 }
 
+fn emit_leave_call(out: &mut String, indent: &str, slot_frame_bytes: u64) {
+    if slot_frame_bytes > 0 {
+        writeln!(out, "{indent}Leave_slot_call({slot_frame_bytes});").expect("write");
+    } else {
+        writeln!(out, "{indent}Leave_call;").expect("write");
+    }
+}
+
 fn emit_stmts(
     out: &mut String,
     indent: &str,
     stmts: &[Stmt],
     enum_tables: &[Vec<String>],
     enum_str_bases: &[usize],
+    slot_frame_bytes: u64,
 ) {
     let inner = format!("{indent}  ");
     for stmt in stmts {
@@ -423,10 +447,10 @@ fn emit_stmts(
                 dst,
             } => {
                 writeln!(out, "{indent}if {} then begin", cond_text(cond)).expect("write");
-                emit_stmts(out, &inner, then_stmts, enum_tables, enum_str_bases);
+                emit_stmts(out, &inner, then_stmts, enum_tables, enum_str_bases, slot_frame_bytes);
                 writeln!(out, "{inner}{} := {};", temp_name(*dst), temp_name(*then_result)).expect("write");
                 writeln!(out, "{indent}end else begin").expect("write");
-                emit_stmts(out, &inner, else_stmts, enum_tables, enum_str_bases);
+                emit_stmts(out, &inner, else_stmts, enum_tables, enum_str_bases, slot_frame_bytes);
                 writeln!(out, "{inner}{} := {};", temp_name(*dst), temp_name(*else_result)).expect("write");
                 writeln!(out, "{indent}end;").expect("write");
             }
@@ -436,9 +460,9 @@ fn emit_stmts(
                 else_stmts,
             } => {
                 writeln!(out, "{indent}if {} then begin", cond_text(cond)).expect("write");
-                emit_stmts(out, &inner, then_stmts, enum_tables, enum_str_bases);
+                emit_stmts(out, &inner, then_stmts, enum_tables, enum_str_bases, slot_frame_bytes);
                 writeln!(out, "{indent}end else begin").expect("write");
-                emit_stmts(out, &inner, else_stmts, enum_tables, enum_str_bases);
+                emit_stmts(out, &inner, else_stmts, enum_tables, enum_str_bases, slot_frame_bytes);
                 writeln!(out, "{indent}end;").expect("write");
             }
             Stmt::While {
@@ -448,9 +472,9 @@ fn emit_stmts(
                 facts: _,
             } => {
                 writeln!(out, "{indent}while True do begin").expect("write");
-                emit_stmts(out, &inner, cond_stmts, enum_tables, enum_str_bases);
+                emit_stmts(out, &inner, cond_stmts, enum_tables, enum_str_bases, slot_frame_bytes);
                 writeln!(out, "{inner}if not ({}) then Break;", cond_text(cond)).expect("write");
-                emit_stmts(out, &inner, body, enum_tables, enum_str_bases);
+                emit_stmts(out, &inner, body, enum_tables, enum_str_bases, slot_frame_bytes);
                 writeln!(out, "{indent}end;").expect("write");
             }
             Stmt::Expect {
@@ -536,10 +560,10 @@ fn emit_stmts(
                     for (i, v) in vals.iter().enumerate() {
                         writeln!(out, "{indent}r{i} := {};", temp_name(*v)).expect("write");
                     }
-                    writeln!(out, "{indent}Leave_call;").expect("write");
+                    emit_leave_call(out, indent, slot_frame_bytes);
                     writeln!(out, "{indent}Exit;").expect("write");
                 } else {
-                    writeln!(out, "{indent}Leave_call;").expect("write");
+                    emit_leave_call(out, indent, slot_frame_bytes);
                     if let Some(&v) = vals.first() {
                         writeln!(out, "{indent}Result := {};", temp_name(v)).expect("write");
                     }
@@ -613,6 +637,36 @@ fn emit_stmts(
             Stmt::WriteFlush => {
                 writeln!(out, "{indent}Write_flush;").expect("write");
             }
+            Stmt::SlotCopy { dst, dst_off, src, src_off, len } => {
+                emit_slot_stmt(out, indent, slot::SlotStmt::Copy { dst: *dst, dst_off: *dst_off, src: *src, src_off: *src_off, len: *len });
+            }
+            Stmt::SlotSetWord { dst, offset, value } => {
+                emit_slot_stmt(out, indent, slot::SlotStmt::SetWord { dst: *dst, offset: *offset, value: *value });
+            }
+            Stmt::SlotZero { dst, offset, len } => {
+                emit_slot_stmt(out, indent, slot::SlotStmt::Zero { dst: *dst, offset: *offset, len: *len });
+            }
+            Stmt::InitSlotArray { id, layout } => {
+                emit_slot_stmt(out, indent, slot::SlotStmt::InitArray { id: *id, layout: *layout });
+            }
+            Stmt::SlotArrayGet { array, index, src_off, dst, dst_off, len, .. } => {
+                emit_slot_stmt(out, indent, slot::SlotStmt::ArrayGet { array: *array, index: *index, src_off: *src_off, dst: *dst, dst_off: *dst_off, len: *len });
+            }
+            Stmt::SlotArraySet { array, index, src, src_off, .. } => {
+                emit_slot_stmt(out, indent, slot::SlotStmt::ArraySet { array: *array, index: *index, src: *src, src_off: *src_off });
+            }
+            Stmt::SlotArrayPush { array, src, src_off, .. } => {
+                emit_slot_stmt(out, indent, slot::SlotStmt::ArrayPush { array: *array, src: *src, src_off: *src_off });
+            }
+            Stmt::SlotArrayPop { array, .. } => {
+                emit_slot_stmt(out, indent, slot::SlotStmt::ArrayPop { array: *array });
+            }
+            Stmt::SlotArrayClear { array, .. } => {
+                emit_slot_stmt(out, indent, slot::SlotStmt::ArrayClear { array: *array });
+            }
+            Stmt::CallSlot { func, args, ret_dst, ret_dst_off } => {
+                emit_slot_stmt(out, indent, slot::SlotStmt::CallSlot { func: *func, args, ret_dst: *ret_dst, ret_dst_off: *ret_dst_off });
+            }
         }
     }
 }
@@ -621,12 +675,21 @@ fn func_heading(index: usize, func: &LowerFunc) -> String {
     let mut params: Vec<String> = func
         .params
         .iter()
-        .map(|slot| match slot {
-            ParamSlot::Scalar(id) => format!("l{}: Int64", id.index()),
-            ParamSlot::Array(id) => format!("a{}: Int64", id.index()),
+        .map(|slot| match *slot {
+            LowerParam::Scalar(id) => format!("l{}: Int64", id.index()),
+            LowerParam::Array(id) => format!("a{}: Int64", id.index()),
+            LowerParam::Slot(id) => format!(
+                "constref sp{i}: array of Int64; sp{i}_off: Int64",
+                i = id.index()
+            ),
+            LowerParam::SlotArray(id) => format!("sa{}: Int64", id.index()),
         })
         .collect();
-    if func.ret_tys.len() == 1 {
+    if func.ret_slot_words.is_some() {
+        params.push("var sret: array of Int64; sret_off: Int64".to_owned());
+        let param_list = params.join("; ");
+        format!("procedure {}({param_list});", func_name(index))
+    } else if func.ret_tys.len() == 1 {
         let param_list = params.join("; ");
         format!("function {}({param_list}): Int64;", func_name(index))
     } else {
@@ -638,13 +701,16 @@ fn func_heading(index: usize, func: &LowerFunc) -> String {
     }
 }
 
-fn emit_var_decls(out: &mut String, names: &[String]) {
-    if names.is_empty() {
+fn emit_var_decls(out: &mut String, scalars: &[String], slots: &[(String, u32)]) {
+    if scalars.is_empty() && slots.is_empty() {
         return;
     }
     writeln!(out, "var").expect("write");
-    for name in names {
+    for name in scalars {
         writeln!(out, "  {name}: Int64;").expect("write");
+    }
+    for (name, words) in slots {
+        writeln!(out, "  {name}: array[0..{}] of Int64;", words - 1).expect("write");
     }
 }
 
@@ -656,7 +722,12 @@ pub fn emit(program: &LowerProgram) -> String {
     writeln!(out).expect("write");
 
     let globals: Vec<String> = (0..program.global_count()).map(|i| format!("g{i}")).collect();
-    emit_var_decls(&mut out, &globals);
+    let slot_globals: Vec<(String, u32)> = program
+        .slot_global_words
+        .iter()
+        .map(|(sg, &w)| (format!("sg{}", sg.index()), w))
+        .collect();
+    emit_var_decls(&mut out, &globals, &slot_globals);
 
     for (i, func) in program.funcs.iter().enumerate() {
         writeln!(out, "{} forward;", func_heading(i, func)).expect("write");
@@ -686,7 +757,7 @@ pub fn emit(program: &LowerProgram) -> String {
             let is_param = func
                 .params
                 .iter()
-                .any(|p| matches!(p, ParamSlot::Scalar(id) if id.index() == l));
+                .any(|p| matches!(p, LowerParam::Scalar(id) if id.index() == l));
             if !is_param {
                 locals.push(format!("l{l}"));
             }
@@ -694,26 +765,52 @@ pub fn emit(program: &LowerProgram) -> String {
         for t in 0..func.value_count() {
             locals.push(format!("t{t}"));
         }
-        emit_var_decls(&mut out, &locals);
+        let slot_locals: Vec<(String, u32)> = func
+            .slot_local_words
+            .iter()
+            .map(|(sl, &w)| (format!("sl{}", sl.index()), w))
+            .collect();
+        let slot_frame_bytes = func.slot_frame_words() * 8;
+        emit_var_decls(&mut out, &locals, &slot_locals);
         writeln!(out, "begin").expect("write");
-        writeln!(
-            out,
-            "  Enter_call({DEPTH_LIMIT}, {});",
-            trap_args(Trap::CallTooDeep)
-        )
-        .expect("write");
-        emit_stmts(&mut out, "  ", &func.body, &program.enum_tables, &enum_str_bases);
-        if func.ret_tys.is_empty() {
-            writeln!(out, "  Leave_call;").expect("write");
+        if slot_frame_bytes > 0 {
+            writeln!(
+                out,
+                "  Enter_slot_call({DEPTH_LIMIT}, {slot_frame_bytes}, {SLOT_STACK_BYTES}, {});",
+                trap_args(Trap::CallTooDeep)
+            )
+            .expect("write");
+            for (name, words) in &slot_locals {
+                writeln!(out, "  Slot_zero({name}, 0, {words});").expect("write");
+            }
+        } else {
+            writeln!(
+                out,
+                "  Enter_call({DEPTH_LIMIT}, {});",
+                trap_args(Trap::CallTooDeep)
+            )
+            .expect("write");
+        }
+        emit_stmts(
+            &mut out,
+            "  ",
+            &func.body,
+            &program.enum_tables,
+            &enum_str_bases,
+            slot_frame_bytes,
+        );
+        if func.ret_tys.is_empty() && func.ret_slot_words.is_none() {
+            emit_leave_call(&mut out, "  ", slot_frame_bytes);
         }
         writeln!(out, "end;").expect("write");
         writeln!(out).expect("write");
     }
 
     let main_temps: Vec<String> = (0..program.main_value_count()).map(|i| format!("t{i}")).collect();
-    emit_var_decls(&mut out, &main_temps);
+    emit_var_decls(&mut out, &main_temps, &[]);
     writeln!(out, "begin").expect("write");
     writeln!(out, "  Size_array_table({}, {HEAP_BUDGET});", program.array_count).expect("write");
+    slot::emit_slot_array_table_setup(&mut out, &program.slot_array_layouts);
     writeln!(out, "  Size_f64_limbs({LIMBS_OF_ANY_F64});").expect("write");
     if static_string_count > 0 {
         writeln!(out, "  Size_string_table({static_string_count});").expect("write");
@@ -734,7 +831,14 @@ pub fn emit(program: &LowerProgram) -> String {
             }
         }
     }
-    emit_stmts(&mut out, "  ", &program.stmts, &program.enum_tables, &enum_str_bases);
+    emit_stmts(
+        &mut out,
+        "  ",
+        &program.stmts,
+        &program.enum_tables,
+        &enum_str_bases,
+        0,
+    );
     writeln!(out, "end.").expect("write");
     out
 }
@@ -750,6 +854,8 @@ mod tests {
             strings: vec![],
             global_types: vec![],
             array_count: 0,
+            slot_global_words: kava_vocab::PrimaryMap::new(),
+            slot_array_layouts: kava_vocab::PrimaryMap::new(),
             funcs: vec![],
             exports: vec![],
             main_value_types: vec![ScalarType::Int(IntegerType::I64)],

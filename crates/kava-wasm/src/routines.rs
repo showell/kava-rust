@@ -72,21 +72,23 @@ const _: () = {
 //   1: heap bump pointer (i32)
 //   2: logical heap bytes used (i32)
 //   3: buffered stdout write cursor (i32)
-//   4..: user globals (i64 or f64 by ScalarType)
+//   4: slot shadow stack pointer (i32)
+//   5..: user globals (i64 or f64 by ScalarType)
 pub(crate) const GLOBAL_DEPTH: u32 = 0;
 pub(crate) const GLOBAL_HEAP: u32 = 1;
 pub(crate) const GLOBAL_HEAP_USED: u32 = 2;
 pub(crate) const GLOBAL_STDOUT_POS: u32 = 3;
-pub(crate) const GLOBAL_USER_BASE: u32 = 4;
+pub(crate) const GLOBAL_SP: u32 = 4;
+pub(crate) const GLOBAL_USER_BASE: u32 = 5;
 
 // Function indices:
 //   0: import fd_write
 //   1: import proc_exit
 //   2..2+Trap::ALL.len(): trap_fn(Trap::ALL)
-//   FN_WRITE_BYTES + 0..17: write_bytes, print_signed, print_unsigned, alloc_bytes,
+//   FN_WRITE_BYTES + 0..19: write_bytes, print_signed, print_unsigned, alloc_bytes,
 //     array_push, format_f64, print_f64, print_str, str_eq, alloc_string,
 //     str_concat, int_to_str, f64_to_str, array_pop, array_clear,
-//     flush_stdout, write_u8, write_u32
+//     flush_stdout, write_u8, write_u32, slot_array_push, slot_array_addr
 //   FN_USER_BASE..: user functions
 pub(crate) const FN_FD_WRITE: u32 = 0;
 pub(crate) const FN_PROC_EXIT: u32 = 1;
@@ -109,7 +111,9 @@ pub(crate) const FN_ARRAY_CLEAR: u32 = FN_WRITE_BYTES + 14;
 pub(crate) const FN_FLUSH_STDOUT: u32 = FN_WRITE_BYTES + 15;
 pub(crate) const FN_WRITE_U8: u32 = FN_WRITE_BYTES + 16;
 pub(crate) const FN_WRITE_U32: u32 = FN_WRITE_BYTES + 17;
-pub(crate) const FN_USER_BASE: u32 = FN_WRITE_BYTES + 18;
+pub(crate) const FN_SLOT_ARRAY_PUSH: u32 = FN_WRITE_BYTES + 18;
+pub(crate) const FN_SLOT_ARRAY_ADDR: u32 = FN_WRITE_BYTES + 19;
+pub(crate) const FN_USER_BASE: u32 = FN_WRITE_BYTES + 20;
 
 pub(crate) fn fn_trap(trap: Trap) -> u32 {
     FN_TRAP_BASE + u32::try_from(trap.index()).expect("trap index fits u32")

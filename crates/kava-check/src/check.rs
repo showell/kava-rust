@@ -18,7 +18,7 @@ use crate::refusal::{ReadonlyOrigin, Refusal};
 use crate::scope::{LocalScope, ModuleExports, ModuleId, UnitScope, UnitScopeAccess};
 use crate::stmt::{always_returns, CheckCtx, CheckMode, LetTracker};
 
-pub(crate) const MAX_AGGREGATE_LEAVES: usize = 256;
+pub(crate) const MAX_AGGREGATE_LEAVES: usize = 2048;
 
 pub(crate) struct DiagSink {
     errors: Vec<Refusal>,

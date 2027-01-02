@@ -71,7 +71,17 @@ fn rewrite_const_loads(stmts: &mut [Stmt], consts: &BTreeMap<GlobalId, ConstVal>
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::WriteBin { .. }
-            | Stmt::WriteFlush => {}
+            | Stmt::WriteFlush
+            | Stmt::SlotCopy { .. }
+            | Stmt::SlotSetWord { .. }
+            | Stmt::SlotZero { .. }
+            | Stmt::InitSlotArray { .. }
+            | Stmt::SlotArrayGet { .. }
+            | Stmt::SlotArraySet { .. }
+            | Stmt::SlotArrayPush { .. }
+            | Stmt::SlotArrayPop { .. }
+            | Stmt::SlotArrayClear { .. }
+            | Stmt::CallSlot { .. } => {}
         }
     }
     changed
@@ -89,7 +99,8 @@ fn collect_func_read_globals(program: &LowerProgram) -> PrimaryMap<FuncId, BTree
             }
             Stmt::Def(_, Op::Call { func: callee, .. })
             | Stmt::CallVoid { func: callee, .. }
-            | Stmt::CallMulti { func: callee, .. } => {
+            | Stmt::CallMulti { func: callee, .. }
+            | Stmt::CallSlot { func: callee, .. } => {
                 c.insert(*callee);
             }
             Stmt::Def(_, _)
@@ -110,7 +121,16 @@ fn collect_func_read_globals(program: &LowerProgram) -> PrimaryMap<FuncId, BTree
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::WriteBin { .. }
-            | Stmt::WriteFlush => {}
+            | Stmt::WriteFlush
+            | Stmt::SlotCopy { .. }
+            | Stmt::SlotSetWord { .. }
+            | Stmt::SlotZero { .. }
+            | Stmt::InitSlotArray { .. }
+            | Stmt::SlotArrayGet { .. }
+            | Stmt::SlotArraySet { .. }
+            | Stmt::SlotArrayPush { .. }
+            | Stmt::SlotArrayPop { .. }
+            | Stmt::SlotArrayClear { .. } => {}
         });
         let fid = reads.push(r);
         let cid = callees.push(c);
@@ -178,7 +198,8 @@ pub(crate) fn fold_const_globals(program: &mut LowerProgram) -> bool {
             }
             Stmt::Def(_, Op::Call { func, .. })
             | Stmt::CallVoid { func, .. }
-            | Stmt::CallMulti { func, .. } => {
+            | Stmt::CallMulti { func, .. }
+            | Stmt::CallSlot { func, .. } => {
                 seen_reads.extend(func_reads.get(*func));
             }
             Stmt::IfElse {
@@ -198,7 +219,8 @@ pub(crate) fn fold_const_globals(program: &mut LowerProgram) -> bool {
                         }
                         Stmt::Def(_, Op::Call { func, .. })
                         | Stmt::CallVoid { func, .. }
-                        | Stmt::CallMulti { func, .. } => {
+                        | Stmt::CallMulti { func, .. }
+                        | Stmt::CallSlot { func, .. } => {
                             seen_reads.extend(func_reads.get(*func));
                         }
                         Stmt::Def(_, _)
@@ -218,8 +240,17 @@ pub(crate) fn fold_const_globals(program: &mut LowerProgram) -> bool {
                         | Stmt::Continue
                         | Stmt::Print { .. }
                         | Stmt::Line { .. }
-            | Stmt::WriteBin { .. }
-            | Stmt::WriteFlush => {}
+                        | Stmt::WriteBin { .. }
+                        | Stmt::WriteFlush
+                        | Stmt::SlotCopy { .. }
+                        | Stmt::SlotSetWord { .. }
+                        | Stmt::SlotZero { .. }
+                        | Stmt::InitSlotArray { .. }
+                        | Stmt::SlotArrayGet { .. }
+                        | Stmt::SlotArraySet { .. }
+                        | Stmt::SlotArrayPush { .. }
+                        | Stmt::SlotArrayPop { .. }
+                        | Stmt::SlotArrayClear { .. } => {}
                     });
                 };
                 record_branch_reads(then_stmts);
@@ -248,7 +279,16 @@ pub(crate) fn fold_const_globals(program: &mut LowerProgram) -> bool {
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::WriteBin { .. }
-            | Stmt::WriteFlush => {}
+            | Stmt::WriteFlush
+            | Stmt::SlotCopy { .. }
+            | Stmt::SlotSetWord { .. }
+            | Stmt::SlotZero { .. }
+            | Stmt::InitSlotArray { .. }
+            | Stmt::SlotArrayGet { .. }
+            | Stmt::SlotArraySet { .. }
+            | Stmt::SlotArrayPush { .. }
+            | Stmt::SlotArrayPop { .. }
+            | Stmt::SlotArrayClear { .. } => {}
         }
     }
     if consts.is_empty() {
@@ -385,6 +425,10 @@ fn eval_const_scalar_op(
         | Op::ArrayGet { .. }
         | Op::ArrayLen(_)
         | Op::ArrayHandle(_)
+        | Op::SlotGetWord { .. }
+        | Op::SlotArrayGetWord { .. }
+        | Op::SlotArrayLen(_)
+        | Op::SlotArrayHandle(_)
         | Op::Call { .. } => None,
     }
 }
@@ -514,7 +558,11 @@ fn fold_const_ops_block(
                     | Op::ToString { .. }
                     | Op::ArrayGet { .. }
                     | Op::ArrayLen(_)
-                    | Op::ArrayHandle(_) => {}
+                    | Op::ArrayHandle(_)
+                    | Op::SlotGetWord { .. }
+                    | Op::SlotArrayGetWord { .. }
+                    | Op::SlotArrayLen(_)
+                    | Op::SlotArrayHandle(_) => {}
                 }
                 out.push(stmt);
             }
@@ -526,7 +574,7 @@ fn fold_const_ops_block(
                 }
                 out.push(stmt);
             }
-            Stmt::CallVoid { .. } | Stmt::CallMulti { .. } => {
+            Stmt::CallVoid { .. } | Stmt::CallMulti { .. } | Stmt::CallSlot { .. } => {
                 var_consts.retain(|var, _| !matches!(var, Var::Global(_)));
                 out.push(stmt);
             }
@@ -643,7 +691,16 @@ fn fold_const_ops_block(
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::WriteBin { .. }
-            | Stmt::WriteFlush => {
+            | Stmt::WriteFlush
+            | Stmt::SlotCopy { .. }
+            | Stmt::SlotSetWord { .. }
+            | Stmt::SlotZero { .. }
+            | Stmt::InitSlotArray { .. }
+            | Stmt::SlotArrayGet { .. }
+            | Stmt::SlotArraySet { .. }
+            | Stmt::SlotArrayPush { .. }
+            | Stmt::SlotArrayPop { .. }
+            | Stmt::SlotArrayClear { .. } => {
                 out.push(stmt);
             }
         }
@@ -695,12 +752,18 @@ mod tests {
             strings: vec![],
             global_types: vec![u32_ty],
             array_count: 0,
+            slot_global_words: PrimaryMap::new(),
+            slot_array_layouts: PrimaryMap::new(),
             funcs: vec![crate::LowerFunc {
                 params: vec![],
                 local_types: vec![],
                 array_param_count: 0,
                 ret_tys: vec![u32_ty],
                 value_types: vec![u32_ty],
+                slot_local_words: PrimaryMap::new(),
+                slot_param_words: PrimaryMap::new(),
+                slot_array_param_layouts: PrimaryMap::new(),
+                ret_slot_words: None,
                 body: vec![
                     Stmt::Def(v0, Op::LoadVar(Var::Global(g))),
                     Stmt::Return(vec![v0]),
@@ -737,12 +800,18 @@ mod tests {
             strings: vec![],
             global_types: vec![u32_ty, u32_ty],
             array_count: 1,
+            slot_global_words: PrimaryMap::new(),
+            slot_array_layouts: PrimaryMap::new(),
             funcs: vec![crate::LowerFunc {
                 params: vec![],
                 local_types: vec![],
                 array_param_count: 0,
                 ret_tys: vec![u32_ty],
                 value_types: vec![u32_ty],
+                slot_local_words: PrimaryMap::new(),
+                slot_param_words: PrimaryMap::new(),
+                slot_array_param_layouts: PrimaryMap::new(),
+                ret_slot_words: None,
                 body: vec![
                     Stmt::Def(v0, Op::LoadVar(Var::Global(g_read_early))),
                     Stmt::Return(vec![v0]),

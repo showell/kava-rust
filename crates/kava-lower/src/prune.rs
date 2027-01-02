@@ -9,7 +9,8 @@ fn collect_calls_into(stmts: &[Stmt], out: &mut Vec<FuncId>) {
     visit_stmts(stmts, &mut |stmt| match stmt {
         Stmt::Def(_, Op::Call { func, .. })
         | Stmt::CallVoid { func, .. }
-        | Stmt::CallMulti { func, .. } => out.push(*func),
+        | Stmt::CallMulti { func, .. }
+        | Stmt::CallSlot { func, .. } => out.push(*func),
         Stmt::Def(_, _)
         | Stmt::InitArray { .. }
         | Stmt::ArraySet { .. }
@@ -28,7 +29,16 @@ fn collect_calls_into(stmts: &[Stmt], out: &mut Vec<FuncId>) {
         | Stmt::Print { .. }
         | Stmt::Line { .. }
         | Stmt::WriteBin { .. }
-        | Stmt::WriteFlush => {}
+        | Stmt::WriteFlush
+        | Stmt::SlotCopy { .. }
+        | Stmt::SlotSetWord { .. }
+        | Stmt::SlotZero { .. }
+        | Stmt::InitSlotArray { .. }
+        | Stmt::SlotArrayGet { .. }
+        | Stmt::SlotArraySet { .. }
+        | Stmt::SlotArrayPush { .. }
+        | Stmt::SlotArrayPop { .. }
+        | Stmt::SlotArrayClear { .. } => {}
     });
 }
 
@@ -37,7 +47,8 @@ fn remap_func_ids(stmts: &mut [Stmt], remap: &PrimaryMap<FuncId, Option<FuncId>>
         match stmt {
             Stmt::Def(_, Op::Call { func, .. })
             | Stmt::CallVoid { func, .. }
-            | Stmt::CallMulti { func, .. } => {
+            | Stmt::CallMulti { func, .. }
+            | Stmt::CallSlot { func, .. } => {
                 if let Some(new_id) = *remap.get(*func) {
                     *func = new_id;
                 } else {
@@ -70,7 +81,7 @@ fn remap_func_ids(stmts: &mut [Stmt], remap: &PrimaryMap<FuncId, Option<FuncId>>
             | Stmt::ArrayPop { .. }
             | Stmt::ArrayClear { .. }
             | Stmt::Expect { .. }
-        | Stmt::Fail { .. }
+            | Stmt::Fail { .. }
             | Stmt::StoreVar(_, _)
             | Stmt::Return(_)
             | Stmt::Break
@@ -78,7 +89,16 @@ fn remap_func_ids(stmts: &mut [Stmt], remap: &PrimaryMap<FuncId, Option<FuncId>>
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::WriteBin { .. }
-            | Stmt::WriteFlush => {}
+            | Stmt::WriteFlush
+            | Stmt::SlotCopy { .. }
+            | Stmt::SlotSetWord { .. }
+            | Stmt::SlotZero { .. }
+            | Stmt::InitSlotArray { .. }
+            | Stmt::SlotArrayGet { .. }
+            | Stmt::SlotArraySet { .. }
+            | Stmt::SlotArrayPush { .. }
+            | Stmt::SlotArrayPop { .. }
+            | Stmt::SlotArrayClear { .. } => {}
         }
     }
 }
@@ -230,7 +250,17 @@ fn rewrite_and_drop_dead_globals(
         | Stmt::Print { .. }
         | Stmt::Line { .. }
         | Stmt::WriteBin { .. }
-        | Stmt::WriteFlush => true,
+        | Stmt::WriteFlush
+        | Stmt::SlotCopy { .. }
+        | Stmt::SlotSetWord { .. }
+        | Stmt::SlotZero { .. }
+        | Stmt::InitSlotArray { .. }
+        | Stmt::SlotArrayGet { .. }
+        | Stmt::SlotArraySet { .. }
+        | Stmt::SlotArrayPush { .. }
+        | Stmt::SlotArrayPop { .. }
+        | Stmt::SlotArrayClear { .. }
+        | Stmt::CallSlot { .. } => true,
     });
 }
 
@@ -272,7 +302,10 @@ fn prune_dead_globals(program: &mut LowerProgram) {
 fn mark_args(args: &[LowerArg], used: &mut PrimaryMap<ValueId, bool>) {
     for arg in args {
         match *arg {
-            LowerArg::Scalar(v) | LowerArg::ArrayHandle(v) => *used.get_mut(v) = true,
+            LowerArg::Scalar(v)
+            | LowerArg::ArrayHandle(v)
+            | LowerArg::SlotArrayHandle(v) => *used.get_mut(v) = true,
+            LowerArg::Slot { .. } => {}
         }
     }
 }
@@ -290,7 +323,10 @@ fn collect_used_values(stmts: &[Stmt], used: &mut PrimaryMap<ValueId, bool>) {
             | Op::ConstString(_)
             | Op::LoadVar(_)
             | Op::ArrayLen(_)
-            | Op::ArrayHandle(_) => {}
+            | Op::ArrayHandle(_)
+            | Op::SlotGetWord { .. }
+            | Op::SlotArrayLen(_)
+            | Op::SlotArrayHandle(_) => {}
             Op::StringConcat { left, right }
             | Op::Binary { left, right, .. }
             | Op::F64Binary { left, right, .. } => {
@@ -304,7 +340,8 @@ fn collect_used_values(stmts: &[Stmt], used: &mut PrimaryMap<ValueId, bool>) {
             | Op::ToF64 { value: v, .. }
             | Op::RoundToI64 { value: v, .. }
             | Op::RoundToU8 { value: v }
-            | Op::ArrayGet { index: v, .. } => {
+            | Op::ArrayGet { index: v, .. }
+            | Op::SlotArrayGetWord { index: v, .. } => {
                 *used.get_mut(*v) = true;
             }
             Op::Call { args, .. } => mark_args(args, used),
@@ -320,8 +357,12 @@ fn collect_used_values(stmts: &[Stmt], used: &mut PrimaryMap<ValueId, bool>) {
         }
         Stmt::ArrayPush { value, .. }
         | Stmt::StoreVar(_, value)
-        | Stmt::Print { value, .. } => {
+        | Stmt::Print { value, .. }
+        | Stmt::SlotSetWord { value, .. } => {
             *used.get_mut(*value) = true;
+        }
+        Stmt::SlotArrayGet { index, .. } | Stmt::SlotArraySet { index, .. } => {
+            *used.get_mut(*index) = true;
         }
         Stmt::IfElse {
             cond,
@@ -346,7 +387,9 @@ fn collect_used_values(stmts: &[Stmt], used: &mut PrimaryMap<ValueId, bool>) {
                 *used.get_mut(v) = true;
             }
         }
-        Stmt::CallVoid { args, .. } | Stmt::CallMulti { args, .. } => mark_args(args, used),
+        Stmt::CallVoid { args, .. }
+        | Stmt::CallMulti { args, .. }
+        | Stmt::CallSlot { args, .. } => mark_args(args, used),
         Stmt::Line { x1, y1, x2, y2 } => {
             *used.get_mut(*x1) = true;
             *used.get_mut(*y1) = true;
@@ -360,7 +403,13 @@ fn collect_used_values(stmts: &[Stmt], used: &mut PrimaryMap<ValueId, bool>) {
         | Stmt::ArrayClear { .. }
         | Stmt::Break
         | Stmt::Continue
-        | Stmt::WriteFlush => {}
+        | Stmt::WriteFlush
+        | Stmt::SlotCopy { .. }
+        | Stmt::SlotZero { .. }
+        | Stmt::InitSlotArray { .. }
+        | Stmt::SlotArrayPush { .. }
+        | Stmt::SlotArrayPop { .. }
+        | Stmt::SlotArrayClear { .. } => {}
     });
 }
 
@@ -370,7 +419,10 @@ fn is_pure_droppable_op(op: &Op) -> bool {
         | Op::ConstString(_)
         | Op::LoadVar(_)
         | Op::ArrayHandle(_)
-        | Op::ArrayLen(_) => true,
+        | Op::ArrayLen(_)
+        | Op::SlotGetWord { .. }
+        | Op::SlotArrayLen(_)
+        | Op::SlotArrayHandle(_) => true,
         Op::StringConcat { .. }
         | Op::StringLen(_)
         | Op::ToString { .. }
@@ -382,6 +434,7 @@ fn is_pure_droppable_op(op: &Op) -> bool {
         | Op::RoundToI64 { .. }
         | Op::RoundToU8 { .. }
         | Op::ArrayGet { .. }
+        | Op::SlotArrayGetWord { .. }
         | Op::Call { .. } => false,
     }
 }
@@ -426,7 +479,17 @@ fn drop_dead_pure_defs(stmts: &mut Vec<Stmt>, used: &PrimaryMap<ValueId, bool>) 
         | Stmt::Print { .. }
         | Stmt::Line { .. }
         | Stmt::WriteBin { .. }
-        | Stmt::WriteFlush => true,
+        | Stmt::WriteFlush
+        | Stmt::SlotCopy { .. }
+        | Stmt::SlotSetWord { .. }
+        | Stmt::SlotZero { .. }
+        | Stmt::InitSlotArray { .. }
+        | Stmt::SlotArrayGet { .. }
+        | Stmt::SlotArraySet { .. }
+        | Stmt::SlotArrayPush { .. }
+        | Stmt::SlotArrayPop { .. }
+        | Stmt::SlotArrayClear { .. }
+        | Stmt::CallSlot { .. } => true,
     });
 }
 
@@ -456,7 +519,17 @@ fn collect_defined_values(stmts: &[Stmt], live: &mut PrimaryMap<ValueId, bool>) 
         | Stmt::Print { .. }
         | Stmt::Line { .. }
         | Stmt::WriteBin { .. }
-        | Stmt::WriteFlush => {}
+        | Stmt::WriteFlush
+        | Stmt::SlotCopy { .. }
+        | Stmt::SlotSetWord { .. }
+        | Stmt::SlotZero { .. }
+        | Stmt::InitSlotArray { .. }
+        | Stmt::SlotArrayGet { .. }
+        | Stmt::SlotArraySet { .. }
+        | Stmt::SlotArrayPush { .. }
+        | Stmt::SlotArrayPop { .. }
+        | Stmt::SlotArrayClear { .. }
+        | Stmt::CallSlot { .. } => {}
     });
 }
 
@@ -471,7 +544,10 @@ fn map_val(v: &mut ValueId, remap: &PrimaryMap<ValueId, Option<ValueId>>) {
 fn remap_args(args: &mut [LowerArg], remap: &PrimaryMap<ValueId, Option<ValueId>>) {
     for arg in args {
         match arg {
-            LowerArg::Scalar(v) | LowerArg::ArrayHandle(v) => map_val(v, remap),
+            LowerArg::Scalar(v)
+            | LowerArg::ArrayHandle(v)
+            | LowerArg::SlotArrayHandle(v) => map_val(v, remap),
+            LowerArg::Slot { .. } => {}
         }
     }
 }
@@ -495,7 +571,10 @@ fn remap_value_ids(stmts: &mut [Stmt], remap: &PrimaryMap<ValueId, Option<ValueI
                     | Op::ConstString(_)
                     | Op::LoadVar(_)
                     | Op::ArrayLen(_)
-                    | Op::ArrayHandle(_) => {}
+                    | Op::ArrayHandle(_)
+                    | Op::SlotGetWord { .. }
+                    | Op::SlotArrayLen(_)
+                    | Op::SlotArrayHandle(_) => {}
                     Op::StringConcat { left, right }
                     | Op::Binary { left, right, .. }
                     | Op::F64Binary { left, right, .. } => {
@@ -509,7 +588,8 @@ fn remap_value_ids(stmts: &mut [Stmt], remap: &PrimaryMap<ValueId, Option<ValueI
                     | Op::ToF64 { value: x, .. }
                     | Op::RoundToI64 { value: x, .. }
                     | Op::RoundToU8 { value: x }
-                    | Op::ArrayGet { index: x, .. } => map_val(x, remap),
+                    | Op::ArrayGet { index: x, .. }
+                    | Op::SlotArrayGetWord { index: x, .. } => map_val(x, remap),
                     Op::Call { args, .. } => remap_args(args, remap),
                 }
             }
@@ -524,7 +604,11 @@ fn remap_value_ids(stmts: &mut [Stmt], remap: &PrimaryMap<ValueId, Option<ValueI
             }
             Stmt::ArrayPush { value, .. }
             | Stmt::StoreVar(_, value)
-            | Stmt::Print { value, .. } => map_val(value, remap),
+            | Stmt::Print { value, .. }
+            | Stmt::SlotSetWord { value, .. } => map_val(value, remap),
+            Stmt::SlotArrayGet { index, .. } | Stmt::SlotArraySet { index, .. } => {
+                map_val(index, remap);
+            }
             Stmt::IfElse {
                 cond,
                 then_stmts,
@@ -569,7 +653,7 @@ fn remap_value_ids(stmts: &mut [Stmt], remap: &PrimaryMap<ValueId, Option<ValueI
                     map_val(v, remap);
                 }
             }
-            Stmt::CallVoid { args, .. } => remap_args(args, remap),
+            Stmt::CallVoid { args, .. } | Stmt::CallSlot { args, .. } => remap_args(args, remap),
             Stmt::CallMulti { dsts, args, .. } => {
                 for d in dsts {
                     map_val(d, remap);
@@ -587,7 +671,13 @@ fn remap_value_ids(stmts: &mut [Stmt], remap: &PrimaryMap<ValueId, Option<ValueI
             | Stmt::ArrayClear { .. }
             | Stmt::Break
             | Stmt::Continue
-            | Stmt::WriteFlush => {}
+            | Stmt::WriteFlush
+            | Stmt::SlotCopy { .. }
+            | Stmt::SlotZero { .. }
+            | Stmt::InitSlotArray { .. }
+            | Stmt::SlotArrayPush { .. }
+            | Stmt::SlotArrayPop { .. }
+            | Stmt::SlotArrayClear { .. } => {}
         }
     }
 }
@@ -647,6 +737,7 @@ pub(crate) fn prune_dead(
 ) {
     prune_dead_funcs(program, func_array_param_slots, func_names);
     prune_dead_globals(program);
+    crate::prune_globals::prune_dead_slot_globals(program);
     for func in &mut program.funcs {
         prune_block_dead_pure_defs(&mut func.body, &mut func.value_types);
     }
@@ -676,6 +767,8 @@ mod tests {
             strings: vec![],
             global_types: vec![i64_ty, i64_ty],
             array_count: 0,
+            slot_global_words: PrimaryMap::new(),
+            slot_array_layouts: PrimaryMap::new(),
             funcs: vec![
                 LowerFunc {
                     params: vec![],
@@ -683,6 +776,10 @@ mod tests {
                     array_param_count: 0,
                     ret_tys: vec![],
                     value_types: vec![i64_ty],
+                    slot_local_words: PrimaryMap::new(),
+                    slot_param_words: PrimaryMap::new(),
+                    slot_array_param_layouts: PrimaryMap::new(),
+                    ret_slot_words: None,
                     body: vec![Stmt::Def(v0, Op::LoadVar(Var::Global(g_dead)))],
                 },
                 LowerFunc {
@@ -691,6 +788,10 @@ mod tests {
                     array_param_count: 0,
                     ret_tys: vec![i64_ty],
                     value_types: vec![i64_ty],
+                    slot_local_words: PrimaryMap::new(),
+                    slot_param_words: PrimaryMap::new(),
+                    slot_array_param_layouts: PrimaryMap::new(),
+                    ret_slot_words: None,
                     body: vec![
                         Stmt::Def(v0, Op::LoadVar(Var::Global(g_live))),
                         Stmt::Return(vec![v0]),

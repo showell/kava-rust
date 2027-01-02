@@ -21,11 +21,15 @@ fn forwards_fixed_scratch_stores_and_drops_dead_writes() {
     // func 0: scratch[0] = x; scratch[0 + 1] = x; return scratch[0] + scratch[1];
     let x_local = LocalId::from_index(0);
     let f0 = LowerFunc {
-        params: vec![crate::ParamSlot::Scalar(x_local)],
+        params: vec![crate::LowerParam::Scalar(x_local)],
         local_types: vec![f64_ty],
         array_param_count: 0,
         ret_tys: vec![f64_ty],
         value_types: vec![f64_ty, i64_ty, i64_ty, i64_ty, f64_ty, f64_ty, f64_ty],
+        slot_local_words: kava_vocab::PrimaryMap::new(),
+        slot_param_words: kava_vocab::PrimaryMap::new(),
+        slot_array_param_layouts: kava_vocab::PrimaryMap::new(),
+        ret_slot_words: None,
         body: vec![
             Stmt::Def(v0, Op::LoadVar(Var::Local(x_local))),
             Stmt::Def(v1, Op::ConstBits(0)),
@@ -89,6 +93,8 @@ fn forwards_fixed_scratch_stores_and_drops_dead_writes() {
         strings: vec![],
         global_types: vec![],
         array_count: 1,
+        slot_global_words: kava_vocab::PrimaryMap::new(),
+        slot_array_layouts: kava_vocab::PrimaryMap::new(),
         funcs: vec![f0],
         exports: vec![],
         main_value_types: vec![f64_ty],

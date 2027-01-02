@@ -1,0 +1,210 @@
+// Exercises Slot(N) records (20, 64, 300, 600 leaves), nested flat+slot fields,
+// ...base self-updates, sret/byref aliasing, global arg snapshots, conditional
+// slot expressions, and const_eval of >16-leaf records.
+
+const C10: i64 = 10;
+const C20: i64 = 20;
+const C30: i64 = 30;
+const C40: i64 = 40;
+const C50: i64 = 50;
+const C100: i64 = 100;
+const C200: i64 = 200;
+const C1000: i64 = 1000;
+const C2000: i64 = 2000;
+const C3000: i64 = 3000;
+const C4000: i64 = 4000;
+const K11: i64 = 11;
+const K12: i64 = 12;
+const K13: i64 = 13;
+const K14: i64 = 14;
+const K15: i64 = 15;
+const K16: i64 = 16;
+const K17: i64 = 17;
+const S3: i64 = 3;
+const S4: i64 = 4;
+
+record Vec3 {
+  x: f64,
+  y: f64,
+  z: f64,
+}
+
+record R20 {
+  a: i64,
+  b: i64,
+  c: f64,
+  d: f64,
+  tag: u8,
+  wide: u64,
+  code: u32,
+  flag: bool,
+  name: string,
+  pos: Vec3,
+  k0: i64,
+  k1: i64,
+  k2: i64,
+  k3: i64,
+  k4: i64,
+  k5: i64,
+  k6: i64,
+  k7: i64,
+}
+
+record R64 {
+  p0: R20,
+  p1: R20,
+  p2: R20,
+  s0: i64,
+  s1: i64,
+  s2: i64,
+  s3: i64,
+}
+
+record R300 {
+  g0: R64,
+  g1: R64,
+  g2: R64,
+  g3: R64,
+  t0: R20,
+  t1: R20,
+  e0: i64,
+  e1: i64,
+  e2: i64,
+  e3: i64,
+}
+
+record R600 {
+  left: R300,
+  right: R300,
+}
+
+const C_R20: R20 = R20 {
+  a: 10,
+  b: 20,
+  c: 1.5,
+  d: -2.25,
+  tag: 250,
+  wide: 9000000000,
+  code: 70000,
+  flag: true,
+  name: "const_slot",
+  pos: Vec3 { x: 1.0, y: 2.0, z: 3.0 },
+  k0: 1, k1: 2, k2: 3, k3: 4, k4: 5, k5: 6, k6: 7, k7: 8,
+};
+
+const G_SNAP: R20[] = [C_R20];
+
+function make_r20(seed: i64, label: string): R20 {
+  return R20 {
+    a: seed,
+    b: seed + 1,
+    c: to_f64(seed) * 0.5,
+    d: to_f64(seed) * -0.25,
+    tag: 7,
+    wide: 42,
+    code: 12345,
+    flag: seed > 0,
+    name: label,
+    pos: Vec3 { x: to_f64(seed), y: to_f64(seed) + 1.0, z: to_f64(seed) + 2.0 },
+    k0: seed + C10, k1: seed + K11, k2: seed + K12, k3: seed + K13,
+    k4: seed + K14, k5: seed + K15, k6: seed + K16, k7: seed + K17,
+  };
+}
+
+function make_r64(seed: i64): R64 {
+  return R64 {
+    p0: make_r20(seed, "p0"),
+    p1: make_r20(seed + C100, "p1"),
+    p2: make_r20(seed + C200, "p2"),
+    s0: seed + 1,
+    s1: seed + 2,
+    s2: seed + S3,
+    s3: seed + S4,
+  };
+}
+
+function make_r300(seed: i64): R300 {
+  return R300 {
+    g0: make_r64(seed),
+    g1: make_r64(seed + C10),
+    g2: make_r64(seed + C20),
+    g3: make_r64(seed + C30),
+    t0: make_r20(seed + C40, "t0"),
+    t1: make_r20(seed + C50, "t1"),
+    e0: seed + C1000,
+    e1: seed + C2000,
+    e2: seed + C3000,
+    e3: seed + C4000,
+  };
+}
+
+function bump_r20(r: R20): R20 {
+  return R20 {
+    ...r,
+    a: r.b + C10,
+    b: r.a + 1,
+    pos: Vec3 { x: r.pos.x + 0.5, y: r.pos.y, z: r.pos.z - 0.5 },
+    k7: r.k0 + r.k7,
+  };
+}
+
+function touch_r600(big: R600): R600 {
+  return R600 {
+    left: R300 {
+      ...big.left,
+      e3: big.right.g3.p2.k7 + big.left.e0,
+    },
+    right: big.right,
+  };
+}
+
+function mutate_g_and_return(): R20 {
+  G_SNAP[0] = make_r20(999, "after");
+  return make_r20(5, "second");
+}
+
+function combine(first: R20, second: R20): i64 {
+  return first.a * C1000 + second.a;
+}
+
+G_SNAP[0] = make_r20(100, "before");
+
+// 1. Const-evaluated Slot record
+print_line(C_R20.a);
+print_line(C_R20.tag);
+print_line(C_R20.wide);
+print_line(C_R20.code);
+print_line(C_R20.flag);
+print_line(C_R20.name);
+print_line(C_R20.pos.z);
+
+// 2. Self-update swap via ...base
+let w: R20 = C_R20;
+w = R20 { ...w, a: w.b, b: w.a };
+print_line(w.a);
+print_line(w.b);
+
+// 3. sret/byref self-call aliasing: w = bump_r20(w)
+w = bump_r20(w);
+print_line(w.a);
+print_line(w.b);
+print_line(w.pos.x);
+print_line(w.k7);
+
+// 4. Snapshot across multi-arg call (arg 0 read before arg 1 mutates G_SNAP[0])
+print_line(combine(G_SNAP[0], mutate_g_and_return()));
+print_line(G_SNAP[0].a);
+print_line(G_SNAP[0].name);
+
+// 5. Conditional expression returning Slot(N)
+const pick_a: R20 = true ? C_R20 : w;
+const pick_b: R20 = false ? C_R20 : w;
+print_line(pick_a.a);
+print_line(pick_b.a);
+
+// 6. 300-leaf and 600-leaf records (past old 256-leaf ceiling)
+let big: R600 = R600 { left: make_r300(1), right: make_r300(2) };
+big = touch_r600(big);
+print_line(big.left.e3);
+print_line(big.right.g2.p1.pos.y);
+print_line(big.right.t1.name);

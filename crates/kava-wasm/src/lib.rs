@@ -9,6 +9,7 @@ mod loops;
 mod module;
 mod op;
 mod routines;
+mod slot_routines;
 mod stmt;
 mod string_routines;
 
@@ -38,6 +39,8 @@ mod tests {
             strings: vec![],
             global_types: vec![],
             array_count: 0,
+            slot_global_words: kava_vocab::PrimaryMap::new(),
+            slot_array_layouts: kava_vocab::PrimaryMap::new(),
             funcs: vec![],
             exports: vec![],
             main_value_types: vec![],
@@ -68,6 +71,8 @@ mod tests {
             strings: vec![],
             global_types: vec![],
             array_count: 2,
+            slot_global_words: kava_vocab::PrimaryMap::new(),
+            slot_array_layouts: kava_vocab::PrimaryMap::new(),
             funcs: vec![],
             exports: vec![],
             main_value_types: vec![i64_ty],

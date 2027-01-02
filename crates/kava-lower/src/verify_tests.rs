@@ -1,9 +1,10 @@
-use crate::verify::{verify, verify_soa_lockstep};
+use crate::verify::verify;
+use crate::verify_soa::verify_soa_lockstep;
 use crate::{
-    ArrayGlobalId, ArrayParamId, ArrayRef, BoundsCheck, Cond, LowerArg, LowerProgram, Op, Stmt,
-    ValueFmt, ValueId,
+    ArrayGlobalId, ArrayParamId, ArrayRef, BoundsCheck, Cond, LowerArg, LowerParam, LowerProgram,
+    Op, Stmt, ValueFmt, ValueId,
 };
-use kava_vocab::{Id, IntegerType, Relation, ScalarType, MAX_STMT_NESTING};
+use kava_vocab::{Id, IntegerType, PrimaryMap, Relation, ScalarType, MAX_STMT_NESTING};
 
 fn empty_program(main_value_types: Vec<ScalarType>, stmts: Vec<Stmt>) -> LowerProgram {
     LowerProgram {
@@ -11,6 +12,8 @@ fn empty_program(main_value_types: Vec<ScalarType>, stmts: Vec<Stmt>) -> LowerPr
         strings: vec![],
         global_types: vec![],
         array_count: 0,
+        slot_global_words: PrimaryMap::new(),
+        slot_array_layouts: PrimaryMap::new(),
         funcs: vec![],
         exports: vec![],
         main_value_types,
@@ -157,12 +160,18 @@ fn rejects_broken_soa_lockstep_mutations() {
         strings: vec![],
         global_types: vec![],
         array_count: 2,
+        slot_global_words: PrimaryMap::new(),
+        slot_array_layouts: PrimaryMap::new(),
         funcs: vec![crate::LowerFunc {
-            params: vec![crate::ParamSlot::Array(p0), crate::ParamSlot::Array(p1)],
+            params: vec![LowerParam::Array(p0), LowerParam::Array(p1)],
             local_types: vec![],
             array_param_count: 2,
             ret_tys: vec![],
             value_types: vec![],
+            slot_local_words: PrimaryMap::new(),
+            slot_param_words: PrimaryMap::new(),
+            slot_array_param_layouts: PrimaryMap::new(),
+            ret_slot_words: None,
             body: vec![],
         }],
         main_value_types: vec![u64_ty, u64_ty],

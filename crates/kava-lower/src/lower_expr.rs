@@ -2,9 +2,15 @@ use kava_check::{ArgExpr, ArrayExpr, ScalarExpr, ToStringType};
 use kava_vocab::{F64Op, Id, IntegerType, ScalarType};
 
 use crate::cond::{lower_bool_val, lower_cond};
-use crate::layout::{leaf_scalar_types, EnumLayout, RecordLayout};
+use crate::layout::{is_slot_type, leaf_scalar_types, type_word_count, EnumLayout, RecordLayout};
+use crate::lower_match::lower_match_expr_flat;
+use crate::lower_slot::{
+    array_expr_is_slot, emit_slot_array_get_flat, emit_slot_get_flat, field_range_u32,
+    lower_into_slot, lower_slot_array_expr, lower_to_slot_ref, pure_slot_array_field_range,
+    pure_slot_var_range, SlotArraySlice,
+};
 use crate::{
-    emit_match_dispatch, ArrayRef, BoundsCheck, LowerArg, LowerCtx, Op, OverflowCheck, Stmt,
+    ArrayRef, BoundsCheck, LowerArg, LowerCtx, LoweredArray, Op, OverflowCheck, SlotRef, Stmt,
     ToStringFmt, ValueId, Var,
 };
 
@@ -14,7 +20,12 @@ fn pure_var_field_range(
     enum_layouts: &[EnumLayout],
 ) -> Option<(Var, usize, Vec<ScalarType>)> {
     match expr {
-        ScalarExpr::Var { var, ty } => Some((*var, 0, leaf_scalar_types(*ty, layouts, enum_layouts))),
+        ScalarExpr::Var { var, ty } => {
+            if is_slot_type(*ty, layouts, enum_layouts) {
+                return None;
+            }
+            Some((*var, 0, leaf_scalar_types(*ty, layouts, enum_layouts)))
+        }
         ScalarExpr::FieldGet {
             base,
             record_id,
@@ -25,7 +36,7 @@ fn pure_var_field_range(
             let (start, _) = layouts[record_id.index()].field_ranges[*field_index];
             Some((
                 var,
-                base_offset + start,
+                base_offset + start as usize,
                 leaf_scalar_types(*field_ty, layouts, enum_layouts),
             ))
         }
@@ -72,12 +83,17 @@ fn pure_array_field_range<'a>(
             array,
             elem_ty,
             index,
-        } => Some((
-            *array,
-            index.as_ref(),
-            0,
-            leaf_scalar_types(*elem_ty, layouts, enum_layouts),
-        )),
+        } => {
+            if is_slot_type(*elem_ty, layouts, enum_layouts) {
+                return None;
+            }
+            Some((
+                *array,
+                index.as_ref(),
+                0,
+                leaf_scalar_types(*elem_ty, layouts, enum_layouts),
+            ))
+        }
         ScalarExpr::FieldGet {
             base,
             record_id,
@@ -90,7 +106,7 @@ fn pure_array_field_range<'a>(
             Some((
                 array,
                 index,
-                base_offset + start,
+                base_offset + start as usize,
                 leaf_scalar_types(*field_ty, layouts, enum_layouts),
             ))
         }
@@ -236,13 +252,39 @@ pub(crate) fn lower_args(
     for arg in args {
         match arg {
             ArgExpr::Scalar(expr) => {
-                for v in lower_expr(expr, ctx, out) {
-                    lowered.push(LowerArg::Scalar(v));
+                let ty = expr.ty();
+                if is_slot_type(ty, ctx.tables.layouts, ctx.tables.enum_layouts) {
+                    let (mut slot, mut offset) = lower_to_slot_ref(expr, ctx, out);
+                    // Always snapshot `SlotRef::Global` so `SlotRef::Param` in callees
+                    // never aliases a mutable global across any call or argument order.
+                    if matches!(slot, SlotRef::Global(_)) {
+                        let words = type_word_count(ty, ctx.tables.layouts, ctx.tables.enum_layouts);
+                        let snap = ctx.frame.mint_slot(words);
+                        out.push(Stmt::SlotCopy {
+                            dst: snap,
+                            dst_off: 0,
+                            src: slot,
+                            src_off: offset,
+                            len: words,
+                        });
+                        slot = snap;
+                        offset = 0;
+                    }
+                    lowered.push(LowerArg::Slot { slot, offset });
+                } else {
+                    for v in lower_expr(expr, ctx, out) {
+                        lowered.push(LowerArg::Scalar(v));
+                    }
                 }
             }
             ArgExpr::Array(arr_expr) => {
-                for v in lower_array_expr(arr_expr, ctx, out) {
-                    lowered.push(LowerArg::ArrayHandle(v));
+                if array_expr_is_slot(arr_expr, ctx) {
+                    let v = lower_slot_array_expr(arr_expr, ctx, out);
+                    lowered.push(LowerArg::SlotArrayHandle(v));
+                } else {
+                    for v in lower_array_expr(arr_expr, ctx, out) {
+                        lowered.push(LowerArg::ArrayHandle(v));
+                    }
                 }
             }
         }
@@ -289,17 +331,25 @@ pub(crate) fn lower_expr(
             tag,
             payload,
         } => {
-            let layout = &ctx.tables.enum_layouts[enum_id.index()];
+            let EnumLayout::Flat {
+                leaves,
+                variant_field_slots,
+                ..
+            } = &ctx.tables.enum_layouts[enum_id.index()]
+            else {
+                unreachable!("flat enum expected in lower_expr");
+            };
+            let leaves = leaves.clone();
+            let field_slots = variant_field_slots[usize::from(*tag)].clone();
             let tag_val = ctx.values.push(ScalarType::Int(IntegerType::U8));
             out.push(Stmt::Def(tag_val, Op::ConstBits(u64::from(*tag))));
-            if layout.leaves.len() == 1 {
+            if leaves.len() == 1 {
                 return vec![tag_val];
             }
-            let mut result: Vec<Option<ValueId>> = vec![None; layout.leaves.len()];
+            let mut result: Vec<Option<ValueId>> = vec![None; leaves.len()];
             result[0] = Some(tag_val);
-            let field_slots = &layout.variant_field_slots[usize::from(*tag)];
             assert_eq!(payload.len(), field_slots.len());
-            for (fexpr, slots) in payload.iter().zip(field_slots) {
+            for (fexpr, slots) in payload.iter().zip(&field_slots) {
                 let vals = lower_expr(fexpr, ctx, out);
                 assert_eq!(vals.len(), slots.len());
                 for (&slot_idx, val) in slots.iter().zip(vals) {
@@ -312,7 +362,7 @@ pub(crate) fn lower_expr(
                 .map(|(i, v)| match v {
                     Some(id) => id,
                     None => {
-                        let z = ctx.values.push(layout.leaves[i]);
+                        let z = ctx.values.push(leaves[i]);
                         out.push(Stmt::Def(z, Op::ConstBits(0)));
                         z
                     }
@@ -430,9 +480,11 @@ pub(crate) fn lower_expr(
             emit_array_gets(&slots, leaf_tys, idx, ctx, out)
         }
         ScalarExpr::ArrayLen { array } => {
-            let slot = ctx.tables.array_slots(*array)[0];
             let id = ctx.values.push(ScalarType::Int(IntegerType::I64));
-            out.push(Stmt::Def(id, Op::ArrayLen(slot)));
+            match ctx.tables.lowered_array(*array) {
+                LoweredArray::Flat(slots) => out.push(Stmt::Def(id, Op::ArrayLen(slots[0]))),
+                LoweredArray::Slot(sarr, _) => out.push(Stmt::Def(id, Op::SlotArrayLen(sarr))),
+            }
             vec![id]
         }
         ScalarExpr::StringConcat { left, right } => {
@@ -468,9 +520,10 @@ pub(crate) fn lower_expr(
             for (field_idx, fexpr) in fields {
                 let vals = lower_expr(fexpr, ctx, out);
                 let (start, end) = layout.field_ranges[*field_idx];
-                assert_eq!(vals.len(), end - start);
-                result[start..end].copy_from_slice(&vals);
-                filled[start..end].fill(true);
+                let (s, e) = (start as usize, end as usize);
+                assert_eq!(vals.len(), e - s);
+                result[s..e].copy_from_slice(&vals);
+                filled[s..e].fill(true);
             }
             assert!(filled.iter().all(|&b| b), "all record fields initialized");
             result
@@ -485,8 +538,9 @@ pub(crate) fn lower_expr(
             for (field_idx, fexpr) in updates {
                 let vals = lower_expr(fexpr, ctx, out);
                 let (start, end) = layout.field_ranges[*field_idx];
-                assert_eq!(vals.len(), end - start);
-                result[start..end].copy_from_slice(&vals);
+                let (s, e) = (start as usize, end as usize);
+                assert_eq!(vals.len(), e - s);
+                result[s..e].copy_from_slice(&vals);
             }
             result
         }
@@ -494,8 +548,30 @@ pub(crate) fn lower_expr(
             base,
             record_id,
             field_index,
-            ..
+            field_ty,
         } => {
+            if let Some((slot, offset)) = pure_slot_var_range(expr, ctx) {
+                return emit_slot_get_flat(slot, offset, *field_ty, ctx, out);
+            }
+            if let Some((sarr, layout, index, offset)) = pure_slot_array_field_range(expr, ctx) {
+                let idx = lower_val(index, ctx, out);
+                return emit_slot_array_get_flat(
+                    SlotArraySlice {
+                        array: sarr,
+                        layout,
+                        idx,
+                        base_off: offset,
+                    },
+                    *field_ty,
+                    ctx,
+                    out,
+                );
+            }
+            if is_slot_type(base.ty(), ctx.tables.layouts, ctx.tables.enum_layouts) {
+                let (base_slot, base_off) = lower_to_slot_ref(base, ctx, out);
+                let (start, _) = field_range_u32(ctx.tables.layouts, *record_id, *field_index);
+                return emit_slot_get_flat(base_slot, base_off + start, *field_ty, ctx, out);
+            }
             if let Some((var, offset, leaf_tys)) =
                 pure_var_field_range(expr, ctx.tables.layouts, ctx.tables.enum_layouts)
             {
@@ -526,7 +602,7 @@ pub(crate) fn lower_expr(
             }
             let base_vals = lower_expr(base, ctx, out);
             let (start, end) = ctx.tables.layouts[record_id.index()].field_ranges[*field_index];
-            base_vals[start..end].to_vec()
+            base_vals[start as usize..end as usize].to_vec()
         }
         ScalarExpr::If {
             ty,
@@ -580,13 +656,24 @@ pub(crate) fn lower_expr(
             }
         }
         ScalarExpr::Block { binds, tail } => {
-            for (id, _, val_expr) in binds {
-                let vals = lower_expr(val_expr, ctx, out);
-                ctx.match_binds.insert(*id, vals);
+            for (id, bty, val_expr) in binds {
+                if is_slot_type(*bty, ctx.tables.layouts, ctx.tables.enum_layouts) {
+                    let b_words = type_word_count(*bty, ctx.tables.layouts, ctx.tables.enum_layouts);
+                    let owned = ctx.frame.mint_slot(b_words);
+                    lower_into_slot(val_expr, owned, 0, ctx, out);
+                    ctx.match_slot_binds.insert(*id, (owned, 0));
+                } else {
+                    let vals = lower_expr(val_expr, ctx, out);
+                    ctx.match_binds.insert(*id, vals);
+                }
             }
             let res = lower_expr(tail, ctx, out);
-            for (id, _, _) in binds {
-                ctx.match_binds.remove(id);
+            for (id, bty, _) in binds {
+                if is_slot_type(*bty, ctx.tables.layouts, ctx.tables.enum_layouts) {
+                    ctx.match_slot_binds.remove(id);
+                } else {
+                    ctx.match_binds.remove(id);
+                }
             }
             res
         }
@@ -619,46 +706,7 @@ pub(crate) fn lower_expr(
             ty,
             scrutinee,
             arms,
-        } => {
-            let scrut_vals = lower_expr(scrutinee, ctx, out);
-            let scrut_tag = scrut_vals[0];
-            let enum_layout = &ctx.tables.enum_layouts[enum_id.index()];
-            let leaf_tys = leaf_scalar_types(*ty, ctx.tables.layouts, ctx.tables.enum_layouts);
-            let tmp_vars: Vec<Var> = leaf_tys.iter().map(|&sty| ctx.frame.mint(sty)).collect();
-            let mut lowered_arms: Vec<Vec<Stmt>> = Vec::with_capacity(arms.len());
-            for (tag, arm) in arms.iter().enumerate() {
-                let field_slots = &enum_layout.variant_field_slots[tag];
-                assert_eq!(arm.bindings.len(), field_slots.len());
-                for (&bind_opt, slots) in arm.bindings.iter().zip(field_slots) {
-                    if let Some(bind_id) = bind_opt {
-                        let vals: Vec<ValueId> = slots.iter().map(|&s| scrut_vals[s]).collect();
-                        ctx.match_binds.insert(bind_id, vals);
-                    }
-                }
-                let mut arm_stmts = Vec::new();
-                let arm_vals = lower_expr(&arm.value, ctx, &mut arm_stmts);
-                assert_eq!(arm_vals.len(), tmp_vars.len());
-                for (&tv, val) in tmp_vars.iter().zip(arm_vals) {
-                    arm_stmts.push(Stmt::StoreVar(tv, val));
-                }
-                for &bind_opt in &arm.bindings {
-                    if let Some(bind_id) = bind_opt {
-                        ctx.match_binds.remove(&bind_id);
-                    }
-                }
-                lowered_arms.push(arm_stmts);
-            }
-            emit_match_dispatch(scrut_tag, lowered_arms, ctx.values, out);
-            tmp_vars
-                .into_iter()
-                .zip(leaf_tys)
-                .map(|(tv, sty)| {
-                    let id = ctx.values.push(sty);
-                    out.push(Stmt::Def(id, Op::LoadVar(tv)));
-                    id
-                })
-                .collect()
-        }
+        } => lower_match_expr_flat(*enum_id, *ty, scrutinee, arms, ctx, out),
         ScalarExpr::AffineBinary {
             op,
             left,

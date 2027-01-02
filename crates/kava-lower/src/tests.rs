@@ -648,7 +648,7 @@ fn lowers_payload_enum_with_slot_sharing_and_soa_array() {
 fn lowers_256_variant_match_with_logarithmic_nesting_depth() {
     let i64_ty = ScalarType::Int(IntegerType::I64);
     let i64_vt = ValueType::Scalar(i64_ty);
-    let enum_id = EnumId::from_index(0);
+    let enum_id = kava_check::EnumId::from_index(0);
     let variants: Vec<kava_check::EnumVariant> = (0..256)
         .map(|i| kava_check::EnumVariant {
             name: format!("V{i}"),

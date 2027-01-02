@@ -30,7 +30,10 @@ fn rewrite_cond(cond: &mut Cond, aliases: &BTreeMap<ValueId, ValueId>) {
 fn rewrite_args(args: &mut [LowerArg], aliases: &BTreeMap<ValueId, ValueId>) {
     for arg in args {
         match arg {
-            LowerArg::Scalar(v) | LowerArg::ArrayHandle(v) => *v = resolve(aliases, *v),
+            LowerArg::Scalar(v)
+            | LowerArg::ArrayHandle(v)
+            | LowerArg::SlotArrayHandle(v) => *v = resolve(aliases, *v),
+            LowerArg::Slot { .. } => {}
         }
     }
 }
@@ -64,7 +67,10 @@ fn collect_mutations(stmts: &[Stmt], out: &mut Mutations) {
             }
             ArrayRef::Param(_) => out.writes_param_array = true,
         },
-        Stmt::Def(_, Op::Call { .. }) | Stmt::CallVoid { .. } | Stmt::CallMulti { .. } => {
+        Stmt::Def(_, Op::Call { .. })
+        | Stmt::CallVoid { .. }
+        | Stmt::CallMulti { .. }
+        | Stmt::CallSlot { .. } => {
             out.has_call = true;
         }
         Stmt::Def(_, _)
@@ -80,7 +86,16 @@ fn collect_mutations(stmts: &[Stmt], out: &mut Mutations) {
         | Stmt::Print { .. }
         | Stmt::Line { .. }
         | Stmt::WriteBin { .. }
-        | Stmt::WriteFlush => {}
+        | Stmt::WriteFlush
+        | Stmt::SlotCopy { .. }
+        | Stmt::SlotSetWord { .. }
+        | Stmt::SlotZero { .. }
+        | Stmt::InitSlotArray { .. }
+        | Stmt::SlotArrayGet { .. }
+        | Stmt::SlotArraySet { .. }
+        | Stmt::SlotArrayPush { .. }
+        | Stmt::SlotArrayPop { .. }
+        | Stmt::SlotArrayClear { .. } => {}
     });
 }
 
@@ -255,6 +270,29 @@ impl BlockSimplifier<'_> {
             }
             Op::ArrayLen(a) => Some(Stmt::Def(v, Op::ArrayLen(a))),
             Op::ArrayHandle(a) => Some(Stmt::Def(v, Op::ArrayHandle(a))),
+            Op::SlotGetWord { src, offset, ty } => {
+                Some(Stmt::Def(v, Op::SlotGetWord { src, offset, ty }))
+            }
+            Op::SlotArrayGetWord {
+                array,
+                layout,
+                index,
+                word_offset,
+                ty,
+                bounds,
+            } => Some(Stmt::Def(
+                v,
+                Op::SlotArrayGetWord {
+                    array,
+                    layout,
+                    index: resolve(self.aliases, index),
+                    word_offset,
+                    ty,
+                    bounds,
+                },
+            )),
+            Op::SlotArrayLen(a) => Some(Stmt::Def(v, Op::SlotArrayLen(a))),
+            Op::SlotArrayHandle(a) => Some(Stmt::Def(v, Op::SlotArrayHandle(a))),
             Op::Call { func, mut args } => {
                 rewrite_args(&mut args, self.aliases);
                 var_vals.retain(|var, _| matches!(var, Var::Local(_)));
@@ -530,6 +568,67 @@ impl BlockSimplifier<'_> {
                     value: resolve(self.aliases, value),
                 }),
                 Stmt::WriteFlush => out.push(Stmt::WriteFlush),
+                Stmt::SlotSetWord { dst, offset, value } => out.push(Stmt::SlotSetWord {
+                    dst,
+                    offset,
+                    value: resolve(self.aliases, value),
+                }),
+                Stmt::SlotArrayGet {
+                    array,
+                    layout,
+                    index,
+                    src_off,
+                    dst,
+                    dst_off,
+                    len,
+                    bounds,
+                } => out.push(Stmt::SlotArrayGet {
+                    array,
+                    layout,
+                    index: resolve(self.aliases, index),
+                    src_off,
+                    dst,
+                    dst_off,
+                    len,
+                    bounds,
+                }),
+                Stmt::SlotArraySet {
+                    array,
+                    layout,
+                    index,
+                    src,
+                    src_off,
+                    bounds,
+                } => out.push(Stmt::SlotArraySet {
+                    array,
+                    layout,
+                    index: resolve(self.aliases, index),
+                    src,
+                    src_off,
+                    bounds,
+                }),
+                Stmt::CallSlot {
+                    func,
+                    mut args,
+                    ret_dst,
+                    ret_dst_off,
+                } => {
+                    rewrite_args(&mut args, self.aliases);
+                    var_vals.retain(|var, _| matches!(var, Var::Local(_)));
+                    known_elems.clear();
+                    out.push(Stmt::CallSlot {
+                        func,
+                        args,
+                        ret_dst,
+                        ret_dst_off,
+                    });
+                }
+                Stmt::SlotCopy { .. }
+                | Stmt::SlotZero { .. }
+                | Stmt::InitSlotArray { .. }
+                | Stmt::SlotArrayPush { .. }
+                | Stmt::SlotArrayPop { .. }
+                | Stmt::SlotArrayClear { .. } => out.push(stmt),
             }
         }
         out
@@ -596,7 +695,17 @@ fn drop_write_only_sets(stmts: &mut Vec<Stmt>, readable: &BTreeSet<ArrayGlobalId
         | Stmt::Print { .. }
         | Stmt::Line { .. }
         | Stmt::WriteBin { .. }
-        | Stmt::WriteFlush => true,
+        | Stmt::WriteFlush
+        | Stmt::SlotCopy { .. }
+        | Stmt::SlotSetWord { .. }
+        | Stmt::SlotZero { .. }
+        | Stmt::InitSlotArray { .. }
+        | Stmt::SlotArrayGet { .. }
+        | Stmt::SlotArraySet { .. }
+        | Stmt::SlotArrayPush { .. }
+        | Stmt::SlotArrayPop { .. }
+        | Stmt::SlotArrayClear { .. }
+        | Stmt::CallSlot { .. } => true,
     });
 }
 

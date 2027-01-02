@@ -95,10 +95,20 @@ fn detect_for_range_bound(
             | Stmt::Continue
             | Stmt::CallVoid { .. }
             | Stmt::CallMulti { .. }
+            | Stmt::CallSlot { .. }
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::WriteBin { .. }
-            | Stmt::WriteFlush => {}
+            | Stmt::WriteFlush
+            | Stmt::SlotCopy { .. }
+            | Stmt::SlotSetWord { .. }
+            | Stmt::SlotZero { .. }
+            | Stmt::InitSlotArray { .. }
+            | Stmt::SlotArrayGet { .. }
+            | Stmt::SlotArraySet { .. }
+            | Stmt::SlotArrayPush { .. }
+            | Stmt::SlotArrayPop { .. }
+            | Stmt::SlotArrayClear { .. } => {}
         }
     }
     let cur = *cond_loads.get(&left)?;
@@ -190,10 +200,20 @@ fn detect_for_range_bound(
             | Stmt::Continue
             | Stmt::CallVoid { .. }
             | Stmt::CallMulti { .. }
+            | Stmt::CallSlot { .. }
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::WriteBin { .. }
-            | Stmt::WriteFlush => {}
+            | Stmt::WriteFlush
+            | Stmt::SlotCopy { .. }
+            | Stmt::SlotSetWord { .. }
+            | Stmt::SlotZero { .. }
+            | Stmt::InitSlotArray { .. }
+            | Stmt::SlotArrayGet { .. }
+            | Stmt::SlotArraySet { .. }
+            | Stmt::SlotArrayPush { .. }
+            | Stmt::SlotArrayPop { .. }
+            | Stmt::SlotArrayClear { .. } => {}
         }
     }
     if !step_ok {
@@ -290,6 +310,15 @@ fn analyze_stmts(
                         },
                     );
                 }
+                Op::SlotArrayLen(_) => {
+                    ranges.insert(
+                        *v,
+                        Interval {
+                            lo: 0,
+                            hi: i128::from(HEAP_BUDGET),
+                        },
+                    );
+                }
                 Op::Binary {
                     op,
                     ty,
@@ -377,7 +406,10 @@ fn analyze_stmts(
                 | Op::ToF64 { .. }
                 | Op::RoundToI64 { .. }
                 | Op::RoundToU8 { .. }
-                | Op::ArrayHandle(_) => {}
+                | Op::ArrayHandle(_)
+                | Op::SlotGetWord { .. }
+                | Op::SlotArrayGetWord { .. }
+                | Op::SlotArrayHandle(_) => {}
             },
             Stmt::ArraySet {
                 array,
@@ -396,7 +428,7 @@ fn analyze_stmts(
                     var_ranges.remove(var);
                 }
             }
-            Stmt::CallVoid { .. } | Stmt::CallMulti { .. } => {
+            Stmt::CallVoid { .. } | Stmt::CallMulti { .. } | Stmt::CallSlot { .. } => {
                 var_ranges.retain(|var, _| matches!(var, Var::Local(_)));
             }
             Stmt::IfElse {
@@ -523,7 +555,16 @@ fn analyze_stmts(
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::WriteBin { .. }
-            | Stmt::WriteFlush => {}
+            | Stmt::WriteFlush
+            | Stmt::SlotCopy { .. }
+            | Stmt::SlotSetWord { .. }
+            | Stmt::SlotZero { .. }
+            | Stmt::InitSlotArray { .. }
+            | Stmt::SlotArrayGet { .. }
+            | Stmt::SlotArraySet { .. }
+            | Stmt::SlotArrayPush { .. }
+            | Stmt::SlotArrayPop { .. }
+            | Stmt::SlotArrayClear { .. } => {}
         }
     }
 }
@@ -589,6 +630,10 @@ mod tests {
                 i64_ty, i64_ty, i64_ty, i64_ty, i64_ty, i64_ty, i64_ty, i64_ty, i64_ty, i64_ty,
                 f64_ty, i64_ty, i64_ty,
             ],
+            slot_local_words: kava_vocab::PrimaryMap::new(),
+            slot_param_words: kava_vocab::PrimaryMap::new(),
+            slot_array_param_layouts: kava_vocab::PrimaryMap::new(),
+            ret_slot_words: None,
             body: vec![
                 Stmt::Def(v_zero, Op::ConstBits(0)),
                 Stmt::StoreVar(j, v_zero),
@@ -674,6 +719,8 @@ mod tests {
             strings: vec![],
             global_types: vec![],
             array_count: 1,
+            slot_global_words: kava_vocab::PrimaryMap::new(),
+            slot_array_layouts: kava_vocab::PrimaryMap::new(),
             funcs: vec![f],
             exports: vec![],
             main_value_types: vec![],
@@ -737,6 +784,10 @@ mod tests {
             array_param_count: 0,
             ret_tys: vec![],
             value_types: vec![i64_ty; 12],
+            slot_local_words: kava_vocab::PrimaryMap::new(),
+            slot_param_words: kava_vocab::PrimaryMap::new(),
+            slot_array_param_layouts: kava_vocab::PrimaryMap::new(),
+            ret_slot_words: None,
             body: vec![
                 Stmt::Def(v_0, Op::ConstBits(0)),
                 Stmt::Def(v_2, Op::ConstBits(2)),
@@ -817,6 +868,8 @@ mod tests {
             strings: vec![],
             global_types: vec![],
             array_count: 1,
+            slot_global_words: kava_vocab::PrimaryMap::new(),
+            slot_array_layouts: kava_vocab::PrimaryMap::new(),
             funcs: vec![f],
             exports: vec![],
             main_value_types: vec![],

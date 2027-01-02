@@ -5,7 +5,7 @@ use crate::inline::{
     stmt_nesting_depth, InlineTarget,
 };
 use crate::ir::visit_stmts;
-use crate::{LocalId, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, ValueId, Var, VarFrame};
+use crate::{LocalId, LowerArg, LowerFunc, LowerParam, LowerProgram, Op, Stmt, ValueId, Var, VarFrame};
 
 const MAX_MAIN_CONST_BUILDER_STMTS: usize = 400;
 const MAX_MAIN_STMTS: usize = 5000;
@@ -30,6 +30,10 @@ fn is_pure_const_builder(stmts: &[Stmt]) -> bool {
             | Op::ArrayGet { .. }
             | Op::ArrayLen(_)
             | Op::ArrayHandle(_)
+            | Op::SlotGetWord { .. }
+            | Op::SlotArrayGetWord { .. }
+            | Op::SlotArrayLen(_)
+            | Op::SlotArrayHandle(_)
             | Op::Call { .. } => ok = false,
         },
         Stmt::StoreVar(Var::Local(_), _)
@@ -52,7 +56,17 @@ fn is_pure_const_builder(stmts: &[Stmt]) -> bool {
         | Stmt::Print { .. }
         | Stmt::Line { .. }
         | Stmt::WriteBin { .. }
-        | Stmt::WriteFlush => ok = false,
+        | Stmt::WriteFlush
+        | Stmt::SlotCopy { .. }
+        | Stmt::SlotSetWord { .. }
+        | Stmt::SlotZero { .. }
+        | Stmt::InitSlotArray { .. }
+        | Stmt::SlotArrayGet { .. }
+        | Stmt::SlotArraySet { .. }
+        | Stmt::SlotArrayPush { .. }
+        | Stmt::SlotArrayPop { .. }
+        | Stmt::SlotArrayClear { .. }
+        | Stmt::CallSlot { .. } => ok = false,
     });
     ok
 }
@@ -64,6 +78,7 @@ fn try_inline_main_builder(
     target: &mut InlineTarget<'_>,
 ) -> bool {
     if callee.array_param_count != 0
+        || callee.uses_slots()
         || !is_pure_const_builder(&callee.body)
         || ret_dsts.len() != callee.ret_tys.len()
         || callee.params.len() != args.len()
@@ -90,10 +105,11 @@ fn try_inline_main_builder(
     let mut scalar_binds: Vec<(LocalId, ValueId)> = Vec::new();
     for (param, arg) in callee.params.iter().zip(args.iter()) {
         match (*param, *arg) {
-            (ParamSlot::Scalar(lid), LowerArg::Scalar(v)) => scalar_binds.push((lid, v)),
-            (ParamSlot::Scalar(_), LowerArg::ArrayHandle(_))
-            | (ParamSlot::Array(_), LowerArg::Scalar(_))
-            | (ParamSlot::Array(_), LowerArg::ArrayHandle(_)) => return false,
+            (LowerParam::Scalar(lid), LowerArg::Scalar(v)) => scalar_binds.push((lid, v)),
+            (LowerParam::Scalar(_), _)
+            | (LowerParam::Array(_), _)
+            | (LowerParam::Slot(_), _)
+            | (LowerParam::SlotArray(_), _) => return false,
         }
     }
 
@@ -130,7 +146,10 @@ pub(crate) fn inline_main_const_builders(program: &mut LowerProgram, can_inline_
             }
             Stmt::Def(dst, Op::Call { func, args }) => {
                 let mut target = InlineTarget {
-                    frame: VarFrame::Global(&mut program.global_types),
+                    frame: VarFrame::Global(
+                        &mut program.global_types,
+                        &mut program.slot_global_words,
+                    ),
                     value_types: &mut program.main_value_types,
                     size: &mut main_size,
                     out: &mut out,
@@ -148,7 +167,10 @@ pub(crate) fn inline_main_const_builders(program: &mut LowerProgram, can_inline_
             }
             Stmt::CallMulti { dsts, func, args } => {
                 let mut target = InlineTarget {
-                    frame: VarFrame::Global(&mut program.global_types),
+                    frame: VarFrame::Global(
+                        &mut program.global_types,
+                        &mut program.slot_global_words,
+                    ),
                     value_types: &mut program.main_value_types,
                     size: &mut main_size,
                     out: &mut out,
@@ -182,7 +204,17 @@ pub(crate) fn inline_main_const_builders(program: &mut LowerProgram, can_inline_
             | Stmt::Print { .. }
             | Stmt::Line { .. }
         | Stmt::WriteBin { .. }
-        | Stmt::WriteFlush => out.push(stmt),
+        | Stmt::WriteFlush
+        | Stmt::SlotCopy { .. }
+        | Stmt::SlotSetWord { .. }
+        | Stmt::SlotZero { .. }
+        | Stmt::InitSlotArray { .. }
+        | Stmt::SlotArrayGet { .. }
+        | Stmt::SlotArraySet { .. }
+        | Stmt::SlotArrayPush { .. }
+        | Stmt::SlotArrayPop { .. }
+        | Stmt::SlotArrayClear { .. }
+        | Stmt::CallSlot { .. } => out.push(stmt),
         }
     }
     program.stmts = out;

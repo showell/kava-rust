@@ -1,0 +1,135 @@
+// Exercises packed AoS SlotArray(N): const readonly tables, push growth,
+// pop, clear, set, get, scalar & nested-Slot field projections, mutable &
+// readonly array params, conditional readonly array selection, and
+// function-local SlotArray clear-on-return.
+
+const MOD_200: i64 = 200;
+const N_10: i64 = 10;
+const N_200: i64 = 200;
+const N_600: i64 = 600;
+
+record Vec3 {
+  x: f64,
+  y: f64,
+  z: f64,
+}
+
+record Item {
+  id: i64,
+  pos: Vec3,
+  label: string,
+  b0: u8, b1: u8, b2: u8, b3: u8, b4: u8,
+  b5: u8, b6: u8, b7: u8, b8: u8, b9: u8,
+  b10: u8, b11: u8, b12: u8, b13: u8, b14: u8,
+}
+
+record Box24 {
+  tag: i64,
+  inner: Item,
+  tail0: i64,
+  tail1: i64,
+  tail2: i64,
+}
+
+function make_item(id: i64, label: string): Item {
+  const b: u8 = round_to_u8(to_f64(id % MOD_200));
+  return Item {
+    id: id,
+    pos: Vec3 { x: to_f64(id), y: to_f64(id) * 2.0, z: to_f64(id) * 3.0 },
+    label: label,
+    b0: b, b1: b, b2: b, b3: b, b4: b,
+    b5: b, b6: b, b7: b, b8: b, b9: b,
+    b10: b, b11: b, b12: b, b13: b, b14: b,
+  };
+}
+
+const RO_ITEMS: readonly Item[] = [
+  Item {
+    id: 11, pos: Vec3 { x: 1.0, y: 2.0, z: 3.0 }, label: "ro0",
+    b0: 1, b1: 1, b2: 1, b3: 1, b4: 1,
+    b5: 1, b6: 1, b7: 1, b8: 1, b9: 1,
+    b10: 1, b11: 1, b12: 1, b13: 1, b14: 9,
+  },
+  Item {
+    id: 22, pos: Vec3 { x: 4.0, y: 5.0, z: 6.0 }, label: "ro1",
+    b0: 2, b1: 2, b2: 2, b3: 2, b4: 2,
+    b5: 2, b6: 2, b7: 2, b8: 2, b9: 2,
+    b10: 2, b11: 2, b12: 2, b13: 2, b14: 8,
+  },
+];
+
+function sum_ids(xs: readonly Item[]): i64 {
+  let acc: i64 = 0;
+  for (const i of range(0, xs.length)) {
+    acc = acc + xs[i].id;
+  }
+  return acc;
+}
+
+function append_item(xs: Item[], it: Item): void {
+  xs.push(it);
+}
+
+function local_scratch(n: i64): i64 {
+  const tmp: Item[] = [];
+  for (const i of range(0, n)) {
+    tmp.push(make_item(i + 1, "loc"));
+  }
+  return tmp[n - 1].id + tmp.length;
+}
+
+// 1. Readonly const SlotArray + conditional readonly selection
+const items: Item[] = [];
+for (const i of range(0, N_200)) {
+  items.push(make_item(i, "it"));
+}
+print_line(items.length);
+print_line(items[199].id);
+print_line(items[199].pos.y);
+print_line(items[199].b14);
+print_line(items[199].label);
+
+// 2. Set, pop, mutable param, readonly param
+items[5] = make_item(500, "five");
+print_line(items[5].id);
+print_line(items[5].label);
+for (const k of range(0, N_10)) {
+  if (k >= 0) {
+    items.pop();
+  }
+}
+print_line(items.length);
+append_item(items, make_item(777, "pushed"));
+print_line(items[items.length - 1].id);
+print_line(sum_ids(true ? RO_ITEMS : items));
+print_line(sum_ids(false ? RO_ITEMS : items));
+
+// 3. Large push + clear (exercises x86 munmap threshold & budget refund)
+items.clear();
+for (const i of range(0, N_600)) {
+  items.push(make_item(i, "big"));
+}
+print_line(items.length);
+items.clear();
+print_line(items.length);
+items.push(make_item(42, "fresh"));
+print_line(items[0].id);
+print_line(items[0].label);
+
+// 4. Nested Slot slice projection from SlotArray (src_off > 0, len < elem_words)
+const boxes: Box24[] = [];
+boxes.push(Box24 { tag: 99, inner: make_item(31, "boxed"), tail0: 1, tail1: 2, tail2: 3 });
+const extracted: Item = boxes[0].inner;
+print_line(extracted.id);
+print_line(extracted.pos.z);
+print_line(extracted.label);
+print_line(boxes[0].inner.pos.y);
+
+// 5. Function-local SlotArray cleared on return
+let local_sum: i64 = 0;
+for (const k of range(0, N_10)) {
+  if (k >= 0) {
+    local_sum = local_sum + local_scratch(25);
+  }
+}
+print_line(local_sum);

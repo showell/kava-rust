@@ -42,6 +42,8 @@ impl Remap<'_> {
         match *a {
             LowerArg::Scalar(v) => LowerArg::Scalar(self.val(v)),
             LowerArg::ArrayHandle(v) => LowerArg::ArrayHandle(self.val(v)),
+            LowerArg::Slot { slot, offset } => LowerArg::Slot { slot, offset },
+            LowerArg::SlotArrayHandle(v) => LowerArg::SlotArrayHandle(self.val(v)),
         }
     }
 
@@ -124,6 +126,28 @@ impl Remap<'_> {
             },
             Op::ArrayLen(a) => Op::ArrayLen(self.arr(*a)),
             Op::ArrayHandle(a) => Op::ArrayHandle(self.arr(*a)),
+            Op::SlotGetWord { src, offset, ty } => Op::SlotGetWord {
+                src: *src,
+                offset: *offset,
+                ty: *ty,
+            },
+            Op::SlotArrayGetWord {
+                array,
+                layout,
+                index,
+                word_offset,
+                ty,
+                bounds,
+            } => Op::SlotArrayGetWord {
+                array: *array,
+                layout: *layout,
+                index: self.val(*index),
+                word_offset: *word_offset,
+                ty: *ty,
+                bounds: *bounds,
+            },
+            Op::SlotArrayLen(a) => Op::SlotArrayLen(*a),
+            Op::SlotArrayHandle(a) => Op::SlotArrayHandle(*a),
             Op::Call { func, args } => Op::Call {
                 func: *func,
                 args: args.iter().map(|a| self.arg(a)).collect(),
@@ -291,6 +315,102 @@ impl Remap<'_> {
                     value: self.val(*value),
                 }),
                 Stmt::WriteFlush => out.push(Stmt::WriteFlush),
+                Stmt::SlotCopy {
+                    dst,
+                    dst_off,
+                    src,
+                    src_off,
+                    len,
+                } => out.push(Stmt::SlotCopy {
+                    dst: *dst,
+                    dst_off: *dst_off,
+                    src: *src,
+                    src_off: *src_off,
+                    len: *len,
+                }),
+                Stmt::SlotSetWord { dst, offset, value } => out.push(Stmt::SlotSetWord {
+                    dst: *dst,
+                    offset: *offset,
+                    value: self.val(*value),
+                }),
+                Stmt::SlotZero { dst, offset, len } => out.push(Stmt::SlotZero {
+                    dst: *dst,
+                    offset: *offset,
+                    len: *len,
+                }),
+                Stmt::InitSlotArray { id, layout } => out.push(Stmt::InitSlotArray {
+                    id: *id,
+                    layout: *layout,
+                }),
+                Stmt::SlotArrayGet {
+                    array,
+                    layout,
+                    index,
+                    src_off,
+                    dst,
+                    dst_off,
+                    len,
+                    bounds,
+                } => out.push(Stmt::SlotArrayGet {
+                    array: *array,
+                    layout: *layout,
+                    index: self.val(*index),
+                    src_off: *src_off,
+                    dst: *dst,
+                    dst_off: *dst_off,
+                    len: *len,
+                    bounds: *bounds,
+                }),
+                Stmt::SlotArraySet {
+                    array,
+                    layout,
+                    index,
+                    src,
+                    src_off,
+                    bounds,
+                } => out.push(Stmt::SlotArraySet {
+                    array: *array,
+                    layout: *layout,
+                    index: self.val(*index),
+                    src: *src,
+                    src_off: *src_off,
+                    bounds: *bounds,
+                }),
+                Stmt::SlotArrayPush {
+                    array,
+                    layout,
+                    src,
+                    src_off,
+                } => out.push(Stmt::SlotArrayPush {
+                    array: *array,
+                    layout: *layout,
+                    src: *src,
+                    src_off: *src_off,
+                }),
+                Stmt::SlotArrayPop {
+                    array,
+                    layout,
+                    bounds,
+                } => out.push(Stmt::SlotArrayPop {
+                    array: *array,
+                    layout: *layout,
+                    bounds: *bounds,
+                }),
+                Stmt::SlotArrayClear { array, layout } => out.push(Stmt::SlotArrayClear {
+                    array: *array,
+                    layout: *layout,
+                }),
+                Stmt::CallSlot {
+                    func,
+                    args,
+                    ret_dst,
+                    ret_dst_off,
+                } => out.push(Stmt::CallSlot {
+                    func: *func,
+                    args: args.iter().map(|a| self.arg(a)).collect(),
+                    ret_dst: *ret_dst,
+                    ret_dst_off: *ret_dst_off,
+                }),
             }
         }
     }
@@ -373,7 +493,17 @@ impl Remap<'_> {
                 | Stmt::Print { .. }
                 | Stmt::Line { .. }
                 | Stmt::WriteBin { .. }
-                | Stmt::WriteFlush => self.stmts(std::slice::from_ref(s), out),
+                | Stmt::WriteFlush
+                | Stmt::SlotCopy { .. }
+                | Stmt::SlotSetWord { .. }
+                | Stmt::SlotZero { .. }
+                | Stmt::InitSlotArray { .. }
+                | Stmt::SlotArrayGet { .. }
+                | Stmt::SlotArraySet { .. }
+                | Stmt::SlotArrayPush { .. }
+                | Stmt::SlotArrayPop { .. }
+                | Stmt::SlotArrayClear { .. }
+                | Stmt::CallSlot { .. } => self.stmts(std::slice::from_ref(s), out),
             }
         }
     }

@@ -11,6 +11,19 @@ procedure Diagnostic_string(id: Int64);
 procedure Diagnostic_end(status: LongInt);
 procedure Enter_call(limit: Int64; const text: AnsiString; status: LongInt);
 procedure Leave_call;
+procedure Enter_slot_call(limit, frame_bytes, max_slot_bytes: Int64; const text: AnsiString; status: LongInt);
+procedure Leave_slot_call(frame_bytes: Int64);
+procedure Slot_copy(var dst: array of Int64; dst_off: Int64; constref src: array of Int64; src_off, len: Int64);
+procedure Slot_zero(var dst: array of Int64; off, len: Int64);
+procedure Size_slot_array_table(count: Int64);
+procedure Init_slot_array(reference, elem_words, elem_byte_size: Int64);
+function Slot_array_length(reference: Int64): Int64;
+function Slot_array_get_word(reference, at, word_off: Int64; const text: AnsiString; status: LongInt): Int64;
+procedure Slot_array_get(reference, at, src_off: Int64; var dst: array of Int64; dst_off, len: Int64; const text: AnsiString; status: LongInt);
+procedure Slot_array_set(reference, at: Int64; constref src: array of Int64; src_off: Int64; const text: AnsiString; status: LongInt);
+procedure Slot_array_push(reference: Int64; constref src: array of Int64; src_off: Int64; const text: AnsiString; status: LongInt);
+procedure Slot_array_pop(reference: Int64; const text: AnsiString; status: LongInt);
+procedure Slot_array_clear(reference: Int64);
 function Add_narrow(a, b, least, largest: Int64; const text: AnsiString; status: LongInt): Int64;
 function Add_i64(a, b: Int64; const text: AnsiString; status: LongInt): Int64;
 function Add_u64(a, b: Int64; const text: AnsiString; status: LongInt): Int64;
@@ -90,10 +103,18 @@ type
     length: Int64;
     items: Int64s;
   end;
+  TSlotArray = record
+    elem_words: Int64;
+    elem_byte_size: Int64;
+    length: Int64;
+    words: Int64s;
+  end;
 
 var
   depth: Int64;
+  slot_stack_bytes: Int64;
   arrays: array of Elements;
+  slot_arrays: array of TSlotArray;
   strings: array of AnsiString;
   string_count: Int64;
   limbs: array of LongInt;
@@ -160,6 +181,30 @@ end;
 procedure Leave_call;
 begin
   Dec(depth);
+end;
+
+procedure Enter_slot_call(limit, frame_bytes, max_slot_bytes: Int64; const text: AnsiString; status: LongInt);
+begin
+  Inc(depth);
+  if depth > limit then Trap(text, status);
+  if (frame_bytes > max_slot_bytes) or (slot_stack_bytes > max_slot_bytes - frame_bytes) then Trap(text, status);
+  Inc(slot_stack_bytes, frame_bytes);
+end;
+
+procedure Leave_slot_call(frame_bytes: Int64);
+begin
+  Dec(depth);
+  Dec(slot_stack_bytes, frame_bytes);
+end;
+
+procedure Slot_copy(var dst: array of Int64; dst_off: Int64; constref src: array of Int64; src_off, len: Int64);
+begin
+  if len > 0 then System.Move(src[src_off], dst[dst_off], SizeInt(len) * SizeOf(Int64));
+end;
+
+procedure Slot_zero(var dst: array of Int64; off, len: Int64);
+begin
+  if len > 0 then FillQWord(dst[off], SizeInt(len), 0);
 end;
 
 function Narrow(value, least, largest: Int64; const text: AnsiString; status: LongInt): Int64;
@@ -276,10 +321,98 @@ end;
 procedure Size_array_table(count, budget: Int64);
 begin
   SetLength(arrays, count);
+  SetLength(slot_arrays, 0);
   SetLength(strings, 0);
   string_count := 0;
+  slot_stack_bytes := 0;
   heap_used := 0;
   heap_budget := budget;
+end;
+
+procedure Charge_heap(bytes: Int64; const text: AnsiString; status: LongInt);
+begin
+  if (bytes > heap_budget) or (heap_used > heap_budget - bytes) then Trap(text, status);
+  Inc(heap_used, bytes);
+end;
+
+procedure Size_slot_array_table(count: Int64);
+begin
+  SetLength(slot_arrays, count);
+end;
+
+procedure Init_slot_array(reference, elem_words, elem_byte_size: Int64);
+begin
+  Dec(heap_used, slot_arrays[reference].length * slot_arrays[reference].elem_byte_size);
+  slot_arrays[reference].elem_words := elem_words;
+  slot_arrays[reference].elem_byte_size := elem_byte_size;
+  slot_arrays[reference].length := 0;
+  SetLength(slot_arrays[reference].words, 0);
+end;
+
+function Slot_array_length(reference: Int64): Int64;
+begin
+  Result := slot_arrays[reference].length;
+end;
+
+procedure Within_slot(reference, at: Int64; const text: AnsiString; status: LongInt);
+begin
+  if QWord(at) >= QWord(slot_arrays[reference].length) then Trap(text, status);
+end;
+
+function Slot_array_get_word(reference, at, word_off: Int64; const text: AnsiString; status: LongInt): Int64;
+begin
+  Within_slot(reference, at, text, status);
+  Result := slot_arrays[reference].words[at * slot_arrays[reference].elem_words + word_off];
+end;
+
+procedure Slot_array_get(reference, at, src_off: Int64; var dst: array of Int64; dst_off, len: Int64; const text: AnsiString; status: LongInt);
+var
+  ew: Int64;
+begin
+  Within_slot(reference, at, text, status);
+  ew := slot_arrays[reference].elem_words;
+  if len > 0 then System.Move(slot_arrays[reference].words[at * ew + src_off], dst[dst_off], SizeInt(len) * SizeOf(Int64));
+end;
+
+procedure Slot_array_set(reference, at: Int64; constref src: array of Int64; src_off: Int64; const text: AnsiString; status: LongInt);
+var
+  ew: Int64;
+begin
+  Within_slot(reference, at, text, status);
+  ew := slot_arrays[reference].elem_words;
+  if ew > 0 then System.Move(src[src_off], slot_arrays[reference].words[at * ew], SizeInt(ew) * SizeOf(Int64));
+end;
+
+procedure Slot_array_push(reference: Int64; constref src: array of Int64; src_off: Int64; const text: AnsiString; status: LongInt);
+var
+  ew, held_words, cap_elems, new_cap, cur_len: Int64;
+begin
+  Charge_heap(slot_arrays[reference].elem_byte_size, text, status);
+  ew := slot_arrays[reference].elem_words;
+  cur_len := slot_arrays[reference].length;
+  held_words := System.Length(slot_arrays[reference].words);
+  cap_elems := held_words div ew;
+  if cur_len = cap_elems then begin
+    if cap_elems = 0 then new_cap := 4
+    else new_cap := 2 * cap_elems;
+    if new_cap > capacity div ew then Trap(text, status);
+    Grow(slot_arrays[reference].words, new_cap * ew, text, status);
+  end;
+  if ew > 0 then System.Move(src[src_off], slot_arrays[reference].words[cur_len * ew], SizeInt(ew) * SizeOf(Int64));
+  Inc(slot_arrays[reference].length);
+end;
+
+procedure Slot_array_pop(reference: Int64; const text: AnsiString; status: LongInt);
+begin
+  if slot_arrays[reference].length = 0 then Trap(text, status);
+  Dec(slot_arrays[reference].length);
+  Dec(heap_used, slot_arrays[reference].elem_byte_size);
+end;
+
+procedure Slot_array_clear(reference: Int64);
+begin
+  Dec(heap_used, slot_arrays[reference].length * slot_arrays[reference].elem_byte_size);
+  slot_arrays[reference].length := 0;
 end;
 
 procedure Size_string_table(count: Int64);
@@ -327,12 +460,6 @@ end;
 procedure Size_f64_limbs(count: Int64);
 begin
   SetLength(limbs, count);
-end;
-
-procedure Charge_heap(bytes: Int64; const text: AnsiString; status: LongInt);
-begin
-  if (bytes > heap_budget) or (heap_used > heap_budget - bytes) then Trap(text, status);
-  Inc(heap_used, bytes);
 end;
 
 procedure Make_array(reference, elem_size: Int64; const items: array of Int64; const text: AnsiString; status: LongInt);

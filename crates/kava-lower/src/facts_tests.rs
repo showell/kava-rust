@@ -1,9 +1,9 @@
-use kava_vocab::{BinOp, Id, IntegerType, Relation, ScalarType};
+use kava_vocab::{BinOp, Id, IntegerType, PrimaryMap, Relation, ScalarType};
 
 use crate::facts::{analyze_loop, analyze_program, RangeBound};
 use crate::{
     ArrayGlobalId, ArrayParamId, ArrayRef, BoundsCheck, Cond, FuncId, LocalId, LoopArrayUse,
-    LoopBoundGuard, LoopFacts, LoopGuard, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, ValueId,
+    LoopBoundGuard, LoopFacts, LoopGuard, LowerFunc, LowerParam, LowerProgram, Op, Stmt, ValueId,
     Var,
 };
 
@@ -83,6 +83,10 @@ fn preserves_loop_bounds_across_non_shrinking_calls_and_invalidates_across_shrin
         array_param_count: 0,
         ret_tys: vec![],
         value_types: vec![],
+        slot_local_words: PrimaryMap::new(),
+        slot_param_words: PrimaryMap::new(),
+        slot_array_param_layouts: PrimaryMap::new(),
+        ret_slot_words: None,
         body: vec![],
     };
     // func#1: shrinking helper (calls ArrayPop)
@@ -92,6 +96,10 @@ fn preserves_loop_bounds_across_non_shrinking_calls_and_invalidates_across_shrin
         array_param_count: 0,
         ret_tys: vec![],
         value_types: vec![],
+        slot_local_words: PrimaryMap::new(),
+        slot_param_words: PrimaryMap::new(),
+        slot_array_param_layouts: PrimaryMap::new(),
+        ret_slot_words: None,
         body: vec![Stmt::ArrayPop {
             array: arr,
             elem_ty: i64_ty,
@@ -105,6 +113,10 @@ fn preserves_loop_bounds_across_non_shrinking_calls_and_invalidates_across_shrin
         array_param_count: 0,
         ret_tys: vec![],
         value_types: vec![],
+        slot_local_words: PrimaryMap::new(),
+        slot_param_words: PrimaryMap::new(),
+        slot_array_param_layouts: PrimaryMap::new(),
+        ret_slot_words: None,
         body: vec![Stmt::CallVoid {
             func: FuncId::from_index(1),
             args: vec![],
@@ -115,11 +127,15 @@ fn preserves_loop_bounds_across_non_shrinking_calls_and_invalidates_across_shrin
         let i_var = Var::Local(LocalId::from_index(0));
         let end_var = Var::Local(LocalId::from_index(1));
         LowerFunc {
-            params: vec![ParamSlot::Scalar(LocalId::from_index(0))],
+            params: vec![LowerParam::Scalar(LocalId::from_index(0))],
             local_types: vec![i64_ty, i64_ty],
             array_param_count: 0,
             ret_tys: vec![],
             value_types: vec![i64_ty; 9],
+            slot_local_words: PrimaryMap::new(),
+            slot_param_words: PrimaryMap::new(),
+            slot_array_param_layouts: PrimaryMap::new(),
+            ret_slot_words: None,
             body: vec![
                 Stmt::Def(ValueId::from_index(0), Op::ConstBits(0)),
                 Stmt::StoreVar(i_var, ValueId::from_index(0)),
@@ -176,6 +192,8 @@ fn preserves_loop_bounds_across_non_shrinking_calls_and_invalidates_across_shrin
         strings: vec![],
         global_types: vec![],
         array_count: 1,
+        slot_global_words: PrimaryMap::new(),
+        slot_array_layouts: PrimaryMap::new(),
         funcs: vec![
             pure_fn,
             shrink_fn,

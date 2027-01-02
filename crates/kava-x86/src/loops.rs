@@ -322,12 +322,18 @@ mod tests {
             strings: vec![],
             global_types: vec![],
             array_count: 3,
+            slot_global_words: kava_vocab::PrimaryMap::new(),
+            slot_array_layouts: kava_vocab::PrimaryMap::new(),
             funcs: vec![LowerFunc {
                 params: vec![],
                 local_types: vec![],
                 array_param_count: 0,
                 ret_tys: vec![],
                 value_types: vec![i64_ty; 3],
+                slot_local_words: kava_vocab::PrimaryMap::new(),
+                slot_param_words: kava_vocab::PrimaryMap::new(),
+                slot_array_param_layouts: kava_vocab::PrimaryMap::new(),
+                ret_slot_words: None,
                 body: vec![Stmt::While {
                     cond_stmts: vec![Stmt::Def(v0, Op::ConstBits(0)), Stmt::Def(v1, Op::ConstBits(1))],
                     cond: Cond::Compare {

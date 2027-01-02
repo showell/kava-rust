@@ -1,25 +1,33 @@
 use std::collections::BTreeSet;
 
 use kava_lower::{
-    ArrayGlobalId, ArrayParamId, ArrayRef, Cond, FuncId, LocalId, LowerArg, LowerFunc,
-    LowerProgram, Op, ParamSlot, Stmt, ToStringFmt, ValueFmt, ValueId, Var,
+    ArrayGlobalId, ArrayParamId, ArrayRef, Cond, FuncId, LocalId, LowerArg, LowerFunc, LowerParam,
+    LowerProgram, Op, SlotArrayGlobalId, SlotArrayLayout, SlotArrayParamId, SlotArrayRef,
+    SlotGlobalId, SlotLocalId, SlotParamId, SlotRef, Stmt, ToStringFmt, ValueFmt, ValueId, Var,
 };
 use kava_vocab::{
-    BinOp, F64Op, FailKind, Id, IntegerType, Relation, Rounding, ScalarType, MAX_STMT_NESTING,
+    BinOp, F64Op, FailKind, Id, IntegerType, PrimaryMap, Relation, Rounding, ScalarType,
+    HEAP_BUDGET, MAX_STMT_NESTING, SLOT_STACK_BYTES,
 };
 
 use crate::codec::{
-    DecodeError, MAGIC, TAG_ARG_ARRAY, TAG_ARG_INT, TAG_ARR_GLOBAL, TAG_ARR_PARAM,
-    TAG_COND_COMPARE, TAG_COND_STRING_EQ, TAG_FMT_ENUM, TAG_FMT_SCALAR, TAG_FMT_STRING,
-    TAG_OP_ARRAY_GET, TAG_OP_ARRAY_HANDLE, TAG_OP_ARRAY_LEN, TAG_OP_BINARY, TAG_OP_CALL,
-    TAG_OP_CONST, TAG_OP_CONST_STRING, TAG_OP_F64_BINARY, TAG_OP_F64_NEGATE, TAG_OP_LOAD_VAR,
-    TAG_OP_ROUND_TO_I64, TAG_OP_ROUND_TO_U8, TAG_OP_SQRT, TAG_OP_STRING_CONCAT, TAG_OP_STRING_LEN,
-    TAG_OP_TO_F64, TAG_OP_TO_STRING, TAG_STMT_ARRAY_CLEAR, TAG_STMT_ARRAY_POP, TAG_STMT_ARRAY_PUSH,
-    TAG_STMT_ARRAY_SET, TAG_STMT_BREAK, TAG_STMT_CALL_MULTI, TAG_STMT_CALL_VOID,
-    TAG_STMT_CONTINUE, TAG_STMT_DEF, TAG_STMT_EXPECT, TAG_STMT_FAIL, TAG_STMT_IF_ELSE,
-    TAG_STMT_IF_STMT, TAG_STMT_INIT_ARRAY, TAG_STMT_LINE, TAG_STMT_PRINT, TAG_STMT_RETURN,
-    TAG_STMT_STORE_VAR, TAG_STMT_WHILE, TAG_STMT_WRITE_BIN, TAG_STMT_WRITE_FLUSH,
-    TAG_VAR_GLOBAL, TAG_VAR_LOCAL, VERSION,
+    DecodeError, MAGIC, TAG_ARG_ARRAY, TAG_ARG_INT, TAG_ARG_SLOT, TAG_ARG_SLOT_ARRAY,
+    TAG_ARR_GLOBAL, TAG_ARR_PARAM, TAG_COND_COMPARE, TAG_COND_STRING_EQ, TAG_FMT_ENUM,
+    TAG_FMT_SCALAR, TAG_FMT_STRING, TAG_OP_ARRAY_GET, TAG_OP_ARRAY_HANDLE, TAG_OP_ARRAY_LEN,
+    TAG_OP_BINARY, TAG_OP_CALL, TAG_OP_CONST, TAG_OP_CONST_STRING, TAG_OP_F64_BINARY,
+    TAG_OP_F64_NEGATE, TAG_OP_LOAD_VAR, TAG_OP_ROUND_TO_I64, TAG_OP_ROUND_TO_U8,
+    TAG_OP_SLOT_ARRAY_GET_WORD, TAG_OP_SLOT_ARRAY_HANDLE, TAG_OP_SLOT_ARRAY_LEN,
+    TAG_OP_SLOT_GET_WORD, TAG_OP_SQRT, TAG_OP_STRING_CONCAT, TAG_OP_STRING_LEN, TAG_OP_TO_F64,
+    TAG_OP_TO_STRING, TAG_SLOT_ARR_GLOBAL, TAG_SLOT_ARR_PARAM, TAG_SLOT_GLOBAL, TAG_SLOT_LOCAL,
+    TAG_SLOT_PARAM, TAG_SLOT_RET, TAG_STMT_ARRAY_CLEAR, TAG_STMT_ARRAY_POP, TAG_STMT_ARRAY_PUSH,
+    TAG_STMT_ARRAY_SET, TAG_STMT_BREAK, TAG_STMT_CALL_MULTI, TAG_STMT_CALL_SLOT,
+    TAG_STMT_CALL_VOID, TAG_STMT_CONTINUE, TAG_STMT_DEF, TAG_STMT_EXPECT, TAG_STMT_FAIL,
+    TAG_STMT_IF_ELSE, TAG_STMT_IF_STMT, TAG_STMT_INIT_ARRAY, TAG_STMT_INIT_SLOT_ARRAY,
+    TAG_STMT_LINE, TAG_STMT_PRINT, TAG_STMT_RETURN, TAG_STMT_SLOT_ARRAY_CLEAR,
+    TAG_STMT_SLOT_ARRAY_GET, TAG_STMT_SLOT_ARRAY_POP, TAG_STMT_SLOT_ARRAY_PUSH,
+    TAG_STMT_SLOT_ARRAY_SET, TAG_STMT_SLOT_COPY, TAG_STMT_SLOT_SET_WORD, TAG_STMT_SLOT_ZERO,
+    TAG_STMT_STORE_VAR, TAG_STMT_WHILE, TAG_STMT_WRITE_BIN, TAG_STMT_WRITE_FLUSH, TAG_VAR_GLOBAL,
+    TAG_VAR_LOCAL, VERSION,
 };
 use crate::validate::validate_program;
 
@@ -29,9 +37,15 @@ struct Counts {
     strings: usize,
     globals: usize,
     arrays: usize,
+    slot_globals: usize,
+    slot_arrays: usize,
     funcs: usize,
     locals: usize,
     array_params: usize,
+    slot_locals: usize,
+    slot_params: usize,
+    slot_array_params: usize,
+    has_ret_slot: bool,
     values: usize,
 }
 
@@ -159,6 +173,100 @@ impl<'a> Reader<'a> {
         Ok(n)
     }
 
+    fn read_slot_ref(&mut self, c: Counts) -> Result<SlotRef, DecodeError> {
+        let tag_at = self.pos;
+        match self.byte()? {
+            TAG_SLOT_GLOBAL => Ok(SlotRef::Global(SlotGlobalId::from_index(
+                self.read_index(c.slot_globals)?,
+            ))),
+            TAG_SLOT_LOCAL => Ok(SlotRef::Local(SlotLocalId::from_index(
+                self.read_index(c.slot_locals)?,
+            ))),
+            TAG_SLOT_PARAM => Ok(SlotRef::Param(SlotParamId::from_index(
+                self.read_index(c.slot_params)?,
+            ))),
+            TAG_SLOT_RET => {
+                if !c.has_ret_slot {
+                    return Err(DecodeError { at_byte: tag_at });
+                }
+                Ok(SlotRef::Ret)
+            }
+            _ => Err(DecodeError { at_byte: tag_at }),
+        }
+    }
+
+    fn read_slot_array_ref(&mut self, c: Counts) -> Result<SlotArrayRef, DecodeError> {
+        let tag_at = self.pos;
+        match self.byte()? {
+            TAG_SLOT_ARR_GLOBAL => Ok(SlotArrayRef::Global(SlotArrayGlobalId::from_index(
+                self.read_index(c.slot_arrays)?,
+            ))),
+            TAG_SLOT_ARR_PARAM => Ok(SlotArrayRef::Param(SlotArrayParamId::from_index(
+                self.read_index(c.slot_array_params)?,
+            ))),
+            _ => Err(DecodeError { at_byte: tag_at }),
+        }
+    }
+
+    fn read_slot_layout(&mut self) -> Result<SlotArrayLayout, DecodeError> {
+        let at = self.pos;
+        let elem_words = self.u32()?;
+        let elem_byte_size = self.u32()?;
+        if elem_words == 0
+            || elem_byte_size < elem_words
+            || u64::from(elem_byte_size) > u64::from(elem_words) * 8
+        {
+            return Err(DecodeError { at_byte: at });
+        }
+        Ok(SlotArrayLayout {
+            elem_words,
+            elem_byte_size,
+        })
+    }
+
+    fn read_slot_words<I: Id>(
+        &mut self,
+        max_slots: usize,
+        max_total_words: u64,
+    ) -> Result<PrimaryMap<I, u32>, DecodeError> {
+        let at = self.pos;
+        let count = self.read_count(4)?;
+        if count > max_slots {
+            return Err(DecodeError { at_byte: at });
+        }
+        let mut out = PrimaryMap::new();
+        let mut total_words = 0u64;
+        for _ in 0..count {
+            let w_at = self.pos;
+            let words = self.u32()?;
+            if words == 0 {
+                return Err(DecodeError { at_byte: w_at });
+            }
+            total_words = total_words.saturating_add(u64::from(words));
+            if total_words > max_total_words {
+                return Err(DecodeError { at_byte: w_at });
+            }
+            out.push(words);
+        }
+        Ok(out)
+    }
+
+    fn read_slot_array_layouts<I: Id>(
+        &mut self,
+        max_slots: usize,
+    ) -> Result<PrimaryMap<I, SlotArrayLayout>, DecodeError> {
+        let at = self.pos;
+        let count = self.read_count(8)?;
+        if count > max_slots {
+            return Err(DecodeError { at_byte: at });
+        }
+        let mut out = PrimaryMap::new();
+        for _ in 0..count {
+            out.push(self.read_slot_layout()?);
+        }
+        Ok(out)
+    }
+
     fn read_args(&mut self, c: Counts) -> Result<Vec<LowerArg>, DecodeError> {
         let argc = self.read_count(5)?;
         let mut args = Vec::with_capacity(argc);
@@ -167,6 +275,12 @@ impl<'a> Reader<'a> {
             match self.byte()? {
                 TAG_ARG_INT => args.push(LowerArg::Scalar(self.read_val(c)?)),
                 TAG_ARG_ARRAY => args.push(LowerArg::ArrayHandle(self.read_val(c)?)),
+                TAG_ARG_SLOT => {
+                    let slot = self.read_slot_ref(c)?;
+                    let offset = self.u32()?;
+                    args.push(LowerArg::Slot { slot, offset });
+                }
+                TAG_ARG_SLOT_ARRAY => args.push(LowerArg::SlotArrayHandle(self.read_val(c)?)),
                 _ => return Err(DecodeError { at_byte: tag_at }),
             }
         }
@@ -261,6 +375,21 @@ impl<'a> Reader<'a> {
             TAG_OP_ROUND_TO_U8 => Ok(Op::RoundToU8 {
                 value: self.read_val(c)?,
             }),
+            TAG_OP_SLOT_GET_WORD => Ok(Op::SlotGetWord {
+                src: self.read_slot_ref(c)?,
+                offset: self.u32()?,
+                ty: self.read_tag(ScalarType::from_tag)?,
+            }),
+            TAG_OP_SLOT_ARRAY_GET_WORD => Ok(Op::SlotArrayGetWord {
+                array: self.read_slot_array_ref(c)?,
+                layout: self.read_slot_layout()?,
+                index: self.read_val(c)?,
+                word_offset: self.u32()?,
+                ty: self.read_tag(ScalarType::from_tag)?,
+                bounds: kava_lower::BoundsCheck::Checked,
+            }),
+            TAG_OP_SLOT_ARRAY_LEN => Ok(Op::SlotArrayLen(self.read_slot_array_ref(c)?)),
+            TAG_OP_SLOT_ARRAY_HANDLE => Ok(Op::SlotArrayHandle(self.read_slot_array_ref(c)?)),
             _ => Err(DecodeError { at_byte: tag_at }),
         }
     }
@@ -391,6 +520,66 @@ impl<'a> Reader<'a> {
                     value: self.read_val(c)?,
                 },
                 TAG_STMT_WRITE_FLUSH => Stmt::WriteFlush,
+                TAG_STMT_SLOT_COPY => Stmt::SlotCopy {
+                    dst: self.read_slot_ref(c)?,
+                    dst_off: self.u32()?,
+                    src: self.read_slot_ref(c)?,
+                    src_off: self.u32()?,
+                    len: self.u32()?,
+                },
+                TAG_STMT_SLOT_SET_WORD => Stmt::SlotSetWord {
+                    dst: self.read_slot_ref(c)?,
+                    offset: self.u32()?,
+                    value: self.read_val(c)?,
+                },
+                TAG_STMT_SLOT_ZERO => Stmt::SlotZero {
+                    dst: self.read_slot_ref(c)?,
+                    offset: self.u32()?,
+                    len: self.u32()?,
+                },
+                TAG_STMT_INIT_SLOT_ARRAY => Stmt::InitSlotArray {
+                    id: SlotArrayGlobalId::from_index(self.read_index(c.slot_arrays)?),
+                    layout: self.read_slot_layout()?,
+                },
+                TAG_STMT_SLOT_ARRAY_GET => Stmt::SlotArrayGet {
+                    array: self.read_slot_array_ref(c)?,
+                    layout: self.read_slot_layout()?,
+                    index: self.read_val(c)?,
+                    src_off: self.u32()?,
+                    dst: self.read_slot_ref(c)?,
+                    dst_off: self.u32()?,
+                    len: self.u32()?,
+                    bounds: kava_lower::BoundsCheck::Checked,
+                },
+                TAG_STMT_SLOT_ARRAY_SET => Stmt::SlotArraySet {
+                    array: self.read_slot_array_ref(c)?,
+                    layout: self.read_slot_layout()?,
+                    index: self.read_val(c)?,
+                    src: self.read_slot_ref(c)?,
+                    src_off: self.u32()?,
+                    bounds: kava_lower::BoundsCheck::Checked,
+                },
+                TAG_STMT_SLOT_ARRAY_PUSH => Stmt::SlotArrayPush {
+                    array: self.read_slot_array_ref(c)?,
+                    layout: self.read_slot_layout()?,
+                    src: self.read_slot_ref(c)?,
+                    src_off: self.u32()?,
+                },
+                TAG_STMT_SLOT_ARRAY_POP => Stmt::SlotArrayPop {
+                    array: self.read_slot_array_ref(c)?,
+                    layout: self.read_slot_layout()?,
+                    bounds: kava_lower::BoundsCheck::Checked,
+                },
+                TAG_STMT_SLOT_ARRAY_CLEAR => Stmt::SlotArrayClear {
+                    array: self.read_slot_array_ref(c)?,
+                    layout: self.read_slot_layout()?,
+                },
+                TAG_STMT_CALL_SLOT => Stmt::CallSlot {
+                    func: FuncId::from_index(self.read_index(c.funcs)?),
+                    args: self.read_args(c)?,
+                    ret_dst: self.read_slot_ref(c)?,
+                    ret_dst_off: self.u32()?,
+                },
                 _ => return Err(DecodeError { at_byte: tag_at }),
             };
             out.push(stmt);
@@ -461,8 +650,15 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
     if arrays > MAX_SLOTS || arrays > bytes.len() {
         return Err(DecodeError { at_byte: a_at });
     }
-    let func_count = reader.read_count(24)?;
+    let slot_global_words: PrimaryMap<SlotGlobalId, u32> =
+        reader.read_slot_words(MAX_SLOTS, HEAP_BUDGET / 8)?;
+    let slot_globals = slot_global_words.len();
+    let slot_array_layouts: PrimaryMap<SlotArrayGlobalId, SlotArrayLayout> =
+        reader.read_slot_array_layouts(MAX_SLOTS)?;
+    let slot_arrays = slot_array_layouts.len();
+    let func_count = reader.read_count(40)?;
     let mut funcs = Vec::with_capacity(func_count);
+    let max_frame_words = u64::from(SLOT_STACK_BYTES) / 8;
     for _ in 0..func_count {
         let l_at = reader.pos;
         let local_types = reader.read_scalar_types(MAX_SLOTS)?;
@@ -475,13 +671,30 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
         let value_types = reader.read_scalar_types(MAX_SLOTS)?;
         let values = value_types.len();
         let ret_tys = reader.read_scalar_types(MAX_SLOTS)?;
+        let slot_local_words: PrimaryMap<SlotLocalId, u32> =
+            reader.read_slot_words(MAX_SLOTS, max_frame_words)?;
+        let slot_locals = slot_local_words.len();
+        let slot_param_words: PrimaryMap<SlotParamId, u32> =
+            reader.read_slot_words(MAX_SLOTS, max_frame_words)?;
+        let slot_params = slot_param_words.len();
+        let slot_array_param_layouts: PrimaryMap<SlotArrayParamId, SlotArrayLayout> =
+            reader.read_slot_array_layouts(MAX_SLOTS)?;
+        let slot_array_params = slot_array_param_layouts.len();
+        let ret_slot_raw = reader.u32()?;
+        let ret_slot_words = if ret_slot_raw == 0 {
+            None
+        } else {
+            Some(ret_slot_raw)
+        };
         let param_count = reader.read_count(5)?;
-        if array_params > param_count {
+        if array_params + slot_params + slot_array_params > param_count {
             return Err(DecodeError { at_byte: ap_at });
         }
         let mut params = Vec::with_capacity(param_count);
         let mut seen_locals = vec![false; locals];
         let mut bound_arrays = vec![false; array_params];
+        let mut bound_slot_params = vec![false; slot_params];
+        let mut bound_slot_array_params = vec![false; slot_array_params];
         for _ in 0..param_count {
             let tag_at = reader.pos;
             match reader.byte()? {
@@ -492,7 +705,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
                         return Err(DecodeError { at_byte: at });
                     }
                     seen_locals[idx] = true;
-                    params.push(ParamSlot::Scalar(LocalId::from_index(idx)));
+                    params.push(LowerParam::Scalar(LocalId::from_index(idx)));
                 }
                 TAG_ARG_ARRAY => {
                     let at = reader.pos;
@@ -501,12 +714,33 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
                         return Err(DecodeError { at_byte: at });
                     }
                     bound_arrays[idx] = true;
-                    params.push(ParamSlot::Array(ArrayParamId::from_index(idx)));
+                    params.push(LowerParam::Array(ArrayParamId::from_index(idx)));
+                }
+                TAG_ARG_SLOT => {
+                    let at = reader.pos;
+                    let idx = reader.read_index(slot_params)?;
+                    if bound_slot_params[idx] {
+                        return Err(DecodeError { at_byte: at });
+                    }
+                    bound_slot_params[idx] = true;
+                    params.push(LowerParam::Slot(SlotParamId::from_index(idx)));
+                }
+                TAG_ARG_SLOT_ARRAY => {
+                    let at = reader.pos;
+                    let idx = reader.read_index(slot_array_params)?;
+                    if bound_slot_array_params[idx] {
+                        return Err(DecodeError { at_byte: at });
+                    }
+                    bound_slot_array_params[idx] = true;
+                    params.push(LowerParam::SlotArray(SlotArrayParamId::from_index(idx)));
                 }
                 _ => return Err(DecodeError { at_byte: tag_at }),
             }
         }
-        if bound_arrays.iter().any(|&b| !b) {
+        if bound_arrays.iter().any(|&b| !b)
+            || bound_slot_params.iter().any(|&b| !b)
+            || bound_slot_array_params.iter().any(|&b| !b)
+        {
             return Err(DecodeError { at_byte: l_at });
         }
         let c = Counts {
@@ -514,9 +748,15 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
             strings: string_count,
             globals,
             arrays,
+            slot_globals,
+            slot_arrays,
             funcs: func_count,
             locals,
             array_params,
+            slot_locals,
+            slot_params,
+            slot_array_params,
+            has_ret_slot: ret_slot_words.is_some(),
             values,
         };
         let body = reader.read_stmts(c, 0)?;
@@ -526,6 +766,10 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
             array_param_count: array_params,
             ret_tys,
             value_types,
+            slot_local_words,
+            slot_param_words,
+            slot_array_param_layouts,
+            ret_slot_words,
             body,
         });
     }
@@ -536,9 +780,15 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
         strings: string_count,
         globals,
         arrays,
+        slot_globals,
+        slot_arrays,
         funcs: func_count,
         locals: 0,
         array_params: 0,
+        slot_locals: 0,
+        slot_params: 0,
+        slot_array_params: 0,
+        has_ret_slot: false,
         values: main_values,
     };
     let stmts = reader.read_stmts(main_c, 0)?;
@@ -552,6 +802,8 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<LowerProgram, DecodeError> {
         strings,
         global_types,
         array_count: arrays,
+        slot_global_words,
+        slot_array_layouts,
         funcs,
         exports: Vec::new(),
         main_value_types,

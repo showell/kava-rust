@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 
 use kava_lower::{
-    ArrayGlobalId, ArrayRef, BoundsCheck, FuncId, GlobalId, OverflowCheck, ToStringFmt, ValueFmt,
+    ArrayGlobalId, ArrayRef, BoundsCheck, FuncId, GlobalId, OverflowCheck, SlotArrayGlobalId,
+    SlotArrayLayout, SlotArrayRef, SlotGlobalId, SlotLocalId, SlotRef, ToStringFmt, ValueFmt,
 };
 use kava_vocab::{
     BinOp, F64Op, FailKind, Id, IntegerType, PrimaryMap, Relation, Rounding, ScalarType,
@@ -27,6 +28,12 @@ impl Id for BlockId {
 pub(crate) enum Rhs {
     Slot(FrameSlot),
     Imm32(i32),
+}
+
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub(crate) enum CallArg {
+    Value(FrameSlot),
+    SlotPtr { slot: SlotRef, offset: u32 },
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -126,11 +133,11 @@ pub(crate) enum Instr {
         line: usize,
         column: usize,
     },
-    Call { dst: Option<FrameSlot>, func: FuncId, arg_slots: Vec<FrameSlot> },
+    Call { dst: Option<FrameSlot>, func: FuncId, arg_slots: Vec<CallArg> },
     CallMulti {
         dsts: Vec<Option<FrameSlot>>,
         func: FuncId,
-        arg_slots: Vec<FrameSlot>,
+        arg_slots: Vec<CallArg>,
     },
     CallPrint { fmt: ValueFmt, slot: FrameSlot, newline: bool },
     Line {
@@ -144,6 +151,87 @@ pub(crate) enum Instr {
         val: FrameSlot,
     },
     WriteFlush,
+    SlotGetWord {
+        dst: FrameSlot,
+        src: SlotRef,
+        offset: u32,
+    },
+    SlotArrayGetWord {
+        dst: Option<FrameSlot>,
+        array: SlotArrayRef,
+        layout: SlotArrayLayout,
+        idx: FrameSlot,
+        word_offset: u32,
+        bounds: BoundsCheck,
+    },
+    SlotArrayLen {
+        dst: FrameSlot,
+        array: SlotArrayRef,
+    },
+    SlotArrayHandle {
+        dst: FrameSlot,
+        array: SlotArrayRef,
+    },
+    SlotCopy {
+        dst: SlotRef,
+        dst_off: u32,
+        src: SlotRef,
+        src_off: u32,
+        len: u32,
+    },
+    SlotSetWord {
+        dst: SlotRef,
+        offset: u32,
+        val: FrameSlot,
+    },
+    SlotZero {
+        dst: SlotRef,
+        offset: u32,
+        len: u32,
+    },
+    InitSlotArray {
+        id: SlotArrayGlobalId,
+        layout: SlotArrayLayout,
+    },
+    SlotArrayGet {
+        array: SlotArrayRef,
+        layout: SlotArrayLayout,
+        idx: FrameSlot,
+        src_off: u32,
+        dst: SlotRef,
+        dst_off: u32,
+        len: u32,
+        bounds: BoundsCheck,
+    },
+    SlotArraySet {
+        array: SlotArrayRef,
+        layout: SlotArrayLayout,
+        idx: FrameSlot,
+        src: SlotRef,
+        src_off: u32,
+        bounds: BoundsCheck,
+    },
+    SlotArrayPush {
+        array: SlotArrayRef,
+        layout: SlotArrayLayout,
+        src: SlotRef,
+        src_off: u32,
+    },
+    SlotArrayPop {
+        array: SlotArrayRef,
+        layout: SlotArrayLayout,
+        bounds: BoundsCheck,
+    },
+    SlotArrayClear {
+        array: SlotArrayRef,
+        layout: SlotArrayLayout,
+    },
+    CallSlot {
+        func: FuncId,
+        args: Vec<CallArg>,
+        ret_dst: SlotRef,
+        ret_dst_off: u32,
+    },
 }
 
 impl Instr {
@@ -162,11 +250,15 @@ impl Instr {
             | Instr::Sqrt { dst, .. }
             | Instr::ToF64 { dst, .. }
             | Instr::ArrayLen { dst, .. }
-            | Instr::ArrayHandle { dst, .. } => Some(*dst),
+            | Instr::ArrayHandle { dst, .. }
+            | Instr::SlotGetWord { dst, .. }
+            | Instr::SlotArrayLen { dst, .. }
+            | Instr::SlotArrayHandle { dst, .. } => Some(*dst),
             Instr::Binary { dst, .. }
             | Instr::RoundToI64 { dst, .. }
             | Instr::RoundToU8 { dst, .. }
             | Instr::ArrayGet { dst, .. }
+            | Instr::SlotArrayGetWord { dst, .. }
             | Instr::Call { dst, .. } => *dst,
             Instr::StoreGlobal { .. }
             | Instr::InitArray { .. }
@@ -180,7 +272,17 @@ impl Instr {
             | Instr::CallPrint { .. }
             | Instr::Line { .. }
             | Instr::WriteBin { .. }
-            | Instr::WriteFlush => None,
+            | Instr::WriteFlush
+            | Instr::SlotCopy { .. }
+            | Instr::SlotSetWord { .. }
+            | Instr::SlotZero { .. }
+            | Instr::InitSlotArray { .. }
+            | Instr::SlotArrayGet { .. }
+            | Instr::SlotArraySet { .. }
+            | Instr::SlotArrayPush { .. }
+            | Instr::SlotArrayPop { .. }
+            | Instr::SlotArrayClear { .. }
+            | Instr::CallSlot { .. } => None,
         }
     }
 
@@ -199,7 +301,10 @@ impl Instr {
             | Instr::Sqrt { dst, .. }
             | Instr::ToF64 { dst, .. }
             | Instr::ArrayLen { dst, .. }
-            | Instr::ArrayHandle { dst, .. } => {
+            | Instr::ArrayHandle { dst, .. }
+            | Instr::SlotGetWord { dst, .. }
+            | Instr::SlotArrayLen { dst, .. }
+            | Instr::SlotArrayHandle { dst, .. } => {
                 *dst = new_dst;
                 true
             }
@@ -207,6 +312,7 @@ impl Instr {
             | Instr::RoundToI64 { dst, .. }
             | Instr::RoundToU8 { dst, .. }
             | Instr::ArrayGet { dst, .. }
+            | Instr::SlotArrayGetWord { dst, .. }
             | Instr::Call { dst, .. } => {
                 *dst = Some(new_dst);
                 true
@@ -223,7 +329,17 @@ impl Instr {
             | Instr::CallPrint { .. }
             | Instr::Line { .. }
             | Instr::WriteBin { .. }
-            | Instr::WriteFlush => false,
+            | Instr::WriteFlush
+            | Instr::SlotCopy { .. }
+            | Instr::SlotSetWord { .. }
+            | Instr::SlotZero { .. }
+            | Instr::InitSlotArray { .. }
+            | Instr::SlotArrayGet { .. }
+            | Instr::SlotArraySet { .. }
+            | Instr::SlotArrayPush { .. }
+            | Instr::SlotArrayPop { .. }
+            | Instr::SlotArrayClear { .. }
+            | Instr::CallSlot { .. } => false,
         }
     }
 
@@ -244,6 +360,7 @@ impl Instr {
             | Instr::RoundToI64 { dst, .. }
             | Instr::RoundToU8 { dst, .. }
             | Instr::ArrayGet { dst, .. }
+            | Instr::SlotArrayGetWord { dst, .. }
             | Instr::Call { dst, .. } => {
                 *dst = None;
                 true
@@ -274,7 +391,20 @@ impl Instr {
             | Instr::CallPrint { .. }
             | Instr::Line { .. }
             | Instr::WriteBin { .. }
-            | Instr::WriteFlush => false,
+            | Instr::WriteFlush
+            | Instr::SlotGetWord { .. }
+            | Instr::SlotArrayLen { .. }
+            | Instr::SlotArrayHandle { .. }
+            | Instr::SlotCopy { .. }
+            | Instr::SlotSetWord { .. }
+            | Instr::SlotZero { .. }
+            | Instr::InitSlotArray { .. }
+            | Instr::SlotArrayGet { .. }
+            | Instr::SlotArraySet { .. }
+            | Instr::SlotArrayPush { .. }
+            | Instr::SlotArrayPop { .. }
+            | Instr::SlotArrayClear { .. }
+            | Instr::CallSlot { .. } => false,
         }
     }
 
@@ -295,11 +425,18 @@ impl Instr {
                 | Instr::ToF64 { .. }
                 | Instr::ArrayLen { .. }
                 | Instr::ArrayHandle { .. }
+                | Instr::SlotGetWord { .. }
+                | Instr::SlotArrayLen { .. }
+                | Instr::SlotArrayHandle { .. }
                 | Instr::Binary {
                     overflow: OverflowCheck::Proven | OverflowCheck::NonNegDiv,
                     ..
                 }
                 | Instr::ArrayGet {
+                    bounds: BoundsCheck::Proven,
+                    ..
+                }
+                | Instr::SlotArrayGetWord {
                     bounds: BoundsCheck::Proven,
                     ..
                 }
@@ -317,7 +454,16 @@ impl Instr {
             | Instr::HoistArray { .. }
             | Instr::ArrayPop { .. }
             | Instr::ArrayClear { .. }
-            | Instr::WriteFlush => {}
+            | Instr::WriteFlush
+            | Instr::SlotGetWord { .. }
+            | Instr::SlotArrayLen { .. }
+            | Instr::SlotArrayHandle { .. }
+            | Instr::SlotCopy { .. }
+            | Instr::SlotZero { .. }
+            | Instr::InitSlotArray { .. }
+            | Instr::SlotArrayPush { .. }
+            | Instr::SlotArrayPop { .. }
+            | Instr::SlotArrayClear { .. } => {}
             Instr::Copy { src, .. }
             | Instr::StoreGlobal { src, .. }
             | Instr::StringLen { src, .. }
@@ -365,14 +511,21 @@ impl Instr {
                     f(s);
                 }
             }
-            Instr::ArrayGet { idx, .. } => f(*idx),
+            Instr::ArrayGet { idx, .. }
+            | Instr::SlotArrayGetWord { idx, .. }
+            | Instr::SlotArrayGet { idx, .. }
+            | Instr::SlotArraySet { idx, .. } => f(*idx),
             Instr::ArraySet { idx, val, .. } => {
                 f(*idx);
                 f(*val);
             }
-            Instr::Call { arg_slots, .. } | Instr::CallMulti { arg_slots, .. } => {
-                for &s in arg_slots {
-                    f(s);
+            Instr::Call { arg_slots, .. }
+            | Instr::CallMulti { arg_slots, .. }
+            | Instr::CallSlot { args: arg_slots, .. } => {
+                for arg in arg_slots {
+                    if let CallArg::Value(s) = *arg {
+                        f(s);
+                    }
                 }
             }
             Instr::CallPrint { slot, .. } => f(*slot),
@@ -382,7 +535,7 @@ impl Instr {
                 f(*x2);
                 f(*y2);
             }
-            Instr::WriteBin { val, .. } => f(*val),
+            Instr::WriteBin { val, .. } | Instr::SlotSetWord { val, .. } => f(*val),
         }
     }
 
@@ -401,7 +554,16 @@ impl Instr {
             | Instr::HoistArray { .. }
             | Instr::ArrayPop { .. }
             | Instr::ArrayClear { .. }
-            | Instr::WriteFlush => {}
+            | Instr::WriteFlush
+            | Instr::SlotGetWord { .. }
+            | Instr::SlotArrayLen { .. }
+            | Instr::SlotArrayHandle { .. }
+            | Instr::SlotCopy { .. }
+            | Instr::SlotZero { .. }
+            | Instr::InitSlotArray { .. }
+            | Instr::SlotArrayPush { .. }
+            | Instr::SlotArrayPop { .. }
+            | Instr::SlotArrayClear { .. } => {}
             Instr::Copy { src, .. }
             | Instr::StoreGlobal { src, .. }
             | Instr::StringLen { src, .. }
@@ -441,14 +603,21 @@ impl Instr {
                     on_slot(s);
                 }
             }
-            Instr::ArrayGet { idx, .. } => on_slot(idx),
+            Instr::ArrayGet { idx, .. }
+            | Instr::SlotArrayGetWord { idx, .. }
+            | Instr::SlotArrayGet { idx, .. }
+            | Instr::SlotArraySet { idx, .. } => on_slot(idx),
             Instr::ArraySet { idx, val, .. } => {
                 on_slot(idx);
                 on_slot(val);
             }
-            Instr::Call { arg_slots, .. } | Instr::CallMulti { arg_slots, .. } => {
-                for s in arg_slots {
-                    on_slot(s);
+            Instr::Call { arg_slots, .. }
+            | Instr::CallMulti { arg_slots, .. }
+            | Instr::CallSlot { args: arg_slots, .. } => {
+                for arg in arg_slots {
+                    if let CallArg::Value(s) = arg {
+                        on_slot(s);
+                    }
                 }
             }
             Instr::CallPrint { slot, .. } => on_slot(slot),
@@ -458,7 +627,7 @@ impl Instr {
                 on_slot(x2);
                 on_slot(y2);
             }
-            Instr::WriteBin { val, .. } => on_slot(val),
+            Instr::WriteBin { val, .. } | Instr::SlotSetWord { val, .. } => on_slot(val),
         }
     }
 }
@@ -571,6 +740,9 @@ pub(crate) struct Func {
     pub(crate) param_slots: Vec<FrameSlot>,
     pub(crate) array_param_slots: BTreeSet<FrameSlot>,
     pub(crate) f64_slots: BTreeSet<FrameSlot>,
+    pub(crate) slot_local_offsets: PrimaryMap<SlotLocalId, u32>,
+    pub(crate) slot_frame_bytes: u64,
+    pub(crate) has_ret_slot: bool,
     pub(crate) layout: FrameLayout,
     pub(crate) blocks: PrimaryMap<BlockId, Block>,
 }
@@ -581,6 +753,9 @@ pub(crate) struct Program {
     pub(crate) strings: Vec<String>,
     pub(crate) global_count: usize,
     pub(crate) array_count: usize,
+    pub(crate) slot_array_count: usize,
+    pub(crate) slot_global_words: PrimaryMap<SlotGlobalId, u32>,
+    pub(crate) uses_slot_stack: bool,
     pub(crate) funcs: Vec<Func>,
     pub(crate) main_layout: FrameLayout,
     pub(crate) main_blocks: PrimaryMap<BlockId, Block>,

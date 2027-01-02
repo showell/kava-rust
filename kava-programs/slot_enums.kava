@@ -1,0 +1,110 @@
+// Exercises Slot(N) payload enums (>16 leaves), match statements & match
+// expressions with value-copy Slot bindings, and structural == / != including
+// -0.0 == +0.0, NaN != NaN, strings, and overwritten inactive variant words.
+
+const N3: i64 = 3;
+const N4: i64 = 4;
+const N5: i64 = 5;
+const N6: i64 = 6;
+const N7: i64 = 7;
+const N8: i64 = 8;
+const N9: i64 = 9;
+const N10: i64 = 10;
+const N11: i64 = 11;
+const N12: i64 = 12;
+const N13: i64 = 13;
+const N14: i64 = 14;
+
+record BigRec {
+  a: i64,
+  f: f64,
+  s: string,
+  x0: i64, x1: i64, x2: i64, x3: i64, x4: i64,
+  x5: i64, x6: i64, x7: i64, x8: i64, x9: i64,
+  x10: i64, x11: i64, x12: i64, x13: i64, x14: i64,
+}
+
+enum BigEnum {
+  Empty,
+  Pair(i64, string),
+  Full(BigRec, f64),
+}
+
+function make_rec(a: i64, f: f64, s: string): BigRec {
+  return BigRec {
+    a: a, f: f, s: s,
+    x0: a, x1: a + 1, x2: a + 2, x3: a + N3, x4: a + N4,
+    x5: a + N5, x6: a + N6, x7: a + N7, x8: a + N8, x9: a + N9,
+    x10: a + N10, x11: a + N11, x12: a + N12, x13: a + N13, x14: a + N14,
+  };
+}
+
+function extract_rec(e: BigEnum): BigRec {
+  return match (e) {
+    BigEnum.Empty => make_rec(0, 0.0, "empty"),
+    BigEnum.Pair(n, label) => make_rec(n, 1.0, label),
+    BigEnum.Full(r, bonus) => BigRec { ...r, f: r.f + bonus },
+  };
+}
+
+function score(e: BigEnum): f64 {
+  return match (e) {
+    BigEnum.Empty => -1.0,
+    BigEnum.Pair(n, _) => to_f64(n),
+    BigEnum.Full(r, bonus) => to_f64(r.a) + r.f + bonus,
+  };
+}
+
+// 1. Match statement with Slot binding owns a value copy even if scrutinee mutates
+let cur: BigEnum = BigEnum.Full(make_rec(42, 3.5, "orig"), 2.5);
+match (cur) {
+  BigEnum.Empty => {
+    print_line("bad");
+  }
+  BigEnum.Pair(_, _) => {
+    print_line("bad");
+  }
+  BigEnum.Full(bound, w) => {
+    cur = BigEnum.Empty;
+    print_line(bound.a);
+    print_line(bound.s);
+    print_line(bound.x14);
+    print_line(w);
+  }
+}
+print_line(score(cur));
+
+// 2. Match expression returning Slot record and scalar
+const e_full: BigEnum = BigEnum.Full(make_rec(10, 1.5, "hi"), 4.5);
+const got_rec: BigRec = extract_rec(e_full);
+print_line(got_rec.a);
+print_line(got_rec.f);
+print_line(got_rec.s);
+print_line(score(e_full));
+
+// 3. Structural == and != on Slot records and enums: -0.0 == +0.0
+const r_pos0: BigRec = make_rec(5, 0.0, "hel" + "lo");
+const r_neg0: BigRec = make_rec(5, -0.0, "hello");
+print_line(r_pos0 == r_neg0);
+print_line(r_pos0 != r_neg0);
+
+const e_pos0: BigEnum = BigEnum.Full(r_pos0, 0.0);
+const e_neg0: BigEnum = BigEnum.Full(r_neg0, -0.0);
+print_line(e_pos0 == e_neg0);
+print_line(e_pos0 != e_neg0);
+
+// 4. NaN != NaN
+const nan_val: f64 = 0.0 / 0.0;
+const r_nan: BigRec = make_rec(5, nan_val, "hello");
+print_line(r_nan == r_nan);
+print_line(r_nan != r_nan);
+const e_nan: BigEnum = BigEnum.Full(r_nan, 1.0);
+print_line(e_nan == e_nan);
+print_line(e_nan != e_nan);
+
+// 5. Overwriting large variant with smaller variant leaves clean equality
+let morph: BigEnum = BigEnum.Full(make_rec(77, 9.0, "stale"), 8.0);
+morph = BigEnum.Pair(7, "o" + "k");
+print_line(morph == BigEnum.Pair(7, "ok"));
+print_line(morph == BigEnum.Pair(8, "ok"));
+print_line(morph == BigEnum.Empty);

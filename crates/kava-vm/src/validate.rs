@@ -1,5 +1,5 @@
 use kava_lower::{
-    ArrayRef, Cond, FuncId, LowerArg, LowerFunc, LowerProgram, Op, ParamSlot, Stmt, ValueFmt,
+    ArrayRef, Cond, FuncId, LowerArg, LowerFunc, LowerParam, LowerProgram, Op, Stmt, ValueFmt,
     ValueId, Var,
 };
 use kava_vocab::{Id, IntegerType, Relation, ScalarType};
@@ -12,7 +12,7 @@ fn can_assign(from: ScalarType, to: ScalarType) -> bool {
     from.can_assign_to(to)
 }
 
-fn fits_scalar_bits(ty: ScalarType, bits: u64) -> bool {
+pub(crate) fn fits_scalar_bits(ty: ScalarType, bits: u64) -> bool {
     match ty {
         ScalarType::Int(IntegerType::U8) => bits <= u64::from(u8::MAX),
         ScalarType::Int(IntegerType::U32) => bits <= u64::from(u32::MAX),
@@ -100,34 +100,57 @@ impl ValidateCtx<'_> {
         }
     }
 
+    fn check_call_args(&self, func: FuncId, args: &[LowerArg]) -> Result<&LowerFunc, DecodeError> {
+        let f = &self.funcs[func.index()];
+        if args.len() != f.params.len() {
+            return Err(self.err());
+        }
+        for (slot, arg) in f.params.iter().zip(args) {
+            match (slot, arg) {
+                (LowerParam::Scalar(local), LowerArg::Scalar(v)) => {
+                    self.check_val(*v, f.local_types[local.index()])?;
+                }
+                (LowerParam::Array(_), LowerArg::ArrayHandle(v))
+                | (LowerParam::SlotArray(_), LowerArg::SlotArrayHandle(v)) => {
+                    self.check_val(*v, ScalarType::Int(IntegerType::U64))?;
+                }
+                (LowerParam::Slot(_), LowerArg::Slot { .. }) => {}
+                (
+                    LowerParam::Scalar(_),
+                    LowerArg::ArrayHandle(_)
+                    | LowerArg::Slot { .. }
+                    | LowerArg::SlotArrayHandle(_),
+                )
+                | (
+                    LowerParam::Array(_),
+                    LowerArg::Scalar(_) | LowerArg::Slot { .. } | LowerArg::SlotArrayHandle(_),
+                )
+                | (
+                    LowerParam::Slot(_),
+                    LowerArg::Scalar(_) | LowerArg::ArrayHandle(_) | LowerArg::SlotArrayHandle(_),
+                )
+                | (
+                    LowerParam::SlotArray(_),
+                    LowerArg::Scalar(_) | LowerArg::ArrayHandle(_) | LowerArg::Slot { .. },
+                ) => return Err(self.err()),
+            }
+        }
+        Ok(f)
+    }
+
     fn check_call(
         &self,
         func: FuncId,
         args: &[LowerArg],
         dsts: &[ValueId],
     ) -> Result<(), DecodeError> {
-        let f = &self.funcs[func.index()];
-        if dsts.len() != f.ret_tys.len() {
+        let f = self.check_call_args(func, args)?;
+        if f.ret_slot_words.is_some() || dsts.len() != f.ret_tys.len() {
             return Err(self.err());
         }
         for (&d, &rt) in dsts.iter().zip(&f.ret_tys) {
             if !can_assign(rt, self.val_ty(d)) {
                 return Err(self.err());
-            }
-        }
-        if args.len() != f.params.len() {
-            return Err(self.err());
-        }
-        for (slot, arg) in f.params.iter().zip(args) {
-            match (slot, arg) {
-                (ParamSlot::Scalar(local), LowerArg::Scalar(v)) => {
-                    self.check_val(*v, f.local_types[local.index()])?;
-                }
-                (ParamSlot::Array(_), LowerArg::ArrayHandle(v)) => {
-                    self.check_val(*v, ScalarType::Int(IntegerType::U64))?;
-                }
-                (ParamSlot::Scalar(_), LowerArg::ArrayHandle(_))
-                | (ParamSlot::Array(_), LowerArg::Scalar(_)) => return Err(self.err()),
             }
         }
         Ok(())
@@ -231,8 +254,24 @@ impl ValidateCtx<'_> {
                             return Err(self.err());
                         }
                     }
-                    Op::ArrayHandle(_) => {
+                    Op::ArrayHandle(_) | Op::SlotArrayHandle(_) => {
                         if self.val_ty(*v) != u64_ty {
+                            return Err(self.err());
+                        }
+                    }
+                    Op::SlotGetWord { ty, .. } => {
+                        if !can_assign(*ty, self.val_ty(*v)) {
+                            return Err(self.err());
+                        }
+                    }
+                    Op::SlotArrayGetWord { index, ty, .. } => {
+                        self.check_val(*index, i64_ty)?;
+                        if !can_assign(*ty, self.val_ty(*v)) {
+                            return Err(self.err());
+                        }
+                    }
+                    Op::SlotArrayLen(_) => {
+                        if self.val_ty(*v) != i64_ty {
                             return Err(self.err());
                         }
                     }
@@ -373,7 +412,23 @@ impl ValidateCtx<'_> {
                 Stmt::WriteBin { kind, value } => {
                     self.check_val(*value, kind.expected_scalar_type())?;
                 }
-                Stmt::WriteFlush => {}
+                Stmt::WriteFlush
+                | Stmt::SlotCopy { .. }
+                | Stmt::SlotSetWord { .. }
+                | Stmt::SlotZero { .. }
+                | Stmt::InitSlotArray { .. }
+                | Stmt::SlotArrayPush { .. }
+                | Stmt::SlotArrayPop { .. }
+                | Stmt::SlotArrayClear { .. } => {}
+                Stmt::SlotArrayGet { index, .. } | Stmt::SlotArraySet { index, .. } => {
+                    self.check_val(*index, i64_ty)?;
+                }
+                Stmt::CallSlot { func, args, .. } => {
+                    let f = self.check_call_args(*func, args)?;
+                    if f.ret_slot_words.is_none() {
+                        return Err(self.err());
+                    }
+                }
             }
         }
         Ok(())
@@ -434,6 +489,8 @@ mod tests {
             strings: vec![],
             global_types: vec![],
             array_count: 1,
+            slot_global_words: kava_vocab::PrimaryMap::new(),
+            slot_array_layouts: kava_vocab::PrimaryMap::new(),
             funcs: vec![],
             exports: vec![],
             main_value_types: vec![

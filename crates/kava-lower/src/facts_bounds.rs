@@ -65,7 +65,8 @@ fn compute_may_shrink_arrays(program: &LowerProgram) -> Vec<bool> {
             }
             Stmt::Def(_, Op::Call { func: f, .. })
             | Stmt::CallVoid { func: f, .. }
-            | Stmt::CallMulti { func: f, .. } => {
+            | Stmt::CallMulti { func: f, .. }
+            | Stmt::CallSlot { func: f, .. } => {
                 callees[i].insert(*f);
             }
             Stmt::Def(_, _)
@@ -83,7 +84,16 @@ fn compute_may_shrink_arrays(program: &LowerProgram) -> Vec<bool> {
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::WriteBin { .. }
-            | Stmt::WriteFlush => {}
+            | Stmt::WriteFlush
+            | Stmt::SlotCopy { .. }
+            | Stmt::SlotSetWord { .. }
+            | Stmt::SlotZero { .. }
+            | Stmt::InitSlotArray { .. }
+            | Stmt::SlotArrayGet { .. }
+            | Stmt::SlotArraySet { .. }
+            | Stmt::SlotArrayPush { .. }
+            | Stmt::SlotArrayPop { .. }
+            | Stmt::SlotArrayClear { .. } => {}
         });
     }
     let mut changed = true;
@@ -107,7 +117,8 @@ fn can_shrink_arrays(stmts: &[Stmt], may_shrink: &[bool]) -> bool {
         }
         Stmt::Def(_, Op::Call { func, .. })
         | Stmt::CallVoid { func, .. }
-        | Stmt::CallMulti { func, .. } => {
+        | Stmt::CallMulti { func, .. }
+        | Stmt::CallSlot { func, .. } => {
             if may_shrink[func.index()] {
                 shrinks = true;
             }
@@ -127,7 +138,16 @@ fn can_shrink_arrays(stmts: &[Stmt], may_shrink: &[bool]) -> bool {
         | Stmt::Print { .. }
         | Stmt::Line { .. }
         | Stmt::WriteBin { .. }
-        | Stmt::WriteFlush => {}
+        | Stmt::WriteFlush
+        | Stmt::SlotCopy { .. }
+        | Stmt::SlotSetWord { .. }
+        | Stmt::SlotZero { .. }
+        | Stmt::InitSlotArray { .. }
+        | Stmt::SlotArrayGet { .. }
+        | Stmt::SlotArraySet { .. }
+        | Stmt::SlotArrayPush { .. }
+        | Stmt::SlotArrayPop { .. }
+        | Stmt::SlotArrayClear { .. } => {}
     });
     shrinks
 }
@@ -154,10 +174,20 @@ fn invalidate_reinit_arrays(stmts: &[Stmt], state: &mut BoundsState) {
         | Stmt::Continue
         | Stmt::CallVoid { .. }
         | Stmt::CallMulti { .. }
+        | Stmt::CallSlot { .. }
         | Stmt::Print { .. }
         | Stmt::Line { .. }
         | Stmt::WriteBin { .. }
-        | Stmt::WriteFlush => {}
+        | Stmt::WriteFlush
+        | Stmt::SlotCopy { .. }
+        | Stmt::SlotSetWord { .. }
+        | Stmt::SlotZero { .. }
+        | Stmt::InitSlotArray { .. }
+        | Stmt::SlotArrayGet { .. }
+        | Stmt::SlotArraySet { .. }
+        | Stmt::SlotArrayPush { .. }
+        | Stmt::SlotArrayPop { .. }
+        | Stmt::SlotArrayClear { .. } => {}
     });
 }
 
@@ -217,10 +247,20 @@ fn detect_array_range_bound(
             | Stmt::Continue
             | Stmt::CallVoid { .. }
             | Stmt::CallMulti { .. }
+            | Stmt::CallSlot { .. }
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::WriteBin { .. }
-            | Stmt::WriteFlush => {}
+            | Stmt::WriteFlush
+            | Stmt::SlotCopy { .. }
+            | Stmt::SlotSetWord { .. }
+            | Stmt::SlotZero { .. }
+            | Stmt::InitSlotArray { .. }
+            | Stmt::SlotArrayGet { .. }
+            | Stmt::SlotArraySet { .. }
+            | Stmt::SlotArrayPush { .. }
+            | Stmt::SlotArrayPop { .. }
+            | Stmt::SlotArrayClear { .. } => {}
         }
     }
 
@@ -304,10 +344,20 @@ fn detect_array_range_bound(
             | Stmt::Continue
             | Stmt::CallVoid { .. }
             | Stmt::CallMulti { .. }
+            | Stmt::CallSlot { .. }
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::WriteBin { .. }
-            | Stmt::WriteFlush => {}
+            | Stmt::WriteFlush
+            | Stmt::SlotCopy { .. }
+            | Stmt::SlotSetWord { .. }
+            | Stmt::SlotZero { .. }
+            | Stmt::InitSlotArray { .. }
+            | Stmt::SlotArrayGet { .. }
+            | Stmt::SlotArraySet { .. }
+            | Stmt::SlotArrayPush { .. }
+            | Stmt::SlotArrayPop { .. }
+            | Stmt::SlotArrayClear { .. } => {}
         }
     }
     step_ok.then_some(RangeBound { index: cur, limit })
@@ -337,7 +387,7 @@ fn analyze_stmts(
                     state.nonneg_vals.insert(*v);
                     state.len_vals.insert(*v, *arr);
                 }
-                Op::StringLen(_) => {
+                Op::StringLen(_) | Op::SlotArrayLen(_) => {
                     state.nonneg_vals.insert(*v);
                 }
                 Op::LoadVar(var) => {
@@ -379,7 +429,10 @@ fn analyze_stmts(
                 | Op::ToF64 { .. }
                 | Op::RoundToI64 { .. }
                 | Op::RoundToU8 { .. }
-                | Op::ArrayHandle(_) => {}
+                | Op::ArrayHandle(_)
+                | Op::SlotGetWord { .. }
+                | Op::SlotArrayGetWord { .. }
+                | Op::SlotArrayHandle(_) => {}
             },
             Stmt::StoreVar(var, val) => {
                 if state.nonneg_vals.contains(val) {
@@ -410,7 +463,9 @@ fn analyze_stmts(
                     *bounds = BoundsCheck::Proven;
                 }
             }
-            Stmt::CallVoid { func, .. } | Stmt::CallMulti { func, .. } => {
+            Stmt::CallVoid { func, .. }
+            | Stmt::CallMulti { func, .. }
+            | Stmt::CallSlot { func, .. } => {
                 state.invalidate_global_vars();
                 if may_shrink[func.index()] {
                     state.invalidate_all_arrays();
@@ -492,7 +547,16 @@ fn analyze_stmts(
             | Stmt::Print { .. }
             | Stmt::Line { .. }
             | Stmt::WriteBin { .. }
-            | Stmt::WriteFlush => {}
+            | Stmt::WriteFlush
+            | Stmt::SlotCopy { .. }
+            | Stmt::SlotSetWord { .. }
+            | Stmt::SlotZero { .. }
+            | Stmt::InitSlotArray { .. }
+            | Stmt::SlotArrayGet { .. }
+            | Stmt::SlotArraySet { .. }
+            | Stmt::SlotArrayPush { .. }
+            | Stmt::SlotArrayPop { .. }
+            | Stmt::SlotArrayClear { .. } => {}
         }
     }
 }
