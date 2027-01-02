@@ -1,24 +1,30 @@
-// Emergent pre-kick box jostling with basketball-style pick-and-exchanges
-// (BEHAVIOR.md §2–§3). Attackers hold poised stances until pairing with their
-// nearest idle teammate to exchange positions while screening defenders;
-// defenders react late, fight around picks, hesitate, and can switch marks.
+// Emergent pre-kick box jostling physics and attention (PLAYBOOK.md §1–§4, BEHAVIOR.md §2–§3).
+//   - Attackers execute troublemaker cross-screens, early pick-and-exchanges, lure-and-darts,
+//     wide curved arcs, and late open-space positioning while probing space with occasional
+//     glances to the corner.
+//   - Defenders focus on the closest man + frequent corner glances (head on a swivel when
+//     holding zone), fight through picks, push sightline blockers, and point out unguarded men.
 
-import soccer_math { clamp, approach, wrap_angle, frac01 };
+import soccer_math { clamp, approach, wrap_angle, approach_angle, frac01 };
 import soccer_stage { Ground, unit2, yaw_to };
-import soccer_types { Side, Who, Job, PickRole, PlayerPlan };
+import soccer_types { Side, Who, Job, MoveMode, PlayerPlan };
 import soccer_body { Mover };
 import soccer_cast {
   CAST_SIZE, CAST, GOAL_MIDDLE, BALL_ARC, slot, side_of, build_of, job_of, start_of,
-  is_contact_pair, is_man_marker
+  is_contact_pair, is_man_marker, is_zonal_or_keeper
 };
-import soccer_tactics { update_plans, pick_move_target, is_in_pick };
+import soccer_tactics {
+  CROSS_SPLIT, LURE_SPLIT, update_plans, active_move_target, is_active_move,
+  blocks_corner_sightline, unguarded_attacker_slot
+};
 
 const _BODY_MIN_GAP: f64 = 0.56;
 const _NON_PAIR_MIN_GAP: f64 = 2.10;
 const _WALK_SPEED: f64 = 1.48;
-const _POISE_SPEED: f64 = 1.80;
-const _JOG_SPEED: f64 = 3.40;
-const _CUT_SPEED: f64 = 4.90;
+const _LURE_SPEED: f64 = 1.65;
+const _POISE_SPEED: f64 = 1.85;
+const _JOG_SPEED: f64 = 3.55;
+const _CUT_SPEED: f64 = 4.95;
 
 record StepGoal {
   want: Point2<Ground>,
@@ -35,11 +41,10 @@ function seen(track: readonly Mover[], step: i64, seer: Who, who: Who, dt: f64):
   return track[then * CAST_SIZE + slot(who)];
 }
 
-// Distance-dependent marking cushion: loose (several feet, ~0.95-1.45 m) when far
-// from goal so defenders aren't gullible to quick attackers; tighter near the 6-yard box.
+// Distance-dependent marking cushion: loose when far from goal, tighter near the 6-yard box.
 function _marking_cushion(man_pos: Point2<Ground>): f64 {
   const d_goal = (man_pos - GOAL_MIDDLE).length;
-  return clamp(0.68 + (d_goal - 5.5) * 0.072, 0.68, 1.45);
+  return clamp(0.72 + (d_goal - 5.5) * 0.072, 0.72, 1.45);
 }
 
 function _goal_side_point(man_pos: Point2<Ground>): Point2<Ground> {
@@ -57,8 +62,7 @@ function _open_def_yaw(pos: Point2<Ground>, threat: Point2<Ground>): f64 {
   return clamp(mid, -1.70, 1.70);
 }
 
-// If an opponent Picker sits right in a chasing defender's lane, steer around his shoulder
-// (costing the defender a step as he fights through the screen).
+// If an opponent Picker sits right in a chasing defender's lane, steer around his shoulder.
 function _detour_around_pick(
   my_pos: Point2<Ground>,
   raw_want: Point2<Ground>,
@@ -76,7 +80,7 @@ function _detour_around_pick(
   const dir = to_want / dist_w;
   for (const k of range(0, CAST_SIZE)) {
     const wk = CAST[k];
-    if (side_of(wk) == Side.Kva and plans[k].pick_role == PickRole.Picker) {
+    if (side_of(wk) == Side.Kva and plans[k].mode == MoveMode.Picker) {
       const p_pos = seen(track, step, seer, wk, dt).pos;
       const rel = p_pos - my_pos;
       const proj = dot(rel, dir);
@@ -95,9 +99,9 @@ function _detour_around_pick(
   return raw_want;
 }
 
-// Finds the nearest KVA attacker to `zone` (prioritizing active cutters/pickers).
+// Finds the nearest box attacker to `ref_pos` (prioritizing active movers).
 function _nearest_box_attacker(
-  zone: Point2<Ground>,
+  ref_pos: Point2<Ground>,
   plans: readonly PlayerPlan[],
   track: readonly Mover[],
   step: i64,
@@ -108,10 +112,10 @@ function _nearest_box_attacker(
   let best_pos: Point2<Ground> = BALL_ARC;
   for (const k of range(0, CAST_SIZE)) {
     const wk = CAST[k];
-    if (side_of(wk) == Side.Kva and wk != Who.Taker and wk != Who.Screener) {
+    if (side_of(wk) == Side.Kva and wk != Who.Taker) {
       const p = seen(track, step, seer, wk, dt).pos;
-      const active_bonus = is_in_pick(plans, wk) ? -1.8 : 0.0;
-      const score = (p - zone).length + active_bonus;
+      const active_bonus = is_active_move(plans, wk) ? -1.4 : 0.0;
+      const score = (p - ref_pos).length + active_bonus;
       if (score < best_score) {
         best_score = score;
         best_pos = p;
@@ -138,17 +142,36 @@ function decide_goal(
   const sway = sin(2.0 * PI * cyc);
   const sway2 = cos(2.0 * PI * cyc);
 
-  // Active pick-and-exchange attackers (Cutter or Picker) move with clear intent!
-  if (pl.pick_role != PickRole.Idle) {
+  // Active box attacker modes (PLAYBOOK.md §1–§2 & §4: mostly probe space/partner, occasional corner glance).
+  if (side_of(who) == Side.Kva and who != Who.Taker and pl.mode != MoveMode.Poise) {
     const partner_pos = seen(track, step, who, pl.partner, dt).pos;
-    const want = pick_move_target(pl, me.pos, partner_pos);
-    const pace = pl.pick_role == PickRole.Cutter ? _CUT_SPEED : 3.95;
-    const look = if (pl.pick_role == PickRole.Picker and pl.phase_t < 1.15) {
-      partner_pos
-    } else if (cyc < 0.28) {
-      partner_pos
+    const raw_want = active_move_target(pl, partner_pos);
+    const settled_space = pl.mode == MoveMode.SpaceSeek and (raw_want - me.pos).length <= 0.65;
+    // Keep settled SpaceSeek attackers poised & alert (never rigid statues!).
+    const want = if (settled_space) {
+      Point2<Ground> { x: raw_want.x + 0.16 * sway, z: raw_want.z + 0.14 * sway2 }
     } else {
+      raw_want
+    };
+    const pace = match (pl.mode) {
+      MoveMode.Cutter => _CUT_SPEED,
+      MoveMode.Picker => 3.95,
+      MoveMode.CrossScreen => pl.phase_t < CROSS_SPLIT ? 3.85 : 3.25,
+      MoveMode.LureDart => pl.phase_t < LURE_SPLIT ? _LURE_SPEED : _CUT_SPEED,
+      MoveMode.ArcJog => _JOG_SPEED,
+      MoveMode.SpaceSeek => settled_space ? _POISE_SPEED : 2.55,
+      MoveMode.Poise => _POISE_SPEED,
+    };
+    const probe_pt = Point2<Ground> { x: me.pos.x - 3.0 * sway, z: max(6.0, me.pos.z - 1.5) };
+    // Attackers probe space/partner (~74% of the time) with occasional corner glances (~26%).
+    const look = if (cyc > 0.74) {
       BALL_ARC
+    } else if (pl.mode == MoveMode.Picker or pl.mode == MoveMode.Cutter) {
+      partner_pos
+    } else if (not settled_space and (want - me.pos).length > 0.65) {
+      want
+    } else {
+      probe_pt
     };
     const face = (want - me.pos).length > 0.50 ? yaw_to(me.pos, want) : yaw_to(me.pos, BALL_ARC);
     return StepGoal { want: want, look: look, face_hint: face, pace_cap: pace };
@@ -166,64 +189,77 @@ function decide_goal(
       const look = me.pos + Vec2<Ground> { x: sin(glance_yaw) * 6.0, z: cos(glance_yaw) * 6.0 };
       StepGoal { want: BALL_ARC, look: look, face_hint: travel_yaw, pace_cap: _WALK_SPEED }
     },
-    Job.Heads | Job.Decoys | Job.FarRun | Job.EdgeAttack => {
-      // Poised, calm ready stance at current `pl.home` until next pick launches.
+    Job.Heads | Job.Decoys | Job.FarRun | Job.EdgeAttack | Job.Screens => {
+      // Poised attacker scanning open space & partners, facing generally toward the corner kicker.
       const want = Point2<Ground> { x: pl.home.x + 0.16 * sway, z: pl.home.z + 0.14 * sway2 };
-      const scan_target = if (cyc < 0.28) {
-        Point2<Ground> { x: 0.0, z: 7.5 }
-      } else {
-        BALL_ARC
-      };
-      StepGoal { want: want, look: scan_target, face_hint: 0.85, pace_cap: _POISE_SPEED }
-    },
-    Job.Screens => {
-      const gk = seen(track, step, who, Who.Keeper, dt);
-      const to_ball = unit2(BALL_ARC - gk.pos);
-      const want = Point2<Ground> {
-        x: gk.pos.x + to_ball.x * 0.42 + 0.18 * sway,
-        z: gk.pos.z + 0.72 + 0.08 * sway2,
-      };
-      const look = if (cyc < 0.26) { gk.pos } else { BALL_ARC };
-      StepGoal { want: want, look: look, face_hint: yaw_to(me.pos, BALL_ARC), pace_cap: _JOG_SPEED }
+      const probe_pt = Point2<Ground> { x: pl.home.x - 3.0 * sway, z: max(6.0, pl.home.z - 1.5) };
+      const look = if (cyc < 0.30) { BALL_ARC } else { probe_pt };
+      const corner_yaw = yaw_to(me.pos, BALL_ARC);
+      StepGoal { want: want, look: look, face_hint: corner_yaw, pace_cap: _POISE_SPEED }
     },
     Job.Marks(_) | Job.EdgeDefend(_) => {
-      // Follows his CURRENT dynamic assignment `pl.marks` (which can switch on a screen!).
+      // Man-marker focuses on his mark + frequent corner glances; head on a swivel when not in full chase.
       const man = pl.marks;
       const m = seen(track, step, who, man, dt);
       const base_want = _goal_side_point(m.pos);
       const want = _detour_around_pick(me.pos, base_want, plans, track, step, who, dt);
+      const chasing = (base_want - me.pos).length > 1.35;
       const pace = pl.hesitate > 0.0 ? 1.15 : _CUT_SPEED;
-      const look = if (pl.hesitate > 0.0 or cyc < 0.34) { m.pos } else { BALL_ARC };
+      const swivel_pt = _nearest_box_attacker(me.pos, plans, track, step, who, dt);
+      const look = if (pl.hesitate > 0.0) {
+        m.pos
+      } else if (cyc < 0.42) {
+        BALL_ARC
+      } else if (not chasing and cyc > 0.78) {
+        swivel_pt
+      } else {
+        m.pos
+      };
       const face = _open_def_yaw(me.pos, m.pos);
       StepGoal { want: want, look: look, face_hint: face, pace_cap: pace }
     },
     Job.PostGuard => {
       const threat = _nearest_box_attacker(pl.home, plans, track, step, who, dt);
-      const want = Point2<Ground> { x: pl.home.x - 0.14 + 0.10 * sway, z: pl.home.z + 0.12 * sway2 };
-      const look = if (cyc < 0.30) { threat } else { BALL_ARC };
+      const want = Point2<Ground> { x: pl.home.x - 0.12 + 0.10 * sway, z: pl.home.z + 0.10 * sway2 };
+      // Head on a swivel between corner arc and nearby attackers cutting across goal
+      const look = if (cyc < 0.48) { BALL_ARC } else { threat };
       const face = _open_def_yaw(me.pos, threat);
       StepGoal { want: want, look: look, face_hint: face, pace_cap: _JOG_SPEED }
     },
     Job.Zones(zone) => {
-      // Holds zone poised; tracks active pick traffic and steps slightly to clog invading cutters.
+      // Holds zone poised; active head swivel scanning corner + box traffic.
       const threat = _nearest_box_attacker(zone, plans, track, step, who, dt);
       const d_t = (threat - zone).length;
       const to_t = unit2(threat - zone);
-      const lean = if (d_t < 4.0) { 0.55 } else { 0.18 };
+      const lean = if (d_t < 3.6) { 0.45 } else { 0.14 };
       const want = zone + to_t * lean + Vec2<Ground> { x: 0.14 * sway, z: 0.12 * sway2 };
-      const look = if (cyc < 0.40 or d_t < 4.5) { threat } else { BALL_ARC };
+      const scan_far = Point2<Ground> { x: zone.x - 5.0, z: zone.z + 4.5 };
+      const look = if (cyc < 0.44) {
+        BALL_ARC
+      } else if (cyc < 0.76) {
+        threat
+      } else {
+        scan_far
+      };
       const face = _open_def_yaw(me.pos, threat);
       StepGoal { want: want, look: look, face_hint: face, pace_cap: _JOG_SPEED }
     },
     Job.Keeps => {
-      const scr = seen(track, step, who, Who.Screener, dt);
-      const peek_x = if (scr.pos.x > 0.0) { -0.35 } else { 0.35 };
-      const want = Point2<Ground> {
-        x: clamp(peek_x + 0.18 * sway, -0.95, 0.95),
-        z: pl.home.z + 0.10 * sway2,
+      // Holds goal mouth, steps slightly forward to clear sightline blockers, scans often.
+      const threat = _nearest_box_attacker(pl.home, plans, track, step, who, dt);
+      const close_screen = threat.z < 3.6 and abs(threat.x) < 2.6;
+      const peek_x = if (close_screen) {
+        threat.x > 0.0 ? 0.30 : -0.30
+      } else {
+        0.0
       };
-      const look = if (cyc < 0.36) { scr.pos } else { BALL_ARC };
-      const face = _open_def_yaw(me.pos, scr.pos);
+      const step_z = close_screen ? 1.52 : pl.home.z;
+      const want = Point2<Ground> {
+        x: clamp(peek_x + 0.16 * sway, -0.95, 0.95),
+        z: step_z + 0.08 * sway2,
+      };
+      const look = if (cyc < 0.46) { BALL_ARC } else { threat };
+      const face = _open_def_yaw(me.pos, threat);
       StepGoal { want: want, look: look, face_hint: face, pace_cap: _JOG_SPEED }
     },
   };
@@ -231,12 +267,12 @@ function decide_goal(
 
 function _initial_shove_cd(w: Who): f64 {
   return match (w) {
-    Who.Keeper => 1.05,
-    Who.Marker => 2.15,
-    Who.DecoyMarker => 2.85,
-    Who.EdgeAway => 3.45,
-    Who.ZonalA => 3.95,
-    Who.ZonalB => 4.55,
+    Who.Keeper => 0.85,
+    Who.ZonalA => 1.55,
+    Who.ZonalB => 2.15,
+    Who.Marker => 1.95,
+    Who.DecoyMarker => 2.65,
+    Who.EdgeAway => 3.25,
     Who.Taker
     | Who.Scorer
     | Who.Decoy
@@ -256,7 +292,7 @@ function start_track(track: Mover[]): void {
     } else if (side_of(w) == Side.Cpp) {
       clamp(yaw_to(p, BALL_ARC) * 0.65, -1.35, 1.35)
     } else {
-      0.85
+      yaw_to(p, BALL_ARC)
     };
     track.push(Mover {
       pos: p,
@@ -270,12 +306,14 @@ function start_track(track: Mover[]): void {
       shove_yaw: face,
       shove_cd: _initial_shove_cd(w),
       mark_arm: 0.0,
+      point_arm: 0.0,
+      point_yaw: face,
     });
   }
 }
 
 // True when two players are allowed inside 2 m: fixed matchups, current mark,
-// or an active pick-and-exchange (crossing teammates + picker obstructing a defender).
+// active picks, or active cross-screen / lure-and-dart / arc traffic.
 function _close_pair_allowed(plans: readonly PlayerPlan[], a: Who, b: Who): bool {
   if (is_contact_pair(a, b)) {
     return true;
@@ -285,7 +323,7 @@ function _close_pair_allowed(plans: readonly PlayerPlan[], a: Who, b: Who): bool
   if ((is_man_marker(a) and pa.marks == b) or (is_man_marker(b) and pb.marks == a)) {
     return true;
   }
-  return is_in_pick(plans, a) or is_in_pick(plans, b);
+  return is_active_move(plans, a) or is_active_move(plans, b);
 }
 
 // Returns the number of newly completed pick exchanges on this step.
@@ -301,14 +339,13 @@ function step_jostle(plans: PlayerPlan[], track: Mover[], step: i64, dt: f64): i
     const no_own_goal = side_of(w) == Side.Cpp;
     const stepped = me.moved(g.want, g.look, g.face_hint, no_own_goal, build_of(w), g.pace_cap, dt);
     if (is_man_marker(w) and plans[i].hesitate > 0.0) {
-      // Subtle communication / check-off arm gesture when caught on a screen or switching marks
       track.push(Mover { ...stepped, mark_arm: approach(stepped.mark_arm, 0.70, 6.0 * dt) });
     } else {
       track.push(stepped);
     }
   }
 
-  // Pass 2: solid bodies, idle 2 m spread, marking hands, and staggered pick/keeper shoves.
+  // Pass 2: solid bodies, idle 2 m spread, marking hands, sightline pushes, and pick shoves.
   // `shoved_this_step` guarantees BEHAVIOR #7 (at most one shove starts per sim step).
   let shoved_this_step: bool = false;
   for (const i of range(0, CAST_SIZE)) {
@@ -342,34 +379,35 @@ function step_jostle(plans: PlayerPlan[], track: Mover[], step: i64, dt: f64): i
         const push = min(_NON_PAIR_MIN_GAP - dist, 1.5 * dt);
         track[next_base + i] = Mover { ...mi, pos: mi.pos - dir * (push * 0.5) };
         track[next_base + j] = Mover { ...mj, pos: mj.pos + dir * (push * 0.5) };
-      } else if (side_of(wi) != side_of(wj) and dist < 1.45) {
+      } else if (side_of(wi) != side_of(wj) and dist < 1.55) {
         const i_to_j = yaw_to(mi.pos, mj.pos);
         const j_to_i = yaw_to(mj.pos, mi.pos);
         const pi = plans[i];
         const pj = plans[j];
 
-        if (wi == Who.Screener and wj == Who.Keeper) {
-          if (not shoved_this_step and dist < 1.20 and mj.shove_cd <= 0.0 and abs(mj.shove) <= 0.05) {
+        if (is_zonal_or_keeper(wj) and blocks_corner_sightline(mj.pos, mi.pos)) {
+          // PLAYBOOK §3: Zonal defender or Keeper pushes an attacker blocking his sightline!
+          if (not shoved_this_step and dist < 1.32 and mj.shove_cd <= 0.0 and abs(mj.shove) <= 0.05) {
             shoved_this_step = true;
-            track[next_base + j] = Mover { ...mj, shove: 1.0, shove_yaw: j_to_i, shove_cd: 2.35 };
+            track[next_base + j] = Mover { ...mj, shove: 1.0, shove_yaw: j_to_i, shove_cd: 2.15 };
             track[next_base + i] = Mover {
               ...mi,
-              shove: -0.95,
+              shove: -0.90,
               shove_yaw: i_to_j,
-              vel: mi.vel - dir * (2.0 / bi.strength),
+              vel: mi.vel - dir * (1.8 / bi.strength),
             };
           } else {
             track[next_base + j] = Mover {
               ...mj,
-              mark_arm: approach(mj.mark_arm, 0.72, 5.5 * dt),
+              mark_arm: approach(mj.mark_arm, 0.78, 6.0 * dt),
               shove_yaw: j_to_i,
             };
           }
-        } else if (pi.pick_role == PickRole.Picker and side_of(wj) == Side.Cpp and wj != Who.Keeper) {
+        } else if (pi.mode == MoveMode.Picker and side_of(wj) == Side.Cpp and wj != Who.Keeper) {
           // Defender fighting through a live pick: brief arm push-off / screen contact!
-          if (not shoved_this_step and dist < 1.15 and mj.shove_cd <= 0.0 and abs(mj.shove) <= 0.05) {
+          if (not shoved_this_step and dist < 1.25 and mj.shove_cd <= 0.0 and abs(mj.shove) <= 0.05) {
             shoved_this_step = true;
-            track[next_base + j] = Mover { ...mj, shove: 0.90, shove_yaw: j_to_i, shove_cd: 2.20 };
+            track[next_base + j] = Mover { ...mj, shove: 0.90, shove_yaw: j_to_i, shove_cd: 2.15 };
             track[next_base + i] = Mover {
               ...mi,
               shove: -0.75,
@@ -384,14 +422,57 @@ function step_jostle(plans: PlayerPlan[], track: Mover[], step: i64, dt: f64): i
             };
           }
         } else if (is_man_marker(wj) and pj.marks == wi) {
-          track[next_base + j] = Mover {
-            ...mj,
-            mark_arm: approach(mj.mark_arm, 0.80, 5.5 * dt),
-            shove_yaw: j_to_i,
-          };
+          if (not shoved_this_step and dist < 1.15 and mj.shove_cd <= 0.0 and abs(mj.shove) <= 0.05) {
+            shoved_this_step = true;
+            track[next_base + j] = Mover { ...mj, shove: 0.82, shove_yaw: j_to_i, shove_cd: 2.50 };
+            track[next_base + i] = Mover {
+              ...mi,
+              shove: -0.65,
+              shove_yaw: i_to_j,
+              vel: mi.vel - dir * (0.9 / bi.strength),
+            };
+          } else {
+            track[next_base + j] = Mover {
+              ...mj,
+              mark_arm: approach(mj.mark_arm, 0.80, 5.5 * dt),
+              shove_yaw: j_to_i,
+            };
+          }
         }
       }
     }
   }
+
+  // Pass 3: Pointing alert (PLAYBOOK.md §3) — if a box attacker slips unguarded,
+  // pick the NEAREST eligible Keeper or Zonal defender to point directly at him.
+  let best_ptr: i64 = -1;
+  let best_ptr_d: f64 = 999.0;
+  const open_idx = unguarded_attacker_slot(track, next_base);
+  if (open_idx >= 0) {
+    const open_pos = track[next_base + open_idx].pos;
+    for (const i of range(0, CAST_SIZE)) {
+      const wi = CAST[i];
+      if (is_zonal_or_keeper(wi) and abs(track[next_base + i].shove) <= 0.05) {
+        const d = (track[next_base + i].pos - open_pos).length;
+        if (d < 15.0 and d < best_ptr_d) {
+          best_ptr_d = d;
+          best_ptr = i;
+        }
+      }
+    }
+    if (best_ptr >= 0) {
+      const mp = track[next_base + best_ptr];
+      const target_yaw = yaw_to(mp.pos, open_pos);
+      const next_pyaw = mp.point_arm > 0.05
+        ? approach_angle(mp.point_yaw, target_yaw, 10.0 * dt)
+        : target_yaw;
+      track[next_base + best_ptr] = Mover {
+        ...mp,
+        point_arm: approach(mp.point_arm, 0.95, 5.0 * dt),
+        point_yaw: next_pyaw,
+      };
+    }
+  }
+
   return completed;
 }

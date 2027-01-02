@@ -11,8 +11,9 @@ import soccer_math { clamp, approach, wrap_angle, approach_angle };
 import soccer_stage { Ground, fwd2, rgt2, yaw_to };
 import soccer_types { Build };
 
-// A player's per-step physical state (13 scalar leaves -> flat SoA in Mover[]).
-// `shove` > 0 means extending arm(s) to shove; `shove` < 0 means rocking away.
+// A player's per-step physical state (15 scalar leaves -> flat SoA in Mover[]).
+// `shove` > 0 means extending arm(s) to shove; `shove` < 0 means rocking away;
+// `point_arm` > 0 raises an extended pointing arm toward `point_yaw` (open-attacker alert).
 record Mover {
   pos: Point2<Ground>,
   vel: Vec2<Ground>,
@@ -25,6 +26,8 @@ record Mover {
   shove_yaw: f64,
   shove_cd: f64,
   mark_arm: f64,
+  point_arm: f64,
+  point_yaw: f64,
 }
 
 const BODY_DRIVE: f64 = 7.5;
@@ -43,6 +46,7 @@ const DEFENDER_YAW_MAX: f64 = (108.0 * PI) / 180.0;
 
 const SHOVE_DECAY: f64 = 2.4;
 const MARK_ARM_RATE: f64 = 4.5;
+const POINT_ARM_RATE: f64 = 3.2;
 
 methods Mover {
   function moved(
@@ -141,6 +145,7 @@ methods Mover {
       shove: approach(self.shove, 0.0, SHOVE_DECAY * dt),
       shove_cd: max(0.0, self.shove_cd - dt),
       mark_arm: approach(self.mark_arm, 0.0, MARK_ARM_RATE * dt),
+      point_arm: approach(self.point_arm, 0.0, POINT_ARM_RATE * dt),
     };
   }
 }

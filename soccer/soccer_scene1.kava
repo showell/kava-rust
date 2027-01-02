@@ -1,7 +1,8 @@
 // Soccer Scene 1 (`soccer_scene1.kava`) — Pre-Kick Box Jostle K3D1 entry point.
 // Pure immutable stepping at 60 Hz (`SUBSTEPS = 2` per 30 fps rendered frame),
-// emergent basketball-style pick-and-exchanges (`PlayerPlan[]`), reaction-lagged
-// perception (`Mover[]`), elevated Goal Camera, and on-demand WebGL2 rendering.
+// playbook-driven tactics (`PlayerPlan[]`), reaction-lagged perception (`Mover[]`),
+// 4 broadcast cameras (`High Corner`, `Main TV`, `Behind Goal`, `Star Iso #9`),
+// and on-demand WebGL2 rendering.
 
 import soccer_math { wrap_angle };
 import soccer_stage { Pitch, fwd2 };
@@ -12,7 +13,10 @@ import soccer_cast { CAST_SIZE, CAST, BALL_ARC, slot, side_of, build_of };
 import soccer_ball { Ball, BALL_RADIUS, emit_soccer_ball };
 import soccer_tactics { init_plans };
 import soccer_jostle { start_track, step_jostle };
-import soccer_camera { initial_goal_camera, step_goal_camera, camera_target };
+import soccer_camera {
+  CAM_HIGH_CORNER, CAM_MAIN_TV, CAM_BEHIND_GOAL, CAM_STAR_ISO,
+  initial_camera, step_camera, camera_target
+};
 import soccer_pitch_mesh { emit_pitch_static };
 import soccer_player_mesh { taker_ball_pos, emit_player };
 
@@ -22,14 +26,20 @@ const _TOTAL_FRAMES: i64 = 241; // Frames 0..240 = 8.00 s at 30 fps (480 sim ste
 
 const _TRACK: Mover[] = [];
 const _PLANS: PlayerPlan[] = [];
-const _CAMS: CameraState[] = [];
+const _CAMS_CORNER: CameraState[] = [];
+const _CAMS_MAIN: CameraState[] = [];
+const _CAMS_GOAL: CameraState[] = [];
+const _CAMS_STAR: CameraState[] = [];
 const _BALLS: Ball[] = [];
-const _COUNTERS: i64[] = [0]; // [completed_pick_exchanges]
+const _STATE: i64[] = [0, 0]; // [completed_pick_exchanges, active_camera_mode]
 
 function _boot_sim(): void {
   start_track(_TRACK);
   init_plans(_PLANS);
-  _CAMS.push(initial_goal_camera(_TRACK));
+  _CAMS_CORNER.push(initial_camera(CAM_HIGH_CORNER, _TRACK));
+  _CAMS_MAIN.push(initial_camera(CAM_MAIN_TV, _TRACK));
+  _CAMS_GOAL.push(initial_camera(CAM_BEHIND_GOAL, _TRACK));
+  _CAMS_STAR.push(initial_camera(CAM_STAR_ISO, _TRACK));
   const taker0 = _TRACK[slot(Who.Taker)];
   const b0 = Ball {
     pos: taker_ball_pos(taker0, build_of(Who.Taker)),
@@ -44,24 +54,45 @@ function _boot_sim(): void {
 function _advance_one_frame(frame_dt: f64): void {
   const sim_dt = frame_dt / to_f64(_SUBSTEPS);
   const start_step = _TRACK.length / CAST_SIZE - 1;
-  let cam: CameraState = _CAMS[_CAMS.length - 1];
+  let cam_c: CameraState = _CAMS_CORNER[_CAMS_CORNER.length - 1];
+  let cam_m: CameraState = _CAMS_MAIN[_CAMS_MAIN.length - 1];
+  let cam_g: CameraState = _CAMS_GOAL[_CAMS_GOAL.length - 1];
+  let cam_s: CameraState = _CAMS_STAR[_CAMS_STAR.length - 1];
   let ball: Ball = _BALLS[_BALLS.length - 1];
 
   for (const s of range(0, _SUBSTEPS)) {
     const cur_step = start_step + s;
     const done_picks = step_jostle(_PLANS, _TRACK, cur_step, sim_dt);
-    _COUNTERS[0] = _COUNTERS[0] + done_picks;
+    _STATE[0] = _STATE[0] + done_picks;
     const next_step = cur_step + 1;
-    cam = step_goal_camera(cam, _TRACK, next_step, sim_dt);
+    cam_c = step_camera(CAM_HIGH_CORNER, cam_c, _TRACK, next_step, sim_dt);
+    cam_m = step_camera(CAM_MAIN_TV, cam_m, _TRACK, next_step, sim_dt);
+    cam_g = step_camera(CAM_BEHIND_GOAL, cam_g, _TRACK, next_step, sim_dt);
+    cam_s = step_camera(CAM_STAR_ISO, cam_s, _TRACK, next_step, sim_dt);
     const taker = _TRACK[next_step * CAST_SIZE + slot(Who.Taker)];
     ball = ball.carried_at(taker_ball_pos(taker, build_of(Who.Taker)), 0.35 * sim_dt);
   }
-  _CAMS.push(cam);
+  _CAMS_CORNER.push(cam_c);
+  _CAMS_MAIN.push(cam_m);
+  _CAMS_GOAL.push(cam_g);
+  _CAMS_STAR.push(cam_s);
   _BALLS.push(ball);
 }
 
+function _active_cam(frame_idx: i64): CameraState {
+  const mode = _STATE[1];
+  if (mode == CAM_MAIN_TV) {
+    return _CAMS_MAIN[frame_idx];
+  } else if (mode == CAM_BEHIND_GOAL) {
+    return _CAMS_GOAL[frame_idx];
+  } else if (mode == CAM_STAR_ISO) {
+    return _CAMS_STAR[frame_idx];
+  }
+  return _CAMS_CORNER[frame_idx];
+}
+
 function _emit_frame(frame_idx: i64): void {
-  const cam = _CAMS[frame_idx];
+  const cam = _active_cam(frame_idx);
   const ball = _BALLS[frame_idx];
   const sim_step = frame_idx * _SUBSTEPS;
   const base = sim_step * CAST_SIZE;
@@ -78,7 +109,7 @@ function _emit_frame(frame_idx: i64): void {
 }
 
 export function frame_count(): i64 {
-  return _CAMS.length;
+  return _CAMS_CORNER.length;
 }
 
 export function total_frames(): i64 {
@@ -86,28 +117,37 @@ export function total_frames(): i64 {
 }
 
 export function is_done(): i64 {
-  return _CAMS.length >= _TOTAL_FRAMES ? 1 : 0;
+  return _CAMS_CORNER.length >= _TOTAL_FRAMES ? 1 : 0;
 }
 
 export function completed_picks(): i64 {
-  return _COUNTERS[0];
+  return _STATE[0];
+}
+
+export function set_camera_mode(mode: i64): void {
+  ensure mode >= 0 and mode <= 3 else "set_camera_mode: expected 0..3";
+  _STATE[1] = mode;
+}
+
+export function get_camera_mode(): i64 {
+  return _STATE[1];
 }
 
 export function advance_to(target_idx: i64, frame_dt: f64): void {
   const cap = if (target_idx < _TOTAL_FRAMES - 1) { target_idx } else { _TOTAL_FRAMES - 1 };
-  while (_CAMS.length <= cap) {
+  while (_CAMS_CORNER.length <= cap) {
     _advance_one_frame(frame_dt);
   }
 }
 
 export function render_frame(idx: i64): void {
-  ensure idx >= 0 and idx < _CAMS.length else "render_frame: index out of bounds";
+  ensure idx >= 0 and idx < _CAMS_CORNER.length else "render_frame: index out of bounds";
   _emit_frame(idx);
 }
 
 export function step(frame_dt: f64): void {
   _advance_one_frame(frame_dt);
-  _emit_frame(_CAMS.length - 1);
+  _emit_frame(_CAMS_CORNER.length - 1);
 }
 
 // Quantitative BEHAVIOR.md & pick-exchange checks across all 480 sim steps.
@@ -206,7 +246,7 @@ export function verify_contracts(): i64 {
 
   // Scene 1 tactics checks: real pick-and-exchanges (not timeouts), distinct man-marks, and shoves
   const min_picks: i64 = 2;
-  ensure _COUNTERS[0] >= min_picks else "Scene 1 check: expected >= 2 completed pick exchanges";
+  ensure _STATE[0] >= min_picks else "Scene 1 check: expected >= 2 completed pick exchanges";
   const min_shoves: i64 = 3;
   ensure total_shoves >= min_shoves else "Scene 1 check: expected >= 3 shoves during jostle";
   const mk_a = _PLANS[slot(Who.Marker)].marks;

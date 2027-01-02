@@ -1,31 +1,40 @@
-// Elevated tactical broadcast camera operator for Scene 1 (BEHAVIOR.md §5 & Check #33).
-// High above the corner-side of the penalty box looking down toward the goal,
-// smoothly panning, tilting, and zooming within operator rate/accel limits to
-// keep all 12 box players cleanly on screen at the same time.
+// Four broadcast camera operators for Scene 1 (PLAYBOOK.md §5, BEHAVIOR.md §5).
+// All live angles use natural TV broadcast pitches (~ -18 to -24 deg) from realistic
+// stadium stand distances (never a steep -41 deg drone tilt):
+//   0: High Corner (default) — high behind the corner flag; starts on the box jostle
+//      and smoothly zooms out as the taker nears the arc so all 13 players fit on screen.
+//   1: Main TV — classic high sideline main-stand wide shot (pitch horizontal).
+//   2: Behind Goal — upper-deck high behind-the-goal tactical view.
+//   3: Star Iso (#9) — tighter dedicated replay camera tracking Scorer #9.
 
-import soccer_math { clamp, approach, wrap_angle };
+import soccer_math { clamp, approach, wrap_angle, smooth };
 import soccer_stage { Pitch, ground_pt3 };
 import soccer_types { Who, CameraState };
 import soccer_body { Mover };
-import soccer_cast { CAST_SIZE, CAST };
+import soccer_cast { CAST_SIZE, CAST, BALL_ARC, slot };
 
-// Elevated high-broadcast tactical angle (`y = 14.0 m`, ~46 ft up, looking down at ~40 deg
-// from the corner-side of the 18-yard box toward the goal): crisp telephoto lens (`fovY ~ 36 deg`),
-// zero crossbar/net occlusion, full view of players' faces and gestures, tiered KVA end-stand
-// backdrop behind the goal, and crystal-clear 16:9 coverage of every pick-and-exchange.
-const _CAM_EYE: Point3<Pitch> = Point3<Pitch> { x: 11.50, y: 14.00, z: 20.00 };
-const _MAX_YAW_VEL: f64 = 0.28;
-const _MAX_YAW_ACC: f64 = 0.55;
-const _MAX_TILT_VEL: f64 = 0.20;
-const _MAX_TILT_ACC: f64 = 0.45;
-const _MAX_FOCAL_VEL: f64 = 24.0;
-const _MAX_FOCAL_ACC: f64 = 48.0;
+const CAM_HIGH_CORNER: i64 = 0;
+const CAM_MAIN_TV: i64 = 1;
+const CAM_BEHIND_GOAL: i64 = 2;
+const CAM_STAR_ISO: i64 = 3;
+
+const _CORNER_EYE: Point3<Pitch> = Point3<Pitch> { x: 42.0, y: 14.0, z: 25.0 };
+const _MAIN_EYE: Point3<Pitch> = Point3<Pitch> { x: -34.0, y: 14.0, z: 13.0 };
+const _GOAL_EYE: Point3<Pitch> = Point3<Pitch> { x: 0.5, y: 13.0, z: -22.0 };
+const _STAR_EYE: Point3<Pitch> = Point3<Pitch> { x: 22.0, y: 7.5, z: 22.0 };
+
+const _MAX_YAW_VEL: f64 = 0.34;
+const _MAX_YAW_ACC: f64 = 0.72;
+const _MAX_TILT_VEL: f64 = 0.32;
+const _MAX_TILT_ACC: f64 = 0.70;
+const _MAX_FOCAL_VEL: f64 = 380.0;
+const _MAX_FOCAL_ACC: f64 = 760.0;
 
 // 16:9 viewport matches WebGL2 renderer: half-width at focal `f` is `200 * (16/9) / f`.
 const _ASPECT: f64 = 16.0 / 9.0;
 const _HALF_PX: f64 = 200.0;
-const _FOCAL_MIN: f64 = 240.0;
-const _FOCAL_MAX: f64 = 640.0;
+const _FOCAL_MIN: f64 = 260.0;
+const _FOCAL_MAX: f64 = 1500.0;
 
 function _braking_vel(err: f64, max_v: f64, max_a: f64): f64 {
   const d = abs(err);
@@ -42,22 +51,25 @@ record _FrameTarget {
   focal: f64,
 }
 
-// Compute desired (yaw, tilt, focal) from `eye` so all 12 box players
-// fit comfortably on screen with headroom and lateral breathing room.
-// Yaw offsets are measured relative to `ref_yaw` via `wrap_angle` so the
-// calculation has no branch cut near `+-PI` from any camera azimuth.
-function _frame_box_players(track: readonly Mover[], step: i64, eye: Point3<Pitch>): _FrameTarget {
+// Compute desired (yaw, tilt, focal) from `eye` framing all box players (and optionally Taker).
+// Uses `ref_yaw` + `wrap_angle` for branch-cut-free azimuth and `horiz * cos(dy)` for
+// accurate vertical elevation of off-center players.
+function _frame_group(
+  track: readonly Mover[],
+  step: i64,
+  eye: Point3<Pitch>,
+  include_taker: bool,
+  fill: f64
+): _FrameTarget {
   const base = step * CAST_SIZE;
   const ref_yaw = atan2(0.0 - eye.x, 8.5 - eye.z);
-  // kava-wart: `let` requires explicit types (local inference applies to `const` only).
   let min_dy: f64 = 10.0;
   let max_dy: f64 = -10.0;
   let min_t: f64 = 10.0;
   let max_t: f64 = -10.0;
 
   for (const i of range(0, CAST_SIZE)) {
-    // Taker walks in from the far corner arc (x ~ 25..33 m); frame the 12 box players cleanly.
-    if (CAST[i] == Who.Taker) {
+    if (not include_taker and CAST[i] == Who.Taker) {
       continue;
     }
     const m = track[base + i];
@@ -68,7 +80,6 @@ function _frame_box_players(track: readonly Mover[], step: i64, eye: Point3<Pitc
     const vh = head_pt - eye;
     const horiz = max(0.5, hypot(vf.x, vf.z));
     const dy = wrap_angle(atan2(vf.x, vf.z) - ref_yaw);
-    // Project onto the camera's forward azimuth so off-center foreground feet don't dip near the bottom edge.
     const fwd_h = max(0.5, horiz * max(0.25, cos(dy)));
     const t_lo = atan2(vf.y, fwd_h);
     const t_hi = atan2(vh.y, fwd_h);
@@ -89,21 +100,78 @@ function _frame_box_players(track: readonly Mover[], step: i64, eye: Point3<Pitc
 
   const mid_yaw = wrap_angle(ref_yaw + 0.5 * (min_dy + max_dy));
   const mid_tilt = 0.5 * (min_t + max_t);
-  const half_h = max(0.16, 0.5 * (max_dy - min_dy) + 0.05);
-  const half_v = max(0.11, 0.5 * (max_t - min_t) + 0.04);
+  const half_h = max(0.08, 0.5 * (max_dy - min_dy) + 0.03);
+  const half_v = max(0.06, 0.5 * (max_t - min_t) + 0.025);
 
-  // Focal that keeps all 12 box players comfortably framed from the high tactical angle.
-  const f_horiz = (_HALF_PX * _ASPECT * 0.86) / max(0.12, tan(half_h));
-  const f_vert = (_HALF_PX * 0.86) / max(0.10, tan(half_v));
+  const f_horiz = (_HALF_PX * _ASPECT * fill) / max(0.06, tan(half_h));
+  const f_vert = (_HALF_PX * fill) / max(0.05, tan(half_v));
   const focal = clamp(min(f_horiz, f_vert), _FOCAL_MIN, _FOCAL_MAX);
 
   return _FrameTarget { yaw: mid_yaw, tilt: mid_tilt, focal: focal };
 }
 
-function initial_goal_camera(track: readonly Mover[]): CameraState {
-  const tgt = _frame_box_players(track, 0, _CAM_EYE);
+// High Corner camera: frames the box jostle early, then smoothly zooms out to bring
+// the Taker into the foreground as he approaches the corner arc (PLAYBOOK.md §5).
+function _target_high_corner(track: readonly Mover[], step: i64, eye: Point3<Pitch>): _FrameTarget {
+  const base = step * CAST_SIZE;
+  const taker_d = (track[base + slot(Who.Taker)].pos - BALL_ARC).length;
+  const zoom_k = smooth(clamp((6.2 - taker_d) / 4.8, 0.0, 1.0));
+  const box_t = _frame_group(track, step, eye, false, 0.84);
+  if (zoom_k <= 0.001) {
+    return box_t;
+  }
+  const all_t = _frame_group(track, step, eye, true, 0.82);
+  return _FrameTarget {
+    yaw: wrap_angle(box_t.yaw + wrap_angle(all_t.yaw - box_t.yaw) * zoom_k),
+    tilt: box_t.tilt + (all_t.tilt - box_t.tilt) * zoom_k,
+    focal: box_t.focal + (all_t.focal - box_t.focal) * zoom_k,
+  };
+}
+
+// Star Iso (#9) replay camera: tighter dedicated telephoto follow on Scorer #9.
+function _target_star_iso(track: readonly Mover[], step: i64, eye: Point3<Pitch>): _FrameTarget {
+  const base = step * CAST_SIZE;
+  const sc = track[base + slot(Who.Scorer)];
+  const focus = ground_pt3(sc.pos, 1.15);
+  const v = focus - eye;
+  const horiz = max(0.5, hypot(v.x, v.z));
+  const yaw = atan2(v.x, v.z);
+  const tilt = atan2(v.y, horiz);
+  // Keep a crisp ~6.5 m tall window around #9 so his footwork, picks, and marker read big.
+  const dist = v.length;
+  const focal = clamp((_HALF_PX * dist) / 3.6, 550.0, _FOCAL_MAX);
+  return _FrameTarget { yaw: yaw, tilt: tilt, focal: focal };
+}
+
+function _eye_for(mode: i64, t: f64): Point3<Pitch> {
+  if (mode == CAM_HIGH_CORNER) {
+    return Point3<Pitch> { x: _CORNER_EYE.x, y: _CORNER_EYE.y, z: _CORNER_EYE.z + 0.9 * sin(t * 0.24) };
+  } else if (mode == CAM_MAIN_TV) {
+    return Point3<Pitch> { x: _MAIN_EYE.x, y: _MAIN_EYE.y, z: _MAIN_EYE.z + 1.0 * sin(t * 0.22) };
+  } else if (mode == CAM_BEHIND_GOAL) {
+    return Point3<Pitch> { x: _GOAL_EYE.x + 1.0 * sin(t * 0.25), y: _GOAL_EYE.y, z: _GOAL_EYE.z };
+  } else {
+    return _STAR_EYE;
+  }
+}
+
+function _target_for(mode: i64, track: readonly Mover[], step: i64, eye: Point3<Pitch>): _FrameTarget {
+  if (mode == CAM_HIGH_CORNER) {
+    return _target_high_corner(track, step, eye);
+  } else if (mode == CAM_MAIN_TV) {
+    return _frame_group(track, step, eye, false, 0.84);
+  } else if (mode == CAM_BEHIND_GOAL) {
+    return _frame_group(track, step, eye, false, 0.84);
+  } else {
+    return _target_star_iso(track, step, eye);
+  }
+}
+
+function initial_camera(mode: i64, track: readonly Mover[]): CameraState {
+  const eye = _eye_for(mode, 0.0);
+  const tgt = _target_for(mode, track, 0, eye);
   return CameraState {
-    eye: _CAM_EYE,
+    eye: eye,
     yaw: tgt.yaw,
     tilt: tgt.tilt,
     focal: tgt.focal,
@@ -113,13 +181,10 @@ function initial_goal_camera(track: readonly Mover[]): CameraState {
   };
 }
 
-function step_goal_camera(cam: CameraState, track: readonly Mover[], step: i64, dt: f64): CameraState {
-  // Subtle elevated broadcast camera drift while keeping all 12 box players cleanly framed.
+function step_camera(mode: i64, cam: CameraState, track: readonly Mover[], step: i64, dt: f64): CameraState {
   const t = to_f64(step) * dt;
-  const drift_x = _CAM_EYE.x - 0.90 * sin(t * 0.25);
-  const next_eye = Point3<Pitch> { x: drift_x, y: _CAM_EYE.y, z: _CAM_EYE.z };
-
-  const tgt = _frame_box_players(track, step, next_eye);
+  const next_eye = _eye_for(mode, t);
+  const tgt = _target_for(mode, track, step, next_eye);
   const y_err = wrap_angle(tgt.yaw - cam.yaw);
   const t_err = tgt.tilt - cam.tilt;
   const f_err = tgt.focal - cam.focal;
@@ -131,7 +196,7 @@ function step_goal_camera(cam: CameraState, track: readonly Mover[], step: i64, 
   return CameraState {
     eye: next_eye,
     yaw: wrap_angle(cam.yaw + yv * dt),
-    tilt: clamp(cam.tilt + tv * dt, -1.05, 0.15),
+    tilt: clamp(cam.tilt + tv * dt, -0.95, 0.15),
     focal: clamp(cam.focal + fv * dt, _FOCAL_MIN, _FOCAL_MAX),
     yaw_vel: yv,
     tilt_vel: tv,
@@ -146,5 +211,5 @@ function camera_target(cam: CameraState): Point3<Pitch> {
     y: sin(cam.tilt),
     z: ct * cos(cam.yaw),
   };
-  return cam.eye + dir * 12.0;
+  return cam.eye + dir * 18.0;
 }

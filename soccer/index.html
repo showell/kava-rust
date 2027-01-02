@@ -16,6 +16,9 @@
   .stage-col { flex: 1 1 640px; min-width: 0; display: flex; flex-direction: column; }
   .source-col { flex: 1 1 440px; min-width: 0; display: flex; flex-direction: column; }
   .sim-bar { display: flex; gap: 6px; align-items: center; margin: 0 0 6px; font-size: 0.84rem; color: #475569; flex-wrap: wrap; }
+  .cam-bar { display: flex; gap: 6px; align-items: center; margin: 0 0 6px; font-size: 0.82rem; color: #475569; flex-wrap: wrap; }
+  .cam-btn { background: #fff; border: 1px solid #cbd5e1; border-radius: 4px; cursor: pointer; }
+  .cam-btn.active { background: #1e293b; color: #fff; border-color: #1e293b; }
   button, select { font-size: 0.86rem; padding: 4px 10px; }
   .sim-bar input[type=range] { flex: 1 1 140px; max-width: 220px; }
   #sim-frame { font-family: ui-monospace, monospace; color: #0f172a; }
@@ -50,7 +53,14 @@
         <input id="sim-scrub" type="range" min="0" max="0" value="0" aria-label="Frame scrubber">
         <button id="sim-reset" type="button" title="Reset to frame 1 (paused)">Reset</button>
         <strong id="sim-frame">Frame 1</strong>
-        <button id="orbit-reset" type="button" title="Snap back to Goal Camera">Reset View</button>
+        <button id="orbit-reset" type="button" title="Snap back to active broadcast camera">Reset View</button>
+      </div>
+      <div class="cam-bar" role="group" aria-label="Broadcast cameras">
+        <span>Camera:</span>
+        <button class="cam-btn active" data-cam="0" type="button" title="High behind the corner flag; zooms out to include the taker">High Corner</button>
+        <button class="cam-btn" data-cam="1" type="button" title="High sideline main-stand TV view">Main TV</button>
+        <button class="cam-btn" data-cam="2" type="button" title="Upper-deck behind-the-goal tactical view">Behind Goal</button>
+        <button class="cam-btn" data-cam="3" type="button" title="Tighter replay camera tracking Scorer #9">Star Iso (#9)</button>
       </div>
       <div class="stage-wrap">
         <canvas id="canvas" width="720" height="405"></canvas>

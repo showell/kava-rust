@@ -83,26 +83,32 @@ enum Job {
   Keeps,
 }
 
-// Role inside an active basketball-style pick-and-exchange between two teammates.
-enum PickRole {
-  Idle,
+// Tactical action mode for an attacker in Scene 1 (PLAYBOOK.md §1-§2).
+enum MoveMode {
+  Poise,
   Cutter,
   Picker,
+  LureDart,
+  ArcJog,
+  SpaceSeek,
+  CrossScreen,
 }
 
-// Per-player tactical state updated each sim step (flat SoA in PlayerPlan[]).
-// `home` updates when two teammates complete a position exchange; `marks` updates
-// if two defenders switch assignments after a screen.
+// Per-player tactical state updated each sim step (14 leaves -> flat SoA in PlayerPlan[]).
+// `home` is the player's current anchor spot; `last_partner` prevents back-and-forth
+// pick ping-pong; `marks` updates only when a man-marker is genuinely beaten on a screen.
 record PlayerPlan {
   home: Point2<Ground>,
-  pick_role: PickRole,
+  mode: MoveMode,
   partner: Who,
+  last_partner: Who,
   dest: Point2<Ground>,
-  screen_pt: Point2<Ground>,
+  via: Point2<Ground>,
   phase_t: f64,
   marks: Who,
   hesitate: f64,
   switch_cd: f64,
+  picks_done: i64,
 }
 
 // Smooth broadcast camera state with operator rate/acceleration limits.

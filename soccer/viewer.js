@@ -16,6 +16,7 @@ const simScrub = document.getElementById("sim-scrub");
 const simReset = document.getElementById("sim-reset");
 const simFrame = document.getElementById("sim-frame");
 const orbitReset = document.getElementById("orbit-reset");
+const camButtons = Array.from(document.querySelectorAll(".cam-btn"));
 const stageMetrics = document.getElementById("stage-metrics");
 const errorBox = document.getElementById("error-box");
 const sourceSelect = document.getElementById("source-select");
@@ -60,7 +61,6 @@ function ensureGL() {
   return glRenderer;
 }
 
-let wasmBytes = null;
 let liveInst = null;
 let k3dState = null;
 let curFrame = null;
@@ -205,6 +205,25 @@ orbitReset.addEventListener("click", () => {
   drawCurrent();
 });
 
+for (const btn of camButtons) {
+  btn.addEventListener("click", () => {
+    btn.blur();
+    const mode = Number(btn.dataset.cam);
+    if (!liveInst || liveFailed || !Number.isFinite(mode)) return;
+    try {
+      liveInst.exports.set_camera_mode(BigInt(mode));
+      for (const b of camButtons) {
+        b.classList.toggle("active", b === btn);
+      }
+      orbitYaw = 0;
+      orbitPitch = 0;
+      renderHistoryFrame(curPos);
+    } catch (err) {
+      showError(String(err));
+    }
+  });
+}
+
 window.addEventListener("keydown", (e) => {
   if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
   if (e.code === "Space") {
@@ -244,13 +263,16 @@ canvas.addEventListener("pointermove", (e) => {
 canvas.addEventListener("pointerup", () => {
   dragging = false;
 });
+canvas.addEventListener("pointercancel", () => {
+  dragging = false;
+});
 window.addEventListener("resize", () => drawCurrent());
 
 async function boot() {
   try {
     const resp = await fetch("soccer_scene1.wasm");
     if (!resp.ok) throw new Error(`HTTP ${resp.status} loading soccer_scene1.wasm`);
-    wasmBytes = new Uint8Array(await resp.arrayBuffer());
+    const wasmBytes = new Uint8Array(await resp.arrayBuffer());
     wasmKb = Math.round(wasmBytes.byteLength / 1024);
 
     liveInst = await instantiateKavaWasm(wasmBytes);

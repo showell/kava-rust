@@ -1,6 +1,6 @@
 // Headless Node.js verifier for Soccer Scene 1 (`soccer_scene1.wasm`).
 // Verifies static pitch/goal retention, all 241 rendered frames (480 sim steps @ 60 Hz),
-// Float32 finiteness, smooth Goal Camera motion, and Kava's BEHAVIOR.md contract suite.
+// Float32 finiteness, all 4 broadcast camera modes, and Kava's BEHAVIOR.md contract suite.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -99,7 +99,7 @@ for (let i = 0; i < totalFrames; i++) {
   if (fr.creases) checkFiniteFloat32(fr.creases, `frame ${i} creases`);
 
   const cam = fr.cam;
-  assert(cam && cam.focal > 150 && cam.focal < 750, `frame ${i} camera focal out of bounds`);
+  assert(cam && cam.focal > 150 && cam.focal < 1600, `frame ${i} camera focal out of bounds`);
   const yaw = Math.atan2(cam.target[0] - cam.eye[0], cam.target[2] - cam.eye[2]);
   if (prevYaw !== null) {
     let dy = yaw - prevYaw;
@@ -111,7 +111,18 @@ for (let i = 0; i < totalFrames; i++) {
   prevYaw = yaw;
 }
 
-assert(maxYawStepDeg < 2.0, `Goal Camera yaw jumped ${maxYawStepDeg.toFixed(2)} deg/frame`);
+assert(maxYawStepDeg < 2.0, `High Corner camera yaw jumped ${maxYawStepDeg.toFixed(2)} deg/frame`);
+
+// Also verify all 4 broadcast camera modes render valid finite frames cleanly
+for (let mode = 0; mode <= 3; mode++) {
+  inst.exports.set_camera_mode(BigInt(mode));
+  const res = inst.renderFrame(totalFrames - 1);
+  const decoded = parseK3D1Records(res.bytes, 0, state);
+  assert(decoded.frames.length === 1, `camera mode ${mode} failed to render`);
+  const c = decoded.frames[0].cam;
+  assert(c && c.focal > 150 && c.focal < 1600, `camera mode ${mode} focal out of bounds (${c?.focal})`);
+}
+inst.exports.set_camera_mode(0n);
 const avgMs = totalRenderMs / totalFrames;
 const wasmKb = Math.round(wasmBytes.byteLength / 1024);
 console.log(

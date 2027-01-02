@@ -257,8 +257,17 @@ function emit_player(w: Who, m: Mover): void {
 
     const l_marked = rel_shove < 0.0 ? base_l + (l_mark_tgt - base_l) * mark_k : base_l;
     const r_marked = rel_shove >= 0.0 ? base_r + (r_mark_tgt - base_r) * mark_k : base_r;
-    const l_hand = w == Who.Keeper ? l_marked + (l_shove_tgt - l_marked) * shove_k : l_marked;
-    const r_hand = r_marked + (r_shove_tgt - r_marked) * shove_k;
+    const l_shoved = w == Who.Keeper ? l_marked + (l_shove_tgt - l_marked) * shove_k : l_marked;
+    const r_shoved = r_marked + (r_shove_tgt - r_marked) * shove_k;
+
+    // Pointing alert gesture: keeper or zonal defender extends arm straight toward an unguarded attacker.
+    const point_k = smooth(clamp(m.point_arm, 0.0, 1.0));
+    const point_dir = fwd3<Pitch>(m.point_yaw);
+    const rel_point = wrap_angle(m.point_yaw - m.torso);
+    const l_pt_tgt = l_sh + point_dir * 0.56 + Vec3<Pitch> { x: 0.0, y: 0.14, z: 0.0 };
+    const r_pt_tgt = r_sh + point_dir * 0.56 + Vec3<Pitch> { x: 0.0, y: 0.14, z: 0.0 };
+    const l_hand = rel_point < 0.0 ? l_shoved + (l_pt_tgt - l_shoved) * point_k : l_shoved;
+    const r_hand = rel_point >= 0.0 ? r_shoved + (r_pt_tgt - r_shoved) * point_k : r_shoved;
 
     _emit_arm(l_sh, l_hand, l_elb_hint, arm_bone, kit.shirt, skin, kit);
     _emit_arm(r_sh, r_hand, r_elb_hint, arm_bone, kit.shirt, skin, kit);
