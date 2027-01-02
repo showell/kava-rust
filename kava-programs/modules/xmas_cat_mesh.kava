@@ -1,9 +1,8 @@
-// Faithful 3D `K3D1` rig for the `xmas_card/v4` Cat (`actors/cat/*.mjs`, `draw/cat/figure.mjs`):
-// charcoal fur, pink nose, proud yellow-green eyes with vertical slit pupils, live head yaw+nod,
-// full 3-pt front & 4-pt hind legs, pointed ears, lie/arch/crouch/stretch/savannah-prowl blending,
-// canonical diagonal sprint gait (Act 2), and zero-slip 4-beat stealth stalking + torso inching (Act 5).
+// Faithful 1:1 3D `K3D1` port of `xmas_card/v4` Cat (`actors/cat/{shapes,skeleton,stride,parts,rig}.mjs`
+// and `world/quadruped_rig.mjs`): charcoal fur, pink nose, yellow-green eyes with vertical slit pupils,
+// live head yaw+nod, lie/arch/crouch/stretch/prowl shape blending, and exact `STRIDE = 0.34 m` diagonal gait.
 
-import xmas_math { clamp, lerp, frac01 };
+import xmas_math { lerp, frac01 };
 import xmas_stage { World, fwd3 };
 import xmas_actor_core { FaceExpr, local_pt, head_pt };
 import kava_mesh as gl;
@@ -16,14 +15,10 @@ const _CAT_NOSE: gl.Color3 = gl.rgb(233, 163, 173);
 const _CAT_EYE: gl.Color3 = gl.rgb(201, 216, 90);
 const _CAT_PUPIL: gl.Color3 = gl.rgb(29, 32, 36);
 
-// Zero-slip 4-beat stealth stalking constants: STANCE * STALK_STRIDE == 2 * HALF_SWEEP (exact 0 paw slip!)
-const _STALK_STRIDE: f64 = 0.22;
-const _STALK_SWING: f64 = 0.32;
-const _STALK_STANCE: f64 = 1.0 - _STALK_SWING;
-const _STALK_HALF_SWEEP: f64 = 0.5 * _STALK_STANCE * _STALK_STRIDE;
-const _RUN_STRIDE: f64 = 0.34;
+// Exact `v4/actors/cat/stride.mjs` walk cycle (0.055 * 2*PI / 0.34 = 1.016 ≈ 1.0 no-slip)
+const _STRIDE: f64 = 0.34;
 
-record _PawStep {
+record _Swing {
   df: f64,
   lift: f64,
 }
@@ -36,8 +31,6 @@ record _CatRig {
   p: f64,
   speed: f64,
   odo: f64,
-  front_ext: f64,
-  hind_ext: f64,
 }
 
 methods _CatRig {
@@ -62,57 +55,22 @@ methods _CatRig {
     return local_pt(self.o, self.h, f, u, s);
   }
 
-  function _paw_step(self, is_front: bool, side: f64): _PawStep {
-    if (self.l > 0.0 or self.r < 0.5) {
-      return _PawStep { df: 0.0, lift: 0.0 };
+  // Exact `v4/actors/cat/stride.mjs` + `world/quadruped_rig.mjs:43-44` diagonal swing
+  function _swing(self, is_front: bool, side: f64): _Swing {
+    if (abs(self.speed) < 0.05 or self.l > 0.0 or self.r < 0.5) {
+      return _Swing { df: 0.0, lift: 0.0 };
     }
-    const sp = abs(self.speed);
-    if (sp > 0.60) {
-      // Fast sprint (`v4/actors/cat/stride.mjs`): diagonal pairs at 0.34 m stride
-      const ph = (is_front ? 0.0 : 0.5) + (side > 0.0 ? 0.5 : 0.0);
-      const a = 2.0 * PI * (self.odo / _RUN_STRIDE + ph);
-      return _PawStep { df: 0.055 * sin(a), lift: 0.030 * max(0.0, cos(a)) };
-    }
-    if (self.p > 0.15 or sp > 0.04) {
-      // 4-beat lateral-sequence stealth stalking (HL -> FL -> HR -> FR): 3 paws planted, 1 lifting & reaching!
-      const ph = if (is_front) {
-        if (side < 0.0) { 0.25 } else { 0.75 }
-      } else {
-        if (side < 0.0) { 0.00 } else { 0.50 }
-      };
-      const u = frac01(self.odo / _STALK_STRIDE + ph);
-      const lift_k = clamp(sp / 0.06, 0.0, 1.0);
-      if (u < _STALK_SWING) {
-        const s = u / _STALK_SWING;
-        const se = s * s * (3.0 - 2.0 * s);
-        return _PawStep {
-          df: lerp(-_STALK_HALF_SWEEP, _STALK_HALF_SWEEP, se),
-          lift: 0.036 * sin(PI * s) * lift_k,
-        };
-      }
-      const st = (u - _STALK_SWING) / _STALK_STANCE;
-      return _PawStep {
-        df: lerp(_STALK_HALF_SWEEP, -_STALK_HALF_SWEEP, st),
-        lift: 0.0,
-      };
-    }
-    return _PawStep { df: 0.0, lift: 0.0 };
+    const phase = (is_front ? 0.0 : 0.5) + (side > 0.0 ? 0.5 : 0.0);
+    const a = 2.0 * PI * (self.odo / _STRIDE + phase);
+    return _Swing { df: 0.055 * sin(a), lift: 0.030 * max(0.0, cos(a)) };
   }
 
   function _emit_front_leg(self, side: f64, apart: f64): void {
-    const st = self._paw_step(true, side);
-    const f0 = self._mix_p(0.08, 0.09, 0.09, 0.11, 0.165) + self.front_ext;
-    const y0 = self._mix_p(0.06, 0.17, 0.10, 0.12, 0.084);
-    const f2 = self._mix_p(0.15, 0.10, 0.13, 0.27, 0.175) + st.df;
-    const y2 = self._mix_p(0.015, 0.012, 0.012, 0.04, 0.012) + st.lift;
-    const f1_base = self._mix_p(0.11, 0.10, 0.12, 0.20, 0.115) + st.df * 0.5;
-    const y1_base = self._mix_p(0.025, 0.08, 0.05, 0.07, 0.048) + st.lift * 0.4;
-    const f1_stalk = 0.5 * (f0 + f2) - 0.042;
-    const y1_stalk = max(y2 + 0.020, 0.5 * (y0 + y2) + 0.010);
-    const sk = if (self.l <= 0.0) { self.p } else { 0.0 };
-    const p0 = self._pt(f0, y0, side * apart * 1.1);
-    const p1 = self._pt(lerp(f1_base, f1_stalk, sk), lerp(y1_base, y1_stalk, sk), side * apart * 1.05);
-    const p2 = self._pt(f2, y2, side * apart);
+    const sw = self._swing(true, side);
+    // Exact `quadruped_rig.mjs:45`: k = i / (n - 1) = 0, 0.5, 1.0
+    const p0 = self._pt(self._mix_p(0.08, 0.09, 0.09, 0.11, 0.12), self._mix_p(0.06, 0.17, 0.10, 0.12, 0.085), side * apart * 1.10);
+    const p1 = self._pt(self._mix_p(0.11, 0.10, 0.12, 0.20, 0.08) + sw.df * 0.5, self._mix_p(0.025, 0.08, 0.05, 0.07, 0.045) + sw.lift * 0.25, side * apart * 1.05);
+    const p2 = self._pt(self._mix_p(0.15, 0.10, 0.13, 0.27, 0.15) + sw.df, self._mix_p(0.015, 0.012, 0.012, 0.04, 0.012) + sw.lift, side * apart);
     gl.emit_frustum_band(p0, p1, 0.017, 0.0135, 6, _CAT_FUR, 0);
     gl.emit_sphere(p1, 0.0135, 3, 6, _CAT_FUR, _OPAQUE, 0);
     gl.emit_frustum_band(p1, p2, 0.0135, 0.0105, 6, _CAT_FUR, 0);
@@ -120,24 +78,14 @@ methods _CatRig {
   }
 
   function _emit_hind_leg(self, side: f64, apart: f64): void {
-    const st = self._paw_step(false, side);
-    const f0 = self._mix_p(-0.12, -0.12, -0.11, -0.13, -0.195) + self.hind_ext;
-    const y0 = self._mix_p(0.07, 0.18, 0.09, 0.12, 0.086);
-    const f3 = self._mix_p(-0.06, -0.12, -0.07, -0.34, -0.165) + st.df;
-    const y3 = self._mix_p(0.015, 0.012, 0.012, 0.05, 0.012) + st.lift;
-    const f1_base = self._mix_p(-0.05, -0.08, -0.02, -0.20, -0.125) + st.df * 0.35;
-    const y1_base = self._mix_p(0.035, 0.10, 0.06, 0.08, 0.055) + st.lift * 0.25;
-    const f2_base = self._mix_p(-0.12, -0.13, -0.12, -0.28, -0.205) + st.df * 0.68;
-    const y2_base = self._mix_p(0.02, 0.05, 0.03, 0.06, 0.030) + st.lift * 0.60;
-    const f1_stalk = 0.5 * (f0 + f3) + 0.052;
-    const y1_stalk = max(y3 + 0.026, 0.5 * (y0 + y3) + 0.012);
-    const f2_stalk = lerp(f0, f3, 0.70) - 0.046;
-    const y2_stalk = max(y3 + 0.016, lerp(y0, y3, 0.70) + 0.008);
-    const sk = if (self.l <= 0.0) { self.p } else { 0.0 };
-    const p0 = self._pt(f0, y0, side * apart * 1.1);
-    const p1 = self._pt(lerp(f1_base, f1_stalk, sk), lerp(y1_base, y1_stalk, sk), side * apart * 1.06);
-    const p2 = self._pt(lerp(f2_base, f2_stalk, sk), lerp(y2_base, y2_stalk, sk), side * apart * 1.03);
-    const p3 = self._pt(f3, y3, side * apart);
+    const sw = self._swing(false, side);
+    // Exact `quadruped_rig.mjs:45`: k = i / (n - 1) = 0, 1/3, 2/3, 1.0
+    const k1 = 1.0 / 3.0;
+    const k2 = 2.0 / 3.0;
+    const p0 = self._pt(self._mix_p(-0.12, -0.12, -0.11, -0.13, -0.15), self._mix_p(0.07, 0.18, 0.09, 0.12, 0.090), side * apart * 1.10);
+    const p1 = self._pt(self._mix_p(-0.05, -0.08, -0.02, -0.20, -0.08) + sw.df * k1, self._mix_p(0.035, 0.10, 0.06, 0.08, 0.055) + sw.lift * (k1 * k1), side * apart * (1.0 + 0.1 * (1.0 - k1)));
+    const p2 = self._pt(self._mix_p(-0.12, -0.13, -0.12, -0.28, -0.16) + sw.df * k2, self._mix_p(0.02, 0.05, 0.03, 0.06, 0.030) + sw.lift * (k2 * k2), side * apart * (1.0 + 0.1 * (1.0 - k2)));
+    const p3 = self._pt(self._mix_p(-0.06, -0.12, -0.07, -0.34, -0.12) + sw.df, self._mix_p(0.015, 0.012, 0.012, 0.05, 0.012) + sw.lift, side * apart);
     gl.emit_frustum_band(p0, p1, 0.017, 0.0135, 6, _CAT_FUR, 0);
     gl.emit_sphere(p1, 0.0135, 3, 6, _CAT_FUR, _OPAQUE, 0);
     gl.emit_frustum_band(p1, p2, 0.0135, 0.0105, 6, _CAT_FUR, 0);
@@ -148,10 +96,6 @@ methods _CatRig {
 }
 
 function emit_cat_v4(c: CatState, time: f64): void {
-  const stalk_k = if (c.leap <= 0.0) { c.prowl * clamp(c.rise, 0.0, 1.0) } else { 0.0 };
-  const inch = sin(2.0 * PI * (c.walker.odometer / _STALK_STRIDE));
-  const front_ext = 0.020 * inch * stalk_k;
-  const hind_ext = -0.016 * inch * stalk_k;
   const rig = _CatRig {
     o: c.walker.pos,
     h: c.walker.heading,
@@ -160,32 +104,31 @@ function emit_cat_v4(c: CatState, time: f64): void {
     p: c.prowl,
     speed: c.walker.speed,
     odo: c.walker.odometer,
-    front_ext: front_ext,
-    hind_ext: hind_ext,
   };
   const head_h = rig.h + c.face.head_yaw;
   const head_p = c.face.head_pitch;
   const up_w = Vec3<World> { x: 0.0, y: 1.0, z: 0.0 };
 
-  const p_hip = rig._pt(rig._mix_p(-0.12, -0.11, -0.10, -0.13, -0.195) + hind_ext, rig._mix_p(0.075, 0.20, 0.10, 0.13, 0.088), 0.0);
-  const p_mid = rig._pt(rig._mix_p(-0.02, -0.01, 0.00, -0.01, -0.015) + (front_ext + hind_ext) * 0.5, rig._mix_p(0.085, 0.25, 0.11, 0.14, 0.082), 0.0);
-  const p_ch = rig._pt(rig._mix_p(0.08, 0.09, 0.09, 0.11, 0.165) + front_ext, rig._mix_p(0.09, 0.20, 0.12, 0.14, 0.088), 0.0);
-  const p_piv = rig._pt(rig._mix_p(0.12, 0.13, 0.13, 0.16, 0.230) + front_ext, rig._mix_p(0.13, 0.25, 0.16, 0.17, 0.106), 0.0);
+  // Exact `v4/actors/cat/shapes.mjs` body spheres & neck pivot
+  const p_hip = rig._pt(rig._mix_p(-0.12, -0.11, -0.10, -0.13, -0.15), rig._mix_p(0.075, 0.20, 0.10, 0.13, 0.095), 0.0);
+  const p_mid = rig._pt(rig._mix_p(-0.02, -0.01, 0.00, -0.01, -0.02), rig._mix_p(0.085, 0.25, 0.11, 0.14, 0.090), 0.0);
+  const p_ch = rig._pt(rig._mix_p(0.08, 0.09, 0.09, 0.11, 0.12), rig._mix_p(0.09, 0.20, 0.12, 0.14, 0.095), 0.0);
+  const p_piv = rig._pt(rig._mix_p(0.12, 0.13, 0.13, 0.16, 0.18), rig._mix_p(0.13, 0.25, 0.16, 0.17, 0.120), 0.0);
 
-  const r_hip = rig._mix_p(0.075, 0.070, 0.075, 0.065, 0.058);
-  const r_mid = rig._mix_p(0.080, 0.075, 0.075, 0.070, 0.060);
-  const r_ch = rig._mix_p(0.075, 0.072, 0.072, 0.068, 0.060);
+  const r_hip = rig._mix_p(0.075, 0.070, 0.075, 0.065, 0.066);
+  const r_mid = rig._mix_p(0.080, 0.075, 0.075, 0.070, 0.070);
+  const r_ch = rig._mix_p(0.075, 0.072, 0.072, 0.068, 0.068);
 
   gl.emit_sphere(p_hip, r_hip, 4, 8, _CAT_FUR, _OPAQUE, 1);
   gl.emit_frustum_band(p_hip, p_mid, r_hip, r_mid, 8, _CAT_FUR, 1);
   gl.emit_sphere(p_mid, r_mid, 4, 8, _CAT_FUR, _OPAQUE, 1);
   gl.emit_frustum_band(p_mid, p_ch, r_mid, r_ch, 8, _CAT_FUR, 1);
   gl.emit_sphere(p_ch, r_ch, 4, 8, _CAT_FUR, _OPAQUE, 1);
-  gl.emit_sphere(p_ch + fwd3<World>(rig.h) * 0.035 - up_w * 0.02, 0.036, 3, 6, _CAT_CHEST, _OPAQUE, 0);
+  gl.emit_sphere(p_ch + fwd3<World>(rig.h) * 0.035 - up_w * 0.02, 0.040, 3, 6, _CAT_CHEST, _OPAQUE, 0);
 
   gl.emit_sphere(head_pt(p_piv, head_h, head_p, 0.04, 0.035, 0.0), 0.050, 4, 8, _CAT_FUR, _OPAQUE, 1);
   gl.emit_sphere(head_pt(p_piv, head_h, head_p, 0.082, 0.012, 0.0), 0.026, 3, 6, _CAT_FUR, _OPAQUE, 1);
-  gl.emit_sphere(head_pt(p_piv, head_h, head_p, 0.107, 0.020, 0.0), 0.009, 3, 6, _CAT_NOSE, _OPAQUE, 0);
+  gl.emit_sphere(head_pt(p_piv, head_h, head_p, 0.106, 0.020, 0.0), 0.008, 3, 6, _CAT_NOSE, _OPAQUE, 0);
 
   const is_coy: bool = match (c.face.expr) { FaceExpr.Coy => true, _ => false };
   const blink_t: f64 = frac01(time / 5.3) * 5.3;
@@ -219,18 +162,18 @@ function emit_cat_v4(c: CatState, time: f64): void {
     fwd3<World>(head_h), _CAT_FUR, _OPAQUE, 0
   );
 
-  const f_ap: f64 = rig._mix_p(0.040, 0.040, 0.040, 0.035, 0.046);
-  const h_ap: f64 = rig._mix_p(0.060, 0.045, 0.050, 0.040, 0.052);
+  const f_ap: f64 = rig._mix_p(0.040, 0.040, 0.040, 0.035, 0.045);
+  const h_ap: f64 = rig._mix_p(0.060, 0.045, 0.050, 0.040, 0.050);
   rig._emit_front_leg(-1.0, f_ap);
   rig._emit_front_leg(1.0, f_ap);
   rig._emit_hind_leg(-1.0, h_ap);
   rig._emit_hind_leg(1.0, h_ap);
 
   const tw = if (c.ears_pricked and rig.l <= 0.0) { 0.025 * sin(time * 18.0) } else { 0.0 };
-  const t0 = rig._pt(rig._mix_p(-0.18, -0.18, -0.17, -0.20, -0.25) + hind_ext, rig._mix_p(0.06, 0.21, 0.10, 0.13, 0.082), 0.0);
-  const t1 = rig._pt(rig._mix_p(-0.24, -0.24, -0.25, -0.28, -0.34) + hind_ext, rig._mix_p(0.035, 0.27, 0.08, 0.13, 0.066), rig._mix_p(0.04, 0.0, 0.0, 0.0, 0.0));
-  const t2 = rig._pt(rig._mix_p(-0.24, -0.27, -0.32, -0.36, -0.43) + hind_ext, rig._mix_p(0.025, 0.34, 0.07, 0.14, 0.056), rig._mix_p(0.10, 0.0, 0.0, 0.0, 0.0));
-  const t3 = rig._pt(rig._mix_p(-0.16, -0.25, -0.38, -0.43, -0.52) + hind_ext, rig._mix_p(0.025, 0.40, 0.08, 0.16, 0.055), rig._mix_p(0.13, 0.0, 0.0, 0.0, 0.0) + tw);
+  const t0 = rig._pt(rig._mix_p(-0.18, -0.18, -0.17, -0.20, -0.21), rig._mix_p(0.06, 0.21, 0.10, 0.13, 0.090), 0.0);
+  const t1 = rig._pt(rig._mix_p(-0.24, -0.24, -0.25, -0.28, -0.29), rig._mix_p(0.035, 0.27, 0.08, 0.13, 0.075), rig._mix_p(0.04, 0.0, 0.0, 0.0, 0.0));
+  const t2 = rig._pt(rig._mix_p(-0.24, -0.27, -0.32, -0.36, -0.37), rig._mix_p(0.025, 0.34, 0.07, 0.14, 0.065), rig._mix_p(0.10, 0.0, 0.0, 0.0, 0.0));
+  const t3 = rig._pt(rig._mix_p(-0.16, -0.25, -0.38, -0.43, -0.45), rig._mix_p(0.025, 0.40, 0.08, 0.16, 0.065), rig._mix_p(0.13, 0.0, 0.0, 0.0, 0.0) + tw);
   gl.emit_frustum_band(t0, t1, 0.013, 0.011, 6, _CAT_FUR, 0);
   gl.emit_frustum_band(t1, t2, 0.011, 0.009, 6, _CAT_FUR, 0);
   gl.emit_frustum_band(t2, t3, 0.009, 0.0065, 6, _CAT_FUR, 0);

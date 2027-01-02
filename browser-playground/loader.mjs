@@ -88,12 +88,16 @@ export async function instantiateKavaWasm(wasmBytes) {
 
   const boot = runCall(() => exports._start());
   const hasStep = typeof exports.step === "function";
+  const hasAdvanceTo = typeof exports.advance_to === "function";
+  const hasRenderFrame = typeof exports.render_frame === "function";
   const hasFrameCount = typeof exports.frame_count === "function";
   const hasTotalFrames = typeof exports.total_frames === "function";
 
   return {
     boot,
     hasStep,
+    hasAdvanceTo,
+    hasRenderFrame,
     hasFrameCount,
     hasTotalFrames,
     exports,
@@ -143,6 +147,26 @@ export async function instantiateKavaWasm(wasmBytes) {
         execMs: res.execMs,
         frameCount: afterCount,
       };
+    },
+    advanceTo(targetIdx, dt) {
+      if (!hasAdvanceTo) {
+        throw new Error("Wasm module does not export advance_to(target_idx, dt)");
+      }
+      const res = runCall(() => exports.advance_to(BigInt(targetIdx), dt));
+      if (res.status !== 0) {
+        throw new Error(`advance_to(${targetIdx}, ${dt}) trapped (exit ${res.status}): ${res.stderr.trim()}`);
+      }
+      return { execMs: res.execMs, frameCount: hasFrameCount ? this.frameCount() : null };
+    },
+    renderFrame(idx) {
+      if (!hasRenderFrame) {
+        throw new Error("Wasm module does not export render_frame(idx)");
+      }
+      const res = runCall(() => exports.render_frame(BigInt(idx)));
+      if (res.status !== 0) {
+        throw new Error(`render_frame(${idx}) trapped (exit ${res.status}): ${res.stderr.trim()}`);
+      }
+      return { bytes: res.stdout, stderr: res.stderr, execMs: res.execMs };
     },
   };
 }

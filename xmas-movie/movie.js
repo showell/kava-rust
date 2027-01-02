@@ -211,7 +211,7 @@ function ensureGL() {
 let wasmBytes = null;
 let liveInst = null;
 let k3dState = null;
-let frameHistory = [];
+let curFrame = null;
 let curPos = 0;
 let maxFrames = 1;
 let playing = false;
@@ -247,7 +247,7 @@ function isAtEnd() {
 }
 
 function drawCurrent() {
-  const frame = frameHistory[curPos];
+  const frame = curFrame;
   if (!frame) return;
   syncCanvasDpr();
   ensureGL().renderFrame(frame, {
@@ -264,45 +264,47 @@ function drawCurrent() {
   const staticTris = frame.staticLayer ? frame.staticLayer.triCount : 0;
   const dynTris = frame.dynamicTriCount ?? frame.triCount;
   stageMetrics.textContent =
-    `compiled Wasm (${wasmKb} KB) | step: ${lastStepMs.toFixed(1)} ms | decode: ${lastDecodeMs.toFixed(1)} ms | ` +
+    `compiled Wasm (${wasmKb} KB) | draw: ${lastStepMs.toFixed(1)} ms | decode: ${lastDecodeMs.toFixed(1)} ms | ` +
     `${staticTris} static tris + ${dynTris} dynamic tris, ${frame.lineCount} creases`;
 }
 
-function advanceOneFrame() {
-  if (curPos + 1 < frameHistory.length) {
-    curPos += 1;
-    drawCurrent();
-    if (isAtEnd()) stopLoop();
-    return;
-  }
-  if (!liveInst || liveFailed || frameHistory.length >= maxFrames) {
-    stopLoop();
-    return;
-  }
+// Pure on-demand frame rendering: Wasm `_HISTORY` holds compact WorldState (~1 KB/frame);
+// advance_to() steps pure state with zero mesh work, and render_frame(idx) emits only the visible frame!
+function showFrame(targetIdx) {
+  if (!liveInst || liveFailed) return;
+  const clamped = Math.max(0, Math.min(maxFrames - 1, targetIdx));
   try {
-    const tick = liveInst.step(STEP_DT);
-    const decoded = parseK3D1Records(tick.bytes, 0, k3dState);
+    const adv = liveInst.advanceTo(clamped, STEP_DT);
+    const rend = liveInst.renderFrame(clamped);
+    const decoded = parseK3D1Records(rend.bytes, 0, k3dState);
     if (decoded.frames.length !== 1) {
       liveInst.kill();
-      throw new Error(`step() emitted ${decoded.frames.length} K3D1 frames (expected 1)`);
+      throw new Error(`render_frame(${clamped}) emitted ${decoded.frames.length} K3D1 frames (expected 1)`);
     }
-    lastStepMs = tick.execMs;
+    lastStepMs = adv.execMs + rend.execMs;
     lastDecodeMs = decoded.decodeMs;
-    frameHistory.push(decoded.frames[0]);
-    curPos = frameHistory.length - 1;
+    curFrame = decoded.frames[0];
+    curPos = clamped;
     drawCurrent();
-    if (isAtEnd()) stopLoop();
   } catch (err) {
     if (liveInst) liveInst.kill();
     showError(String(err && err.message ? err.message : err));
   }
 }
 
+function advanceOneFrame() {
+  if (isAtEnd() || !liveInst || liveFailed) {
+    stopLoop();
+    return;
+  }
+  showFrame(curPos + 1);
+  if (isAtEnd()) stopLoop();
+}
+
 function stepBackwardOne() {
   stopLoop();
   if (curPos > 0) {
-    curPos -= 1;
-    drawCurrent();
+    showFrame(curPos - 1);
   }
 }
 
@@ -327,8 +329,7 @@ function rafLoop(ts) {
 function startPlaying() {
   if (playing || liveFailed) return;
   if (isAtEnd()) {
-    curPos = 0;
-    drawCurrent();
+    showFrame(0);
   }
   if (isAtEnd()) return;
   playing = true;
@@ -355,7 +356,7 @@ async function bootMovie(autoPlay) {
   stopLoop();
   errorBox.hidden = true;
   liveFailed = false;
-  frameHistory = [];
+  curFrame = null;
   curPos = 0;
   try {
     await ensureWasmLoaded();
@@ -367,6 +368,9 @@ async function bootMovie(autoPlay) {
     if (!isK3D1(inst.boot.stdout)) {
       throw new Error("xmas_movie.wasm did not emit a K3D1 stream");
     }
+    if (!inst.hasAdvanceTo || !inst.hasRenderFrame) {
+      throw new Error("xmas_movie.wasm missing advance_to/render_frame exports");
+    }
     k3dState = createK3D1State();
     const bootParsed = parseK3D1Stream(inst.boot.stdout, k3dState);
     if (bootParsed.frames.length < 1) {
@@ -376,7 +380,7 @@ async function bootMovie(autoPlay) {
     maxFrames = inst.hasTotalFrames ? inst.totalFrames() : 260;
     lastStepMs = performance.now() - t0;
     lastDecodeMs = bootParsed.decodeMs;
-    for (const f of bootParsed.frames) frameHistory.push(f);
+    curFrame = bootParsed.frames[0];
     curPos = 0;
     drawCurrent();
     if (autoPlay && !isAtEnd()) startPlaying();
@@ -403,41 +407,17 @@ simNext.addEventListener("click", () => {
   stopLoop();
   advanceOneFrame();
 });
-function stepToFrame(targetIdx) {
-  const clamped = Math.max(0, Math.min(maxFrames - 1, targetIdx));
-  while (frameHistory.length - 1 < clamped && liveInst && !liveFailed) {
-    try {
-      const tick = liveInst.step(STEP_DT);
-      const decoded = parseK3D1Records(tick.bytes, 0, k3dState);
-      if (decoded.frames.length !== 1) {
-        liveInst.kill();
-        throw new Error(`step() emitted ${decoded.frames.length} K3D1 frames (expected 1)`);
-      }
-      lastStepMs = tick.execMs;
-      lastDecodeMs = decoded.decodeMs;
-      frameHistory.push(decoded.frames[0]);
-    } catch (err) {
-      if (liveInst) liveInst.kill();
-      showError(String(err && err.message ? err.message : err));
-      return;
-    }
-  }
-  curPos = Math.min(clamped, frameHistory.length - 1);
-  drawCurrent();
-}
-
 simScrub.addEventListener("input", () => {
   stopLoop();
-  stepToFrame(Number(simScrub.value));
+  showFrame(Number(simScrub.value));
 });
 simScrub.addEventListener("change", () => simScrub.blur());
 simScrub.addEventListener("pointerup", () => simScrub.blur());
 simReset.addEventListener("click", () => {
   simReset.blur();
   stopLoop();
-  if (!liveFailed && frameHistory.length > 0) {
-    curPos = 0;
-    drawCurrent();
+  if (!liveFailed && liveInst) {
+    showFrame(0);
   } else {
     bootMovie(false);
   }

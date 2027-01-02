@@ -152,9 +152,9 @@ function _step_cat_act5_goal(
         ...c,
         walker: c.walker.place(np, nh, arrived ? 0.0 : _STALK_SPEED, step_d),
         face: nf,
-        rise: 1.0,
+        rise: approach(c.rise, 0.80, 5.0 * dt),
         leap: 0.0,
-        prowl: approach(c.prowl, 0.35, 1.5 * dt),
+        prowl: 0.0,
         ears_pricked: true,
         goal: CatGoal.Act5(if (arrived) { CatAct5Goal.HopToFloor(0.0) } else { CatAct5Goal.StalkSeat }),
       };
@@ -170,36 +170,32 @@ function _step_cat_act5_goal(
           walker: c.walker.place(mk.CAT_FLOOR, tree_h, 0.0, 0.0),
           rise: 1.0,
           leap: 0.0,
-          prowl: 0.55,
+          prowl: 0.0,
           ears_pricked: true,
           goal: CatGoal.Act5(CatAct5Goal.ProwlToTree(0.0)),
         };
       }
       const hopped = _step_hop(c, mk.CAT_SEAT_FRONT, mk.CAT_FLOOR, u, dt);
-      return CatState { ...hopped, prowl: approach(c.prowl, 0.45, 2.0 * dt), goal: CatGoal.Act5(CatAct5Goal.HopToFloor(nu)) };
+      return CatState { ...hopped, prowl: 0.0, goal: CatGoal.Act5(CatAct5Goal.HopToFloor(nu)) };
     }
     CatAct5Goal.ProwlToTree(u) => {
+      // Exact `v4/actors/cat/stalks.mjs`: steady `HUNT.pace = 0.16 m/s`, `prowl -> 1.0` at `1.2/s`,
+      // eyes on `TOP_BALL_PT` with one halfway glance at `ARCH` then `DOG` (`0.8 s` each)
       const nu = u + dt;
       const d = c.walker.dist_xz(mk.CAT_AT_TREE);
-      // Freeze briefly halfway across to check the arch and dog, and pulse speed smoothly as he inches forward!
-      const checking_arch = nu >= 6.40 and nu < 7.20;
-      const checking_dog = nu >= 7.20 and nu < 8.00;
-      const paused_check = checking_arch or checking_dog;
-      const inch_pulse = 1.0 + 0.28 * cos(4.0 * PI * (c.walker.odometer / 0.22));
-      const want_sp = if (paused_check) { 0.0 } else { (_PROWL_SPEED * 1.12) * inch_pulse };
-      const cur_sp = approach(c.walker.speed, want_sp, 0.90 * dt);
+      const cur_sp = approach(c.walker.speed, _PROWL_SPEED, 0.80 * dt);
       const step_d = min(d, cur_sp * dt);
       const want_h = heading_toward(c.walker.pos, mk.CAT_AT_TREE, c.walker.heading);
-      const nh = approach_angle(c.walker.heading, want_h, 3.5 * dt);
+      const nh = approach_angle(c.walker.heading, want_h, 2.0 * dt);
       const np = step_xz_toward(c.walker.pos, mk.CAT_AT_TREE, step_d, 0.0);
-      const gaze = if (checking_arch) {
+      const gaze = if (nu >= 7.50 and nu < 8.30) {
         mk.ARCH_LOOK_PT
-      } else if (checking_dog) {
+      } else if (nu >= 8.30 and nu < 9.10) {
         mk.DOG_LOOK_PT
       } else {
         mk.TOP_BALL_PT
       };
-      const nf = c.face.ease_neck(c_eye, nh, gaze, 2.0, -0.5, 0.9, 4.2, dt);
+      const nf = c.face.ease_neck(c_eye, nh, gaze, 2.0, -0.5, 0.9, 4.0, dt);
       const arrived = d <= 0.012;
       return CatState {
         ...c,

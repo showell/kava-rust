@@ -90,7 +90,7 @@ function camAngles(cam) {
 const wasmBytes = fs.readFileSync(path.join(siteDir, "xmas_movie.wasm"));
 const inst = await instantiateKavaWasm(wasmBytes);
 assert(inst.boot.status === 0, `boot exited ${inst.boot.status}: ${inst.boot.stderr}`);
-assert(inst.hasStep && inst.hasFrameCount && inst.hasTotalFrames, "missing step/frame_count/total_frames exports");
+assert(inst.hasStep && inst.hasAdvanceTo && inst.hasRenderFrame && inst.hasFrameCount && inst.hasTotalFrames, "missing step/advance_to/render_frame/frame_count/total_frames exports");
 assert(isK3D1(inst.boot.stdout), "boot did not emit K3D1 stream");
 
 const state = createK3D1State();
@@ -245,9 +245,23 @@ assert(maxHandheldYawStepDeg < 5.5, `handheld yaw step too jerky (${maxHandheldY
 assert(maxHandheldEyeStepM < 0.12, `handheld eye step too large (${maxHandheldEyeStepM.toFixed(3)} m/frame)`);
 
 const avgMs = totalStepMs / Math.max(1, totalFrames - 1);
+
+// Also verify instant pure-state fast-forward (`advance_to`) + out-of-order on-demand `render_frame`!
+const fastInst = await instantiateKavaWasm(wasmBytes);
+const fastState = createK3D1State();
+parseK3D1Stream(fastInst.boot.stdout, fastState);
+const adv = fastInst.advanceTo(totalFrames - 1, stepDt);
+assert(adv.frameCount === totalFrames, `advance_to ended at ${adv.frameCount}, expected ${totalFrames}`);
+assert(adv.execMs < 1000, `advance_to(${totalFrames - 1}) too slow (${adv.execMs.toFixed(1)} ms)`);
+for (const probe of [0, Math.floor(totalFrames / 2), totalFrames - 250, totalFrames - 1, 10]) {
+  const rend = fastInst.renderFrame(probe);
+  const dec = parseK3D1Records(rend.bytes, 0, fastState);
+  assert(dec.frames.length === 1 && dec.frames[0].dynamicTriCount > 100, `render_frame(${probe}) invalid`);
+}
+
 console.log(
   `ok xmas_movie.wasm (${Math.round(wasmBytes.byteLength / 1024)} KB): ${totalFrames} frames @ 30fps verified ` +
-    `(MovieDone at frame ${firstDoneFrame}, cuts=${actCutsUnderBlack}+${straightUnsplits}, split3=${splitFrames}f, inset5=${insetFrames}f, split5=${act5SplitFrames}f, hh=${handheldFrames}f, ` +
+    `(MovieDone at frame ${firstDoneFrame}, fast_adv=${adv.execMs.toFixed(1)} ms, cuts=${actCutsUnderBlack}+${straightUnsplits}, split3=${splitFrames}f, inset5=${insetFrames}f, split5=${act5SplitFrames}f, hh=${handheldFrames}f, ` +
     `static=${f0.staticLayer.triCount} tris, max_dyn=${maxDynamicTris} tris, avg_step=${avgMs.toFixed(2)} ms, max_step=${maxStepMs.toFixed(2)} ms, ` +
     `tripod_flips=${yawSignFlips}/${tiltSignFlips}, max_yaw=${maxTripodYawStepDeg.toFixed(3)}/${maxHandheldYawStepDeg.toFixed(2)} deg/f)`
 );

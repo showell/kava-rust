@@ -75,7 +75,7 @@ import xmas_cat_mesh { emit_cat_v4 };
 const _SKY_WINTER: gl.Color3 = gl.rgb(183, 202, 220);
 const _BLACK: gl.Color3 = gl.rgb(12, 14, 18);
 const _ZERO_U8: u8 = 0;
-const _MAX_MOVIE_FRAMES: i64 = 3735;
+const _MAX_MOVIE_FRAMES: i64 = 3720;
 
 function _idle_handheld(): HandheldState {
   return HandheldState { lift_t: 0.0, track: HandheldTrack.StepAside, speed: 0.0, odometer: 0.0, prev_dist: 0.0 };
@@ -466,6 +466,19 @@ export function total_frames(): i64 {
 export function is_done(): i64 {
   const cur: WorldState = _HISTORY[_HISTORY.length - 1];
   return cur.editor.act == ActId.MovieDone ? 1 : 0;
+}
+
+export function advance_to(target_idx: i64, dt: f64): void {
+  const cap = if (target_idx < _MAX_MOVIE_FRAMES - 1) { target_idx } else { _MAX_MOVIE_FRAMES - 1 };
+  while (_HISTORY.length <= cap) {
+    const cur: WorldState = _HISTORY[_HISTORY.length - 1];
+    _HISTORY.push(_step_world(cur, dt));
+  }
+}
+
+export function render_frame(idx: i64): void {
+  ensure idx >= 0 and idx < _HISTORY.length else "render_frame: index out of history bounds";
+  _emit_dynamic_frame(_HISTORY[idx]);
 }
 
 export function step(dt: f64): void {
