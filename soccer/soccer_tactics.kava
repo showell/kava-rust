@@ -13,7 +13,7 @@ import soccer_stage { Ground, unit2 };
 import soccer_types { Side, Who, MoveMode, PlayerPlan };
 import soccer_body { Mover };
 import soccer_cast {
-  CAST_SIZE, CAST, GOAL_MIDDLE, BALL_ARC, slot, side_of, start_of, preferred_depth,
+  CAST_SIZE, CAST, BALL_ARC, slot, side_of, start_of, preferred_depth,
   is_box_attacker, is_quick_attacker, initial_mark_of, is_man_marker
 };
 

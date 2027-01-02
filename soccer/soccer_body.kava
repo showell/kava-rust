@@ -92,17 +92,21 @@ methods Mover {
     } else {
       face_hint
     };
-    const spine_clamped = wrap_angle(feet + clamp(wrap_angle(raw_torso_goal - feet), -TORSO_MOST, TORSO_MOST));
-    const torso_goal = no_own_goal
-      ? clamp(wrap_angle(spine_clamped), -DEFENDER_YAW_MAX, DEFENDER_YAW_MAX)
-      : spine_clamped;
+    const torso_goal = if (no_own_goal) {
+      const clamped_raw = clamp(wrap_angle(raw_torso_goal), -DEFENDER_YAW_MAX, DEFENDER_YAW_MAX);
+      clamp(feet + clamp(clamped_raw - feet, -TORSO_MOST, TORSO_MOST), -DEFENDER_YAW_MAX, DEFENDER_YAW_MAX)
+    } else {
+      wrap_angle(feet + clamp(wrap_angle(raw_torso_goal - feet), -TORSO_MOST, TORSO_MOST))
+    };
     // Defenders turn across +Z (facing the pitch), never spinning through +/-180 (own goal).
     const torso_raw = no_own_goal
       ? approach(self.torso, torso_goal, TORSO_RATE * dt)
       : approach_angle(self.torso, torso_goal, TORSO_RATE * dt);
-    const torso = no_own_goal
-      ? clamp(wrap_angle(feet + clamp(wrap_angle(torso_raw - feet), -TORSO_MOST, TORSO_MOST)), -DEFENDER_YAW_MAX, DEFENDER_YAW_MAX)
-      : wrap_angle(feet + clamp(wrap_angle(torso_raw - feet), -TORSO_MOST, TORSO_MOST));
+    const torso = if (no_own_goal) {
+      clamp(feet + clamp(torso_raw - feet, -TORSO_MOST, TORSO_MOST), -DEFENDER_YAW_MAX, DEFENDER_YAW_MAX)
+    } else {
+      wrap_angle(feet + clamp(wrap_angle(torso_raw - feet), -TORSO_MOST, TORSO_MOST))
+    };
     const head = wrap_angle(torso + clamp(wrap_angle(head0 - torso), -HEAD_MOST, HEAD_MOST));
 
     // 3. Linear velocity update in the feet frame (`dot(vel, fwd)` & `dot(vel, rgt)`).

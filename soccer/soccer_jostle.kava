@@ -130,11 +130,13 @@ function _avoid_teammate_lane(
       if (proj > 0.15 and proj < min(dist_w, 2.4)) {
         const perp_v = rel - dir * proj;
         const lateral = perp_v.length;
-        if (lateral < 1.35) {
-          const perp_fallback = Vec2<Ground> { x: -dir.z, z: dir.x };
-          const away_goal = perp_fallback.z >= 0.0 ? perp_fallback : -perp_fallback;
-          const side_vec = lateral > 0.05 ? -(perp_v / lateral) : away_goal;
-          return my_pos + dir * proj + side_vec * 1.55;
+        if (lateral < 1.45) {
+          // Pass right-shoulder-to-right-shoulder on head-on approach; blend smoothly across [0.85, 1.45].
+          const perp_fallback = Vec2<Ground> { x: dir.z, z: -dir.x };
+          const side_vec = lateral > 0.05 ? -(perp_v / lateral) : perp_fallback;
+          const blend = clamp((1.45 - lateral) / 0.60, 0.0, 1.0);
+          const detour = my_pos + dir * proj + side_vec * 1.55;
+          return raw_want + (detour - raw_want) * blend;
         }
       }
     }
@@ -557,7 +559,7 @@ function step_jostle(plans: PlayerPlan[], track: Mover[], step: i64, dt: f64): i
           plans[j] = PlayerPlan { ...pj, hesitate: max(pj.hesitate, 0.28) };
         } else if (is_zonal_or_keeper(wj) and blocks_corner_sightline(mj.pos, mi.pos)) {
           // PLAYBOOK §3: Zonal defender or Keeper pushes an attacker blocking his sightline!
-          if (not shoved_this_step and dist < 1.35 and mj.shove_cd <= 0.0 and abs(mj.shove) <= 0.05) {
+          if (not shoved_this_step and dist < 1.26 and mj.shove_cd <= 0.0 and abs(mj.shove) <= 0.05 and abs(mi.shove) <= 0.05) {
             shoved_this_step = true;
             track[next_base + j] = Mover { ...mj, shove: 1.0, shove_yaw: j_to_i, shove_cd: 2.00 };
             track[next_base + i] = Mover {
@@ -575,7 +577,7 @@ function step_jostle(plans: PlayerPlan[], track: Mover[], step: i64, dt: f64): i
           }
         } else if (pi.mode == MoveMode.Picker and side_of(wj) == Side.Cpp and wj != Who.Keeper) {
           // Defender fighting through a live pick: brief arm push-off / screen contact!
-          if (not shoved_this_step and dist < 1.28 and mj.shove_cd <= 0.0 and abs(mj.shove) <= 0.05) {
+          if (not shoved_this_step and dist < 1.24 and mj.shove_cd <= 0.0 and abs(mj.shove) <= 0.05 and abs(mi.shove) <= 0.05) {
             shoved_this_step = true;
             track[next_base + j] = Mover { ...mj, shove: 0.92, shove_yaw: j_to_i, shove_cd: 1.95 };
             track[next_base + i] = Mover {
@@ -592,7 +594,7 @@ function step_jostle(plans: PlayerPlan[], track: Mover[], step: i64, dt: f64): i
             };
           }
         } else if (is_man_marker(wj) and pj.marks == wi) {
-          if (not shoved_this_step and dist < 1.22 and mj.shove_cd <= 0.0 and abs(mj.shove) <= 0.05) {
+          if (not shoved_this_step and dist < 1.22 and mj.shove_cd <= 0.0 and abs(mj.shove) <= 0.05 and abs(mi.shove) <= 0.05) {
             shoved_this_step = true;
             track[next_base + j] = Mover { ...mj, shove: 0.85, shove_yaw: j_to_i, shove_cd: 2.20 };
             track[next_base + i] = Mover {
