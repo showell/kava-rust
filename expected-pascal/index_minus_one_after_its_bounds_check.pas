@@ -36,15 +36,15 @@ var
 begin
   Size_array_table(2, 67108864);
   Size_f64_limbs(200);
-  t0 := Int64($0000000000000005);
-  t1 := Int64($0000000000000006);
-  t2 := Int64($0000000000000007);
-  Make_array(0, 8, [t0, t1, t2], 'kava: out of memory'#10, 1);
-  t3 := Int64($0000000000000002);
-  Make_array(1, 8, [t3], 'kava: out of memory'#10, 1);
-  t4 := Int64($0000000000000000);
-  t5 := Int64($0000000000000000);
-  t6 := Index(Int64($0000000000000001), t5, 'kava: index out of bounds'#10, 1);
-  t7 := f0(t4, t6);
-  Print_signed_newline(t7);
+  t4 := Int64($0000000000000005);
+  t5 := Int64($0000000000000006);
+  t6 := Int64($0000000000000007);
+  Make_array(0, 8, [t4, t5, t6], 'kava: out of memory'#10, 1);
+  t7 := Int64($0000000000000002);
+  Make_array(1, 8, [t7], 'kava: out of memory'#10, 1);
+  t0 := Int64($0000000000000000);
+  t1 := Int64($0000000000000000);
+  t2 := Index(Int64($0000000000000001), t1, 'kava: index out of bounds'#10, 1);
+  t3 := f0(t0, t2);
+  Print_signed_newline(t3);
 end.

@@ -1,0 +1,65 @@
+// Pure module exercising compile-time `const`-eval for unit-scaled specs,
+// trig-computed declarative `const` arrays, `readonly T[]` tables, loops,
+// and local scratch arrays.
+
+space World(x, y, z);
+
+record RobotSpec {
+  scale: f64,
+  hip_y: f64,
+  arm_len: f64,
+  reach: f64,
+  label: string,
+}
+
+const _WEIGHTS: f64[] = [0.25, 0.5, 0.25];
+
+function _sum_weights(ws: readonly f64[]): f64 {
+  let acc: f64 = 0.0;
+  for (const i of range(0, ws.length)) {
+    acc = acc + ws[i];
+  }
+  return acc;
+}
+
+function _scale_robot(s: f64, label: string): RobotSpec {
+  ensure s > 0.0 else "robot scale must be positive";
+  const scratch: f64[] = [];
+  scratch.push(0.45 * s);
+  scratch.push(0.35 * s);
+  const arm: f64 = (scratch[0] + scratch[1]) * _sum_weights(_WEIGHTS);
+  return RobotSpec {
+    scale: s,
+    hip_y: 0.52 * s,
+    arm_len: arm,
+    reach: 0.93 * arm,
+    label: label,
+  };
+}
+
+function _hang_pt(deg: f64, y: f64): Point3<World> {
+  const rad: f64 = (deg * PI) / 180.0;
+  const r: f64 = pow(max(0.01, 1.0 - y / 2.4), 0.95) * 0.75;
+  return Point3<World> {
+    x: 17.1 + sin(rad) * r,
+    y: y,
+    z: 24.9 + cos(rad) * r,
+  };
+}
+
+const HUSBAND: RobotSpec = _scale_robot(1.365, "husband");
+const WIFE: RobotSpec = _scale_robot(1.20, "wife");
+
+const HANG_PTS: Point3<World>[] = [
+  _hang_pt(268.0, 1.45),
+  _hang_pt(192.0, 1.00),
+  _hang_pt(228.0, 1.15),
+];
+
+function avg_x(pts: readonly Point3<World>[]): f64 {
+  let acc: f64 = 0.0;
+  for (const i of range(0, pts.length)) {
+    acc = acc + pts[i].x;
+  }
+  return acc / to_f64(pts.length);
+}

@@ -4149,33 +4149,33 @@ begin
   t1 := Int64($0000000000000000);
   t2 := Divide_f64(t0, t1);
   g0 := t2;
+  t271 := Int64($0000000000000000);
+  t272 := Int64($0000000000000000);
+  t273 := Int64($0000000000000000);
+  t274 := Int64($0000000000000000);
+  t275 := Int64($0000000000000000);
+  t276 := Int64($0000000000000000);
+  Make_array(0, 8, [t271, t272, t273, t274, t275, t276], 'kava: out of memory'#10, 1);
   t3 := Int64($0000000000000000);
-  t4 := Int64($0000000000000000);
-  t5 := Int64($0000000000000000);
+  t4 := Int64($C04A000000000000);
+  t5 := Int64($4018000000000000);
   t6 := Int64($0000000000000000);
-  t7 := Int64($0000000000000000);
-  t8 := Int64($0000000000000000);
-  Make_array(0, 8, [t3, t4, t5, t6, t7, t8], 'kava: out of memory'#10, 1);
+  t7 := Int64($403B000000000000);
+  t8 := Int64($403B000000000000);
   t9 := Int64($0000000000000000);
-  t10 := Int64($C04A000000000000);
-  t11 := Int64($4018000000000000);
-  t12 := Int64($0000000000000000);
-  t13 := Int64($403B000000000000);
-  t14 := Int64($403B000000000000);
-  t15 := Int64($0000000000000000);
-  t16 := Int64($0000000000000000);
-  t17 := f8(t9, t10, t11, t12, t13, t14, t15, t16);
-  g1 := t17;
-  t19 := Int64($0000000000000000);
-  if not (Equal_integer(t17, t19)) then begin
+  t10 := Int64($0000000000000000);
+  t11 := f8(t3, t4, t5, t6, t7, t8, t9, t10);
+  g1 := t11;
+  t13 := Int64($0000000000000000);
+  if not (Equal_integer(t11, t13)) then begin
     Diagnostic_text('kava: expect failed (line 243, column 1): got ');
-    case t17 of
+    case t11 of
       0: Diagnostic_text('ReachStatus.Reached');
       1: Diagnostic_text('ReachStatus.Clamped');
       2: Diagnostic_text('ReachStatus.OutOfReach');
     end;
     Diagnostic_text(', expected == ');
-    case t19 of
+    case t13 of
       0: Diagnostic_text('ReachStatus.Reached');
       1: Diagnostic_text('ReachStatus.Clamped');
       2: Diagnostic_text('ReachStatus.OutOfReach');
@@ -4183,119 +4183,119 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t20 := Int64($0000000000000000);
-  t21 := Index(Int64($0000000000000000), t20, 'kava: index out of bounds'#10, 1);
-  t22 := Int64($0000000000000001);
-  t23 := Index(Int64($0000000000000000), t22, 'kava: index out of bounds'#10, 1);
-  t24 := Int64($404A000000000000);
-  t25 := Add_f64(t23, t24);
-  g16 := t21;
-  g17 := t25;
-  t279 := Multiply_f64(t21, t21);
-  t282 := Multiply_f64(t25, t25);
+  t14 := Int64($0000000000000000);
+  t15 := Index(Int64($0000000000000000), t14, 'kava: index out of bounds'#10, 1);
+  t16 := Int64($0000000000000001);
+  t17 := Index(Int64($0000000000000000), t16, 'kava: index out of bounds'#10, 1);
+  t18 := Int64($404A000000000000);
+  t19 := Add_f64(t17, t18);
+  g16 := t15;
+  g17 := t19;
+  t279 := Multiply_f64(t15, t15);
+  t282 := Multiply_f64(t19, t19);
   t283 := Add_f64(t279, t282);
-  t26 := Sqrt_f64(t283);
-  g2 := t26;
-  t27 := Int64($0000000000000003);
-  t28 := Index(Int64($0000000000000000), t27, 'kava: index out of bounds'#10, 1);
-  t29 := Int64($0000000000000000);
-  t30 := Index(Int64($0000000000000000), t29, 'kava: index out of bounds'#10, 1);
-  t31 := Subtract_f64(t28, t30);
-  t32 := Int64($0000000000000004);
-  t33 := Index(Int64($0000000000000000), t32, 'kava: index out of bounds'#10, 1);
-  t34 := Int64($0000000000000001);
-  t35 := Index(Int64($0000000000000000), t34, 'kava: index out of bounds'#10, 1);
-  t36 := Subtract_f64(t33, t35);
-  g18 := t31;
-  g19 := t36;
-  t286 := Multiply_f64(t31, t31);
-  t289 := Multiply_f64(t36, t36);
+  t20 := Sqrt_f64(t283);
+  g2 := t20;
+  t21 := Int64($0000000000000003);
+  t22 := Index(Int64($0000000000000000), t21, 'kava: index out of bounds'#10, 1);
+  t23 := Int64($0000000000000000);
+  t24 := Index(Int64($0000000000000000), t23, 'kava: index out of bounds'#10, 1);
+  t25 := Subtract_f64(t22, t24);
+  t26 := Int64($0000000000000004);
+  t27 := Index(Int64($0000000000000000), t26, 'kava: index out of bounds'#10, 1);
+  t28 := Int64($0000000000000001);
+  t29 := Index(Int64($0000000000000000), t28, 'kava: index out of bounds'#10, 1);
+  t30 := Subtract_f64(t27, t29);
+  g18 := t25;
+  g19 := t30;
+  t286 := Multiply_f64(t25, t25);
+  t289 := Multiply_f64(t30, t30);
   t290 := Add_f64(t286, t289);
-  t37 := Sqrt_f64(t290);
-  g3 := t37;
-  t39 := Int64($403B000000000000);
-  t40 := Subtract_f64(t26, t39);
-  g20 := t40;
+  t31 := Sqrt_f64(t290);
+  g3 := t31;
+  t33 := Int64($403B000000000000);
+  t34 := Subtract_f64(t20, t33);
+  g20 := t34;
   t292 := Int64($0000000000000000);
-  if Less_equal_f64(t40, t292) then begin
+  if Less_equal_f64(t34, t292) then begin
     t293 := Int64($0000000000000000);
-    t295 := Subtract_f64(t293, t40);
-    t41 := t295;
+    t295 := Subtract_f64(t293, t34);
+    t35 := t295;
   end else begin
-    t41 := t40;
+    t35 := t34;
   end;
-  t42 := Int64($3DDB7CDFD9D7BDBB);
-  if not (Less_f64(t41, t42)) then begin
+  t36 := Int64($3DDB7CDFD9D7BDBB);
+  if not (Less_f64(t35, t36)) then begin
     Diagnostic_text('kava: expect failed (line 246, column 1): got ');
-    Diagnostic_f64(t41);
+    Diagnostic_f64(t35);
     Diagnostic_text(', expected < ');
-    Diagnostic_f64(t42);
+    Diagnostic_f64(t36);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t44 := Int64($403B000000000000);
-  t45 := Subtract_f64(t37, t44);
-  g21 := t45;
+  t38 := Int64($403B000000000000);
+  t39 := Subtract_f64(t31, t38);
+  g21 := t39;
   t298 := Int64($0000000000000000);
-  if Less_equal_f64(t45, t298) then begin
+  if Less_equal_f64(t39, t298) then begin
     t299 := Int64($0000000000000000);
-    t301 := Subtract_f64(t299, t45);
-    t46 := t301;
+    t301 := Subtract_f64(t299, t39);
+    t40 := t301;
   end else begin
-    t46 := t45;
+    t40 := t39;
   end;
-  t47 := Int64($3DDB7CDFD9D7BDBB);
-  if not (Less_f64(t46, t47)) then begin
+  t41 := Int64($3DDB7CDFD9D7BDBB);
+  if not (Less_f64(t40, t41)) then begin
     Diagnostic_text('kava: expect failed (line 247, column 1): got ');
-    Diagnostic_f64(t46);
+    Diagnostic_f64(t40);
     Diagnostic_text(', expected < ');
-    Diagnostic_f64(t47);
+    Diagnostic_f64(t41);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t48 := Int64($0000000000000000);
-  t49 := Index(Int64($0000000000000000), t48, 'kava: index out of bounds'#10, 1);
-  t50 := Int64($0000000000000000);
-  if not (Greater_f64(t49, t50)) then begin
+  t42 := Int64($0000000000000000);
+  t43 := Index(Int64($0000000000000000), t42, 'kava: index out of bounds'#10, 1);
+  t44 := Int64($0000000000000000);
+  if not (Greater_f64(t43, t44)) then begin
     Diagnostic_text('kava: expect failed (line 248, column 1): got ');
-    Diagnostic_f64(t49);
+    Diagnostic_f64(t43);
     Diagnostic_text(', expected > ');
-    Diagnostic_f64(t50);
+    Diagnostic_f64(t44);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  case t17 of
+  case t11 of
     0: WriteLn('ReachStatus.Reached');
     1: WriteLn('ReachStatus.Clamped');
     2: WriteLn('ReachStatus.OutOfReach');
   end;
+  t46 := Int64($0000000000000000);
+  t47 := Index(Int64($0000000000000000), t46, 'kava: index out of bounds'#10, 1);
+  Print_f64_newline(t47);
+  t48 := Int64($0000000000000001);
+  t49 := Index(Int64($0000000000000000), t48, 'kava: index out of bounds'#10, 1);
+  t50 := Negate_f64(t49);
+  Print_f64_newline(t50);
+  t51 := Int64($0000000000000000);
   t52 := Int64($0000000000000000);
-  t53 := Index(Int64($0000000000000000), t52, 'kava: index out of bounds'#10, 1);
-  Print_f64_newline(t53);
-  t54 := Int64($0000000000000001);
-  t55 := Index(Int64($0000000000000000), t54, 'kava: index out of bounds'#10, 1);
-  t56 := Negate_f64(t55);
-  Print_f64_newline(t56);
+  t53 := Int64($0000000000000000);
+  t54 := Int64($4059000000000000);
+  t55 := Int64($403B000000000000);
+  t56 := Int64($403B000000000000);
   t57 := Int64($0000000000000000);
   t58 := Int64($0000000000000000);
-  t59 := Int64($0000000000000000);
-  t60 := Int64($4059000000000000);
-  t61 := Int64($403B000000000000);
-  t62 := Int64($403B000000000000);
-  t63 := Int64($0000000000000000);
-  t64 := Int64($0000000000000000);
-  t65 := f8(t57, t58, t59, t60, t61, t62, t63, t64);
-  g4 := t65;
-  t67 := Int64($0000000000000001);
-  if not (Equal_integer(t65, t67)) then begin
+  t59 := f8(t51, t52, t53, t54, t55, t56, t57, t58);
+  g4 := t59;
+  t61 := Int64($0000000000000001);
+  if not (Equal_integer(t59, t61)) then begin
     Diagnostic_text('kava: expect failed (line 265, column 1): got ');
-    case t65 of
+    case t59 of
       0: Diagnostic_text('ReachStatus.Reached');
       1: Diagnostic_text('ReachStatus.Clamped');
       2: Diagnostic_text('ReachStatus.OutOfReach');
     end;
     Diagnostic_text(', expected == ');
-    case t67 of
+    case t61 of
       0: Diagnostic_text('ReachStatus.Reached');
       1: Diagnostic_text('ReachStatus.Clamped');
       2: Diagnostic_text('ReachStatus.OutOfReach');
@@ -4303,67 +4303,67 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t68 := Int64($0000000000000003);
-  t69 := Index(Int64($0000000000000000), t68, 'kava: index out of bounds'#10, 1);
-  t70 := Int64($0000000000000004);
-  t71 := Index(Int64($0000000000000000), t70, 'kava: index out of bounds'#10, 1);
-  g22 := t69;
-  g23 := t71;
-  t305 := Multiply_f64(t69, t69);
-  t308 := Multiply_f64(t71, t71);
+  t62 := Int64($0000000000000003);
+  t63 := Index(Int64($0000000000000000), t62, 'kava: index out of bounds'#10, 1);
+  t64 := Int64($0000000000000004);
+  t65 := Index(Int64($0000000000000000), t64, 'kava: index out of bounds'#10, 1);
+  g22 := t63;
+  g23 := t65;
+  t305 := Multiply_f64(t63, t63);
+  t308 := Multiply_f64(t65, t65);
   t309 := Add_f64(t305, t308);
-  t72 := Sqrt_f64(t309);
-  t73 := Int64($404AC00000000000);
-  t74 := Subtract_f64(t72, t73);
-  g24 := t74;
+  t66 := Sqrt_f64(t309);
+  t67 := Int64($404AC00000000000);
+  t68 := Subtract_f64(t66, t67);
+  g24 := t68;
   t311 := Int64($0000000000000000);
-  if Less_equal_f64(t74, t311) then begin
+  if Less_equal_f64(t68, t311) then begin
     t312 := Int64($0000000000000000);
-    t314 := Subtract_f64(t312, t74);
-    t75 := t314;
+    t314 := Subtract_f64(t312, t68);
+    t69 := t314;
   end else begin
-    t75 := t74;
+    t69 := t68;
   end;
-  t76 := Int64($3DDB7CDFD9D7BDBB);
-  if not (Less_f64(t75, t76)) then begin
+  t70 := Int64($3DDB7CDFD9D7BDBB);
+  if not (Less_f64(t69, t70)) then begin
     Diagnostic_text('kava: expect failed (line 266, column 1): got ');
-    Diagnostic_f64(t75);
+    Diagnostic_f64(t69);
     Diagnostic_text(', expected < ');
-    Diagnostic_f64(t76);
+    Diagnostic_f64(t70);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  case t65 of
+  case t59 of
     0: WriteLn('ReachStatus.Reached');
     1: WriteLn('ReachStatus.Clamped');
     2: WriteLn('ReachStatus.OutOfReach');
   end;
-  t78 := Int64($4028000000000000);
-  t79 := Int64($4055400000000000);
-  t80 := Int64($4032000000000000);
-  t81 := Int64($4045000000000000);
-  t82 := Int64($404E000000000000);
-  t83 := Int64($4024000000000000);
-  t84 := Int64($403A000000000000);
-  t85 := Int64($403A000000000000);
-  t86 := Int64($BFE0000000000000);
-  t87 := Int64($BFC999999999999A);
-  t88 := Int64($3FF0000000000000);
-  t89 := Int64($0000000000000000);
-  t90 := Int64($4049C00000000000);
-  t91 := Int64($0000000000000000);
-  t92 := f9(t78, t79, t80, t81, t82, t83, t84, t85, t86, t87, t88, t89, t90, t91);
-  g5 := t92;
-  t94 := Int64($0000000000000000);
-  if not (Equal_integer(t92, t94)) then begin
+  t72 := Int64($4028000000000000);
+  t73 := Int64($4055400000000000);
+  t74 := Int64($4032000000000000);
+  t75 := Int64($4045000000000000);
+  t76 := Int64($404E000000000000);
+  t77 := Int64($4024000000000000);
+  t78 := Int64($403A000000000000);
+  t79 := Int64($403A000000000000);
+  t80 := Int64($BFE0000000000000);
+  t81 := Int64($BFC999999999999A);
+  t82 := Int64($3FF0000000000000);
+  t83 := Int64($0000000000000000);
+  t84 := Int64($4049C00000000000);
+  t85 := Int64($0000000000000000);
+  t86 := f9(t72, t73, t74, t75, t76, t77, t78, t79, t80, t81, t82, t83, t84, t85);
+  g5 := t86;
+  t88 := Int64($0000000000000000);
+  if not (Equal_integer(t86, t88)) then begin
     Diagnostic_text('kava: expect failed (line 295, column 1): got ');
-    case t92 of
+    case t86 of
       0: Diagnostic_text('ReachStatus.Reached');
       1: Diagnostic_text('ReachStatus.Clamped');
       2: Diagnostic_text('ReachStatus.OutOfReach');
     end;
     Diagnostic_text(', expected == ');
-    case t94 of
+    case t88 of
       0: Diagnostic_text('ReachStatus.Reached');
       1: Diagnostic_text('ReachStatus.Clamped');
       2: Diagnostic_text('ReachStatus.OutOfReach');
@@ -4371,133 +4371,133 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t95 := Int64($0000000000000000);
-  t96 := Index(Int64($0000000000000000), t95, 'kava: index out of bounds'#10, 1);
-  t97 := Int64($4028000000000000);
-  t98 := Subtract_f64(t96, t97);
-  t99 := Int64($0000000000000001);
-  t100 := Index(Int64($0000000000000000), t99, 'kava: index out of bounds'#10, 1);
-  t101 := Int64($4055400000000000);
-  t102 := Subtract_f64(t100, t101);
-  t103 := Int64($0000000000000002);
-  t104 := Index(Int64($0000000000000000), t103, 'kava: index out of bounds'#10, 1);
-  t105 := Int64($4032000000000000);
-  t106 := Subtract_f64(t104, t105);
-  g25 := t98;
-  g26 := t102;
-  g27 := t106;
-  t318 := Multiply_f64(t98, t98);
-  t321 := Multiply_f64(t102, t102);
+  t89 := Int64($0000000000000000);
+  t90 := Index(Int64($0000000000000000), t89, 'kava: index out of bounds'#10, 1);
+  t91 := Int64($4028000000000000);
+  t92 := Subtract_f64(t90, t91);
+  t93 := Int64($0000000000000001);
+  t94 := Index(Int64($0000000000000000), t93, 'kava: index out of bounds'#10, 1);
+  t95 := Int64($4055400000000000);
+  t96 := Subtract_f64(t94, t95);
+  t97 := Int64($0000000000000002);
+  t98 := Index(Int64($0000000000000000), t97, 'kava: index out of bounds'#10, 1);
+  t99 := Int64($4032000000000000);
+  t100 := Subtract_f64(t98, t99);
+  g25 := t92;
+  g26 := t96;
+  g27 := t100;
+  t318 := Multiply_f64(t92, t92);
+  t321 := Multiply_f64(t96, t96);
   t322 := Add_f64(t318, t321);
-  t325 := Multiply_f64(t106, t106);
+  t325 := Multiply_f64(t100, t100);
   t326 := Add_f64(t322, t325);
-  t107 := Sqrt_f64(t326);
-  g6 := t107;
-  t108 := Int64($0000000000000003);
-  t109 := Index(Int64($0000000000000000), t108, 'kava: index out of bounds'#10, 1);
-  t110 := Int64($0000000000000000);
-  t111 := Index(Int64($0000000000000000), t110, 'kava: index out of bounds'#10, 1);
-  t112 := Subtract_f64(t109, t111);
-  t113 := Int64($0000000000000004);
-  t114 := Index(Int64($0000000000000000), t113, 'kava: index out of bounds'#10, 1);
-  t115 := Int64($0000000000000001);
-  t116 := Index(Int64($0000000000000000), t115, 'kava: index out of bounds'#10, 1);
-  t117 := Subtract_f64(t114, t116);
-  t118 := Int64($0000000000000005);
-  t119 := Index(Int64($0000000000000000), t118, 'kava: index out of bounds'#10, 1);
-  t120 := Int64($0000000000000002);
-  t121 := Index(Int64($0000000000000000), t120, 'kava: index out of bounds'#10, 1);
-  t122 := Subtract_f64(t119, t121);
-  g28 := t112;
-  g29 := t117;
-  g30 := t122;
-  t329 := Multiply_f64(t112, t112);
-  t332 := Multiply_f64(t117, t117);
+  t101 := Sqrt_f64(t326);
+  g6 := t101;
+  t102 := Int64($0000000000000003);
+  t103 := Index(Int64($0000000000000000), t102, 'kava: index out of bounds'#10, 1);
+  t104 := Int64($0000000000000000);
+  t105 := Index(Int64($0000000000000000), t104, 'kava: index out of bounds'#10, 1);
+  t106 := Subtract_f64(t103, t105);
+  t107 := Int64($0000000000000004);
+  t108 := Index(Int64($0000000000000000), t107, 'kava: index out of bounds'#10, 1);
+  t109 := Int64($0000000000000001);
+  t110 := Index(Int64($0000000000000000), t109, 'kava: index out of bounds'#10, 1);
+  t111 := Subtract_f64(t108, t110);
+  t112 := Int64($0000000000000005);
+  t113 := Index(Int64($0000000000000000), t112, 'kava: index out of bounds'#10, 1);
+  t114 := Int64($0000000000000002);
+  t115 := Index(Int64($0000000000000000), t114, 'kava: index out of bounds'#10, 1);
+  t116 := Subtract_f64(t113, t115);
+  g28 := t106;
+  g29 := t111;
+  g30 := t116;
+  t329 := Multiply_f64(t106, t106);
+  t332 := Multiply_f64(t111, t111);
   t333 := Add_f64(t329, t332);
-  t336 := Multiply_f64(t122, t122);
+  t336 := Multiply_f64(t116, t116);
   t337 := Add_f64(t333, t336);
-  t123 := Sqrt_f64(t337);
-  g7 := t123;
-  t125 := Int64($403A000000000000);
-  t126 := Subtract_f64(t107, t125);
-  g31 := t126;
+  t117 := Sqrt_f64(t337);
+  g7 := t117;
+  t119 := Int64($403A000000000000);
+  t120 := Subtract_f64(t101, t119);
+  g31 := t120;
   t339 := Int64($0000000000000000);
-  if Less_equal_f64(t126, t339) then begin
+  if Less_equal_f64(t120, t339) then begin
     t340 := Int64($0000000000000000);
-    t342 := Subtract_f64(t340, t126);
-    t127 := t342;
+    t342 := Subtract_f64(t340, t120);
+    t121 := t342;
   end else begin
-    t127 := t126;
+    t121 := t120;
   end;
-  t128 := Int64($3DDB7CDFD9D7BDBB);
-  if not (Less_f64(t127, t128)) then begin
+  t122 := Int64($3DDB7CDFD9D7BDBB);
+  if not (Less_f64(t121, t122)) then begin
     Diagnostic_text('kava: expect failed (line 298, column 1): got ');
-    Diagnostic_f64(t127);
+    Diagnostic_f64(t121);
     Diagnostic_text(', expected < ');
-    Diagnostic_f64(t128);
+    Diagnostic_f64(t122);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t130 := Int64($403A000000000000);
-  t131 := Subtract_f64(t123, t130);
-  g32 := t131;
+  t124 := Int64($403A000000000000);
+  t125 := Subtract_f64(t117, t124);
+  g32 := t125;
   t345 := Int64($0000000000000000);
-  if Less_equal_f64(t131, t345) then begin
+  if Less_equal_f64(t125, t345) then begin
     t346 := Int64($0000000000000000);
-    t348 := Subtract_f64(t346, t131);
-    t132 := t348;
+    t348 := Subtract_f64(t346, t125);
+    t126 := t348;
   end else begin
-    t132 := t131;
+    t126 := t125;
   end;
-  t133 := Int64($3DDB7CDFD9D7BDBB);
-  if not (Less_f64(t132, t133)) then begin
+  t127 := Int64($3DDB7CDFD9D7BDBB);
+  if not (Less_f64(t126, t127)) then begin
     Diagnostic_text('kava: expect failed (line 299, column 1): got ');
-    Diagnostic_f64(t132);
+    Diagnostic_f64(t126);
     Diagnostic_text(', expected < ');
-    Diagnostic_f64(t133);
+    Diagnostic_f64(t127);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  case t92 of
+  case t86 of
     0: WriteLn('ReachStatus.Reached');
     1: WriteLn('ReachStatus.Clamped');
     2: WriteLn('ReachStatus.OutOfReach');
   end;
-  t135 := Int64($0000000000000000);
-  t136 := Index(Int64($0000000000000000), t135, 'kava: index out of bounds'#10, 1);
-  Print_f64_newline(t136);
-  t137 := Int64($0000000000000001);
-  t138 := Index(Int64($0000000000000000), t137, 'kava: index out of bounds'#10, 1);
-  Print_f64_newline(t138);
-  t139 := Int64($0000000000000002);
-  t140 := Index(Int64($0000000000000000), t139, 'kava: index out of bounds'#10, 1);
-  Print_f64_newline(t140);
-  t141 := Int64($4028000000000000);
-  t142 := Int64($4055400000000000);
-  t143 := Int64($4032000000000000);
-  t144 := Int64($4056800000000000);
-  t145 := Int64($4055400000000000);
-  t146 := Int64($4032000000000000);
-  t147 := Int64($403A000000000000);
-  t148 := Int64($403A000000000000);
-  t149 := Int64($BFE0000000000000);
-  t150 := Int64($BFC999999999999A);
-  t151 := Int64($3FF0000000000000);
-  t152 := Int64($0000000000000000);
-  t153 := Int64($4049C00000000000);
-  t154 := Int64($0000000000000000);
-  t155 := f9(t141, t142, t143, t144, t145, t146, t147, t148, t149, t150, t151, t152, t153, t154);
-  g8 := t155;
-  t157 := Int64($0000000000000002);
-  if not (Equal_integer(t155, t157)) then begin
+  t129 := Int64($0000000000000000);
+  t130 := Index(Int64($0000000000000000), t129, 'kava: index out of bounds'#10, 1);
+  Print_f64_newline(t130);
+  t131 := Int64($0000000000000001);
+  t132 := Index(Int64($0000000000000000), t131, 'kava: index out of bounds'#10, 1);
+  Print_f64_newline(t132);
+  t133 := Int64($0000000000000002);
+  t134 := Index(Int64($0000000000000000), t133, 'kava: index out of bounds'#10, 1);
+  Print_f64_newline(t134);
+  t135 := Int64($4028000000000000);
+  t136 := Int64($4055400000000000);
+  t137 := Int64($4032000000000000);
+  t138 := Int64($4056800000000000);
+  t139 := Int64($4055400000000000);
+  t140 := Int64($4032000000000000);
+  t141 := Int64($403A000000000000);
+  t142 := Int64($403A000000000000);
+  t143 := Int64($BFE0000000000000);
+  t144 := Int64($BFC999999999999A);
+  t145 := Int64($3FF0000000000000);
+  t146 := Int64($0000000000000000);
+  t147 := Int64($4049C00000000000);
+  t148 := Int64($0000000000000000);
+  t149 := f9(t135, t136, t137, t138, t139, t140, t141, t142, t143, t144, t145, t146, t147, t148);
+  g8 := t149;
+  t151 := Int64($0000000000000002);
+  if not (Equal_integer(t149, t151)) then begin
     Diagnostic_text('kava: expect failed (line 323, column 1): got ');
-    case t155 of
+    case t149 of
       0: Diagnostic_text('ReachStatus.Reached');
       1: Diagnostic_text('ReachStatus.Clamped');
       2: Diagnostic_text('ReachStatus.OutOfReach');
     end;
     Diagnostic_text(', expected == ');
-    case t157 of
+    case t151 of
       0: Diagnostic_text('ReachStatus.Reached');
       1: Diagnostic_text('ReachStatus.Clamped');
       2: Diagnostic_text('ReachStatus.OutOfReach');
@@ -4505,37 +4505,37 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  case t155 of
+  case t149 of
     0: WriteLn('ReachStatus.Reached');
     1: WriteLn('ReachStatus.Clamped');
     2: WriteLn('ReachStatus.OutOfReach');
   end;
-  t159 := Int64($4028000000000000);
-  t160 := Int64($4055400000000000);
-  t161 := Int64($4032000000000000);
-  t162 := Int64($4056800000000000);
-  t163 := Int64($4055400000000000);
-  t164 := Int64($4032000000000000);
-  t165 := Int64($403A000000000000);
-  t166 := Int64($403A000000000000);
-  t167 := Int64($BFE0000000000000);
-  t168 := Int64($BFC999999999999A);
-  t169 := Int64($3FF0000000000000);
-  t170 := Int64($0000000000000001);
-  t171 := Int64($4049C00000000000);
-  t172 := Int64($0000000000000000);
-  t173 := f9(t159, t160, t161, t162, t163, t164, t165, t166, t167, t168, t169, t170, t171, t172);
-  g9 := t173;
-  t175 := Int64($0000000000000001);
-  if not (Equal_integer(t173, t175)) then begin
+  t153 := Int64($4028000000000000);
+  t154 := Int64($4055400000000000);
+  t155 := Int64($4032000000000000);
+  t156 := Int64($4056800000000000);
+  t157 := Int64($4055400000000000);
+  t158 := Int64($4032000000000000);
+  t159 := Int64($403A000000000000);
+  t160 := Int64($403A000000000000);
+  t161 := Int64($BFE0000000000000);
+  t162 := Int64($BFC999999999999A);
+  t163 := Int64($3FF0000000000000);
+  t164 := Int64($0000000000000001);
+  t165 := Int64($4049C00000000000);
+  t166 := Int64($0000000000000000);
+  t167 := f9(t153, t154, t155, t156, t157, t158, t159, t160, t161, t162, t163, t164, t165, t166);
+  g9 := t167;
+  t169 := Int64($0000000000000001);
+  if not (Equal_integer(t167, t169)) then begin
     Diagnostic_text('kava: expect failed (line 343, column 1): got ');
-    case t173 of
+    case t167 of
       0: Diagnostic_text('ReachStatus.Reached');
       1: Diagnostic_text('ReachStatus.Clamped');
       2: Diagnostic_text('ReachStatus.OutOfReach');
     end;
     Diagnostic_text(', expected == ');
-    case t175 of
+    case t169 of
       0: Diagnostic_text('ReachStatus.Reached');
       1: Diagnostic_text('ReachStatus.Clamped');
       2: Diagnostic_text('ReachStatus.OutOfReach');
@@ -4543,243 +4543,243 @@ begin
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t176 := Int64($0000000000000003);
-  t177 := Index(Int64($0000000000000000), t176, 'kava: index out of bounds'#10, 1);
-  t178 := Int64($4028000000000000);
-  t179 := Subtract_f64(t177, t178);
-  t180 := Int64($0000000000000004);
-  t181 := Index(Int64($0000000000000000), t180, 'kava: index out of bounds'#10, 1);
-  t182 := Int64($4055400000000000);
-  t183 := Subtract_f64(t181, t182);
-  t184 := Int64($0000000000000005);
-  t185 := Index(Int64($0000000000000000), t184, 'kava: index out of bounds'#10, 1);
-  t186 := Int64($4032000000000000);
-  t187 := Subtract_f64(t185, t186);
-  g33 := t179;
-  g34 := t183;
-  g35 := t187;
-  t352 := Multiply_f64(t179, t179);
-  t355 := Multiply_f64(t183, t183);
+  t170 := Int64($0000000000000003);
+  t171 := Index(Int64($0000000000000000), t170, 'kava: index out of bounds'#10, 1);
+  t172 := Int64($4028000000000000);
+  t173 := Subtract_f64(t171, t172);
+  t174 := Int64($0000000000000004);
+  t175 := Index(Int64($0000000000000000), t174, 'kava: index out of bounds'#10, 1);
+  t176 := Int64($4055400000000000);
+  t177 := Subtract_f64(t175, t176);
+  t178 := Int64($0000000000000005);
+  t179 := Index(Int64($0000000000000000), t178, 'kava: index out of bounds'#10, 1);
+  t180 := Int64($4032000000000000);
+  t181 := Subtract_f64(t179, t180);
+  g33 := t173;
+  g34 := t177;
+  g35 := t181;
+  t352 := Multiply_f64(t173, t173);
+  t355 := Multiply_f64(t177, t177);
   t356 := Add_f64(t352, t355);
-  t359 := Multiply_f64(t187, t187);
+  t359 := Multiply_f64(t181, t181);
   t360 := Add_f64(t356, t359);
-  t188 := Sqrt_f64(t360);
-  g10 := t188;
-  t190 := Int64($4049C00000000000);
-  t191 := Subtract_f64(t188, t190);
-  g36 := t191;
+  t182 := Sqrt_f64(t360);
+  g10 := t182;
+  t184 := Int64($4049C00000000000);
+  t185 := Subtract_f64(t182, t184);
+  g36 := t185;
   t362 := Int64($0000000000000000);
-  if Less_equal_f64(t191, t362) then begin
+  if Less_equal_f64(t185, t362) then begin
     t363 := Int64($0000000000000000);
-    t365 := Subtract_f64(t363, t191);
-    t192 := t365;
+    t365 := Subtract_f64(t363, t185);
+    t186 := t365;
   end else begin
-    t192 := t191;
+    t186 := t185;
   end;
-  t193 := Int64($3DDB7CDFD9D7BDBB);
-  if not (Less_f64(t192, t193)) then begin
+  t187 := Int64($3DDB7CDFD9D7BDBB);
+  if not (Less_f64(t186, t187)) then begin
     Diagnostic_text('kava: expect failed (line 345, column 1): got ');
-    Diagnostic_f64(t192);
+    Diagnostic_f64(t186);
     Diagnostic_text(', expected < ');
-    Diagnostic_f64(t193);
+    Diagnostic_f64(t187);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t194 := Int64($0000000000000000);
-  t195 := Index(Int64($0000000000000000), t194, 'kava: index out of bounds'#10, 1);
-  t196 := Int64($4028000000000000);
-  t197 := Subtract_f64(t195, t196);
-  t198 := Int64($0000000000000001);
-  t199 := Index(Int64($0000000000000000), t198, 'kava: index out of bounds'#10, 1);
-  t200 := Int64($4055400000000000);
-  t201 := Subtract_f64(t199, t200);
-  t202 := Int64($0000000000000002);
-  t203 := Index(Int64($0000000000000000), t202, 'kava: index out of bounds'#10, 1);
-  t204 := Int64($4032000000000000);
-  t205 := Subtract_f64(t203, t204);
-  g37 := t197;
-  g38 := t201;
-  g39 := t205;
-  t369 := Multiply_f64(t197, t197);
-  t372 := Multiply_f64(t201, t201);
+  t188 := Int64($0000000000000000);
+  t189 := Index(Int64($0000000000000000), t188, 'kava: index out of bounds'#10, 1);
+  t190 := Int64($4028000000000000);
+  t191 := Subtract_f64(t189, t190);
+  t192 := Int64($0000000000000001);
+  t193 := Index(Int64($0000000000000000), t192, 'kava: index out of bounds'#10, 1);
+  t194 := Int64($4055400000000000);
+  t195 := Subtract_f64(t193, t194);
+  t196 := Int64($0000000000000002);
+  t197 := Index(Int64($0000000000000000), t196, 'kava: index out of bounds'#10, 1);
+  t198 := Int64($4032000000000000);
+  t199 := Subtract_f64(t197, t198);
+  g37 := t191;
+  g38 := t195;
+  g39 := t199;
+  t369 := Multiply_f64(t191, t191);
+  t372 := Multiply_f64(t195, t195);
   t373 := Add_f64(t369, t372);
-  t376 := Multiply_f64(t205, t205);
+  t376 := Multiply_f64(t199, t199);
   t377 := Add_f64(t373, t376);
-  t206 := Sqrt_f64(t377);
-  t207 := Int64($403A000000000000);
-  t208 := Subtract_f64(t206, t207);
-  g40 := t208;
+  t200 := Sqrt_f64(t377);
+  t201 := Int64($403A000000000000);
+  t202 := Subtract_f64(t200, t201);
+  g40 := t202;
   t379 := Int64($0000000000000000);
-  if Less_equal_f64(t208, t379) then begin
+  if Less_equal_f64(t202, t379) then begin
     t380 := Int64($0000000000000000);
-    t382 := Subtract_f64(t380, t208);
-    t209 := t382;
+    t382 := Subtract_f64(t380, t202);
+    t203 := t382;
   end else begin
-    t209 := t208;
+    t203 := t202;
   end;
-  t210 := Int64($3DDB7CDFD9D7BDBB);
-  if not (Less_f64(t209, t210)) then begin
+  t204 := Int64($3DDB7CDFD9D7BDBB);
+  if not (Less_f64(t203, t204)) then begin
     Diagnostic_text('kava: expect failed (line 346, column 1): got ');
-    Diagnostic_f64(t209);
+    Diagnostic_f64(t203);
     Diagnostic_text(', expected < ');
-    Diagnostic_f64(t210);
+    Diagnostic_f64(t204);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t211 := Int64($0000000000000003);
-  t212 := Index(Int64($0000000000000000), t211, 'kava: index out of bounds'#10, 1);
-  t213 := Int64($0000000000000000);
-  t214 := Index(Int64($0000000000000000), t213, 'kava: index out of bounds'#10, 1);
-  t215 := Subtract_f64(t212, t214);
-  t216 := Int64($0000000000000004);
-  t217 := Index(Int64($0000000000000000), t216, 'kava: index out of bounds'#10, 1);
-  t218 := Int64($0000000000000001);
-  t219 := Index(Int64($0000000000000000), t218, 'kava: index out of bounds'#10, 1);
-  t220 := Subtract_f64(t217, t219);
-  t221 := Int64($0000000000000005);
-  t222 := Index(Int64($0000000000000000), t221, 'kava: index out of bounds'#10, 1);
-  t223 := Int64($0000000000000002);
-  t224 := Index(Int64($0000000000000000), t223, 'kava: index out of bounds'#10, 1);
-  t225 := Subtract_f64(t222, t224);
-  g41 := t215;
-  g42 := t220;
-  g43 := t225;
-  t386 := Multiply_f64(t215, t215);
-  t389 := Multiply_f64(t220, t220);
+  t205 := Int64($0000000000000003);
+  t206 := Index(Int64($0000000000000000), t205, 'kava: index out of bounds'#10, 1);
+  t207 := Int64($0000000000000000);
+  t208 := Index(Int64($0000000000000000), t207, 'kava: index out of bounds'#10, 1);
+  t209 := Subtract_f64(t206, t208);
+  t210 := Int64($0000000000000004);
+  t211 := Index(Int64($0000000000000000), t210, 'kava: index out of bounds'#10, 1);
+  t212 := Int64($0000000000000001);
+  t213 := Index(Int64($0000000000000000), t212, 'kava: index out of bounds'#10, 1);
+  t214 := Subtract_f64(t211, t213);
+  t215 := Int64($0000000000000005);
+  t216 := Index(Int64($0000000000000000), t215, 'kava: index out of bounds'#10, 1);
+  t217 := Int64($0000000000000002);
+  t218 := Index(Int64($0000000000000000), t217, 'kava: index out of bounds'#10, 1);
+  t219 := Subtract_f64(t216, t218);
+  g41 := t209;
+  g42 := t214;
+  g43 := t219;
+  t386 := Multiply_f64(t209, t209);
+  t389 := Multiply_f64(t214, t214);
   t390 := Add_f64(t386, t389);
-  t393 := Multiply_f64(t225, t225);
+  t393 := Multiply_f64(t219, t219);
   t394 := Add_f64(t390, t393);
-  t226 := Sqrt_f64(t394);
-  t227 := Int64($403A000000000000);
-  t228 := Subtract_f64(t226, t227);
-  g44 := t228;
+  t220 := Sqrt_f64(t394);
+  t221 := Int64($403A000000000000);
+  t222 := Subtract_f64(t220, t221);
+  g44 := t222;
   t396 := Int64($0000000000000000);
-  if Less_equal_f64(t228, t396) then begin
+  if Less_equal_f64(t222, t396) then begin
     t397 := Int64($0000000000000000);
-    t399 := Subtract_f64(t397, t228);
-    t229 := t399;
+    t399 := Subtract_f64(t397, t222);
+    t223 := t399;
   end else begin
-    t229 := t228;
+    t223 := t222;
   end;
-  t230 := Int64($3DDB7CDFD9D7BDBB);
-  if not (Less_f64(t229, t230)) then begin
+  t224 := Int64($3DDB7CDFD9D7BDBB);
+  if not (Less_f64(t223, t224)) then begin
     Diagnostic_text('kava: expect failed (line 347, column 1): got ');
-    Diagnostic_f64(t229);
+    Diagnostic_f64(t223);
     Diagnostic_text(', expected < ');
-    Diagnostic_f64(t230);
+    Diagnostic_f64(t224);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  case t173 of
+  case t167 of
     0: WriteLn('ReachStatus.Reached');
     1: WriteLn('ReachStatus.Clamped');
     2: WriteLn('ReachStatus.OutOfReach');
   end;
-  t232 := Int64($C028000000000000);
-  t233 := Int64($0000000000000000);
-  if not (Less_f64(t232, t233)) then begin
+  t226 := Int64($C028000000000000);
+  t227 := Int64($0000000000000000);
+  if not (Less_f64(t226, t227)) then begin
     Diagnostic_text('kava: expect failed (line 352, column 1): got ');
-    Diagnostic_f64(t232);
+    Diagnostic_f64(t226);
     Diagnostic_text(', expected < ');
-    Diagnostic_f64(t233);
+    Diagnostic_f64(t227);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t234 := Int64($0000000000000000);
-  t235 := Int64($0000000000000000);
-  if not (Equal_f64(t234, t235)) then begin
+  t228 := Int64($0000000000000000);
+  t229 := Int64($0000000000000000);
+  if not (Equal_f64(t228, t229)) then begin
     Diagnostic_text('kava: expect failed (line 353, column 1): got ');
-    Diagnostic_f64(t234);
+    Diagnostic_f64(t228);
     Diagnostic_text(', expected == ');
-    Diagnostic_f64(t235);
+    Diagnostic_f64(t229);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t236 := Int64($3FE3333333333333);
-  t237 := Int64($0000000000000000);
-  t238 := f10(t236, t237);
-  Print_f64_newline(t238);
-  t239 := Int64($3FE3333333333333);
-  t240 := Int64($404A000000000000);
-  t241 := f11(t239, t240);
-  Print_f64_newline(t241);
-  t242 := Int64($0000000000000000);
-  Make_array(1, 8, [t242], 'kava: out of memory'#10, 1);
-  t243 := Int64($3FE199999999999A);
-  t244 := Int64($3FF0CCCCCCCCCCCD);
-  t245 := Int64($3FB47AE147AE147B);
-  t246 := Int64($3FF178D4FDF3B646);
-  t247 := Int64($0000000000000001);
-  t248 := f12(t243, t244, t245, t246, t247);
-  g11 := t248;
-  t250 := Int64($0000000000000000);
-  if not (Equal_integer(t248, t250)) then begin
+  t230 := Int64($3FE3333333333333);
+  t231 := Int64($0000000000000000);
+  t232 := f10(t230, t231);
+  Print_f64_newline(t232);
+  t233 := Int64($3FE3333333333333);
+  t234 := Int64($404A000000000000);
+  t235 := f11(t233, t234);
+  Print_f64_newline(t235);
+  t236 := Int64($0000000000000000);
+  Make_array(1, 8, [t236], 'kava: out of memory'#10, 1);
+  t237 := Int64($3FE199999999999A);
+  t238 := Int64($3FF0CCCCCCCCCCCD);
+  t239 := Int64($3FB47AE147AE147B);
+  t240 := Int64($3FF178D4FDF3B646);
+  t241 := Int64($0000000000000001);
+  t242 := f12(t237, t238, t239, t240, t241);
+  g11 := t242;
+  t244 := Int64($0000000000000000);
+  if not (Equal_integer(t242, t244)) then begin
     Diagnostic_text('kava: expect failed (line 364, column 1): got ');
-    case t248 of
+    case t242 of
       0: Diagnostic_text('LeanStatus.Solved');
       1: Diagnostic_text('LeanStatus.Unreachable');
     end;
     Diagnostic_text(', expected == ');
-    case t250 of
+    case t244 of
       0: Diagnostic_text('LeanStatus.Solved');
       1: Diagnostic_text('LeanStatus.Unreachable');
     end;
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t251 := Int64($0000000000000000);
-  t252 := Index(Int64($0000000000000001), t251, 'kava: index out of bounds'#10, 1);
-  g12 := t252;
-  t253 := Int64($3FD6B6AE7D566CF4);
-  t255 := f2(t252);
-  t256 := Multiply_f64(t253, t255);
-  g13 := t256;
-  t257 := Int64($3FF178D4FDF3B646);
-  t258 := Int64($3FD6B6AE7D566CF4);
-  t259 := g12;
-  t260 := f3(t259);
-  t261 := Multiply_f64(t258, t260);
-  t262 := Add_f64(t257, t261);
-  g14 := t262;
-  t263 := Int64($3FE199999999999A);
-  t264 := g13;
-  t265 := Subtract_f64(t263, t264);
-  t266 := Int64($3FF0CCCCCCCCCCCD);
-  t268 := Subtract_f64(t266, t262);
-  g45 := t265;
-  g46 := t268;
-  t403 := Multiply_f64(t265, t265);
-  t406 := Multiply_f64(t268, t268);
+  t245 := Int64($0000000000000000);
+  t246 := Index(Int64($0000000000000001), t245, 'kava: index out of bounds'#10, 1);
+  g12 := t246;
+  t247 := Int64($3FD6B6AE7D566CF4);
+  t249 := f2(t246);
+  t250 := Multiply_f64(t247, t249);
+  g13 := t250;
+  t251 := Int64($3FF178D4FDF3B646);
+  t252 := Int64($3FD6B6AE7D566CF4);
+  t253 := g12;
+  t254 := f3(t253);
+  t255 := Multiply_f64(t252, t254);
+  t256 := Add_f64(t251, t255);
+  g14 := t256;
+  t257 := Int64($3FE199999999999A);
+  t258 := g13;
+  t259 := Subtract_f64(t257, t258);
+  t260 := Int64($3FF0CCCCCCCCCCCD);
+  t262 := Subtract_f64(t260, t256);
+  g45 := t259;
+  g46 := t262;
+  t403 := Multiply_f64(t259, t259);
+  t406 := Multiply_f64(t262, t262);
   t407 := Add_f64(t403, t406);
   t408 := Int64($3F7A36E2EB1C432D);
   t409 := Add_f64(t407, t408);
-  t269 := Sqrt_f64(t409);
-  g15 := t269;
-  t271 := Int64($3FDE9374BC6A7EFA);
-  t272 := Subtract_f64(t269, t271);
-  g47 := t272;
+  t263 := Sqrt_f64(t409);
+  g15 := t263;
+  t265 := Int64($3FDE9374BC6A7EFA);
+  t266 := Subtract_f64(t263, t265);
+  g47 := t266;
   t411 := Int64($0000000000000000);
-  if Less_equal_f64(t272, t411) then begin
+  if Less_equal_f64(t266, t411) then begin
     t412 := Int64($0000000000000000);
-    t414 := Subtract_f64(t412, t272);
-    t273 := t414;
+    t414 := Subtract_f64(t412, t266);
+    t267 := t414;
   end else begin
-    t273 := t272;
+    t267 := t266;
   end;
-  t274 := Int64($3DDB7CDFD9D7BDBB);
-  if not (Less_f64(t273, t274)) then begin
+  t268 := Int64($3DDB7CDFD9D7BDBB);
+  if not (Less_f64(t267, t268)) then begin
     Diagnostic_text('kava: expect failed (line 371, column 1): got ');
-    Diagnostic_f64(t273);
+    Diagnostic_f64(t267);
     Diagnostic_text(', expected < ');
-    Diagnostic_f64(t274);
+    Diagnostic_f64(t268);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t275 := g11;
-  case t275 of
+  t269 := g11;
+  case t269 of
     0: WriteLn('LeanStatus.Solved');
     1: WriteLn('LeanStatus.Unreachable');
   end;
-  t276 := g12;
-  Print_f64_newline(t276);
+  t270 := g12;
+  Print_f64_newline(t270);
 end.

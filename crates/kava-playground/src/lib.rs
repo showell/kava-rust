@@ -39,7 +39,7 @@ fn compile_lowered(source: &[u8]) -> Result<kava_lower::LowerProgram, String> {
         })
     })
     .map_err(|r| r.text())?;
-    Ok(kava_lower::run(&checked))
+    kava_lower::run(&checked).map_err(|r| r.text())
 }
 
 /// Compiles `source` and runs it on `kava-vm`, returning `(exit_status, combined_output)`.

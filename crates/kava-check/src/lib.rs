@@ -23,8 +23,8 @@ mod tests_poly_methods;
 pub use ir::{
     ArgExpr, ArrayExpr, ArrayGlobalId, ArrayParamId, ArrayRef, BoolExpr, CheckedProgram, EnumDef,
     EnumId, EnumVariant, FuncDef, FuncId, GlobalId, LocalId, MatchArm, MatchBindId, MatchExprArm,
-    ParamSlot, PrintableType, RecordDef, RecordField, RecordId, ScalarExpr, Stmt, ToStringType,
-    ValueType, Var,
+    ModuleConstOrigin, ParamSlot, PrintableType, RecordDef, RecordField, RecordId, ScalarExpr,
+    Stmt, ToStringType, ValueType, Var,
 };
 pub use modules::ModuleLoad;
 pub use refusal::{ExitKind, Refusal};

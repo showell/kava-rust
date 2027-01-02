@@ -70,6 +70,7 @@ fn bakes_const_rescaling_record_builder_to_zero_globals_and_zero_funcs() {
         array_elem_types: vec![],
         funcs: vec![scale_rig],
         exports: vec![],
+        module_consts: vec![],
         stmts: vec![
             CheckedStmt::Bind(
                 rig_global,
@@ -109,7 +110,7 @@ fn bakes_const_rescaling_record_builder_to_zero_globals_and_zero_funcs() {
             },
         ],
     };
-    let lowered = run(&checked);
+    let lowered = run(&checked).unwrap();
     assert!(lowered.funcs.is_empty(), "builder should inline and prune");
     assert!(
         lowered.global_types.is_empty(),
@@ -137,6 +138,7 @@ fn does_not_fold_trapping_or_nan_ops() {
         array_elem_types: vec![],
         funcs: vec![],
         exports: vec![],
+        module_consts: vec![],
         stmts: vec![
             CheckedStmt::Print {
                 ty: PrintableType::Scalar(i64_ty),
@@ -190,7 +192,7 @@ fn does_not_fold_trapping_or_nan_ops() {
             },
         ],
     };
-    let lowered = run(&checked);
+    let lowered = run(&checked).unwrap();
     assert!(lowered
         .stmts
         .iter()
@@ -221,6 +223,7 @@ fn does_not_fold_loop_mutated_var_to_initial_value() {
         array_elem_types: vec![],
         funcs: vec![],
         exports: vec![],
+        module_consts: vec![],
         stmts: vec![
             CheckedStmt::Bind(g0, ScalarExpr::Literal { ty: i64_ty, bits: 0 }),
             CheckedStmt::While {
@@ -249,7 +252,7 @@ fn does_not_fold_loop_mutated_var_to_initial_value() {
             },
         ],
     };
-    let lowered = run(&checked);
+    let lowered = run(&checked).unwrap();
     assert_eq!(lowered.global_types, vec![i64_ty]);
     let Stmt::While { cond_stmts, .. } = &lowered.stmts[2] else {
         panic!("expected While in {:?}", lowered.stmts);
@@ -307,6 +310,7 @@ fn splices_const_if_stmt_truncates_after_return_and_preserves_f64_boundaries() {
         array_elem_types: vec![],
         funcs: vec![f],
         exports: vec![],
+        module_consts: vec![],
         stmts: vec![
             CheckedStmt::Bind(g0, ScalarExpr::Literal { ty: i64_ty, bits: 0 }),
             // Loop forces `f` to stay live (not inlined into main prefix) so we inspect `f.body`.
@@ -366,7 +370,7 @@ fn splices_const_if_stmt_truncates_after_return_and_preserves_f64_boundaries() {
             },
         ],
     };
-    let lowered = run(&checked);
+    let lowered = run(&checked).unwrap();
     // `f` body should have no IfStmt and exactly 2 stmts: Def(v0, ConstBits(-0.0)), Return([v0]).
     assert_eq!(lowered.funcs.len(), 1);
     assert_eq!(lowered.funcs[0].body.len(), 2);

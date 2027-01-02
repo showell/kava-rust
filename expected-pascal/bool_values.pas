@@ -121,146 +121,146 @@ begin
   Set_string_lit(2, '/');
   Set_string_lit(3, 'false');
   Set_string_lit(4, 'true');
+  t50 := Int64($0000000000000001);
+  t51 := Int64($0000000000000000);
+  Make_array(0, 1, [t50, t51], 'kava: out of memory'#10, 1);
   t0 := Int64($0000000000000001);
-  t1 := Int64($0000000000000000);
-  Make_array(0, 1, [t0, t1], 'kava: out of memory'#10, 1);
+  Push(Int64($0000000000000000), 1, t0, 'kava: out of memory'#10, 1);
+  t1 := Int64($0000000000000001);
   t2 := Int64($0000000000000001);
-  Push(Int64($0000000000000000), 1, t2, 'kava: out of memory'#10, 1);
-  t3 := Int64($0000000000000001);
-  t4 := Int64($0000000000000001);
-  t5 := Index(Int64($0000000000000000), t4, 'kava: index out of bounds'#10, 1);
-  t6 := Int64($0000000000000000);
-  if Not_equal_integer(t5, t6) then begin
-    t7 := Int64($0000000000000000);
-    t9 := t7;
+  t3 := Index(Int64($0000000000000000), t2, 'kava: index out of bounds'#10, 1);
+  t4 := Int64($0000000000000000);
+  if Not_equal_integer(t3, t4) then begin
+    t5 := Int64($0000000000000000);
+    t7 := t5;
   end else begin
-    t8 := Int64($0000000000000001);
-    t9 := t8;
+    t6 := Int64($0000000000000001);
+    t7 := t6;
   end;
-  Assign_index(Int64($0000000000000000), t3, t9, 'kava: index out of bounds'#10, 1);
-  t10 := Int64($0000000000000001);
-  g0 := t10;
-  t11 := Int64($0000000000000000);
-  g1 := t11;
+  Assign_index(Int64($0000000000000000), t1, t7, 'kava: index out of bounds'#10, 1);
+  t8 := Int64($0000000000000001);
+  g0 := t8;
+  t9 := Int64($0000000000000000);
+  g1 := t9;
   while True do begin
-    t12 := g0;
-    t13 := Int64($0000000000000000);
-    if not (Not_equal_integer(t12, t13)) then Break;
-    t14 := g1;
-    t15 := Int64($0000000000000001);
-    t16 := Add_i64(t14, t15, 'kava: i64 overflow'#10, 1);
-    g1 := t16;
-    t18 := Int64($0000000000000003);
-    if Equal_integer(t16, t18) then begin
-      t19 := Int64($0000000000000000);
-      g0 := t19;
+    t10 := g0;
+    t11 := Int64($0000000000000000);
+    if not (Not_equal_integer(t10, t11)) then Break;
+    t12 := g1;
+    t13 := Int64($0000000000000001);
+    t14 := Add_i64(t12, t13, 'kava: i64 overflow'#10, 1);
+    g1 := t14;
+    t16 := Int64($0000000000000003);
+    if Equal_integer(t14, t16) then begin
+      t17 := Int64($0000000000000000);
+      g0 := t17;
     end else begin
     end;
   end;
-  t20 := Int64($0000000000000000);
-  t21 := Index(Int64($0000000000000000), t20, 'kava: index out of bounds'#10, 1);
-  t22 := Int64($0000000000000001);
-  if not (Equal_integer(t21, t22)) then begin
+  t18 := Int64($0000000000000000);
+  t19 := Index(Int64($0000000000000000), t18, 'kava: index out of bounds'#10, 1);
+  t20 := Int64($0000000000000001);
+  if not (Equal_integer(t19, t20)) then begin
     Diagnostic_text('kava: expect failed (line 37, column 1): got ');
-    case t21 of
+    case t19 of
       0: Diagnostic_text('false');
       1: Diagnostic_text('true');
     end;
     Diagnostic_text(', expected == ');
+    case t20 of
+      0: Diagnostic_text('false');
+      1: Diagnostic_text('true');
+    end;
+    Diagnostic_text(#10);
+    Diagnostic_end(1);
+  end;
+  t21 := Int64($0000000000000001);
+  t22 := Index(Int64($0000000000000000), t21, 'kava: index out of bounds'#10, 1);
+  t23 := Int64($0000000000000001);
+  if not (Equal_integer(t22, t23)) then begin
+    Diagnostic_text('kava: expect failed (line 38, column 1): got ');
     case t22 of
       0: Diagnostic_text('false');
       1: Diagnostic_text('true');
     end;
-    Diagnostic_text(#10);
-    Diagnostic_end(1);
-  end;
-  t23 := Int64($0000000000000001);
-  t24 := Index(Int64($0000000000000000), t23, 'kava: index out of bounds'#10, 1);
-  t25 := Int64($0000000000000001);
-  if not (Equal_integer(t24, t25)) then begin
-    Diagnostic_text('kava: expect failed (line 38, column 1): got ');
-    case t24 of
+    Diagnostic_text(', expected == ');
+    case t23 of
       0: Diagnostic_text('false');
       1: Diagnostic_text('true');
     end;
-    Diagnostic_text(', expected == ');
+    Diagnostic_text(#10);
+    Diagnostic_end(1);
+  end;
+  t24 := Int64($0000000000000002);
+  t25 := Index(Int64($0000000000000000), t24, 'kava: index out of bounds'#10, 1);
+  t26 := Int64($0000000000000001);
+  if not (Equal_integer(t25, t26)) then begin
+    Diagnostic_text('kava: expect failed (line 39, column 1): got ');
     case t25 of
       0: Diagnostic_text('false');
       1: Diagnostic_text('true');
     end;
-    Diagnostic_text(#10);
-    Diagnostic_end(1);
-  end;
-  t26 := Int64($0000000000000002);
-  t27 := Index(Int64($0000000000000000), t26, 'kava: index out of bounds'#10, 1);
-  t28 := Int64($0000000000000001);
-  if not (Equal_integer(t27, t28)) then begin
-    Diagnostic_text('kava: expect failed (line 39, column 1): got ');
-    case t27 of
-      0: Diagnostic_text('false');
-      1: Diagnostic_text('true');
-    end;
     Diagnostic_text(', expected == ');
-    case t28 of
+    case t26 of
       0: Diagnostic_text('false');
       1: Diagnostic_text('true');
     end;
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t29 := Int64($0000000000000002);
+  t27 := Int64($0000000000000002);
+  t28 := f0(t27);
+  t29 := Int64($0000000000000003);
   t30 := f0(t29);
-  t31 := Int64($0000000000000003);
-  t32 := f0(t31);
-  t33 := Int64($0000000000000000);
-  if Not_equal_integer(t32, t33) then begin
-    t34 := Int64($0000000000000000);
-    t36 := t34;
+  t31 := Int64($0000000000000000);
+  if Not_equal_integer(t30, t31) then begin
+    t32 := Int64($0000000000000000);
+    t34 := t32;
   end else begin
-    t35 := Int64($0000000000000001);
-    t36 := t35;
+    t33 := Int64($0000000000000001);
+    t34 := t33;
   end;
-  t37 := f1(t30, t36);
-  t38 := Int64($0000000000000001);
-  if not (Equal_integer(t37, t38)) then begin
+  t35 := f1(t28, t34);
+  t36 := Int64($0000000000000001);
+  if not (Equal_integer(t35, t36)) then begin
     Diagnostic_text('kava: expect failed (line 42, column 1): got ');
-    case t37 of
+    case t35 of
       0: Diagnostic_text('false');
       1: Diagnostic_text('true');
     end;
     Diagnostic_text(', expected == ');
-    case t38 of
+    case t36 of
       0: Diagnostic_text('false');
       1: Diagnostic_text('true');
     end;
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t39 := Int64($0000000000000001);
-  t40 := (Int64($0000000000000003) + t39);
-  t41 := Int64($0000000000000002);
-  t42 := Concat_string(t40, t41, 'kava: out of memory'#10, 1);
-  t43 := Int64($0000000000000000);
-  t44 := (Int64($0000000000000003) + t43);
-  t45 := Concat_string(t42, t44, 'kava: out of memory'#10, 1);
-  g2 := t45;
-  Print_string_newline(t45);
+  t37 := Int64($0000000000000001);
+  t38 := (Int64($0000000000000003) + t37);
+  t39 := Int64($0000000000000002);
+  t40 := Concat_string(t38, t39, 'kava: out of memory'#10, 1);
+  t41 := Int64($0000000000000000);
+  t42 := (Int64($0000000000000003) + t41);
+  t43 := Concat_string(t40, t42, 'kava: out of memory'#10, 1);
+  g2 := t43;
+  Print_string_newline(t43);
+  t45 := Int64($0000000000000000);
+  t46 := Index(Int64($0000000000000000), t45, 'kava: index out of bounds'#10, 1);
+  case t46 of
+    0: WriteLn('false');
+    1: WriteLn('true');
+  end;
   t47 := Int64($0000000000000000);
-  t48 := Index(Int64($0000000000000000), t47, 'kava: index out of bounds'#10, 1);
+  case t47 of
+    0: WriteLn('false');
+    1: WriteLn('true');
+  end;
+  t48 := Int64($0000000000000001);
   case t48 of
     0: WriteLn('false');
     1: WriteLn('true');
   end;
-  t49 := Int64($0000000000000000);
-  case t49 of
-    0: WriteLn('false');
-    1: WriteLn('true');
-  end;
-  t50 := Int64($0000000000000001);
-  case t50 of
-    0: WriteLn('false');
-    1: WriteLn('true');
-  end;
-  t51 := g1;
-  Print_signed_newline(t51);
+  t49 := g1;
+  Print_signed_newline(t49);
 end.

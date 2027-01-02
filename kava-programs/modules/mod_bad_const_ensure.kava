@@ -1,0 +1,6 @@
+function checked_scale(s: f64): f64 {
+  ensure s > 0.0 else "scale must be positive";
+  return s * 2.0;
+}
+
+const BAD: f64 = checked_scale(-1.0);

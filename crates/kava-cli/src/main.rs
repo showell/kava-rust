@@ -142,25 +142,25 @@ fn main() {
         }
         [cmd, path, out_path] if cmd == "vm" => {
             let checked = compile_checked(path, extra_module_dir);
-            let lowered = kava_lower::run(&checked);
+            let lowered = kava_lower::run(&checked).unwrap_or_else(|r| refuse(&r.text()));
             let bytes = kava_vm::emit(&lowered);
             write_output(out_path, &bytes, false);
         }
         [cmd, path, out_path] if cmd == "wasm" => {
             let checked = compile_checked(path, extra_module_dir);
-            let lowered = kava_lower::run(&checked);
+            let lowered = kava_lower::run(&checked).unwrap_or_else(|r| refuse(&r.text()));
             let bytes = kava_wasm::emit(&lowered);
             write_output(out_path, &bytes, false);
         }
         [cmd, path, out_path] if cmd == "x86" => {
             let checked = compile_checked(path, extra_module_dir);
-            let lowered = kava_lower::run(&checked);
+            let lowered = kava_lower::run(&checked).unwrap_or_else(|r| refuse(&r.text()));
             let bytes = kava_x86::emit(&lowered);
             write_output(out_path, &bytes, true);
         }
         [cmd, path, out_path] if cmd == "pascal" => {
             let checked = compile_checked(path, extra_module_dir);
-            let lowered = kava_lower::run(&checked);
+            let lowered = kava_lower::run(&checked).unwrap_or_else(|r| refuse(&r.text()));
             let text = kava_pascal::emit(&lowered);
             write_output(out_path, text.as_bytes(), false);
         }

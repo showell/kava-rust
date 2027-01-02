@@ -130,37 +130,37 @@ var
 begin
   Size_array_table(1, 67108864);
   Size_f64_limbs(200);
-  t0 := Int64($0000000000000000);
-  t1 := Int64($0000000000000001);
-  t2 := Int64($0000000000000004);
-  t3 := Int64($0000000000000009);
-  t4 := Int64($0000000000000010);
-  Make_array(0, 8, [t0, t1, t2, t3, t4], 'kava: out of memory'#10, 1);
-  t5 := Int64($0000000000000001);
-  g0 := t5;
-  t6 := Length(Int64($0000000000000000));
-  g2 := t6;
+  t17 := Int64($0000000000000000);
+  t18 := Int64($0000000000000001);
+  t19 := Int64($0000000000000004);
+  t20 := Int64($0000000000000009);
+  t21 := Int64($0000000000000010);
+  Make_array(0, 8, [t17, t18, t19, t20, t21], 'kava: out of memory'#10, 1);
+  t0 := Int64($0000000000000001);
+  g0 := t0;
+  t1 := Length(Int64($0000000000000000));
+  g2 := t1;
   while True do begin
-    t7 := g0;
-    t8 := g2;
-    if not (Less_signed(t7, t8)) then Break;
-    t9 := Int64($0000000000000000);
-    t10 := g0;
-    t11 := Int64($0000000000000001);
-    t12 := Subtract_i64(t10, t11, 'kava: i64 overflow'#10, 1);
-    t13 := f0(t9, t12);
-    g1 := t13;
-    Print_signed_newline(t13);
-    t16 := Int64($0000000000000004);
-    if Greater_signed(t13, t16) then begin
-      t17 := Int64($0000000000000000);
-      t18 := g0;
-      f1(t17, t18);
+    t2 := g0;
+    t3 := g2;
+    if not (Less_signed(t2, t3)) then Break;
+    t4 := Int64($0000000000000000);
+    t5 := g0;
+    t6 := Int64($0000000000000001);
+    t7 := Subtract_i64(t5, t6, 'kava: i64 overflow'#10, 1);
+    t8 := f0(t4, t7);
+    g1 := t8;
+    Print_signed_newline(t8);
+    t11 := Int64($0000000000000004);
+    if Greater_signed(t8, t11) then begin
+      t12 := Int64($0000000000000000);
+      t13 := g0;
+      f1(t12, t13);
     end else begin
     end;
-    t19 := g0;
-    t20 := Int64($0000000000000001);
-    t21 := Add_i64(t19, t20, 'kava: i64 overflow'#10, 1);
-    g0 := t21;
+    t14 := g0;
+    t15 := Int64($0000000000000001);
+    t16 := Add_i64(t14, t15, 'kava: i64 overflow'#10, 1);
+    g0 := t16;
   end;
 end.

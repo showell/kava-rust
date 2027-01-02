@@ -3,6 +3,8 @@
 mod array_analysis;
 mod arrays;
 mod cond;
+mod const_eval;
+mod const_eval_ops;
 mod facts;
 mod fold;
 mod fold_select;
@@ -19,6 +21,8 @@ mod verify;
 #[cfg(test)]
 mod arrays_tests;
 #[cfg(test)]
+mod const_eval_tests;
+#[cfg(test)]
 mod fold_tests;
 #[cfg(test)]
 mod inline_tests;
@@ -27,6 +31,7 @@ mod tests;
 #[cfg(test)]
 mod verify_tests;
 
+pub use const_eval_ops::Refusal;
 pub use facts::{LoopArrayUse, LoopBoundGuard, LoopConstGuard, LoopFacts, LoopGuard};
 pub use ir::{
     visit_stmts, BoundsCheck, Cond, LowerArg, LowerFunc, LowerProgram, Op, OverflowCheck, Stmt,
@@ -128,6 +133,13 @@ pub(crate) struct EqHelpers {
 }
 
 impl VarFrame<'_> {
+    pub(crate) fn global_count(&self) -> usize {
+        match self {
+            VarFrame::Global(v) => v.len(),
+            VarFrame::Local(_) => 0,
+        }
+    }
+
     pub(crate) fn mint(&mut self, ty: ScalarType) -> Var {
         match self {
             VarFrame::Global(v) => {
@@ -609,7 +621,7 @@ fn lower_stmts(stmts_in: &[CheckedStmt], ctx: &mut LowerCtx<'_, '_>, out: &mut V
     }
 }
 
-pub fn run(program: &CheckedProgram) -> LowerProgram {
+pub fn run(program: &CheckedProgram) -> Result<LowerProgram, Refusal> {
     let mut enum_tables: Vec<Vec<String>> = program
         .enums
         .iter()
@@ -774,13 +786,17 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
     };
     let mut main_values: PrimaryMap<ValueId, ScalarType> = PrimaryMap::new();
     let mut stmts = Vec::new();
+    let mut is_func_local_array = vec![false; array_count];
     for &(gid, sty) in &all_func_local_inits {
+        is_func_local_array[gid.index()] = true;
         stmts.push(Stmt::InitArray {
             id: gid,
             elem_ty: sty,
             elements: Vec::new(),
         });
     }
+    let prefix_inits_end = stmts.len();
+    let mut top_spans: Vec<const_eval::TopStmtSpan> = Vec::with_capacity(program.stmts.len());
     {
         let mut ctx = LowerCtx {
             tables: &main_tables,
@@ -794,7 +810,58 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
             local_array_clears: &[],
             match_binds: BTreeMap::new(),
         };
-        lower_stmts(&program.stmts, &mut ctx, &mut stmts);
+        for (idx, stmt) in program.stmts.iter().enumerate() {
+            let start = stmts.len();
+            let temp_start = ctx.frame.global_count();
+            let kind = match stmt {
+                CheckedStmt::Bind(Var::Global(g), _) => {
+                    const_eval::TopStmtKind::Bind(global_slots[g.index()].clone())
+                }
+                CheckedStmt::InitArray { id, elem_ty, .. } => {
+                    let slots = &array_global_slots[id.index()];
+                    let leaf_tys = leaf_scalar_types(*elem_ty, &layouts, &enum_layouts);
+                    let cols = slots.iter().copied().zip(leaf_tys).collect();
+                    const_eval::TopStmtKind::InitArray(cols)
+                }
+                CheckedStmt::Bind(Var::Local(_), _)
+                | CheckedStmt::Assign(_, _)
+                | CheckedStmt::ArraySet { .. }
+                | CheckedStmt::ArrayPush { .. }
+                | CheckedStmt::ArrayPop { .. }
+                | CheckedStmt::ArrayClear { .. }
+                | CheckedStmt::While { .. }
+                | CheckedStmt::ForRange { .. }
+                | CheckedStmt::If { .. }
+                | CheckedStmt::Match { .. }
+                | CheckedStmt::Expect { .. }
+                | CheckedStmt::Ensure { .. }
+                | CheckedStmt::Fail { .. }
+                | CheckedStmt::Return(_)
+                | CheckedStmt::Break
+                | CheckedStmt::Continue
+                | CheckedStmt::CallVoid { .. }
+                | CheckedStmt::Print { .. }
+                | CheckedStmt::Line { .. }
+                | CheckedStmt::WriteBin { .. }
+                | CheckedStmt::WriteFlush => const_eval::TopStmtKind::Other,
+            };
+            lower_stmts(std::slice::from_ref(stmt), &mut ctx, &mut stmts);
+            let end = stmts.len();
+            let temp_end = ctx.frame.global_count();
+            let temp_globals = (temp_start..temp_end).map(GlobalId::from_index).collect();
+            let module_idx = if idx < program.module_consts.len() {
+                Some(idx)
+            } else {
+                None
+            };
+            top_spans.push(const_eval::TopStmtSpan {
+                start,
+                end,
+                kind,
+                temp_globals,
+                module_idx,
+            });
+        }
     }
     funcs.extend(eq_helpers.funcs);
     func_array_param_slots.resize_with(funcs.len(), Vec::new);
@@ -809,6 +876,13 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
         main_value_types: main_values.iter().map(|(_, &ty)| ty).collect(),
         stmts,
     };
+    const_eval::eval_const_prefix(
+        &mut lowered,
+        prefix_inits_end,
+        &top_spans,
+        &program.module_consts,
+        &is_func_local_array,
+    )?;
     fold::fold_const_globals(&mut lowered);
     inline::inline_small_funcs(&mut lowered);
     fold::fold_constants_fixpoint(&mut lowered);
@@ -820,5 +894,5 @@ pub fn run(program: &CheckedProgram) -> LowerProgram {
     verify::verify(&lowered).unwrap_or_else(|e| panic!("kava-lower IR verification failed: {e}"));
     verify::verify_soa_lockstep(&lowered, &array_global_slots, &func_array_param_slots)
         .unwrap_or_else(|e| panic!("kava-lower SoA lockstep verification failed: {e}"));
-    lowered
+    Ok(lowered)
 }

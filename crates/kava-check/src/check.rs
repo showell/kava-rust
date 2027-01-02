@@ -14,8 +14,8 @@ use crate::generics::{
 };
 use crate::ir::{
     ArrayGlobalId, ArrayParamId, ArrayRef, CheckedProgram, EnumDef, EnumId, EnumVariant, FuncDef,
-    FuncId, GlobalId, LocalId, ParamSlot, RecordDef, RecordField, RecordId, SpaceId, Stmt,
-    ValueType, Var,
+    FuncId, GlobalId, LocalId, ModuleConstOrigin, ParamSlot, RecordDef, RecordField, RecordId,
+    SpaceId, Stmt, ValueType, Var,
 };
 use crate::methods::{check_methods_block, GenericMethodEntry, MethodEntry, MethodsBlockScope};
 use crate::refusal::{ReadonlyOrigin, Refusal};
@@ -72,6 +72,7 @@ pub(crate) struct SharedTables {
         PrimaryMap<FuncId, Option<(String, Option<String>, kava_lex::Position)>>,
     pub(crate) exports: Vec<(String, FuncId)>,
     pub(crate) stmts: Vec<Stmt>,
+    pub(crate) module_consts: Vec<ModuleConstOrigin>,
 }
 
 impl SharedTables {
@@ -102,6 +103,7 @@ impl SharedTables {
             func_local_array_sites: PrimaryMap::new(),
             exports: Vec::new(),
             stmts: Vec::new(),
+            module_consts: Vec::new(),
         }
     }
 
@@ -138,6 +140,7 @@ impl SharedTables {
             funcs,
             exports: self.exports,
             stmts: self.stmts,
+            module_consts: self.module_consts,
         }
     }
 }
@@ -711,6 +714,41 @@ pub(crate) fn check_unit(
                     tracker: &mut global_tracker,
                 };
                 let mut one = ctx.check_stmts(std::slice::from_ref(stmt))?;
+                if base.current_module.is_some() || is_lib {
+                    let (cname, line, column) = match stmt {
+                        parse::Stmt::Const { name, name_at, .. }
+                        | parse::Stmt::ConstArray { name, name_at, .. } => {
+                            (name.clone(), name_at.line, name_at.column)
+                        }
+                        parse::Stmt::Let { name, name_at, .. }
+                        | parse::Stmt::Assign { name, name_at, .. } => {
+                            (name.clone(), name_at.line, name_at.column)
+                        }
+                        parse::Stmt::StoreIndex {
+                            array, array_at, ..
+                        } => (array.clone(), array_at.line, array_at.column),
+                        parse::Stmt::While { .. }
+                        | parse::Stmt::ForRange { .. }
+                        | parse::Stmt::If { .. }
+                        | parse::Stmt::Match { .. }
+                        | parse::Stmt::Print { .. }
+                        | parse::Stmt::Expect { .. }
+                        | parse::Stmt::Ensure { .. }
+                        | parse::Stmt::Return { .. }
+                        | parse::Stmt::Break { .. }
+                        | parse::Stmt::Continue { .. }
+                        | parse::Stmt::CallStmt { .. }
+                        | parse::Stmt::MethodCallStmt { .. } => ("<stmt>".to_owned(), 1, 1),
+                    };
+                    for _ in 0..one.len() {
+                        tables.module_consts.push(ModuleConstOrigin {
+                            module: base.current_module.map(str::to_owned),
+                            name: cname.clone(),
+                            line,
+                            column,
+                        });
+                    }
+                }
                 tables.stmts.append(&mut one);
             }
             parse::TopItem::Func(f) => {

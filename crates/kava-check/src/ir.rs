@@ -518,6 +518,14 @@ pub enum Stmt {
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
+pub struct ModuleConstOrigin {
+    pub module: Option<String>,
+    pub name: String,
+    pub line: usize,
+    pub column: usize,
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
 pub struct CheckedProgram {
     pub enums: Vec<EnumDef>,
     pub records: Vec<RecordDef>,
@@ -526,4 +534,5 @@ pub struct CheckedProgram {
     pub funcs: Vec<FuncDef>,
     pub exports: Vec<(String, FuncId)>,
     pub stmts: Vec<Stmt>,
+    pub module_consts: Vec<ModuleConstOrigin>,
 }

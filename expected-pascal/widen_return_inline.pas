@@ -147,20 +147,20 @@ var
 begin
   Size_array_table(1, 67108864);
   Size_f64_limbs(200);
-  t0 := Int64($0000000000000005);
-  Make_array(0, 4, [t0], 'kava: out of memory'#10, 1);
-  t1 := Int64($0000000000000000);
-  t2 := Index(Int64($0000000000000000), t1, 'kava: index out of bounds'#10, 1);
-  g4 := t2;
+  t17 := Int64($0000000000000005);
+  Make_array(0, 4, [t17], 'kava: out of memory'#10, 1);
+  t0 := Int64($0000000000000000);
+  t1 := Index(Int64($0000000000000000), t0, 'kava: index out of bounds'#10, 1);
+  g4 := t1;
   t19 := Int64($0000000000000001);
-  t20 := Add_narrow(t2, t19, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
+  t20 := Add_narrow(t1, t19, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
   g5 := t20;
   Print_signed_newline(t20);
-  t4 := Int64($0000000000000000);
-  t5 := Index(Int64($0000000000000000), t4, 'kava: index out of bounds'#10, 1);
-  g6 := t5;
+  t3 := Int64($0000000000000000);
+  t4 := Index(Int64($0000000000000000), t3, 'kava: index out of bounds'#10, 1);
+  g6 := t4;
   t22 := Int64($0000000000000002);
-  t23 := Add_narrow(t5, t22, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
+  t23 := Add_narrow(t4, t22, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
   g7 := t23;
   g8 := t23;
   g9 := t23;
@@ -168,11 +168,11 @@ begin
   g1 := t23;
   Print_signed_newline(t23);
   Print_signed_newline(t23);
-  t10 := Int64($0000000000000000);
-  t11 := Index(Int64($0000000000000000), t10, 'kava: index out of bounds'#10, 1);
-  g10 := t11;
+  t9 := Int64($0000000000000000);
+  t10 := Index(Int64($0000000000000000), t9, 'kava: index out of bounds'#10, 1);
+  g10 := t10;
   t27 := Int64($0000000000000001);
-  t28 := Add_narrow(t11, t27, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
+  t28 := Add_narrow(t10, t27, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
   g11 := t28;
   t30 := Int64($0000000000000002);
   t31 := Add_narrow(t28, t30, Int64($FFFFFFFF80000000), Int64($000000007FFFFFFF), 'kava: i32 overflow'#10, 1);
@@ -183,7 +183,7 @@ begin
   g3 := t31;
   Print_signed_newline(t28);
   Print_signed_newline(t31);
-  t16 := Int64($0000000000000000);
-  t17 := f0(t16);
-  Print_signed_newline(t17);
+  t15 := Int64($0000000000000000);
+  t16 := f0(t15);
+  Print_signed_newline(t16);
 end.

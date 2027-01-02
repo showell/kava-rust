@@ -1,0 +1,7 @@
+const _HUNDRED: i64 = 100;
+
+function bad_div(n: i64): i64 {
+  return _HUNDRED / n;
+}
+
+const BOOM: i64 = bad_div(0);

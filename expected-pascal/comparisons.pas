@@ -448,1228 +448,1228 @@ var
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
-  t0 := Int64($0000000000000000);
-  g0 := t0;
-  t1 := Int64($0000000000000003);
-  t2 := Int64($0000000000000007);
-  if not (Less_signed(t1, t2)) then begin
+  t290 := Int64($0000000000000000);
+  g0 := t290;
+  t0 := Int64($0000000000000003);
+  t1 := Int64($0000000000000007);
+  if not (Less_signed(t0, t1)) then begin
     Diagnostic_text('kava: expect failed (line 14, column 1): got ');
+    Diagnostic_signed(t0);
+    Diagnostic_text(', expected < ');
     Diagnostic_signed(t1);
-    Diagnostic_text(', expected < ');
-    Diagnostic_signed(t2);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t3 := Int64($0000000000000003);
-  t4 := Int64($0000000000000007);
-  if not (Less_equal_signed(t3, t4)) then begin
+  t2 := Int64($0000000000000003);
+  t3 := Int64($0000000000000007);
+  if not (Less_equal_signed(t2, t3)) then begin
     Diagnostic_text('kava: expect failed (line 15, column 1): got ');
+    Diagnostic_signed(t2);
+    Diagnostic_text(', expected <= ');
     Diagnostic_signed(t3);
-    Diagnostic_text(', expected <= ');
-    Diagnostic_signed(t4);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t5 := Int64($0000000000000007);
-  t6 := Int64($0000000000000003);
-  if not (Greater_signed(t5, t6)) then begin
+  t4 := Int64($0000000000000007);
+  t5 := Int64($0000000000000003);
+  if not (Greater_signed(t4, t5)) then begin
     Diagnostic_text('kava: expect failed (line 16, column 1): got ');
+    Diagnostic_signed(t4);
+    Diagnostic_text(', expected > ');
     Diagnostic_signed(t5);
-    Diagnostic_text(', expected > ');
-    Diagnostic_signed(t6);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t7 := Int64($0000000000000007);
-  t8 := Int64($0000000000000003);
-  if not (Greater_equal_signed(t7, t8)) then begin
+  t6 := Int64($0000000000000007);
+  t7 := Int64($0000000000000003);
+  if not (Greater_equal_signed(t6, t7)) then begin
     Diagnostic_text('kava: expect failed (line 17, column 1): got ');
+    Diagnostic_signed(t6);
+    Diagnostic_text(', expected >= ');
     Diagnostic_signed(t7);
-    Diagnostic_text(', expected >= ');
-    Diagnostic_signed(t8);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t9 := Int64($0000000000000003);
-  t10 := Int64($0000000000000007);
-  if not (Not_equal_integer(t9, t10)) then begin
+  t8 := Int64($0000000000000003);
+  t9 := Int64($0000000000000007);
+  if not (Not_equal_integer(t8, t9)) then begin
     Diagnostic_text('kava: expect failed (line 18, column 1): got ');
+    Diagnostic_signed(t8);
+    Diagnostic_text(', expected != ');
     Diagnostic_signed(t9);
-    Diagnostic_text(', expected != ');
-    Diagnostic_signed(t10);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t10 := Int64($0000000000000003);
   t11 := Int64($0000000000000003);
-  t12 := Int64($0000000000000003);
-  if not (Equal_integer(t11, t12)) then begin
+  if not (Equal_integer(t10, t11)) then begin
     Diagnostic_text('kava: expect failed (line 19, column 1): got ');
+    Diagnostic_signed(t10);
+    Diagnostic_text(', expected == ');
     Diagnostic_signed(t11);
-    Diagnostic_text(', expected == ');
-    Diagnostic_signed(t12);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t12 := Int64($0000000000000003);
   t13 := Int64($0000000000000003);
-  t14 := Int64($0000000000000003);
-  if not (Less_equal_signed(t13, t14)) then begin
+  if not (Less_equal_signed(t12, t13)) then begin
     Diagnostic_text('kava: expect failed (line 20, column 1): got ');
+    Diagnostic_signed(t12);
+    Diagnostic_text(', expected <= ');
     Diagnostic_signed(t13);
-    Diagnostic_text(', expected <= ');
-    Diagnostic_signed(t14);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t14 := Int64($0000000000000003);
   t15 := Int64($0000000000000003);
-  t16 := Int64($0000000000000003);
-  if not (Greater_equal_signed(t15, t16)) then begin
+  if not (Greater_equal_signed(t14, t15)) then begin
     Diagnostic_text('kava: expect failed (line 21, column 1): got ');
+    Diagnostic_signed(t14);
+    Diagnostic_text(', expected >= ');
     Diagnostic_signed(t15);
-    Diagnostic_text(', expected >= ');
-    Diagnostic_signed(t16);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t17 := Int64($8000000000000000);
-  t18 := Int64($7FFFFFFFFFFFFFFF);
-  if not (Less_signed(t17, t18)) then begin
+  t16 := Int64($8000000000000000);
+  t17 := Int64($7FFFFFFFFFFFFFFF);
+  if not (Less_signed(t16, t17)) then begin
     Diagnostic_text('kava: expect failed (line 22, column 1): got ');
+    Diagnostic_signed(t16);
+    Diagnostic_text(', expected < ');
     Diagnostic_signed(t17);
-    Diagnostic_text(', expected < ');
-    Diagnostic_signed(t18);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t19 := Int64($7FFFFFFFFFFFFFFF);
-  t20 := Int64($8000000000000000);
-  if not (Greater_signed(t19, t20)) then begin
+  t18 := Int64($7FFFFFFFFFFFFFFF);
+  t19 := Int64($8000000000000000);
+  if not (Greater_signed(t18, t19)) then begin
     Diagnostic_text('kava: expect failed (line 23, column 1): got ');
+    Diagnostic_signed(t18);
+    Diagnostic_text(', expected > ');
     Diagnostic_signed(t19);
-    Diagnostic_text(', expected > ');
-    Diagnostic_signed(t20);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t20 := Int64($8000000000000000);
   t21 := Int64($8000000000000000);
-  t22 := Int64($8000000000000000);
-  if not (Less_equal_signed(t21, t22)) then begin
+  if not (Less_equal_signed(t20, t21)) then begin
     Diagnostic_text('kava: expect failed (line 24, column 1): got ');
+    Diagnostic_signed(t20);
+    Diagnostic_text(', expected <= ');
     Diagnostic_signed(t21);
-    Diagnostic_text(', expected <= ');
-    Diagnostic_signed(t22);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t22 := Int64($7FFFFFFFFFFFFFFF);
   t23 := Int64($7FFFFFFFFFFFFFFF);
-  t24 := Int64($7FFFFFFFFFFFFFFF);
-  if not (Greater_equal_signed(t23, t24)) then begin
+  if not (Greater_equal_signed(t22, t23)) then begin
     Diagnostic_text('kava: expect failed (line 25, column 1): got ');
+    Diagnostic_signed(t22);
+    Diagnostic_text(', expected >= ');
     Diagnostic_signed(t23);
-    Diagnostic_text(', expected >= ');
-    Diagnostic_signed(t24);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t24 := Int64($7FFFFFFFFFFFFFFF);
   t25 := Int64($7FFFFFFFFFFFFFFF);
-  t26 := Int64($7FFFFFFFFFFFFFFF);
-  if not (Less_equal_signed(t25, t26)) then begin
+  if not (Less_equal_signed(t24, t25)) then begin
     Diagnostic_text('kava: expect failed (line 26, column 1): got ');
+    Diagnostic_signed(t24);
+    Diagnostic_text(', expected <= ');
     Diagnostic_signed(t25);
-    Diagnostic_text(', expected <= ');
-    Diagnostic_signed(t26);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t27 := Int64($8000000000000000);
-  t28 := Int64($7FFFFFFFFFFFFFFF);
-  if not (Not_equal_integer(t27, t28)) then begin
+  t26 := Int64($8000000000000000);
+  t27 := Int64($7FFFFFFFFFFFFFFF);
+  if not (Not_equal_integer(t26, t27)) then begin
     Diagnostic_text('kava: expect failed (line 27, column 1): got ');
+    Diagnostic_signed(t26);
+    Diagnostic_text(', expected != ');
     Diagnostic_signed(t27);
-    Diagnostic_text(', expected != ');
-    Diagnostic_signed(t28);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t29 := Int64($8000000000000000);
-  t30 := Int64($7FFFFFFFFFFFFFFF);
-  if not (Less_equal_signed(t29, t30)) then begin
+  t28 := Int64($8000000000000000);
+  t29 := Int64($7FFFFFFFFFFFFFFF);
+  if not (Less_equal_signed(t28, t29)) then begin
     Diagnostic_text('kava: expect failed (line 28, column 1): got ');
+    Diagnostic_signed(t28);
+    Diagnostic_text(', expected <= ');
     Diagnostic_signed(t29);
-    Diagnostic_text(', expected <= ');
-    Diagnostic_signed(t30);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t31 := Int64($7FFFFFFFFFFFFFFF);
-  t32 := Int64($8000000000000000);
-  if not (Greater_equal_signed(t31, t32)) then begin
+  t30 := Int64($7FFFFFFFFFFFFFFF);
+  t31 := Int64($8000000000000000);
+  if not (Greater_equal_signed(t30, t31)) then begin
     Diagnostic_text('kava: expect failed (line 29, column 1): got ');
+    Diagnostic_signed(t30);
+    Diagnostic_text(', expected >= ');
     Diagnostic_signed(t31);
-    Diagnostic_text(', expected >= ');
-    Diagnostic_signed(t32);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t32 := Int64($7FFFFFFFFFFFFFFF);
   t33 := Int64($7FFFFFFFFFFFFFFF);
-  t34 := Int64($7FFFFFFFFFFFFFFF);
-  if not (Equal_integer(t33, t34)) then begin
+  if not (Equal_integer(t32, t33)) then begin
     Diagnostic_text('kava: expect failed (line 30, column 1): got ');
+    Diagnostic_signed(t32);
+    Diagnostic_text(', expected == ');
     Diagnostic_signed(t33);
-    Diagnostic_text(', expected == ');
-    Diagnostic_signed(t34);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t35 := Int64($0000000000000001);
-  g0 := t35;
-  t36 := Int64($0000000000000003);
-  t37 := Int64($0000000000000007);
-  if not (Less_signed(t36, t37)) then begin
+  t34 := Int64($0000000000000001);
+  g0 := t34;
+  t35 := Int64($0000000000000003);
+  t36 := Int64($0000000000000007);
+  if not (Less_signed(t35, t36)) then begin
     Diagnostic_text('kava: expect failed (line 83, column 1): got ');
+    Diagnostic_signed(t35);
+    Diagnostic_text(', expected < ');
     Diagnostic_signed(t36);
-    Diagnostic_text(', expected < ');
-    Diagnostic_signed(t37);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t38 := Int64($0000000000000003);
-  t39 := Int64($0000000000000007);
-  if not (Less_equal_signed(t38, t39)) then begin
+  t37 := Int64($0000000000000003);
+  t38 := Int64($0000000000000007);
+  if not (Less_equal_signed(t37, t38)) then begin
     Diagnostic_text('kava: expect failed (line 84, column 1): got ');
+    Diagnostic_signed(t37);
+    Diagnostic_text(', expected <= ');
     Diagnostic_signed(t38);
-    Diagnostic_text(', expected <= ');
-    Diagnostic_signed(t39);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t40 := Int64($0000000000000007);
-  t41 := Int64($0000000000000003);
-  if not (Greater_signed(t40, t41)) then begin
+  t39 := Int64($0000000000000007);
+  t40 := Int64($0000000000000003);
+  if not (Greater_signed(t39, t40)) then begin
     Diagnostic_text('kava: expect failed (line 85, column 1): got ');
+    Diagnostic_signed(t39);
+    Diagnostic_text(', expected > ');
     Diagnostic_signed(t40);
-    Diagnostic_text(', expected > ');
-    Diagnostic_signed(t41);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t42 := Int64($0000000000000007);
-  t43 := Int64($0000000000000003);
-  if not (Greater_equal_signed(t42, t43)) then begin
+  t41 := Int64($0000000000000007);
+  t42 := Int64($0000000000000003);
+  if not (Greater_equal_signed(t41, t42)) then begin
     Diagnostic_text('kava: expect failed (line 86, column 1): got ');
+    Diagnostic_signed(t41);
+    Diagnostic_text(', expected >= ');
     Diagnostic_signed(t42);
-    Diagnostic_text(', expected >= ');
-    Diagnostic_signed(t43);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t44 := Int64($0000000000000003);
-  t45 := Int64($0000000000000007);
-  if not (Not_equal_integer(t44, t45)) then begin
+  t43 := Int64($0000000000000003);
+  t44 := Int64($0000000000000007);
+  if not (Not_equal_integer(t43, t44)) then begin
     Diagnostic_text('kava: expect failed (line 87, column 1): got ');
+    Diagnostic_signed(t43);
+    Diagnostic_text(', expected != ');
     Diagnostic_signed(t44);
-    Diagnostic_text(', expected != ');
-    Diagnostic_signed(t45);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t45 := Int64($0000000000000003);
   t46 := Int64($0000000000000003);
-  t47 := Int64($0000000000000003);
-  if not (Equal_integer(t46, t47)) then begin
+  if not (Equal_integer(t45, t46)) then begin
     Diagnostic_text('kava: expect failed (line 88, column 1): got ');
+    Diagnostic_signed(t45);
+    Diagnostic_text(', expected == ');
     Diagnostic_signed(t46);
-    Diagnostic_text(', expected == ');
-    Diagnostic_signed(t47);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t47 := Int64($0000000000000003);
   t48 := Int64($0000000000000003);
-  t49 := Int64($0000000000000003);
-  if not (Less_equal_signed(t48, t49)) then begin
+  if not (Less_equal_signed(t47, t48)) then begin
     Diagnostic_text('kava: expect failed (line 89, column 1): got ');
+    Diagnostic_signed(t47);
+    Diagnostic_text(', expected <= ');
     Diagnostic_signed(t48);
-    Diagnostic_text(', expected <= ');
-    Diagnostic_signed(t49);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t49 := Int64($0000000000000003);
   t50 := Int64($0000000000000003);
-  t51 := Int64($0000000000000003);
-  if not (Greater_equal_signed(t50, t51)) then begin
+  if not (Greater_equal_signed(t49, t50)) then begin
     Diagnostic_text('kava: expect failed (line 90, column 1): got ');
+    Diagnostic_signed(t49);
+    Diagnostic_text(', expected >= ');
     Diagnostic_signed(t50);
-    Diagnostic_text(', expected >= ');
-    Diagnostic_signed(t51);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t52 := Int64($FFFFFFFF80000000);
-  t53 := Int64($000000007FFFFFFF);
-  if not (Less_signed(t52, t53)) then begin
+  t51 := Int64($FFFFFFFF80000000);
+  t52 := Int64($000000007FFFFFFF);
+  if not (Less_signed(t51, t52)) then begin
     Diagnostic_text('kava: expect failed (line 91, column 1): got ');
+    Diagnostic_signed(t51);
+    Diagnostic_text(', expected < ');
     Diagnostic_signed(t52);
-    Diagnostic_text(', expected < ');
-    Diagnostic_signed(t53);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t54 := Int64($000000007FFFFFFF);
-  t55 := Int64($FFFFFFFF80000000);
-  if not (Greater_signed(t54, t55)) then begin
+  t53 := Int64($000000007FFFFFFF);
+  t54 := Int64($FFFFFFFF80000000);
+  if not (Greater_signed(t53, t54)) then begin
     Diagnostic_text('kava: expect failed (line 92, column 1): got ');
+    Diagnostic_signed(t53);
+    Diagnostic_text(', expected > ');
     Diagnostic_signed(t54);
-    Diagnostic_text(', expected > ');
-    Diagnostic_signed(t55);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t55 := Int64($FFFFFFFF80000000);
   t56 := Int64($FFFFFFFF80000000);
-  t57 := Int64($FFFFFFFF80000000);
-  if not (Less_equal_signed(t56, t57)) then begin
+  if not (Less_equal_signed(t55, t56)) then begin
     Diagnostic_text('kava: expect failed (line 93, column 1): got ');
+    Diagnostic_signed(t55);
+    Diagnostic_text(', expected <= ');
     Diagnostic_signed(t56);
-    Diagnostic_text(', expected <= ');
-    Diagnostic_signed(t57);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t57 := Int64($000000007FFFFFFF);
   t58 := Int64($000000007FFFFFFF);
-  t59 := Int64($000000007FFFFFFF);
-  if not (Greater_equal_signed(t58, t59)) then begin
+  if not (Greater_equal_signed(t57, t58)) then begin
     Diagnostic_text('kava: expect failed (line 94, column 1): got ');
+    Diagnostic_signed(t57);
+    Diagnostic_text(', expected >= ');
     Diagnostic_signed(t58);
-    Diagnostic_text(', expected >= ');
-    Diagnostic_signed(t59);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t59 := Int64($000000007FFFFFFF);
   t60 := Int64($000000007FFFFFFF);
-  t61 := Int64($000000007FFFFFFF);
-  if not (Less_equal_signed(t60, t61)) then begin
+  if not (Less_equal_signed(t59, t60)) then begin
     Diagnostic_text('kava: expect failed (line 95, column 1): got ');
+    Diagnostic_signed(t59);
+    Diagnostic_text(', expected <= ');
     Diagnostic_signed(t60);
-    Diagnostic_text(', expected <= ');
-    Diagnostic_signed(t61);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t62 := Int64($FFFFFFFF80000000);
-  t63 := Int64($000000007FFFFFFF);
-  if not (Not_equal_integer(t62, t63)) then begin
+  t61 := Int64($FFFFFFFF80000000);
+  t62 := Int64($000000007FFFFFFF);
+  if not (Not_equal_integer(t61, t62)) then begin
     Diagnostic_text('kava: expect failed (line 96, column 1): got ');
+    Diagnostic_signed(t61);
+    Diagnostic_text(', expected != ');
     Diagnostic_signed(t62);
-    Diagnostic_text(', expected != ');
-    Diagnostic_signed(t63);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t64 := Int64($FFFFFFFF80000000);
-  t65 := Int64($000000007FFFFFFF);
-  if not (Less_equal_signed(t64, t65)) then begin
+  t63 := Int64($FFFFFFFF80000000);
+  t64 := Int64($000000007FFFFFFF);
+  if not (Less_equal_signed(t63, t64)) then begin
     Diagnostic_text('kava: expect failed (line 97, column 1): got ');
+    Diagnostic_signed(t63);
+    Diagnostic_text(', expected <= ');
     Diagnostic_signed(t64);
-    Diagnostic_text(', expected <= ');
-    Diagnostic_signed(t65);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t66 := Int64($000000007FFFFFFF);
-  t67 := Int64($FFFFFFFF80000000);
-  if not (Greater_equal_signed(t66, t67)) then begin
+  t65 := Int64($000000007FFFFFFF);
+  t66 := Int64($FFFFFFFF80000000);
+  if not (Greater_equal_signed(t65, t66)) then begin
     Diagnostic_text('kava: expect failed (line 98, column 1): got ');
+    Diagnostic_signed(t65);
+    Diagnostic_text(', expected >= ');
     Diagnostic_signed(t66);
-    Diagnostic_text(', expected >= ');
-    Diagnostic_signed(t67);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t67 := Int64($000000007FFFFFFF);
   t68 := Int64($000000007FFFFFFF);
-  t69 := Int64($000000007FFFFFFF);
-  if not (Equal_integer(t68, t69)) then begin
+  if not (Equal_integer(t67, t68)) then begin
     Diagnostic_text('kava: expect failed (line 99, column 1): got ');
+    Diagnostic_signed(t67);
+    Diagnostic_text(', expected == ');
     Diagnostic_signed(t68);
-    Diagnostic_text(', expected == ');
-    Diagnostic_signed(t69);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t70 := Int64($0000000000000002);
-  g0 := t70;
-  t71 := Int64($0000000000000003);
-  t72 := Int64($0000000000000007);
-  if not (Less_unsigned(t71, t72)) then begin
+  t69 := Int64($0000000000000002);
+  g0 := t69;
+  t70 := Int64($0000000000000003);
+  t71 := Int64($0000000000000007);
+  if not (Less_unsigned(t70, t71)) then begin
     Diagnostic_text('kava: expect failed (line 151, column 1): got ');
+    Diagnostic_unsigned(t70);
+    Diagnostic_text(', expected < ');
     Diagnostic_unsigned(t71);
-    Diagnostic_text(', expected < ');
-    Diagnostic_unsigned(t72);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t73 := Int64($0000000000000003);
-  t74 := Int64($0000000000000007);
-  if not (Less_equal_unsigned(t73, t74)) then begin
+  t72 := Int64($0000000000000003);
+  t73 := Int64($0000000000000007);
+  if not (Less_equal_unsigned(t72, t73)) then begin
     Diagnostic_text('kava: expect failed (line 152, column 1): got ');
+    Diagnostic_unsigned(t72);
+    Diagnostic_text(', expected <= ');
     Diagnostic_unsigned(t73);
-    Diagnostic_text(', expected <= ');
-    Diagnostic_unsigned(t74);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t75 := Int64($0000000000000007);
-  t76 := Int64($0000000000000003);
-  if not (Greater_unsigned(t75, t76)) then begin
+  t74 := Int64($0000000000000007);
+  t75 := Int64($0000000000000003);
+  if not (Greater_unsigned(t74, t75)) then begin
     Diagnostic_text('kava: expect failed (line 153, column 1): got ');
+    Diagnostic_unsigned(t74);
+    Diagnostic_text(', expected > ');
     Diagnostic_unsigned(t75);
-    Diagnostic_text(', expected > ');
-    Diagnostic_unsigned(t76);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t77 := Int64($0000000000000007);
-  t78 := Int64($0000000000000003);
-  if not (Greater_equal_unsigned(t77, t78)) then begin
+  t76 := Int64($0000000000000007);
+  t77 := Int64($0000000000000003);
+  if not (Greater_equal_unsigned(t76, t77)) then begin
     Diagnostic_text('kava: expect failed (line 154, column 1): got ');
+    Diagnostic_unsigned(t76);
+    Diagnostic_text(', expected >= ');
     Diagnostic_unsigned(t77);
-    Diagnostic_text(', expected >= ');
-    Diagnostic_unsigned(t78);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t79 := Int64($0000000000000003);
-  t80 := Int64($0000000000000007);
-  if not (Not_equal_integer(t79, t80)) then begin
+  t78 := Int64($0000000000000003);
+  t79 := Int64($0000000000000007);
+  if not (Not_equal_integer(t78, t79)) then begin
     Diagnostic_text('kava: expect failed (line 155, column 1): got ');
+    Diagnostic_unsigned(t78);
+    Diagnostic_text(', expected != ');
     Diagnostic_unsigned(t79);
-    Diagnostic_text(', expected != ');
-    Diagnostic_unsigned(t80);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t80 := Int64($0000000000000003);
   t81 := Int64($0000000000000003);
-  t82 := Int64($0000000000000003);
-  if not (Equal_integer(t81, t82)) then begin
+  if not (Equal_integer(t80, t81)) then begin
     Diagnostic_text('kava: expect failed (line 156, column 1): got ');
+    Diagnostic_unsigned(t80);
+    Diagnostic_text(', expected == ');
     Diagnostic_unsigned(t81);
-    Diagnostic_text(', expected == ');
-    Diagnostic_unsigned(t82);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t82 := Int64($0000000000000003);
   t83 := Int64($0000000000000003);
-  t84 := Int64($0000000000000003);
-  if not (Less_equal_unsigned(t83, t84)) then begin
+  if not (Less_equal_unsigned(t82, t83)) then begin
     Diagnostic_text('kava: expect failed (line 157, column 1): got ');
+    Diagnostic_unsigned(t82);
+    Diagnostic_text(', expected <= ');
     Diagnostic_unsigned(t83);
-    Diagnostic_text(', expected <= ');
-    Diagnostic_unsigned(t84);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t84 := Int64($0000000000000003);
   t85 := Int64($0000000000000003);
-  t86 := Int64($0000000000000003);
-  if not (Greater_equal_unsigned(t85, t86)) then begin
+  if not (Greater_equal_unsigned(t84, t85)) then begin
     Diagnostic_text('kava: expect failed (line 158, column 1): got ');
+    Diagnostic_unsigned(t84);
+    Diagnostic_text(', expected >= ');
     Diagnostic_unsigned(t85);
-    Diagnostic_text(', expected >= ');
-    Diagnostic_unsigned(t86);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t87 := Int64($0000000000000000);
-  t88 := Int64($FFFFFFFFFFFFFFFF);
-  if not (Less_unsigned(t87, t88)) then begin
+  t86 := Int64($0000000000000000);
+  t87 := Int64($FFFFFFFFFFFFFFFF);
+  if not (Less_unsigned(t86, t87)) then begin
     Diagnostic_text('kava: expect failed (line 159, column 1): got ');
+    Diagnostic_unsigned(t86);
+    Diagnostic_text(', expected < ');
     Diagnostic_unsigned(t87);
-    Diagnostic_text(', expected < ');
-    Diagnostic_unsigned(t88);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t89 := Int64($FFFFFFFFFFFFFFFF);
-  t90 := Int64($0000000000000000);
-  if not (Greater_unsigned(t89, t90)) then begin
+  t88 := Int64($FFFFFFFFFFFFFFFF);
+  t89 := Int64($0000000000000000);
+  if not (Greater_unsigned(t88, t89)) then begin
     Diagnostic_text('kava: expect failed (line 160, column 1): got ');
+    Diagnostic_unsigned(t88);
+    Diagnostic_text(', expected > ');
     Diagnostic_unsigned(t89);
-    Diagnostic_text(', expected > ');
-    Diagnostic_unsigned(t90);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t90 := Int64($0000000000000000);
   t91 := Int64($0000000000000000);
-  t92 := Int64($0000000000000000);
-  if not (Less_equal_unsigned(t91, t92)) then begin
+  if not (Less_equal_unsigned(t90, t91)) then begin
     Diagnostic_text('kava: expect failed (line 161, column 1): got ');
+    Diagnostic_unsigned(t90);
+    Diagnostic_text(', expected <= ');
     Diagnostic_unsigned(t91);
-    Diagnostic_text(', expected <= ');
-    Diagnostic_unsigned(t92);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t92 := Int64($FFFFFFFFFFFFFFFF);
   t93 := Int64($FFFFFFFFFFFFFFFF);
-  t94 := Int64($FFFFFFFFFFFFFFFF);
-  if not (Greater_equal_unsigned(t93, t94)) then begin
+  if not (Greater_equal_unsigned(t92, t93)) then begin
     Diagnostic_text('kava: expect failed (line 162, column 1): got ');
+    Diagnostic_unsigned(t92);
+    Diagnostic_text(', expected >= ');
     Diagnostic_unsigned(t93);
-    Diagnostic_text(', expected >= ');
-    Diagnostic_unsigned(t94);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t94 := Int64($FFFFFFFFFFFFFFFF);
   t95 := Int64($FFFFFFFFFFFFFFFF);
-  t96 := Int64($FFFFFFFFFFFFFFFF);
-  if not (Less_equal_unsigned(t95, t96)) then begin
+  if not (Less_equal_unsigned(t94, t95)) then begin
     Diagnostic_text('kava: expect failed (line 163, column 1): got ');
+    Diagnostic_unsigned(t94);
+    Diagnostic_text(', expected <= ');
     Diagnostic_unsigned(t95);
-    Diagnostic_text(', expected <= ');
-    Diagnostic_unsigned(t96);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t97 := Int64($0000000000000000);
-  t98 := Int64($FFFFFFFFFFFFFFFF);
-  if not (Not_equal_integer(t97, t98)) then begin
+  t96 := Int64($0000000000000000);
+  t97 := Int64($FFFFFFFFFFFFFFFF);
+  if not (Not_equal_integer(t96, t97)) then begin
     Diagnostic_text('kava: expect failed (line 164, column 1): got ');
+    Diagnostic_unsigned(t96);
+    Diagnostic_text(', expected != ');
     Diagnostic_unsigned(t97);
-    Diagnostic_text(', expected != ');
-    Diagnostic_unsigned(t98);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t99 := Int64($0000000000000003);
-  t100 := Int64($FFFFFFFFFFFFFFFF);
-  if not (Less_unsigned(t99, t100)) then begin
+  t98 := Int64($0000000000000003);
+  t99 := Int64($FFFFFFFFFFFFFFFF);
+  if not (Less_unsigned(t98, t99)) then begin
     Diagnostic_text('kava: expect failed (line 165, column 1): got ');
+    Diagnostic_unsigned(t98);
+    Diagnostic_text(', expected < ');
     Diagnostic_unsigned(t99);
-    Diagnostic_text(', expected < ');
-    Diagnostic_unsigned(t100);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t101 := Int64($FFFFFFFFFFFFFFFF);
-  t102 := Int64($0000000000000003);
-  if not (Greater_unsigned(t101, t102)) then begin
+  t100 := Int64($FFFFFFFFFFFFFFFF);
+  t101 := Int64($0000000000000003);
+  if not (Greater_unsigned(t100, t101)) then begin
     Diagnostic_text('kava: expect failed (line 166, column 1): got ');
+    Diagnostic_unsigned(t100);
+    Diagnostic_text(', expected > ');
     Diagnostic_unsigned(t101);
-    Diagnostic_text(', expected > ');
-    Diagnostic_unsigned(t102);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t103 := Int64($FFFFFFFFFFFFFFFF);
-  t104 := Int64($0000000000000003);
-  if not (Greater_equal_unsigned(t103, t104)) then begin
+  t102 := Int64($FFFFFFFFFFFFFFFF);
+  t103 := Int64($0000000000000003);
+  if not (Greater_equal_unsigned(t102, t103)) then begin
     Diagnostic_text('kava: expect failed (line 167, column 1): got ');
+    Diagnostic_unsigned(t102);
+    Diagnostic_text(', expected >= ');
     Diagnostic_unsigned(t103);
-    Diagnostic_text(', expected >= ');
-    Diagnostic_unsigned(t104);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t104 := Int64($FFFFFFFFFFFFFFFF);
   t105 := Int64($FFFFFFFFFFFFFFFF);
-  t106 := Int64($FFFFFFFFFFFFFFFF);
-  if not (Equal_integer(t105, t106)) then begin
+  if not (Equal_integer(t104, t105)) then begin
     Diagnostic_text('kava: expect failed (line 168, column 1): got ');
+    Diagnostic_unsigned(t104);
+    Diagnostic_text(', expected == ');
     Diagnostic_unsigned(t105);
-    Diagnostic_text(', expected == ');
-    Diagnostic_unsigned(t106);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t106 := Int64($0000000000000003);
+  g0 := t106;
   t107 := Int64($0000000000000003);
-  g0 := t107;
-  t108 := Int64($0000000000000003);
-  t109 := Int64($0000000000000007);
-  if not (Less_unsigned(t108, t109)) then begin
+  t108 := Int64($0000000000000007);
+  if not (Less_unsigned(t107, t108)) then begin
     Diagnostic_text('kava: expect failed (line 220, column 1): got ');
+    Diagnostic_unsigned(t107);
+    Diagnostic_text(', expected < ');
     Diagnostic_unsigned(t108);
-    Diagnostic_text(', expected < ');
-    Diagnostic_unsigned(t109);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t110 := Int64($0000000000000003);
-  t111 := Int64($0000000000000007);
-  if not (Less_equal_unsigned(t110, t111)) then begin
+  t109 := Int64($0000000000000003);
+  t110 := Int64($0000000000000007);
+  if not (Less_equal_unsigned(t109, t110)) then begin
     Diagnostic_text('kava: expect failed (line 221, column 1): got ');
+    Diagnostic_unsigned(t109);
+    Diagnostic_text(', expected <= ');
     Diagnostic_unsigned(t110);
-    Diagnostic_text(', expected <= ');
-    Diagnostic_unsigned(t111);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t112 := Int64($0000000000000007);
-  t113 := Int64($0000000000000003);
-  if not (Greater_unsigned(t112, t113)) then begin
+  t111 := Int64($0000000000000007);
+  t112 := Int64($0000000000000003);
+  if not (Greater_unsigned(t111, t112)) then begin
     Diagnostic_text('kava: expect failed (line 222, column 1): got ');
+    Diagnostic_unsigned(t111);
+    Diagnostic_text(', expected > ');
     Diagnostic_unsigned(t112);
-    Diagnostic_text(', expected > ');
-    Diagnostic_unsigned(t113);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t114 := Int64($0000000000000007);
-  t115 := Int64($0000000000000003);
-  if not (Greater_equal_unsigned(t114, t115)) then begin
+  t113 := Int64($0000000000000007);
+  t114 := Int64($0000000000000003);
+  if not (Greater_equal_unsigned(t113, t114)) then begin
     Diagnostic_text('kava: expect failed (line 223, column 1): got ');
+    Diagnostic_unsigned(t113);
+    Diagnostic_text(', expected >= ');
     Diagnostic_unsigned(t114);
-    Diagnostic_text(', expected >= ');
-    Diagnostic_unsigned(t115);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t116 := Int64($0000000000000003);
-  t117 := Int64($0000000000000007);
-  if not (Not_equal_integer(t116, t117)) then begin
+  t115 := Int64($0000000000000003);
+  t116 := Int64($0000000000000007);
+  if not (Not_equal_integer(t115, t116)) then begin
     Diagnostic_text('kava: expect failed (line 224, column 1): got ');
+    Diagnostic_unsigned(t115);
+    Diagnostic_text(', expected != ');
     Diagnostic_unsigned(t116);
-    Diagnostic_text(', expected != ');
-    Diagnostic_unsigned(t117);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t117 := Int64($0000000000000003);
   t118 := Int64($0000000000000003);
-  t119 := Int64($0000000000000003);
-  if not (Equal_integer(t118, t119)) then begin
+  if not (Equal_integer(t117, t118)) then begin
     Diagnostic_text('kava: expect failed (line 225, column 1): got ');
+    Diagnostic_unsigned(t117);
+    Diagnostic_text(', expected == ');
     Diagnostic_unsigned(t118);
-    Diagnostic_text(', expected == ');
-    Diagnostic_unsigned(t119);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t119 := Int64($0000000000000003);
   t120 := Int64($0000000000000003);
-  t121 := Int64($0000000000000003);
-  if not (Less_equal_unsigned(t120, t121)) then begin
+  if not (Less_equal_unsigned(t119, t120)) then begin
     Diagnostic_text('kava: expect failed (line 226, column 1): got ');
+    Diagnostic_unsigned(t119);
+    Diagnostic_text(', expected <= ');
     Diagnostic_unsigned(t120);
-    Diagnostic_text(', expected <= ');
-    Diagnostic_unsigned(t121);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t121 := Int64($0000000000000003);
   t122 := Int64($0000000000000003);
-  t123 := Int64($0000000000000003);
-  if not (Greater_equal_unsigned(t122, t123)) then begin
+  if not (Greater_equal_unsigned(t121, t122)) then begin
     Diagnostic_text('kava: expect failed (line 227, column 1): got ');
+    Diagnostic_unsigned(t121);
+    Diagnostic_text(', expected >= ');
     Diagnostic_unsigned(t122);
-    Diagnostic_text(', expected >= ');
-    Diagnostic_unsigned(t123);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t124 := Int64($0000000000000000);
-  t125 := Int64($00000000FFFFFFFF);
-  if not (Less_unsigned(t124, t125)) then begin
+  t123 := Int64($0000000000000000);
+  t124 := Int64($00000000FFFFFFFF);
+  if not (Less_unsigned(t123, t124)) then begin
     Diagnostic_text('kava: expect failed (line 228, column 1): got ');
+    Diagnostic_unsigned(t123);
+    Diagnostic_text(', expected < ');
     Diagnostic_unsigned(t124);
-    Diagnostic_text(', expected < ');
-    Diagnostic_unsigned(t125);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t126 := Int64($00000000FFFFFFFF);
-  t127 := Int64($0000000000000000);
-  if not (Greater_unsigned(t126, t127)) then begin
+  t125 := Int64($00000000FFFFFFFF);
+  t126 := Int64($0000000000000000);
+  if not (Greater_unsigned(t125, t126)) then begin
     Diagnostic_text('kava: expect failed (line 229, column 1): got ');
+    Diagnostic_unsigned(t125);
+    Diagnostic_text(', expected > ');
     Diagnostic_unsigned(t126);
-    Diagnostic_text(', expected > ');
-    Diagnostic_unsigned(t127);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t127 := Int64($0000000000000000);
   t128 := Int64($0000000000000000);
-  t129 := Int64($0000000000000000);
-  if not (Less_equal_unsigned(t128, t129)) then begin
+  if not (Less_equal_unsigned(t127, t128)) then begin
     Diagnostic_text('kava: expect failed (line 230, column 1): got ');
+    Diagnostic_unsigned(t127);
+    Diagnostic_text(', expected <= ');
     Diagnostic_unsigned(t128);
-    Diagnostic_text(', expected <= ');
-    Diagnostic_unsigned(t129);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t129 := Int64($00000000FFFFFFFF);
   t130 := Int64($00000000FFFFFFFF);
-  t131 := Int64($00000000FFFFFFFF);
-  if not (Greater_equal_unsigned(t130, t131)) then begin
+  if not (Greater_equal_unsigned(t129, t130)) then begin
     Diagnostic_text('kava: expect failed (line 231, column 1): got ');
+    Diagnostic_unsigned(t129);
+    Diagnostic_text(', expected >= ');
     Diagnostic_unsigned(t130);
-    Diagnostic_text(', expected >= ');
-    Diagnostic_unsigned(t131);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t131 := Int64($00000000FFFFFFFF);
   t132 := Int64($00000000FFFFFFFF);
-  t133 := Int64($00000000FFFFFFFF);
-  if not (Less_equal_unsigned(t132, t133)) then begin
+  if not (Less_equal_unsigned(t131, t132)) then begin
     Diagnostic_text('kava: expect failed (line 232, column 1): got ');
+    Diagnostic_unsigned(t131);
+    Diagnostic_text(', expected <= ');
     Diagnostic_unsigned(t132);
-    Diagnostic_text(', expected <= ');
-    Diagnostic_unsigned(t133);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t134 := Int64($0000000000000000);
-  t135 := Int64($00000000FFFFFFFF);
-  if not (Not_equal_integer(t134, t135)) then begin
+  t133 := Int64($0000000000000000);
+  t134 := Int64($00000000FFFFFFFF);
+  if not (Not_equal_integer(t133, t134)) then begin
     Diagnostic_text('kava: expect failed (line 233, column 1): got ');
+    Diagnostic_unsigned(t133);
+    Diagnostic_text(', expected != ');
     Diagnostic_unsigned(t134);
-    Diagnostic_text(', expected != ');
-    Diagnostic_unsigned(t135);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t136 := Int64($0000000000000003);
-  t137 := Int64($00000000FFFFFFFF);
-  if not (Less_unsigned(t136, t137)) then begin
+  t135 := Int64($0000000000000003);
+  t136 := Int64($00000000FFFFFFFF);
+  if not (Less_unsigned(t135, t136)) then begin
     Diagnostic_text('kava: expect failed (line 234, column 1): got ');
+    Diagnostic_unsigned(t135);
+    Diagnostic_text(', expected < ');
     Diagnostic_unsigned(t136);
-    Diagnostic_text(', expected < ');
-    Diagnostic_unsigned(t137);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t138 := Int64($00000000FFFFFFFF);
-  t139 := Int64($0000000000000003);
-  if not (Greater_unsigned(t138, t139)) then begin
+  t137 := Int64($00000000FFFFFFFF);
+  t138 := Int64($0000000000000003);
+  if not (Greater_unsigned(t137, t138)) then begin
     Diagnostic_text('kava: expect failed (line 235, column 1): got ');
+    Diagnostic_unsigned(t137);
+    Diagnostic_text(', expected > ');
     Diagnostic_unsigned(t138);
-    Diagnostic_text(', expected > ');
-    Diagnostic_unsigned(t139);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t140 := Int64($00000000FFFFFFFF);
-  t141 := Int64($0000000000000003);
-  if not (Greater_equal_unsigned(t140, t141)) then begin
+  t139 := Int64($00000000FFFFFFFF);
+  t140 := Int64($0000000000000003);
+  if not (Greater_equal_unsigned(t139, t140)) then begin
     Diagnostic_text('kava: expect failed (line 236, column 1): got ');
+    Diagnostic_unsigned(t139);
+    Diagnostic_text(', expected >= ');
     Diagnostic_unsigned(t140);
-    Diagnostic_text(', expected >= ');
-    Diagnostic_unsigned(t141);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t141 := Int64($00000000FFFFFFFF);
   t142 := Int64($00000000FFFFFFFF);
-  t143 := Int64($00000000FFFFFFFF);
-  if not (Equal_integer(t142, t143)) then begin
+  if not (Equal_integer(t141, t142)) then begin
     Diagnostic_text('kava: expect failed (line 237, column 1): got ');
+    Diagnostic_unsigned(t141);
+    Diagnostic_text(', expected == ');
     Diagnostic_unsigned(t142);
-    Diagnostic_text(', expected == ');
-    Diagnostic_unsigned(t143);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t144 := Int64($0000000000000004);
-  g0 := t144;
-  t145 := Int64($0000000000000003);
-  t146 := Int64($0000000000000007);
-  if not (Less_unsigned(t145, t146)) then begin
+  t143 := Int64($0000000000000004);
+  g0 := t143;
+  t144 := Int64($0000000000000003);
+  t145 := Int64($0000000000000007);
+  if not (Less_unsigned(t144, t145)) then begin
     Diagnostic_text('kava: expect failed (line 289, column 1): got ');
+    Diagnostic_unsigned(t144);
+    Diagnostic_text(', expected < ');
     Diagnostic_unsigned(t145);
-    Diagnostic_text(', expected < ');
-    Diagnostic_unsigned(t146);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t147 := Int64($0000000000000003);
-  t148 := Int64($0000000000000007);
-  if not (Less_equal_unsigned(t147, t148)) then begin
+  t146 := Int64($0000000000000003);
+  t147 := Int64($0000000000000007);
+  if not (Less_equal_unsigned(t146, t147)) then begin
     Diagnostic_text('kava: expect failed (line 290, column 1): got ');
+    Diagnostic_unsigned(t146);
+    Diagnostic_text(', expected <= ');
     Diagnostic_unsigned(t147);
-    Diagnostic_text(', expected <= ');
-    Diagnostic_unsigned(t148);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t149 := Int64($0000000000000007);
-  t150 := Int64($0000000000000003);
-  if not (Greater_unsigned(t149, t150)) then begin
+  t148 := Int64($0000000000000007);
+  t149 := Int64($0000000000000003);
+  if not (Greater_unsigned(t148, t149)) then begin
     Diagnostic_text('kava: expect failed (line 291, column 1): got ');
+    Diagnostic_unsigned(t148);
+    Diagnostic_text(', expected > ');
     Diagnostic_unsigned(t149);
-    Diagnostic_text(', expected > ');
-    Diagnostic_unsigned(t150);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t151 := Int64($0000000000000007);
-  t152 := Int64($0000000000000003);
-  if not (Greater_equal_unsigned(t151, t152)) then begin
+  t150 := Int64($0000000000000007);
+  t151 := Int64($0000000000000003);
+  if not (Greater_equal_unsigned(t150, t151)) then begin
     Diagnostic_text('kava: expect failed (line 292, column 1): got ');
+    Diagnostic_unsigned(t150);
+    Diagnostic_text(', expected >= ');
     Diagnostic_unsigned(t151);
-    Diagnostic_text(', expected >= ');
-    Diagnostic_unsigned(t152);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t153 := Int64($0000000000000003);
-  t154 := Int64($0000000000000007);
-  if not (Not_equal_integer(t153, t154)) then begin
+  t152 := Int64($0000000000000003);
+  t153 := Int64($0000000000000007);
+  if not (Not_equal_integer(t152, t153)) then begin
     Diagnostic_text('kava: expect failed (line 293, column 1): got ');
+    Diagnostic_unsigned(t152);
+    Diagnostic_text(', expected != ');
     Diagnostic_unsigned(t153);
-    Diagnostic_text(', expected != ');
-    Diagnostic_unsigned(t154);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t154 := Int64($0000000000000003);
   t155 := Int64($0000000000000003);
-  t156 := Int64($0000000000000003);
-  if not (Equal_integer(t155, t156)) then begin
+  if not (Equal_integer(t154, t155)) then begin
     Diagnostic_text('kava: expect failed (line 294, column 1): got ');
+    Diagnostic_unsigned(t154);
+    Diagnostic_text(', expected == ');
     Diagnostic_unsigned(t155);
-    Diagnostic_text(', expected == ');
-    Diagnostic_unsigned(t156);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t156 := Int64($0000000000000003);
   t157 := Int64($0000000000000003);
-  t158 := Int64($0000000000000003);
-  if not (Less_equal_unsigned(t157, t158)) then begin
+  if not (Less_equal_unsigned(t156, t157)) then begin
     Diagnostic_text('kava: expect failed (line 295, column 1): got ');
+    Diagnostic_unsigned(t156);
+    Diagnostic_text(', expected <= ');
     Diagnostic_unsigned(t157);
-    Diagnostic_text(', expected <= ');
-    Diagnostic_unsigned(t158);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t158 := Int64($0000000000000003);
   t159 := Int64($0000000000000003);
-  t160 := Int64($0000000000000003);
-  if not (Greater_equal_unsigned(t159, t160)) then begin
+  if not (Greater_equal_unsigned(t158, t159)) then begin
     Diagnostic_text('kava: expect failed (line 296, column 1): got ');
+    Diagnostic_unsigned(t158);
+    Diagnostic_text(', expected >= ');
     Diagnostic_unsigned(t159);
-    Diagnostic_text(', expected >= ');
-    Diagnostic_unsigned(t160);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t161 := Int64($0000000000000000);
-  t162 := Int64($00000000000000FF);
-  if not (Less_unsigned(t161, t162)) then begin
+  t160 := Int64($0000000000000000);
+  t161 := Int64($00000000000000FF);
+  if not (Less_unsigned(t160, t161)) then begin
     Diagnostic_text('kava: expect failed (line 297, column 1): got ');
+    Diagnostic_unsigned(t160);
+    Diagnostic_text(', expected < ');
     Diagnostic_unsigned(t161);
-    Diagnostic_text(', expected < ');
-    Diagnostic_unsigned(t162);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t163 := Int64($00000000000000FF);
-  t164 := Int64($0000000000000000);
-  if not (Greater_unsigned(t163, t164)) then begin
+  t162 := Int64($00000000000000FF);
+  t163 := Int64($0000000000000000);
+  if not (Greater_unsigned(t162, t163)) then begin
     Diagnostic_text('kava: expect failed (line 298, column 1): got ');
+    Diagnostic_unsigned(t162);
+    Diagnostic_text(', expected > ');
     Diagnostic_unsigned(t163);
-    Diagnostic_text(', expected > ');
-    Diagnostic_unsigned(t164);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t164 := Int64($0000000000000000);
   t165 := Int64($0000000000000000);
-  t166 := Int64($0000000000000000);
-  if not (Less_equal_unsigned(t165, t166)) then begin
+  if not (Less_equal_unsigned(t164, t165)) then begin
     Diagnostic_text('kava: expect failed (line 299, column 1): got ');
+    Diagnostic_unsigned(t164);
+    Diagnostic_text(', expected <= ');
     Diagnostic_unsigned(t165);
-    Diagnostic_text(', expected <= ');
-    Diagnostic_unsigned(t166);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t166 := Int64($00000000000000FF);
   t167 := Int64($00000000000000FF);
-  t168 := Int64($00000000000000FF);
-  if not (Greater_equal_unsigned(t167, t168)) then begin
+  if not (Greater_equal_unsigned(t166, t167)) then begin
     Diagnostic_text('kava: expect failed (line 300, column 1): got ');
+    Diagnostic_unsigned(t166);
+    Diagnostic_text(', expected >= ');
     Diagnostic_unsigned(t167);
-    Diagnostic_text(', expected >= ');
-    Diagnostic_unsigned(t168);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t168 := Int64($00000000000000FF);
   t169 := Int64($00000000000000FF);
-  t170 := Int64($00000000000000FF);
-  if not (Less_equal_unsigned(t169, t170)) then begin
+  if not (Less_equal_unsigned(t168, t169)) then begin
     Diagnostic_text('kava: expect failed (line 301, column 1): got ');
-    Diagnostic_unsigned(t169);
+    Diagnostic_unsigned(t168);
     Diagnostic_text(', expected <= ');
-    Diagnostic_unsigned(t170);
+    Diagnostic_unsigned(t169);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t171 := Int64($0000000000000000);
-  t172 := Int64($00000000000000FF);
-  if not (Not_equal_integer(t171, t172)) then begin
+  t170 := Int64($0000000000000000);
+  t171 := Int64($00000000000000FF);
+  if not (Not_equal_integer(t170, t171)) then begin
     Diagnostic_text('kava: expect failed (line 302, column 1): got ');
-    Diagnostic_unsigned(t171);
+    Diagnostic_unsigned(t170);
     Diagnostic_text(', expected != ');
-    Diagnostic_unsigned(t172);
+    Diagnostic_unsigned(t171);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t173 := Int64($0000000000000003);
-  t174 := Int64($00000000000000FF);
-  if not (Less_unsigned(t173, t174)) then begin
+  t172 := Int64($0000000000000003);
+  t173 := Int64($00000000000000FF);
+  if not (Less_unsigned(t172, t173)) then begin
     Diagnostic_text('kava: expect failed (line 303, column 1): got ');
-    Diagnostic_unsigned(t173);
+    Diagnostic_unsigned(t172);
     Diagnostic_text(', expected < ');
-    Diagnostic_unsigned(t174);
+    Diagnostic_unsigned(t173);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t175 := Int64($00000000000000FF);
-  t176 := Int64($0000000000000003);
-  if not (Greater_unsigned(t175, t176)) then begin
+  t174 := Int64($00000000000000FF);
+  t175 := Int64($0000000000000003);
+  if not (Greater_unsigned(t174, t175)) then begin
     Diagnostic_text('kava: expect failed (line 304, column 1): got ');
-    Diagnostic_unsigned(t175);
+    Diagnostic_unsigned(t174);
     Diagnostic_text(', expected > ');
-    Diagnostic_unsigned(t176);
+    Diagnostic_unsigned(t175);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t177 := Int64($00000000000000FF);
-  t178 := Int64($0000000000000003);
-  if not (Greater_equal_unsigned(t177, t178)) then begin
+  t176 := Int64($00000000000000FF);
+  t177 := Int64($0000000000000003);
+  if not (Greater_equal_unsigned(t176, t177)) then begin
     Diagnostic_text('kava: expect failed (line 305, column 1): got ');
-    Diagnostic_unsigned(t177);
+    Diagnostic_unsigned(t176);
     Diagnostic_text(', expected >= ');
-    Diagnostic_unsigned(t178);
+    Diagnostic_unsigned(t177);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t178 := Int64($00000000000000FF);
   t179 := Int64($00000000000000FF);
-  t180 := Int64($00000000000000FF);
-  if not (Equal_integer(t179, t180)) then begin
+  if not (Equal_integer(t178, t179)) then begin
     Diagnostic_text('kava: expect failed (line 306, column 1): got ');
+    Diagnostic_unsigned(t178);
+    Diagnostic_text(', expected == ');
     Diagnostic_unsigned(t179);
-    Diagnostic_text(', expected == ');
-    Diagnostic_unsigned(t180);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t180 := Int64($0000000000000005);
+  g0 := t180;
   t181 := Int64($0000000000000005);
-  g0 := t181;
   t182 := Int64($0000000000000005);
-  t183 := Int64($0000000000000005);
-  if not (Equal_integer(t182, t183)) then begin
+  if not (Equal_integer(t181, t182)) then begin
     Diagnostic_text('kava: expect failed (line 384, column 1): got ');
+    Diagnostic_signed(t181);
+    Diagnostic_text(', expected == ');
     Diagnostic_signed(t182);
-    Diagnostic_text(', expected == ');
-    Diagnostic_signed(t183);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t184 := Int64($0000000000000000);
-  g1 := t184;
+  t183 := Int64($0000000000000000);
+  g1 := t183;
   while True do begin
-    t185 := g1;
-    t186 := Int64($0000000000000003);
-    if not (Less_signed(t185, t186)) then Break;
-    t187 := g1;
-    t188 := Int64($0000000000000001);
-    t189 := Add_i64(t187, t188, 'kava: i64 overflow'#10, 1);
-    g1 := t189;
+    t184 := g1;
+    t185 := Int64($0000000000000003);
+    if not (Less_signed(t184, t185)) then Break;
+    t186 := g1;
+    t187 := Int64($0000000000000001);
+    t188 := Add_i64(t186, t187, 'kava: i64 overflow'#10, 1);
+    g1 := t188;
   end;
-  t190 := g1;
-  t191 := Int64($0000000000000003);
-  if not (Equal_integer(t190, t191)) then begin
+  t189 := g1;
+  t190 := Int64($0000000000000003);
+  if not (Equal_integer(t189, t190)) then begin
     Diagnostic_text('kava: expect failed (line 394, column 1): got ');
+    Diagnostic_signed(t189);
+    Diagnostic_text(', expected == ');
     Diagnostic_signed(t190);
-    Diagnostic_text(', expected == ');
-    Diagnostic_signed(t191);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
   while True do begin
-    t192 := g1;
-    t193 := Int64($0000000000000005);
-    if not (Less_equal_signed(t192, t193)) then Break;
-    t194 := g1;
-    t195 := Int64($0000000000000001);
-    t196 := Add_i64(t194, t195, 'kava: i64 overflow'#10, 1);
-    g1 := t196;
+    t191 := g1;
+    t192 := Int64($0000000000000005);
+    if not (Less_equal_signed(t191, t192)) then Break;
+    t193 := g1;
+    t194 := Int64($0000000000000001);
+    t195 := Add_i64(t193, t194, 'kava: i64 overflow'#10, 1);
+    g1 := t195;
   end;
-  t197 := g1;
-  t198 := Int64($0000000000000006);
-  if not (Equal_integer(t197, t198)) then begin
+  t196 := g1;
+  t197 := Int64($0000000000000006);
+  if not (Equal_integer(t196, t197)) then begin
     Diagnostic_text('kava: expect failed (line 398, column 1): got ');
+    Diagnostic_signed(t196);
+    Diagnostic_text(', expected == ');
     Diagnostic_signed(t197);
-    Diagnostic_text(', expected == ');
-    Diagnostic_signed(t198);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
   while True do begin
-    t199 := g1;
-    t200 := Int64($0000000000000002);
-    if not (Greater_signed(t199, t200)) then Break;
-    t201 := g1;
-    t202 := Int64($0000000000000001);
-    t203 := Subtract_i64(t201, t202, 'kava: i64 overflow'#10, 1);
-    g1 := t203;
+    t198 := g1;
+    t199 := Int64($0000000000000002);
+    if not (Greater_signed(t198, t199)) then Break;
+    t200 := g1;
+    t201 := Int64($0000000000000001);
+    t202 := Subtract_i64(t200, t201, 'kava: i64 overflow'#10, 1);
+    g1 := t202;
   end;
-  t204 := g1;
-  t205 := Int64($0000000000000002);
-  if not (Equal_integer(t204, t205)) then begin
+  t203 := g1;
+  t204 := Int64($0000000000000002);
+  if not (Equal_integer(t203, t204)) then begin
     Diagnostic_text('kava: expect failed (line 402, column 1): got ');
+    Diagnostic_signed(t203);
+    Diagnostic_text(', expected == ');
     Diagnostic_signed(t204);
-    Diagnostic_text(', expected == ');
-    Diagnostic_signed(t205);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
   while True do begin
-    t206 := g1;
-    t207 := Int64($0000000000000001);
-    if not (Greater_equal_signed(t206, t207)) then Break;
-    t208 := g1;
-    t209 := Int64($0000000000000001);
-    t210 := Subtract_i64(t208, t209, 'kava: i64 overflow'#10, 1);
-    g1 := t210;
+    t205 := g1;
+    t206 := Int64($0000000000000001);
+    if not (Greater_equal_signed(t205, t206)) then Break;
+    t207 := g1;
+    t208 := Int64($0000000000000001);
+    t209 := Subtract_i64(t207, t208, 'kava: i64 overflow'#10, 1);
+    g1 := t209;
   end;
-  t211 := g1;
-  t212 := Int64($0000000000000000);
-  if not (Equal_integer(t211, t212)) then begin
+  t210 := g1;
+  t211 := Int64($0000000000000000);
+  if not (Equal_integer(t210, t211)) then begin
     Diagnostic_text('kava: expect failed (line 406, column 1): got ');
+    Diagnostic_signed(t210);
+    Diagnostic_text(', expected == ');
     Diagnostic_signed(t211);
-    Diagnostic_text(', expected == ');
-    Diagnostic_signed(t212);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
   while True do begin
-    t213 := g1;
-    t214 := Int64($0000000000000004);
-    if not (Not_equal_integer(t213, t214)) then Break;
-    t215 := g1;
-    t216 := Int64($0000000000000001);
-    t217 := Add_i64(t215, t216, 'kava: i64 overflow'#10, 1);
-    g1 := t217;
+    t212 := g1;
+    t213 := Int64($0000000000000004);
+    if not (Not_equal_integer(t212, t213)) then Break;
+    t214 := g1;
+    t215 := Int64($0000000000000001);
+    t216 := Add_i64(t214, t215, 'kava: i64 overflow'#10, 1);
+    g1 := t216;
   end;
-  t218 := g1;
-  t219 := Int64($0000000000000004);
-  if not (Equal_integer(t218, t219)) then begin
+  t217 := g1;
+  t218 := Int64($0000000000000004);
+  if not (Equal_integer(t217, t218)) then begin
     Diagnostic_text('kava: expect failed (line 410, column 1): got ');
+    Diagnostic_signed(t217);
+    Diagnostic_text(', expected == ');
     Diagnostic_signed(t218);
-    Diagnostic_text(', expected == ');
-    Diagnostic_signed(t219);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
   while True do begin
-    t220 := g1;
-    t221 := Int64($0000000000000004);
-    if not (Equal_integer(t220, t221)) then Break;
-    t222 := g1;
-    t223 := Int64($0000000000000001);
-    t224 := Add_i64(t222, t223, 'kava: i64 overflow'#10, 1);
-    g1 := t224;
+    t219 := g1;
+    t220 := Int64($0000000000000004);
+    if not (Equal_integer(t219, t220)) then Break;
+    t221 := g1;
+    t222 := Int64($0000000000000001);
+    t223 := Add_i64(t221, t222, 'kava: i64 overflow'#10, 1);
+    g1 := t223;
   end;
-  t225 := g1;
-  t226 := Int64($0000000000000005);
-  if not (Equal_integer(t225, t226)) then begin
+  t224 := g1;
+  t225 := Int64($0000000000000005);
+  if not (Equal_integer(t224, t225)) then begin
     Diagnostic_text('kava: expect failed (line 414, column 1): got ');
+    Diagnostic_signed(t224);
+    Diagnostic_text(', expected == ');
     Diagnostic_signed(t225);
-    Diagnostic_text(', expected == ');
-    Diagnostic_signed(t226);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t227 := Int64($0000000000000000);
-  g2 := t227;
+  t226 := Int64($0000000000000000);
+  g2 := t226;
   while True do begin
-    t228 := g2;
-    t229 := Int64($0000000000000003);
-    if not (Less_unsigned(t228, t229)) then Break;
-    t230 := g2;
-    t231 := Int64($0000000000000001);
-    t232 := Add_narrow(t230, t231, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
-    g2 := t232;
+    t227 := g2;
+    t228 := Int64($0000000000000003);
+    if not (Less_unsigned(t227, t228)) then Break;
+    t229 := g2;
+    t230 := Int64($0000000000000001);
+    t231 := Add_narrow(t229, t230, Int64($0000000000000000), Int64($00000000FFFFFFFF), 'kava: u32 overflow'#10, 1);
+    g2 := t231;
   end;
-  t233 := g2;
-  t234 := Int64($0000000000000003);
-  if not (Equal_integer(t233, t234)) then begin
+  t232 := g2;
+  t233 := Int64($0000000000000003);
+  if not (Equal_integer(t232, t233)) then begin
     Diagnostic_text('kava: expect failed (line 420, column 1): got ');
-    Diagnostic_unsigned(t233);
+    Diagnostic_unsigned(t232);
     Diagnostic_text(', expected == ');
-    Diagnostic_unsigned(t234);
+    Diagnostic_unsigned(t233);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t234 := Int64($0000000000000000);
+  g3 := t234;
   t235 := Int64($0000000000000000);
-  g3 := t235;
-  t236 := Int64($0000000000000000);
-  g4 := t236;
+  g4 := t235;
   while True do begin
-    t237 := g3;
-    t238 := Int64($000000000000000A);
-    if not (Less_signed(t237, t238)) then Break;
-    t239 := g3;
-    t240 := Int64($0000000000000002);
-    t241 := Remainder_signed(t239, t240, 'kava: division by zero'#10, 1);
-    t242 := Int64($0000000000000000);
-    if Equal_integer(t241, t242) then begin
-      t243 := g4;
-      t244 := Int64($0000000000000001);
-      t245 := Add_i64(t243, t244, 'kava: i64 overflow'#10, 1);
-      g4 := t245;
+    t236 := g3;
+    t237 := Int64($000000000000000A);
+    if not (Less_signed(t236, t237)) then Break;
+    t238 := g3;
+    t239 := Int64($0000000000000002);
+    t240 := Remainder_signed(t238, t239, 'kava: division by zero'#10, 1);
+    t241 := Int64($0000000000000000);
+    if Equal_integer(t240, t241) then begin
+      t242 := g4;
+      t243 := Int64($0000000000000001);
+      t244 := Add_i64(t242, t243, 'kava: i64 overflow'#10, 1);
+      g4 := t244;
     end else begin
     end;
-    t246 := g3;
-    t247 := Int64($0000000000000001);
-    t248 := Add_i64(t246, t247, 'kava: i64 overflow'#10, 1);
-    g3 := t248;
+    t245 := g3;
+    t246 := Int64($0000000000000001);
+    t247 := Add_i64(t245, t246, 'kava: i64 overflow'#10, 1);
+    g3 := t247;
   end;
-  t249 := g4;
-  t250 := Int64($0000000000000005);
-  if not (Equal_integer(t249, t250)) then begin
+  t248 := g4;
+  t249 := Int64($0000000000000005);
+  if not (Equal_integer(t248, t249)) then begin
     Diagnostic_text('kava: expect failed (line 430, column 1): got ');
+    Diagnostic_signed(t248);
+    Diagnostic_text(', expected == ');
     Diagnostic_signed(t249);
-    Diagnostic_text(', expected == ');
-    Diagnostic_signed(t250);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t251 := Int64($0000000000000007);
-  t252 := f0(t251);
-  t253 := Int64($0000000000000002);
-  if not (Equal_integer(t252, t253)) then begin
+  t250 := Int64($0000000000000007);
+  t251 := f0(t250);
+  t252 := Int64($0000000000000002);
+  if not (Equal_integer(t251, t252)) then begin
     Diagnostic_text('kava: expect failed (line 451, column 1): got ');
+    Diagnostic_signed(t251);
+    Diagnostic_text(', expected == ');
     Diagnostic_signed(t252);
-    Diagnostic_text(', expected == ');
-    Diagnostic_signed(t253);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t254 := Int64($0000000000000001);
-  t255 := f0(t254);
-  t256 := Int64($0000000000000001);
-  if not (Equal_integer(t255, t256)) then begin
+  t253 := Int64($0000000000000001);
+  t254 := f0(t253);
+  t255 := Int64($0000000000000001);
+  if not (Equal_integer(t254, t255)) then begin
     Diagnostic_text('kava: expect failed (line 452, column 1): got ');
+    Diagnostic_signed(t254);
+    Diagnostic_text(', expected == ');
     Diagnostic_signed(t255);
-    Diagnostic_text(', expected == ');
-    Diagnostic_signed(t256);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t257 := Int64($0000000000000000);
-  t258 := f1(t257);
-  t259 := Int64($0000000000000001);
-  if not (Equal_integer(t258, t259)) then begin
+  t256 := Int64($0000000000000000);
+  t257 := f1(t256);
+  t258 := Int64($0000000000000001);
+  if not (Equal_integer(t257, t258)) then begin
     Diagnostic_text('kava: expect failed (line 453, column 1): got ');
+    Diagnostic_signed(t257);
+    Diagnostic_text(', expected == ');
     Diagnostic_signed(t258);
-    Diagnostic_text(', expected == ');
-    Diagnostic_signed(t259);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t260 := Int64($0000000000000005);
-  t261 := f1(t260);
-  t262 := Int64($0000000000000005);
-  if not (Equal_integer(t261, t262)) then begin
+  t259 := Int64($0000000000000005);
+  t260 := f1(t259);
+  t261 := Int64($0000000000000005);
+  if not (Equal_integer(t260, t261)) then begin
     Diagnostic_text('kava: expect failed (line 454, column 1): got ');
+    Diagnostic_signed(t260);
+    Diagnostic_text(', expected == ');
     Diagnostic_signed(t261);
-    Diagnostic_text(', expected == ');
-    Diagnostic_signed(t262);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t263 := Int64($0000000000000001);
-  t264 := f2(t263);
-  t265 := Int64($0000000000000001);
-  if not (Equal_integer(t264, t265)) then begin
+  t262 := Int64($0000000000000001);
+  t263 := f2(t262);
+  t264 := Int64($0000000000000001);
+  if not (Equal_integer(t263, t264)) then begin
     Diagnostic_text('kava: expect failed (line 455, column 1): got ');
+    Diagnostic_signed(t263);
+    Diagnostic_text(', expected == ');
     Diagnostic_signed(t264);
-    Diagnostic_text(', expected == ');
-    Diagnostic_signed(t265);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t266 := Int64($0000000000000002);
-  t267 := f2(t266);
-  t268 := Int64($0000000000000000);
-  if not (Equal_integer(t267, t268)) then begin
+  t265 := Int64($0000000000000002);
+  t266 := f2(t265);
+  t267 := Int64($0000000000000000);
+  if not (Equal_integer(t266, t267)) then begin
     Diagnostic_text('kava: expect failed (line 456, column 1): got ');
+    Diagnostic_signed(t266);
+    Diagnostic_text(', expected == ');
     Diagnostic_signed(t267);
-    Diagnostic_text(', expected == ');
-    Diagnostic_signed(t268);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t269 := Int64($0000000000000009);
-  t270 := f3(t269);
-  t271 := Int64($0000000000000002);
-  if not (Equal_integer(t270, t271)) then begin
+  t268 := Int64($0000000000000009);
+  t269 := f3(t268);
+  t270 := Int64($0000000000000002);
+  if not (Equal_integer(t269, t270)) then begin
     Diagnostic_text('kava: expect failed (line 457, column 1): got ');
+    Diagnostic_signed(t269);
+    Diagnostic_text(', expected == ');
     Diagnostic_signed(t270);
-    Diagnostic_text(', expected == ');
-    Diagnostic_signed(t271);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t272 := Int64($0000000000000000);
-  t273 := f3(t272);
-  t274 := Int64($0000000000000000);
-  if not (Equal_integer(t273, t274)) then begin
+  t271 := Int64($0000000000000000);
+  t272 := f3(t271);
+  t273 := Int64($0000000000000000);
+  if not (Equal_integer(t272, t273)) then begin
     Diagnostic_text('kava: expect failed (line 458, column 1): got ');
+    Diagnostic_signed(t272);
+    Diagnostic_text(', expected == ');
     Diagnostic_signed(t273);
-    Diagnostic_text(', expected == ');
-    Diagnostic_signed(t274);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t275 := Int64($0000000000000000);
-  t276 := f4(t275);
-  t277 := Int64($0000000000000001);
-  if not (Equal_integer(t276, t277)) then begin
+  t274 := Int64($0000000000000000);
+  t275 := f4(t274);
+  t276 := Int64($0000000000000001);
+  if not (Equal_integer(t275, t276)) then begin
     Diagnostic_text('kava: expect failed (line 459, column 1): got ');
+    Diagnostic_signed(t275);
+    Diagnostic_text(', expected == ');
     Diagnostic_signed(t276);
-    Diagnostic_text(', expected == ');
-    Diagnostic_signed(t277);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t278 := Int64($0000000000000005);
-  t279 := f4(t278);
-  t280 := Int64($0000000000000000);
-  if not (Equal_integer(t279, t280)) then begin
+  t277 := Int64($0000000000000005);
+  t278 := f4(t277);
+  t279 := Int64($0000000000000000);
+  if not (Equal_integer(t278, t279)) then begin
     Diagnostic_text('kava: expect failed (line 460, column 1): got ');
+    Diagnostic_signed(t278);
+    Diagnostic_text(', expected == ');
     Diagnostic_signed(t279);
-    Diagnostic_text(', expected == ');
-    Diagnostic_signed(t280);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t281 := Int64($0000000000000002);
-  t282 := f5(t281);
-  t283 := Int64($0000000000000000);
-  if not (Equal_integer(t282, t283)) then begin
+  t280 := Int64($0000000000000002);
+  t281 := f5(t280);
+  t282 := Int64($0000000000000000);
+  if not (Equal_integer(t281, t282)) then begin
     Diagnostic_text('kava: expect failed (line 461, column 1): got ');
+    Diagnostic_signed(t281);
+    Diagnostic_text(', expected == ');
     Diagnostic_signed(t282);
-    Diagnostic_text(', expected == ');
-    Diagnostic_signed(t283);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t284 := Int64($0000000000000003);
-  t285 := f5(t284);
-  t286 := Int64($0000000000000001);
-  if not (Equal_integer(t285, t286)) then begin
+  t283 := Int64($0000000000000003);
+  t284 := f5(t283);
+  t285 := Int64($0000000000000001);
+  if not (Equal_integer(t284, t285)) then begin
     Diagnostic_text('kava: expect failed (line 462, column 1): got ');
+    Diagnostic_signed(t284);
+    Diagnostic_text(', expected == ');
     Diagnostic_signed(t285);
-    Diagnostic_text(', expected == ');
-    Diagnostic_signed(t286);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
+  t286 := Int64($0000000000000000);
   t287 := Int64($0000000000000000);
-  t288 := Int64($0000000000000000);
-  if not (Equal_integer(t287, t288)) then begin
+  if not (Equal_integer(t286, t287)) then begin
     Diagnostic_text('kava: expect failed (line 464, column 1): got ');
-    Diagnostic_signed(t287);
+    Diagnostic_signed(t286);
     Diagnostic_text(', expected == ');
-    Diagnostic_signed(t288);
+    Diagnostic_signed(t287);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;
-  t289 := g0;
-  t290 := Int64($0000000000000005);
-  if not (Equal_integer(t289, t290)) then begin
+  t288 := g0;
+  t289 := Int64($0000000000000005);
+  if not (Equal_integer(t288, t289)) then begin
     Diagnostic_text('kava: expect failed (line 465, column 1): got ');
-    Diagnostic_signed(t289);
+    Diagnostic_signed(t288);
     Diagnostic_text(', expected == ');
-    Diagnostic_signed(t290);
+    Diagnostic_signed(t289);
     Diagnostic_text(#10);
     Diagnostic_end(1);
   end;

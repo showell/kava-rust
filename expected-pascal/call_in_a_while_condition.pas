@@ -31,16 +31,16 @@ var
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
-  t0 := Int64($0000000000000000);
-  g0 := t0;
+  t6 := Int64($0000000000000000);
+  g0 := t6;
   while True do begin
-    t1 := g0;
-    t2 := Int64($0000000000000002);
-    t3 := f0(t2);
-    if not (Less_signed(t1, t3)) then Break;
-    t4 := g0;
-    t5 := Int64($0000000000000001);
-    t6 := Add_i64(t4, t5, 'kava: i64 overflow'#10, 1);
-    g0 := t6;
+    t0 := g0;
+    t1 := Int64($0000000000000002);
+    t2 := f0(t1);
+    if not (Less_signed(t0, t2)) then Break;
+    t3 := g0;
+    t4 := Int64($0000000000000001);
+    t5 := Add_i64(t3, t4, 'kava: i64 overflow'#10, 1);
+    g0 := t5;
   end;
 end.

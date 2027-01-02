@@ -9,9 +9,9 @@ var
 begin
   Size_array_table(1, 67108864);
   Size_f64_limbs(200);
+  t2 := Int64($0000000000000001);
+  Make_array(0, 8, [t2], 'kava: out of memory'#10, 1);
   t0 := Int64($0000000000000001);
-  Make_array(0, 8, [t0], 'kava: out of memory'#10, 1);
-  t1 := Int64($0000000000000001);
-  t2 := Int64($0000000000000002);
-  Assign_index(Int64($0000000000000000), t1, t2, 'kava: index out of bounds'#10, 1);
+  t1 := Int64($0000000000000002);
+  Assign_index(Int64($0000000000000000), t0, t1, 'kava: index out of bounds'#10, 1);
 end.

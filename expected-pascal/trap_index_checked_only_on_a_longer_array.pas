@@ -41,19 +41,19 @@ var
 begin
   Size_array_table(3, 67108864);
   Size_f64_limbs(200);
-  t0 := Int64($0000000000000002);
-  Make_array(0, 8, [t0], 'kava: out of memory'#10, 1);
-  t1 := Int64($0000000000000001);
-  t2 := Int64($0000000000000002);
-  t3 := Int64($0000000000000003);
-  Make_array(1, 8, [t1, t2, t3], 'kava: out of memory'#10, 1);
-  t4 := Int64($0000000000000001);
-  t5 := Int64($0000000000000002);
-  Make_array(2, 8, [t4, t5], 'kava: out of memory'#10, 1);
-  t6 := Int64($0000000000000000);
-  t7 := Index(Int64($0000000000000000), t6, 'kava: index out of bounds'#10, 1);
-  t8 := Index(Int64($0000000000000001), t7, 'kava: index out of bounds'#10, 1);
-  Print_signed_newline(t8);
-  t9 := f0();
-  Print_signed_newline(t9);
+  t4 := Int64($0000000000000002);
+  Make_array(0, 8, [t4], 'kava: out of memory'#10, 1);
+  t5 := Int64($0000000000000001);
+  t6 := Int64($0000000000000002);
+  t7 := Int64($0000000000000003);
+  Make_array(1, 8, [t5, t6, t7], 'kava: out of memory'#10, 1);
+  t8 := Int64($0000000000000001);
+  t9 := Int64($0000000000000002);
+  Make_array(2, 8, [t8, t9], 'kava: out of memory'#10, 1);
+  t0 := Int64($0000000000000000);
+  t1 := Index(Int64($0000000000000000), t0, 'kava: index out of bounds'#10, 1);
+  t2 := Index(Int64($0000000000000001), t1, 'kava: index out of bounds'#10, 1);
+  Print_signed_newline(t2);
+  t3 := f0();
+  Print_signed_newline(t3);
 end.

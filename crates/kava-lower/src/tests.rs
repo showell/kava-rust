@@ -18,12 +18,13 @@ fn lowers_void_return_and_statement_call() {
             body: vec![CheckedStmt::Return(None)],
         }],
         exports: vec![],
+        module_consts: vec![],
         stmts: vec![CheckedStmt::CallVoid {
             func: FuncId::from_index(0),
             args: vec![],
         }],
     };
-    let lowered = run(&checked);
+    let lowered = run(&checked).unwrap();
     assert!(lowered.funcs[0].ret_tys.is_empty());
     assert!(matches!(lowered.stmts[0], Stmt::CallVoid { .. }));
 }
@@ -58,6 +59,7 @@ fn preserves_scalar_types_on_locals_values_and_globals() {
         array_elem_types: vec![],
         funcs: vec![f],
         exports: vec![],
+        module_consts: vec![],
         stmts: vec![
             CheckedStmt::Bind(g0, ScalarExpr::Literal { ty: i64_ty, bits: 0 }),
             CheckedStmt::While {
@@ -93,7 +95,7 @@ fn preserves_scalar_types_on_locals_values_and_globals() {
             },
         ],
     };
-    let lowered = run(&checked);
+    let lowered = run(&checked).unwrap();
     assert_eq!(lowered.global_types, vec![i64_ty]);
     assert_eq!(lowered.funcs[0].local_types, vec![ScalarType::F64]);
     assert_eq!(lowered.funcs[0].value_types, vec![ScalarType::F64; 3]);
@@ -191,6 +193,7 @@ fn proves_range_loop_bounds_and_step_overflow_in_lower() {
         array_elem_types: vec![u32_vt, u32_vt],
         funcs: vec![func],
         exports: vec![],
+        module_consts: vec![],
         stmts: vec![
             CheckedStmt::InitArray {
                 id: ArrayGlobalId::from_index(0),
@@ -211,7 +214,7 @@ fn proves_range_loop_bounds_and_step_overflow_in_lower() {
             },
         ],
     };
-    let lowered = run(&checked);
+    let lowered = run(&checked).unwrap();
     let whiles: Vec<&Stmt> = lowered.funcs[0]
         .body
         .iter()
@@ -354,6 +357,7 @@ fn proves_bounds_after_const_global_folding_and_inlining() {
         array_elem_types: vec![u32_vt],
         funcs: vec![helper, caller],
         exports: vec![],
+        module_consts: vec![],
         stmts: vec![
             CheckedStmt::Bind(
                 start_global,
@@ -373,7 +377,7 @@ fn proves_bounds_after_const_global_folding_and_inlining() {
         ],
     };
 
-    let lowered = run(&checked);
+    let lowered = run(&checked).unwrap();
     // `helper` was inlined into `caller` and pruned, so `caller` is now `funcs[0]`.
     assert_eq!(lowered.funcs.len(), 1);
     let while_stmt = lowered.funcs[0]
@@ -474,6 +478,7 @@ fn lowers_record_arrays_via_soa_with_field_projection_and_if_expr() {
         array_elem_types: vec![vec2_vt, vec2_vt],
         funcs: vec![get_y],
         exports: vec![],
+        module_consts: vec![],
         stmts: vec![
             CheckedStmt::InitArray {
                 id: ArrayGlobalId::from_index(0),
@@ -517,7 +522,7 @@ fn lowers_record_arrays_via_soa_with_field_projection_and_if_expr() {
         ],
     };
 
-    let lowered = run(&checked);
+    let lowered = run(&checked).unwrap();
     assert_eq!(lowered.array_count, 4);
     assert_eq!(lowered.funcs[0].array_param_count, 2);
     assert_eq!(lowered.funcs[0].params.len(), 3);
@@ -577,6 +582,7 @@ fn lowers_payload_enum_with_slot_sharing_and_soa_array() {
         array_elem_types: vec![enum_vt],
         funcs: vec![],
         exports: vec![],
+        module_consts: vec![],
         stmts: vec![
             CheckedStmt::Bind(
                 Var::Global(GlobalId::from_index(0)),
@@ -619,7 +625,7 @@ fn lowers_payload_enum_with_slot_sharing_and_soa_array() {
             },
         ],
     };
-    let lowered = run(&checked);
+    let lowered = run(&checked).unwrap();
     assert_eq!(
         lowered.global_types,
         vec![
@@ -678,6 +684,7 @@ fn lowers_256_variant_match_with_logarithmic_nesting_depth() {
         array_elem_types: vec![],
         funcs: vec![],
         exports: vec![],
+        module_consts: vec![],
         stmts: vec![CheckedStmt::If {
             cond: eq_zero.clone(),
             then_body: vec![CheckedStmt::If {
@@ -697,7 +704,7 @@ fn lowers_256_variant_match_with_logarithmic_nesting_depth() {
         }],
     };
     // Must not panic verify's MAX_STMT_NESTING (256): binary dispatch tree has depth 8 (+ 2 outer ifs = 10).
-    let lowered = run(&checked);
+    let lowered = run(&checked).unwrap();
     assert!(verify::verify(&lowered).is_ok());
 }
 
@@ -739,6 +746,7 @@ fn lowers_300_term_and_chain_with_flat_nesting_depth() {
         array_elem_types: vec![],
         funcs: vec![],
         exports: vec![],
+        module_consts: vec![],
         stmts: vec![CheckedStmt::If {
             cond,
             then_body: vec![CheckedStmt::Print {
@@ -752,6 +760,6 @@ fn lowers_300_term_and_chain_with_flat_nesting_depth() {
             else_body: vec![],
         }],
     };
-    let lowered = run(&checked);
+    let lowered = run(&checked).unwrap();
     assert!(verify::verify(&lowered).is_ok());
 }

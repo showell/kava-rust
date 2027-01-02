@@ -1,0 +1,7 @@
+import mod_scaled_spec as spec;
+
+print_line(spec.HUSBAND.label);
+print_line(round_to_i64(spec.HUSBAND.reach * 1000.0));
+print_line(spec.WIFE.label);
+print_line(round_to_i64(spec.WIFE.reach * 1000.0));
+print_line(round_to_i64(spec.avg_x(spec.HANG_PTS) * 1000.0));

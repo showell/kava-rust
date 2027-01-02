@@ -84,18 +84,18 @@ var
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
-  t0 := Int64($0000000000000001);
-  g0 := t0;
+  t7 := Int64($0000000000000001);
+  g0 := t7;
   while True do begin
-    t1 := g0;
-    t2 := Int64($000000000000000C);
-    if not (Less_equal_signed(t1, t2)) then Break;
-    t3 := g0;
-    t4 := f0(t3);
-    Print_signed_newline(t4);
-    t5 := g0;
-    t6 := Int64($0000000000000001);
-    t7 := Add_i64(t5, t6, 'kava: i64 overflow'#10, 1);
-    g0 := t7;
+    t0 := g0;
+    t1 := Int64($000000000000000C);
+    if not (Less_equal_signed(t0, t1)) then Break;
+    t2 := g0;
+    t3 := f0(t2);
+    Print_signed_newline(t3);
+    t4 := g0;
+    t5 := Int64($0000000000000001);
+    t6 := Add_i64(t4, t5, 'kava: i64 overflow'#10, 1);
+    g0 := t6;
   end;
 end.

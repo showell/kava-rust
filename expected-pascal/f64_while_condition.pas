@@ -15,16 +15,16 @@ var
 begin
   Size_array_table(0, 67108864);
   Size_f64_limbs(200);
-  t0 := Int64($3FF0000000000000);
-  g0 := t0;
+  t6 := Int64($3FF0000000000000);
+  g0 := t6;
   while True do begin
-    t1 := g0;
-    t2 := Int64($4024000000000000);
-    if not (Less_f64(t1, t2)) then Break;
-    t3 := g0;
-    t4 := Int64($4000000000000000);
-    t5 := Multiply_f64(t3, t4);
-    g0 := t5;
-    Print_f64_newline(t5);
+    t0 := g0;
+    t1 := Int64($4024000000000000);
+    if not (Less_f64(t0, t1)) then Break;
+    t2 := g0;
+    t3 := Int64($4000000000000000);
+    t4 := Multiply_f64(t2, t3);
+    g0 := t4;
+    Print_f64_newline(t4);
   end;
 end.

@@ -31,21 +31,21 @@ var
 begin
   Size_array_table(2, 67108864);
   Size_f64_limbs(200);
-  t0 := Int64($0000000000000001);
-  t1 := Int64($0000000000000002);
-  Make_array(0, 8, [t0, t1], 'kava: out of memory'#10, 1);
-  t2 := Int64($0000000000000003);
-  t3 := Int64($0000000000000004);
-  Make_array(1, 8, [t2, t3], 'kava: out of memory'#10, 1);
-  t4 := Int64($0000000000000002);
-  t5 := Int64($0000000000000001);
-  if Equal_integer(t4, t5) then begin
-    t6 := Int64($0000000000000000);
-    t8 := t6;
+  t6 := Int64($0000000000000001);
+  t7 := Int64($0000000000000002);
+  Make_array(0, 8, [t6, t7], 'kava: out of memory'#10, 1);
+  t8 := Int64($0000000000000003);
+  t9 := Int64($0000000000000004);
+  Make_array(1, 8, [t8, t9], 'kava: out of memory'#10, 1);
+  t0 := Int64($0000000000000002);
+  t1 := Int64($0000000000000001);
+  if Equal_integer(t0, t1) then begin
+    t2 := Int64($0000000000000000);
+    t4 := t2;
   end else begin
-    t7 := Int64($0000000000000001);
-    t8 := t7;
+    t3 := Int64($0000000000000001);
+    t4 := t3;
   end;
-  t9 := f0(t8);
-  Print_signed_newline(t9);
+  t5 := f0(t4);
+  Print_signed_newline(t5);
 end.

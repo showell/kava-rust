@@ -1,0 +1,1 @@
+kava: refused: in module `mod_bad_const_div0`: compile-time evaluation of `BOOM` failed: division by zero (line 7, column 7)
