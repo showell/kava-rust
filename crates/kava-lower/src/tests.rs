@@ -1,6 +1,6 @@
 use super::*;
 use kava_check::{ArgExpr, ArrayExpr, PrintableType, ScalarExpr, ValueType};
-use kava_vocab::Id;
+use kava_vocab::{BinOp, Id, IntegerType, Relation};
 
 #[test]
 fn lowers_void_return_and_statement_call() {

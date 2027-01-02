@@ -3,7 +3,9 @@
 mod ast;
 mod decls;
 mod expr;
+mod expr_compound;
 mod parser;
+mod stmt;
 
 pub use ast::{
     AffineKind, EnumDef, EnumVariantDef, Expr, ExprBlock, ExprConstBind, FuncDef, ImportDecl,

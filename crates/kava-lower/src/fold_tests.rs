@@ -1,6 +1,6 @@
 use super::*;
 use kava_check::{ArgExpr, BoolExpr, PrintableType, ScalarExpr, ValueType};
-use kava_vocab::{F64Op, Id, Rounding};
+use kava_vocab::{BinOp, F64Op, Id, IntegerType, Relation, Rounding};
 
 #[test]
 fn bakes_const_rescaling_record_builder_to_zero_globals_and_zero_funcs() {
