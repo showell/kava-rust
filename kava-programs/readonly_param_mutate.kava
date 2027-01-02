@@ -1,0 +1,6 @@
+function bad(xs: readonly i64[]): void {
+  xs[0] = 1;
+}
+
+const A: i64[] = [0];
+bad(A);

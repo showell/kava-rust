@@ -9,7 +9,7 @@ use crate::generics::{
     instantiate_generic_record, resolve_space_args, GenericFuncId, GenericRecordId,
 };
 use crate::ir::{ArrayRef, EnumId, FuncId, MatchBindId, RecordId, SpaceId, ValueType, Var};
-use crate::refusal::Refusal;
+use crate::refusal::{ReadonlyOrigin, Refusal};
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub(crate) enum Mutability {
@@ -20,7 +20,7 @@ pub(crate) enum Mutability {
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub(crate) enum ParamType {
     Scalar(ValueType),
-    Array(ValueType),
+    Array { elem_ty: ValueType, readonly: bool },
 }
 
 #[derive(Clone)]
@@ -41,7 +41,7 @@ pub(crate) struct VarInfo {
 pub(crate) struct ArrayInfo {
     pub(crate) reference: ArrayRef,
     pub(crate) elem_ty: ValueType,
-    pub(crate) readonly: bool,
+    pub(crate) readonly: Option<ReadonlyOrigin>,
 }
 
 #[derive(Clone, Default)]

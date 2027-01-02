@@ -14,7 +14,7 @@ use crate::resolve::{
     ResolvedVariantCall,
 };
 
-fn infer_expr_block_type(
+pub(crate) fn infer_expr_block_type(
     block: &parse::ExprBlock,
     env: &mut ExprEnv<'_>,
 ) -> Result<Option<ValueType>, Refusal> {

@@ -1,0 +1,10 @@
+function mutate(xs: i64[]): void {
+  xs.push(1);
+}
+
+function forward(xs: readonly i64[]): void {
+  mutate(xs);
+}
+
+const A: i64[] = [0];
+forward(A);

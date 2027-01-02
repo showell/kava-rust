@@ -6,6 +6,7 @@ use kava_vocab::Id;
 
 use crate::env::{ensure_fresh_name, ExprEnv};
 use crate::expr::{check_val, check_val_ctx, infer_value_type};
+use crate::infer::infer_expr_block_type;
 use crate::ir::{EnumId, MatchBindId, MatchExprArm, ScalarExpr, ValueType};
 use crate::refusal::Refusal;
 
@@ -61,6 +62,69 @@ pub(crate) fn resolve_match_arm_enum(
     }
 }
 
+pub(crate) fn check_expr_block(
+    block: &parse::ExprBlock,
+    expected: ValueType,
+    env: &mut ExprEnv<'_>,
+    in_op: bool,
+) -> Result<ScalarExpr, Refusal> {
+    if block.binds.is_empty() {
+        return check_val_ctx(&block.tail, expected, env, in_op);
+    }
+    let mut child_binds = env.match_binds.cloned().unwrap_or_default();
+    let mut next_id = env.next_match_bind;
+    let mut checked_binds = Vec::with_capacity(block.binds.len());
+    for bind in &block.binds {
+        let (bty, bval) = {
+            let mut child_env = ExprEnv {
+                funcs: env.funcs,
+                generic_funcs: env.generic_funcs,
+                enums: env.enums,
+                records: env.records,
+                generic_records: env.generic_records,
+                spaces: env.spaces,
+                vars: env.vars,
+                arrays: env.arrays,
+                modules: env.modules,
+                current_module: env.current_module,
+                match_binds: Some(&child_binds),
+                next_match_bind: next_id,
+                allow_lib_public: env.allow_lib_public,
+                tables: env.tables,
+            };
+            ensure_fresh_name(&bind.name, bind.name_at, &child_env, env.allow_lib_public)?;
+            let bty = child_env.resolve_type(&bind.ty)?;
+            let bval = check_val(&bind.value, bty, &mut child_env)?;
+            (bty, bval)
+        };
+        let bind_id = MatchBindId::from_index(next_id);
+        child_binds.insert(bind.name.clone(), (bind_id, bty));
+        checked_binds.push((bind_id, bty, bval));
+        next_id += 1;
+    }
+    let mut child_env = ExprEnv {
+        funcs: env.funcs,
+        generic_funcs: env.generic_funcs,
+        enums: env.enums,
+        records: env.records,
+        generic_records: env.generic_records,
+        spaces: env.spaces,
+        vars: env.vars,
+        arrays: env.arrays,
+        modules: env.modules,
+        current_module: env.current_module,
+        match_binds: Some(&child_binds),
+        next_match_bind: next_id,
+        allow_lib_public: env.allow_lib_public,
+        tables: env.tables,
+    };
+    let tail = check_val_ctx(&block.tail, expected, &mut child_env, in_op)?;
+    Ok(ScalarExpr::Block {
+        binds: checked_binds,
+        tail: Box::new(tail),
+    })
+}
+
 pub(crate) fn infer_match_expr_type(
     scrutinee: &parse::Expr,
     scrutinee_at: Position,
@@ -77,7 +141,7 @@ pub(crate) fn infer_match_expr_type(
                 if idx + 1 != arms.len() {
                     return Err(Refusal::MatchWildcardNotLast { at: *wat });
                 }
-                if let Some(ty) = infer_value_type(&arm.value, env)? {
+                if let Some(ty) = infer_expr_block_type(&arm.value, env)? {
                     return Ok(Some(ty));
                 }
             }
@@ -144,7 +208,7 @@ pub(crate) fn infer_match_expr_type(
                     allow_lib_public: env.allow_lib_public,
                     tables: env.tables,
                 };
-                if let Some(ty) = infer_value_type(&arm.value, &mut child_env)? {
+                if let Some(ty) = infer_expr_block_type(&arm.value, &mut child_env)? {
                     return Ok(Some(ty));
                 }
             }
@@ -187,7 +251,7 @@ pub(crate) fn check_match_expr(
                 if idx + 1 != arms.len() {
                     return Err(Refusal::MatchWildcardNotLast { at: *wat });
                 }
-                let value = check_val_ctx(&arm.value, expected, env, in_op)?;
+                let value = check_expr_block(&arm.value, expected, env, in_op)?;
                 wildcard_val = Some((*wat, value));
             }
             parse::MatchPattern::Variant {
@@ -264,7 +328,7 @@ pub(crate) fn check_match_expr(
                     allow_lib_public: env.allow_lib_public,
                     tables: env.tables,
                 };
-                let value = check_val_ctx(&arm.value, expected, &mut child_env, in_op)?;
+                let value = check_expr_block(&arm.value, expected, &mut child_env, in_op)?;
                 checked_arms[usize::from(tag)] = Some(MatchExprArm {
                     bindings: arm_bindings,
                     value,

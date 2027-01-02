@@ -224,8 +224,7 @@ begin
   t10 := Int64($0000000000000019);
   Assign_index(Int64($0000000000000000), t9, t10, 'kava: index out of bounds'#10, 1);
   t11 := Int64($0000000000000001);
-  t12 := Index(Int64($0000000000000000), t11, 'kava: index out of bounds'#10, 1);
-  Print_signed_newline(t12);
+  Print_signed_newline(t10);
   t13 := Int64($0000000000000000);
   t14 := Int64($0000000000000002);
   f0(t13, t14);

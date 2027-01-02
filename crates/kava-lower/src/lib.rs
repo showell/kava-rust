@@ -1,5 +1,6 @@
 #![deny(dead_code, unused, unreachable_patterns)]
 
+mod array_analysis;
 mod arrays;
 mod cond;
 mod facts;

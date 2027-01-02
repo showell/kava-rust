@@ -1,0 +1,1 @@
+kava: refused: `readonly` is only allowed on array types like `readonly f64[]` (line 1, column 17)

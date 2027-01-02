@@ -143,8 +143,11 @@ pub(crate) fn check_methods_block(
                         parse::TypeSpec::Single(t) => {
                             params.push(ParamType::Scalar(resolve_env.resolve_type(t)?));
                         }
-                        parse::TypeSpec::Array(t) => {
-                            params.push(ParamType::Array(resolve_env.resolve_type(t)?));
+                        parse::TypeSpec::Array { elem, readonly } => {
+                            params.push(ParamType::Array {
+                                elem_ty: resolve_env.resolve_type(elem)?,
+                                readonly: *readonly,
+                            });
                         }
                     }
                 }
@@ -452,8 +455,10 @@ fn check_method_args(
             ParamType::Scalar(ty) => {
                 checked.push(ArgExpr::Scalar(check_val(arg, ty, env)?));
             }
-            ParamType::Array(elem_ty) => {
-                checked.push(ArgExpr::Array(check_array_expr(arg, elem_ty, env)?));
+            ParamType::Array { elem_ty, readonly } => {
+                checked.push(ArgExpr::Array(check_array_expr(
+                    arg, elem_ty, readonly, env,
+                )?));
             }
         }
     }

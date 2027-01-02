@@ -64,12 +64,8 @@ fn rewrite_expr_names(expr: &mut parse::Expr, private_names: &BTreeSet<String>) 
             ..
         } => {
             rewrite_expr_names(cond, private_names);
-            for branch in [then_branch, else_branch] {
-                for b in &mut branch.binds {
-                    rewrite_expr_names(&mut b.value, private_names);
-                }
-                rewrite_expr_names(&mut branch.tail, private_names);
-            }
+            rewrite_expr_block_names(then_branch, private_names);
+            rewrite_expr_block_names(else_branch, private_names);
         }
         parse::Expr::Call { name, args, .. } => {
             if private_names.contains(name) {
@@ -118,10 +114,17 @@ fn rewrite_expr_names(expr: &mut parse::Expr, private_names: &BTreeSet<String>) 
         } => {
             rewrite_expr_names(scrutinee, private_names);
             for arm in arms {
-                rewrite_expr_names(&mut arm.value, private_names);
+                rewrite_expr_block_names(&mut arm.value, private_names);
             }
         }
     }
+}
+
+fn rewrite_expr_block_names(block: &mut parse::ExprBlock, private_names: &BTreeSet<String>) {
+    for b in &mut block.binds {
+        rewrite_expr_names(&mut b.value, private_names);
+    }
+    rewrite_expr_names(&mut block.tail, private_names);
 }
 
 fn rewrite_stmt_names(stmt: &mut parse::Stmt, private_names: &BTreeSet<String>) {
@@ -258,12 +261,8 @@ fn collect_expr_refs(expr: &parse::Expr, vars: &mut BTreeSet<String>, calls: &mu
             ..
         } => {
             collect_expr_refs(cond, vars, calls);
-            for branch in [then_branch, else_branch] {
-                for b in &branch.binds {
-                    collect_expr_refs(&b.value, vars, calls);
-                }
-                collect_expr_refs(&branch.tail, vars, calls);
-            }
+            collect_expr_block_refs(then_branch, vars, calls);
+            collect_expr_block_refs(else_branch, vars, calls);
         }
         parse::Expr::Call { name, args, .. } => {
             calls.insert(name.clone());
@@ -310,10 +309,21 @@ fn collect_expr_refs(expr: &parse::Expr, vars: &mut BTreeSet<String>, calls: &mu
         } => {
             collect_expr_refs(scrutinee, vars, calls);
             for arm in arms {
-                collect_expr_refs(&arm.value, vars, calls);
+                collect_expr_block_refs(&arm.value, vars, calls);
             }
         }
     }
+}
+
+fn collect_expr_block_refs(
+    block: &parse::ExprBlock,
+    vars: &mut BTreeSet<String>,
+    calls: &mut BTreeSet<String>,
+) {
+    for b in &block.binds {
+        collect_expr_refs(&b.value, vars, calls);
+    }
+    collect_expr_refs(&block.tail, vars, calls);
 }
 
 fn collect_stmt_refs(stmt: &parse::Stmt, vars: &mut BTreeSet<String>, calls: &mut BTreeSet<String>) {

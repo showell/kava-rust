@@ -165,6 +165,25 @@ impl<'a> Parser<'a> {
     }
 
     pub(crate) fn expect_type_spec(&mut self) -> Result<TypeSpec, Refusal> {
+        let mut readonly_at = None;
+        if let Some(Token {
+            kind: Kind::Name(name),
+            at,
+        }) = self.peek()
+        {
+            if name == "readonly"
+                && matches!(
+                    self.tokens.get(self.pos + 1),
+                    Some(Token {
+                        kind: Kind::Type(_) | Kind::BoolType | Kind::StringType | Kind::Name(_),
+                        ..
+                    })
+                )
+            {
+                readonly_at = Some(*at);
+                self.pos += 1;
+            }
+        }
         let ty = self.expect_type_name()?;
         if matches!(
             self.peek(),
@@ -175,7 +194,12 @@ impl<'a> Parser<'a> {
         ) {
             self.pos += 1;
             self.expect_punct(Punctuation::CloseBracket, "`]`")?;
-            Ok(TypeSpec::Array(ty))
+            Ok(TypeSpec::Array {
+                elem: ty,
+                readonly: readonly_at.is_some(),
+            })
+        } else if let Some(at) = readonly_at {
+            Err(Refusal::ReadonlyNonArray { at })
         } else {
             Ok(TypeSpec::Single(ty))
         }
@@ -428,7 +452,10 @@ impl<'a> Parser<'a> {
                     value,
                 })
             }
-            TypeSpec::Array(elem_ty) => {
+            TypeSpec::Array {
+                elem: elem_ty,
+                readonly,
+            } => {
                 self.expect_punct(Punctuation::Equals, "`=`")?;
                 let elements = self.parse_array_lit()?;
                 self.expect_punct(Punctuation::Semicolon, "`;`")?;
@@ -436,6 +463,7 @@ impl<'a> Parser<'a> {
                     name,
                     name_at,
                     elem_ty,
+                    readonly,
                     elements,
                 })
             }

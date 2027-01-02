@@ -18,7 +18,7 @@ use crate::ir::{
     ValueType, Var,
 };
 use crate::methods::{check_methods_block, GenericMethodEntry, MethodEntry, MethodsBlockScope};
-use crate::refusal::Refusal;
+use crate::refusal::{ReadonlyOrigin, Refusal};
 use crate::stmt::{always_returns, CheckCtx, LetTracker};
 
 pub(crate) const MAX_AGGREGATE_LEAVES: usize = 256;
@@ -225,7 +225,7 @@ pub(crate) fn check_func_body(
                     },
                 );
             }
-            ParamType::Array(elem_ty) => {
+            ParamType::Array { elem_ty, readonly } => {
                 let id = array_params_map.push(elem_ty);
                 param_slots.push(ParamSlot::Array(id));
                 func_arrays.insert(
@@ -233,7 +233,11 @@ pub(crate) fn check_func_body(
                     ArrayInfo {
                         reference: ArrayRef::Param(id),
                         elem_ty,
-                        readonly: false,
+                        readonly: if readonly {
+                            Some(ReadonlyOrigin::Param)
+                        } else {
+                            None
+                        },
                     },
                 );
             }
@@ -814,9 +818,12 @@ pub(crate) fn check_unit(
                             parse::TypeSpec::Single(t) => {
                                 params.push(ParamType::Scalar(resolve_env.resolve_type(t)?));
                             }
-                            parse::TypeSpec::Array(t) => {
-                                let elem_ty = resolve_env.resolve_type(t)?;
-                                params.push(ParamType::Array(elem_ty));
+                            parse::TypeSpec::Array { elem, readonly } => {
+                                let elem_ty = resolve_env.resolve_type(elem)?;
+                                params.push(ParamType::Array {
+                                    elem_ty,
+                                    readonly: *readonly,
+                                });
                             }
                         }
                     }
@@ -857,10 +864,11 @@ pub(crate) fn check_unit(
                                     at: p_ast.at,
                                 });
                             }
-                            ParamType::Array(et) => {
+                            ParamType::Array { elem_ty, readonly } => {
+                                let prefix = if readonly { "readonly " } else { "" };
                                 return Err(Refusal::ExportUnsupportedParam {
                                     name: f.name.clone(),
-                                    found: format!("{}[]", resolve_env.type_name(et)),
+                                    found: format!("{prefix}{}[]", resolve_env.type_name(elem_ty)),
                                     at: p_ast.at,
                                 });
                             }

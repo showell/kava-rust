@@ -22,6 +22,23 @@ impl ExitKind {
     }
 }
 
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum ReadonlyOrigin {
+    Module,
+    Param,
+    LocalConst,
+}
+
+impl ReadonlyOrigin {
+    fn subject(self, name: &str) -> String {
+        match self {
+            ReadonlyOrigin::Module => format!("module array `{name}` is read-only and"),
+            ReadonlyOrigin::Param => format!("read-only array parameter `{name}`"),
+            ReadonlyOrigin::LocalConst => format!("read-only array `{name}`"),
+        }
+    }
+}
+
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum Refusal {
     EmptyProgram,
@@ -143,8 +160,8 @@ pub enum Refusal {
     ImportCycle { chain: String, at: Position },
     ImportDepthExceeded { module: String, limit: usize, at: Position },
     DisallowedInModule { at: Position },
-    MutateReadonlyArray { name: String, at: Position },
-    PassReadonlyArray { name: String, at: Position },
+    MutateReadonlyArray { origin: ReadonlyOrigin, name: String, at: Position },
+    PassReadonlyArray { origin: ReadonlyOrigin, name: String, at: Position },
     UnknownModule { name: String, at: Position },
     UnknownModuleMember { module: String, member: String, at: Position },
     NotAFunction { name: String, at: Position },
@@ -681,13 +698,17 @@ impl Refusal {
                 "kava: refused: imported modules may only contain `import`, `space`, `enum`, `record`, `methods`, `const`, and `function` definitions (line {}, column {})\n",
                 at.line, at.column
             ),
-            Refusal::MutateReadonlyArray { name, at } => format!(
-                "kava: refused: module array `{name}` is read-only and cannot be modified (line {}, column {})\n",
-                at.line, at.column
+            Refusal::MutateReadonlyArray { origin, name, at } => format!(
+                "kava: refused: {} cannot be modified (line {}, column {})\n",
+                origin.subject(name),
+                at.line,
+                at.column
             ),
-            Refusal::PassReadonlyArray { name, at } => format!(
-                "kava: refused: module array `{name}` is read-only and cannot be passed to a mutable array parameter (line {}, column {})\n",
-                at.line, at.column
+            Refusal::PassReadonlyArray { origin, name, at } => format!(
+                "kava: refused: {} cannot be passed to a mutable array parameter (line {}, column {})\n",
+                origin.subject(name),
+                at.line,
+                at.column
             ),
             Refusal::UnknownModule { name, at } => format!(
                 "kava: refused: module `{name}` is not imported (line {}, column {})\n",

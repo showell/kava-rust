@@ -15,7 +15,7 @@ use crate::ir::{
     ValueType, Var,
 };
 use crate::methods::check_method_call_void;
-use crate::refusal::{ExitKind, Refusal};
+use crate::refusal::{ExitKind, ReadonlyOrigin, Refusal};
 
 pub(crate) fn always_returns(stmts: &[Stmt]) -> bool {
     stmts.iter().any(|stmt| match stmt {
@@ -480,6 +480,7 @@ impl CheckCtx<'_> {
                     name,
                     name_at,
                     elem_ty,
+                    readonly: declared_readonly,
                     elements,
                 } => {
                     if !self.at_top_level && !self.at_func_root {
@@ -495,7 +496,13 @@ impl CheckCtx<'_> {
                     if let Some(local_arrays) = self.func_local_arrays.as_deref_mut() {
                         local_arrays.push((id, ty, *name_at));
                     }
-                    let readonly = self.current_module.is_some() && self.at_top_level;
+                    let readonly = if self.current_module.is_some() && self.at_top_level {
+                        Some(ReadonlyOrigin::Module)
+                    } else if *declared_readonly {
+                        Some(ReadonlyOrigin::LocalConst)
+                    } else {
+                        None
+                    };
                     self.arrays.insert(
                         name.clone(),
                         ArrayInfo {
@@ -548,8 +555,9 @@ impl CheckCtx<'_> {
                 } => {
                     let mut env = self.env();
                     let info = env.lookup_array(array, *array_at)?;
-                    if info.readonly {
+                    if let Some(origin) = info.readonly {
                         return Err(Refusal::MutateReadonlyArray {
+                            origin,
                             name: array.clone(),
                             at: *array_at,
                         });

@@ -1,19 +1,18 @@
 use kava_lex::Position;
 use kava_parse as parse;
-use kava_vocab::{BinOp, Id, IntegerType, Relation, ScalarType};
+use kava_vocab::{BinOp, IntegerType, Relation, ScalarType};
 
 use crate::affine::{check_affine_binary, check_affine_negate};
 use crate::builtins::check_builtin_call;
 use crate::env::{
-    ensure_fresh_name, expr_pos, f64_op_of, is_print_builtin, ExprBuiltin, ExprEnv, FuncSig,
-    ParamType, StmtBuiltin,
+    expr_pos, f64_op_of, is_print_builtin, ExprBuiltin, ExprEnv, FuncSig, ParamType, StmtBuiltin,
 };
 use crate::generics::resolve_generic_call;
 pub(crate) use crate::infer::infer_value_type;
-use crate::ir::{ArgExpr, ArrayExpr, BoolExpr, MatchBindId, RecordId, ScalarExpr, ValueType};
-use crate::match_expr::{check_match_expr, MatchExprSpec};
+use crate::ir::{ArgExpr, ArrayExpr, BoolExpr, RecordId, ScalarExpr, ValueType};
+use crate::match_expr::{check_expr_block, check_match_expr, MatchExprSpec};
 use crate::methods::check_method_call_expr;
-use crate::refusal::Refusal;
+use crate::refusal::{ReadonlyOrigin, Refusal};
 use crate::resolve::{
     resolve_field, resolve_name, resolve_record, resolve_variant_call, ResolvedField, ResolvedName,
     ResolvedVariantCall,
@@ -22,16 +21,20 @@ use crate::resolve::{
 pub(crate) fn check_array_expr(
     expr: &parse::Expr,
     expected_elem: ValueType,
+    allow_readonly: bool,
     env: &mut ExprEnv<'_>,
 ) -> Result<ArrayExpr, Refusal> {
     match expr {
         parse::Expr::Name(aname, at) => {
             let info = env.lookup_array(aname, *at)?;
-            if info.readonly {
-                return Err(Refusal::PassReadonlyArray {
-                    name: aname.clone(),
-                    at: *at,
-                });
+            if let Some(origin) = info.readonly {
+                if !allow_readonly {
+                    return Err(Refusal::PassReadonlyArray {
+                        origin,
+                        name: aname.clone(),
+                        at: *at,
+                    });
+                }
             }
             if info.elem_ty != expected_elem {
                 return Err(Refusal::ArrayElemMismatch {
@@ -50,11 +53,22 @@ pub(crate) fn check_array_expr(
         } => {
             if let parse::Expr::Name(mod_name, mod_at) = base.as_ref() {
                 if env.modules.contains_key(mod_name) {
-                    let _ = env.lookup_module_array(mod_name, *mod_at, member, *member_at)?;
-                    return Err(Refusal::PassReadonlyArray {
-                        name: format!("{mod_name}.{member}"),
-                        at: *member_at,
-                    });
+                    let info = env.lookup_module_array(mod_name, *mod_at, member, *member_at)?;
+                    if !allow_readonly {
+                        return Err(Refusal::PassReadonlyArray {
+                            origin: ReadonlyOrigin::Module,
+                            name: format!("{mod_name}.{member}"),
+                            at: *member_at,
+                        });
+                    }
+                    if info.elem_ty != expected_elem {
+                        return Err(Refusal::ArrayElemMismatch {
+                            expected: env.type_name(expected_elem),
+                            found: env.type_name(info.elem_ty),
+                            at: *member_at,
+                        });
+                    }
+                    return Ok(ArrayExpr::Ref(info.reference));
                 }
             }
             Err(Refusal::ExpectedArray {
@@ -69,8 +83,18 @@ pub(crate) fn check_array_expr(
             at,
         } => Ok(ArrayExpr::If {
             cond: check_bool(cond, env, *at)?,
-            then_arr: Box::new(check_array_expr(then_expr, expected_elem, env)?),
-            else_arr: Box::new(check_array_expr(else_expr, expected_elem, env)?),
+            then_arr: Box::new(check_array_expr(
+                then_expr,
+                expected_elem,
+                allow_readonly,
+                env,
+            )?),
+            else_arr: Box::new(check_array_expr(
+                else_expr,
+                expected_elem,
+                allow_readonly,
+                env,
+            )?),
         }),
         parse::Expr::If {
             cond,
@@ -79,8 +103,18 @@ pub(crate) fn check_array_expr(
             ..
         } if then_branch.binds.is_empty() && else_branch.binds.is_empty() => Ok(ArrayExpr::If {
             cond: check_bool(cond, env, expr_pos(cond))?,
-            then_arr: Box::new(check_array_expr(&then_branch.tail, expected_elem, env)?),
-            else_arr: Box::new(check_array_expr(&else_branch.tail, expected_elem, env)?),
+            then_arr: Box::new(check_array_expr(
+                &then_branch.tail,
+                expected_elem,
+                allow_readonly,
+                env,
+            )?),
+            else_arr: Box::new(check_array_expr(
+                &else_branch.tail,
+                expected_elem,
+                allow_readonly,
+                env,
+            )?),
         }),
         _ => Err(Refusal::ExpectedArray {
             name: "<expr>".to_owned(),
@@ -110,8 +144,10 @@ pub(crate) fn check_args(
             ParamType::Scalar(ty) => {
                 checked.push(ArgExpr::Scalar(check_val(arg, ty, env)?));
             }
-            ParamType::Array(elem_ty) => {
-                checked.push(ArgExpr::Array(check_array_expr(arg, elem_ty, env)?));
+            ParamType::Array { elem_ty, readonly } => {
+                checked.push(ArgExpr::Array(check_array_expr(
+                    arg, elem_ty, readonly, env,
+                )?));
             }
         }
     }
@@ -753,69 +789,6 @@ pub(crate) fn check_val_ctx(
             in_op,
         ),
     }
-}
-
-fn check_expr_block(
-    block: &parse::ExprBlock,
-    expected: ValueType,
-    env: &mut ExprEnv<'_>,
-    in_op: bool,
-) -> Result<ScalarExpr, Refusal> {
-    if block.binds.is_empty() {
-        return check_val_ctx(&block.tail, expected, env, in_op);
-    }
-    let mut child_binds = env.match_binds.cloned().unwrap_or_default();
-    let mut next_id = env.next_match_bind;
-    let mut checked_binds = Vec::with_capacity(block.binds.len());
-    for bind in &block.binds {
-        let (bty, bval) = {
-            let mut child_env = ExprEnv {
-                funcs: env.funcs,
-                generic_funcs: env.generic_funcs,
-                enums: env.enums,
-                records: env.records,
-                generic_records: env.generic_records,
-                spaces: env.spaces,
-                vars: env.vars,
-                arrays: env.arrays,
-                modules: env.modules,
-                current_module: env.current_module,
-                match_binds: Some(&child_binds),
-                next_match_bind: next_id,
-                allow_lib_public: env.allow_lib_public,
-                tables: env.tables,
-            };
-            ensure_fresh_name(&bind.name, bind.name_at, &child_env, env.allow_lib_public)?;
-            let bty = child_env.resolve_type(&bind.ty)?;
-            let bval = check_val(&bind.value, bty, &mut child_env)?;
-            (bty, bval)
-        };
-        let bind_id = MatchBindId::from_index(next_id);
-        child_binds.insert(bind.name.clone(), (bind_id, bty));
-        checked_binds.push((bind_id, bty, bval));
-        next_id += 1;
-    }
-    let mut child_env = ExprEnv {
-        funcs: env.funcs,
-        generic_funcs: env.generic_funcs,
-        enums: env.enums,
-        records: env.records,
-        generic_records: env.generic_records,
-        spaces: env.spaces,
-        vars: env.vars,
-        arrays: env.arrays,
-        modules: env.modules,
-        current_module: env.current_module,
-        match_binds: Some(&child_binds),
-        next_match_bind: next_id,
-        allow_lib_public: env.allow_lib_public,
-        tables: env.tables,
-    };
-    let tail = check_val_ctx(&block.tail, expected, &mut child_env, in_op)?;
-    Ok(ScalarExpr::Block {
-        binds: checked_binds,
-        tail: Box::new(tail),
-    })
 }
 
 struct RecordLitBody<'a> {

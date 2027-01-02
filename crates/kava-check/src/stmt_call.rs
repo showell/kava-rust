@@ -42,8 +42,9 @@ impl CheckCtx<'_> {
                     }
                     let mut env = self.env();
                     let info = env.lookup_array(mod_name, mod_at)?;
-                    if info.readonly {
+                    if let Some(origin) = info.readonly {
                         return Err(Refusal::MutateReadonlyArray {
+                            origin,
                             name: mod_name.to_owned(),
                             at: mod_at,
                         });

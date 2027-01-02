@@ -288,4 +288,33 @@ print_line(methods);
             Err(Refusal::Expected { expected: "`self`", .. })
         ));
     }
+
+    #[test]
+    fn match_expr_nesting_depth_refused_and_readonly_parsed() {
+        let mut deep = String::from("enum E { A, B } const x: i64 = ");
+        for _ in 0..35 {
+            deep.push_str("match (E.A) { E.A => ");
+        }
+        deep.push('0');
+        for _ in 0..35 {
+            deep.push_str(", E.B => 1 }");
+        }
+        deep.push(';');
+        assert!(matches!(
+            run(&kava_lex::run(deep.as_bytes()).unwrap()),
+            Err(Refusal::TooDeeplyNested { .. })
+        ));
+
+        let semi = b"enum E { A } const x: i64 = match (E.A) { E.A => { const a: i64 = 1; a; } };";
+        assert!(matches!(
+            run(&kava_lex::run(semi).unwrap()),
+            Err(Refusal::Expected { expected: "`}`", .. })
+        ));
+
+        let ro_bad = b"function f(x: readonly i64): i64 { return x; }";
+        assert!(matches!(
+            run(&kava_lex::run(ro_bad).unwrap()),
+            Err(Refusal::ReadonlyNonArray { .. })
+        ));
+    }
 }

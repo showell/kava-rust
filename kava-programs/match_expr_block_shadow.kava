@@ -1,0 +1,16 @@
+enum Boxed {
+  One(i64),
+  Empty,
+}
+
+function bad(b: Boxed): i64 {
+  return match (b) {
+    Boxed.One(x) => {
+      const x: i64 = 1;
+      x
+    }
+    Boxed.Empty => 0,
+  };
+}
+
+print_line(bad(Boxed.Empty));

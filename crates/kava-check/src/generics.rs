@@ -273,7 +273,7 @@ pub(crate) fn validate_generic_func_def(
         }
         ensure_fresh_name(&p.name, p.at, env, env.allow_lib_public)?;
         match &p.ty {
-            parse::TypeSpec::Single(t) | parse::TypeSpec::Array(t) => {
+            parse::TypeSpec::Single(t) | parse::TypeSpec::Array { elem: t, .. } => {
                 validate_type_in_generic(t, None, &space_params, env)?;
             }
         }
@@ -613,7 +613,7 @@ pub(crate) fn resolve_generic_call(
                         );
                     }
                 }
-                parse::TypeSpec::Array(pty) => {
+                parse::TypeSpec::Array { elem: pty, .. } => {
                     if !type_mentions_space_param(pty, &param_idx) {
                         continue;
                     }
@@ -710,11 +710,14 @@ pub(crate) fn instantiate_generic_func(
                             .map_err(|e| remap_inst_error(e, def_mod, caller_module, inst_at))?,
                     ));
                 }
-                parse::TypeSpec::Array(t) => {
+                parse::TypeSpec::Array { elem, readonly } => {
                     let elem_ty = resolve_env
-                        .resolve_type(t)
+                        .resolve_type(elem)
                         .map_err(|e| remap_inst_error(e, def_mod, caller_module, inst_at))?;
-                    params.push(ParamType::Array(elem_ty));
+                    params.push(ParamType::Array {
+                        elem_ty,
+                        readonly: *readonly,
+                    });
                 }
             }
         }

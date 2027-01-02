@@ -99,7 +99,7 @@ pub struct ImportDecl {
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum TypeSpec {
     Single(TypeName),
-    Array(TypeName),
+    Array { elem: TypeName, readonly: bool },
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -246,7 +246,7 @@ pub enum MatchPattern {
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct MatchExprArm {
     pub pattern: MatchPattern,
-    pub value: Expr,
+    pub value: ExprBlock,
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -347,6 +347,7 @@ pub enum Stmt {
         name: String,
         name_at: Position,
         elem_ty: TypeName,
+        readonly: bool,
         elements: Vec<Expr>,
     },
     Let {
@@ -471,6 +472,7 @@ pub enum Refusal {
     EmptyImportList { at: Position },
     EmptySpaceParams { at: Position },
     ExportNotFunction { at: Position },
+    ReadonlyNonArray { at: Position },
 }
 
 impl Refusal {
@@ -550,6 +552,10 @@ impl Refusal {
             ),
             Refusal::ExportNotFunction { at } => format!(
                 "kava: refused: `export` is only allowed before a top-level `function` declaration (line {}, column {})\n",
+                at.line, at.column
+            ),
+            Refusal::ReadonlyNonArray { at } => format!(
+                "kava: refused: `readonly` is only allowed on array types like `readonly f64[]` (line {}, column {})\n",
                 at.line, at.column
             ),
         }

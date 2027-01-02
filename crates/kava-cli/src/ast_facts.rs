@@ -129,7 +129,7 @@ impl Collector {
 
     fn visit_type_spec(&mut self, spec: &TypeSpec, scope: &Scope<'_>) {
         match spec {
-            TypeSpec::Single(t) | TypeSpec::Array(t) => self.visit_type_name(t, scope),
+            TypeSpec::Single(t) | TypeSpec::Array { elem: t, .. } => self.visit_type_name(t, scope),
         }
     }
 
@@ -169,15 +169,8 @@ impl Collector {
                 ..
             } => {
                 self.visit_expr(cond, scope);
-                for branch in [then_branch, else_branch] {
-                    let mut child = scope.clone();
-                    for b in &branch.binds {
-                        self.visit_type_name(&b.ty, &child);
-                        self.visit_expr(&b.value, &child);
-                        child.locals.insert(b.name.clone());
-                    }
-                    self.visit_expr(&branch.tail, &child);
-                }
+                self.visit_expr_block(then_branch, scope);
+                self.visit_expr_block(else_branch, scope);
             }
             Expr::Call {
                 name,
@@ -341,9 +334,19 @@ impl Collector {
         inner
     }
 
+    fn visit_expr_block(&mut self, block: &kava_parse::ExprBlock, scope: &Scope<'_>) {
+        let mut child = scope.clone();
+        for b in &block.binds {
+            self.visit_type_name(&b.ty, &child);
+            self.visit_expr(&b.value, &child);
+            child.locals.insert(b.name.clone());
+        }
+        self.visit_expr(&block.tail, &child);
+    }
+
     fn visit_match_expr_arm(&mut self, arm: &MatchExprArm, outer: &Scope<'_>) {
         let inner = self.visit_match_pattern(&arm.pattern, outer);
-        self.visit_expr(&arm.value, &inner);
+        self.visit_expr_block(&arm.value, &inner);
     }
 
     fn visit_match_arm(&mut self, arm: &MatchArm, outer: &Scope<'_>) {

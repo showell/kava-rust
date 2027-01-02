@@ -1,0 +1,41 @@
+// Exercises block arms in `match` expressions (`Arm => { const x = ...; tail }`),
+// parity with `if`/`else` expressions, optional commas after `}`, nested blocks,
+// wildcard block arms, and `math.kava` references inside block arms.
+
+enum Phase {
+  Idle,
+  Approach(f64, f64),
+  Spring(f64),
+  Done,
+}
+
+function eval_phase(p: Phase, scale: f64): f64 {
+  return match (p) {
+    Phase.Idle => 0.0,
+    Phase.Approach(a, b) => {
+      const mid: f64 = (a + b) * 0.5;
+      const clamped: f64 = if (mid > 1.0) {
+        const excess: f64 = mid - 1.0;
+        1.0 + excess * 0.25
+      } else {
+        mid
+      };
+      clamped * scale
+    }
+    Phase.Spring(t) => {
+      const angle: f64 = PI * t;
+      const c: f64 = cos(angle);
+      1.0 - c * scale
+    },
+    _ => {
+      const bonus: f64 = scale * 2.0;
+      bonus + 1.0
+    }
+  };
+}
+
+print_line(eval_phase(Phase.Idle, 2.0));
+print_line(eval_phase(Phase.Approach(0.4, 0.8), 2.0));
+print_line(eval_phase(Phase.Approach(1.0, 2.2), 2.0));
+print_line(eval_phase(Phase.Spring(0.0), 0.5));
+print_line(eval_phase(Phase.Done, 3.0));

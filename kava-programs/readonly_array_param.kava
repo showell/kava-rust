@@ -1,0 +1,63 @@
+// Exercises `readonly T[]` array parameters across module const arrays,
+// mutable-to-readonly widening, conditional selection, generics, methods,
+// and local `const x: readonly T[]` tables.
+
+import mod_const_table;
+
+space World(x, y);
+
+record ScaleBox {
+  factor: f64,
+}
+
+methods ScaleBox {
+  function sum_x(self, pts: readonly mod_const_table.Pt[]): f64 {
+    let acc: f64 = 0.0;
+    for (const i of range(0, pts.length)) {
+      acc = acc + pts[i].x * self.factor;
+    }
+    return acc;
+  }
+}
+
+function sum_first_x<space S>(pts: readonly Point2<S>[]): f64 {
+  let acc: f64 = 0.0;
+  for (const i of range(0, pts.length)) {
+    acc = acc + pts[i].x;
+  }
+  return acc;
+}
+
+function total_x(pts: readonly mod_const_table.Pt[]): f64 {
+  let acc: f64 = 0.0;
+  for (const i of range(0, pts.length)) {
+    acc = acc + pts[i].x;
+  }
+  return acc;
+}
+
+function sum_ints(xs: readonly i64[]): i64 {
+  let acc: i64 = 0;
+  for (const i of range(0, xs.length)) {
+    acc = acc + xs[i];
+  }
+  return acc;
+}
+
+const LOCAL_RO: readonly i64[] = [10, 20, 30];
+const MUT_PTS: mod_const_table.Pt[] = [
+  mod_const_table.Pt { x: 2.0, y: 0.0, label: "m" },
+];
+const WORLD_PTS: readonly Point2<World>[] = [
+  Point2<World> { x: 1.5, y: 2.0 },
+  Point2<World> { x: 2.5, y: 4.0 },
+];
+
+const sb: ScaleBox = ScaleBox { factor: 2.0 };
+print_line(total_x(mod_const_table.POINTS));
+print_line(total_x(MUT_PTS));
+print_line(total_x(true ? mod_const_table.POINTS : MUT_PTS));
+print_line(total_x(false ? mod_const_table.POINTS : MUT_PTS));
+print_line(sb.sum_x(mod_const_table.POINTS));
+print_line(sum_first_x(WORLD_PTS));
+print_line(sum_ints(LOCAL_RO));

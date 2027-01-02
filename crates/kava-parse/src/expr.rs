@@ -313,6 +313,24 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_match_expr(&mut self, at: Position) -> Result<Expr, Refusal> {
+        const MAX_EXPR_NESTING: usize = 128;
+        // `emit_match_dispatch` lowers an N-variant match (up to 256) into a
+        // binary tree of at most 8 nested `IfStmt`s.
+        const MATCH_DISPATCH_DEPTH: usize = 8;
+        if self.expr_depth >= MAX_EXPR_NESTING
+            || self.stmt_depth + MATCH_DISPATCH_DEPTH > MAX_STMT_NESTING
+        {
+            return Err(Refusal::TooDeeplyNested { at });
+        }
+        self.expr_depth += 1;
+        self.stmt_depth += MATCH_DISPATCH_DEPTH;
+        let res = self.parse_match_expr_inner(at);
+        self.stmt_depth -= MATCH_DISPATCH_DEPTH;
+        self.expr_depth -= 1;
+        res
+    }
+
+    fn parse_match_expr_inner(&mut self, at: Position) -> Result<Expr, Refusal> {
         self.pos += 1;
         self.expect_punct(Punctuation::OpenParen, "`(`")?;
         let scrutinee_at = self.current_at();
@@ -328,7 +346,26 @@ impl<'a> Parser<'a> {
             }) | None
         ) {
             let pattern = self.parse_match_arm_head()?;
-            let value = self.parse_expr()?;
+            let (value, is_block) = if matches!(
+                self.peek(),
+                Some(Token {
+                    kind: Kind::Punctuation(Punctuation::OpenBrace),
+                    ..
+                })
+            ) {
+                (self.parse_expr_block()?, true)
+            } else {
+                let val_at = self.current_at();
+                let expr = self.parse_expr()?;
+                (
+                    ExprBlock {
+                        binds: Vec::new(),
+                        tail: Box::new(expr),
+                        at: val_at,
+                    },
+                    false,
+                )
+            };
             arms.push(MatchExprArm { pattern, value });
             if matches!(
                 self.peek(),
@@ -338,7 +375,7 @@ impl<'a> Parser<'a> {
                 })
             ) {
                 self.pos += 1;
-            } else {
+            } else if !is_block {
                 break;
             }
         }
