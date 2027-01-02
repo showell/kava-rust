@@ -1,0 +1,86 @@
+// Act 1 (`truck-arrival`) scene orchestrator: initializes and steps the outdoor driveway,
+// front-door, Dog/Cat, truck-unload, and lawn-drop scene as a self-contained movie chapter.
+
+import xmas_stage { World };
+import xmas_cues { StoryEvent, swap_tick_events };
+import xmas_world_types { WorldState };
+import xmas_props_types { BagState, BowState, BowPhase };
+import xmas_crew_types { HandheldState, HandheldTrack };
+import xmas_act1_truck as truck_sim;
+import xmas_act1_door as door_sim;
+import xmas_act1_tree as tree_sim;
+import xmas_act1_husband as husband_sim;
+import xmas_act1_wife as wife_sim;
+import xmas_act1_dog as dog_sim;
+import xmas_act1_cat as cat_sim;
+import xmas_act1_camera as cam_sim;
+import xmas_act1_editor as ed_sim;
+import xmas_act3_husband as husband3_sim;
+import xmas_act3_kitchen as kitchen3_sim;
+import xmas_act3_camera as cam3_sim;
+
+function initial_act1_world(): WorldState {
+  const truck0 = truck_sim.initial_truck();
+  return WorldState {
+    frame: 0,
+    time: 0.0,
+    truck: truck0,
+    tree: tree_sim.initial_tree(truck0),
+    bag: BagState { active: false, pos: Point3<World> { x: 0.0, y: 0.0, z: 0.0 }, heading: 0.0, off: 0.0 },
+    bow: BowState {
+      phase: BowPhase.Hidden,
+      pos: Point3<World> { x: 0.0, y: 0.0, z: 0.0 },
+      vel: Vec3<World> { x: 0.0, y: 0.0, z: 0.0 },
+      heading: 0.0,
+    },
+    door: door_sim.initial_front_door(),
+    ornaments: husband3_sim.initial_ornaments_act3(),
+    kitchen: kitchen3_sim.initial_kitchen_act3(),
+    husband: husband_sim.initial_husband(truck0),
+    wife: wife_sim.initial_wife(),
+    dog: dog_sim.initial_dog(),
+    cat: cat_sim.initial_cat(),
+    cam: cam_sim.initial_camera(),
+    cam2: cam3_sim.initial_cam_act3_kitchen(),
+    handheld: HandheldState { lift_t: 0.0, track: HandheldTrack.StepAside, speed: 0.0, odometer: 0.0, prev_dist: 0.0 },
+    editor: ed_sim.initial_editor(),
+  };
+}
+
+function step_act1_world(
+  w: WorldState,
+  dt: f64,
+  prev_ev: StoryEvent[],
+  next_ev: StoryEvent[],
+  act_log: StoryEvent[]
+): WorldState {
+  const next_truck = truck_sim.step_truck(w.truck, dt, next_ev);
+  const next_door = door_sim.step_door(w.door, dt, prev_ev, next_ev);
+  const next_husband = husband_sim.step_husband(w.husband, w.truck, w.dog, dt, prev_ev, next_ev);
+  const next_wife = wife_sim.step_wife(w.wife, w.dog, dt, prev_ev, next_ev);
+  const next_dog = dog_sim.step_dog(w.dog, w.door, w.husband, w.tree, dt, prev_ev, next_ev);
+  const next_cat = cat_sim.step_cat(w.cat, w.dog, dt, prev_ev, next_ev);
+  const next_tree = tree_sim.step_tree(w.tree, next_truck, next_husband);
+  const next_cam = cam_sim.step_camera(
+    w.cam, next_truck, next_husband, next_wife, next_dog, next_cat, next_door, next_tree, dt, prev_ev
+  );
+  const next_ed = ed_sim.step_editor(w.editor, next_husband, dt, next_ev);
+
+  swap_tick_events(prev_ev, next_ev, act_log);
+  ed_sim.verify_act1_invariants(next_dog, next_door, next_tree, next_cat, next_cam, act_log);
+
+  return WorldState {
+    ...w,
+    frame: w.frame + 1,
+    time: w.time + dt,
+    truck: next_truck,
+    tree: next_tree,
+    door: next_door,
+    husband: next_husband,
+    wife: next_wife,
+    dog: next_dog,
+    cat: next_cat,
+    cam: next_cam,
+    editor: next_ed,
+  };
+}

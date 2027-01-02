@@ -1,0 +1,56 @@
+// Act 4 (`to-the-kitchen`) scene orchestrator: straight-cut un-split from Act 3 into the
+// handheld follow-on-foot shot chasing Husband through the arch and up the hall to the kitchen.
+
+import xmas_cues { StoryEvent, swap_tick_events };
+import xmas_world_types { WorldState };
+import xmas_act3_living_pets as pets3_sim;
+import xmas_act3_wife as wife3_sim;
+import xmas_act3_kitchen as kitchen3_sim;
+import xmas_act4_husband as husband4_sim;
+import xmas_act4_camera as cam4_sim;
+import xmas_act4_editor as ed4_sim;
+
+function start_act4_world(from_act3: WorldState): WorldState {
+  const cam4 = cam4_sim.unsplit_camera_act4(from_act3.cam);
+  const h4 = husband4_sim.start_husband_act4(from_act3.husband);
+  return WorldState {
+    ...from_act3,
+    husband: h4,
+    cam: cam4,
+    handheld: cam4_sim.initial_handheld_act4(cam4, h4),
+    editor: ed4_sim.initial_editor_act4(),
+  };
+}
+
+function step_act4_world(
+  w: WorldState,
+  dt: f64,
+  prev_ev: StoryEvent[],
+  next_ev: StoryEvent[],
+  act_log: StoryEvent[]
+): WorldState {
+  const next_husband = husband4_sim.step_husband_act4(w.husband, dt);
+  const next_wife = wife3_sim.step_wife_act3(w.wife, w.kitchen, dt, prev_ev, next_ev);
+  const next_kitchen = kitchen3_sim.step_kitchen_act3(w.kitchen, next_wife, dt, prev_ev, next_ev);
+  const next_dog = pets3_sim.step_dog_act3(w.dog, next_husband, w.ornaments, w.time + dt, dt, prev_ev);
+  const next_cat = pets3_sim.step_cat_act3(w.cat, next_husband, dt, prev_ev);
+  const cam_step = cam4_sim.step_camera_act4(w.cam, w.handheld, next_husband, next_wife, dt);
+  const next_ed = ed4_sim.step_editor_act4(w.editor, next_husband, next_wife, next_kitchen, cam_step.cam, dt, next_ev);
+
+  swap_tick_events(prev_ev, next_ev, act_log);
+  ed4_sim.verify_act4_invariants(next_husband, next_dog, next_cat, cam_step.cam, cam_step.hh);
+
+  return WorldState {
+    ...w,
+    frame: w.frame + 1,
+    time: w.time + dt,
+    kitchen: next_kitchen,
+    husband: next_husband,
+    wife: next_wife,
+    dog: next_dog,
+    cat: next_cat,
+    cam: cam_step.cam,
+    handheld: cam_step.hh,
+    editor: next_ed,
+  };
+}

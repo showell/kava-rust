@@ -1,0 +1,79 @@
+// Dynamic 3D `K3D1` emitter for kitchen pet-feeding props (`xmas_card/v4/props/{bowl,tin,food}.mjs`):
+// dog & cat bowls, falling cat-food lump, and cat-food tin + peel-off lid.
+
+import xmas_stage { World };
+import xmas_world_plan as plan;
+import kava_mesh as gl;
+import xmas_props_types { KitchenState, TinPhase, LidPhase, FoodDrop };
+import xmas_act3_marks as mk;
+
+const _OPAQUE: u8 = 255;
+const _DOG_BOWL: gl.Color3 = gl.rgb(192, 86, 63);
+const _CAT_BOWL: gl.Color3 = gl.rgb(79, 143, 192);
+const _BOWL_EMPTY: gl.Color3 = gl.rgb(44, 42, 40);
+const _KIBBLE: gl.Color3 = gl.rgb(138, 90, 43);
+const _CAT_FOOD: gl.Color3 = gl.rgb(168, 104, 74);
+const _TIN_METAL: gl.Color3 = gl.rgb(199, 204, 209);
+const _TIN_LABEL: gl.Color3 = gl.rgb(63, 127, 95);
+const _LID_SILVER: gl.Color3 = gl.rgb(223, 227, 230);
+
+function _bin_drop_y(ft: f64): f64 {
+  return max(0.32, 0.612 - 0.5 * plan.GRAVITY * ft * ft);
+}
+
+function emit_bowls_and_food(k: KitchenState): void {
+  gl.emit_frustum_band(mk.DOG_BOWL_PT, mk.DOG_BOWL_PT + plan.UP_W * 0.05, 0.095, 0.085, 10, _DOG_BOWL, 1);
+  gl.emit_cap(mk.DOG_BOWL_PT + plan.UP_W * 0.044, plan.UP_W, 0.080, 10, _KIBBLE);
+  gl.emit_frustum_band(mk.CAT_BOWL_PT, mk.CAT_BOWL_PT + plan.UP_W * 0.05, 0.075, 0.068, 10, _CAT_BOWL, 1);
+  const fill_col: gl.Color3 = if (k.cat_bowl_fed) { _CAT_FOOD } else { _BOWL_EMPTY };
+  gl.emit_cap(mk.CAT_BOWL_PT + plan.UP_W * (k.cat_bowl_fed ? 0.042 : 0.025), plan.UP_W, 0.062, 10, fill_col);
+  if (k.cat_bowl_fed) {
+    gl.emit_sphere(mk.CAT_BOWL_PT + plan.UP_W * 0.042, 0.036, 3, 6, _CAT_FOOD, _OPAQUE, 0);
+  }
+  match (k.food_drop) {
+    FoodDrop.Falling(ft) => {
+      const fy = max(mk.CAT_BOWL_PT.y + 0.03, mk.OVER_BOWL_PT.y - 0.05 - 0.5 * plan.GRAVITY * ft * ft);
+      gl.emit_sphere(Point3<World> { x: mk.CAT_BOWL_PT.x, y: fy, z: mk.CAT_BOWL_PT.z }, 0.028, 3, 6, _CAT_FOOD, _OPAQUE, 0);
+    }
+    FoodDrop.InTin | FoodDrop.Landed => { return; }
+  }
+}
+
+function emit_tin_and_lid(tin: TinPhase, lid: LidPhase, lh: Point3<World>, rh: Point3<World>): void {
+  match (tin) {
+    TinPhase.Gone => { return; }
+    TinPhase.FallingInBin(ft) => {
+      const p: Point3<World> = Point3<World> { x: mk.BIN_MOUTH_PT.x, y: _bin_drop_y(ft), z: mk.BIN_MOUTH_PT.z + 0.04 };
+      gl.emit_frustum_band(p, p + plan.UP_W * 0.04, 0.042, 0.042, 8, _TIN_LABEL, 0);
+    }
+    TinPhase.OnCounter => {
+      gl.emit_frustum_band(mk.TIN_COUNTER_PT, mk.TIN_COUNTER_PT + plan.UP_W * 0.04, 0.042, 0.042, 8, _TIN_LABEL, 0);
+      gl.emit_cap(mk.TIN_COUNTER_PT + plan.UP_W * 0.04, plan.UP_W, 0.042, 8, _TIN_METAL);
+    }
+    TinPhase.Tipping(ang) => {
+      const axis: Vec3<World> = Vec3<World> { x: 0.0, y: cos(ang), z: sin(ang) };
+      gl.emit_frustum_band(rh - axis * 0.02, rh + axis * 0.02, 0.042, 0.042, 8, _TIN_LABEL, 0);
+      gl.emit_cap(rh + axis * 0.02, axis, 0.040, 8, _CAT_FOOD);
+    }
+    TinPhase.InHandClosed => {
+      gl.emit_frustum_band(rh - plan.UP_W * 0.02, rh + plan.UP_W * 0.02, 0.042, 0.042, 8, _TIN_LABEL, 0);
+      gl.emit_cap(rh + plan.UP_W * 0.02, plan.UP_W, 0.042, 8, _LID_SILVER);
+    }
+    TinPhase.HeldOpen | TinPhase.CarriedToBin => {
+      gl.emit_frustum_band(rh - plan.UP_W * 0.02, rh + plan.UP_W * 0.02, 0.042, 0.042, 8, _TIN_LABEL, 0);
+      gl.emit_cap(rh + plan.UP_W * 0.02, plan.UP_W, 0.042, 8, _CAT_FOOD);
+    }
+  }
+  match (lid) {
+    LidPhase.OnTin | LidPhase.Gone => { return; }
+    LidPhase.OnCounter => {
+      gl.emit_cap(mk.LID_COUNTER_PT, plan.UP_W, 0.042, 8, _LID_SILVER);
+    }
+    LidPhase.FallingInBin(ft) => {
+      gl.emit_cap(Point3<World> { x: mk.BIN_MOUTH_PT.x, y: _bin_drop_y(ft), z: mk.BIN_MOUTH_PT.z - 0.04 }, plan.UP_W, 0.042, 8, _LID_SILVER);
+    }
+    LidPhase.Peeling(_) | LidPhase.CarriedToBin => {
+      gl.emit_cap(lh, plan.UP_W, 0.042, 8, _LID_SILVER);
+    }
+  }
+}

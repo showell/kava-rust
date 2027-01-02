@@ -1,0 +1,61 @@
+// Act 5 (`the-oven` + `mischief` inset-to-50/50-split) scene orchestrator: initializes and
+// steps Husband's bare-hand oven yank, recoil, mitts, and turkey pull alongside Cat's prowl.
+
+import xmas_cues { StoryEvent, swap_tick_events };
+import xmas_world_types { WorldState };
+import xmas_crew_types { HandheldState, HandheldTrack };
+import xmas_act5_husband as husband5_sim;
+import xmas_act5_wife as wife5_sim;
+import xmas_act5_kitchen as kitchen5_sim;
+import xmas_act5_mischief as mischief5_sim;
+import xmas_act5_camera as cam5_sim;
+import xmas_act5_editor as ed5_sim;
+
+function initial_act5_world(from_act4: WorldState): WorldState {
+  return WorldState {
+    ...from_act4,
+    kitchen: kitchen5_sim.initial_kitchen_act5(),
+    husband: husband5_sim.initial_husband_act5(),
+    wife: wife5_sim.initial_wife_act5(),
+    dog: mischief5_sim.initial_dog_act5(),
+    cat: mischief5_sim.initial_cat_act5(),
+    cam: cam5_sim.initial_cam_act5_kitchen(),
+    cam2: cam5_sim.initial_cam_act5_mischief(),
+    handheld: HandheldState { lift_t: 0.0, track: HandheldTrack.StepAside, speed: 0.0, odometer: 0.0, prev_dist: 0.0 },
+    editor: ed5_sim.initial_editor_act5(),
+  };
+}
+
+function step_act5_world(
+  w: WorldState,
+  dt: f64,
+  prev_ev: StoryEvent[],
+  next_ev: StoryEvent[],
+  act_log: StoryEvent[]
+): WorldState {
+  const next_husband = husband5_sim.step_husband_act5(w.husband, w.wife, dt, act_log, next_ev);
+  const next_wife = wife5_sim.step_wife_act5(w.wife, next_husband, w.kitchen, dt, prev_ev, next_ev);
+  const next_kitchen = kitchen5_sim.step_kitchen_act5(w.kitchen, next_husband, next_wife, dt, prev_ev);
+  const next_cat = mischief5_sim.step_cat_act5(w.cat, dt, prev_ev, next_ev);
+  const next_dog = mischief5_sim.step_dog_act5(w.dog, dt);
+  const next_cam = cam5_sim.step_cam_act5_kitchen(w.cam, next_husband, next_wife, next_kitchen, dt, act_log);
+  const next_cam2 = cam5_sim.step_cam_act5_mischief(w.cam2, next_cat, dt);
+  const next_ed = ed5_sim.step_editor_act5(w.editor, dt, act_log, next_ev);
+
+  swap_tick_events(prev_ev, next_ev, act_log);
+  ed5_sim.verify_act5_invariants(next_husband, next_kitchen, next_dog, next_cat, next_cam, next_cam2, act_log);
+
+  return WorldState {
+    ...w,
+    frame: w.frame + 1,
+    time: w.time + dt,
+    kitchen: next_kitchen,
+    husband: next_husband,
+    wife: next_wife,
+    dog: next_dog,
+    cat: next_cat,
+    cam: next_cam,
+    cam2: next_cam2,
+    editor: next_ed,
+  };
+}

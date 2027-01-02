@@ -1,0 +1,95 @@
+// Act 2 (`entering-house`) scene orchestrator: initializes and steps dragging the bagged
+// tree indoors, Wife flicking the front door shut, Cat leaping to the armchair, and bow untying.
+
+import xmas_stage { World };
+import xmas_world_plan as plan;
+import xmas_cues { StoryEvent, swap_tick_events };
+import xmas_world_types { WorldState };
+import xmas_props_types { TruckState, TruckPhase };
+import xmas_crew_types { HandheldState, HandheldTrack };
+import xmas_act1_marks as mk1;
+import xmas_act2_door as door2_sim;
+import xmas_act2_tree as tree2_sim;
+import xmas_act2_bag_bow as bag2_sim;
+import xmas_act2_husband as husband2_sim;
+import xmas_act2_wife as wife2_sim;
+import xmas_act2_dog as dog2_sim;
+import xmas_act2_cat as cat2_sim;
+import xmas_act2_camera as cam2_sim;
+import xmas_act2_editor as ed2_sim;
+import xmas_act3_husband as husband3_sim;
+import xmas_act3_kitchen as kitchen3_sim;
+import xmas_act3_camera as cam3_sim;
+
+function initial_act2_world(frame: i64, time: f64): WorldState {
+  const tree0 = tree2_sim.initial_tree_act2();
+  return WorldState {
+    frame: frame,
+    time: time,
+    truck: TruckState {
+      phase: TruckPhase.Parked,
+      pos: Point3<World> { x: plan.DRIVEWAY_MID_X, y: 0.0, z: mk1.TRUCK_PARK_Z },
+      heading: 0.0,
+      speed: 0.0,
+      wheel_spin: 0.0,
+      cab_door_angle: 0.0,
+      engine_on: false,
+    },
+    tree: tree0,
+    bag: bag2_sim.initial_bag_act2(),
+    bow: bag2_sim.initial_bow_act2(tree0),
+    door: door2_sim.initial_door_act2(),
+    ornaments: husband3_sim.initial_ornaments_act3(),
+    kitchen: kitchen3_sim.initial_kitchen_act3(),
+    husband: husband2_sim.initial_husband_act2(),
+    wife: wife2_sim.initial_wife_act2(),
+    dog: dog2_sim.initial_dog_act2(),
+    cat: cat2_sim.initial_cat_act2(),
+    cam: cam2_sim.initial_camera_act2(),
+    cam2: cam3_sim.initial_cam_act3_kitchen(),
+    handheld: HandheldState { lift_t: 0.0, track: HandheldTrack.StepAside, speed: 0.0, odometer: 0.0, prev_dist: 0.0 },
+    editor: ed2_sim.initial_editor_act2(),
+  };
+}
+
+function step_act2_world(
+  w: WorldState,
+  dt: f64,
+  prev_ev: StoryEvent[],
+  next_ev: StoryEvent[],
+  act_log: StoryEvent[]
+): WorldState {
+  const next_husband = husband2_sim.step_husband_act2(w.husband, w.tree, w.dog, dt, next_ev);
+  const next_wife = wife2_sim.step_wife_act2(w.wife, w.door, dt, prev_ev, next_ev);
+  const next_door = door2_sim.step_door_act2(w.door, next_wife, dt, next_ev);
+  const next_tree = tree2_sim.step_tree_act2(w.tree, next_husband, dt, prev_ev, next_ev);
+  const next_bag = bag2_sim.step_bag_act2(w.bag, next_tree);
+  const next_bow = bag2_sim.step_bow_act2(w.bow, next_tree, next_husband, dt);
+  const next_dog = dog2_sim.step_dog_act2(w.dog, next_husband, next_tree, dt, prev_ev);
+  const next_cat = cat2_sim.step_cat_act2(w.cat, next_husband, dt, prev_ev, next_ev);
+  const next_cam = cam2_sim.step_camera_act2(
+    w.cam, next_husband, next_wife, next_dog, next_cat, next_tree, dt, prev_ev
+  );
+  const next_ed = ed2_sim.step_editor_act2(
+    w.editor, next_husband, next_wife, next_dog, next_cat, next_tree, dt, next_ev
+  );
+
+  swap_tick_events(prev_ev, next_ev, act_log);
+  ed2_sim.verify_act2_invariants(next_door, next_tree, next_dog, next_cat, next_cam, prev_ev);
+
+  return WorldState {
+    ...w,
+    frame: w.frame + 1,
+    time: w.time + dt,
+    tree: next_tree,
+    bag: next_bag,
+    bow: next_bow,
+    door: next_door,
+    husband: next_husband,
+    wife: next_wife,
+    dog: next_dog,
+    cat: next_cat,
+    cam: next_cam,
+    editor: next_ed,
+  };
+}

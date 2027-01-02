@@ -1,0 +1,95 @@
+// Act 3 (`decorating` + 50/50 split-screen `kitchen`) scene orchestrator: initializes and
+// steps Husband's 12-ornament loop alongside Wife's kitchen chores, oven buzzer, and call.
+
+import xmas_stage { World };
+import xmas_world_plan as plan;
+import xmas_cues { StoryEvent, swap_tick_events };
+import xmas_world_types { WorldState };
+import xmas_props_types { TruckState, TruckPhase, DoorState, DoorPhase, TreeState, TreeForm, BagState, BowState, BowPhase };
+import xmas_crew_types { HandheldState, HandheldTrack };
+import xmas_act1_marks as mk1;
+import xmas_act3_marks as mk3;
+import xmas_act3_husband as husband3_sim;
+import xmas_act3_living_pets as pets3_sim;
+import xmas_act3_wife as wife3_sim;
+import xmas_act3_kitchen as kitchen3_sim;
+import xmas_act3_camera as cam3_sim;
+import xmas_act3_editor as ed3_sim;
+
+function initial_act3_world(frame: i64, time: f64): WorldState {
+  return WorldState {
+    frame: frame,
+    time: time,
+    truck: TruckState {
+      phase: TruckPhase.Parked,
+      pos: Point3<World> { x: plan.DRIVEWAY_MID_X, y: 0.0, z: mk1.TRUCK_PARK_Z },
+      heading: 0.0,
+      speed: 0.0,
+      wheel_spin: 0.0,
+      cab_door_angle: 0.0,
+      engine_on: false,
+    },
+    tree: TreeState {
+      form: TreeForm.Fluffed(99.0),
+      pos: mk3.TREE_UPRIGHT_POS,
+      heading: 0.0,
+      pitch: -PI * 0.5,
+      pitch_vel: 0.0,
+      bow_tossed: true,
+    },
+    bag: BagState { active: false, pos: Point3<World> { x: 0.0, y: 0.0, z: 0.0 }, heading: 0.0, off: 0.0 },
+    bow: BowState {
+      phase: BowPhase.Hidden,
+      pos: Point3<World> { x: 0.0, y: 0.0, z: 0.0 },
+      vel: Vec3<World> { x: 0.0, y: 0.0, z: 0.0 },
+      heading: 0.0,
+    },
+    door: DoorState { phase: DoorPhase.Closed, angle: 0.0, angular_vel: 0.0 },
+    ornaments: husband3_sim.initial_ornaments_act3(),
+    kitchen: kitchen3_sim.initial_kitchen_act3(),
+    husband: husband3_sim.initial_husband_act3(),
+    wife: wife3_sim.initial_wife_act3(),
+    dog: pets3_sim.initial_dog_act3(),
+    cat: pets3_sim.initial_cat_act3(),
+    cam: cam3_sim.initial_cam_act3_living(),
+    cam2: cam3_sim.initial_cam_act3_kitchen(),
+    handheld: HandheldState { lift_t: 0.0, track: HandheldTrack.StepAside, speed: 0.0, odometer: 0.0, prev_dist: 0.0 },
+    editor: ed3_sim.initial_editor_act3(),
+  };
+}
+
+function step_act3_world(
+  w: WorldState,
+  dt: f64,
+  prev_ev: StoryEvent[],
+  next_ev: StoryEvent[],
+  act_log: StoryEvent[]
+): WorldState {
+  const next_husband = husband3_sim.step_husband_act3(w.husband, dt, prev_ev, act_log, next_ev);
+  const next_orn = husband3_sim.step_ornaments_act3(w.ornaments, next_husband, w.time + dt, next_ev);
+  const next_wife = wife3_sim.step_wife_act3(w.wife, w.kitchen, dt, prev_ev, next_ev);
+  const next_kitchen = kitchen3_sim.step_kitchen_act3(w.kitchen, next_wife, dt, prev_ev, next_ev);
+  const next_dog = pets3_sim.step_dog_act3(w.dog, next_husband, next_orn, w.time + dt, dt, prev_ev);
+  const next_cat = pets3_sim.step_cat_act3(w.cat, next_husband, dt, prev_ev);
+  const next_cam = cam3_sim.step_cam_act3_living(w.cam, next_kitchen.active, dt, prev_ev);
+  const next_cam2 = cam3_sim.step_cam_act3_kitchen(w.cam2, next_kitchen.active, dt, prev_ev);
+  const next_ed = ed3_sim.step_editor_act3(w.editor, next_husband, next_kitchen, dt, next_ev);
+
+  swap_tick_events(prev_ev, next_ev, act_log);
+  ed3_sim.verify_act3_invariants(next_orn, next_kitchen, next_dog, next_cam, next_cam2, prev_ev);
+
+  return WorldState {
+    ...w,
+    frame: w.frame + 1,
+    time: w.time + dt,
+    ornaments: next_orn,
+    kitchen: next_kitchen,
+    husband: next_husband,
+    wife: next_wife,
+    dog: next_dog,
+    cat: next_cat,
+    cam: next_cam,
+    cam2: next_cam2,
+    editor: next_ed,
+  };
+}

@@ -417,17 +417,3 @@ function emit_cap(
     _emit_tri(center, p0, p1, axis, base_col, _OPAQUE, 0);
   }
 }
-
-// True 3D robot limb capsule: smooth outlined tube + spherical end caps.
-function emit_limb(
-  a: Point3<World>,
-  b: Point3<World>,
-  radius: f64,
-  base_col: Color3
-): void {
-  const sides: i64 = 10;
-  const st: i64 = 4;
-  emit_tube(a, b, radius, sides, base_col, 1);
-  emit_sphere(a, radius * 1.01, st, sides, base_col, _OPAQUE, 1);
-  emit_sphere(b, radius * 1.01, st, sides, base_col, _OPAQUE, 1);
-}

@@ -1,59 +1,22 @@
-// Xmas Movie (`xmas_movie.kava`) — compiled-Wasm WebGL2 (`K3D1`) fractal story simulation.
-// Faithful 1:1 port of `xmas_card/v4` Acts 1–5 (complete story):
-//   Act 1 (`truck-arrival`) -> 0.75 s fade -> Act 2 (`entering-house`) -> 0.75 s fade ->
-//   Act 3 (`decorating` + 50/50 split-screen `kitchen`) -> straight cut -> Act 4 (`to-the-kitchen`) ->
-//   0.75 s fade -> Act 5 (`the-oven` + top-right `mischief` inset growing to 50/50 split) -> fade out.
-// Pure immutable Kava (zero `mut`, zero 1-element state hacks, ONE `WorldState` record,
-// ONE `_HISTORY` array, 30 fps `DT = 1/30 s`, tripod + handheld operators, Director retakes).
+// Xmas Movie (`xmas_movie.kava`) — top-level 5-act story dispatcher & K3D1 WebGL2 entry point.
+// Pure immutable Kava (zero `mut`), compact WorldState history (`_HISTORY`), on-demand frame rendering:
+//   Act 1 (`truck-arrival`)  -> fade -> Act 2 (`entering-house`) -> fade ->
+//   Act 3 (`decorating` + split `kitchen`) -> straight cut -> Act 4 (`to-the-kitchen`) ->
+//   fade -> Act 5 (`the-oven` + `mischief` inset-to-50/50-split) -> fade out.
 
 import kava_mesh as gl;
-import xmas_stage { World };
-import xmas_cues { StoryEvent, swap_tick_events };
+import xmas_cues { StoryEvent };
 import xmas_world_types { WorldState };
-import xmas_props_types {
-  TruckState, TruckPhase, DoorState, DoorPhase, TreeState, TreeForm, BagState, BowState, BowPhase,
-  OrnamentState, KitchenState,
-};
-import xmas_actors_types { HusbandState, WifeState, DogState, CatState };
-import xmas_crew_types { CameraState, HandheldState, HandheldTrack, EditorState, ActId, ScreenLayout };
-import xmas_world_plan as plan;
+import xmas_crew_types { ActId, ScreenLayout };
 import xmas_tripod { camera_focal, camera_target };
 import xmas_editor_core { fade_alpha_u8 };
-import xmas_act1_marks as mk1;
-import xmas_act1_truck as truck_sim;
-import xmas_act1_door as door_sim;
-import xmas_act1_tree as tree_sim;
-import xmas_act1_husband as husband_sim;
-import xmas_act1_wife as wife_sim;
-import xmas_act1_dog as dog_sim;
-import xmas_act1_cat as cat_sim;
-import xmas_act1_camera as cam_sim;
-import xmas_act1_editor as ed_sim;
-import xmas_act2_door as door2_sim;
-import xmas_act2_tree as tree2_sim;
-import xmas_act2_bag_bow as bag2_sim;
-import xmas_act2_husband as husband2_sim;
-import xmas_act2_wife as wife2_sim;
-import xmas_act2_dog as dog2_sim;
-import xmas_act2_cat as cat2_sim;
-import xmas_act2_camera as cam2_sim;
-import xmas_act2_editor as ed2_sim;
-import xmas_act3_marks as mk3;
-import xmas_act3_husband as husband3_sim;
-import xmas_act3_living_pets as pets3_sim;
-import xmas_act3_wife as wife3_sim;
-import xmas_act3_kitchen as kitchen3_sim;
-import xmas_act3_camera as cam3_sim;
-import xmas_act3_editor as ed3_sim;
-import xmas_act4_husband as husband4_sim;
-import xmas_act4_camera as cam4_sim;
-import xmas_act4_editor as ed4_sim;
-import xmas_act5_husband as husband5_sim;
-import xmas_act5_wife as wife5_sim;
-import xmas_act5_kitchen as kitchen5_sim;
-import xmas_act5_mischief as mischief5_sim;
-import xmas_act5_camera as cam5_sim;
-import xmas_act5_editor as ed5_sim;
+import xmas_act1_scene { initial_act1_world, step_act1_world };
+import xmas_act2_scene { initial_act2_world, step_act2_world };
+import xmas_act3_scene { initial_act3_world, step_act3_world };
+import xmas_act4_scene { start_act4_world, step_act4_world };
+import xmas_act5_scene { initial_act5_world, step_act5_world };
+import xmas_act4_camera { act4_shaken_cam };
+import xmas_act5_camera { act5_mischief_shaken_cam };
 import xmas_yard_set { emit_act1_yard, emit_act1_firs };
 import xmas_house_set { emit_house_and_garage, emit_eaves_light_halos };
 import xmas_living_room_set { emit_living_room_shell };
@@ -71,136 +34,12 @@ import xmas_humans_pose { emit_husband_world, emit_wife_world };
 import xmas_dog_mesh { emit_dog_v4 };
 import xmas_cat_mesh { emit_cat_v4 };
 
-// Mid-tone winter sky matching `xmas_card/v4/draw/sky.mjs` (#8fa9c4 -> #dfe7ef)
 const _SKY_WINTER: gl.Color3 = gl.rgb(183, 202, 220);
 const _BLACK: gl.Color3 = gl.rgb(12, 14, 18);
 const _ZERO_U8: u8 = 0;
 const _MAX_MOVIE_FRAMES: i64 = 3720;
 
-function _idle_handheld(): HandheldState {
-  return HandheldState { lift_t: 0.0, track: HandheldTrack.StepAside, speed: 0.0, odometer: 0.0, prev_dist: 0.0 };
-}
-
-function _parked_truck(): TruckState {
-  return TruckState {
-    phase: TruckPhase.Parked,
-    pos: Point3<World> { x: plan.DRIVEWAY_MID_X, y: 0.0, z: mk1.TRUCK_PARK_Z },
-    heading: 0.0,
-    speed: 0.0,
-    wheel_spin: 0.0,
-    cab_door_angle: 0.0,
-    engine_on: false,
-  };
-}
-
-function _hidden_bag(): BagState {
-  return BagState { active: false, pos: Point3<World> { x: 0.0, y: 0.0, z: 0.0 }, heading: 0.0, off: 0.0 };
-}
-
-function _hidden_bow(): BowState {
-  return BowState {
-    phase: BowPhase.Hidden,
-    pos: Point3<World> { x: 0.0, y: 0.0, z: 0.0 },
-    vel: Vec3<World> { x: 0.0, y: 0.0, z: 0.0 },
-    heading: 0.0,
-  };
-}
-
-function _initial_world(): WorldState {
-  const truck0: TruckState = truck_sim.initial_truck();
-  return WorldState {
-    frame: 0,
-    time: 0.0,
-    truck: truck0,
-    tree: tree_sim.initial_tree(truck0),
-    bag: _hidden_bag(),
-    bow: _hidden_bow(),
-    door: door_sim.initial_front_door(),
-    ornaments: husband3_sim.initial_ornaments_act3(),
-    kitchen: kitchen3_sim.initial_kitchen_act3(),
-    husband: husband_sim.initial_husband(truck0),
-    wife: wife_sim.initial_wife(),
-    dog: dog_sim.initial_dog(),
-    cat: cat_sim.initial_cat(),
-    cam: cam_sim.initial_camera(),
-    cam2: cam3_sim.initial_cam_act3_kitchen(),
-    handheld: _idle_handheld(),
-    editor: ed_sim.initial_editor(),
-  };
-}
-
-function _initial_act2_world(frame: i64, time: f64): WorldState {
-  const tree0: TreeState = tree2_sim.initial_tree_act2();
-  return WorldState {
-    frame: frame,
-    time: time,
-    truck: _parked_truck(),
-    tree: tree0,
-    bag: bag2_sim.initial_bag_act2(),
-    bow: bag2_sim.initial_bow_act2(tree0),
-    door: door2_sim.initial_door_act2(),
-    ornaments: husband3_sim.initial_ornaments_act3(),
-    kitchen: kitchen3_sim.initial_kitchen_act3(),
-    husband: husband2_sim.initial_husband_act2(),
-    wife: wife2_sim.initial_wife_act2(),
-    dog: dog2_sim.initial_dog_act2(),
-    cat: cat2_sim.initial_cat_act2(),
-    cam: cam2_sim.initial_camera_act2(),
-    cam2: cam3_sim.initial_cam_act3_kitchen(),
-    handheld: _idle_handheld(),
-    editor: ed2_sim.initial_editor_act2(),
-  };
-}
-
-function _initial_act3_world(frame: i64, time: f64): WorldState {
-  const upright_tree: TreeState = TreeState {
-    form: TreeForm.Fluffed(99.0),
-    pos: mk3.TREE_UPRIGHT_POS,
-    heading: 0.0,
-    pitch: -PI * 0.5,
-    pitch_vel: 0.0,
-    bow_tossed: true,
-  };
-  return WorldState {
-    frame: frame,
-    time: time,
-    truck: _parked_truck(),
-    tree: upright_tree,
-    bag: _hidden_bag(),
-    bow: _hidden_bow(),
-    door: DoorState { phase: DoorPhase.Closed, angle: 0.0, angular_vel: 0.0 },
-    ornaments: husband3_sim.initial_ornaments_act3(),
-    kitchen: kitchen3_sim.initial_kitchen_act3(),
-    husband: husband3_sim.initial_husband_act3(),
-    wife: wife3_sim.initial_wife_act3(),
-    dog: pets3_sim.initial_dog_act3(),
-    cat: pets3_sim.initial_cat_act3(),
-    cam: cam3_sim.initial_cam_act3_living(),
-    cam2: cam3_sim.initial_cam_act3_kitchen(),
-    handheld: _idle_handheld(),
-    editor: ed3_sim.initial_editor_act3(),
-  };
-}
-
-function _initial_act5_world(w: WorldState, frame: i64, time: f64): WorldState {
-  return WorldState {
-    ...w,
-    frame: frame,
-    time: time,
-    kitchen: kitchen5_sim.initial_kitchen_act5(),
-    husband: husband5_sim.initial_husband_act5(),
-    wife: wife5_sim.initial_wife_act5(),
-    dog: mischief5_sim.initial_dog_act5(),
-    cat: mischief5_sim.initial_cat_act5(),
-    cam: cam5_sim.initial_cam_act5_kitchen(),
-    cam2: cam5_sim.initial_cam_act5_mischief(),
-    handheld: _idle_handheld(),
-    editor: ed5_sim.initial_editor_act5(),
-  };
-}
-
-// Single append-only timeline of immutable WorldState snapshots + double-buffered CueBus.
-const _HISTORY: WorldState[] = [_initial_world()];
+const _HISTORY: WorldState[] = [initial_act1_world()];
 const _PREV_EV: StoryEvent[] = [];
 const _NEXT_EV: StoryEvent[] = [];
 const _ACT_LOG: StoryEvent[] = [];
@@ -211,160 +50,47 @@ function _reset_cues(): void {
   _ACT_LOG.clear();
 }
 
-function _step_act1(w: WorldState, dt: f64): WorldState {
-  const next_truck: TruckState = truck_sim.step_truck(w.truck, dt, _NEXT_EV);
-  const next_door: DoorState = door_sim.step_door(w.door, dt, _PREV_EV, _NEXT_EV);
-  const next_husband: HusbandState = husband_sim.step_husband(w.husband, w.truck, w.dog, dt, _PREV_EV, _NEXT_EV);
-  const next_wife: WifeState = wife_sim.step_wife(w.wife, w.dog, dt, _PREV_EV, _NEXT_EV);
-  const next_dog: DogState = dog_sim.step_dog(w.dog, w.door, w.husband, w.tree, dt, _PREV_EV, _NEXT_EV);
-  const next_cat: CatState = cat_sim.step_cat(w.cat, w.dog, dt, _PREV_EV, _NEXT_EV);
-  const next_tree: TreeState = tree_sim.step_tree(w.tree, next_truck, next_husband);
-  const next_cam: CameraState = cam_sim.step_camera(
-    w.cam, next_truck, next_husband, next_wife, next_dog, next_cat, next_door, next_tree, dt, _PREV_EV
-  );
-  const next_ed: EditorState = ed_sim.step_editor(w.editor, next_husband, dt, _NEXT_EV);
-
-  swap_tick_events(_PREV_EV, _NEXT_EV, _ACT_LOG);
-  ed_sim.verify_act1_invariants(next_dog, next_door, next_tree, next_cat, next_cam, _ACT_LOG);
-
-  if (next_ed.act == ActId.Act2EnteringHouse) {
-    _reset_cues();
-    return _initial_act2_world(w.frame + 1, w.time + dt);
-  }
-  return WorldState {
-    ...w,
-    frame: w.frame + 1, time: w.time + dt,
-    truck: next_truck, tree: next_tree, door: next_door,
-    husband: next_husband, wife: next_wife, dog: next_dog, cat: next_cat,
-    cam: next_cam, editor: next_ed,
-  };
-}
-
-function _step_act2(w: WorldState, dt: f64): WorldState {
-  const next_husband: HusbandState = husband2_sim.step_husband_act2(w.husband, w.tree, w.dog, dt, _NEXT_EV);
-  const next_wife: WifeState = wife2_sim.step_wife_act2(w.wife, w.door, dt, _PREV_EV, _NEXT_EV);
-  const next_door: DoorState = door2_sim.step_door_act2(w.door, next_wife, dt, _NEXT_EV);
-  const next_tree: TreeState = tree2_sim.step_tree_act2(w.tree, next_husband, dt, _PREV_EV, _NEXT_EV);
-  const next_bag: BagState = bag2_sim.step_bag_act2(w.bag, next_tree);
-  const next_bow: BowState = bag2_sim.step_bow_act2(w.bow, next_tree, next_husband, dt);
-  const next_dog: DogState = dog2_sim.step_dog_act2(w.dog, next_husband, next_tree, dt, _PREV_EV);
-  const next_cat: CatState = cat2_sim.step_cat_act2(w.cat, next_husband, dt, _PREV_EV, _NEXT_EV);
-  const next_cam: CameraState = cam2_sim.step_camera_act2(
-    w.cam, next_husband, next_wife, next_dog, next_cat, next_tree, dt, _PREV_EV
-  );
-  const next_ed: EditorState = ed2_sim.step_editor_act2(
-    w.editor, next_husband, next_wife, next_dog, next_cat, next_tree, dt, _NEXT_EV
-  );
-
-  swap_tick_events(_PREV_EV, _NEXT_EV, _ACT_LOG);
-  ed2_sim.verify_act2_invariants(next_door, next_tree, next_dog, next_cat, next_cam, _PREV_EV);
-
-  if (next_ed.act == ActId.Act3Decorating) {
-    _reset_cues();
-    return _initial_act3_world(w.frame + 1, w.time + dt);
-  }
-  return WorldState {
-    ...w,
-    frame: w.frame + 1, time: w.time + dt,
-    tree: next_tree, bag: next_bag, bow: next_bow, door: next_door,
-    husband: next_husband, wife: next_wife, dog: next_dog, cat: next_cat,
-    cam: next_cam, editor: next_ed,
-  };
-}
-
-function _step_act3(w: WorldState, dt: f64): WorldState {
-  const next_husband: HusbandState = husband3_sim.step_husband_act3(w.husband, dt, _PREV_EV, _ACT_LOG, _NEXT_EV);
-  const next_orn: OrnamentState = husband3_sim.step_ornaments_act3(w.ornaments, next_husband, w.time + dt, _NEXT_EV);
-  const next_wife: WifeState = wife3_sim.step_wife_act3(w.wife, w.kitchen, dt, _PREV_EV, _NEXT_EV);
-  const next_kitchen: KitchenState = kitchen3_sim.step_kitchen_act3(w.kitchen, next_wife, dt, _PREV_EV, _NEXT_EV);
-  const next_dog: DogState = pets3_sim.step_dog_act3(w.dog, next_husband, next_orn, w.time + dt, dt, _PREV_EV);
-  const next_cat: CatState = pets3_sim.step_cat_act3(w.cat, next_husband, dt, _PREV_EV);
-  const next_cam: CameraState = cam3_sim.step_cam_act3_living(w.cam, next_kitchen.active, dt, _PREV_EV);
-  const next_cam2: CameraState = cam3_sim.step_cam_act3_kitchen(w.cam2, next_kitchen.active, dt, _PREV_EV);
-  const next_ed: EditorState = ed3_sim.step_editor_act3(w.editor, next_husband, next_kitchen, dt, _NEXT_EV);
-
-  swap_tick_events(_PREV_EV, _NEXT_EV, _ACT_LOG);
-  ed3_sim.verify_act3_invariants(next_orn, next_kitchen, next_dog, next_cam, next_cam2, _PREV_EV);
-
-  if (next_ed.act == ActId.Act4ToTheKitchen) {
-    _reset_cues();
-    const cam4 = cam4_sim.unsplit_camera_act4(next_cam);
-    const h4 = husband4_sim.start_husband_act4(next_husband);
-    return WorldState {
-      ...w,
-      frame: w.frame + 1, time: w.time + dt,
-      ornaments: next_orn, kitchen: next_kitchen,
-      husband: h4, wife: next_wife, dog: next_dog, cat: next_cat,
-      cam: cam4, cam2: next_cam2,
-      handheld: cam4_sim.initial_handheld_act4(cam4, h4),
-      editor: ed4_sim.initial_editor_act4(),
-    };
-  }
-  return WorldState {
-    ...w,
-    frame: w.frame + 1, time: w.time + dt,
-    ornaments: next_orn, kitchen: next_kitchen,
-    husband: next_husband, wife: next_wife, dog: next_dog, cat: next_cat,
-    cam: next_cam, cam2: next_cam2, editor: next_ed,
-  };
-}
-
-function _step_act4(w: WorldState, dt: f64): WorldState {
-  const next_husband = husband4_sim.step_husband_act4(w.husband, dt);
-  const next_wife = wife3_sim.step_wife_act3(w.wife, w.kitchen, dt, _PREV_EV, _NEXT_EV);
-  const next_kitchen = kitchen3_sim.step_kitchen_act3(w.kitchen, next_wife, dt, _PREV_EV, _NEXT_EV);
-  const next_dog = pets3_sim.step_dog_act3(w.dog, next_husband, w.ornaments, w.time + dt, dt, _PREV_EV);
-  const next_cat = pets3_sim.step_cat_act3(w.cat, next_husband, dt, _PREV_EV);
-  const cam_step = cam4_sim.step_camera_act4(w.cam, w.handheld, next_husband, next_wife, dt);
-  const next_ed = ed4_sim.step_editor_act4(w.editor, next_husband, next_wife, next_kitchen, cam_step.cam, dt, _NEXT_EV);
-
-  swap_tick_events(_PREV_EV, _NEXT_EV, _ACT_LOG);
-  ed4_sim.verify_act4_invariants(next_husband, next_dog, next_cat, cam_step.cam, cam_step.hh);
-
-  if (next_ed.act == ActId.Act5TheOven) {
-    _reset_cues();
-    return _initial_act5_world(w, w.frame + 1, w.time + dt);
-  }
-  return WorldState {
-    ...w,
-    frame: w.frame + 1, time: w.time + dt,
-    kitchen: next_kitchen,
-    husband: next_husband, wife: next_wife, dog: next_dog, cat: next_cat,
-    cam: cam_step.cam, handheld: cam_step.hh, editor: next_ed,
-  };
-}
-
-function _step_act5(w: WorldState, dt: f64): WorldState {
-  const next_husband = husband5_sim.step_husband_act5(w.husband, w.wife, dt, _ACT_LOG, _NEXT_EV);
-  const next_wife = wife5_sim.step_wife_act5(w.wife, next_husband, w.kitchen, dt, _PREV_EV, _NEXT_EV);
-  const next_kitchen = kitchen5_sim.step_kitchen_act5(w.kitchen, next_husband, next_wife, dt, _PREV_EV);
-  const next_cat = mischief5_sim.step_cat_act5(w.cat, dt, _PREV_EV, _NEXT_EV);
-  const next_dog = mischief5_sim.step_dog_act5(w.dog, dt);
-  const next_cam = cam5_sim.step_cam_act5_kitchen(w.cam, next_husband, next_wife, next_kitchen, dt, _ACT_LOG);
-  const next_cam2 = cam5_sim.step_cam_act5_mischief(w.cam2, next_cat, dt);
-  const next_ed = ed5_sim.step_editor_act5(w.editor, dt, _ACT_LOG, _NEXT_EV);
-
-  swap_tick_events(_PREV_EV, _NEXT_EV, _ACT_LOG);
-  ed5_sim.verify_act5_invariants(next_husband, next_kitchen, next_dog, next_cat, next_cam, next_cam2, _ACT_LOG);
-
-  return WorldState {
-    ...w,
-    frame: w.frame + 1, time: w.time + dt,
-    kitchen: next_kitchen,
-    husband: next_husband, wife: next_wife, dog: next_dog, cat: next_cat,
-    cam: next_cam, cam2: next_cam2, editor: next_ed,
-  };
-}
-
 function _step_world(w: WorldState, dt: f64): WorldState {
-  return match (w.editor.act) {
-    ActId.Act1TruckArrival => _step_act1(w, dt),
-    ActId.Act2EnteringHouse => _step_act2(w, dt),
-    ActId.Act3Decorating => _step_act3(w, dt),
-    ActId.Act4ToTheKitchen => _step_act4(w, dt),
-    ActId.Act5TheOven => _step_act5(w, dt),
-    ActId.MovieDone => WorldState { ...w, frame: w.frame + 1 },
-  };
+  match (w.editor.act) {
+    ActId.Act1TruckArrival => {
+      const next = step_act1_world(w, dt, _PREV_EV, _NEXT_EV, _ACT_LOG);
+      if (next.editor.act == ActId.Act2EnteringHouse) {
+        _reset_cues();
+        return initial_act2_world(next.frame, next.time);
+      }
+      return next;
+    }
+    ActId.Act2EnteringHouse => {
+      const next = step_act2_world(w, dt, _PREV_EV, _NEXT_EV, _ACT_LOG);
+      if (next.editor.act == ActId.Act3Decorating) {
+        _reset_cues();
+        return initial_act3_world(next.frame, next.time);
+      }
+      return next;
+    }
+    ActId.Act3Decorating => {
+      const next = step_act3_world(w, dt, _PREV_EV, _NEXT_EV, _ACT_LOG);
+      if (next.editor.act == ActId.Act4ToTheKitchen) {
+        _reset_cues();
+        return start_act4_world(next);
+      }
+      return next;
+    }
+    ActId.Act4ToTheKitchen => {
+      const next = step_act4_world(w, dt, _PREV_EV, _NEXT_EV, _ACT_LOG);
+      if (next.editor.act == ActId.Act5TheOven) {
+        _reset_cues();
+        return initial_act5_world(next);
+      }
+      return next;
+    }
+    ActId.Act5TheOven => {
+      return step_act5_world(w, dt, _PREV_EV, _NEXT_EV, _ACT_LOG);
+    }
+    ActId.MovieDone => {
+      return WorldState { ...w, frame: w.frame + 1 };
+    }
+  }
 }
 
 function _emit_living_room_dynamic(w: WorldState, include_wife: bool): void {
@@ -383,7 +109,6 @@ function _emit_living_room_dynamic(w: WorldState, include_wife: bool): void {
   }
   emit_dog_v4(w.dog, w.time);
   emit_cat_v4(w.cat, w.time);
-
   if (w.editor.act == ActId.Act1TruckArrival) {
     emit_eaves_light_halos();
     emit_act1_snow(w.time);
@@ -406,31 +131,27 @@ function _emit_dynamic_frame(w: WorldState): void {
   gl.emit_bg(_SKY_WINTER);
   match (w.editor.layout) {
     ScreenLayout.SplitLeftRight(_) => {
-      // Act 3 Pass 1 (Left 50%): Kitchen (`kitchen`)
       gl.emit_viewport(0.0, 0.0, 0.5, 1.0);
       gl.emit_camera(w.cam2.pos, camera_target(w.cam2), camera_focal(w.cam2), 200.0, 200.0);
       emit_kitchen_dynamic(w.kitchen, w.wife, w.husband, true);
       emit_wife_world(w.wife, w.door, w.kitchen, w.time);
 
-      // Act 3 Pass 2 (Right 50%): Living Room (`decorating`)
       gl.emit_viewport(0.5, 0.0, 0.5, 1.0);
       gl.emit_camera(w.cam.pos, camera_target(w.cam), camera_focal(w.cam), 200.0, 200.0);
       _emit_living_room_dynamic(w, false);
     }
     ScreenLayout.InsetGrowing(grow) => {
-      // Act 5 Pass 1: 16:9 Kitchen sliding left by `-0.5 * grow` as inset grows to 50/50 split
       gl.emit_viewport(-0.5 * grow, 0.0, 1.0, 1.0);
       gl.emit_camera(w.cam.pos, camera_target(w.cam), camera_focal(w.cam), 200.0, 200.0);
       emit_kitchen_dynamic(w.kitchen, w.wife, w.husband, false);
       emit_husband_world(w.husband, w.tree, w.bow, w.kitchen);
       emit_wife_world(w.wife, w.door, w.kitchen, w.time);
 
-      // Act 5 Pass 2: Top-right `mischief` inset (9/8 aspect) growing to right 50% split
       const h_vp = 0.30 + 0.70 * grow;
       const w_vp = 0.15 + 0.35 * grow;
       const y_vp = 0.025 * (1.0 - grow);
       const x_vp = 1.0 - 0.0140625 * (1.0 - grow) - w_vp;
-      const m_cam = cam5_sim.act5_mischief_shaken_cam(w.cam2, w.time);
+      const m_cam = act5_mischief_shaken_cam(w.cam2, w.time);
       gl.emit_viewport(x_vp, y_vp, w_vp, h_vp);
       gl.emit_camera(m_cam.pos, camera_target(m_cam), camera_focal(m_cam), 200.0, 200.0);
       _emit_mischief_living(w);
@@ -438,7 +159,7 @@ function _emit_dynamic_frame(w: WorldState): void {
     ScreenLayout.Full => {
       const is_act4 = w.editor.act == ActId.Act4ToTheKitchen;
       const is_act5 = w.editor.act == ActId.Act5TheOven or w.editor.act == ActId.MovieDone;
-      const render_cam = if (is_act4) { cam4_sim.act4_shaken_cam(w.cam, w.handheld, w.time) } else { w.cam };
+      const render_cam = if (is_act4) { act4_shaken_cam(w.cam, w.handheld, w.time) } else { w.cam };
       gl.emit_viewport(0.0, 0.0, 1.0, 1.0);
       gl.emit_camera(render_cam.pos, camera_target(render_cam), camera_focal(render_cam), 200.0, 200.0);
       if (is_act4 or is_act5) {
@@ -447,7 +168,6 @@ function _emit_dynamic_frame(w: WorldState): void {
       _emit_living_room_dynamic(w, true);
     }
   }
-
   const fade_a: u8 = fade_alpha_u8(w.editor);
   if (fade_a != _ZERO_U8) {
     gl.emit_fade(_BLACK, fade_a);
@@ -464,8 +184,7 @@ export function total_frames(): i64 {
 }
 
 export function is_done(): i64 {
-  const cur: WorldState = _HISTORY[_HISTORY.length - 1];
-  return cur.editor.act == ActId.MovieDone ? 1 : 0;
+  return _HISTORY[_HISTORY.length - 1].editor.act == ActId.MovieDone ? 1 : 0;
 }
 
 export function advance_to(target_idx: i64, dt: f64): void {

@@ -146,6 +146,12 @@ function _gaze_head_pitch(face: FaceState, eye_pos: Point3<World>, lean: f64): f
   };
 }
 
+function _emit_capsule(a: Point3<World>, b: Point3<World>, radius: f64, col: gl.Color3): void {
+  gl.emit_tube(a, b, radius, 10, col, 1);
+  gl.emit_sphere(a, radius * 1.01, 4, 10, col, _OPAQUE, 1);
+  gl.emit_sphere(b, radius * 1.01, 4, 10, col, _OPAQUE, 1);
+}
+
 methods _RobotLook {
   function _emit_leg(
     self,
@@ -165,8 +171,8 @@ methods _RobotLook {
       up_w, _SHADOW_COL, _OPAQUE, 0
     );
     gl.emit_tube(foot - fwd * 0.09, foot + fwd * 0.09, 0.042, 8, self.trim, 1);
-    gl.emit_limb(hip, knee, self.leg_r, self.paint);
-    gl.emit_limb(knee, foot, self.leg_r * 0.92, self.paint);
+    _emit_capsule(hip, knee, self.leg_r, self.paint);
+    _emit_capsule(knee, foot, self.leg_r * 0.92, self.paint);
   }
 
   function _emit_arm(
@@ -183,8 +189,8 @@ methods _RobotLook {
     };
     const hand: Point3<World> = clamp_reach(sh, raw, (self.upper_a + fore_a) * 0.992);
     const elbow: Point3<World> = two_bone(sh, hand, self.upper_a, fore_a, hint);
-    gl.emit_limb(sh, elbow, self.arm_r, self.paint);
-    gl.emit_limb(elbow, hand, self.arm_r * 0.92, self.paint);
+    _emit_capsule(sh, elbow, self.arm_r, self.paint);
+    _emit_capsule(elbow, hand, self.arm_r * 0.92, self.paint);
     gl.emit_sphere(hand, self.arm_r * 1.15, 4, 8, self.trim, _OPAQUE, 1);
   }
 

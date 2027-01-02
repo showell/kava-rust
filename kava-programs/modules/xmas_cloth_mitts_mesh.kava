@@ -1,0 +1,79 @@
+// Dynamic 3D `K3D1` emitter for kitchen dishcloth and quilted red oven mitts
+// (`xmas_card/v4/props/{cloth,mitts}.mjs`): counter / Wife / Husband tucking & worn.
+
+import xmas_stage { World, Frame3, fwd3, rgt3 };
+import xmas_world_plan as plan;
+import kava_mesh as gl;
+import xmas_props_types { KitchenState, MittsPhase };
+import xmas_actors_types { HusbandState, WifeState };
+import xmas_act3_marks as mk;
+import xmas_act3_wife_hands { wife_act3_cloth_pos };
+import xmas_act5_husband_hands as hh5;
+
+const _OPAQUE: u8 = 255;
+const _CLOTH_BLUE: gl.Color3 = gl.rgb(111, 159, 216);
+const _CLOTH_STRIPE: gl.Color3 = gl.rgb(233, 240, 248);
+const _MITT_RED: gl.Color3 = gl.rgb(184, 50, 42);
+const _MITT_CUFF: gl.Color3 = gl.rgb(232, 224, 208);
+
+function _emit_mitt_box(fr: Frame3<World>, hd: f64, h: f64, hw: f64, flags: i64): void {
+  gl.emit_box(fr, hd, 0.0, h, hw, _MITT_RED, _MITT_RED, _MITT_RED, _MITT_CUFF, _MITT_CUFF, flags);
+}
+
+function emit_cloth_and_mitts(
+  k: KitchenState,
+  w: WifeState,
+  h: HusbandState,
+  w_lh: Point3<World>,
+  w_rh: Point3<World>
+): void {
+  const cp = wife_act3_cloth_pos(k);
+  gl.emit_quad(
+    Point3<World> { x: cp.x - 0.08, y: cp.y, z: cp.z - 0.06 }, Point3<World> { x: cp.x + 0.08, y: cp.y, z: cp.z - 0.06 },
+    Point3<World> { x: cp.x + 0.08, y: cp.y, z: cp.z + 0.06 }, Point3<World> { x: cp.x - 0.08, y: cp.y, z: cp.z + 0.06 },
+    plan.UP_W, _CLOTH_BLUE, _OPAQUE, 0
+  );
+  gl.emit_quad(
+    Point3<World> { x: cp.x - 0.08, y: cp.y + 0.002, z: cp.z - 0.015 }, Point3<World> { x: cp.x + 0.08, y: cp.y + 0.002, z: cp.z - 0.015 },
+    Point3<World> { x: cp.x + 0.08, y: cp.y + 0.002, z: cp.z + 0.015 }, Point3<World> { x: cp.x - 0.08, y: cp.y + 0.002, z: cp.z + 0.015 },
+    plan.UP_W, _CLOTH_STRIPE, _OPAQUE, 0
+  );
+  const drop = Vec3<World> { x: 0.0, y: -0.045, z: 0.0 };
+  const h_lh = hh5.clamp_husband_hand(h, -1.0, hh5.husband_act5_left_hand(h, k));
+  const h_rh = hh5.clamp_husband_hand(h, 1.0, hh5.husband_act5_right_hand(h, k));
+  const h_fwd = fwd3<World>(h.walker.heading);
+  const h_rgt = rgt3<World>(h.walker.heading);
+  const tucked_pt = Point3<World> { x: h.walker.pos.x, y: 1.18, z: h.walker.pos.z } + h_fwd * 0.16 - h_rgt * 0.22;
+
+  match (k.mitts) {
+    MittsPhase.OnCounter => {
+      const z_fwd = Vec3<World> { x: 0.0, y: 0.0, z: 1.0 };
+      const x_rgt = Vec3<World> { x: 1.0, y: 0.0, z: 0.0 };
+      _emit_mitt_box(Frame3<World> { origin: mk.MITT_L_PT, fwd: z_fwd, up: plan.UP_W, right: x_rgt }, 0.11, 0.028, 0.06, 0);
+      _emit_mitt_box(Frame3<World> { origin: mk.MITT_R_PT, fwd: z_fwd, up: plan.UP_W, right: x_rgt }, 0.11, 0.028, 0.06, 0);
+    }
+    MittsPhase.HeldByWife | MittsPhase.OfferedByWife => {
+      const m_fwd = fwd3<World>(w.walker.heading);
+      const m_rgt = rgt3<World>(w.walker.heading);
+      _emit_mitt_box(Frame3<World> { origin: w_lh + drop, fwd: m_fwd, up: plan.UP_W, right: m_rgt }, 0.11, 0.028, 0.06, 0);
+      _emit_mitt_box(Frame3<World> { origin: w_rh + drop, fwd: m_fwd, up: plan.UP_W, right: m_rgt }, 0.11, 0.028, 0.06, 0);
+    }
+    MittsPhase.HusbandTucking(u) => {
+      const is_tucked = u >= hh5.MITT_TUCK and u < hh5.MITT_FETCH;
+      const p1 = if (u < hh5.MITT_FIRST_ON) { h_lh + drop } else { h_rh + drop };
+      const p2 = if (is_tucked) { tucked_pt } else if (u < hh5.MITT_TUCK) { h_rh + drop } else { h_rh + drop - h_rgt * 0.05 };
+      const f1 = Frame3<World> { origin: p1, fwd: h_fwd, up: plan.UP_W, right: h_rgt };
+      const f2 = if (is_tucked) {
+        Frame3<World> { origin: p2, fwd: plan.UP_W, up: h_rgt, right: h_fwd }
+      } else {
+        Frame3<World> { origin: p2, fwd: h_fwd, up: plan.UP_W, right: h_rgt }
+      };
+      _emit_mitt_box(f1, 0.11, 0.030, 0.062, 0);
+      _emit_mitt_box(f2, 0.11, 0.030, 0.062, 0);
+    }
+    MittsPhase.HeldByHusband => {
+      _emit_mitt_box(Frame3<World> { origin: h_lh - plan.UP_W * 0.015, fwd: h_fwd, up: plan.UP_W, right: h_rgt }, 0.115, 0.036, 0.064, 1);
+      _emit_mitt_box(Frame3<World> { origin: h_rh - plan.UP_W * 0.015, fwd: h_fwd, up: plan.UP_W, right: h_rgt }, 0.115, 0.036, 0.064, 1);
+    }
+  }
+}

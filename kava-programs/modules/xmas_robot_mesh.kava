@@ -85,6 +85,12 @@ function _emit_foot_and_shadow(
   gl.emit_tube(foot - fwd * foot_half, foot + fwd * foot_half, 0.036, _TUBE_SIDES, trim_col, 1);
 }
 
+function _emit_capsule(a: Point3<World>, b: Point3<World>, radius: f64, col: gl.Color3): void {
+  gl.emit_tube(a, b, radius, 10, col, 1);
+  gl.emit_sphere(a, radius * 1.01, 4, 10, col, _OPAQUE, 1);
+  gl.emit_sphere(b, radius * 1.01, 4, 10, col, _OPAQUE, 1);
+}
+
 function emit_robot(
   body: RobotBody3D,
   limbs: RobotLimbs3D,
@@ -162,11 +168,11 @@ function emit_robot(
 
   // Right leg & arm
   _emit_foot_and_shadow(limbs.foot_r, body.fwd, body.rgt, foot_half, style.trim_col, style.shadow_col);
-  gl.emit_limb(limbs.hip_r, limbs.knee_r, 0.052, style.main_col);
-  gl.emit_limb(limbs.knee_r, limbs.foot_r, 0.046, style.main_col);
+  _emit_capsule(limbs.hip_r, limbs.knee_r, 0.052, style.main_col);
+  _emit_capsule(limbs.knee_r, limbs.foot_r, 0.046, style.main_col);
   gl.emit_tube(torso.at(0.0, dims.sh_up, dims.torso_hw), limbs.shoulder_r, 0.050, _TUBE_SIDES, style.trim_col, 1);
-  gl.emit_limb(limbs.shoulder_r, limbs.elbow_r, 0.042, style.main_col);
-  gl.emit_limb(limbs.elbow_r, limbs.hand_r, 0.038, style.main_col);
+  _emit_capsule(limbs.shoulder_r, limbs.elbow_r, 0.042, style.main_col);
+  _emit_capsule(limbs.elbow_r, limbs.hand_r, 0.038, style.main_col);
   gl.emit_sphere(
     limbs.hand_r,
     mitt == 1 ? 0.068 : 0.048,
@@ -179,11 +185,11 @@ function emit_robot(
 
   // Left leg & arm
   _emit_foot_and_shadow(limbs.foot_l, body.fwd, body.rgt, foot_half, style.trim_col, style.shadow_col);
-  gl.emit_limb(limbs.hip_l, limbs.knee_l, 0.052, style.main_col);
-  gl.emit_limb(limbs.knee_l, limbs.foot_l, 0.046, style.main_col);
+  _emit_capsule(limbs.hip_l, limbs.knee_l, 0.052, style.main_col);
+  _emit_capsule(limbs.knee_l, limbs.foot_l, 0.046, style.main_col);
   gl.emit_tube(torso.at(0.0, dims.sh_up, -dims.torso_hw), limbs.shoulder_l, 0.050, _TUBE_SIDES, style.trim_col, 1);
-  gl.emit_limb(limbs.shoulder_l, limbs.elbow_l, 0.042, style.main_col);
-  gl.emit_limb(limbs.elbow_l, limbs.hand_l, 0.038, style.main_col);
+  _emit_capsule(limbs.shoulder_l, limbs.elbow_l, 0.042, style.main_col);
+  _emit_capsule(limbs.elbow_l, limbs.hand_l, 0.038, style.main_col);
   gl.emit_sphere(
     limbs.hand_l,
     mitt == 1 ? 0.064 : 0.048,
