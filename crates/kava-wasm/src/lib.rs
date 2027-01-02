@@ -4,6 +4,7 @@ mod arith;
 mod f64_print;
 mod io;
 mod leb;
+mod locals;
 mod loops;
 mod module;
 mod op;
@@ -13,8 +14,14 @@ mod string_routines;
 
 use kava_lower::LowerProgram;
 
+pub use module::{FuncWasmStats, WasmStats};
+
 pub fn emit(program: &LowerProgram) -> Vec<u8> {
-    module::emit(program)
+    module::emit_with_stats(program).0
+}
+
+pub fn emit_with_stats(program: &LowerProgram) -> (Vec<u8>, WasmStats) {
+    module::emit_with_stats(program)
 }
 
 #[cfg(test)]

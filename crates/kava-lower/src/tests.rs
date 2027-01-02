@@ -18,6 +18,7 @@ fn lowers_void_return_and_statement_call() {
             body: vec![CheckedStmt::Return(None)],
         }],
         exports: vec![],
+        func_names: vec![],
         module_consts: vec![],
         stmts: vec![CheckedStmt::CallVoid {
             func: FuncId::from_index(0),
@@ -59,6 +60,7 @@ fn preserves_scalar_types_on_locals_values_and_globals() {
         array_elem_types: vec![],
         funcs: vec![f],
         exports: vec![],
+        func_names: vec![],
         module_consts: vec![],
         stmts: vec![
             CheckedStmt::Bind(g0, ScalarExpr::Literal { ty: i64_ty, bits: 0 }),
@@ -193,6 +195,7 @@ fn proves_range_loop_bounds_and_step_overflow_in_lower() {
         array_elem_types: vec![u32_vt, u32_vt],
         funcs: vec![func],
         exports: vec![],
+        func_names: vec![],
         module_consts: vec![],
         stmts: vec![
             CheckedStmt::InitArray {
@@ -357,6 +360,7 @@ fn proves_bounds_after_const_global_folding_and_inlining() {
         array_elem_types: vec![u32_vt],
         funcs: vec![helper, caller],
         exports: vec![],
+        func_names: vec![],
         module_consts: vec![],
         stmts: vec![
             CheckedStmt::Bind(
@@ -478,6 +482,7 @@ fn lowers_record_arrays_via_soa_with_field_projection_and_if_expr() {
         array_elem_types: vec![vec2_vt, vec2_vt],
         funcs: vec![get_y],
         exports: vec![],
+        func_names: vec![],
         module_consts: vec![],
         stmts: vec![
             CheckedStmt::InitArray {
@@ -582,6 +587,7 @@ fn lowers_payload_enum_with_slot_sharing_and_soa_array() {
         array_elem_types: vec![enum_vt],
         funcs: vec![],
         exports: vec![],
+        func_names: vec![],
         module_consts: vec![],
         stmts: vec![
             CheckedStmt::Bind(
@@ -684,6 +690,7 @@ fn lowers_256_variant_match_with_logarithmic_nesting_depth() {
         array_elem_types: vec![],
         funcs: vec![],
         exports: vec![],
+        func_names: vec![],
         module_consts: vec![],
         stmts: vec![CheckedStmt::If {
             cond: eq_zero.clone(),
@@ -746,6 +753,7 @@ fn lowers_300_term_and_chain_with_flat_nesting_depth() {
         array_elem_types: vec![],
         funcs: vec![],
         exports: vec![],
+        func_names: vec![],
         module_consts: vec![],
         stmts: vec![CheckedStmt::If {
             cond,

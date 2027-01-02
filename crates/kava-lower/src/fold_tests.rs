@@ -70,6 +70,7 @@ fn bakes_const_rescaling_record_builder_to_zero_globals_and_zero_funcs() {
         array_elem_types: vec![],
         funcs: vec![scale_rig],
         exports: vec![],
+        func_names: vec![],
         module_consts: vec![],
         stmts: vec![
             CheckedStmt::Bind(
@@ -138,6 +139,7 @@ fn does_not_fold_trapping_or_nan_ops() {
         array_elem_types: vec![],
         funcs: vec![],
         exports: vec![],
+        func_names: vec![],
         module_consts: vec![],
         stmts: vec![
             CheckedStmt::Print {
@@ -223,6 +225,7 @@ fn does_not_fold_loop_mutated_var_to_initial_value() {
         array_elem_types: vec![],
         funcs: vec![],
         exports: vec![],
+        func_names: vec![],
         module_consts: vec![],
         stmts: vec![
             CheckedStmt::Bind(g0, ScalarExpr::Literal { ty: i64_ty, bits: 0 }),
@@ -310,6 +313,7 @@ fn splices_const_if_stmt_truncates_after_return_and_preserves_f64_boundaries() {
         array_elem_types: vec![],
         funcs: vec![f],
         exports: vec![],
+        func_names: vec![],
         module_consts: vec![],
         stmts: vec![
             CheckedStmt::Bind(g0, ScalarExpr::Literal { ty: i64_ty, bits: 0 }),

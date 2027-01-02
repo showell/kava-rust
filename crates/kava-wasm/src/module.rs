@@ -9,6 +9,7 @@ use crate::leb::{
     write_name, write_section, SEC_CODE, SEC_DATA, SEC_EXPORT, SEC_FUNCTION, SEC_GLOBAL,
     SEC_IMPORT, SEC_MEMORY, SEC_TYPE, VAL_F64, VAL_I32, VAL_I64, VOID, WASM_MAGIC,
 };
+use crate::locals::allocate_value_slots;
 use crate::routines::{
     build_alloc_bytes, build_array_clear, build_array_pop, build_array_push, build_flush_stdout,
     build_print_fn, build_print_str, build_trap_fn, build_write_bin_int, build_write_bytes,
@@ -21,6 +22,32 @@ use crate::stmt::{emit_stmts, DataPool, EmitCtx};
 use crate::string_routines::{
     build_alloc_string, build_int_to_str, build_str_concat, build_str_eq,
 };
+
+#[derive(Clone, Eq, PartialEq, Debug)]
+pub struct FuncWasmStats {
+    pub index: usize,
+    pub body_bytes: usize,
+    pub params: usize,
+    pub returns: usize,
+    pub local_vars: usize,
+    pub ssa_values: usize,
+    pub wasm_locals: usize,
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
+pub struct WasmStats {
+    pub total_bytes: usize,
+    pub type_bytes: usize,
+    pub func_bytes: usize,
+    pub global_bytes: usize,
+    pub code_bytes: usize,
+    pub data_bytes: usize,
+    pub runtime_code_bytes: usize,
+    pub start_bytes: usize,
+    pub start_ssa_values: usize,
+    pub start_wasm_locals: usize,
+    pub funcs: Vec<FuncWasmStats>,
+}
 
 fn wasm_val_type(ty: ScalarType) -> u8 {
     if ty.is_f64() {
@@ -84,7 +111,8 @@ impl LocalLayout {
         }
 
         let mut next_local = u32::try_from(params.len()).expect("params fit u32");
-        let mut val_locals = vec![0u32; value_types.len()];
+        let val_slots = allocate_value_slots(value_types, stmts);
+        let mut val_locals = vec![u32::MAX; value_types.len()];
 
         // Group extra locals by Wasm type: VAL_I64, then VAL_F64, then VAL_I32.
         let i64_start = next_local;
@@ -94,12 +122,8 @@ impl LocalLayout {
                 next_local += 1;
             }
         }
-        for (i, &ty) in value_types.iter().enumerate() {
-            if !ty.is_f64() {
-                val_locals[i] = next_local;
-                next_local += 1;
-            }
-        }
+        let i64_val_base = next_local;
+        next_local += val_slots.i64_count;
         let n_i64 = next_local - i64_start;
 
         let f64_start = next_local;
@@ -109,13 +133,19 @@ impl LocalLayout {
                 next_local += 1;
             }
         }
-        for (i, &ty) in value_types.iter().enumerate() {
-            if ty.is_f64() {
-                val_locals[i] = next_local;
-                next_local += 1;
+        let f64_val_base = next_local;
+        next_local += val_slots.f64_count;
+        let n_f64 = next_local - f64_start;
+
+        for (i, (&ty, &slot)) in value_types.iter().zip(&val_slots.slot_of).enumerate() {
+            if slot != u32::MAX {
+                val_locals[i] = if ty.is_f64() {
+                    f64_val_base + slot
+                } else {
+                    i64_val_base + slot
+                };
             }
         }
-        let n_f64 = next_local - f64_start;
 
         let init_ptr_tmp = next_local;
         let (hoist_slots, hoist_i32) = alloc_hoist_slots(stmts, init_ptr_tmp + 1);
@@ -173,6 +203,10 @@ impl LocalLayout {
     }
 }
 
+fn count_declared_locals(groups: &[(u32, u8)]) -> usize {
+    groups.iter().map(|(n, _)| *n as usize).sum()
+}
+
 fn build_user_func(
     func: &LowerFunc,
     data: &mut DataPool,
@@ -180,7 +214,7 @@ fn build_user_func(
     string_addrs: &[u32],
     strings: SharedStrings,
     is_exported: bool,
-) -> Vec<u8> {
+) -> (Vec<u8>, usize) {
     let layout = LocalLayout::allocate(
         &func.params,
         &func.local_types,
@@ -188,6 +222,7 @@ fn build_user_func(
         &func.value_types,
         &func.body,
     );
+    let declared_locals = count_declared_locals(&layout.groups);
     let (mut ctx, groups) = layout.into_ctx(
         &func.value_types,
         data,
@@ -224,7 +259,7 @@ fn build_user_func(
         }
     }
 
-    encode_func_body(&groups, &code)
+    (encode_func_body(&groups, &code), declared_locals)
 }
 
 fn build_start(
@@ -232,8 +267,9 @@ fn build_start(
     data: &mut DataPool,
     string_addrs: &[u32],
     strings: SharedStrings,
-) -> Vec<u8> {
+) -> (Vec<u8>, usize) {
     let layout = LocalLayout::allocate(&[], &[], 0, &program.main_value_types, &program.stmts);
+    let declared_locals = count_declared_locals(&layout.groups);
     let (mut ctx, groups) = layout.into_ctx(
         &program.main_value_types,
         data,
@@ -245,7 +281,7 @@ fn build_start(
     let mut code = Vec::new();
     emit_stmts(&mut code, &program.stmts, &mut ctx);
     call(&mut code, FN_FLUSH_STDOUT);
-    encode_func_body(&groups, &code)
+    (encode_func_body(&groups, &code), declared_locals)
 }
 
 fn push_data_segment(data: &mut Vec<u8>, addr: u32, bytes: &[u8]) {
@@ -256,7 +292,7 @@ fn push_data_segment(data: &mut Vec<u8>, addr: u32, bytes: &[u8]) {
     data.extend_from_slice(bytes);
 }
 
-pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
+pub(crate) fn emit_with_stats(program: &LowerProgram) -> (Vec<u8>, WasmStats) {
     let mut out = Vec::from(WASM_MAGIC);
     let data_base = ARRAY_HEADERS_BASE
         + u32::try_from(program.array_count).expect("arrays fit u32") * ARRAY_HEADER_BYTES;
@@ -408,19 +444,33 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     code.extend_from_slice(&build_flush_stdout());
     code.extend_from_slice(&build_write_bin_int(1));
     code.extend_from_slice(&build_write_bin_int(4));
+    let runtime_code_bytes = code.len();
+    let mut func_stats = Vec::with_capacity(program.funcs.len());
     for (idx, func) in program.funcs.iter().enumerate() {
         let cur_id = kava_lower::FuncId::from_index(idx);
         let is_exported = program.exports.iter().any(|(_, fid)| *fid == cur_id);
-        code.extend_from_slice(&build_user_func(
+        let (body, declared_locals) = build_user_func(
             func,
             &mut data_pool,
             &program.enum_tables,
             &string_addrs,
             strings,
             is_exported,
-        ));
+        );
+        func_stats.push(FuncWasmStats {
+            index: idx,
+            body_bytes: body.len(),
+            params: func.params.len(),
+            returns: func.ret_tys.len(),
+            local_vars: func.local_types.len(),
+            ssa_values: func.value_types.len(),
+            wasm_locals: declared_locals,
+        });
+        code.extend_from_slice(&body);
     }
-    code.extend_from_slice(&build_start(program, &mut data_pool, &string_addrs, strings));
+    let (start_body, start_wasm_locals) = build_start(program, &mut data_pool, &string_addrs, strings);
+    let start_bytes = start_body.len();
+    code.extend_from_slice(&start_body);
 
     let heap_start = u32::try_from(u64::from(data_pool.end_addr()) + 7).expect("heap fits u32") & !7;
     let initial_pages = heap_start.div_ceil(65536).max(1);
@@ -508,5 +558,18 @@ pub(crate) fn emit(program: &LowerProgram) -> Vec<u8> {
     }
     write_section(&mut out, SEC_DATA, &data);
 
-    out
+    let stats = WasmStats {
+        total_bytes: out.len(),
+        type_bytes: types.len(),
+        func_bytes: funcs.len(),
+        global_bytes: globals.len(),
+        code_bytes: code.len(),
+        data_bytes: data.len(),
+        runtime_code_bytes,
+        start_bytes,
+        start_ssa_values: program.main_value_types.len(),
+        start_wasm_locals,
+        funcs: func_stats,
+    };
+    (out, stats)
 }

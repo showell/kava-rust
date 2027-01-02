@@ -104,7 +104,9 @@ pub(crate) struct EmitCtx<'a> {
 
 impl EmitCtx<'_> {
     pub(crate) fn val_loc(&self, v: ValueId) -> u32 {
-        self.val_locals[v.index()]
+        let loc = self.val_locals[v.index()];
+        debug_assert_ne!(loc, u32::MAX, "unallocated ValueId {}", v.index());
+        loc
     }
 
     pub(crate) fn val_is_f64(&self, v: ValueId) -> bool {
@@ -112,7 +114,7 @@ impl EmitCtx<'_> {
     }
 }
 
-fn is_pure_select_arm(stmts: &[Stmt]) -> bool {
+pub(crate) fn is_pure_select_arm(stmts: &[Stmt]) -> bool {
     stmts.iter().all(|s| {
         matches!(
             s,

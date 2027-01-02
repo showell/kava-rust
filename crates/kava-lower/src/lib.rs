@@ -177,6 +177,10 @@ impl LowerCtx<'_, '_> {
 }
 
 pub fn run(program: &CheckedProgram) -> Result<LowerProgram, Refusal> {
+    run_with_names(program).map(|(p, _)| p)
+}
+
+pub fn run_with_names(program: &CheckedProgram) -> Result<(LowerProgram, Vec<String>), Refusal> {
     let mut enum_tables: Vec<Vec<String>> = program
         .enums
         .iter()
@@ -418,6 +422,22 @@ pub fn run(program: &CheckedProgram) -> Result<LowerProgram, Refusal> {
             });
         }
     }
+    let mut func_names: Vec<String> = (0..program.funcs.len())
+        .map(|i| {
+            program
+                .func_names
+                .get(i)
+                .cloned()
+                .unwrap_or_else(|| format!("func#{i}"))
+        })
+        .collect();
+    let eq_count = eq_helpers.funcs.len();
+    let mut eq_names = vec![String::new(); eq_count];
+    for (&eid, &fid) in &eq_helpers.map {
+        let rel = fid.index() - eq_helpers.base_func_id;
+        eq_names[rel] = format!("__eq_enum_{}", program.enums[eid.index()].name);
+    }
+    func_names.extend(eq_names);
     funcs.extend(eq_helpers.funcs);
     func_array_param_slots.resize_with(funcs.len(), Vec::new);
 
@@ -441,7 +461,7 @@ pub fn run(program: &CheckedProgram) -> Result<LowerProgram, Refusal> {
     fold::fold_const_globals(&mut lowered);
     inline::inline_small_funcs(&mut lowered);
     fold::fold_constants_fixpoint(&mut lowered);
-    prune::prune_dead(&mut lowered, &mut func_array_param_slots);
+    prune::prune_dead(&mut lowered, &mut func_array_param_slots, &mut func_names);
     arrays::optimize_fixed_arrays(&mut lowered);
     facts::analyze_program(&mut lowered);
     range::prove_ranges(&mut lowered);
@@ -449,5 +469,5 @@ pub fn run(program: &CheckedProgram) -> Result<LowerProgram, Refusal> {
     verify::verify(&lowered).unwrap_or_else(|e| panic!("kava-lower IR verification failed: {e}"));
     verify::verify_soa_lockstep(&lowered, &array_global_slots, &func_array_param_slots)
         .unwrap_or_else(|e| panic!("kava-lower SoA lockstep verification failed: {e}"));
-    Ok(lowered)
+    Ok((lowered, func_names))
 }

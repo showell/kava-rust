@@ -86,6 +86,7 @@ fn remap_func_ids(stmts: &mut [Stmt], remap: &PrimaryMap<FuncId, Option<FuncId>>
 fn prune_dead_funcs(
     program: &mut LowerProgram,
     func_array_param_slots: &mut Vec<Vec<Vec<ArrayParamId>>>,
+    func_names: &mut Vec<String>,
 ) {
     if program.funcs.is_empty() {
         return;
@@ -128,18 +129,23 @@ fn prune_dead_funcs(
     }
 
     let old_slots = std::mem::take(func_array_param_slots);
+    let old_names = std::mem::take(func_names);
     assert_eq!(old_funcs.len(), old_slots.len());
+    assert_eq!(old_funcs.len(), old_names.len());
     let mut new_funcs = Vec::with_capacity(next_id);
     let mut new_slots = Vec::with_capacity(next_id);
-    for ((func, slots), (_, &live)) in old_funcs
+    let mut new_names = Vec::with_capacity(next_id);
+    for (((func, slots), name), (_, &live)) in old_funcs
         .into_vec()
         .into_iter()
         .zip(old_slots)
+        .zip(old_names)
         .zip(reachable.iter())
     {
         if live {
             new_funcs.push(func);
             new_slots.push(slots);
+            new_names.push(name);
         }
     }
     for func in &mut new_funcs {
@@ -155,6 +161,7 @@ fn prune_dead_funcs(
     }
     program.funcs = new_funcs;
     *func_array_param_slots = new_slots;
+    *func_names = new_names;
 }
 
 fn collect_read_globals(stmts: &[Stmt], read: &mut PrimaryMap<GlobalId, bool>) {
@@ -636,8 +643,9 @@ fn prune_block_dead_pure_defs(stmts: &mut Vec<Stmt>, value_types: &mut Vec<Scala
 pub(crate) fn prune_dead(
     program: &mut LowerProgram,
     func_array_param_slots: &mut Vec<Vec<Vec<ArrayParamId>>>,
+    func_names: &mut Vec<String>,
 ) {
-    prune_dead_funcs(program, func_array_param_slots);
+    prune_dead_funcs(program, func_array_param_slots, func_names);
     prune_dead_globals(program);
     for func in &mut program.funcs {
         prune_block_dead_pure_defs(&mut func.body, &mut func.value_types);
@@ -714,7 +722,9 @@ mod tests {
         };
         let _ = f_dead;
         let mut param_slots = vec![vec![vec![ArrayParamId::from_index(0)]], vec![]];
-        prune_dead(&mut prog, &mut param_slots);
+        let mut names = vec!["dead".to_owned(), "live".to_owned()];
+        prune_dead(&mut prog, &mut param_slots, &mut names);
+        assert_eq!(names, vec!["live".to_owned()]);
 
         assert_eq!(prog.funcs.len(), 1);
         assert_eq!(param_slots.len(), 1);

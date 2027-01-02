@@ -5,6 +5,7 @@ mod ast_facts_json;
 mod fmt;
 mod fmt_markers;
 mod lint;
+mod stats;
 
 use std::env;
 use std::fs;
@@ -19,7 +20,7 @@ const USAGE_STATUS: i32 = 2;
 
 fn usage() -> ! {
     let _ = io::stderr().write_all(
-        b"usage: kava-rust tokens FILE | ast-facts FILE... | fmt [--check|--write] FILE... | [--module-dir DIR] [--max-errors N] (check [--lint] | vm | wasm | x86 | pascal) FILE [OUT] | run-vm FILE\n",
+        b"usage: kava-rust tokens FILE | ast-facts FILE... | fmt [--check|--write] FILE... | [--module-dir DIR] [--max-errors N] (check [--lint] | vm | wasm [--stats] | x86 | pascal) FILE [OUT] | run-vm FILE\n",
     );
     process::exit(USAGE_STATUS);
 }
@@ -267,6 +268,7 @@ struct CompileOpts<'a> {
     extra_module_dir: Option<&'a Path>,
     max_errors: Option<usize>,
     lint: bool,
+    stats: bool,
 }
 
 fn parse_positive_usize(s: &str) -> usize {
@@ -281,6 +283,7 @@ fn parse_positive_usize(s: &str) -> usize {
 fn parse_compile_flags<'a>(
     args: &'a [String],
     allow_lint: bool,
+    allow_stats: bool,
     opts: &mut CompileOpts<'a>,
 ) -> Vec<&'a str> {
     let mut positional = Vec::new();
@@ -308,6 +311,13 @@ fn parse_compile_flags<'a>(
                 opts.lint = true;
                 i += 1;
             }
+            "--stats" => {
+                if !allow_stats {
+                    usage();
+                }
+                opts.stats = true;
+                i += 1;
+            }
             other => {
                 if other.starts_with("--") {
                     usage();
@@ -326,6 +336,7 @@ fn main() {
         extra_module_dir: None,
         max_errors: None,
         lint: false,
+        stats: false,
     };
     let mut i = 1;
     while i < args.len() {
@@ -348,6 +359,10 @@ fn main() {
                 opts.lint = true;
                 i += 1;
             }
+            "--stats" => {
+                opts.stats = true;
+                i += 1;
+            }
             _ => break,
         }
     }
@@ -355,7 +370,8 @@ fn main() {
         usage();
     };
     let rest = &args[i + 1..];
-    let has_pre_flags = opts.extra_module_dir.is_some() || opts.max_errors.is_some() || opts.lint;
+    let has_pre_flags =
+        opts.extra_module_dir.is_some() || opts.max_errors.is_some() || opts.lint || opts.stats;
 
     match cmd {
         "ast-facts" => {
@@ -404,7 +420,10 @@ fn main() {
             }
         }
         "check" => {
-            let pos = parse_compile_flags(rest, true, &mut opts);
+            if opts.stats {
+                usage();
+            }
+            let pos = parse_compile_flags(rest, true, false, &mut opts);
             let [path] = pos.as_slice() else {
                 usage();
             };
@@ -423,10 +442,10 @@ fn main() {
             }
         }
         "vm" | "wasm" | "x86" | "pascal" => {
-            if opts.lint {
+            if opts.lint || (opts.stats && cmd != "wasm") {
                 usage();
             }
-            let pos = parse_compile_flags(rest, false, &mut opts);
+            let pos = parse_compile_flags(rest, false, cmd == "wasm", &mut opts);
             let [path, out_path] = pos.as_slice() else {
                 usage();
             };
@@ -435,6 +454,14 @@ fn main() {
                 opts.extra_module_dir,
                 opts.max_errors.unwrap_or(1),
             );
+            if cmd == "wasm" && opts.stats {
+                let (lowered, func_names) =
+                    kava_lower::run_with_names(&checked).unwrap_or_else(|r| refuse(&r.text()));
+                let (bytes, wasm_stats) = kava_wasm::emit_with_stats(&lowered);
+                write_output(out_path, &bytes, false);
+                stats::print_wasm_stats(&checked, &func_names, &wasm_stats);
+                return;
+            }
             let lowered = kava_lower::run(&checked).unwrap_or_else(|r| refuse(&r.text()));
             match cmd {
                 "vm" => write_output(out_path, &kava_vm::emit(&lowered), false),

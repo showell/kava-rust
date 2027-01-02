@@ -218,7 +218,8 @@ impl SharedTables {
     }
 
     pub(crate) fn into_program(self) -> CheckedProgram {
-        let expected_funcs = self.func_table.len();
+        let func_names = self.func_table.into_vec();
+        let expected_funcs = func_names.len();
         let funcs: Vec<FuncDef> = self.checked_funcs.into_vec().into_iter().flatten().collect();
         assert_eq!(funcs.len(), expected_funcs, "all reserved functions finished");
         CheckedProgram {
@@ -227,6 +228,7 @@ impl SharedTables {
             global_types: self.global_table.into_vec(),
             array_elem_types: self.array_table.into_vec(),
             funcs,
+            func_names,
             exports: self.exports,
             stmts: self.stmts,
             module_consts: self.module_consts,
